@@ -327,6 +327,13 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [ ] T090 [US1] ARBORA-DEPLOY-R017.22 Promote a built artifact through a governed operation. Size: M, 1 PR, 4 hours.
 - [ ] T091 [US1] ARBORA-DEPLOY-R017.23 Promotion applies only after approval and records a deploy record. Size: M, 1 PR, 4 hours.
 - [ ] T092 [US1] ARBORA-DEPLOY-R017.24 Hot-path proof: an agent runs CI to deploy through the door. Size: M, 1 PR, 4 hours.
+- [ ] T093 [US1] ARBORA-DEPLOY-R019.5 The sandbox refuses any listener that is not loopback. Size: M, 1 PR, 4 hours.
+- [ ] T094 [US1] ARBORA-DEPLOY-R019.6 A SandboxRun is an explicit state machine with a typed refusal for each illegal edge. Size: M, 1 PR, 4 hours.
+- [ ] T095 [US1] ARBORA-DEPLOY-R019.7 The sandbox starts overstory with the city route on the sandbox Arbora. Size: M, 1 PR, 4 hours.
+- [ ] T096 [US1] ARBORA-DEPLOY-R019.8 The sandbox onboards the fixture fleet and proves it covers the city. Size: M, 1 PR, 4 hours.
+- [ ] T097 [US1] ARBORA-DEPLOY-R019.9 A scenario driver replays the scenario format through real Arbora operations and connector events. Size: M, 1 PR, 4 hours.
+- [ ] T098 [US1] ARBORA-DEPLOY-R019.10 Teardown leaves no process, port or store. Size: M, 1 PR, 4 hours.
+- [ ] T099 [US1] ARBORA-DEPLOY-R022 A sandbox instance profile runs the city on real infrastructure with no production data. Size: L, 2 PRs, 1 day.
 - [ ] T093 [US3] ARBORA-DEPLOY-R604.1 Model the service endpoint machine.
 - [ ] T094 [P] [US3] ARBORA-DEPLOY-R604.2 Describe the service endpoint machine in the ontology.
 - [ ] T095 [P] [US3] ARBORA-DEPLOY-R604.3 Check the routing rules over the endpoint entries.
@@ -335,10 +342,3 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [ ] T098 [P] [US3] ARBORA-DEPLOY-R604.6 Add the thin inventory subcommand.
 - [ ] T099 [US3] ARBORA-DEPLOY-R604.7 Prove the endpoint lifecycle served.
 - [ ] T100 [US3] ARBORA-DEPLOY-R604 Close the endpoint lifecycle rollup.
-- [ ] T101 [US1] ARBORA-DEPLOY-R019.5 The sandbox refuses any listener that is not loopback. Size: M, 1 PR, 4 hours.
-- [ ] T102 [US1] ARBORA-DEPLOY-R019.6 A SandboxRun is an explicit state machine with a typed refusal for each illegal edge. Size: M, 1 PR, 4 hours.
-- [ ] T103 [US1] ARBORA-DEPLOY-R019.7 The sandbox starts overstory with the city route on the sandbox Arbora. Size: M, 1 PR, 4 hours.
-- [ ] T104 [US1] ARBORA-DEPLOY-R019.8 The sandbox onboards the fixture fleet and proves it covers the city. Size: M, 1 PR, 4 hours.
-- [ ] T105 [US1] ARBORA-DEPLOY-R019.9 A scenario driver replays the scenario format through real Arbora operations and connector events. Size: M, 1 PR, 4 hours.
-- [ ] T106 [US1] ARBORA-DEPLOY-R019.10 Teardown leaves no process, port or store. Size: M, 1 PR, 4 hours.
-- [ ] T107 [US1] ARBORA-DEPLOY-R022 A sandbox instance profile runs the city on real infrastructure with no production data. Size: L, 2 PRs, 1 day.
