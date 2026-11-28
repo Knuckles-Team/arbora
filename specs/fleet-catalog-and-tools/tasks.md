@@ -560,3 +560,4 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T291 [US1] ARBORA-FLEET-R090 The fleet serves each connector's classes and capabilities
 - [ ] T292 [US1] ARBORA-FLEET-R091 A multiplexer child connection is an explicit state machine. Size: M, 1 PR, 3 hours.
 - [ ] T293 [US1] ARBORA-FLEET-R091.1 The child transport circuit breaker is an explicit state machine. Size: S, 1 PR, 2 hours.
+- [ ] T282 [US1] ARBORA-FLEET-R085.2 The sandbox fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.

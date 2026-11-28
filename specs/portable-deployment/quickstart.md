@@ -9,3 +9,5 @@ Run the focused proofs from a clean checkout after `uv sync --extra test`.
 5. Dependency manifest: `uv run pytest tests/test_dependency_manifest.py tests/architecture/test_dependency_manifest_pins_published_packages.py`.
 
 Scenario for the served surface: install the built wheel in a new environment, run `arbora-release-canary --json`, then `setup-config environments validate dev`. The tests above cover each step in process.
+
+Sandbox path (planned): `uv run arbora-sandbox up`, then `uv run arbora-sandbox drive outage`, then `uv run arbora-sandbox down`. The served proofs are `uv run pytest tests/deployment/test_sandbox_driver.py tests/deployment/test_sandbox_teardown.py`.
