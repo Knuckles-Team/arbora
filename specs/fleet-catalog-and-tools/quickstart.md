@@ -29,3 +29,13 @@ Test command: `pytest tests/fleet/test_pinned_loads_served.py::test_pin_survives
 Test command: `pytest tests/fleet/test_fleet_coverage_served.py::test_missing_and_empty_connectors_fail_status`.
 
 Test command: `pytest tests/fleet/test_group_load_unload.py::test_group_load_and_unload_by_namespace`.
+
+## Measure first-try success (`ARBORA-FLEET-R092` to `R094`)
+
+1. Start the sandbox: `arbora-sandbox up`. Export the profile's endpoint variable, whose name is in `evals/mcp-first-try/profiles/reference.yaml`.
+2. Check coverage: `arbora-evals coverage`. It names any operation family or area with no task.
+3. Run the suite and record it: `arbora-evals run --profile reference --record first-try-run`.
+4. Re-score with no model: `arbora-evals replay first-try-run`. The report is byte-identical.
+5. Read `report.json`: the overall pass rate, the families below the bound and the failure kinds.
+
+Test command: `pytest tests/evals/test_replay_report.py::test_replay_is_byte_identical_and_a_stale_suite_is_refused`.
