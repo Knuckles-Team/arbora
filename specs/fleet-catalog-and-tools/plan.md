@@ -56,7 +56,9 @@ Code paths are named per row in requirements.md. This plan adds no path of its o
 
 ## Phase 0: Research
 
-No unknowns; no research.md.
+The unknowns and their resolution are in [research.md](research.md). Open unknowns:
+
+- Whether the generic `op` plus `params` path needs dedicated tools for some families. Resolution: the measured rule of `ARBORA-FLEET-R092.6`; no dedicated tool until the report lists a candidate.
 
 ## Phase 1: Design
 
@@ -579,6 +581,21 @@ Without credentials the catalog holds only Arbora's own 45 items: 29 prompts, 15
 - **State.** The profile is read-only data. No new persisted field exists.
 - **Environment.** The sandbox selects the profile. A production profile never reads it.
 
+### First-try usability of the intent door (`ARBORA-FLEET-R092` to `R094`)
+
+Delivery order: the usability rows `R092.1` to `R092.5` first, because the suite then measures the improved surface; the suite and the harness (`R093`, `R094`) second; the release gate `PIPE-GATES-R107` last. `R092.6` is a decision rule over two recorded reports, so it lands with the report builder. Task order in `tasks.md` follows the same sequence.
+
+
+Usability: one pure example generator over the registry `OpSpec` (`arbora/api/mcp/examples.py`) feeds `find`, refusal details and the intent candidates. The preview model gains one `resubmit` field built from the sealed plan. Descriptions move to one data module that the listing test reads.
+
+Suite: data files under `evals/mcp-first-try/` and one loader. The coverage check diffs registry families against task families, so a new operation without a task fails the unit gate.
+
+Harness: profile, MCP client loop, scorer, recorder, replayer and report builder in `arbora/evals/`, with the run state machine beside them. The scorer is pure, so replay and run share it.
+
+Seams: the report wire shape is the contract `contracts/first-try-report.md`. Depends across repositories: `ARBORA-DEPLOY-R019` (sandbox), `ARBORA-FLEET-R085` (fixture fleet), `PIPE-GATES-R107`.
+
+Threshold and decision rule: recorded in `research.md`.
+
 ## Phase 2: Task approach
 
 tasks.md carries one numbered task line for each active row. Tasks run producer first. A task marked `[P]` may run in parallel with its neighbours.
@@ -648,5 +665,6 @@ Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classe
 ## Cross-repo seams
 
 - `ARBORA-FLEET-R085.2` consumes the fixture profiles of `SCION-CONNECTOR-CONTROL-R932`. Contract: [contracts/city-fixture-profiles.md](contracts/city-fixture-profiles.md).
+- `ARBORA-FLEET-R094.4` provides the first-try report that `PIPE-GATES-R107` reads. Contract: [contracts/first-try-report.md](contracts/first-try-report.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
