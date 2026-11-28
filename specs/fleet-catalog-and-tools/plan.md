@@ -650,3 +650,13 @@ Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classe
 - `ARBORA-FLEET-R085.2` consumes the fixture profiles of `SCION-CONNECTOR-CONTROL-R932`. Contract: [contracts/city-fixture-profiles.md](contracts/city-fixture-profiles.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+
+## First-try usability of the intent door (`ARBORA-FLEET-R092` to `R094`)
+
+Delivery order: the usability rows `R092.1` to `R092.5` first, because the suite then measures the improved surface; the suite and the harness (`R093`, `R094`) second; the release gate `PIPE-GATES-R107` last. `R092.6` is a decision rule over two recorded reports, so it lands with the report builder. Task order in `tasks.md` follows the same sequence.
+
+- Usability: one pure example generator over the registry `OpSpec` (`arbora/api/mcp/examples.py`) feeds `find`, refusal details and the intent candidates. The preview model gains one `resubmit` field built from the sealed plan. Descriptions move to one data module that the listing test reads.
+- Suite: data files under `evals/mcp-first-try/` and one loader. The coverage check diffs registry families against task families, so a new operation without a task fails the unit gate.
+- Harness: profile, MCP client loop, scorer, recorder, replayer and report builder in `arbora/evals/`, with the run state machine beside them. The scorer is pure, so replay and run share it.
+- Seams: the report wire shape is the contract `pipelines/specs/gates/contracts/mcp-first-try-report.md` (provider `ARBORA-FLEET-R094.4`, consumer `PIPE-GATES-R107.1`). Depends across repositories: `ARBORA-DEPLOY-R019` (sandbox), `ARBORA-FLEET-R085` (fixture fleet), `PIPE-GATES-R107`.
+- Threshold and decision rule: recorded in `research.md`.
