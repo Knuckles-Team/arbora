@@ -562,7 +562,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T293 [US1] ARBORA-FLEET-R091.1 The child transport circuit breaker is an explicit state machine. Size: S, 1 PR, 2 hours.
 - [ ] T282 [US1] ARBORA-FLEET-R085.2 The sandbox fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.
 - [ ] T294 [US1] ARBORA-FLEET-R092 Every ecosystem capability runs correctly on the first try from a small model (rollup). Size: S, 1 PR, 2 hours.
-- [ ] T295 [US1] ARBORA-FLEET-R092.1 `find` returns a ready-to-copy minimal example call for every operation. Size: S, 1 PR, 2 hours.
+- [ ] T295 [US1] ARBORA-FLEET-R092.1 The find tool returns a ready-to-copy minimal example call for every operation. Size: S, 1 PR, 2 hours.
 - [ ] T296 [US1] ARBORA-FLEET-R092.2 A refusal names the exact fix: the expected shape, the missing param and the valid values. Size: S, 1 PR, 2 hours.
 - [ ] T297 [US1] ARBORA-FLEET-R092.3 A natural-language `intent` resolves to one operation, or returns ranked candidates with examples. Size: S, 1 PR, 2 hours.
 - [ ] T298 [US1] ARBORA-FLEET-R092.4 A preview result states the exact resubmit call. Size: S, 1 PR, 2 hours.
