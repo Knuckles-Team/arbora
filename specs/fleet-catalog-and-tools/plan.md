@@ -595,14 +595,6 @@ Each row names its test. The repository pre-commit and pre-push hooks and the pu
 
 Each row names its entry point and caller chain in its own text. This plan adds no separate chain.
 
-## Cross-repo seams
-
-- `ARBORA-FLEET-R085.2` consumes the fixture profiles of `SCION-CONNECTOR-CONTROL-R932`. Contract: [contracts/city-fixture-profiles.md](contracts/city-fixture-profiles.md).
-
-The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
-
-## Planning notes
-
 ### North star
 
 Every connector that connects through arbora onboards itself. Its ontology extends the core ontology. Its prompts become system-prompt candidates. Its skills, tools and resources appear as virtual graph entries in the engine. The exit gate is competency questions. The ontology answers how to execute a task and produces cross-source reports from connector virtual graphs. One engine, medulla, holds all facts. There is no second database and no sync. External stores are virtual-graph sources reached through connectors.
@@ -652,3 +644,9 @@ Machine contracts (R080 to R082). Each row `.1` holds the closed state set, the 
 - Connector desired state: `ConnectorControlService.set_desired` (`arbora/control_plane/connectors/service.py:202`) -> `transition` in `machine.py` -> `desired_status` (`models.py:348`). No terminal state exists. Authorization is a projection of the medulla decision (the medulla elevation row and its `ElevationStatus`; pending: medulla branch only). Wiring and hot-path proof: `ARBORA-FLEET-R082.3`.
 
 Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classes of rows `R080.3`, `R081.3` and `R082.3`. Each extends the core classes of the medulla core state-machine vocabulary row (pending: medulla branch only), with no `owl:imports`. Tests: one parameter id per legal edge, plus all illegal pairs, in each row's Verification cell.
+
+## Cross-repo seams
+
+- `ARBORA-FLEET-R085.2` consumes the fixture profiles of `SCION-CONNECTOR-CONTROL-R932`. Contract: [contracts/city-fixture-profiles.md](contracts/city-fixture-profiles.md).
+
+The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
