@@ -651,7 +651,7 @@ Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classe
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
 
-## First-try usability of the intent door (`ARBORA-FLEET-R092` to `R094`)
+### First-try usability of the intent door (`ARBORA-FLEET-R092` to `R094`)
 
 Delivery order: the usability rows `R092.1` to `R092.5` first, because the suite then measures the improved surface; the suite and the harness (`R093`, `R094`) second; the release gate `PIPE-GATES-R107` last. `R092.6` is a decision rule over two recorded reports, so it lands with the report builder. Task order in `tasks.md` follows the same sequence.
 
