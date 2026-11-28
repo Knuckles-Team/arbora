@@ -10,3 +10,5 @@ Run the focused proofs from a clean checkout after `uv sync --extra test`.
 6. Service endpoint lifecycle (served): `uv run pytest tests/deployment/test_service_endpoints.py tests/api/test_inventory_ops.py tests/deployment/test_service_endpoints_served.py`.
 
 Scenario for the served surface: install the built wheel in a new environment, run `arbora-release-canary --json`, then `setup-config environments validate dev`. The tests above cover each step in process.
+
+Sandbox path (planned): `uv run arbora-sandbox up`, then `uv run arbora-sandbox drive outage`, then `uv run arbora-sandbox down`. The served proofs are `uv run pytest tests/deployment/test_sandbox_driver.py tests/deployment/test_sandbox_teardown.py`.
