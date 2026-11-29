@@ -581,3 +581,18 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T767 [US1] ARBORA-OPS-R007.3 A caller may require a plan on any write
 - [ ] T768 [US1] ARBORA-OPS-R915.2 The heartbeat carries the avatar's activity, and the snapshot marks the caller
 - [ ] T769 [US1] ARBORA-OPS-R962 Served operation `evolution.proposals.decide`
+- [ ] T770 [US1] ARBORA-OPS-R963 Machine capacity and site on `inventory.machines.list`
+- [ ] T771 [US1] ARBORA-OPS-R964 Served operation `tenants.graphs.list`
+- [ ] T772 [US1] ARBORA-OPS-R965 Served operation `tenants.graphs.modules`
+- [ ] T773 [US1] ARBORA-OPS-R966 Schedule record fields
+- [ ] T774 [US1] ARBORA-OPS-R967 Task record fields
+- [ ] T775 [US1] ARBORA-OPS-R968 Agent library entries name their pack
+- [ ] T776 [US1] ARBORA-OPS-R969 Per-agent evaluation score
+- [ ] T777 [US1] ARBORA-OPS-R970 Graph node reads name the source connector
+- [ ] T778 [US1] ARBORA-OPS-R971 Ingest job record fields
+- [ ] T779 [US1] ARBORA-OPS-R972 Drift record fields and the quarantine list
+- [ ] T780 [US1] ARBORA-OPS-R973 Connector desired status on `fleet.status`
+- [ ] T781 [US1] ARBORA-OPS-R974 Run budget and usage fields on `runs.get`
+- [ ] T782 [US1] ARBORA-OPS-R975 Peer tenant on `a2a.peer.list` and handoff events
+- [ ] T783 [US1] ARBORA-OPS-R976 Query events carry cited sources and coverage
+- [ ] T784 [US1] ARBORA-OPS-R977 Served operation `incidents.list`

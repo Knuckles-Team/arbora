@@ -647,3 +647,18 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R960.12` | Test: `tests/api/test_observer_events_served.py::test_each_producer_appears_in_events_list` (L3). (planned) |
 | `ARBORA-OPS-R961` | Test: `tests/api/test_inventory_ops.py::test_machines_list_pages_by_iri_with_lifecycle_parts_and_newest_observation` (L2). (planned) |
 | `ARBORA-OPS-R962` | Test: `tests/api/test_evolution_proposals_decide.py::test_decide_previews_checks_digest_and_records_the_review` (L3; HTTP and MCP). (planned) |
+| `ARBORA-OPS-R963` | Test: `tests/api/test_inventory_ops.py::test_machines_list_carries_capacity_and_site_or_null` (planned) |
+| `ARBORA-OPS-R964` | Test: `tests/api/test_ops_tenants_graphs.py::test_graphs_list_serves_iri_lifecycle_provisioning_objective_and_commons` (planned) |
+| `ARBORA-OPS-R965` | Test: `tests/api/test_ops_tenants_graphs.py::test_modules_group_class_counts_by_owning_module_and_hide_foreign_graphs` (planned) |
+| `ARBORA-OPS-R966` | Test: `tests/api/test_evolution_ops.py::test_schedules_list_items_carry_agent_state_and_budgets` (planned) |
+| `ARBORA-OPS-R967` | Test: `tests/api/test_agents_ops.py::test_task_list_and_get_share_one_closed_record_with_state_vocabulary` (planned) |
+| `ARBORA-OPS-R968` | Test: `tests/api/test_agent_library_ops.py::test_entry_carries_pack_id_and_unknown_pack_is_refused` (planned) |
+| `ARBORA-OPS-R969` | Test: `tests/api/test_skills_eval_ops.py::test_report_scoped_to_agent_returns_score_and_sample_count` (planned) |
+| `ARBORA-OPS-R970` | Test: `tests/api/test_graph_nodes_ops.py::test_nodes_carry_provenance_source_and_stats_group_by_source` (planned) |
+| `ARBORA-OPS-R971` | Test: `tests/api/test_ingest_ops.py::test_job_records_carry_closed_state_kind_and_times` (planned) |
+| `ARBORA-OPS-R972` | Test: `tests/api/test_ingest_ops.py::test_drift_class_vocabulary_and_quarantine_list_carry_reason_without_payload` (planned) |
+| `ARBORA-OPS-R973` | Test: `tests/api/test_fleet_ops.py::test_status_entries_carry_desired_status_from_control_plane` (planned) |
+| `ARBORA-OPS-R974` | Test: `tests/api/test_runs_ops.py::test_runs_get_carries_budget_and_usage_or_null` (planned) |
+| `ARBORA-OPS-R975` | Test: `tests/api/test_a2a_peers.py::test_peer_list_and_handoff_event_carry_peer_tenant` (planned) |
+| `ARBORA-OPS-R976` | Test: `tests/api/test_observer_events_served.py::test_query_event_attrs_carry_sources_and_coverage` (planned) |
+| `ARBORA-OPS-R977` | Test: `tests/api/test_incidents_ops.py::test_incidents_list_maps_severity_and_filters_by_state` (planned) |

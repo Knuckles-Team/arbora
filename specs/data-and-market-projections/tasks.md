@@ -40,3 +40,5 @@ Before a pull request, run `uvx pre-commit run --all-files` at both stages. Foll
 - [x] T034 [P] [US3] ARBORA-DATA-MARKET-R009.5 CSV import preview.
 - [x] T035 [P] [US3] ARBORA-DATA-MARKET-R009.6 CSV import commit with an idempotent receipt.
 - [ ] T036 [P] [US3] ARBORA-DATA-MARKET-R009.7 Hot-path proof: the Markets reads over MCP and HTTP.
+- [ ] T037 [P] [US3] ARBORA-DATA-MARKET-R009.8 Served read `payments.ledger.list`.
+- [ ] T038 [P] [US3] ARBORA-DATA-MARKET-R009.9 Market items carry a class key.
