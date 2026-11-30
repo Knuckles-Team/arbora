@@ -120,7 +120,7 @@ class _Service:
         self.authority = authority
         self.sent: list[Any] = []
 
-    async def send_message(self, **kwargs: Any) -> dict[str, Any]:
+    async def send_message(self, **kwargs: Any) -> Any:
         self.sent.append(kwargs)
         return SimpleNamespace(model_dump=lambda **_kw: {"id": "task-1"})
 

@@ -93,12 +93,14 @@ def test_each_refusal_code_leaves_generation_unchanged() -> None:
         with pytest.raises(DefinitionRefused) as caught:
             first.publish(candidates, decisions)
         assert caught.value.code == code
+        assert first.definitions is not None
         assert first.number == 1 and first.definitions["tool:crm"].version == "1.0.0"
     with pytest.raises(DefinitionRefused):
         first.publish(
             {"tool:crm": _def("1.1.0", schema=H2), "tool:z": _def("0.0.1")},
             {"tool:crm": _decision("breaking")},
         )
+    assert first.definitions is not None
     assert "tool:z" not in first.definitions
     second, receipts = first.publish(
         {"tool:crm": _def("1.1.0", schema=H2)}, {"tool:crm": _decision()}

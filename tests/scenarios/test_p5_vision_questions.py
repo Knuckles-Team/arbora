@@ -91,7 +91,7 @@ async def test_web_and_messaging_return_the_same_cited_answer(
             replied.set()
             return result
 
-    backend = Backend()
+    backend: Any = Backend()
     try:
         for question in QUESTIONS:
             await handler(_event(question), backend)

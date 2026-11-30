@@ -37,6 +37,10 @@ def _pack(version: str, properties: dict[str, Any]) -> Any:
     return SimpleNamespace(archive=SimpleNamespace(entries=[entry], data=b""))
 
 
+def _stub(**attrs: Any) -> Any:
+    return SimpleNamespace(**attrs)
+
+
 class _Onboarding(FleetOnboarding):
     """The real ``onboard`` with the engine-bound steps outside admission stubbed."""
 
@@ -92,12 +96,12 @@ class _Stack:
                 )
             ),
             session=SimpleNamespace(graph="g", tenant="tenant-a"),
-            declarations=SimpleNamespace(remember=lambda *a: None),
-            action_policies=SimpleNamespace(),
+            declarations=_stub(remember=lambda *a: None),
+            action_policies=_stub(),
             capture=capture,
             definition_admission=self.admission,
         )
-        self.onboarding.events = self.events  # type: ignore[attr-defined]
+        self.onboarding.events = self.events
         monkeypatch.setattr(
             "arbora.fleet.onboarding._remember_declaration", lambda *a: None
         )
@@ -134,7 +138,9 @@ async def test_receipt_names_consumed_definition(monkeypatch) -> None:
     assert "DefinitionAdmissionReceipt" in ntriples
     assert '"dec-1"' in ntriples  # the engine decision id
     assert "inputSchema" not in ntriples and "properties" not in ntriples  # no body
-    receipt = stack.admission.generation.definitions["tool:crm-mcp/lookup"]
+    definitions = stack.admission.generation.definitions
+    assert definitions is not None
+    receipt = definitions["tool:crm-mcp/lookup"]
     assert receipt.version == "1.1.0"
 
 
@@ -176,11 +182,11 @@ async def test_breaking_forged_stale_refuse(monkeypatch) -> None:
 async def test_missing_engine_shape_refuses_unavailable(monkeypatch) -> None:
     stack = _Stack(monkeypatch)
     await stack.run()
-    from arbora.pin_lag import medulla as pin_lag
+    from arbora.api.ops.pin_guards import refusal
     from arbora.pin_lag.unavailable import PinLagUnavailable
 
     def lacking() -> None:
-        raise pin_lag.refusal(PinLagUnavailable("SkillUpgradeRequest"))
+        raise refusal(PinLagUnavailable("SkillUpgradeRequest"))
 
     from arbora.api.domain.fleet import engine_admission
 

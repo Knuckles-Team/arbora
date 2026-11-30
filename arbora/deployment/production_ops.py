@@ -774,7 +774,8 @@ def main(argv: list[str] | None = None, *, host: OneShotHost) -> int:
         with redirect_stdout(sys.stderr):
             # The same shared config.json the served process reads.
             load_config()
-            if RuntimeConfig().arbora_auth_mode == "none":
+            runtime = RuntimeConfig()
+            if runtime.arbora_auth_mode == "none":
                 from argparse import Namespace
                 from urllib.parse import urlsplit
 
@@ -785,7 +786,9 @@ def main(argv: list[str] | None = None, *, host: OneShotHost) -> int:
                     raise ValueError(
                         "Anonymous provisioning requires a local HTTP served URL"
                     )
-                validate_startup(Namespace(host=endpoint.hostname, auth_type="none"))
+                validate_startup(
+                    Namespace(host=endpoint.hostname, auth_type="none"), runtime
+                )
             report = _run(args, host)
     except PROBE_FAULTS as exc:  # CLI returns one privacy-safe failure
         detail = refusal_detail(exc)

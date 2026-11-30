@@ -40,10 +40,13 @@ def _require_finalized(held: str, current: str) -> None:
     except ImportError as error:
         raise PinLagUnavailable("scion_sdk.meeting") from error
     try:
-        require_finalized(
-            SimpleNamespace(receipt=SimpleNamespace(finalization_digest=held)),
-            SimpleNamespace(finalization_digest=current),
+        # The SDK reads only ``.receipt.finalization_digest`` and ``.finalization_digest``,
+        # so the two shapes are duck-typed rather than built as full SDK models.
+        summary_request: Any = SimpleNamespace(
+            receipt=SimpleNamespace(finalization_digest=held)
         )
+        finalized: Any = SimpleNamespace(finalization_digest=current)
+        require_finalized(summary_request, finalized)
     except Exception as error:
         code = getattr(error, "code", None) or "SUMMARY_BEFORE_FINALIZE"
         raise OperationRefused("POLICY_DENIED", {"reason": str(code)}) from error

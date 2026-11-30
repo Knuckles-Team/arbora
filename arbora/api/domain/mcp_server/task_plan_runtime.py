@@ -250,7 +250,7 @@ async def admitted_run_plan(
     owner: Any,
     *,
     current_native_run: Callable[[Any], Any],
-    resolve_model: Callable[[str], Any],
+    resolve_model: Callable[..., Any],
 ) -> Any:
     """Only the private host scope may enable this execution path.
 

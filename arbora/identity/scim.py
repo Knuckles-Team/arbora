@@ -6,7 +6,7 @@ The create/update/patch/deactivate server surface is a later slice.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -98,11 +98,13 @@ def check_scim_credential(
 class ScimIdentityPort(Protocol):
     """Injected identity port the SCIM handlers drive (ARBORA-IDENTITY-R011.2.3)."""
 
-    def create_user(self, user: ScimUser) -> str: ...
+    # A port may answer synchronously or with an engine-backed awaitable; the
+    # routes settle either form.
+    def create_user(self, user: ScimUser) -> str | Awaitable[str]: ...
 
-    def update_user(self, user_id: str, user: ScimUser) -> None: ...
+    def update_user(self, user_id: str, user: ScimUser) -> None | Awaitable[None]: ...
 
-    def deactivate_user(self, user_id: str) -> None: ...
+    def deactivate_user(self, user_id: str) -> None | Awaitable[None]: ...
 
 
 def _require_port(port: ScimIdentityPort | None) -> ScimIdentityPort:
@@ -113,7 +115,7 @@ def _require_port(port: ScimIdentityPort | None) -> ScimIdentityPort:
 
 def scim_create_user(
     port: ScimIdentityPort | None, payload: Mapping[str, object]
-) -> str:
+) -> str | Awaitable[str]:
     """Validate a SCIM User payload and create it; returns the new user id."""
     user = ScimUser.from_payload(payload)
     return _require_port(port).create_user(user)

@@ -297,7 +297,7 @@ def test_arbora_application_composer_mounts_native_routes(monkeypatch: Any) -> N
     from arbora.gateway import graph_api
 
     app = object()
-    calls: list[tuple[object, str]] = []
+    calls: list[tuple[Any, Any, Any]] = []
     monkeypatch.setattr(
         graph_api,
         "register_graph_routes",

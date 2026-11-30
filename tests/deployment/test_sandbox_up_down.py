@@ -7,6 +7,7 @@ import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -20,14 +21,12 @@ def test_up_serves_the_real_stack_and_down_removes_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engines: list[object] = []
-    monkeypatch.setattr(
-        composition,
-        "ensure_local_engine",
-        lambda config, attachments: (
-            engines.append(config)
-            or SimpleNamespace(address=f"127.0.0.1:{config.port}")
-        ),
-    )
+
+    def _ensure(config: Any, attachments: Any) -> Any:
+        engines.append(config)
+        return SimpleNamespace(address=f"127.0.0.1:{config.port}")
+
+    monkeypatch.setattr(composition, "ensure_local_engine", _ensure)
     stood_down: list[object] = []
     monkeypatch.setattr(
         composition,

@@ -459,15 +459,15 @@ def test_source_diff_pages_at_one_thousand_entries_by_cursor():
         client=SimpleNamespace(claims=None),
         caller=SimpleNamespace(tenant="tenant:one"),
     )
-    first = asyncio.run(
-        handle_source_diff(Ctx, {**PARAMS["source.diff"]}, None)  # type: ignore[arg-type]
-    )["value"]
+    first = asyncio.run(handle_source_diff(Ctx, {**PARAMS["source.diff"]}, None))[
+        "value"
+    ]
     assert len(first["entries"]) == 1000 and first["next_cursor"] == "src/f0999.py"
     second = asyncio.run(
         handle_source_diff(
             Ctx,
             {**PARAMS["source.diff"], "cursor": first["next_cursor"]},
-            None,  # type: ignore[arg-type]
+            None,
         )
     )["value"]
     assert len(second["entries"]) == 500 and second["next_cursor"] is None
@@ -544,7 +544,7 @@ def test_edit_symbol_admitted_and_refusals_pass_through(monkeypatch):
     ctx, client = _edit_context(monkeypatch, reader, SubmitSymbolEdit=accept)
     ctx.client.use_verified_context = lambda claims: contextlib.nullcontext()
     ctx.caller.effective_scopes = FULL_SCOPES
-    answer = asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))  # type: ignore[arg-type]
+    answer = asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))
     assert answer["value"] == accept
     method, sent, _graph, key = client.sent[0]
     assert method == "SubmitSymbolEdit" and key == "key-1"
@@ -552,7 +552,7 @@ def test_edit_symbol_admitted_and_refusals_pass_through(monkeypatch):
     # A symbol outside the caller's view is refused like an absent one, before the engine.
     hidden = {**EDIT, "ops": [{**EDIT["ops"][0], "symbol_id": "sym:hidden"}]}
     with pytest.raises(Exception) as refused:
-        asyncio.run(source_ops.handle_source_edit_symbol(ctx, hidden, None))  # type: ignore[arg-type]
+        asyncio.run(source_ops.handle_source_edit_symbol(ctx, hidden, None))
     assert getattr(refused.value, "code", "") == "INVALID_ARGUMENT"
     assert len(client.sent) == 1
     # Engine refusals return unchanged.
@@ -566,7 +566,7 @@ def test_edit_symbol_admitted_and_refusals_pass_through(monkeypatch):
             monkeypatch, reader, SubmitSymbolEdit=EngineResponseError(code, "no")
         )
         with pytest.raises(EngineRefusal) as engine_refused:
-            asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))  # type: ignore[arg-type]
+            asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))
         assert engine_refused.value.code == code
 
 
@@ -577,9 +577,9 @@ def test_edit_symbol_on_a_pin_without_the_method_refuses_unavailable(monkeypatch
     client = EngineDouble(SubmitSymbolEdit={})
     ctx = context(client, monkeypatch, services={"source_reader": FakeReader()})
     with pytest.raises(Exception) as refused:
-        asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))  # type: ignore[arg-type]
+        asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))
     assert getattr(refused.value, "code", "") == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "SubmitSymbolEdit"  # type: ignore[attr-defined]
+    assert refused.value.details["missing"] == "SubmitSymbolEdit"
     assert client.sent == []
 
 

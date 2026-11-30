@@ -21,9 +21,9 @@ def _resolves(actions: tuple[str, ...]) -> None:
     registry = get_registry()
     for action in actions:
         assert action in APPROVED_ACTION_MAPPING, action
-        assert registry.get(APPROVED_ACTION_MAPPING[action].operation) is not None, (
-            action
-        )
+        operation = APPROVED_ACTION_MAPPING[action].operation
+        assert operation is not None, action
+        assert registry.get(operation) is not None, action
 
 
 @pytest.mark.spec("ARBORA-HOST-R005.2.1.4")

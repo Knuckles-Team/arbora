@@ -285,7 +285,7 @@ def test_stored_values_are_the_wire_values() -> None:
         pytest.param(_fence, id="active-rollback-write_cutover_fence"),
     ],
 )
-def test_cutover_active_rollback_edge_succeeds(build) -> None:  # type: ignore[no-untyped-def]
+def test_cutover_active_rollback_edge_succeeds(build) -> None:
     record = build()
     after = record.transition(CutoverEvent.ROLLBACK)
     assert after.state is CutoverState.ROLLED_BACK
@@ -296,7 +296,7 @@ def test_cutover_active_rollback_edge_succeeds(build) -> None:  # type: ignore[n
 
 @pytest.mark.spec("ARBORA-HOST-R041.1")
 @pytest.mark.parametrize("build", [_cutover, _fence])
-def test_cutover_rolled_back_is_refused_and_unchanged(build) -> None:  # type: ignore[no-untyped-def]
+def test_cutover_rolled_back_is_refused_and_unchanged(build) -> None:
     record = build(CutoverState.ROLLED_BACK)
     with pytest.raises(MigrationTransitionRefused) as raised:
         record.transition(CutoverEvent.ROLLBACK)

@@ -122,7 +122,7 @@ def _conversation_in(state: ConversationState) -> ConversationIdentity:
         ),
     ],
 )
-def test_identity_legal_edge_succeeds(build, source, event, target) -> None:  # type: ignore[no-untyped-def]
+def test_identity_legal_edge_succeeds(build, source, event, target) -> None:
     entity = build(source)
     after = entity.transition(event)
     assert after.state is target
@@ -146,7 +146,7 @@ def test_identity_legal_edge_succeeds(build, source, event, target) -> None:  # 
 )
 def test_identity_every_illegal_pair_is_refused_and_unchanged(
     build, states, events
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     legal = set(build(next(iter(states))).EDGES)
     for state, event in product(states, events):
         if (state, event) in legal:
@@ -176,17 +176,18 @@ def test_repository_refuses_a_replacement_along_an_unlisted_edge() -> None:
     repository = InMemoryWebUiRepository(clock=lambda: 1)
     context = _context()
     first = repository.put(_notification(), context=context)
+    assert isinstance(first, NotificationIdentity)
     read = first.transition(NotificationEvent.MARK_READ)
     stored = repository.put(read, context=context, expected_version=1)
+    assert isinstance(stored, NotificationIdentity)
     assert stored.state is NotificationState.READ
     unread_again = _notification().model_copy(update={"version": 3})
     with pytest.raises(WebUiTransitionRefused) as raised:
         repository.put(unread_again, context=context, expected_version=2)
     assert raised.value.event == "replace"
-    assert (
-        repository.get("notification", "notification:one", context=context).state
-        is NotificationState.READ
-    )
+    current = repository.get("notification", "notification:one", context=context)
+    assert isinstance(current, NotificationIdentity)
+    assert current.state is NotificationState.READ
 
 
 @pytest.mark.spec("ARBORA-HOST-R041.2")

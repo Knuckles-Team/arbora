@@ -3,6 +3,7 @@
 import asyncio
 import json
 from dataclasses import replace
+from typing import Any
 
 from meristem.host_ports import HostPorts
 from pydantic_ai.models.function import FunctionModel
@@ -41,5 +42,6 @@ def _bind_with_model(self, ports: HostPorts) -> None:
     _bind(self, replace(ports, models=provider))
 
 
-LocalConversationHistory.bind_ports = _bind_with_model
+host_class: Any = LocalConversationHistory
+host_class.bind_ports = _bind_with_model
 raise SystemExit(main())

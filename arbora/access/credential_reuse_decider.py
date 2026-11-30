@@ -48,9 +48,10 @@ class EngineCredentialReuseDecider:
         )
         if record is None:
             return None
-        answer = models.FamilyAnswerCredentialReuse.model_validate(
-            record["answer"]
-        ).value
+        # Pin-lag: require_models above refuses before this lookup when the pinned engine
+        # lacks the model, so the name is read from the module namespace.
+        family_answer = vars(models)["FamilyAnswerCredentialReuse"]
+        answer = family_answer.model_validate(record["answer"]).value
         return {
             "verdict": _text(answer.verdict),
             "reason": getattr(answer, "reason", None),

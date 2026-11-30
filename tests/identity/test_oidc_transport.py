@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 import httpx
 import jwt
@@ -22,7 +23,7 @@ def _jwks(kid: str = "k1") -> dict[str, object]:
     return {"keys": [{**jwk, "kid": kid, "alg": "RS256", "use": "sig"}]}
 
 
-def _issuer(token_status: int = 200, signing_key: object = KEY, kid: str = "k1"):
+def _issuer(token_status: int = 200, signing_key: Any = KEY, kid: str = "k1"):
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
