@@ -46,7 +46,7 @@ VIEW = WorkItemView(
     tenant="tenant:one",
     created_by="person:one",
     queue=None,
-    state=WorkItemStatus("open"),
+    state=WorkItemStatus.READY,
     metadata={},
 )
 SKILL = SkillRef("skill-a", "1.2.0", DIGEST, "s" * 64, ("web.search",))

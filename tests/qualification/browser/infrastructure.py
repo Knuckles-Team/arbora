@@ -242,6 +242,8 @@ def https_origin(
 def vault(root: Path, binary: Path, port: int) -> Iterator[Any]:
     """Real pinned Vault dev server; root token never printed or persisted."""
     import hvac
+    from hvac.exceptions import VaultError
+    from requests.exceptions import RequestException
 
     token = secrets.token_urlsafe(32)
     env = {k: v for k, v in os.environ.items() if k in {"PATH", "LANG", "HOME"}}
@@ -267,7 +269,7 @@ def vault(root: Path, binary: Path, port: int) -> Iterator[Any]:
             try:
                 if client.sys.is_initialized() and not client.sys.is_sealed():
                     break
-            except Exception:
+            except (RequestException, VaultError):
                 pass
             if time.monotonic() >= deadline:
                 raise TimeoutError("Disposable Vault readiness")

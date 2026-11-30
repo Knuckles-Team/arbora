@@ -50,7 +50,7 @@ async def test_ten_thousand_messages() -> None:
         started = time.perf_counter()
         try:
             await asyncio.wait_for(handle_command(text, service=service), timeout=1)
-        except Exception:  # a command needing a live service still times the dispatch
+        except TimeoutError:  # a dispatch past the 1 s cap still times the call
             pass
         dispatch_s.append(time.perf_counter() - started)
     after, _ = tracemalloc.get_traced_memory()
