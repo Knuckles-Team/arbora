@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
@@ -282,6 +282,11 @@ async def _provision_for_run(
     }
 
 
+def _declared_skills(params: Mapping[str, Any]) -> Sequence[Any]:
+    """The skills the caller declares on a run; none when the field is absent."""
+    return params.get("skills") or ()
+
+
 async def _attest_run(
     context: Any, params: Mapping[str, Any], message: Mapping[str, Any]
 ) -> None:
@@ -296,7 +301,7 @@ async def _attest_run(
     agent = await run_agent_name(context, message)
     await require_run_attestation(
         context,
-        params.get("skills"),
+        _declared_skills(params),
         agents=(agent,),
         workflow=(message.get("metadata") or {}).get("workflow_identity"),
     )

@@ -230,7 +230,7 @@ class AdmissionRun:
             "fence": fence,
         }
         await self._store.create(tenant, run_id, fields)
-        await self._propose(fields["change_id"], digest, source_id, intent.app_name)
+        await self._propose(_change_id(run_id), digest, source_id, intent.app_name)
         return fields
 
     async def _propose(

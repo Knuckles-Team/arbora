@@ -33,16 +33,22 @@ def _request(**changes: Any) -> dict[str, Any]:
 
 @pytest.mark.spec("ARBORA-OPS-R064.1")
 def test_models_round_trip_rust_vectors() -> None:
-    params = viewport.ViewportBinsParams(request=_request(), max_bins=64)
+    params = viewport.ViewportBinsParams.model_validate(
+        {"request": _request(), "max_bins": 64}
+    )
     dumped = params.request.model_dump(mode="json")
     assert ViewportRequest.model_validate(dumped) == params.request
     assert dumped["kind"] == "scatter" and dumped["domain"]["x_max"] == 10.0
     with pytest.raises(ValueError):
-        viewport.ViewportBinsParams(request=_request(kind="pie"))
+        viewport.ViewportBinsParams.model_validate({"request": _request(kind="pie")})
     with pytest.raises(ValueError):
-        viewport.ViewportBinsParams(request=_request(), max_bins=0)
+        viewport.ViewportBinsParams.model_validate(
+            {"request": _request(), "max_bins": 0}
+        )
     token = {"kind": "exact_point", "point_id": 4, "point_revision": 2}
-    resolved = viewport.SelectionResolveParams(request=_request(), token=token)
+    resolved = viewport.SelectionResolveParams.model_validate(
+        {"request": _request(), "token": token}
+    )
     assert resolved.token.kind == "exact_point"
 
 

@@ -82,7 +82,7 @@ def FixedEngineHandles(  # noqa: N802
     """An ``EngineHandles`` whose engine handle is one given object, for tests."""
 
     class _Fixed(EngineHandles):
-        def served(self):  # type: ignore[override]
+        def served(self):
             return engine
 
     return _Fixed(config=config)

@@ -31,14 +31,14 @@ def test_record_fields_without_content(caplog: pytest.LogCaptureFixture) -> None
     caplog.set_level(logging.INFO, logger=ACP_LOGGER)
 
     granted = _agent(_CAPS)
-    granted._client = _Forwarded("allow_once")  # type: ignore[assignment]
+    granted._client = _Forwarded("allow_once")
     asyncio.run(
         _EffectTransport(granted, "s").call(
             "fs/write_text_file", {"path": "/workspace/a", "content": "SECRET BODY"}
         )
     )
     denied = _agent(_CAPS)
-    denied._client = _Forwarded("reject")  # type: ignore[assignment]
+    denied._client = _Forwarded("reject")
     with pytest.raises(ClientCapabilityRefused):
         asyncio.run(
             _EffectTransport(denied, "s").call(

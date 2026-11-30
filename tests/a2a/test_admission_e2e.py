@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from arbora.a2a.admission import HarnessConfigRecord
 from arbora.a2a.authority import harness_metadata
 from arbora.a2a.service import A2AService
 from arbora.core.settings import RuntimeConfig
@@ -38,6 +39,7 @@ def test_message_send_enqueues_envelope_with_harness_config() -> None:
     [dispatched] = authority.dispatched
     harness = dispatched["harness"]
     assert harness.admitted_tools == tuple(TOOLS)
+    assert isinstance(decider.answer, HarnessConfigRecord)
     assert harness.harness_config == decider.answer.answer
     assert harness_metadata(harness) == {
         "decision_record_ref": "record:harness:1",

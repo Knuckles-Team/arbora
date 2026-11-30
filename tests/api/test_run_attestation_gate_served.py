@@ -179,7 +179,9 @@ async def test_a_default_agent_run_declaring_no_skill_has_nothing_to_attest(
 def test_both_run_operations_declare_the_skills_parameter() -> None:
     assert "skills" in agents.AgentRunParams.model_fields
     assert "skills" in plans.PlanRunParams.model_fields
-    assert SimpleNamespace  # the structural doubles above stand in for the engine
+    assert (
+        SimpleNamespace is not None
+    )  # the structural doubles above stand in for the engine
 
 
 def _library(monkeypatch: pytest.MonkeyPatch, skills: Any) -> EngineDouble:

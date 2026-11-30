@@ -18,7 +18,14 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from medulla.generated.models import NumericEvaluateOp
-from pydantic import Field, RootModel, StrictInt, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    RootModel,
+    StrictInt,
+    TypeAdapter,
+    ValidationError,
+)
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
@@ -331,7 +338,7 @@ async def handle_market_settlement_chain(
 
 
 #: ``(op id, params model, summary, example)``; the handler is ``handle_<op id>``.
-_OPS: tuple[tuple[str, type[Params], str, str], ...] = (
+_OPS: tuple[tuple[str, type[BaseModel], str, str], ...] = (
     (
         "market.signal_replay",
         SignalRequestParams,

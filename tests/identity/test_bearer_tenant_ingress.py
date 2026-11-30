@@ -113,12 +113,9 @@ def test_served_stateless_bearer_requires_tenant(
     with pytest.raises(HTTPAuthenticationError):
         host.call(f"Bearer {mint()}", f"Bearer {mint()}")
     assert host.handler_calls == before
-    assert (
-        asyncio.run(
-            precheck_bearer(mint(), key_cache=JwksCache(RuntimeConfig()))
-        ).tenant
-        == "tenant:one"
-    )  # type: ignore[union-attr]
+    bearer = asyncio.run(precheck_bearer(mint(), key_cache=JwksCache(RuntimeConfig())))
+    assert bearer is not None
+    assert bearer.tenant == "tenant:one"
     # An unreadable key authority keeps the ingress unavailable (503), never open.
     down = Host(monkeypatch, authority_up=False)
     with pytest.raises(HTTPAuthenticationError) as caught:

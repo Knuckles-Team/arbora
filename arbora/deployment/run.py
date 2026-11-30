@@ -298,7 +298,7 @@ def execute(
     *,
     start: DeployEvent | None = None,
     rollback: bool = False,
-    steps: dict[DeployEvent, Callable[[StepContext], list[Command]]] = STEPS,
+    steps: Mapping[DeployEvent, Callable[[StepContext], list[Command]]] = STEPS,
 ) -> DeployState:
     """Run the deploy from the stored state; a completed step is not repeated."""
     run = DeployRun.resume(workdir)

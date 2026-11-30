@@ -128,7 +128,7 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
         fleet=None,
         approvals=None,
         engine_provider=lambda: None,
-        caches=build_host_caches(RuntimeConfig()),  # type: ignore[arg-type]
+        caches=build_host_caches(RuntimeConfig()),
     )
     with pytest.raises(pipeline.OperationRefused):
         await bare.invoke_operation("x", {}, request="req")

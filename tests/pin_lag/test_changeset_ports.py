@@ -187,7 +187,7 @@ def test_materialize_commit_land_and_conflict_through_the_door(
     tmp_path: Path, cycle_shape: None, mount_shape: None
 ) -> None:
     seen: list[tuple[str, Mapping[str, Any]]] = []
-    answers = [
+    answers: list[Mapping[str, Any]] = [
         {
             "outcome": "refused",
             "refusal_code": "SOURCE_CONFLICT",
@@ -300,12 +300,14 @@ def test_host_composition_registers_both_ports_only_with_the_seams(
 
     bare = compose_host_ports(object(), wait=wait, backends=PortBackends())
     assert bare.refusal is None
+    assert bare.ports is not None
     assert bare.ports.changeset_submitter is None and bare.ports.gate_runner is None
     bound = compose_host_ports(
         object(),
         wait=wait,
         backends=PortBackends(changeset=_seams(), sandbox_verified=lambda: True),
     )
+    assert bound.ports is not None
     assert bound.ports.changeset_submitter("run:1") is not None
     assert isinstance(bound.ports.gate_runner("run:1"), adapters.SandboxGateRunner)
     assert bound.ports.gate_runner("run:2") is None

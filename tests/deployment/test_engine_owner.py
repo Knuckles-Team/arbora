@@ -88,7 +88,7 @@ def test_absent_starts_once_and_writes_marker_present_starts_nothing(
     assert "--idle-shutdown-secs 300" in spawns[0]
     marker = engine_lock.engine_marker_path(endpoint.address)
     pid = json.loads(marker.read_text())["pid"]
-    assert pid == attachments.attached[endpoint.address].process.pid  # type: ignore[union-attr]
+    assert pid == attachments.attached[endpoint.address].process.pid
 
     # A second call in the same process attaches to the same engine and starts nothing.
     assert ensure_local_engine(config, attachments) == endpoint

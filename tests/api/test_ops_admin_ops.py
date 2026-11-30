@@ -350,6 +350,7 @@ async def test_process_proposal_passes_engine_evidence_refusals_through(
 async def test_process_remediation_requires_run_bound_approval(monkeypatch) -> None:
     op = _OPS["ops.process.terminate"]
     assert op.scopes == frozenset({"ops:admin"}) and op.effect.value == "admin"
+    assert op.confirm is not None
     assert op.confirm.value == "plan"
     digest = ops_admin.liveness_digest(_process_params())
     params = _process_params(evidence_digest=digest)

@@ -146,7 +146,8 @@ def test_reads_declare_no_effect_confirmation_or_submission() -> None:
     declared = {op.id: op for op in finance.operations() if op.id in ALL_OPS}
     assert set(declared) == set(ALL_OPS)
     for op in declared.values():
-        assert op.effect is Effect.READ and op.confirm.name == "NONE"
+        assert op.effect is Effect.READ
+        assert op.confirm is not None and op.confirm.name == "NONE"
         assert op.idempotency.name == "NONE" and op.scopes == {"finance:read"}
     assert not [
         name for name in dir(FinanceReadPort) if "submit" in name or "paper" in name
@@ -162,8 +163,7 @@ def test_the_host_composes_the_fleet_read_port() -> None:
     assert composed is not None
     assert isinstance(composed["finance_read_port"], FleetFinanceReadPort)
     sentinel = object()
-    assert (
-        _with_finance_read_port({"finance_read_port": sentinel})["finance_read_port"]
-        is sentinel
-    )  # type: ignore[index]
+    bound = _with_finance_read_port({"finance_read_port": sentinel})
+    assert bound is not None
+    assert bound["finance_read_port"] is sentinel
     assert _with_finance_read_port(None) is None

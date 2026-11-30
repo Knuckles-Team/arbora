@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from arbora.api.invoke.steps import require_scopes
+from arbora.api.invoke.steps import VerifiedCaller, require_scopes
 from arbora.api.ops import models
 from arbora.api.registry import Effect
 
@@ -82,8 +82,20 @@ async def test_lists_only_visible_profiles_over_http_and_mcp(
     )
     assert {method for method, _, _ in graph.sent} == {"GetNodesByLabel"}
     assert graph.sent[0][1]["label"] == "ModelProfile"
-    caller = SimpleNamespace(effective_scopes=frozenset({"registry:read"}))
-    assert require_scopes(_OP, caller).code == "SCOPE_REQUIRED"
+    caller = VerifiedCaller(
+        principal="person:one",
+        tenant="tenant:one",
+        effective_scopes=frozenset({"registry:read"}),
+        engine_claims={},
+        principal_kind="human",
+        authenticated=True,
+        delegated=False,
+        credential_kind="bearer",
+        policy_revision="rev-1",
+    )
+    refusal = require_scopes(_OP, caller)
+    assert refusal is not None
+    assert refusal.code == "SCOPE_REQUIRED"
 
 
 @pytest.mark.spec("ARBORA-OPS-R878")

@@ -78,7 +78,7 @@ def test_onboarding_records_the_contract_and_the_changed_keys() -> None:
         ]
         return SimpleNamespace(archive=SimpleNamespace(entries=entries))
 
-    host = SimpleNamespace(contracts={}, surfaces={"crm": {}})
+    host: Any = SimpleNamespace(contracts={}, surfaces={"crm": {}})
     record = FleetOnboarding._record_contract
     record(host, "crm", pack(b"v1"))
     assert host.surfaces["crm"]["contract"]["changed"] == [
@@ -96,6 +96,7 @@ def test_onboarding_records_the_contract_and_the_changed_keys() -> None:
 import types  # noqa: E402
 
 from arbora import semantic_provisioning  # noqa: E402
+from arbora.access.action_policy import ActionPolicies  # noqa: E402
 from arbora.api.contracts import pack_import_authority  # noqa: E402
 from arbora.fleet.connect_contract import ContractRefused  # noqa: E402
 from arbora.fleet.declarations import Declarations  # noqa: E402
@@ -276,17 +277,26 @@ def _seeded_pack() -> types.SimpleNamespace:
     )
 
 
-def _install_pack_shapes(monkeypatch: pytest.MonkeyPatch, *, main: bool) -> None:
-    """Structural doubles of ``PackEntryKind`` and ``PackImportReceipt``: pinned or ``main``."""
+def _pack_entry_kind(main: bool) -> object:
     import enum
 
+    if main:
+        return enum.Enum(
+            "PackEntryKind",
+            {"tool": "tool", "resource": "resource", "seed_part": "seed_part"},
+            type=str,
+        )
+    return enum.Enum(
+        "PackEntryKind", {"tool": "tool", "resource": "resource"}, type=str
+    )
+
+
+def _install_pack_shapes(monkeypatch: pytest.MonkeyPatch, *, main: bool) -> None:
+    """Structural doubles of ``PackEntryKind`` and ``PackImportReceipt``: pinned or ``main``."""
     from medulla.generated import models
     from pydantic import BaseModel
 
-    members = {"tool": "tool", "resource": "resource"}
-    if main:
-        members["seed_part"] = "seed_part"
-    kind = enum.Enum("PackEntryKind", members, type=str)
+    kind = _pack_entry_kind(main)
 
     class Receipt(BaseModel):
         connector: str
@@ -319,7 +329,7 @@ async def test_seed_parts_refuse_unavailable_on_the_pinned_release(
             client=object(),
             commons=object(),
             pack=_seeded_pack(),
-            action_policies=object(),
+            action_policies=ActionPolicies(),
             pack_import_authority=pack_import_authority,
         )
 
@@ -381,7 +391,7 @@ async def test_seed_parts_reach_pack_import_on_the_main_shape(
     monkeypatch.setattr(
         semantic_provisioning, "session_context", lambda session: {"tenant": "t"}
     )
-    session = types.SimpleNamespace(graph="g", with_graph=lambda graph: session)
+    session: Any = types.SimpleNamespace(graph="g", with_graph=lambda graph: session)
     pack = _seeded_pack()
     assert [str(e.uri) for e in seed_part_entries(pack)] == [
         "seed://identity",
@@ -396,7 +406,7 @@ async def test_seed_parts_reach_pack_import_on_the_main_shape(
             client=types.SimpleNamespace(),
             commons=object(),
             pack=pack,
-            action_policies=object(),
+            action_policies=ActionPolicies(),
             pack_import_authority=lambda *a, **k: object(),
             bind_graph=lambda graph: contextlib.nullcontext(),
         )

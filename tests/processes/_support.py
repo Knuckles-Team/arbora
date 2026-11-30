@@ -126,7 +126,8 @@ class ProcessEngine:
 
     def __init__(self, *, arm: str = "x1", tenant: str = "tenant:one") -> None:
         self.journal = _Journal()
-        self.arm, self.tenant, self.sent = arm, tenant, []
+        self.arm, self.tenant = arm, tenant
+        self.sent: list[tuple[str, dict[str, Any]]] = []
 
     async def send(
         self, _context: Any, method: str, params: dict[str, Any], **_k: Any

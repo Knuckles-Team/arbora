@@ -40,7 +40,7 @@ def _fixture_server() -> FastMCP:
     server: FastMCP = FastMCP("demo")
 
     @server.tool(
-        annotations=ToolAnnotations(readOnlyHint=True),
+        annotations=ToolAnnotations.model_validate({"readOnlyHint": True}),
         meta=source_meta(
             source_id="items",
             record_type="Item",

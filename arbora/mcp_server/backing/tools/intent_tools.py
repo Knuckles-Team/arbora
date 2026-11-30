@@ -38,7 +38,7 @@ import functools
 import inspect
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import partial
 from types import MappingProxyType
 from typing import Any
@@ -747,7 +747,7 @@ async def _host_dispatch(
         resolve_operation,
     )
 
-    handlers = {
+    handlers: dict[tuple[str, str], Callable[..., Awaitable[Any]]] = {
         ("act", FLEET_CALL_ACTION): _fleet_call,
         ("manage", APPROVE_ACTION): partial(_approve, caches.intent),
         ("manage", FLEET_LOAD_ACTION): _fleet_load,

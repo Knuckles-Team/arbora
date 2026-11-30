@@ -144,7 +144,9 @@ def test_a_digest_the_harness_computed_over_other_bytes_refuses(
     pinned_config: None,
 ) -> None:
     # The host did not pass ``encode``: the harness digests the bare UTF-8 text.
-    config = replace(held_output_config(REFS, TASK), encode=None)
+    base = held_output_config(REFS, TASK)
+    assert base is not None
+    config = replace(base, encode=None)
     block = harness_block(OUTPUT, config)
     task = _read_task(
         _terminal_authority(
@@ -171,6 +173,7 @@ def test_a_run_without_a_block_stays_held() -> None:
 @pytest.mark.spec("ARBORA-A2A-R022")
 def test_encode_is_the_exact_bytes_the_gate_digests(pinned_config: None) -> None:
     config = held_output_config(REFS, TASK)
+    assert config is not None
     task = A2ATask(
         id=TASK,
         context_id="a2a-context-" + "0" * 64,
@@ -224,10 +227,14 @@ def test_the_run_decision_sets_held_output_for_a_run_that_has_refs(
     owner = SimpleNamespace(held_output=REFS, task_id=TASK, hosted_invocation=None)
     monkeypatch.setattr(agent_runs, "current_native_run", lambda request: owner)
     request = SimpleNamespace(run_id=TASK)
-    plan = agent_runs.decide_run(request, shape_plan=shaped_run_plan)
+    plan = agent_runs.decide_run(
+        request, config=RuntimeConfig(), shape_plan=shaped_run_plan
+    )
     assert plan.harness.held_output.item_ref == "held:one"
     owner.held_output = None
     assert (
-        agent_runs.decide_run(request, shape_plan=shaped_run_plan).harness.held_output
+        agent_runs.decide_run(
+            request, config=RuntimeConfig(), shape_plan=shaped_run_plan
+        ).harness.held_output
         is None
     )

@@ -432,9 +432,9 @@ def test_minter_cannot_substitute_verified_actor_or_tenant(
     app, runtime, audit, journal, _requests, _verified = fixture(monkeypatch)
     real_mint = request_identity.mint_graph_session
 
-    def substitute(actor: ActorContext) -> Any:
+    def substitute(actor: ActorContext, *args: Any) -> Any:
         if mismatch == "actor":
-            return real_mint(replace(actor, actor_id="person:substituted"))
+            return real_mint(replace(actor, actor_id="person:substituted"), *args)
         # An invalid owner response cannot become a caller, even before the
         # GraphSession constructor's own tenant-binding check could apply.
         return SimpleNamespace(actor=actor, tenant="tenant:substituted")

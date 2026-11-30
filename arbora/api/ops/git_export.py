@@ -105,7 +105,7 @@ async def handle_git_pack(
         models=("GitExportPackRequest", "GitExportPackReceipt"),
     )
     try:
-        result = {
+        result: dict[str, Any] = {
             "object_format": str(receipt["object_format"]),
             "pack_ref": str(receipt["pack_ref"]),
             "pack_bytes": int(receipt["pack_bytes"]),

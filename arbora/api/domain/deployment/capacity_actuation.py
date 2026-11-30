@@ -55,12 +55,25 @@ def _answer(record: Mapping[str, Any]) -> str:
     return answer
 
 
+def _inputs_and_params(
+    record: Mapping[str, Any],
+) -> tuple[Mapping[str, Any], list[Any]] | None:
+    """The record's inputs mapping and its params list, or None when either is absent."""
+    inputs = record.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return None
+    params = inputs.get("params")
+    if not isinstance(params, list):
+        return None
+    return inputs, params
+
+
 def _without_observation(record: Mapping[str, Any]) -> Mapping[str, Any]:
     """The record as the caller asked it: the engine-filled observation set aside."""
-    inputs = record.get("inputs")
-    params = inputs.get("params") if isinstance(inputs, Mapping) else None
-    if not isinstance(params, list):
+    found = _inputs_and_params(record)
+    if found is None:
         return record
+    inputs, params = found
     kept = [
         p
         for p in params

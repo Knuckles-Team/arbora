@@ -60,8 +60,8 @@ def test_every_illegal_pair_is_refused_and_names_the_machine() -> None:
 def test_the_initial_state_has_no_terminal_and_every_state_is_reachable() -> None:
     assert install.INITIAL is S.ABSENT
     assert install.TERMINALS == ()
-    reached = {install.INITIAL}
-    frontier = [install.INITIAL]
+    reached: set[S] = {install.INITIAL}
+    frontier: list[S] = [install.INITIAL]
     while frontier:
         here = frontier.pop()
         for (source, _), target in install.INSTALL_EDGES.items():

@@ -7,6 +7,7 @@ from arbora.api.policy.eunomia import PolicyGate
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.mcp_server.serving import register_intent_surface
+from arbora.observability.state import SubsystemWindows
 from arbora.security.process_authority import ProcessAuthority
 
 
@@ -26,6 +27,7 @@ def build() -> FastMCP:
         caller_for_request=lambda: None,
         policy_gate=PolicyGate("none"),
         invoke=_unused_invoke,
+        windows=SubsystemWindows(),
         tools=ToolTable(ProcessAuthority(config=RuntimeConfig())),
     )
     return mcp

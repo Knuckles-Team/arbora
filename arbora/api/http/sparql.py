@@ -99,7 +99,7 @@ class _NotAcceptable(Exception):
     """No served media type satisfies ``Accept``: HTTP 406, no engine call."""
 
 
-def negotiate(accept: str | None, served: dict[str, str]) -> str:
+def negotiate(accept: str | None, served: Mapping[str, str]) -> str:
     """Pick the served media type for ``accept`` (RFC 9110 q-values honoured)."""
 
     default = next(iter(served.values()))
@@ -424,8 +424,8 @@ def mount_sparql_protocol(
             return await read_graph(request, _GRAPH_READ, media, QUERY_OP)
         if request.method == "DELETE":
             return await update(request, "CLEAR DEFAULT")
-        media = GRAPH_TYPES.get(_content_type(request))
-        if media is None:
+        content_media = GRAPH_TYPES.get(_content_type(request))
+        if content_media is None:
             return Response(status_code=415, headers={"Cache-Control": "no-store"})
         try:
             body = await _body(request)
@@ -438,7 +438,9 @@ def mount_sparql_protocol(
             UPDATE_OP,
             {
                 "event_type": RDF_GRAPH_WRITE_EVENT,
-                "query": json.dumps({"media_type": media, "mode": mode, "body": body}),
+                "query": json.dumps(
+                    {"media_type": content_media, "mode": mode, "body": body}
+                ),
             },
             write=True,
         )

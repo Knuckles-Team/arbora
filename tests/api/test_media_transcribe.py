@@ -26,7 +26,8 @@ def _session(monkeypatch: pytest.MonkeyPatch) -> None:
 
 class Speech:
     def __init__(self, refuse: ModalityRefused | None = None) -> None:
-        self.refuse, self.seen = refuse, []
+        self.refuse = refuse
+        self.seen: list[tuple[str, Any, str | None]] = []
 
     async def transcribe(self, part: Any, language: str | None = None) -> Any:
         self.seen.append((part.media_type, part.data, language))

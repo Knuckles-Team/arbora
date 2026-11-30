@@ -284,6 +284,20 @@ def held_block(
     return lift_held_output(result) or stored(engine, task_id)
 
 
+def _decision_wiring(invocation: Any, authority: Any) -> tuple[Any, Any, Any] | None:
+    send = getattr(invocation, "engine_send", None)
+    schema = getattr(invocation, "decision_feature_schema", None)
+    principal = getattr(invocation, "decision_principal", None)
+    if (
+        send is None
+        or schema is None
+        or principal is None
+        or not hasattr(authority, "held_output_source")
+    ):
+        return None
+    return send, schema, principal
+
+
 def bind_held_output(
     authority: Any, invocation: Any, *, critic: Critic | None = None
 ) -> bool:
@@ -295,13 +309,10 @@ def bind_held_output(
     """
     from .engine_decide import build_ask_decide
 
-    send = getattr(invocation, "engine_send", None)
-    schema = getattr(invocation, "decision_feature_schema", None)
-    principal = getattr(invocation, "decision_principal", None)
-    if None in (send, schema, principal) or not hasattr(
-        authority, "held_output_source"
-    ):
+    wiring = _decision_wiring(invocation, authority)
+    if wiring is None:
         return False
+    send, schema, principal = wiring
     authority.held_output_source = HeldOutputSource(
         build_ask_decide(
             send,

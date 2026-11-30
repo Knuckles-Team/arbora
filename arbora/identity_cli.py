@@ -20,14 +20,14 @@ def process_environment() -> Environment:
     """The composition-owned engine client under Arbora's own process session."""
     from arbora.core.settings import RuntimeConfig, config_dir
     from arbora.identity.composition import build_engine_identity_ports
-    from arbora.mcp_server import bootstrap, runtime
+    from arbora.mcp_server import bootstrap
     from arbora.mcp_server.served_engine import EngineHandles
     from arbora.security.anonymous import session_context
     from arbora.security.key_cache import JwksCache
 
     # This one-shot CLI is its own composition root and owns its key cache.
     runtime_config = RuntimeConfig()
-    session = runtime._mint_process_session(
+    session = bootstrap._mint_process_session(
         "http", JwksCache(runtime_config), runtime_config
     )
     # This one-shot CLI is its own composition root and owns its engine.

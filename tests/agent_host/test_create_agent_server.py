@@ -171,21 +171,45 @@ def test_terminal_launch_refusals_carry_their_codes() -> None:
             await receive()
             await send({"type": "lifespan.shutdown.complete"})
 
-    common = dict(app=app, session=object(), bind_host="127.0.0.1", port=0)
+    session = object()
     with pytest.raises(HostLaunchRefused) as absent:
-        hosts.start(host_instance="h0", authority=None, **common)
+        hosts.start(
+            host_instance="h0",
+            authority=None,
+            app=app,
+            session=session,
+            bind_host="127.0.0.1",
+            port=0,
+        )
     assert absent.value.code == "HOST_AUTHORITY_ABSENT"
-    first = hosts.start(host_instance="h1", authority=object(), **common)
+    first = hosts.start(
+        host_instance="h1",
+        authority=object(),
+        app=app,
+        session=session,
+        bind_host="127.0.0.1",
+        port=0,
+    )
     try:
         with pytest.raises(HostLaunchRefused) as duplicate:
-            hosts.start(host_instance="h1", authority=object(), **common)
+            hosts.start(
+                host_instance="h1",
+                authority=object(),
+                app=app,
+                session=session,
+                bind_host="127.0.0.1",
+                port=0,
+            )
         assert duplicate.value.code == "HOST_DUPLICATE_INSTANCE"
         taken = int(first.endpoint.rsplit(":", 1)[1])
         with pytest.raises(HostLaunchRefused) as bind:
             hosts.start(
                 host_instance="h2",
                 authority=object(),
-                **{**common, "port": taken},
+                app=app,
+                session=session,
+                bind_host="127.0.0.1",
+                port=taken,
             )
         assert bind.value.code == "HOST_BIND_FAILED"
         assert supervisor.running() == (f"{HTTP_THREAD_NAME}:h1",)

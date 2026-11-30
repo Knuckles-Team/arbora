@@ -48,16 +48,16 @@ def test_request_requires_model_profile_and_task_class() -> None:
         "model_profile_ref": "p",
         "task_class": "t",
     }
-    ToolSubsetAdmissionRequest(**base)
+    ToolSubsetAdmissionRequest.model_validate(base)
     for missing in ("model_profile_ref", "task_class"):
         with pytest.raises(ValidationError):
-            ToolSubsetAdmissionRequest(
-                **{k: v for k, v in base.items() if k != missing}
+            ToolSubsetAdmissionRequest.model_validate(
+                {k: v for k, v in base.items() if k != missing}
             )
         with pytest.raises(ValidationError):
-            ToolSubsetAdmissionRequest(**{**base, missing: ""})
+            ToolSubsetAdmissionRequest.model_validate({**base, missing: ""})
         with pytest.raises(ValidationError):
-            ToolSubsetAdmissionRequest(**{**base, missing: "x" * 513})
+            ToolSubsetAdmissionRequest.model_validate({**base, missing: "x" * 513})
 
 
 @pytest.mark.spec("ARBORA-A2A-R016.3")
@@ -439,6 +439,6 @@ def test_admission_forwards_the_requested_lifetime_to_the_decider() -> None:
 
     for lifetime in (None, 30_000):
         asked = request().model_copy(update={"valid_for_ms": lifetime})
-        asyncio.run(admit_tool_subset(asked, Recording()))  # type: ignore[arg-type]
+        asyncio.run(admit_tool_subset(asked, Recording()))
     assert "valid_for_ms" not in seen[0]
     assert seen[1]["valid_for_ms"] == 30_000

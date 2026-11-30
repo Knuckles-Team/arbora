@@ -130,7 +130,10 @@ def test_the_served_host_composes_the_operator_audit_port() -> None:
     from arbora.mcp_server.served_invocation import _with_operator_audit
 
     composed = _with_operator_audit({})
+    assert composed is not None
     assert isinstance(composed["operator_audit"], EngineOperatorAudit)
     own = object()
-    assert _with_operator_audit({"operator_audit": own})["operator_audit"] is own
+    rebound = _with_operator_audit({"operator_audit": own})
+    assert rebound is not None
+    assert rebound["operator_audit"] is own
     assert _with_operator_audit(None) is None

@@ -128,10 +128,13 @@ async def test_served_policy_request_reaches_engine_port_and_absent_producer_ref
     registry = get_registry()
     for op_id in ("policy.create", "policy.update", "policy.retire"):
         op = registry.get(op_id)
+        assert op is not None
         assert op.confirm is Confirm.PLAN and op.effect is Effect.WRITE
         assert op.scopes == {"agent:decision-write"}
         assert op.idempotency.name == "KEY_REQUIRED"
-    assert registry.get("policy.review.approve").confirm is Confirm.PLAN
+    approve = registry.get("policy.review.approve")
+    assert approve is not None
+    assert approve.confirm is Confirm.PLAN
     from arbora.api.invoke.pipeline_services import _declared_owners
 
     owners = _declared_owners()

@@ -183,6 +183,7 @@ async def _inbound(platform: str, monkeypatch: pytest.MonkeyPatch) -> None:
         )
         await backend.enqueue_inbound(event)
     elif backend.inbound_mode == "poll":
+        assert sample is not None
 
         async def poll_once() -> list[dict[str, Any]]:
             return [sample]

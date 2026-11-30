@@ -71,6 +71,19 @@ def _idempotency_key(spec: Any, caller: Any) -> str | None:
     return str(getattr(caller, "request_id", "") or "") or None
 
 
+def _mapped_operation(projection: Any, resolved: Any, action: str) -> tuple[str, Any]:
+    """The registered operation a served action maps to, with its spec."""
+    operation = resolved.operation
+    spec = None if operation is None else projection.registry.get(operation)
+    if spec is None or operation is None:
+        raise ArboraRefusal(
+            code=ArboraErrorCode.UNKNOWN_OP,
+            message=f"Mapped operation {resolved.operation!r} is not registered",
+            details={"action": action, "operation": resolved.operation},
+        )
+    return operation, spec
+
+
 async def invoke_legacy_action(
     action: str,
     arguments: Mapping[str, Any],
@@ -103,17 +116,11 @@ async def invoke_legacy_action(
             message="A verified caller is required",
             details={"action": action},
         )
-    spec = projection.registry.get(resolved.operation)
-    if spec is None:
-        raise ArboraRefusal(
-            code=ArboraErrorCode.UNKNOWN_OP,
-            message=f"Mapped operation {resolved.operation!r} is not registered",
-            details={"action": action, "operation": resolved.operation},
-        )
+    operation, spec = _mapped_operation(projection, resolved, action)
     envelope = await invoke_and_render(
         projection,
         caller,
-        resolved.operation,
+        operation,
         operation_params(resolved, arguments, spec),
         plan_ref=None,
         idempotency_key=_idempotency_key(spec, caller),

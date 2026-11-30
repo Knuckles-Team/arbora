@@ -136,7 +136,7 @@ class EngineSecurityEvaluation:
     ) -> EvaluationCatalog:
         from medulla import decision_client as dc
 
-        params = [dc.param("goal_text", "text", goal.text)]
+        params: list[Mapping[str, Any]] = [dc.param("goal_text", "text", goal.text)]
         if categories:
             params.append(dc.param("target_categories", "iri_list", list(categories)))
         request = question_request(

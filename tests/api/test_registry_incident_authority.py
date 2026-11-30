@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from arbora.api.ops.registry_factory import get_registry
@@ -19,6 +21,12 @@ ENGINE_INCIDENT_METHODS = frozenset(
 )
 
 
+def _engine_service(op: Any) -> str:
+    """The engine service an operation is bound to; the caller asserts it is an engine binding."""
+    assert isinstance(op.binding, EgMethod)
+    return op.binding.service
+
+
 @pytest.mark.spec("ARBORA-OPS-R069")
 def test_no_local_incident_writer() -> None:
     registry = get_registry()
@@ -32,8 +40,8 @@ def test_no_local_incident_writer() -> None:
         assert op.id.startswith("eg."), f"{op.id} is not an engine binding"
         assert isinstance(op.binding, EgMethod), f"{op.id} has a local handler"
     served = {
-        op.binding.service
-        for op in incident_ops
-        if op.binding.service.startswith("Incident")
+        service
+        for service in map(_engine_service, incident_ops)
+        if service.startswith("Incident")
     }
     assert served == ENGINE_INCIDENT_METHODS

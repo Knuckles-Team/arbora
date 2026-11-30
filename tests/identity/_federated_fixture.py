@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -192,7 +193,7 @@ def _world(monkeypatch: pytest.MonkeyPatch, reader: Any = ...) -> SimpleNamespac
     engine = Engine()
     transport = Transport(engine)
     reader = Reader() if reader is ... else reader
-    audit: list[dict[str, str]] = []
+    audit: list[Mapping[str, str]] = []
     monkeypatch.setattr(security, "send_identity", engine.send)
     monkeypatch.setattr(security, "decode_identity", lambda response: None)
     federation = Federation(

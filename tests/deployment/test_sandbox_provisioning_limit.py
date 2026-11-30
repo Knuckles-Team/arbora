@@ -74,7 +74,7 @@ def test_a_spent_budget_maps_to_provisioning_rate_limited_with_the_wait() -> Non
         kind="connector_pack_import", target="arbora", params={}, source="arbora"
     )
     with pytest.raises(ProvisioningRateLimited) as refused:
-        _require_receipt(policy, request)  # type: ignore[arg-type]
+        _require_receipt(policy, request)
 
     detail = refusal_detail(refused.value)
     assert detail["error_code"] == "PROVISIONING_RATE_LIMITED"

@@ -43,9 +43,11 @@ def _principal_kind() -> str:
     from arbora.security.session import current_session
 
     kind = getattr(getattr(current_session(), "actor", None), "actor_type", None)
-    return {ActorType.HUMAN: "human", ActorType.AUTOMATED_SERVICE: "service"}.get(
-        kind, str(kind)
-    )
+    labels: dict[object, str] = {
+        ActorType.HUMAN: "human",
+        ActorType.AUTOMATED_SERVICE: "service",
+    }
+    return labels.get(kind, str(kind))
 
 
 def stream_buffer_events(config: object) -> int:

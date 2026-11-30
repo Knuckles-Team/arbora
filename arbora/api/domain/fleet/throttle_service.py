@@ -506,18 +506,24 @@ class ModelCapacityGate:
             return _FALLBACK_MODEL
         if not isinstance(answer, Mapping):
             return _FALLBACK_MODEL
-        limit, slots = answer.get("effective_limit"), answer.get("granted")
+        limit = _count(answer.get("effective_limit"))
+        slots = _count(answer.get("granted"))
         breaker = answer.get("breaker")
-        valid = (
-            type(limit) is int
-            and type(slots) is int
-            and limit >= 0
-            and slots >= 0
-            and breaker in {"closed", "half_open", "open"}
-        )
-        if not valid:
+        if (
+            limit is None
+            or slots is None
+            or limit < 0
+            or slots < 0
+            or breaker not in {"closed", "half_open", "open"}
+        ):
             return _FALLBACK_MODEL
-        return ModelCapacity(int(limit), str(breaker), int(slots))
+        return ModelCapacity(limit, str(breaker), slots)
+
+
+def _count(value: object) -> int | None:
+    if type(value) is int:
+        return value
+    return None
 
 
 _FALLBACK_MODEL = ModelCapacity(FALLBACK_MODEL_LIMIT, "closed", FALLBACK_MODEL_LIMIT)

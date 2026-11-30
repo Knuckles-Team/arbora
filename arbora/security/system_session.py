@@ -125,7 +125,7 @@ def _mint_local_process_authority(grant: LocalProcessGrant) -> GraphSession:
         public_jwks,
         issuer=_LOCAL_PROCESS_ISSUER,
         audience=_LOCAL_PROCESS_AUDIENCE,
-        algorithms=DEFAULT_JWT_ALGORITHMS,
+        algorithms=list(DEFAULT_JWT_ALGORITHMS),
     )
     del token
     # The proof key and token are destroyed, but their validated expiry remains

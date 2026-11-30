@@ -6,12 +6,14 @@ import pytest
 
 from arbora.security.bearer import BearerVerificationProfile, VerifiedBearer
 
-PROFILE = {"issuer": "https://i.example.test", "audience": "api", "key_authority": "k"}
+ISSUER = "https://i.example.test"
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R017.3")
 def test_profile_and_verified_bearer_round_trip_and_refuse_blank_tenant() -> None:
-    profile = BearerVerificationProfile(**PROFILE)
+    profile = BearerVerificationProfile(
+        issuer=ISSUER, audience="api", key_authority="k"
+    )
     assert profile.algorithms == ("RS256",)
     assert profile.max_lifetime_seconds == 300
     assert profile.tenant_claim == "tenant_id"
@@ -21,12 +23,21 @@ def test_profile_and_verified_bearer_round_trip_and_refuse_blank_tenant() -> Non
     assert bearer.session_ref is None and bearer.tenant == "t"
     with pytest.raises(ValueError, match="BEARER_TENANT_MISSING"):
         VerifiedBearer(subject="usr:a", tenant=" ", client="", scopes=(), expires_at=1)
-    for bad in (
-        {"algorithms": ("HS256",)},
-        {"max_lifetime_seconds": 301},
-        {"max_lifetime_seconds": 0},
-        {"tenant_claim": ""},
-        {"issuer": ""},
-    ):
-        with pytest.raises(ValueError, match="BEARER_PROFILE_INVALID"):
-            BearerVerificationProfile(**{**PROFILE, **bad})
+    with pytest.raises(ValueError, match="BEARER_PROFILE_INVALID"):
+        BearerVerificationProfile(
+            issuer=ISSUER, audience="api", key_authority="k", algorithms=("HS256",)
+        )
+    with pytest.raises(ValueError, match="BEARER_PROFILE_INVALID"):
+        BearerVerificationProfile(
+            issuer=ISSUER, audience="api", key_authority="k", max_lifetime_seconds=301
+        )
+    with pytest.raises(ValueError, match="BEARER_PROFILE_INVALID"):
+        BearerVerificationProfile(
+            issuer=ISSUER, audience="api", key_authority="k", max_lifetime_seconds=0
+        )
+    with pytest.raises(ValueError, match="BEARER_PROFILE_INVALID"):
+        BearerVerificationProfile(
+            issuer=ISSUER, audience="api", key_authority="k", tenant_claim=""
+        )
+    with pytest.raises(ValueError, match="BEARER_PROFILE_INVALID"):
+        BearerVerificationProfile(issuer="", audience="api", key_authority="k")

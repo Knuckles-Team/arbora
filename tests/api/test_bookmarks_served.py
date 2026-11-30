@@ -19,7 +19,7 @@ from arbora.pin_lag import medulla as pin_lag
 from tests.api._lane_double import EngineDouble, context
 
 OPS = {op.id: op for op in bookmarks.operations()}
-SEARCH = {
+SEARCH: dict[str, Any] = {
     "query_embedding": [0.1, 0.2],
     "source_ids": ["import:1"],
     "max_hits": 50,

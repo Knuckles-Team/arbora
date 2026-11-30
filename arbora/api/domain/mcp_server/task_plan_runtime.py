@@ -8,10 +8,11 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from importlib import import_module
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import Agent
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
@@ -244,13 +245,19 @@ def _planning_limits(config: Any, budget: Any) -> tuple[int, int]:
     return requests, tokens
 
 
+class ModelResolver(Protocol):
+    """The host's model provider: a model id and the runtime config, to a model."""
+
+    def __call__(self, model_id: str, *, config: Any) -> Any: ...
+
+
 async def admitted_run_plan(
     request: Any,
     base: Any,
     owner: Any,
     *,
     current_native_run: Callable[[Any], Any],
-    resolve_model: Callable[..., Any],
+    resolve_model: ModelResolver,
 ) -> Any:
     """Only the private host scope may enable this execution path.
 
@@ -279,7 +286,7 @@ async def admitted_run_plan(
                 output_type=str,
                 retries=0,
                 instructions=PLANNER_INSTRUCTIONS,
-                model_settings={"max_tokens": min(tokens, 16384)},
+                model_settings=ModelSettings(max_tokens=min(tokens, 16384)),
             )
             result = await planner.run(
                 request.task,

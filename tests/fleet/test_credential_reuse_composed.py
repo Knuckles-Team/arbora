@@ -33,7 +33,7 @@ from tests._support import FakeSecretsBackend
 from tests.fleet.catalog_fixture import _NeverRead
 
 URL = "https://protected-mcp.example.com/mcp"
-PROVIDER = {
+PROVIDER: dict[str, Any] = {
     "provider_id": "acme",
     "resource_url": URL,
     "client_id": "mux-public-client",
