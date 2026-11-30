@@ -226,7 +226,7 @@ class UsageIndexProjection(_common.Params):
     value: dict[str, Any]
 
 
-#: The engine method of the run-trace measure (MEDULLA-ORCH-VOCAB-R811.1, R811.1.1).
+#: The engine method of the run-trace measure (MEDULLA-ORCH-VOCAB-R820.1, R820.1.1).
 INDEX_METHOD = "RunMetrics"
 
 
