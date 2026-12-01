@@ -66,10 +66,14 @@ def test_only_changed_resources_import() -> None:
 def test_onboarding_records_the_contract_and_the_changed_keys() -> None:
     from types import SimpleNamespace
 
+    from medulla.generated.connector_pack import PackEntryKind
+
     from arbora.fleet.onboarding import FleetOnboarding
 
     def entry(uri: str, body: bytes) -> SimpleNamespace:
-        return SimpleNamespace(uri=uri, body=body, kind="resource", name=uri)
+        return SimpleNamespace(
+            uri=uri, body=body, kind=PackEntryKind.RESOURCE, name=uri
+        )
 
     def pack(manifest: bytes) -> SimpleNamespace:
         entries = [
@@ -78,7 +82,7 @@ def test_onboarding_records_the_contract_and_the_changed_keys() -> None:
         ]
         return SimpleNamespace(archive=SimpleNamespace(entries=entries))
 
-    host: Any = SimpleNamespace(contracts={}, surfaces={"crm": {}})
+    host = SimpleNamespace(contracts={}, surfaces={"crm": {}})
     record = FleetOnboarding._record_contract
     record(host, "crm", pack(b"v1"))
     assert host.surfaces["crm"]["contract"]["changed"] == [
@@ -96,7 +100,6 @@ def test_onboarding_records_the_contract_and_the_changed_keys() -> None:
 import types  # noqa: E402
 
 from arbora import semantic_provisioning  # noqa: E402
-from arbora.access.action_policy import ActionPolicies  # noqa: E402
 from arbora.api.contracts import pack_import_authority  # noqa: E402
 from arbora.fleet.connect_contract import ContractRefused  # noqa: E402
 from arbora.fleet.declarations import Declarations  # noqa: E402
@@ -105,18 +108,56 @@ from arbora.fleet.onboarding_capture import FleetEndpoint
 
 
 def contract_pack(seed: bytes | None = b"seed-v1", manifest: bytes = b"m1"):
+    import hashlib
+
+    from medulla.connector_pack import PackAnnotations
+    from medulla.generated.connector_pack import PackEntryKind, PackSection
+
+    def _section(body: bytes) -> PackSection:
+        return PackSection(
+            length=len(body),
+            offset=0,
+            sha256=hashlib.sha256(body).hexdigest(),
+        )
+
+    _annotations = PackAnnotations()
+
     entries = [
         types.SimpleNamespace(
-            kind="resource", name="n", uri="connector://resources", body=manifest
+            kind=PackEntryKind.RESOURCE,
+            name="n",
+            uri="connector://resources",
+            media_type="application/manifest",
+            body=_section(manifest),
+            input_schema=None,
+            output_schema=None,
+            annotations=_annotations,
+            references=[],
         ),
         types.SimpleNamespace(
-            kind="resource", name="n", uri="ontology:crm", body=b"<ttl>"
+            kind=PackEntryKind.RESOURCE,
+            name="n",
+            uri="ontology:crm",
+            media_type="text/turtle",
+            body=_section(b"<ttl>"),
+            input_schema=None,
+            output_schema=None,
+            annotations=_annotations,
+            references=[],
         ),
     ]
     if seed is not None:
         entries.append(
             types.SimpleNamespace(
-                kind="resource", name="n", uri="seed://identity", body=seed
+                kind=PackEntryKind.RESOURCE,
+                name="n",
+                uri="seed://identity",
+                media_type="application/octet-stream",
+                body=_section(seed),
+                input_schema=None,
+                output_schema=None,
+                annotations=_annotations,
+                references=[],
             )
         )
     return types.SimpleNamespace(
@@ -261,9 +302,14 @@ def test_section_length_bounds_the_resource() -> None:
 
 
 def _seeded_pack() -> types.SimpleNamespace:
+    from medulla.generated.connector_pack import PackEntryKind
+
     entries = [
         types.SimpleNamespace(
-            kind="resource", name="n", uri="connector://resources", body=b"m1"
+            kind=PackEntryKind.RESOURCE,
+            name="n",
+            uri="connector://resources",
+            body=b"m1",
         ),
         *(
             types.SimpleNamespace(
@@ -277,26 +323,17 @@ def _seeded_pack() -> types.SimpleNamespace:
     )
 
 
-def _pack_entry_kind(main: bool) -> object:
-    import enum
-
-    if main:
-        return enum.Enum(
-            "PackEntryKind",
-            {"tool": "tool", "resource": "resource", "seed_part": "seed_part"},
-            type=str,
-        )
-    return enum.Enum(
-        "PackEntryKind", {"tool": "tool", "resource": "resource"}, type=str
-    )
-
-
 def _install_pack_shapes(monkeypatch: pytest.MonkeyPatch, *, main: bool) -> None:
     """Structural doubles of ``PackEntryKind`` and ``PackImportReceipt``: pinned or ``main``."""
+    import enum
+
     from medulla.generated import models
     from pydantic import BaseModel
 
-    kind = _pack_entry_kind(main)
+    members = {"tool": "tool", "resource": "resource"}
+    if main:
+        members["seed_part"] = "seed_part"
+    kind = enum.Enum("PackEntryKind", members, type=str)
 
     class Receipt(BaseModel):
         connector: str
@@ -329,7 +366,7 @@ async def test_seed_parts_refuse_unavailable_on_the_pinned_release(
             client=object(),
             commons=object(),
             pack=_seeded_pack(),
-            action_policies=ActionPolicies(),
+            action_policies=object(),
             pack_import_authority=pack_import_authority,
         )
 
@@ -391,7 +428,7 @@ async def test_seed_parts_reach_pack_import_on_the_main_shape(
     monkeypatch.setattr(
         semantic_provisioning, "session_context", lambda session: {"tenant": "t"}
     )
-    session: Any = types.SimpleNamespace(graph="g", with_graph=lambda graph: session)
+    session = types.SimpleNamespace(graph="g", with_graph=lambda graph: session)
     pack = _seeded_pack()
     assert [str(e.uri) for e in seed_part_entries(pack)] == [
         "seed://identity",
@@ -406,7 +443,7 @@ async def test_seed_parts_reach_pack_import_on_the_main_shape(
             client=types.SimpleNamespace(),
             commons=object(),
             pack=pack,
-            action_policies=ActionPolicies(),
+            action_policies=object(),
             pack_import_authority=lambda *a, **k: object(),
             bind_graph=lambda graph: contextlib.nullcontext(),
         )

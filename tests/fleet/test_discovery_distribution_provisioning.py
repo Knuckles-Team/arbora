@@ -195,7 +195,7 @@ def test_one_request_traverses_discovery_to_skill(sdk: Any) -> None:
 
 @pytest.mark.spec("ARBORA-FLEET-R027.4")
 def test_denials_have_no_effect(sdk: Any) -> None:
-    cases: dict[str, dict[str, Any]] = {
+    cases = {
         "SKILL_NOT_FOUND": {"skills": ()},
         "PRODUCER_UNAVAILABLE": {"down": True},
         "SCHEMA_INCOMPATIBLE": {"decision": replace(DECISION, schema_digest="z" * 64)},
