@@ -26,6 +26,20 @@ def enabled() -> bool:
 
 
 BANNER = "Arbora is running in unsecured loopback mode."
+# Production operators must acknowledge that anonymous mode has NO auth,
+# NO encryption, and access is limited to the loopback interface only.
+# Setting this mode in production is a critical security risk.
+_PRODUCTION_BLOCKER = """
+CRITICAL SECURITY WARNING:
+auth_mode=none has been configured. This mode:
+  - Has ZERO authentication or authorization
+  - Has ZERO encryption (unless TLS is configured externally)
+  - Exposes all operations to any loopback-connected process
+  - CANNOT be safely used in production
+
+Production deployments MUST use auth_mode=authenticated or auth_mode=oidc.
+This mode is for local development / single-user environments only.
+"""
 
 
 def indicator(runtime: RuntimeConfig) -> dict[str, str]:
@@ -75,7 +89,8 @@ def validate_startup(args: Any, runtime: RuntimeConfig) -> None:
     import logging
 
     logging.getLogger(__name__).warning(
-        "UNSECURED local anonymous mode: no credentials, loopback access only"
+        "UNSECURED local anonymous mode: no credentials, loopback access only\n%s",
+        _PRODUCTION_BLOCKER.strip(),
     )
 
 
