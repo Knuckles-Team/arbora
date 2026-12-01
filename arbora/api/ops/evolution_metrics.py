@@ -3,7 +3,7 @@
 ``evolution.proposals.metrics`` measures one technique under one arm and one
 configuration: the latency, cost and score of the three together are three
 engine ``RunMetrics`` queries over the same ``technique``, ``arm`` and
-``config_digest`` filter (MEDULLA-ORCH-VOCAB-R811.1.1). Medulla owns the run
+``config_digest`` filter (MEDULLA-ORCH-VOCAB-R820.1.1). Medulla owns the run
 traces and does the aggregation; arbora forwards each query as the verified
 caller and returns the answers as they came. A population that matches nothing
 or reports no such counter stays abstained, never zero. A pin that predates the

@@ -432,7 +432,7 @@ Missing producer implementation must remain unavailable. Definitions and planned
 
 #### ARBORA-OPS-R061: run-trace measure projection
 
-1. Bind the Arbora read to the engine `RunMetrics` method with its technique extension (MEDULLA-ORCH-VOCAB-R811.1, R811.1.1). Derive the tenant only from verified caller claims. Pass the `query` (`cost`, `tokens`, `latency`, `score`, `solved`), the `group_by`, the optional window and the `technique`, `arm` and `config_digest` filters. No `RunTraceUsage` or `EvolutionTraceMetrics` method is used.
+1. Bind the Arbora read to the engine `RunMetrics` method with its technique extension (MEDULLA-ORCH-VOCAB-R820.1, R820.1.1). Derive the tenant only from verified caller claims. Pass the `query` (`cost`, `tokens`, `latency`, `score`, `solved`), the `group_by`, the optional window and the `technique`, `arm` and `config_digest` filters. No `RunTraceUsage` or `EvolutionTraceMetrics` method is used.
 2. Keep the closed `UsageIndexQuery` and `UsageIndexProjection` models in `arbora/api/ops/usage.py` and the distinct `usage.index.query` port beside `usage.read`. Use the existing `usage:read`, `build_tenant_read_op`, `get_registry` and shared invoke. `runs.metrics` (R021.4.3/.4) serves the same engine method to the run reader.
 3. Return the engine answer unchanged. A population that matches nothing or reports no such counter abstains; arbora never turns an abstention into a zero. Arbora does no arithmetic.
 4. `evolution.proposals.metrics` (R059) is three of these queries over one filter. Served proof compares each answer with an independent ledger and exercises the pin-lag, foreign-tenant, abstention and malformed-answer refusals.
