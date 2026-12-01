@@ -31,6 +31,10 @@ This plan serves the rows of `ARBORA-DEPLOY` in requirements.md. It covers porta
 - `specs/portable-deployment/` (existing): spec, requirements, plan, tasks, test-spec and checklist.
 - Code paths: each row names its files in its `Shape:` sentence. This plan adds no other path.
 
+## Seams
+
+- [contracts/city-sandbox.md](contracts/city-sandbox.md): the fixture fleet, scenario, city route and refusal codes shared between scion-sdk and arbora (`ARBORA-DEPLOY-R019.7`, `R019.8`, `R019.9`, `R022`).
+
 ## Phase 0: Research
 
 No unknowns remain. The sections below record the earlier research and decisions.
@@ -322,9 +326,3 @@ Publish the reviewed unique-record correction as a new patch version using the c
 ### Medulla companion rows (2026-10-28)
 
 - `ARBORA-DEPLOY-R017.17`: Plan the Arbora-owned part and its link to the Medulla row in requirements.md.
-
-## Amendments
-
-### 2026-12-01 — `contracts/city-sandbox.md`
-
-A contract file was added to the `contracts/` subdirectory but was not listed in an amendments entry. This entry references it.
