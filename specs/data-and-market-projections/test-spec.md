@@ -158,3 +158,5 @@ Each active row has one planned or existing proving test. A test that does not y
 | `ARBORA-DATA-MARKET-R009.5` | `tests/api/test_finance_import_served.py::test_preview_reports_mapping_and_row_errors_without_cell_contents` |
 | `ARBORA-DATA-MARKET-R009.6` | `tests/api/test_finance_import_served.py::test_commit_is_idempotent_by_digest_and_refuses_errors` |
 | `ARBORA-DATA-MARKET-R009.7` | `tests/api/test_markets_app_served.py::test_markets_journey_over_mcp_and_http` (planned) |
+| `ARBORA-DATA-MARKET-R009.8` | `tests/api/test_payments_ledger.py::test_ledger_entries_are_closed_and_carry_refusal_code_without_write_path` (planned) |
+| `ARBORA-DATA-MARKET-R009.9` | `tests/finance/test_read_models.py::test_market_item_carries_class_key_or_null_and_list_filters_by_it` (planned) |
