@@ -322,3 +322,9 @@ Publish the reviewed unique-record correction as a new patch version using the c
 ### Medulla companion rows (2026-10-28)
 
 - `ARBORA-DEPLOY-R017.17`: Plan the Arbora-owned part and its link to the Medulla row in requirements.md.
+
+## Amendments
+
+### 2026-12-01 — `contracts/city-sandbox.md`
+
+A contract file was added to the `contracts/` subdirectory but was not listed in an amendments entry. This entry references it.
