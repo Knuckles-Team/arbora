@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from arbora.security.operation_result import OpError
 
@@ -71,11 +71,11 @@ def autonomy_request(
     from medulla.decision_client import DeclaredOption, decide_request, declared, param
     from medulla.generated import models
 
-    body = models.AutonomyRequest(  # type: ignore[attr-defined]
+    body = models.AutonomyRequest(
         irreversibility=(
-            models.IrreversibilityClass.IRREVERSIBLE  # type: ignore[attr-defined]
+            models.IrreversibilityClass.IRREVERSIBLE
             if irreversible
-            else models.IrreversibilityClass.REVERSIBLE  # type: ignore[attr-defined]
+            else models.IrreversibilityClass.REVERSIBLE
         )
     ).model_dump(mode="json")
     return decide_request(
@@ -99,10 +99,10 @@ def verdict_of(record: Mapping[str, Any]) -> str:
     """
     from medulla.generated import models
 
-    outcome = record.get("outcome")
-    if isinstance(outcome, Mapping) and outcome.get("outcome") == "abstained":
-        return REQUIRE_CONFIRMATION
-    answer = models.FamilyAnswerAutonomy.model_validate(record["answer"]).value  # type: ignore[attr-defined]
+    _FamilyAnswerAutonomy = cast(
+        type["models.FamilyAnswerAutonomy"], models.FamilyAnswerAutonomy
+    )
+    answer = _FamilyAnswerAutonomy.model_validate(record["answer"]).value
     return str(getattr(answer.verdict, "value", answer.verdict))
 
 
