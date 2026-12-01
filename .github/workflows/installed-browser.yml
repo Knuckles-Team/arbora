@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Knuckles-Team/overstory
-          ref: bb3314275c429212328d7ac19cb5619a0b3c610f
+          ref: 6a6a6301aa916938a47e28fad676bc8d779ca1c2
           path: candidate-overstory
           persist-credentials: false
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -108,7 +108,7 @@ jobs:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
           PYTEST_ADDOPTS: ''
           QUALIFICATION_ARBORA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-          QUALIFICATION_OVERSTORY_COMMIT: bb3314275c429212328d7ac19cb5619a0b3c610f
+          QUALIFICATION_OVERSTORY_COMMIT: 6a6a6301aa916938a47e28fad676bc8d779ca1c2
           QUALIFICATION_VAULT_BINARY: ${{ runner.temp }}/browser-bin/vault
           QUALIFICATION_BROWSER_SCRIPT: ${{ github.workspace }}/candidate-overstory/browser-qualification.mjs
           QUALIFICATION_OUTPUT: ${{ runner.temp }}/browser-public

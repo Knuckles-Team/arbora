@@ -137,11 +137,12 @@ async def test_resolution_lists_the_path_grants_of_the_verified_principal(
     assert await grants.resolve_verified_grant(bare) is None
     assert len(sent) == 1
     # Read-only grants, stored denies and an empty answer are no grant.
-    for none in (
+    empty_answers: tuple[dict[str, Any], ...] = (
         {"grants": [_path_grant("src", write=False)]},
         {"grants": []},
         {},
-    ):
+    )
+    for none in empty_answers:
         answer.clear()
         answer.update(none)
         assert await grants.resolve_verified_grant(composed) is None

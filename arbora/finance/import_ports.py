@@ -49,7 +49,9 @@ class BlobImportSource:
             if index * CHUNK_BYTES > MAX_IMPORT_BYTES:
                 raise OperationRefused("INVALID_ARGUMENT", {"field": "artifact"})
             part = await handle_bundle_download(
-                context, {"bundle_ref": artifact, "index": index}, None
+                context,
+                {"bundle_ref": artifact, "index": index},
+                None,  # type: ignore[arg-type]
             )
             chunks = int(part["chunks"])
             try:
@@ -97,7 +99,12 @@ class EngineActivitySink:
             for activity in activities
         )
         receipt = await KnowledgeIngest(MedullaIngestTransport(context.client)).submit(
-            IngestBinding(connector=CONNECTOR, stream=ACTIVITY_STREAM),
+            IngestBinding(
+                connector=CONNECTOR,
+                stream=ACTIVITY_STREAM,
+                contract_iri="iri:contract:activity",
+                contract_digest="",
+            ),
             ChangeSet(entities=entities),
         )
         return int(receipt.affected_count)

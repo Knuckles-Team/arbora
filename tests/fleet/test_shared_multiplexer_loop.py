@@ -258,8 +258,10 @@ async def test_served_intent_inventory_and_call_preserve_caller_session(
                     audience="test",
                 )
                 with use_actor(actor), use_session(session):
-                    tools = await helpers["list_mcp_server_tools"](server_name="arbora")
-                    assert [tool["name"] for tool in tools] == ["find"]
+                    listed = await helpers["list_mcp_server_tools"](
+                        server_name="arbora"
+                    )
+                    assert [tool["name"] for tool in listed] == ["find"]
                     assert await helpers["call_mcp_tool"](
                         server_name="arbora", tool_name="find", arguments={}
                     ) == {"owner": owner, "tenant": tenant}

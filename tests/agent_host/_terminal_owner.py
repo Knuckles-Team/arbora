@@ -29,7 +29,7 @@ def terminal_owner(
     tmp_path: Path,
     client: Any,
     supervisor: Any,
-    log_runtime: FakeLogRuntime | None = None,
+    log_runtime: Any = None,
 ) -> ConstructionOwner:
     owner = ConstructionOwner(tmp_path)
     owner.configuration = replace(
@@ -47,8 +47,10 @@ def terminal_owner(
         host_log_runtime=log_runtime,
         supervisor=supervisor,
     )
+    binding = owner.binding
+    assert binding is not None
     owner.binding = replace(
-        owner.binding,
+        binding,
         runtime=owner.resources,
         configuration_digest=owner.request.configuration_digest,
     )

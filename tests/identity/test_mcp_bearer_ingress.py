@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -30,11 +31,13 @@ def test_mcp_tool_call_verifies_the_bearer_first(
     )
     claims = {"sub": "person:ada", "tenant_id": "tenant:one", "scope": "kg:read"}
     monkeypatch.setattr(ActorContextMiddleware, "_claims", lambda self, context: claims)
+
+    def _engine_refuses(c: Any) -> None:
+        order.append("engine")
+        raise RuntimeError("authority")
+
     monkeypatch.setattr(
-        "arbora.security.request_identity.actor_from_claims",
-        lambda c: (
-            order.append("engine") or (_ for _ in ()).throw(RuntimeError("authority"))
-        ),
+        "arbora.security.request_identity.actor_from_claims", _engine_refuses
     )
 
     async def next_call(context):
@@ -46,7 +49,7 @@ def test_mcp_tool_call_verifies_the_bearer_first(
             ActorContextMiddleware, "_raw_token", staticmethod(lambda t=token: t)
         )
         with pytest.raises(expected):
-            asyncio.run(middleware.on_call_tool(SimpleNamespace(), next_call))
+            asyncio.run(middleware.on_call_tool(SimpleNamespace(), next_call))  # type: ignore[arg-type]
         assert order[0] == "bearer"
         assert ("engine" in order) == (
             token == "good"

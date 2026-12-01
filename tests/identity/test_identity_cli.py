@@ -35,6 +35,12 @@ class Admin:
         return answer
 
 
+def _body(request: dict[str, Any] | None) -> dict[str, Any]:
+    """The recorded request body of one engine call; every call here carries one."""
+    assert request is not None
+    return request
+
+
 class Refused(Exception):
     def __init__(self, code: str) -> None:
         self.code = code
@@ -87,7 +93,7 @@ def test_claim_and_link_claim_typed_results(
         {**fresh, ("config", "initialize"): {"principal_id": cli.BOOTSTRAP_PRINCIPAL}},
     )
     assert code == 0 and out["ok"] is True and out["command"] == "claim"
-    initialize = [r for f, o, r in admin.sent if o == "initialize"][0]
+    initialize = _body([r for f, o, r in admin.sent if o == "initialize"][0])
     assert initialize["admin_password"] == "typed-at-the-prompt"
     assert "typed-at-the-prompt" not in json.dumps(out)
     assert audits == [("claim", True, "")]
@@ -113,7 +119,10 @@ def test_link_claim_previews_from_the_provisioned_list(
 ) -> None:
     # The preview is ``idp.list_provisioned``: a link never reassigns.
     link = ["link-claim", "--provider", "idp-1", "--subject", "s-1"]
-    clean = {("idp", "list_provisioned"): [], ("idp", "link"): None}
+    clean: dict[tuple[str, str], Any] = {
+        ("idp", "list_provisioned"): [],
+        ("idp", "link"): None,
+    }
     code, out, admin, *_ = _run(tmp_path, capsys, link, clean)
     assert code == 0 and out["ok"] is True
     assert [o for _, o, _ in admin.sent] == ["list_provisioned", "link"]
@@ -164,19 +173,19 @@ def test_transition_reset_and_rotate(
         {("token", "issue_admin_reset"): {"email": None}},
     )
     assert code == 0 and len(shown) == 1 and shown[0] not in json.dumps(out)
-    issued = admin.sent[0][2]
+    issued = _body(admin.sent[0][2])
     assert (
         issued["token"] == shown[0]
         and issued["principal_id"] == cli.BOOTSTRAP_PRINCIPAL
     )
 
     clock = Clock()
-    rotate = {("token", "rotate_issuer_key"): {}}
+    rotate: dict[tuple[str, str], Any] = {("token", "rotate_issuer_key"): {}}
     code, out, admin, *_ = _run(tmp_path, capsys, ["rotate"], rotate, clock)
     assert code == 0 and (tmp_path / "ring" / f"{out['detail']['kid']}.pem").is_file()
     assert (
-        admin.sent[0][2]["algorithm"] == "EdDSA"
-        and len(admin.sent[0][2]["public_key_hex"]) == 64
+        _body(admin.sent[0][2])["algorithm"] == "EdDSA"
+        and len(_body(admin.sent[0][2])["public_key_hex"]) == 64
     )
 
     clock.now += 10  # inside the overlap window: the previous key is still valid

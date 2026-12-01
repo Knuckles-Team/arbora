@@ -39,7 +39,7 @@ class Authenticator:
 
 def _client(host: Any) -> TestClient:
     service = A2AService(
-        authority=host.authority,  # type: ignore[arg-type]
+        authority=host.authority,
         router=Router(),
         push=host.worker,
         config=RuntimeConfig(),
@@ -94,7 +94,7 @@ def test_push_survives_restart_and_dead_letters() -> None:
     asyncio.run(terminal())
     pending = [r for r in first.items.rows.values() if r["kind"] == PUSH_KIND]
     assert [r["status"] for r in pending] == ["ready", "ready"]
-    assert first.worker._post.posts == []  # type: ignore[attr-defined]
+    assert first.worker._post.posts == []
 
     # The host stops here. A new process reads the queue from the engine alone.
     post = _PostByHost(200)

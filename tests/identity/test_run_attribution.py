@@ -25,4 +25,6 @@ def test_run_record_shows_opening_session_id() -> None:
     assert asyncio.iscoroutinefunction(
         __import__("arbora.api.ops.agents", fromlist=["x"]).handle_agent
     )
-    assert SimpleNamespace  # the handler is the one served entry of agents.run
+    assert (
+        SimpleNamespace is not None
+    )  # the handler is the one served entry of agents.run

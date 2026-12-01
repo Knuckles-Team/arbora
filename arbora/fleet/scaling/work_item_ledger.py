@@ -147,7 +147,7 @@ class WorkItemScaleIntentLedger:
             intent_revision=intent.intent_revision,
             execution_key=intent.execution_key,
             target=intent.target,
-            state=ScaleIntentState.PERSISTED,
+            state=ScaleExecutionState.PERSISTED,
             attempt=0,
             dry_run=False,
             actuator_called=False,

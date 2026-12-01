@@ -35,6 +35,12 @@ def _digest(value: Any) -> str:
     ).hexdigest()
 
 
+def _running_task(task: asyncio.Task[Any] | None) -> asyncio.Task[Any]:
+    if task is None:
+        raise AnonymousRefused("ANON_ADMISSION_DENIED")
+    return task
+
+
 class AnonymousRefused(PermissionError):
     """A typed anonymous refusal: ``ANON_ADMISSION_DENIED`` or ``ANON_INFLIGHT_EXCEEDED``."""
 
@@ -233,7 +239,8 @@ class AnonymousTextService:
         refusal = self._refusal(task)
         if refusal is not None:
             raise AnonymousRefused(refusal)
-        self._active[task] = [
+        owner = _running_task(task)
+        self._active[owner] = [
             request,
             AnonymousTaskReadOwner._snapshot(request),
             asyncio.get_running_loop().time() + self._plan.budget.timeout_seconds,
@@ -244,7 +251,7 @@ class AnonymousTextService:
         try:
             yield
         finally:
-            del self._active[task]
+            del self._active[owner]
 
     async def _native(
         self, name: str, params: dict[str, Any], *, key=None, finalizing=False

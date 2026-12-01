@@ -69,8 +69,8 @@ def test_from_wired_authorities_advertises_only_what_is_wired() -> None:
 def test_from_wired_authorities_all_three_wired() -> None:
     capabilities = A2AAgentCapabilities.from_wired_authorities(
         streaming_authority=_StreamingAuthority(),
-        push_notification_authority=_PushAuthority(),
-        transition_history_authority=_HistoryAuthority(),
+        push_notification_authority=_PushAuthority(),  # type: ignore[arg-type]
+        transition_history_authority=_HistoryAuthority(),  # type: ignore[arg-type]
     )
     assert capabilities.streaming is True
     assert capabilities.push_notifications is True

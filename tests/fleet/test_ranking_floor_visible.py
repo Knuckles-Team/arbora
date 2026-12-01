@@ -38,7 +38,7 @@ def _published(_tenant: str) -> dict[str, Any]:
 
 def _check(host: Any) -> dict[str, Any]:
     report = runtime_health.collect_health(host.observability.health)
-    return next(c for c in report["checks"] if c["name"] == "ranking")
+    return next(c for c in report["checks"] if c["name"] == "ranking")  # type: ignore[misc]
 
 
 async def _doctor_checks(host: Any) -> dict[str, Any]:

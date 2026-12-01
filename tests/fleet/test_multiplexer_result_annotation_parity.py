@@ -5,7 +5,7 @@ silently dropping them when converting a child's ``CallToolResult`` into the
 host's ``ToolResult``.
 
 Before the fix, ``_make_forwarder``'s ``_forward`` manually reconstructed
-``ToolResult(content=..., structured_content=...)`` and never forwarded
+``ToolResult(content=..., structuredContent=...)`` and never forwarded
 ``meta`` at all — a direct call to the child would carry its ``_meta``
 faithfully, but the SAME call routed through arbora/the multiplexer
 silently dropped it, creating semantic drift between direct-provider and
@@ -93,19 +93,21 @@ async def test_direct_vs_forwarded_parity(
     raw_result = _child_result_with_annotations_and_meta()
     fixture = await bind_governed_forwarder_fixture(mux, raw_result)
 
-    direct = ToolResult.from_mcp_result(raw_result)
+    direct = ToolResult.from_mcp_result(raw_result)  # type: ignore[attr-defined]
     forwarded: ToolResult = await _make_forwarder(
         lambda: getattr(mux, "_governed_fleet", None), "synthetic__tool"
     )()
     assert fixture.dispatches == ["fleet.call"]
     assert fixture.child_calls == [("synthetic", "tool", {})]
 
-    assert forwarded.meta == direct.meta
+    assert forwarded.meta == direct.meta  # type: ignore[attr-defined]
     assert [c.annotations for c in forwarded.content] == [
-        c.annotations for c in direct.content
+        c.annotations
+        for c in direct.content  # type: ignore[attr-defined]
     ]
     assert [getattr(c, "text", None) for c in forwarded.content] == [
-        getattr(c, "text", None) for c in direct.content
+        getattr(c, "text", None)
+        for c in direct.content  # type: ignore[attr-defined]
     ]
 
 
@@ -157,8 +159,8 @@ def test_annotation_change_after_reconnect_is_visible_in_forwarded_results() -> 
         is_error=False,
     )
 
-    forwarded_before = tool_result_from_child(before)
-    forwarded_after = tool_result_from_child(after)
+    forwarded_before = tool_result_from_child(before)  # type: ignore[arg-type]
+    forwarded_after = tool_result_from_child(after)  # type: ignore[arg-type]
 
     before_annotations = forwarded_before.content[0].annotations
     after_annotations = forwarded_after.content[0].annotations
@@ -171,7 +173,7 @@ def test_annotation_change_after_reconnect_is_visible_in_forwarded_results() -> 
 def test_fallback_still_forwards_meta_when_from_mcp_result_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """If a future FastMCP version drops ``ToolResult.from_mcp_result``, the
+    """If a future FastMCP version drops ``ToolResult.from_mcp_result  # type: ignore[attr-defined]``, the
     degrade must still explicitly forward ``meta`` rather than silently
     reverting to the old lossy behavior."""
     from arbora.fleet import multiplexer as mux_module
@@ -179,7 +181,7 @@ def test_fallback_still_forwards_meta_when_from_mcp_result_unavailable(
     monkeypatch.delattr(mux_module.ToolResult, "from_mcp_result", raising=True)
 
     result = _child_result_with_annotations_and_meta()
-    forwarded = tool_result_from_child(result)
+    forwarded = tool_result_from_child(result)  # type: ignore[arg-type]
 
     assert forwarded.meta == {"readOnlyHint": True, "child_trace_id": "abc123"}
     annotations = forwarded.content[0].annotations

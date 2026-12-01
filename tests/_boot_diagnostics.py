@@ -129,6 +129,6 @@ class BootDiagnostics:
                 error.add_note(
                     "boot_diagnostics=" + json.dumps(evidence, separators=(",", ":"))
                 )
-            except Exception:
+            except (OSError, TypeError, ValueError):
                 error.add_note("boot_diagnostics=unavailable")
             raise

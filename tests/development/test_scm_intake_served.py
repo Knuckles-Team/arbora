@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import sys
+from collections.abc import Mapping
 from datetime import datetime
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -77,7 +78,7 @@ class MemoryReplay:
 
 class Fixture:
     def __init__(self) -> None:
-        self.audit: list[dict[str, str]] = []
+        self.audit: list[Mapping[str, str]] = []
         self.feedback: list[dict[str, Any]] = []
         self.normalizer: list[tuple[str, str, dict[str, Any], str]] = []
 

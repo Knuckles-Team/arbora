@@ -428,15 +428,25 @@ def _prefixed_reads(path: str, tree: ast.AST) -> list[EnvironmentRead]:
     suffix = _PREFIXED_NAMES.get(path)
     if suffix is None:
         return []
-    return [
-        EnvironmentRead(path, value.lineno, value.value + suffix, value.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Dict)
-        for key, value in zip(node.keys, node.values, strict=True)
-        if isinstance(key, ast.Constant)
-        and key.value == "env_prefix"
-        and isinstance(value, ast.Constant)
-    ]
+    reads: list[EnvironmentRead] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values, strict=True):
+            prefix = _prefix_literal(key, value)
+            if prefix is not None:
+                reads.append(
+                    EnvironmentRead(path, value.lineno, prefix + suffix, prefix)
+                )
+    return reads
+
+
+def _prefix_literal(key: ast.expr | None, value: ast.expr) -> str | None:
+    if not (isinstance(key, ast.Constant) and key.value == "env_prefix"):
+        return None
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return value.value
+    return None
 
 
 def _table_reads(path: str, tree: ast.AST) -> list[EnvironmentRead]:
@@ -450,7 +460,8 @@ def _table_reads(path: str, tree: ast.AST) -> list[EnvironmentRead]:
             continue
         for item in ast.walk(node.value):
             if isinstance(item, ast.Constant) and _NAME_SHAPE.match(str(item.value)):
-                reads.append(EnvironmentRead(path, item.lineno, item.value, item.value))
+                name = str(item.value)
+                reads.append(EnvironmentRead(path, item.lineno, name, name))
     return reads
 
 
@@ -483,17 +494,25 @@ def _file_reads(path: str, source: str) -> list[EnvironmentRead]:
     constants = _constants(tree)
     reads: list[EnvironmentRead] = []
     for node in ast.walk(tree):
+        if not isinstance(node, ast.Call | ast.Subscript):
+            continue
         arg = _name_argument(node, _READ_HELPERS.get(path, frozenset()))
         if arg is None:
             continue
-        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-            name: str | None = arg.value
-        elif isinstance(arg, ast.Name) and arg.id in constants:
-            name = constants[arg.id]
-        else:
-            name = None
-        reads.append(EnvironmentRead(path, node.lineno, name, ast.unparse(arg)))
+        reads.append(
+            EnvironmentRead(
+                path, node.lineno, _read_name(arg, constants), ast.unparse(arg)
+            )
+        )
     return reads + _table_reads(path, tree)
+
+
+def _read_name(arg: ast.expr, constants: Mapping[str, str]) -> str | None:
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return arg.value
+    if isinstance(arg, ast.Name) and arg.id in constants:
+        return constants[arg.id]
+    return None
 
 
 def census(root: Path) -> tuple[EnvironmentRead, ...]:

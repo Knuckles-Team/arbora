@@ -230,9 +230,9 @@ def _context(engine: FakeEngine, model: RecordingModel) -> Any:
             "task_plan_feature_schema": SCHEMA_PIN,
             PORTS_BINDING: OperationPorts(
                 run_identity=A2ARunIdentity(),
-                work_items=work_items,
-                run_settings=agent_runs,
-                plan_publication=current_plan_publication,
+                work_items=work_items,  # type: ignore[arg-type]
+                run_settings=agent_runs,  # type: ignore[arg-type]
+                plan_publication=current_plan_publication,  # type: ignore[arg-type]
             ),
             "config": RuntimeConfig(),
         },

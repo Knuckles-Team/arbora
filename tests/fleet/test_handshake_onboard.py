@@ -305,7 +305,7 @@ def test_list_changed_notification_recaptures_through_the_one_pass() -> None:
     from mcp_types import PromptListChangedNotification
 
     async def drive() -> None:
-        await handler(PromptListChangedNotification())
+        await handler(PromptListChangedNotification())  # type: ignore[arg-type]
         await handler(RuntimeError("transport fault"))  # not a list change: ignored
         await asyncio.gather(*list_changed_tasks)
 

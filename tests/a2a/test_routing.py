@@ -123,10 +123,13 @@ def test_an_unanswered_route_decision_routes_nothing() -> None:
     async def down(body: dict[str, Any]) -> Any:
         raise ConnectionError("down")
 
+    down_engine: Any = down
     with pytest.raises(A2AAssemblyUnavailable) as refused:
         asyncio.run(
-            _router(down).route(_message(agent_name="g"), context_budget_tokens=None)
-        )  # type: ignore[arg-type]
+            _router(down_engine).route(
+                _message(agent_name="g"), context_budget_tokens=None
+            )
+        )
     assert refused.value.reason == "A2A_ROUTE_UNAVAILABLE"
 
 

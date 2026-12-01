@@ -38,7 +38,7 @@ import functools
 import inspect
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import partial
 from types import MappingProxyType
 from typing import Any
@@ -53,7 +53,6 @@ from arbora.api.domain.fleet.ranking import (
     run_with_port,
 )
 from arbora.api.errors import not_served
-from arbora.mcp_server import runtime
 from arbora.mcp_server.backing.intent_contract import (
     DESCRIBE_ACTION,
     operation_id,
@@ -748,7 +747,7 @@ async def _host_dispatch(
         resolve_operation,
     )
 
-    handlers = {
+    handlers: dict[tuple[str, str], Callable[..., Awaitable[Any]]] = {
         ("act", FLEET_CALL_ACTION): _fleet_call,
         ("manage", APPROVE_ACTION): partial(_approve, caches.intent),
         ("manage", FLEET_LOAD_ACTION): _fleet_load,

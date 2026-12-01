@@ -10,6 +10,7 @@ store of its own.
 
 from __future__ import annotations
 
+import builtins
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
@@ -149,7 +150,9 @@ class SubscriptionStore:
             if not cursor:
                 return records
 
-    async def active_for(self, tenant: str, topic: str) -> list[dict[str, Any]]:
+    async def active_for(
+        self, tenant: str, topic: str
+    ) -> builtins.list[dict[str, Any]]:
         """Active subscriptions of ``tenant`` that listen to ``topic``."""
         return [
             record

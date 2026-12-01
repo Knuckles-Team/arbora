@@ -54,6 +54,8 @@ import logging
 from types import MappingProxyType
 from typing import Any
 
+from arbora.mcp_server.host_caches import ToolTable
+
 logger = logging.getLogger(__name__)
 
 #: The fixed, server-authored catalog statements. Constants on purpose: the only
@@ -155,13 +157,13 @@ def _decode_rows(raw: Any) -> list[dict[str, Any]] | None:
     return [row for row in payload if isinstance(row, dict)]
 
 
-async def _read_catalog(key: str) -> list[dict[str, Any]] | None:
+async def _read_catalog(tools: ToolTable, key: str) -> list[dict[str, Any]] | None:
     """Run ONE constant catalog statement through the shared action core."""
     from arbora.mcp_server import runtime
 
     try:
         raw = await runtime._execute_tool(
-            "graph_table", action="query", sql=CATALOG_STATEMENTS[key]
+            tools, "graph_table", action="query", sql=CATALOG_STATEMENTS[key]
         )
     except Exception as exc:  # mapped to a typed, fail-closed error
         raise SqlSchemaUnavailable(
@@ -305,7 +307,7 @@ def build_projection(
     }
 
 
-async def sql_schema(*, schema: str | None = None) -> dict[str, Any]:
+async def sql_schema(tools: ToolTable, *, schema: str | None = None) -> dict[str, Any]:
     """The ``catalogs → tables/views → columns`` projection. No caller SQL.
 
     Args:
@@ -320,16 +322,16 @@ async def sql_schema(*, schema: str | None = None) -> dict[str, Any]:
     """
     schema_filter = validate_schema_filter(schema)
 
-    table_rows = await _read_catalog("tables")
+    table_rows = await _read_catalog(tools, "tables")
     if not table_rows:
         raise SqlSchemaUnavailable(
             "engine SQL catalog returned no relations; the synthesized "
             "information_schema is unreadable"
         )
-    column_rows = await _read_catalog("columns")
+    column_rows = await _read_catalog(tools, "columns")
     if column_rows is None:
         raise SqlSchemaUnavailable("engine column catalog is unreadable")
-    pk_rows = await _read_catalog("primary_keys")
+    pk_rows = await _read_catalog(tools, "primary_keys")
 
     projection = build_projection(
         table_rows, column_rows, pk_rows or [], schema_filter=schema_filter

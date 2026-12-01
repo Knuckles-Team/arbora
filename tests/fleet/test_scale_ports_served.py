@@ -154,9 +154,9 @@ async def test_reconcile_runs_through_the_workitem_ledger_and_replays_once(
     assert "persist_intent" in double.work_items.events
 
     changed = {
-        **params["intent"],
-        "target": {**params["intent"]["target"], "target_uid": "other"},
-    }
+        **params["intent"],  # type: ignore[dict-item]
+        "target": {**params["intent"]["target"], "target_uid": "other"},  # type: ignore[index]
+    }  # type: ignore[misc,dict-item,index]
     with pytest.raises(OperationRefused) as fenced:
         await fleet_scaling.handle_fleet_reconcile_run(
             context, {**params, "intent": changed}, run

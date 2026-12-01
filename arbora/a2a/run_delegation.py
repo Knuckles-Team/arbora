@@ -113,7 +113,9 @@ async def resolve_run_delegation(
         state = await read(delegation_id)
     except Exception as exc:  # an unreadable record grants nothing
         raise RunDelegationRefused("unreadable") from exc
-    record = state.get("record") if isinstance(state, Mapping) else None
+    if not isinstance(state, Mapping):
+        raise RunDelegationRefused("absent")
+    record = state.get("record")
     if not isinstance(record, Mapping):
         raise RunDelegationRefused("absent")
     metadata = item.get("metadata") or {}

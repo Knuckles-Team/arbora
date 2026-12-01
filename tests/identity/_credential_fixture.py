@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,21 +21,22 @@ TOKEN = "tok-" + "z" * 30
 CALLER = SimpleNamespace(tenant="t1", principal="bob", client="cli-b", request_id="r1")
 
 
+_BASE_REQUEST = CredentialUseRequest(
+    tenant="t1",
+    owner_principal="ada",
+    requesting_principal="bob",
+    client="cli-b",
+    connector="mail-mcp",
+    provider="idp",
+    audience="https://api.example.test",
+    scopes=("mail.read",),
+    resource="mailbox:ada",
+    operation="read",
+)
+
+
 def request(**changes: Any) -> CredentialUseRequest:
-    base = {
-        "tenant": "t1",
-        "owner_principal": "ada",
-        "requesting_principal": "bob",
-        "client": "cli-b",
-        "connector": "mail-mcp",
-        "provider": "idp",
-        "audience": "https://api.example.test",
-        "scopes": ("mail.read",),
-        "resource": "mailbox:ada",
-        "operation": "read",
-    }
-    base.update(changes)
-    return CredentialUseRequest(**base)
+    return replace(_BASE_REQUEST, **changes)
 
 
 class Ports:
@@ -81,12 +84,14 @@ class Ports:
     async def validate(self, record: Any, grant: Any) -> str:
         return self.standing if record.get("access") == TOKEN else "expired"
 
-    async def refresh(self, record: Any, grant: Any) -> dict[str, Any]:
+    async def refresh(self, record: Any, grant: Any) -> Mapping[str, Any]:
         self.refreshes += 1
         await asyncio.sleep(0)
         return {"access": TOKEN, "refresh": "r2"}
 
-    async def challenge(self, req: CredentialUseRequest, attempt: int) -> Any:
+    async def challenge(
+        self, req: CredentialUseRequest, attempt: int
+    ) -> AuthorizationChallenge | None:
         if not self.interactive:
             return None
         return AuthorizationChallenge(
@@ -101,7 +106,7 @@ class Ports:
             deadline=int(self.clock_now) + 120,
         )
 
-    async def complete(self, challenge: Any, timeout: float) -> dict[str, Any]:
+    async def complete(self, challenge: Any, timeout: float) -> Mapping[str, Any]:
         if self.callback is None:
             await asyncio.sleep(timeout + 1)
         assert self.callback is not None

@@ -10,7 +10,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import require_scopes
 from arbora.api.ops import governance
-from arbora.api.registry import Effect
+from arbora.api.registry import Composite, Effect
 from arbora.pin_lag import medulla as pin_lag
 from tests.api._engine_double import EngineDouble, context
 
@@ -30,6 +30,11 @@ _RULE = {
     "threshold": 0.99,
     "severity": "error",
 }
+
+
+def _composite_handler(op: Any) -> str:
+    """The handler of a composite binding; empty for any other binding."""
+    return op.binding.handler if isinstance(op.binding, Composite) else ""
 
 
 @pytest.mark.spec("ARBORA-OPS-R856.1")
@@ -58,7 +63,7 @@ async def test_a_pinned_engine_without_the_method_refuses_naming_it() -> None:
         if missing in METHOD_IDS or hasattr(models, missing):
             continue
         op_id = next(
-            i for i, op in _OPS.items() if op.binding.handler.endswith(handler)
+            i for i, op in _OPS.items() if _composite_handler(op).endswith(handler)
         )
         with pytest.raises(OperationRefused) as refused:
             await getattr(governance, handler)(context(), params, _OPS[op_id])
@@ -142,5 +147,7 @@ async def test_quality_incident_served(monkeypatch: pytest.MonkeyPatch) -> None:
     assert submitted[0]["actor"] == "principal:one"
     assert submitted[0]["kind"]["QualityEvaluate"]["tenant"] == "tenant:one"
     assert "DatasetProfile" in submitted[-1]["kind"]
-    caller = SimpleNamespace(effective_scopes=frozenset({"kg:read"}))
-    assert require_scopes(_OPS["quality.evaluate"], caller).code == "SCOPE_REQUIRED"
+    caller: Any = SimpleNamespace(effective_scopes=frozenset({"kg:read"}))
+    refusal = require_scopes(_OPS["quality.evaluate"], caller)
+    assert refusal is not None
+    assert refusal.code == "SCOPE_REQUIRED"

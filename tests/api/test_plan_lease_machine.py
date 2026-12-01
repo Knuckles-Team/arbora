@@ -88,9 +88,13 @@ def test_second_confirm_is_plan_consumed_and_late_confirm_is_plan_expired() -> N
     lease = dict(leases.rows[reference])
     assert lease["status"] == "consumed"
     # A second consume reads a consumed lease; an expired one reads as expired.
-    assert _live_lease_refusal(lease, "fixture.plan", 1).code == "PLAN_CONSUMED"
+    consumed = _live_lease_refusal(lease, "fixture.plan", 1)
+    assert consumed is not None
+    assert consumed.code == "PLAN_CONSUMED"
     late = {**lease, "status": "active", "hard_expires_at_ms": 0}
-    assert _live_lease_refusal(late, "fixture.plan", 1).code == "PLAN_EXPIRED"
+    expired = _live_lease_refusal(late, "fixture.plan", 1)
+    assert expired is not None
+    assert expired.code == "PLAN_EXPIRED"
     assert (
         _live_lease_refusal(
             {**lease, "status": "active", "hard_expires_at_ms": 9}, "fixture.plan", 1
@@ -127,7 +131,7 @@ def test_the_initial_state_the_terminals_and_reachability() -> None:
     sources = {state for state, _ in PLAN_EDGES}
     # A terminal state has no exit (absorbing); every other state has one.
     assert sources == set(PlanState) - set(TERMINALS)
-    reached = {INITIAL}
+    reached: set[PlanState] = {INITIAL}
     grew = True
     while grew:
         grew = False

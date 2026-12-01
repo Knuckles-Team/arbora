@@ -369,11 +369,16 @@ def _with_capacity(
         feature_schema=tenant_pin,
         principal=lambda: str(session().actor.actor_id),
     )
-    return with_capacity(
+    capacity_bindings, capacity_startup = with_capacity(
         {"capacity_ask": ask, **bindings},
         send,
         aimd_section=read_env("ARBORA_CAPACITY_AIMD"),
     )
+
+    async def startup() -> None:
+        await capacity_startup()
+
+    return capacity_bindings, startup
 
 
 def _with_projection_reader(

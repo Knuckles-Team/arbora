@@ -132,7 +132,8 @@ def serve(loopback: Loopback, cell: Cell) -> None:
 def test_agents_plan_run_reserves_and_releases_engine_capacity(
     loopback: Loopback, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    cell, seen = Cell(), []
+    cell = Cell()
+    seen: list[Any] = []
     serve(loopback, cell)
     record_native_layer(monkeypatch, seen)
     reply = loopback.call(OP, {"plan": BINDING_PLAN}, key="reserve-1")
@@ -158,7 +159,8 @@ def test_agents_plan_run_reserves_and_releases_engine_capacity(
 def test_exhausted_cell_throttles_the_run_before_any_claim(
     loopback: Loopback, monkeypatch: pytest.MonkeyPatch, decision: str
 ) -> None:
-    cell, seen = Cell(decision=decision), []
+    cell = Cell(decision=decision)
+    seen: list[Any] = []
     serve(loopback, cell)
     record_native_layer(monkeypatch, seen)
     reply = loopback.call(OP, {"plan": BINDING_PLAN}, key=f"throttle-{decision}")
@@ -188,7 +190,8 @@ def test_failed_claim_gives_the_lease_back(
 ) -> None:
     import arbora.work_items as work_items
 
-    cell, seen = Cell(), []
+    cell = Cell()
+    seen: list[Any] = []
     serve(loopback, cell)
     record_native_layer(monkeypatch, seen)
     monkeypatch.setattr(work_items, "claim_specific", lambda *a, **k: None)
@@ -207,7 +210,8 @@ def test_a_failed_release_never_turns_a_committed_run_into_an_error(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    cell, seen = Cell(), []
+    cell = Cell()
+    seen: list[Any] = []
     serve(loopback, cell)
     record_native_layer(monkeypatch, seen)
 

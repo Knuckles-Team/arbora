@@ -24,7 +24,9 @@ def test_pass_surfaces_withheld_and_absent_block() -> None:
     assert absent.details == {"reason": "safety_verdict_absent"}
     # The one chokepoint: both Decide operations are gated, others pass unchanged.
     for op_id in ("eg.query.Decide", "eg.query.DecideText"):
-        assert gate_result(op_id, OpResult(passing)).value is passing
+        passed = gate_result(op_id, OpResult(passing))
+        assert isinstance(passed, OpResult)
+        assert passed.value is passing
         assert isinstance(gate_result(op_id, OpResult({"answer": 1})), OpError)
     other = OpResult({"answer": 1})
     assert gate_result("eg.query.Other", other) is other

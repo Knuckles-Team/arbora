@@ -465,7 +465,12 @@ class SourceIngestWriter:
             _require_declared_mappings(self.declarations, connector)
             records = [_page_document(Document, doc) for doc in batch]
             receipt = await ingest.submit(
-                IngestBinding(connector=connector, stream=PAGE_STREAM),
+                IngestBinding(
+                    connector=connector,
+                    stream=PAGE_STREAM,
+                    contract_iri="iri:contract:knowledge",
+                    contract_digest="",
+                ),
                 ChangeSet(documents=tuple(records)),
             )
             affected += receipt.affected_count

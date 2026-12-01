@@ -13,10 +13,11 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import require_scopes
 from arbora.api.ops import program
-from arbora.api.registry import AuditClass, Confirm, Effect, Surface
+from arbora.api.registry import AuditClass, Composite, Confirm, Effect, Surface
 from arbora.pin_lag import medulla as pin_lag
 from arbora.security.audit_event import audit_event
 from tests.api._engine_double import EngineDouble, context
+from tests.api._support import make_verified_caller
 
 _OPS = {op.id: op for op in program.operations()}
 _DIGEST = "a" * 64
@@ -31,23 +32,27 @@ def test_params_round_trip_and_reject_unknown_fields() -> None:
         "optimizer": "bootstrap_few_shot",
         "budget": {"max_candidates": 8, "seed": 7},
     }
-    assert program.ProgramOptimizeParams(**body).budget.seed == 7
+    assert program.ProgramOptimizeParams.model_validate(body).budget.seed == 7
     with pytest.raises(ValidationError):
-        program.ProgramOptimizeParams(**body, extra="x")  # type: ignore[call-arg]
+        program.ProgramOptimizeParams.model_validate({**body, "extra": "x"})
     with pytest.raises(ValidationError):
-        program.ProgramOptimizeParams(
-            **{**body, "budget": {"max_candidates": 129, "seed": 1}}
+        program.ProgramOptimizeParams.model_validate(
+            {**body, "budget": {"max_candidates": 129, "seed": 1}}
         )
     with pytest.raises(ValidationError):
-        program.RevisionPromoteParams(subject=_SUBJECT, receipt_digest="A" * 64)
-    with pytest.raises(ValidationError):
-        program.RevisionPromoteParams(
-            subject={"kind": "other", "ref": "x"}, receipt_digest=_DIGEST
+        program.RevisionPromoteParams.model_validate(
+            {"subject": _SUBJECT, "receipt_digest": "A" * 64}
         )
-    promote = program.RevisionPromoteParams(subject=_SUBJECT, receipt_digest=_DIGEST)
+    with pytest.raises(ValidationError):
+        program.RevisionPromoteParams.model_validate(
+            {"subject": {"kind": "other", "ref": "x"}, "receipt_digest": _DIGEST}
+        )
+    promote = program.RevisionPromoteParams.model_validate(
+        {"subject": _SUBJECT, "receipt_digest": _DIGEST}
+    )
     assert promote.model_dump()["subject"] == _SUBJECT
-    assert program.RevisionRollbackParams(
-        subject=_SUBJECT, expected_champion_ref="rev:2"
+    assert program.RevisionRollbackParams.model_validate(
+        {"subject": _SUBJECT, "expected_champion_ref": "rev:2"}
     )
 
 
@@ -71,6 +76,7 @@ async def test_each_operation_reaches_its_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for op in _OPS.values():
+        assert isinstance(op.binding, Composite)
         handler = op.binding.handler.rpartition(".")[2]
         assert callable(getattr(program, handler))
 
@@ -226,7 +232,7 @@ async def test_refusal_codes_and_no_engine_commit(
         )
     assert stale.value.code == "PROMOTION_CAS_CONFLICT"
     assert engine.moves == 0 and engine.champion == "rev:1"
-    caller = SimpleNamespace(effective_scopes=frozenset({"kg:read"}))
+    caller = make_verified_caller("kg:read")()
     for op_id in ("revision.promote", "revision.rollback"):
         refused = require_scopes(_OPS[op_id], caller)
         assert refused is not None and refused.code == "SCOPE_REQUIRED"

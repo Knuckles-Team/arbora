@@ -48,7 +48,7 @@ import re
 import uuid
 from collections.abc import Callable
 from functools import partial
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
 from arbora.core.agent_names import FLEET_TOOLS
@@ -59,6 +59,29 @@ from arbora.observability.state import SubsystemWindows
 from arbora.security.anonymous import session_context
 from arbora.security.process_authority import ProcessAuthority
 from arbora.version import __version__
+
+if TYPE_CHECKING:
+    # Bootstrap helpers are injected into this module's namespace at import time
+    # (see BOOTSTRAP_EXPORTS below); these declarations make them visible to the
+    # type checker only, so ``runtime.<helper>`` resolves for static analysis.
+    from arbora.mcp_server.bootstrap import (
+        _mint_process_session as _mint_process_session,
+    )
+    from arbora.mcp_server.bootstrap import (
+        _release_readiness_authority as _release_readiness_authority,
+    )
+    from arbora.mcp_server.bootstrap import (
+        _set_readiness_authority as _set_readiness_authority,
+    )
+    from arbora.mcp_server.bootstrap import (
+        _start_engine_bootstrap as _start_engine_bootstrap,
+    )
+    from arbora.mcp_server.bootstrap import (
+        _start_process_authority_supervisor as _start_process_authority_supervisor,
+    )
+    from arbora.mcp_server.bootstrap import (
+        _stop_process_authority_supervisor as _stop_process_authority_supervisor,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -870,6 +893,17 @@ def _build_server(
     return args, mcp, middlewares
 
 
+async def _connect_anonymous_medulla(endpoint: Any) -> Any:
+    """Connect the anonymous A2A read client over the endpoint's unix socket or TCP address."""
+    from medulla import MedullaClient
+
+    if endpoint.kind == "unix":
+        return await MedullaClient.connect(
+            socket_path=endpoint.address, auth_mode="none"
+        )
+    return await MedullaClient.connect(tcp_addr=endpoint.address, auth_mode="none")
+
+
 def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     """The provider of the none-mode anonymous ``/a2a`` application, or ``None``."""
     from arbora.security.anonymous import enabled
@@ -884,9 +918,7 @@ def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     endpoint = parse_engine_endpoint((settings.graph_service_endpoints or [""])[0])
 
     async def connect() -> Any:
-        from medulla import MedullaClient
-
-        return await MedullaClient.connect(**endpoint.client_kwargs(), auth_mode="none")
+        return await _connect_anonymous_medulla(endpoint)
 
     host, port = getattr(args, "host", "127.0.0.1"), int(getattr(args, "port", 8000))
     return anonymous_a2a_provider(

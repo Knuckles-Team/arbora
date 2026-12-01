@@ -12,7 +12,12 @@ import secrets
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATask
+from arbora.api.domain.a2a.models import (
+    A2AMessage,
+    A2ARouteDecision,
+    A2ATask,
+    A2ATextPart,
+)
 
 from .doctor_support import _result
 
@@ -29,7 +34,7 @@ EngineTaskReader = Callable[[str], Awaitable[A2ATask | None]]
 def _probe_message(probe_id: str) -> A2AMessage:
     return A2AMessage(
         role="user",
-        parts=[{"kind": "text", "text": "arbora-doctor a2a persistence probe"}],
+        parts=[A2ATextPart(text="arbora-doctor a2a persistence probe")],
         message_id=f"doctor-probe-{probe_id}",
         metadata={"tenant": PROBE_TENANT},
     )

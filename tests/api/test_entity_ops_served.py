@@ -17,7 +17,7 @@ from arbora.pin_lag import medulla as pin_lag
 from tests.api._engine_double import EngineDouble, context
 
 _OP = entity.operations()[0]
-_PAIR = {
+_PAIR: Any = {
     "left": {"application": "twenty", "entity_id": "c-1"},
     "right": {"application": "erpnext", "entity_id": "cust-9"},
 }
@@ -34,7 +34,7 @@ def test_the_operation_is_a_destructive_planned_write_without_an_approver_field(
     assert entity.EntityApproveLinkParams(**_PAIR)
     with pytest.raises(ValidationError):
         entity.EntityApproveLinkParams(**_PAIR, approver="someone")  # type: ignore[call-arg]
-    caller = SimpleNamespace(effective_scopes=frozenset({"query:read"}))
+    caller: Any = SimpleNamespace(effective_scopes=frozenset({"query:read"}))
     refused = require_scopes(_OP, caller)
     assert refused is not None and refused.code == "SCOPE_REQUIRED"
 

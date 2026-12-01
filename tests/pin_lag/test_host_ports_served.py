@@ -116,8 +116,11 @@ def test_served_start_composes_the_record_or_names_the_pin_gap(
     host = build_host_context()
     bind_host_ports_of(host, services=captured["invocation"].services)
     binding = host.runs.ports.binding
+    assert binding is not None
     if hasattr(host_ports, "HostPorts"):
-        assert binding.refusal is None and binding.ports.engine_decision is not None
+        assert binding.refusal is None
+        assert binding.ports is not None and binding.ports.engine_decision is not None
     else:
         assert binding.ports is None
+        assert binding.refusal is not None
         assert binding.refusal.missing == "meristem.host_ports.HostPorts"

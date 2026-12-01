@@ -255,7 +255,7 @@ _REPO = Path(__file__).resolve().parents[2]
 _ASSIGNS = (ast.Assign, ast.AugAssign, ast.AnnAssign)
 
 
-def _state_targets(node: ast.AST) -> list[ast.expr]:
+def _state_targets(node: ast.AST) -> list[ast.Attribute]:
     """The ``<x>.state`` targets one assignment statement writes."""
     if not isinstance(node, _ASSIGNS):
         return []
@@ -273,7 +273,7 @@ def _state_writes(tree: ast.AST) -> list[tuple[str, int]]:
             if any(
                 "lease" in ast.unparse(t.value).lower() for t in _state_targets(node)
             ):
-                found.append((fn.name, node.lineno))
+                found.append((fn.name, getattr(node, "lineno", 0)))
     return found
 
 

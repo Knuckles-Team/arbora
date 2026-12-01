@@ -25,6 +25,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_services import _declared_owners
 from arbora.api.ops import a2a_federation, a2a_peers
 from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import OpSpec
 from arbora.mcp_server.served_invocation import _with_a2a_peer_transport
 
 TENANT = "tenant-a"
@@ -91,6 +92,12 @@ def _transport(peer: Peer, **kwargs: Any) -> A2APeerTransport:
     )
 
 
+def _registered(op_id: str) -> OpSpec:
+    op = get_registry().get(op_id)
+    assert op is not None
+    return op
+
+
 def _context(tmp_path: Path, transport: Any, scope: list[str]) -> Any:
     registry = a2a_peers.PeerRegistry(lambda: tmp_path / "a2a_peers.yml")
     context = SimpleNamespace(
@@ -113,7 +120,7 @@ def _context(tmp_path: Path, transport: Any, scope: list[str]) -> Any:
                 "credential_ref": "openbao:kv/a2a/hub-b",
                 "topic_scope": scope,
             },
-            None,
+            _registered("a2a.peer.register"),
         )
     )
     return context
@@ -146,7 +153,11 @@ def _forward(context: Any, **changes: Any) -> Any:
         "topic": "ops.alerts",
         "topic_scope": ["ops"],
     } | changes
-    return asyncio.run(a2a_federation.handle_federation_forward(context, params, None))
+    return asyncio.run(
+        a2a_federation.handle_federation_forward(
+            context, params, _registered("a2a.federation.forward")
+        )
+    )
 
 
 @pytest.mark.spec("ARBORA-A2A-R024")
@@ -224,9 +235,11 @@ def test_the_registry_credential_reference_maps_to_the_sdk_resolver(
     seen: list[str] = []
     import scion_sdk.credentials.runtime_references as runtime
 
-    monkeypatch.setattr(
-        runtime, "resolve_runtime_secret_reference", lambda ref: seen.append(ref) or "v"
-    )
+    def resolve(ref: str) -> str:
+        seen.append(ref)
+        return "v"
+
+    monkeypatch.setattr(runtime, "resolve_runtime_secret_reference", resolve)
     assert peer_transport.runtime_credential("openbao:kv/a2a/hub-b") == "v"
     assert seen == ["vault://kv/a2a/hub-b"]
 

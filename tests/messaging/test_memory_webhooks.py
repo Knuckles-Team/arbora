@@ -34,7 +34,7 @@ class FakeEngine:
             entry = self.kv.get((params["namespace"], params["key"]))
             return {"value": entry[0], "version": entry[1]} if entry else {}
         if method in {"KvPut", "KvCas"}:
-            value = params.get("value", params.get("new"))
+            value: Any = params.get("value", params.get("new"))
             slot = (params["namespace"], params["key"])
             version = self.kv.get(slot, (b"", 0))[1]
             if method == "KvCas" and params["expected_version"] != version:

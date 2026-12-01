@@ -48,7 +48,7 @@ def test_providers_in_settings_build_a_federation_and_none_builds_nothing(
 def test_browser_boundary_hands_the_federation_to_the_auth_application(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from arbora.identity import (
+    from arbora.identity import (  # type: ignore[attr-defined]
         admission,
         broker,
         browser_composition,

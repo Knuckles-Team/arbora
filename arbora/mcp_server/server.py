@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+from collections.abc import Callable
 from functools import partial
 from typing import Any
 
@@ -176,7 +177,7 @@ def _attach_fleet_runtime(
 
 
 def _with_browser(
-    factory: BrowserBoundaryFactory | None,
+    factory: Callable[..., Any] | None,
     browser: BrowserState,
     keys: JwksCache,
     settings: RuntimeConfig,
@@ -443,7 +444,7 @@ def mcp_server(
 
     enforce_startup()  # refuses before any listener, child process or engine call
     startup_args = parse_serving_options(create_mcp_parser)
-    validate_startup(startup_args)
+    validate_startup(startup_args, RuntimeConfig())
     early_session = None
     from arbora.mcp_server.host_context import build_host_context
 
@@ -521,7 +522,7 @@ def mcp_server(
         )
     from arbora.security.anonymous import validate_startup
 
-    validate_startup(args)
+    validate_startup(args, host_context.config)
     _register_semantic_content(mcp)
     from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
 
@@ -603,6 +604,7 @@ def mcp_server(
         # identity + tenant scoping, or fail loud (CONCEPT:MERISTEM-OS.identity.authenticated-identity-enforcement). No-op for stdio.
         apply_served_security_profile(
             transport,
+            host_context.config,
             transport_auth_configured=(
                 str(getattr(args, "auth_type", "none") or "none").lower() != "none"
             ),

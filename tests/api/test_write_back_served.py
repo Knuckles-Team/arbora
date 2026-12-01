@@ -21,7 +21,8 @@ async def test_approve_one_proposal_and_refuse_without_scope(
     monkeypatch.setattr(models, "DecisionLogOpWriteback", object, raising=False)
     ops = {o.id: o for o in write_back.operations()}
     approve = ops["write_back.proposal.approve"]
-    assert approve.principals.name == "HUMAN" and approve.confirm.name == "PLAN"
+    assert approve.principals.name == "HUMAN"
+    assert approve.confirm is not None and approve.confirm.name == "PLAN"
     assert "write_back.proposals.list" in ops
     assert write_back.NATIVE_IDEMPOTENCY["write_back.proposal.approve"]
 

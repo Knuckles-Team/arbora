@@ -47,7 +47,7 @@ def _engine_serves(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.spec("ARBORA-OPS-R061.1")
 def test_models_validate_the_query_window_and_filters() -> None:
-    parsed = usage.UsageIndexQuery(**QUERY)
+    parsed = usage.UsageIndexQuery.model_validate(QUERY)
     assert parsed.schema_version == 1 and parsed.technique == "rerank"
     for bad in (
         {**QUERY, "window_end_ms": 0},  # empty window
@@ -58,8 +58,8 @@ def test_models_validate_the_query_window_and_filters() -> None:
         {**QUERY, "p95_bound_ms": 1},  # no field the schema does not name
     ):
         with pytest.raises(ValidationError):
-            usage.UsageIndexQuery(**bad)
-    assert usage.UsageIndexQuery(query="score").group_by is None
+            usage.UsageIndexQuery.model_validate(bad)
+    assert usage.UsageIndexQuery.model_validate({"query": "score"}).group_by is None
 
 
 @pytest.mark.spec("ARBORA-OPS-R061.2")

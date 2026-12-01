@@ -276,7 +276,7 @@ async def _catalog_graphs(tools: ToolTable) -> dict[str, Any]:
     return _capability_entry(True, methods=methods, items=payload)
 
 
-async def _catalog_sql() -> dict[str, Any]:
+async def _catalog_sql(tools: ToolTable) -> dict[str, Any]:
     """Delegate to the already-landed, no-caller-SQL ``/graph/sql-schema``
     projection (``arbora/mcp_server/backing/tools/graph_tools/sql_schema`` —
     confirmed live and already consumed by the sibling WD10-A-SQL lane's own
@@ -288,7 +288,7 @@ async def _catalog_sql() -> dict[str, Any]:
     from arbora.mcp_server.backing.tools import graph_tools
 
     try:
-        projection = await graph_tools.sql_schema()
+        projection = await graph_tools.sql_schema(tools=tools)
     except Exception as exc:
         logging.getLogger(__name__).debug(
             "covers SqlSchemaUnavailable + any other failure", exc_info=True
@@ -332,7 +332,7 @@ async def _catalog_sources() -> dict[str, Any]:
 async def _build_graph_catalog(tools: ToolTable) -> dict[str, Any]:
     catalog: dict[str, Any] = {
         "graphs": await _safe_catalog_entry(_catalog_graphs(tools)),
-        "sql": await _safe_catalog_entry(_catalog_sql()),
+        "sql": await _safe_catalog_entry(_catalog_sql(tools)),
         # Atlas's governed external-source view is one more modality in this
         # catalog.  It projects graph_configure's named connection registry,
         # the source connector registry, and reference-only AgentConfig

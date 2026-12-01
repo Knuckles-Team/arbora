@@ -49,12 +49,15 @@ def test_the_rendered_exposition_carries_no_retired_series() -> None:
 @pytest.mark.asyncio
 async def test_the_metrics_route_reads_the_host_on_the_application() -> None:
     from types import SimpleNamespace
+    from typing import Any
 
     ran: list[str] = []
     metrics = Metrics()
     metrics.register(lambda: ran.append("sampled"))
     host = SimpleNamespace(observability=SimpleNamespace(metrics=metrics))
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(host=host)))
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(host=host))
+    )
     if not gateway_metrics.PROMETHEUS_AVAILABLE:
         pytest.skip("the metrics extra is not installed")
     response = await gateway_metrics.metrics_endpoint(request)

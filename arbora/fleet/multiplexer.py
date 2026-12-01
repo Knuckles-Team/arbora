@@ -244,6 +244,7 @@ class MCPMultiplexer:
 
     #: ARBORA-FLEET-R073.2: the one reader every tool-row site goes through.
     _tool_rows: ToolRowReader = ProbeToolRows()
+    mounts: ChildMounts
 
     def __init__(
         self,

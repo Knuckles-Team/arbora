@@ -70,7 +70,9 @@ def template_covers(template: str, name: str) -> bool:
     """Whether ``name`` is one the ``{SLOT}`` declaration ``template`` enumerates."""
     pattern, slot = _template(template)
     match = pattern.match(name)
-    return bool(match) and _slot_value(slot, match.group(1))
+    if match is None:
+        return False
+    return _slot_value(slot, match.group(1))
 
 
 @cache

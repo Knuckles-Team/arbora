@@ -123,13 +123,16 @@ def test_serving_start_builds_the_lookup_without_reading_the_registry(
 ) -> None:
     monkeypatch.setattr("arbora.api.ops.plans.engine_task_plan", lambda client: None)
     calls: list[Any] = []
-    installed = install_decide_consumers(
-        lambda session: calls.append(session) or object(), SESSION, object()
-    )
+
+    def _client(session: Any) -> object:
+        calls.append(session)
+        return object()
+
+    installed = install_decide_consumers(_client, SESSION, object())
     assert installed["workflow_lookup"] is True
     assert registry == []
     assert len(calls) == 1, "only the existing consumer client; the lookup built none"
-    assert decide_wiring._workflow_lookup
+    assert decide_wiring._workflow_lookup is not None
 
 
 @pytest.mark.spec("ARBORA-HOST-R022.1")

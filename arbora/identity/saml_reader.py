@@ -115,6 +115,17 @@ def _config() -> Any:
     return SignatureConfiguration(require_x509=True, signature_methods=asymmetric)
 
 
+def _signed_assertions(result: Any) -> list[Any]:
+    """The assertion elements a verified document carries; none when it is not one signed document."""
+    if isinstance(result, list) or result.signed_xml is None:
+        return []
+    signed = result.signed_xml
+    tag = etree.QName(signed)
+    if tag.text == f"{{{SAML}}}Assertion":
+        return [signed]
+    return list(signed.iter(f"{{{SAML}}}Assertion"))
+
+
 class SamlReader:
     """The ``SamlResponseReader`` over ``signxml`` (entry point ``arbora.identity.saml_reader``)."""
 
@@ -150,13 +161,7 @@ class SamlReader:
                 expect_config=_config(),
                 id_attribute="ID",
             )
-            signed = result.signed_xml
-            tag = etree.QName(signed)
-            found = (
-                [signed]
-                if tag.text == f"{{{SAML}}}Assertion"
-                else list(signed.iter(f"{{{SAML}}}Assertion"))
-            )
+            found = _signed_assertions(result)
             return len(found) == 1 and _assertion_of(found[0], b"") == assertion
         except (
             SignXMLException,

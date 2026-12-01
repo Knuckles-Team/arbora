@@ -189,7 +189,7 @@ def test_a_catching_up_consumer_is_not_cut_and_the_read_is_bounded(
             await log.publish(ITEM, _draft("working"), claim=claim)
         stream = await streams.resume_from_cursor(TASK, 0)
         assert stream is not None
-        sizes = []
+        sizes: list[int] = []
         while True:
             batch = await stream.batch()
             if not batch:

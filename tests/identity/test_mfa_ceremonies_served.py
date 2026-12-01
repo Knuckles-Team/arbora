@@ -372,7 +372,8 @@ def test_pinned_engine_refuses_the_webauthn_routes_naming_the_missing_shape(
         caller=BrowserCallerResolver(authority, authority.verify, graph="g"),
     )
     shell = SimpleNamespace(app=app)
-    for path, body in ((mfa_ceremonies.BEGIN, {}),):
+    requests: tuple[tuple[str, dict[str, Any]], ...] = ((mfa_ceremonies.BEGIN, {}),)
+    for path, body in requests:
         status, answer, _ = _post(shell, path, body)
         assert status == 503
         assert answer == {"error": "UNAVAILABLE", "missing": WEBAUTHN_MODELS[0]}

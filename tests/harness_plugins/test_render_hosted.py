@@ -23,7 +23,7 @@ CONTRACT = {
 }
 
 
-def _spec(skill_root: Path, endpoint: str = ENDPOINT):  # type: ignore[no-untyped-def]
+def _spec(skill_root: Path, endpoint: str = ENDPOINT):
     return compose_bundle(
         profile("hosted"), base_url=endpoint, skill_roots=[skill_root]
     )

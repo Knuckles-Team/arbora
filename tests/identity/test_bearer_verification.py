@@ -20,19 +20,22 @@ def test_check_order_and_cookie_cannot_rescue_bearer() -> None:
     assert (ok.subject, ok.tenant, ok.client) == ("usr:ada", "tenant:one", "cli:one")
     assert ok.scopes == ("kg:read", "kg:write")
     # Several faults at once: each earlier check wins over every later one.
-    everything = {
-        "iss": "https://x",
-        "aud": "other",
-        "exp": NOW - 999,
-        "tenant_id": None,
-    }
-    assert _refusal(mint(forged=True, **everything)) is BearerRefusal.SIGNATURE_INVALID
-    assert _refusal(mint(**everything)) is BearerRefusal.ISSUER_UNKNOWN
-    assert _refusal(mint(**{**everything, "iss": PROFILE.issuer})) is (
-        BearerRefusal.AUDIENCE_MISMATCH
+    assert (
+        _refusal(
+            mint(
+                forged=True, iss="https://x", aud="other", exp=NOW - 999, tenant_id=None
+            )
+        )
+        is BearerRefusal.SIGNATURE_INVALID
     )
-    later = {"exp": NOW - 999, "tenant_id": None}
-    assert _refusal(mint(**later)) is BearerRefusal.EXPIRED
+    assert (
+        _refusal(mint(iss="https://x", aud="other", exp=NOW - 999, tenant_id=None))
+        is BearerRefusal.ISSUER_UNKNOWN
+    )
+    assert _refusal(
+        mint(iss=PROFILE.issuer, aud="other", exp=NOW - 999, tenant_id=None)
+    ) is (BearerRefusal.AUDIENCE_MISMATCH)
+    assert _refusal(mint(exp=NOW - 999, tenant_id=None)) is BearerRefusal.EXPIRED
     assert _refusal(mint(nbf=NOW + 999, tenant_id=None)) is BearerRefusal.NOT_YET_VALID
     assert _refusal(mint(tenant_id=None)) is BearerRefusal.TENANT_MISSING
     assert _refusal(mint(tenant_id="  ")) is BearerRefusal.TENANT_MISSING

@@ -7,6 +7,7 @@ import socket
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 import acp
 import httpx
@@ -139,7 +140,7 @@ async def coding_connection(http, root, answer: str | None):
                 reader.feed_eof()
 
         feeding = asyncio.create_task(receive())
-        client = CodingClient(root, answer)
+        client: Any = CodingClient(root, answer)
         conn = acp.connect_to_agent(client, http_writer(http, path), reader)
         try:
             await conn.initialize(

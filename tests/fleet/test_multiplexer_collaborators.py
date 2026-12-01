@@ -74,21 +74,21 @@ def _build_proxied_calls() -> ProxiedCalls:
 
 
 def _build_child_mounts() -> ChildMounts:
-    stand_ins = {
+    stand_ins: dict[str, Any] = {
         name: SimpleNamespace() for name in inspect.signature(ChildMounts).parameters
     }
     return ChildMounts(**stand_ins)
 
 
 def _build_fleet_probe() -> FleetProbe:
-    stand_ins = {
+    stand_ins: dict[str, Any] = {
         name: SimpleNamespace() for name in inspect.signature(FleetProbe).parameters
     }
     return FleetProbe(**stand_ins)
 
 
 def _build_tool_discovery() -> ToolDiscovery:
-    stand_ins = {
+    stand_ins: dict[str, Any] = {
         name: SimpleNamespace() for name in inspect.signature(ToolDiscovery).parameters
     }
     return ToolDiscovery(**stand_ins)

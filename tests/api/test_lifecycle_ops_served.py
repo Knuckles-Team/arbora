@@ -211,7 +211,7 @@ async def test_defect_to_deployment_trace(monkeypatch: pytest.MonkeyPatch) -> No
     triage = next(p for m, p, _ in engine.sent if m == "TriageDefect")
     assert triage["request"]["tenant_id"] == "tenant:one"
     # A caller without the write scope is refused before any handler runs.
-    caller = SimpleNamespace(effective_scopes=frozenset({"kg:read"}))
+    caller: Any = SimpleNamespace(effective_scopes=frozenset({"kg:read"}))
     refused = require_scopes(_OPS["defect.transition"], caller)
     assert refused is not None and refused.code == "SCOPE_REQUIRED"
     assert refused.details == {"missing_scopes": ["lifecycle:write"]}

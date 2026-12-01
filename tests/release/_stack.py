@@ -9,7 +9,7 @@ recorded connector runner a sync goes through. Import the fixtures with
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -32,7 +32,7 @@ class RecordedRunner:
         *,
         tenant: str,
         source_id: str,
-        mode: str,
+        mode: Literal["full", "incremental"],
         idempotency_key: str,
         caller: object = None,
     ) -> IngestSyncReceipt:

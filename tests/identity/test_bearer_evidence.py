@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from types import SimpleNamespace
 
 import pytest
@@ -32,10 +33,10 @@ def test_audit_event_fields_and_no_token_text(monkeypatch: pytest.MonkeyPatch) -
     )
 
     async def fetch(_keys: JwksCache, _uri: str) -> dict:
-        return JWKS
+        return JWKS  # type: ignore[return-value]
 
     monkeypatch.setattr("arbora.security.auth.fetch_jwks", fetch)
-    events: list[dict[str, str]] = []
+    events: list[Mapping[str, str]] = []
     good, bad = mint(), mint(aud="other")
     asyncio.run(
         precheck_bearer(

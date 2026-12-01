@@ -9,6 +9,7 @@ binding) is the real code.
 from __future__ import annotations
 
 from types import MethodType, SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -231,7 +232,7 @@ def test_revoked_grant_stops_later_calls() -> None:
     )
     calls = SimpleNamespace(workflow_bindings=bindings)
     calls._workflow_refusal = MethodType(ProxiedCalls._workflow_refusal, calls)
-    mux = SimpleNamespace(
+    mux: Any = SimpleNamespace(
         calls=calls,
         workflow_bindings=bindings,
         _global_visible={"crm.read", "other"},

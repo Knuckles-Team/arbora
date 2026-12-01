@@ -37,7 +37,7 @@ def test_target_is_read_from_the_source_grant_on_the_work_item() -> None:
     assert source_target(claim) == adapters.SourceTarget(
         "repo-a", "feature", ("src", "docs")
     )
-    for broken in (
+    for broken in (  # type: ignore[var-annotated]
         None,
         {},
         {"metadata": {}},
@@ -69,7 +69,7 @@ def test_blob_staging_streams_chunks_and_answers_the_engine_digest(
         return {"BlobBegin": "cur-1", "BlobCommit": "sha256:" + "a" * 64}.get(method)
 
     stage = seams.engine_blob_stager(send, lambda run: "t1" if run == "run:1" else "")
-    staged = asyncio.run(stage("run:1", b"0123456789"))
+    staged = asyncio.run(stage("run:1", b"0123456789"))  # type: ignore[var-annotated,arg-type]
     assert staged == {"digest": "sha256:" + "a" * 64, "size": 10}
     assert [m for m, _, _ in sent] == [
         "BlobBegin",
@@ -85,7 +85,7 @@ def test_blob_staging_streams_chunks_and_answers_the_engine_digest(
     ]
     assert {t for _, _, t in sent} == {"t1"}
     with pytest.raises(PermissionError):
-        asyncio.run(stage("run:2", b"x"))
+        asyncio.run(stage("run:2", b"x"))  # type: ignore[arg-type]
 
 
 @pytest.mark.spec("ARBORA-OPS-R894")
@@ -169,16 +169,16 @@ def test_production_seams_read_the_run_owner_and_bind_both_ports(
         wait=wait,
         backends=PortBackends(changeset=built, sandbox_verified=lambda: True),
     )
-    assert bound.ports.changeset_submitter("run:1") is not None
-    assert bound.ports.changeset_submitter("run:2") is None
-    assert bound.ports.gate_runner("run:1") is not None
-    assert bound.ports.gate_runner("run:2") is None
+    assert bound.ports.changeset_submitter("run:1") is not None  # type: ignore[union-attr]
+    assert bound.ports.changeset_submitter("run:2") is None  # type: ignore[union-attr]
+    assert bound.ports.gate_runner("run:1") is not None  # type: ignore[union-attr]
+    assert bound.ports.gate_runner("run:2") is None  # type: ignore[union-attr]
     unverified = compose_host_ports(
         object(),
         wait=wait,
         backends=PortBackends(changeset=built, sandbox_verified=lambda: False),
     )
-    assert unverified.ports.changeset_submitter("run:1") is None
+    assert unverified.ports.changeset_submitter("run:1") is None  # type: ignore[union-attr]
 
 
 @pytest.mark.spec("ARBORA-OPS-R894")

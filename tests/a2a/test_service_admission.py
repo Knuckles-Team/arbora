@@ -16,7 +16,7 @@ from tests.a2a._service_support import (
 from tests.a2a.test_application import Authority, Router
 
 
-def _service(decider, authority=None, router=None):  # type: ignore[no-untyped-def]
+def _service(decider, authority=None, router=None):
     return A2AService(
         authority=authority or RecordingAuthority(),
         router=router or CapabilityRouter(),

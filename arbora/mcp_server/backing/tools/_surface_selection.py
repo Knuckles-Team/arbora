@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, MutableMapping
 from typing import Any
 
 
@@ -21,7 +21,7 @@ def conditional_tool_decorator(
 
 
 def register_conditional_tools(
-    tool_registry: dict[str, Any],
+    tool_registry: MutableMapping[str, Any],
     entries: Iterable[tuple[str, Any, str | None]],
     *,
     excluded_names: frozenset[str],

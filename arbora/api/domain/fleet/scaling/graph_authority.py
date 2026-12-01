@@ -92,7 +92,14 @@ class GraphScaleAuthority:
             nodes = await class_nodes(context, label)
             records[field] = tuple(_record(model, node, props) for node, props in nodes)
         try:
-            return ScaleAuthority(authority_revision=revision, **records)
+            return ScaleAuthority(
+                authority_revision=revision,
+                failure_domains=records["failure_domains"],
+                pools=records["pools"],
+                workloads=records["workloads"],
+                units=records["units"],
+                controllers=records["controllers"],
+            )
         except ValidationError as invalid:
             raise _unavailable(
                 "the scale authority inventory is inconsistent"

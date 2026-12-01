@@ -15,7 +15,7 @@ from arbora.pin_lag import medulla as pin_lag
 from tests.api._lane_double import EngineDouble, context
 
 OP = metrics.operations()[0]
-QUERY = {"technique": "rerank", "arm": "a", "config_digest": "c" * 8}
+QUERY: dict[str, Any] = {"technique": "rerank", "arm": "a", "config_digest": "c" * 8}
 
 
 def _answer(params: Any) -> dict[str, Any]:
@@ -55,7 +55,7 @@ def test_models_name_the_three_filters_and_a_window() -> None:
     with pytest.raises(ValidationError):
         metrics.EvolutionMetricsQuery(**QUERY, window_start_ms=5, window_end_ms=5)
     with pytest.raises(ValidationError):  # the retired proposal-join identity
-        metrics.EvolutionMetricsQuery(**QUERY, proposal_id="p1")
+        metrics.EvolutionMetricsQuery(**{**QUERY, "proposal_id": "p1"})
 
 
 @pytest.mark.spec("ARBORA-OPS-R059.2")

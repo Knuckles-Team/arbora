@@ -8,6 +8,7 @@ No live engine or services: the aggregator and daemon are replaced by fakes.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -48,17 +49,39 @@ FRONTEND_PATHS = (
 )
 
 
-class _ServedApplication:
+class _UnservedPort:
+    """The application port members that the fakes below never serve."""
+
+    def decide_approval(self, approval_id: str, decision: str) -> dict[str, str]:
+        raise AssertionError("this fake decides no approvals")
+
+    def ensure_tools_registered(self) -> None:
+        raise AssertionError("this fake registers no tools")
+
+    def mount_rest_routes(self, app: Any, *, prefix: str) -> None:
+        raise AssertionError("this fake mounts no routes")
+
+    def remote_oauth_grant_bindings(self, actor: Any) -> Sequence[Any]:
+        raise AssertionError("this fake holds no grant bindings")
+
+
+class _ServedApplication(_UnservedPort):
     """A gateway application that answers served ingest operations."""
 
     def __init__(self, refuse: str | None = None) -> None:
         self.calls: list[tuple[str, dict[str, Any], str | None]] = []
         self.refuse = refuse
 
+    async def execute_tool(self, tool: str, /, **kwargs: Any) -> Any:
+        raise AssertionError("this fake serves operations, not tools")
+
+    def engine(self) -> Any:
+        raise AssertionError("this fake has no engine")
+
     async def invoke_operation(
         self,
         op_id: str,
-        params: dict[str, Any],
+        params: Mapping[str, Any],
         /,
         *,
         request: Any,
@@ -328,9 +351,23 @@ class _Directory:
         return dict(self._outcome)
 
 
-class _App:
+class _App(_UnservedPort):
     def __init__(self, engine: Any) -> None:
         self._engine = engine
+
+    async def execute_tool(self, tool: str, /, **kwargs: Any) -> Any:
+        raise AssertionError("this fake serves no tools")
+
+    async def invoke_operation(
+        self,
+        op_id: str,
+        params: Mapping[str, Any],
+        /,
+        *,
+        request: Any,
+        idempotency_key: str | None = None,
+    ) -> Any:
+        raise AssertionError("this fake serves no operations")
 
     def engine(self) -> Any:
         if self._engine is None:
@@ -449,7 +486,9 @@ def test_hydration_routes_call_served_ingest_and_keep_refusal_codes(
 
 
 class _CensusApplication(_ServedApplication):
-    async def invoke_operation(self, op_id: str, params: dict[str, Any], /, **kw: Any):
+    async def invoke_operation(
+        self, op_id: str, params: Mapping[str, Any], /, **kw: Any
+    ):
         if op_id == "fleet.catalog.list":
             self.calls.append((op_id, dict(params), None))
             return {
