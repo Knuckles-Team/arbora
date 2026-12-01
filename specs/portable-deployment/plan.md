@@ -100,7 +100,9 @@ Each row names its entry point and caller chain in its own text. This plan adds 
 
 ## Cross-repo seams
 
-None owned here. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository. The host inventory entry shape of `ARBORA-DEPLOY-R604.1` is read by the SDK infrastructure extractor; the contract lives with that consumer row. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+- `ARBORA-DEPLOY-R019.7`, `R019.8`, `R019.9` and `R022` share the city-sandbox contract (fixture fleet, scenario, city route): [contracts/city-sandbox.md](contracts/city-sandbox.md).
+
+None owned here. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository. The host inventory entry shape of `ARBORA-DEPLOY-R604.1` is read by the SDK infrastructure extractor; the contract lives with that consumer row.
 
 ### Existing components
 
@@ -314,7 +316,3 @@ Publish the reviewed unique-record correction as a new patch version using the c
 ### Medulla companion rows (2026-10-28)
 
 - `ARBORA-DEPLOY-R017.17`: Plan the Arbora-owned part and its link to the Medulla row in requirements.md.
-
-Seams: the city-sandbox contract at `contracts/city-sandbox.md`.
-
-Seams: the city-sandbox contract is the contract [contracts/city-sandbox.md](contracts/city-sandbox.md).
