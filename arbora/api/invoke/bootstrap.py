@@ -375,7 +375,11 @@ def _admission_gate_from_config(
     bindings: Any = None,
     sources: tuple[Any, Any] = (None, None),
 ) -> Any:
-    from arbora.api.domain.fleet.admission import AdmissionGate
+    from arbora.api.domain.fleet.admission import (
+        AdmissionGate,
+        CatalogDeclarations,
+        CatalogGrants,
+    )
     from arbora.api.domain.fleet.admission_policy import AdmissionConfig
     from arbora.core.settings import platform_config_file, read_config_document
 
@@ -384,6 +388,11 @@ def _admission_gate_from_config(
     from arbora.api.domain.fleet.engine_admission import engine_port
 
     grants, declarations = sources
+    # ARBORA-FLEET-R034.8: auto-bind catalog sources when a fleet gateway is present.
+    if grants is None or declarations is None:
+        if isinstance(bindings, dict) and "fleet_gateway" in bindings:
+            grants = grants or CatalogGrants()
+            declarations = declarations or CatalogDeclarations()
     return AdmissionGate(
         AdmissionConfig.from_document(document),
         port=engine_port(gate_send, bindings),

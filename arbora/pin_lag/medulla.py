@@ -66,6 +66,7 @@ __all__ = [
     "require_model_field",
     "require_models",
     "require_question_kind",
+    "guard_skill_upgrade",
     "require_symbol",
 ]
 
@@ -325,3 +326,13 @@ def require_question_kind(kind: str) -> None:
 
     if kind not in _literal_members(getattr(models, "QuestionKind", None)):
         raise PinLagUnavailable(f"QuestionKind.{kind}")
+
+
+def guard_skill_upgrade() -> None:
+    """Refuse when the pinned release lacks the skill upgrade shapes.
+
+    Delegates to :func:`require_models` which raises :class:`PinLagUnavailable`
+    when the pinned engine lacks the model.  Callers in the ``api`` layer wrap
+    that into a served refusal (ARBORA-FLEET-R034.13).
+    """
+    require_models(("SkillUpgradeRequest", "SkillUpgradeReceipt"))
