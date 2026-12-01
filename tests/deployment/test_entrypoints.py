@@ -20,19 +20,21 @@ def _project_scripts() -> dict[str, str]:
 def test_host_deployment_scripts_point_to_arbora_modules() -> None:
     scripts = _project_scripts()
     assert scripts == {
-        "arbora-doctor": "arbora.deployment.doctor:main",
-        "arbora-venv": "arbora.deployment.venv_sync:main",
         "arbora": "arbora.console:main",
         "arbora-acp": "arbora.acp.local_runtime:main",
-        "arbora-production-ops": "arbora.deployment.production_ops:main",
-        "arbora-connector-count-pins": "arbora.fleet.connector_count_pins:main",
+        "arbora-identity": "arbora.identity_cli:main",
         "arbora-release-canary": "arbora.deployment.release_canary:main",
-        "arbora-capability-layers": "arbora.architecture.capability_layers:main",
-        "arbora-check-import-boundaries": "arbora.architecture.boundary_census:main",
-        "arbora-hosting-config": "arbora.deployment.host_config:main",
-        "arbora-wiring-sweep": "arbora.evolution.wiring_sweep:main",
+        "arbora-production-ops": "arbora.mcp_server.production_ops_cli:main",
         "arbora-image-digests": "arbora.api.domain.deployment.image_digests:main",
         "setup-config": "arbora.deployment.cli:main",
+        "arbora-doctor": "arbora.deployment.doctor:main",
+        "arbora-venv": "arbora.deployment.venv_sync:main",
+        "arbora-wiring-sweep": "arbora.evolution.wiring_sweep:main",
+        "arbora-connector-count-pins": "arbora.fleet.connector_count_pins:main",
+        "arbora-check-import-boundaries": "arbora.architecture.boundary_census:main",
+        "arbora-hosting-config": "arbora.deployment.host_config:main",
+        "arbora-capability-layers": "arbora.architecture.capability_layers:main",
+        "arbora-sandbox": "arbora.mcp_server.sandbox_cli:main",
     }
 
 
