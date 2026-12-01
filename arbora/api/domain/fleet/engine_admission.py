@@ -26,6 +26,7 @@ from arbora.api.domain.fleet.definitions import CompatibilityDecision
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.pin_lag import medulla as pin_lag
 from arbora.pin_lag.unavailable import PinLagUnavailable
+from arbora.api.ops.pin_guards import guard_certification_read as _guard_certification_read
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +157,7 @@ class EngineAdmission:
     async def attestation(self, tenant: str, digest: str) -> Mapping[str, Any] | None:
         """The stored attestation of ``digest`` flattened for comparison, or ``None``."""
         try:
-            pin_lag.guard_certification_read()
+            _guard_certification_read()
         except OperationRefused as refused:
             raise AdmissionRefused("PRODUCER_UNAVAILABLE", refused.details) from None
         try:
