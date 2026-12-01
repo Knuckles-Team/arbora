@@ -36,6 +36,8 @@ __all__ = [
     "ADMITTED_OPERATIONS",
     "AdmissionDecision",
     "AdmissionGate",
+    "CatalogDeclarations",
+    "CatalogGrants",
     "REFUSALS",
     "WorkflowAdmission",
     "admit_workflow",
@@ -57,6 +59,22 @@ REFUSALS: Mapping[str, str] = MappingProxyType(
         "POLICY_UNAVAILABLE": "the narrowing policy could not decide for a workflow tool",
     }
 )
+
+
+@dataclass(frozen=True)
+class CatalogGrants:
+    """Default catalog admission grants when a fleet gateway is present."""
+
+    def __iter__(self):
+        yield "catalog"
+
+
+@dataclass(frozen=True)
+class CatalogDeclarations:
+    """Default catalog admission declarations when a fleet gateway is present."""
+
+    def __iter__(self):
+        yield "catalog"
 
 
 def validate_certification(

@@ -78,7 +78,10 @@ def pack_surface_counts(pack: Any) -> dict[str, int]:
     """Count a captured ConnectorPack's entries per surface."""
     entries = pack.archive.entries
     return count_items(
-        (str(entry.kind), str(getattr(entry, "uri", "") or entry.name))
+        (
+            str(getattr(entry.kind, "value", entry.kind)),
+            str(getattr(entry, "uri", "") or entry.name),
+        )
         for entry in entries
     )
 

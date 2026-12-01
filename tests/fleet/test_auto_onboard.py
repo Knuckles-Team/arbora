@@ -81,12 +81,27 @@ from arbora.fleet.surfaces import pack_surface_report  # noqa: E402
 from tests.fleet.test_connect_contract import (  # noqa: E402
     ENDPOINT,
     RecordingOnboarding,
-    contract_pack,
     make_onboarding,
 )
 
 
 def _counted_pack(release: bytes = b"m1", prompts: int = 1):
+    import hashlib
+
+    from medulla.connector_pack import PackAnnotations
+    from medulla.generated.connector_pack import PackEntryKind, PackSection
+
+    from tests.fleet.test_connect_contract import contract_pack
+
+    def _section(body: bytes) -> PackSection:
+        return PackSection(
+            length=len(body),
+            offset=0,
+            sha256=hashlib.sha256(body).hexdigest(),
+        )
+
+    _annotations = PackAnnotations()
+
     pack = contract_pack(manifest=release)
     entries = list(pack.archive.entries)
     kinds = [
@@ -95,7 +110,20 @@ def _counted_pack(release: bytes = b"m1", prompts: int = 1):
         *[("prompt", f"p{i}") for i in range(prompts)],
     ]
     for kind, name in kinds:
-        entries.append(types.SimpleNamespace(kind=kind, name=name, uri="", body=b""))
+        kind_enum = PackEntryKind.TOOL if kind == "tool" else PackEntryKind.PROMPT
+        entries.append(
+            types.SimpleNamespace(
+                kind=kind_enum,
+                name=name,
+                uri="",
+                media_type="application/octet-stream",
+                body=_section(b""),
+                input_schema=None,
+                output_schema=None,
+                annotations=_annotations,
+                references=[],
+            )
+        )
     pack.archive.entries = tuple(entries)
     return pack
 
@@ -178,7 +206,7 @@ async def test_orphan_refusal_marks_contract_rejected_and_admits_no_tools(
     other = FleetEndpoint("other", "http://o/mcp")
     onboarding2, _ = make_onboarding([_counted_pack(), _counted_pack()], monkeypatch)
     monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
-    await _onboard_all(onboarding2, [ENDPOINT, other], report)  # type: ignore[arg-type]
+    await _onboard_all(onboarding2, [ENDPOINT, other], report)
     assert report.onboarded == ["crm", "other"] and report.failed == {}
 
 
@@ -283,6 +311,6 @@ async def test_pass_longer_than_authority_lifetime_renews_between_imports(
         return result
 
     monkeypatch.setattr(RecordingOnboarding, "onboard", aging)
-    await _onboard_all(onboarding, [ENDPOINT, other], report)  # type: ignore[arg-type]
+    await _onboard_all(onboarding, [ENDPOINT, other], report)
     assert authority.renewals == 1 and report.failed == {}
     assert len(imports) == 2

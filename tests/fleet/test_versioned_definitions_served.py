@@ -24,21 +24,28 @@ ENDPOINT = FleetEndpoint("crm-mcp", "http://crm-mcp.example/mcp")
 
 
 def _pack(version: str, properties: dict[str, Any]) -> Any:
+    import hashlib
+
+    from medulla.generated.connector_pack import PackEntryKind, PackSection
+
     document = {
         "version": version,
         "inputSchema": {"type": "object", "properties": properties},
     }
+    body_bytes = json.dumps(document).encode()
+
     entry = SimpleNamespace(
-        kind="tool",
+        kind=PackEntryKind.TOOL,
         name="lookup",
         uri="tool://lookup",
-        body=json.dumps(document).encode(),
+        media_type="application/json",
+        body=PackSection(
+            length=len(body_bytes),
+            offset=0,
+            sha256=hashlib.sha256(body_bytes).hexdigest(),
+        ),
     )
-    return SimpleNamespace(archive=SimpleNamespace(entries=[entry], data=b""))
-
-
-def _stub(**attrs: Any) -> Any:
-    return SimpleNamespace(**attrs)
+    return SimpleNamespace(archive=SimpleNamespace(entries=[entry], data=body_bytes))
 
 
 class _Onboarding(FleetOnboarding):
@@ -96,12 +103,12 @@ class _Stack:
                 )
             ),
             session=SimpleNamespace(graph="g", tenant="tenant-a"),
-            declarations=_stub(remember=lambda *a: None),
-            action_policies=_stub(),
+            declarations=SimpleNamespace(remember=lambda *a: None),
+            action_policies=SimpleNamespace(),
             capture=capture,
             definition_admission=self.admission,
         )
-        self.onboarding.events = self.events
+        self.onboarding.events = self.events  # type: ignore[attr-defined]
         monkeypatch.setattr(
             "arbora.fleet.onboarding._remember_declaration", lambda *a: None
         )
@@ -138,9 +145,7 @@ async def test_receipt_names_consumed_definition(monkeypatch) -> None:
     assert "DefinitionAdmissionReceipt" in ntriples
     assert '"dec-1"' in ntriples  # the engine decision id
     assert "inputSchema" not in ntriples and "properties" not in ntriples  # no body
-    definitions = stack.admission.generation.definitions
-    assert definitions is not None
-    receipt = definitions["tool:crm-mcp/lookup"]
+    receipt = stack.admission.generation.definitions["tool:crm-mcp/lookup"]
     assert receipt.version == "1.1.0"
 
 
@@ -182,11 +187,10 @@ async def test_breaking_forged_stale_refuse(monkeypatch) -> None:
 async def test_missing_engine_shape_refuses_unavailable(monkeypatch) -> None:
     stack = _Stack(monkeypatch)
     await stack.run()
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.unavailable import PinLagUnavailable
+    from arbora.api.invoke.pipeline import OperationRefused
 
     def lacking() -> None:
-        raise refusal(PinLagUnavailable("SkillUpgradeRequest"))
+        raise OperationRefused("UNAVAILABLE", {"missing": "SkillUpgradeRequest"})
 
     from arbora.api.domain.fleet import engine_admission
 
