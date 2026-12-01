@@ -55,6 +55,16 @@ The bundle follows the registry. A changed registry gives a new bundle digest.
 1. **Given** an installed bundle and a changed registry, **When** the developer runs `arbora plugin status`, **Then** the state is `stale`.
 2. **Given** the `claude-code` marketplace entry, **When** a new session starts, **Then** the harness runs the bundle command and loads the current digest.
 
+### User Story 5 - Work on one machine with no service, then keep the tools (Priority: P1)
+
+A developer installs the plugin from npm into either supported coding harness. No door endpoint is configured, so the plugin starts a local door over stdio with its own local engine. The developer adds connectors as local stdio children with one command each, following the recipe in the bundle. The tools the session loads are recorded on the workstream. The next session, in either harness, starts with the same tools.
+
+**Acceptance Scenarios**:
+
+1. **Given** no endpoint, **When** the bundle is installed, **Then** its one MCP entry runs `arbora --transport stdio` and no network socket opens.
+2. **Given** a connector added with `arbora plugin connector add`, **When** the session calls `find`, **Then** the connector's tools are listed through the one door.
+3. **Given** a workstream that loaded tools in one harness, **When** another harness attaches the same workstream, **Then** its first `find` answer holds those tools.
+
 ### Edge Cases
 
 - The endpoint is unset: bundle generation refuses `ENDPOINT_UNSET` and writes no file.
