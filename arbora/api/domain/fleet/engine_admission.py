@@ -24,9 +24,11 @@ from typing import Any
 from arbora.api.domain.fleet.admission_models import AdmissionRefused, canonical_digest
 from arbora.api.domain.fleet.definitions import CompatibilityDecision
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops.pin_guards import (
+    guard_certification_read as _guard_certification_read,
+)
 from arbora.pin_lag import medulla as pin_lag
 from arbora.pin_lag.unavailable import PinLagUnavailable
-from arbora.api.ops.pin_guards import guard_certification_read as _guard_certification_read
 
 logger = logging.getLogger(__name__)
 
