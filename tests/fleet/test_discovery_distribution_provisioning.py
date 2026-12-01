@@ -204,7 +204,7 @@ def test_denials_have_no_effect(sdk: Any) -> None:
     }
     assert set(cases) == set(REFUSALS)
     for code, over in cases.items():
-        probe = Probe(**over)
+        probe: Probe = Probe(**over)  # type: ignore[arg-type]
         service, adapter, journal = _service(sdk, probe)
         with pytest.raises(ProvisionFlowRefused) as refused:
             service.for_work_item(VIEW, request("deny", 1))

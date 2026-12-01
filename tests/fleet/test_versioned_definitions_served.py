@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -97,14 +97,14 @@ class _Stack:
             EngineAdmission(self.engine.send, lambda _t: {}), write
         )
         self.onboarding = _Onboarding(
-            engine=SimpleNamespace(
-                graph_compute=SimpleNamespace(
+            engine=SimpleNamespace(  # type: ignore[arg-type]
+                graph_compute=SimpleNamespace(  # type: ignore[arg-type]
                     for_graph=lambda graph: SimpleNamespace(async_client=object())
                 )
             ),
-            session=SimpleNamespace(graph="g", tenant="tenant-a"),
-            declarations=SimpleNamespace(remember=lambda *a: None),
-            action_policies=SimpleNamespace(),
+            session=SimpleNamespace(graph="g", tenant="tenant-a"),  # type: ignore[arg-type]
+            declarations=SimpleNamespace(remember=lambda *a: None),  # type: ignore[arg-type]
+            action_policies=SimpleNamespace(),  # type: ignore[arg-type]
             capture=capture,
             definition_admission=self.admission,
         )
@@ -145,7 +145,8 @@ async def test_receipt_names_consumed_definition(monkeypatch) -> None:
     assert "DefinitionAdmissionReceipt" in ntriples
     assert '"dec-1"' in ntriples  # the engine decision id
     assert "inputSchema" not in ntriples and "properties" not in ntriples  # no body
-    receipt = stack.admission.generation.definitions["tool:crm-mcp/lookup"]
+    defs = cast(dict, stack.admission.generation.definitions or {})
+    receipt = defs["tool:crm-mcp/lookup"]
     assert receipt.version == "1.1.0"
 
 
