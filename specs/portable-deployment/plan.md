@@ -31,8 +31,6 @@ This plan serves the rows of `ARBORA-DEPLOY` in requirements.md. It covers porta
 - `specs/portable-deployment/` (existing): spec, requirements, plan, tasks, test-spec and checklist.
 - Code paths: each row names its files in its `Shape:` sentence. This plan adds no other path.
 
-## Seams: the city-sandbox contract (`contracts/city-sandbox.md`) covers the fixture fleet, scenario, city route and refusal codes for `ARBORA-DEPLOY-R019.7`, `R019.8`, `R019.9` and `R022`.
-
 ## Phase 0: Research
 
 No unknowns remain. The sections below record the earlier research and decisions.
@@ -80,14 +78,6 @@ Pre-untangled design for these rows, one line per answer.
 - **Special cases.** None. A kind is any string, so a chat endpoint uses the same machine and rules as an embedder.
 - **State.** The endpoint lifecycle is the explicit machine of R604.1. The entry `state` field holds it, and `state_since` dates the last edge.
 - **Environment.** The inventory file holds data only. The environment keeps no transition script, and `PIPE-GATES-R089` checks it.
-- Owner. Arbora owns the machine, the routing rules, the operations and the role references, because the host inventory is Arbora platform configuration. The SDK infrastructure extractor reads the same entries into the graph.
-- Cohesion. The machine, the rules, the role resolver and the file writer change together and live in `arbora/core/service_endpoints.py`. The operations and the subcommand only call it.
-- Dependency direction. `api/ops/inventory.py`, `deployment/cli.py`, `deployment/doctor.py` and `core/settings.py` import `core/service_endpoints.py`. That module imports only the standard library and the YAML libraries.
-- Interface depth. Four public functions: `transition`, `routing_violations`, `resolve_role_ref` and `write_endpoint_state`. The call sites are `arbora/api/ops/inventory.py` and `arbora/core/settings.py`.
-- Special cases. None. A kind is any string, so a chat endpoint uses the same machine and rules as an embedder.
-- State. The endpoint lifecycle is the explicit machine of R604.1. The entry `state` field holds it, and `state_since` dates the last edge.
-- Environment. The inventory file holds data only. The environment keeps no transition script, and `PIPE-GATES-R089` checks it.
->>>>>>> 623b4465 (spec(deploy): service endpoints in the host inventory follow one explicit machine)
 
 Order. R604.1, then R604.2 and R604.3 in parallel, then R604.4, then R604.5 and R604.6 in parallel, then R604.7.
 
