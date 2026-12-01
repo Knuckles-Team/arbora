@@ -139,7 +139,7 @@ def _admitting_release_gate(
         return {"state": "unreported", "verified": True}
 
     monkeypatch.setattr(FleetOnboarding, "_admit_release", admit_all)
-    release_gate.install_release_gate(_Admits)  # type: ignore[arg-type]  # type: ignore[arg-type]
+    release_gate.install_release_gate(_Admits)  # type: ignore[arg-type]
     try:
         yield
     finally:

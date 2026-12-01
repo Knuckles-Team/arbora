@@ -159,7 +159,7 @@ class EmailBackend(MessagingBackend):
             else None
         )
         text = body.get_content() if body is not None else ""
-        sender = email_lib.utils.parseaddr(parsed.get("From", ""))[1]  # type: ignore[attr-defined]
+        sender = email_lib.utils.parseaddr(parsed.get("From", ""))[1]
         if not text.strip() or not sender:
             return None
         ident = str(parsed.get("Message-ID", ""))

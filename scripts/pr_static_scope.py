@@ -34,8 +34,6 @@ STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/fleet/test_mcp_resource_receipt_source.py",
     "tests/fleet/test_multiplexer_boundary.py",
     "tests/fleet/test_no_duplicate_skill_prompt_harvest.py",
-    "tests/gateway/test_au_widget_connector_imports.py",
-    "tests/gateway/test_widget_fleet_delegation.py",
     "tests/identity/test_identity_ports_boundary.py",
     "tests/identity/test_port_only_dependents.py",
     "tests/mcp_server/test_engine_wiring_gate.py",

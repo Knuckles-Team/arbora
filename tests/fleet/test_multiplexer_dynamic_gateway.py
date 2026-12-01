@@ -58,7 +58,7 @@ async def test_forwarder_preserves_child_tool_error_as_outer_error(
         mux,
         mcp.types.CallToolResult(
             content=[mcp.types.TextContent(type="text", text="private child detail")],
-            isError=True,
+            is_error=True,
         ),
     )
 
@@ -169,9 +169,11 @@ def _schema_tool(name: str, property_name: str) -> mcp.types.Tool:
     return mcp.types.Tool(
         name=name,
         description=f"{property_name} schema",
-        annotations=mcp.types.ToolAnnotations(readOnlyHint=True, destructiveHint=False),
-        outputSchema={"type": "object", "properties": {"result": {"type": "string"}}},
-        inputSchema={
+        annotations=mcp.types.ToolAnnotations(
+            read_only_hint=True, destructive_hint=False
+        ),
+        output_schema={"type": "object", "properties": {"result": {"type": "string"}}},
+        input_schema={
             "type": "object",
             "properties": {property_name: {"type": "string"}},
         },
@@ -651,7 +653,7 @@ def _seed_probe(mux, mapping):
         else:
             mux._probe_cache[server] = {
                 "tools": [
-                    {"name": n, "description": d, "inputSchema": {}} for n, d in val
+                    {"name": n, "description": d, "input_schema": {}} for n, d in val
                 ],
                 "error": None,
             }
@@ -834,7 +836,7 @@ async def test_cached_results_are_labelled_with_age(tmp_path, monkeypatch):
             {
                 "name": CNT_TOOL,
                 "description": "manage docker containers",
-                "inputSchema": {},
+                "input_schema": {},
             }
         ],
         "error": None,
@@ -869,7 +871,7 @@ async def test_probe_entry_past_ttl_is_reported_stale(tmp_path, monkeypatch):
     mux._kg_call = AsyncMock(return_value=None)
     fixed_now = 1_000_000.0
     mux._probe_cache[CNT] = {
-        "tools": [{"name": CNT_TOOL, "description": "containers", "inputSchema": {}}],
+        "tools": [{"name": CNT_TOOL, "description": "containers", "input_schema": {}}],
         "error": None,
         "probed_at": fixed_now,
     }
@@ -1045,7 +1047,7 @@ async def test_discover_prioritizes_named_server_inside_shared_budget(
                     {
                         "name": tool,
                         "description": description,
-                        "inputSchema": {},
+                        "input_schema": {},
                     }
                 ],
                 "error": None,
@@ -1166,7 +1168,7 @@ async def test_probe_server_keeps_a_mounted_tools_annotations(tmp_path):
 
     async def fake_start_child(server_name, cfg):
         tool = _fake_tool(CNT_TOOL, "containers")
-        tool.annotations = ToolAnnotations(readOnlyHint=True)
+        tool.annotations = ToolAnnotations(read_only_hint=True)
         return server_name, AsyncMock(), [tool], cfg
 
     mux._start_child = AsyncMock(side_effect=fake_start_child)

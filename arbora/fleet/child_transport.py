@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import mcp as _mcp
-from mcp.client.session import ClientSession, IncomingMessage, MessageHandlerFnT  # type: ignore[attr-defined]
+from mcp.client.session import ClientSession, IncomingMessage, MessageHandlerFnT
 
 from arbora.core.environment import inherited_environment, read_reference
 from arbora.core.settings import RuntimeConfig
@@ -703,7 +703,7 @@ class ChildTransport:
             transport = streamable_http_client(
                 url,
                 http_client=http_client,
-                max_sse_event_size=_MAX_CHILD_SSE_EVENT_BYTES,  # type: ignore[call-arg]
+                max_sse_event_size=_MAX_CHILD_SSE_EVENT_BYTES,
             )
         # streamable-http and sse both yield (read, write); SDK v2 dropped
         # streamable-http's third `get_session_id` element. Take the first

@@ -99,7 +99,12 @@ class EngineActivitySink:
             for activity in activities
         )
         receipt = await KnowledgeIngest(MedullaIngestTransport(context.client)).submit(
-            IngestBinding(connector=CONNECTOR, stream=ACTIVITY_STREAM),
+            IngestBinding(
+                connector=CONNECTOR,
+                stream=ACTIVITY_STREAM,
+                contract_iri="iri:contract:activity",
+                contract_digest="",
+            ),
             ChangeSet(entities=entities),
         )
         return int(receipt.affected_count)

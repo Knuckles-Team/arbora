@@ -234,10 +234,10 @@ def test_the_declared_destructive_hint_alone_classifies_the_call() -> None:
     from arbora.api.registry import Confirm, Effect
     from arbora.fleet.gateway_ops import annotation_effect
 
-    declared = ToolAnnotations(destructiveHint=True, readOnlyHint=False)
+    declared = ToolAnnotations(destructive_hint=True, read_only_hint=False)
     effect, confirm, _ = annotation_effect(declared)
     assert (effect, confirm) == (Effect.DESTRUCTIVE, Confirm.PLAN)
     effect, confirm, _ = annotation_effect(
-        ToolAnnotations(destructiveHint=False, readOnlyHint=True)
+        ToolAnnotations(destructive_hint=False, read_only_hint=True)
     )
     assert (effect, confirm) == (Effect.READ, Confirm.NONE)

@@ -23,6 +23,7 @@ from typing import Any, cast
 
 from scion_sdk.ingest.service import KnowledgeIngest
 from scion_sdk.ingest.source_sync import (
+    ContractSource,
     KvSourceCheckpoints,
     SourceSyncError,
     SourceSyncReport,
@@ -368,6 +369,7 @@ class ConnectorIngestRunner:
             session=FleetSourceSession(self._fleet, caller, server),
             ingest=self._ingest_for(client),
             checkpoints=KvSourceCheckpoints(client),
+            contract=ContractSource(digest=declaration.connector),
         )
         try:
             report: SourceSyncReport = await runner.sync(

@@ -190,7 +190,7 @@ def _wrap_with_resource_metadata(
     from fastmcp.server.auth import RemoteAuthProvider
     from pydantic import AnyHttpUrl
 
-    return RemoteAuthProvider(  # type: ignore[call-arg]
+    return RemoteAuthProvider(
         token_verifier=verifier,
         authorization_servers=[AnyHttpUrl(u) for u in issuer_values],
         base_url=base_url,
@@ -540,7 +540,7 @@ def _configure_remote_oauth_auth(
         issuer=args.token_issuer,
         audience=args.token_audience,
     )
-    return RemoteAuthProvider(  # type: ignore[call-arg]
+    return RemoteAuthProvider(
         token_verifier=token_verifier,
         authorization_servers=[AnyHttpUrl(u) for u in auth_servers],
         base_url=remote_base_url,

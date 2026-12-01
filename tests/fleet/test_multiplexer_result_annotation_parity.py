@@ -35,7 +35,7 @@ def _child_result_with_annotations_and_meta() -> mcp.types.CallToolResult:
                 annotations=mcp.types.Annotations(audience=["assistant"], priority=0.8),
             )
         ],
-        isError=False,
+        is_error=False,
         _meta={"readOnlyHint": True, "child_trace_id": "abc123"},
     )
 
@@ -93,19 +93,21 @@ async def test_direct_vs_forwarded_parity(
     raw_result = _child_result_with_annotations_and_meta()
     fixture = await bind_governed_forwarder_fixture(mux, raw_result)
 
-    direct = ToolResult.from_mcp_result  # type: ignore[attr-defined]  # type: ignore[attr-defined](raw_result)
+    direct = ToolResult.from_mcp_result(raw_result)  # type: ignore[attr-defined]
     forwarded: ToolResult = await _make_forwarder(
         lambda: getattr(mux, "_governed_fleet", None), "synthetic__tool"
     )()
     assert fixture.dispatches == ["fleet.call"]
     assert fixture.child_calls == [("synthetic", "tool", {})]
 
-    assert forwarded.meta == direct.meta
+    assert forwarded.meta == direct.meta  # type: ignore[attr-defined]
     assert [c.annotations for c in forwarded.content] == [
-        c.annotations for c in direct.content
+        c.annotations
+        for c in direct.content  # type: ignore[attr-defined]
     ]
     assert [getattr(c, "text", None) for c in forwarded.content] == [
-        getattr(c, "text", None) for c in direct.content
+        getattr(c, "text", None)
+        for c in direct.content  # type: ignore[attr-defined]
     ]
 
 
@@ -118,8 +120,8 @@ async def test_structured_content_still_forwarded(
         mux,
         mcp.types.CallToolResult(
             content=[mcp.types.TextContent(type="text", text="ok")],
-            structuredContent={"key": "value"},
-            isError=False,
+            structured_content={"key": "value"},
+            is_error=False,
         ),
     )
 
@@ -144,7 +146,7 @@ def test_annotation_change_after_reconnect_is_visible_in_forwarded_results() -> 
                 annotations=mcp.types.Annotations(priority=0.2),
             )
         ],
-        isError=False,
+        is_error=False,
     )
     after = mcp.types.CallToolResult(
         content=[
@@ -154,7 +156,7 @@ def test_annotation_change_after_reconnect_is_visible_in_forwarded_results() -> 
                 annotations=mcp.types.Annotations(priority=0.9),
             )
         ],
-        isError=False,
+        is_error=False,
     )
 
     forwarded_before = tool_result_from_child(before)  # type: ignore[arg-type]
