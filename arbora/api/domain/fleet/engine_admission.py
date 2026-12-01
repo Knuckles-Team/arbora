@@ -24,7 +24,8 @@ from typing import Any
 from arbora.api.domain.fleet.admission_models import AdmissionRefused, canonical_digest
 from arbora.api.domain.fleet.definitions import CompatibilityDecision
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import pin_guards as pin_lag
+from arbora.pin_lag import medulla as pin_lag
+from arbora.pin_lag.unavailable import PinLagUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +188,10 @@ class EngineAdmission:
             pin_lag.guard_skill_upgrade()
         except OperationRefused as refused:
             raise AdmissionRefused("PRODUCER_UNAVAILABLE", refused.details) from None
+        except PinLagUnavailable as exc:
+            raise AdmissionRefused(
+                "PRODUCER_UNAVAILABLE", {"missing": exc.missing}
+            ) from None
         from medulla.decision_client import (
             DeclaredOption,
             decide_request,
