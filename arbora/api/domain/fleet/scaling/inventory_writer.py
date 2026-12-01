@@ -191,7 +191,7 @@ async def set_inventory(
         )
     revision = base_revision + 1
     try:
-        ScaleAuthority(authority_revision=revision, **records)
+        ScaleAuthority.model_validate({"authority_revision": revision, **records})
     except ValidationError as invalid:
         raise OperationRefused(
             "INVALID_ARGUMENT", {"reason": str(invalid)[:512]}

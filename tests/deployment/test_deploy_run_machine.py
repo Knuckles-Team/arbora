@@ -63,7 +63,8 @@ EXPECTED_EDGES = [
     pytest.param(S.SERVING, E.ABORT, S.FAILED, id="serving-abort"),
 ]
 EXPECTED_LEGAL: dict[tuple[S, E], S] = {
-    (a, e): t for a, e, t in (p.values for p in EXPECTED_EDGES)
+    (a, e): t  # type: ignore[misc]
+    for a, e, t in (p.values for p in EXPECTED_EDGES)  # type: ignore[misc]
 }
 
 
@@ -107,7 +108,7 @@ def test_the_initial_state_the_terminals_and_the_chain() -> None:
     # The chain is the forward edges in step order, each leaving the state the last reached.
     state = run.INITIAL
     for event in run.CHAIN:
-        state = run.EDGES[(state, event)]
+        state = run.EDGES[(state, event)]  # type: ignore[assignment]
     assert state is S.VERIFIED
     assert [e.value for e in run.CHAIN] == [
         "Preflight", "Backup", "Config", "Build", "Apply", "Cutover",

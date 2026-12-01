@@ -78,4 +78,6 @@ def test_bind_failure_and_deprovision_fraction_write_nothing() -> None:
     assert port.calls == []
     with pytest.raises(ValueError):
         SyncConfig(bind=BIND, mapping=MAPPING, interval_seconds=5)
-    assert IdentityUnavailable  # an empty snapshot is refused by the plan itself
+    assert (
+        IdentityUnavailable is not None
+    )  # an empty snapshot is refused by the plan itself

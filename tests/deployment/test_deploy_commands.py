@@ -72,7 +72,7 @@ def test_no_built_in_location_exists(
 #: Every function the deployment repository's code held, with the command and the
 #: package function that replaced it (ARBORA-DEPLOY-R602.6). Its removal is the
 #: deployment repository's own step; this table is the package side of that cutover.
-REMOVED_FUNCTIONS: dict[str, tuple[tuple[str, ...], str, str]] = {
+REMOVED_FUNCTIONS: dict[str, tuple[tuple[str, str], str, str]] = {
     "render.py:validate": (
         ("deploy", "render"),
         "arbora.deployment.render",

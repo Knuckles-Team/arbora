@@ -116,7 +116,7 @@ def _host(engine: Engine | None) -> tuple[Any, RecordingAuthority]:
             ),
         )
     authority = RecordingAuthority()
-    return dataclasses.replace(host.runs.a2a, authority=authority), authority
+    return dataclasses.replace(host.runs.a2a, authority=authority), authority  # type: ignore[arg-type]
 
 
 def _post(service: Any, *, agent: str | None, budget: int | None) -> Any:

@@ -13,7 +13,9 @@ from arbora.api.ops.projections import SchemaProjection, handle_query_projection
 from arbora.api.registry import Surface
 from arbora.security.audit_event import audit_event
 
-_OP = SimpleNamespace(id="query.projections", executor=SimpleNamespace(value="caller"))
+_OP: Any = SimpleNamespace(
+    id="query.projections", executor=SimpleNamespace(value="caller")
+)
 
 
 def _projection(name: str, scope: str) -> SchemaProjection:

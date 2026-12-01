@@ -63,7 +63,7 @@ def _application(wire: Wire, key: object) -> object:
     issuer = LocalIssuer(ExistingFixtureKeyStore(key), SETTINGS, authority)
 
     async def verify(token: str) -> VerifiedLocalBearer:
-        decoded = jwt.decode(token, RSAKey.import_key(key), algorithms=["RS256"])
+        decoded = jwt.decode(token, RSAKey.import_key(key), algorithms=["RS256"])  # type: ignore[arg-type]
         jwt.JWTClaimsRegistry(
             iss={"essential": True, "value": SETTINGS.issuer},
             aud={"essential": True, "value": SETTINGS.audience},

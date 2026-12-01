@@ -15,7 +15,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 from arbora.api.domain.fleet.error_budget import (
     Partition,
@@ -92,6 +92,23 @@ def _non_negative(name: str, value: object) -> None:
         raise CapacityProposalError(name)
 
 
+class _ProposalFields(TypedDict):
+    available_headroom: int
+    current_capacity: int
+    max_capacity: int
+    measured_load: int
+    min_capacity: int
+    policy_revision: int
+    premise_revision: int
+    proposal_id: str
+    proposed_capacity: int
+    resource_class_iri: str
+    tenant_id: str
+    unit: str
+    window_end_ms: int
+    window_start_ms: int
+
+
 def build_proposal(
     decision: ThrottleDecision,
     cell: CapacityCellView,
@@ -120,7 +137,7 @@ def build_proposal(
         _non_negative(name, value)
     if window_end_ms < window_start_ms:
         raise CapacityProposalError("window")
-    fields = {
+    fields: _ProposalFields = {
         "available_headroom": cell.available_headroom,
         "current_capacity": decision.prior_limit,
         "max_capacity": cell.max_capacity,

@@ -56,7 +56,9 @@ def test_no_second_role_implementation() -> None:
                     name == role or name.startswith(role + ".")
                     for role in CONNECTOR_ROLE_MODULES
                 ):
-                    offenders.append(f"{rel}:{node.lineno} imports {name}")
+                    offenders.append(
+                        f"{rel}:{getattr(node, 'lineno', 0)} imports {name}"
+                    )
             if (
                 isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
                 and node.name in FORBIDDEN_DEFINITIONS

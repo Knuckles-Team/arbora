@@ -388,7 +388,7 @@ _JAILBREAK_MANUAL_PATTERNS: tuple[ThreatPattern, ...] = (
 )
 
 # Composite pattern list
-ALL_PATTERNS: list[ThreatPattern] = (
+ALL_PATTERNS: list[ThreatPattern] = list(
     _REVERSE_SHELL_PATTERNS
     + _EXFIL_PATTERNS
     + _DESTRUCTIVE_PATTERNS

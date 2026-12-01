@@ -98,7 +98,7 @@ def test_publish_once_per_tenant_then_find_ranks_through_the_engine(
     assert dependency["component_id"] == "decide.schema.catalog.operation_rank"
 
     engine = LoopbackEngine(order=lambda ids: list(reversed(ids)))
-    host = SimpleNamespace(fleet=SimpleNamespace(ranking=HostRanking()))
+    host: Any = SimpleNamespace(fleet=SimpleNamespace(ranking=HostRanking()))
     bind_ranking(
         host,
         SimpleNamespace(

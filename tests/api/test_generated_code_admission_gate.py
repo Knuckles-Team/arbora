@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
@@ -76,4 +74,4 @@ async def test_write_refuses_without_matching_admission(
     human = engine_context()
     human.caller.principal_kind = "human"
     await source.require_admission_record(human, content, None)
-    assert SimpleNamespace  # human callers need no admission record
+    # human callers need no admission record (the call above asserts nothing else)

@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, TypeGuard
 
 from arbora.api.domain.agent_host.host_port_adapters import SourceTarget
 
@@ -47,11 +47,11 @@ def source_target(claim: Any) -> SourceTarget | None:
     return SourceTarget(repository, branch, tuple(prefixes))
 
 
-def _named(value: Any) -> bool:
+def _named(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value)
 
 
-def _prefixes(value: Any) -> bool:
+def _prefixes(value: Any) -> TypeGuard[Sequence[str]]:
     """One or more non-empty strings in a sequence that is not itself a string."""
     return (
         not isinstance(value, str)

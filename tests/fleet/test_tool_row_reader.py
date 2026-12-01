@@ -58,7 +58,7 @@ def _mux(reader: ToolRowReader) -> Any:
 
 
 async def test_the_probe_reader_copies_rows_and_counts_them() -> None:
-    info = {"tools": [{"name": "a"}, {"name": "b"}, "not-a-row"]}
+    info: dict[str, Any] = {"tools": [{"name": "a"}, {"name": "b"}, "not-a-row"]}
     reader = ProbeToolRows()
     rows = await reader.rows("s", info)
     assert [row["name"] for row in rows] == ["a", "b"]

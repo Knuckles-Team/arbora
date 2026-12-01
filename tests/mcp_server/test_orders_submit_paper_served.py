@@ -48,7 +48,8 @@ def test_paper_submit_is_planned_keyed_and_tenant_bound(
         },
     )
     op = {o.id: o for o in finance.operations()}["orders.paper_submit"]
-    assert op.confirm.name == "PLAN" and op.idempotency.name == "KEY_REQUIRED"
+    assert op.confirm is not None and op.confirm.name == "PLAN"
+    assert op.idempotency.name == "KEY_REQUIRED"
     assert op.scopes == {"finance:read", "finance:propose-order"}
     # The served runtime binds no service executor, so the account binding is
     # unverified: every attempt refuses UNAVAILABLE before any venue call.

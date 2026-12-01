@@ -247,13 +247,19 @@ async def published_server_component(
     when none is published yet (ARBORA-FLEET-R041.21).
     """
 
-    from medulla.generated.agent_component import AgentComponentSearchRequest
+    from medulla.generated.agent_component import (
+        AgentComponentKind,
+        AgentComponentSearchRequest,
+    )
     from medulla.generated.storage import send_agent_component_search
 
     cursor: str | None = None
     while True:
         request = AgentComponentSearchRequest(
-            tenant_id=tenant_id, kinds=["mcp_server"], limit=256, cursor=cursor
+            tenant_id=tenant_id,
+            kinds=[AgentComponentKind.MCP_SERVER],
+            limit=256,
+            cursor=cursor,
         )
         with bind_graph(graph):
             page = await send_agent_component_search(client, request, graph)

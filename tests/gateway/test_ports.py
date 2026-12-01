@@ -65,7 +65,10 @@ async def test_ontology_route_dispatches_through_configured_application_port() -
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(host=host)))
 
     result = await ontology_api._call(
-        request, "ontology_value_types", action="describe", name="email"
+        request,  # type: ignore[arg-type]
+        "ontology_value_types",
+        action="describe",
+        name="email",  # type: ignore[arg-type]
     )
 
     assert result == {
@@ -109,8 +112,8 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
     monkeypatch.setattr(pipeline, "invoke", fake_invoke)
     invocation = SimpleNamespace(authenticator=Authenticator(), services="services")
     application = NativeGatewayApplication(
-        invocation,
-        fleet=None,
+        invocation,  # type: ignore[arg-type]
+        fleet=None,  # type: ignore[arg-type]
         approvals=None,  # type: ignore[arg-type]
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
@@ -125,10 +128,10 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
     assert refused.value.code == "NOT_FOUND"
     bare = NativeGatewayApplication(
         None,
-        fleet=None,
-        approvals=None,
+        fleet=None,  # type: ignore[arg-type]
+        approvals=None,  # type: ignore[arg-type]
         engine_provider=lambda: None,
-        caches=build_host_caches(RuntimeConfig()),  # type: ignore[arg-type]
+        caches=build_host_caches(RuntimeConfig()),
     )
     with pytest.raises(pipeline.OperationRefused):
         await bare.invoke_operation("x", {}, request="req")

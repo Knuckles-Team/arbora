@@ -97,16 +97,19 @@ def held_output_config(refs: HeldOutputRefs | None, task_id: str) -> Any | None:
     )
 
 
+def _replaced(obj: Any, **changes: Any) -> Any:
+    """``dataclasses.replace`` for an object whose dataclass-ness was checked by the caller."""
+    return dataclasses.replace(obj, **changes)
+
+
 def with_held_output(plan: Any, config: Any | None) -> Any:
     """``plan`` with ``harness.held_output`` set; unchanged without a config or the field."""
-    harness = getattr(plan, "harness", None)
+    harness: Any = getattr(plan, "harness", None)
     if config is None or harness is None or not dataclasses.is_dataclass(harness):
         return plan
     if "held_output" not in {f.name for f in dataclasses.fields(harness)}:
         return plan  # PIN-LAG
-    return dataclasses.replace(
-        plan, harness=dataclasses.replace(harness, held_output=config)
-    )
+    return _replaced(plan, harness=_replaced(harness, held_output=config))
 
 
 def plan_for_owner(plan: Any, owner: Any) -> Any:

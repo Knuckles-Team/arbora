@@ -4,18 +4,19 @@ from __future__ import annotations
 
 import inspect
 import re
+from typing import get_args
 
 import pytest
 
 from arbora.control_plane.connectors import machine, service
 from arbora.control_plane.connectors.machine import (
     DESIRED_EDGES,
-    DESIRED_STATES,
     DesiredEvent,
     IllegalDesiredTransition,
     project_outcome,
     transition,
 )
+from arbora.control_plane.connectors.models import DesiredStatus
 from arbora.control_plane.connectors.repository import RepositoryContractError
 from tests.control_plane.test_connectors import _decision, _fixture
 
@@ -33,10 +34,9 @@ def test_legal_edge(edge) -> None:
 
 @pytest.mark.spec("ARBORA-FLEET-R082.1")
 def test_every_illegal_pair_is_refused() -> None:
+    states: tuple[DesiredStatus, ...] = get_args(DesiredStatus)
     legal = {(s, e) for s, e, _ in _LEGAL}
-    illegal = [
-        (s, e) for s in DESIRED_STATES for e in DesiredEvent if (s, e) not in legal
-    ]
+    illegal = [(s, e) for s in states for e in DesiredEvent if (s, e) not in legal]
     assert len(illegal) == 7
     for source, event in illegal:
         with pytest.raises(IllegalDesiredTransition) as refused:

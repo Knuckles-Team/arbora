@@ -17,7 +17,9 @@ async def test_write_back_survives_restart() -> None:
     # receipt the connector proves is unchanged.
     before = get_registry().get("fleet.write_back.commit")
     after = get_registry().get("fleet.write_back.commit")
-    assert before is not None and before.id == after.id
+    assert before is not None
+    assert after is not None
+    assert before.id == after.id
     second = await _commit(ctx, params(request, binding))
     assert first == second
     assert first["value"]["receipt_digest"] == second["value"]["receipt_digest"]

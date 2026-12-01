@@ -7,6 +7,7 @@ handler that used to import a subsystem reads one port of the composed ``Operati
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -55,6 +56,12 @@ class FakeAcceptance:
         return connector == "alpha"
 
 
+async def _pack_status_unused(
+    context: Any, params: Mapping[str, Any], op: Any
+) -> Mapping[str, Any]:
+    raise AssertionError("digest_matches never reads the pack status")
+
+
 def _context(ports: OperationPorts) -> Any:
     return SimpleNamespace(
         caller=SimpleNamespace(tenant="t1"),
@@ -88,7 +95,7 @@ def test_registry_builds_from_fake_ports_and_serves_each_op_family() -> None:
     assert dry == {"value": {"plan": {}}}
     assert [name for name, _ in fake.calls] == ["admit", "retire", "plan"]
     acceptance = ContextAcceptancePorts(
-        context, pack_status=None, pack_op=None, probes={}
+        context, pack_status=_pack_status_unused, pack_op=None, probes={}
     )
     assert asyncio.run(acceptance.configured()) == ("alpha",)
     assert asyncio.run(acceptance.digest_matches("alpha")) is True
@@ -101,6 +108,6 @@ def test_a_port_the_host_did_not_compose_is_refused_not_defaulted() -> None:
     assert refused.value.code == "UNAVAILABLE"
     assert port_if_composed(context, "run_identity") is None
     acceptance = ContextAcceptancePorts(
-        context, pack_status=None, pack_op=None, probes={}
+        context, pack_status=_pack_status_unused, pack_op=None, probes={}
     )
     assert asyncio.run(acceptance.digest_matches("alpha")) is None

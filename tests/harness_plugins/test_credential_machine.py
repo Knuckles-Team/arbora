@@ -64,8 +64,8 @@ def test_every_illegal_pair_is_refused_and_names_the_machine() -> None:
 def test_the_initial_state_has_no_terminal_and_every_state_is_reachable() -> None:
     assert login.INITIAL is S.UNAUTHENTICATED
     assert login.TERMINALS == ()
-    reached = {login.INITIAL}
-    frontier = [login.INITIAL]
+    reached: set[S] = {login.INITIAL}
+    frontier: list[S] = [login.INITIAL]
     while frontier:
         here = frontier.pop()
         for (source, _), target in login.CREDENTIAL_EDGES.items():

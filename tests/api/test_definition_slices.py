@@ -28,9 +28,11 @@ def test_loop_facade_is_status_run_pause_with_fail_closed_scope_and_keys() -> No
     # The run request names the loop only: checker findings, the next instruction
     # and the stop rule live in the harness and the engine, never in this facade.
     with pytest.raises(ValidationError):
-        evolution.LoopRunParams(loop_id="loop-1", next_instruction="fix it")
+        evolution.LoopRunParams.model_validate(
+            {"loop_id": "loop-1", "next_instruction": "fix it"}
+        )
     with pytest.raises(ValidationError):
-        evolution.LoopRunParams(loop_id="loop-1", findings=["x"])
+        evolution.LoopRunParams.model_validate({"loop_id": "loop-1", "findings": ["x"]})
 
 
 @pytest.mark.spec("ARBORA-OPS-R024.1.1")

@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 
 from pydantic import Field
 
@@ -62,6 +62,10 @@ class TechniqueActivationResult(_common.Params):
     value: dict[str, Any]
 
 
+def _is_verdict(value: str) -> TypeGuard[Literal["activate", "hold"]]:
+    return value in ("activate", "hold")
+
+
 def _receipt_digest(receipt: Mapping[str, Any]) -> str:
     return params_digest(dict(receipt))
 
@@ -108,7 +112,7 @@ async def handle_technique_activate(
             "POLICY_DENIED", {"engine_code": refused.code}
         ) from refused
     verdict = chosen_option(record)
-    if verdict not in ("activate", "hold"):
+    if not _is_verdict(verdict):
         raise OperationRefused("RECEIPT_MISMATCH", {"reason": "unknown verdict"})
     digest: str | None = None
     if verdict == "activate":

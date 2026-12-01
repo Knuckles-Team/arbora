@@ -41,7 +41,7 @@ from tests.ontology.machine_description import check_machine, load_store
         ),
     ],
 )
-def test_machine_matches_its_ontology_description(name, states, events, table) -> None:  # type: ignore[no-untyped-def]
+def test_machine_matches_its_ontology_description(name, states, events, table) -> None:
     check_machine(
         load_store(),
         name=name,

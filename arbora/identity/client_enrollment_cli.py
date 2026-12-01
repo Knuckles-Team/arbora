@@ -142,10 +142,11 @@ def _provider_token_request(
     client: str,
 ) -> Callable[[], Awaitable[Mapping[str, Any]]] | None:
     """The client-credentials request of one enrolled client; the secret stays in memory."""
+    from arbora.core.settings import RuntimeConfig
     from arbora.identity.client_enrollment import secret_path
     from arbora.security import client_credentials as credentials
 
-    url = credentials._derive_token_url()
+    url = credentials._derive_token_url(RuntimeConfig())
     if not url:
         return None
 

@@ -266,7 +266,7 @@ def unpinned(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         request_identity,
         "_GRAPH_AUTH_SCOPES",
-        request_identity._GRAPH_AUTH_SCOPES
+        request_identity._GRAPH_AUTH_SCOPES  # type: ignore[attr-defined]
         | {"participant:read", "participant:write", "profile:write"},
     )
     monkeypatch.setattr(

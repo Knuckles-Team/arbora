@@ -84,7 +84,7 @@ class DenyingPolicy(PolicyGate):
         self.denied = denied
         self.asked: list[list[str]] = []
 
-    async def loadable(self, items, caller):  # type: ignore[override]
+    async def loadable(self, items, caller):
         self.asked.append([i.resource for i in items])
         return [
             i.resource.removeprefix("fleet:tool:") not in self.denied for i in items

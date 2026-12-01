@@ -132,7 +132,9 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
     )
     fleet = FleetState(config=caches.tools.authority.config)
     gateway = GatewayState()
-    gateway.sql_schema.set(serve_sql_schema)
+    from functools import partial
+
+    gateway.sql_schema.set(partial(serve_sql_schema, caches.tools))
     return HostContext(
         runs=RunState(
             origins=origins, a2a=a2a, decide=decide, ports=ports, run_port=run_port

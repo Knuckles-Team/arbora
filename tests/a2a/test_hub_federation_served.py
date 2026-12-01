@@ -20,8 +20,16 @@ from arbora.api.domain.a2a.hub_federation import (
     topic_stream,
 )
 from arbora.api.ops import a2a_peers
+from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import OpSpec
 
 TENANT = "tenant-a"
+
+
+def _register_op() -> OpSpec:
+    op = get_registry().get("a2a.peer.register")
+    assert op is not None
+    return op
 
 
 class Engine:
@@ -66,7 +74,7 @@ def _registry(tmp_path: Path, scope: list[str]) -> a2a_peers.PeerRegistry:
                 "credential_ref": "openbao:kv/a2a/hub-b",
                 "topic_scope": scope,
             },
-            None,
+            _register_op(),
         )
     )
     return registry

@@ -109,7 +109,7 @@ def test_bindings_and_cycle_refusal() -> None:
     with pytest.raises(AdmissionRefused) as caught:
         certification_order({"a": ["b"], "b": ["a"]})
     assert caught.value.code == "WORKFLOW_NOT_ADMITTED"
-    assert certification_order(BINDING["dependencies"]) == ("triage", "report")
+    assert certification_order(BINDING["dependencies"]) == ("triage", "report")  # type: ignore[arg-type]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R034.8", "ARBORA-FLEET-R034.14")

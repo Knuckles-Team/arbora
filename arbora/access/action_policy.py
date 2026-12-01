@@ -667,7 +667,7 @@ class ActionPolicy:
         self.policy_path = resolve_policy_path(
             str(policy_path) if policy_path else None
         )
-        self._file_cache: tuple[float, dict[str, Any]] | None = None
+        self._file_cache: tuple[float, Mapping[str, Any]] | None = None
         # CONCEPT:MERISTEM-OS.safety.irreversibility-aversion — irreversibility aversion (opt-in; default off so the
         # shipped behavior is unchanged). When on, an irreversible action that the
         # tier would auto-execute is downgraded to a human approval.
@@ -689,7 +689,7 @@ class ActionPolicy:
 
     # ── policy loading ──────────────────────────────────────────────
 
-    def _load_file_policy(self) -> dict[str, Any]:
+    def _load_file_policy(self) -> Mapping[str, Any]:
         """Parse the policy YAML, mtime-cached; fall back to DEFAULT_POLICY."""
         path = self.policy_path
         if path is None:
@@ -764,7 +764,7 @@ class ActionPolicy:
         rules.sort(key=lambda r: -r.priority)
         return rules
 
-    def _rule_inputs(self, source: Any) -> tuple[dict[str, Any], list[ActionRule]]:
+    def _rule_inputs(self, source: Any) -> tuple[Mapping[str, Any], list[ActionRule]]:
         """Select live policy inputs or the already captured qualified snapshot."""
         if source is None:
             return self._load_file_policy(), self._kg_rules()

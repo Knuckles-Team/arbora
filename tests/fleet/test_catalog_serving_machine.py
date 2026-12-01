@@ -15,6 +15,7 @@ from arbora.api.domain.fleet.catalog_machine import (
     IllegalCatalogTransition,
     transition,
 )
+from arbora.api.domain.fleet.catalog_reader import FleetCatalog
 from arbora.fleet import multiplexer as multiplexer_module
 
 _LEGAL = [(s, e, g, t) for (s, e, g), t in CATALOG_EDGES.items()]
@@ -55,7 +56,7 @@ def test_readiness_flags_are_functions_of_state(state: CatalogState) -> None:
 
 
 class _FailingReader:
-    async def read(self) -> object:
+    async def read(self) -> FleetCatalog:
         raise ConnectionError("engine unavailable")
 
 

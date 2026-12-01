@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -24,7 +25,7 @@ class Fixture:
     def __init__(self) -> None:
         self.decisions: dict[str, dict[str, Any]] = {}
         self.attempts: list[tuple[str, str]] = []
-        self.events: list[dict[str, str]] = []
+        self.events: list[Mapping[str, str]] = []
         self.engine_down = False
         self.gate = ResourceGate(
             decide=self._decide,
@@ -47,6 +48,12 @@ class Fixture:
             "scope_ceiling": ["x"],
             **changes,
         }
+
+    def last_code(self) -> str:
+        refusal = self.last
+        if refusal is None:
+            raise AssertionError("no fleet.call was made")
+        return refusal.code
 
     def call(self, server: str, protocol: str | None, resource: str) -> bool:
         """One fleet.call: the connector connects only when the gate lets it through."""
@@ -89,17 +96,19 @@ def test_served_protocol_grants_default_deny() -> None:
         assert not fx.call(server, protocol, resource)
         assert isinstance(fx.last, OpError)
     assert fx.attempts == permitted
-    assert fx.last.code == PUBLIC_DENIAL
+    assert fx.last_code() == PUBLIC_DENIAL
     fx.call("sql-mcp", "rdp", "rdp:one")
-    assert fx.last.code == "UNSUPPORTED_ENFORCEMENT"
+    assert fx.last_code() == "UNSUPPORTED_ENFORCEMENT"
     # Revoked (engine now denies), expired and stale grants end open access.
     fx.decisions["web:one"] = {"allow": False}
     assert (
-        not fx.call("browser-agent", "web", "web:one") and fx.last.code == PUBLIC_DENIAL
+        not fx.call("browser-agent", "web", "web:one")
+        and fx.last_code() == PUBLIC_DENIAL
     )
     fx.grant("web:one", expires_at_ms=int(NOW * 1000))
     assert (
-        not fx.call("browser-agent", "web", "web:one") and fx.last.code == PUBLIC_DENIAL
+        not fx.call("browser-agent", "web", "web:one")
+        and fx.last_code() == PUBLIC_DENIAL
     )
     codes = {e.get("refusal_code") for e in fx.events}
     assert {
@@ -111,7 +120,7 @@ def test_served_protocol_grants_default_deny() -> None:
     # An unreadable engine refuses; it never allows.
     fx.engine_down = True
     assert not fx.call("browser-agent", "web", "web:one")
-    assert fx.last.code == "AUTHORITY_UNAVAILABLE"
+    assert fx.last_code() == "AUTHORITY_UNAVAILABLE"
     assert fx.attempts == permitted
 
 

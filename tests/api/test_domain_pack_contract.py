@@ -60,9 +60,13 @@ def test_request_and_result_fields() -> None:
         "evidence_ids",
     }
     with pytest.raises(ValidationError):
-        domain_pack.DomainPackRequest(domain="legal", version="1.0.0", extra="x")
+        domain_pack.DomainPackRequest.model_validate(
+            {"domain": "legal", "version": "1.0.0", "extra": "x"}
+        )
     with pytest.raises(ValidationError):
-        domain_pack.DomainPackRequest(domain="retail", version="1.0.0")
+        domain_pack.DomainPackRequest.model_validate(
+            {"domain": "retail", "version": "1.0.0"}
+        )
 
 
 @pytest.mark.spec("ARBORA-FLEET-R039.2")

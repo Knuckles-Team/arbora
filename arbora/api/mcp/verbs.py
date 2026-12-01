@@ -449,7 +449,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
     return FunctionTool(
         name=name,
         description=f"Arbora {name} intent over the authorized operation registry",
-        parameters=PARAMETERS,
+        parameters=dict(PARAMETERS),
         fn=_call,
     )
 

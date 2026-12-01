@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -81,6 +81,11 @@ def _node_codes(node: ast.AST, in_ops: bool, prefix: str) -> list[str]:
     return []
 
 
+def _line(node: ast.AST) -> int:
+    """The source line of a node; only statements and expressions carry one."""
+    return getattr(node, "lineno", 0)
+
+
 def _raised_codes() -> dict[str, str]:
     """Each wire code named in source, with the first place it appears."""
     found: dict[str, str] = {}
@@ -90,11 +95,22 @@ def _raised_codes() -> dict[str, str]:
         where = path.relative_to(ROOT.parent)
         for node in ast.walk(ast.parse(path.read_text())):
             for code in _node_codes(node, in_ops, prefix):
-                found.setdefault(code, f"{where}:{node.lineno}")
+                found.setdefault(code, f"{where}:{_line(node)}")
     return found
 
 
 _NAMED_TABLES = {"_CHILD_REFUSALS", "ADMISSION_CODES", "ARBORA_CODE"}
+
+
+def _constant_code(node: ast.AST) -> set[str]:
+    """The wire code a string constant names, as a set; empty for anything else."""
+    if (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and _literal(node)
+    ):
+        return {node.value}
+    return set()
 
 
 def _table_codes(node: ast.Assign) -> set[str]:
@@ -102,17 +118,16 @@ def _table_codes(node: ast.Assign) -> set[str]:
     for leaf in ast.walk(node.value):
         if isinstance(leaf, ast.Dict):
             codes.update(_dict_values(leaf))
-        elif isinstance(leaf, ast.Constant) and _literal(leaf):
-            codes.add(leaf.value)
+        codes.update(_constant_code(leaf))
     return codes
 
 
 def _class_attribute_codes(node: ast.ClassDef) -> set[str]:
-    return {
-        item.value.value
-        for item in node.body
-        if isinstance(item, ast.Assign) and _literal(item.value)
-    }
+    codes: set[str] = set()
+    for item in node.body:
+        if isinstance(item, ast.Assign):
+            codes.update(_constant_code(item.value))
+    return codes
 
 
 def _named_codes(node: ast.AST) -> set[str]:
@@ -183,7 +198,7 @@ def test_previously_missing_codes_answer_their_own_status(
 def test_an_unmapped_code_is_a_typed_internal_with_the_code() -> None:
     class Refused:
         code = "NOT_YET_IN_THE_ENUM"
-        details: dict[str, str] = {}
+        details: Mapping[str, str] = {}
 
     http, envelope = to_envelope(
         Refused(), op="x.y", request_id="r1", registry_digest="a" * 64

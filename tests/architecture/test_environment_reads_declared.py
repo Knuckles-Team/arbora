@@ -76,7 +76,9 @@ def raw_environment_uses(root: Path, accessor: Path = ACCESSOR) -> list[str]:
         names = _os_names(tree)
         for node in ast.walk(tree):
             for label in _imports_of(node) + _uses_of(node, names):
-                found.append(f"{relative.as_posix()}:{node.lineno} {label}")
+                found.append(
+                    f"{relative.as_posix()}:{getattr(node, 'lineno', 0)} {label}"
+                )
     return found
 
 

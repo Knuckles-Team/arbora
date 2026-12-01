@@ -49,7 +49,8 @@ RUN = {"claims": [], "receipt": {"receipt_id": "r1"}}
 
 
 def _request(gateway: RecordingGateway) -> Any:
-    context = meeting_context(None, fleet_gateway=gateway)
+    no_admission: Any = None
+    context = meeting_context(no_admission, fleet_gateway=gateway)
     context.service_identity = False
     context.owner = "principal:one"
     context.registry_digest = ""
@@ -88,6 +89,7 @@ async def test_summarizer_port_refuses_a_connector_error_and_a_malformed_run() -
 @pytest.mark.spec("ARBORA-OPS-R065.3")
 def test_the_served_composition_binds_the_fleet_summarizer() -> None:
     bound = _with_meeting_summarizer({"fleet_gateway": object()})
+    assert bound is not None
     assert isinstance(bound["meeting_summarizer"], FleetMeetingSummarizer)
     existing = {"meeting_summarizer": "own"}
     assert _with_meeting_summarizer(existing) is existing

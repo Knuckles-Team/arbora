@@ -71,7 +71,7 @@ async def test_exact_grant_only_and_refusals_write_receipts(
     assert ok_grants.asked == [
         ("tenant:one", "client:one", "mailbox:1", "mcp", "send_mail")
     ]
-    cases = (
+    cases: tuple[tuple[Any, dict[str, Any], str], ...] = (
         (
             decision(allow=False, reason_code="RESOURCE_GRANT_MISSING"),
             {},

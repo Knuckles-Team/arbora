@@ -10,6 +10,7 @@ naming exactly what is missing, and nothing falls back to a local stand-in.
 from __future__ import annotations
 
 import dataclasses
+from importlib import import_module
 from types import SimpleNamespace
 from typing import Any
 
@@ -116,7 +117,7 @@ def plan_types() -> SimpleNamespace:
     module = _host_ports_module()
     if hasattr(module, "PlanState"):
         return SimpleNamespace(PlanItem=module.PlanItem, PlanState=module.PlanState)
-    from meristem.harness import plan
+    plan = import_module("meristem.harness.plan")
 
     return SimpleNamespace(PlanItem=plan.PlanItem, PlanState=plan.PlanState)
 

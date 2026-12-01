@@ -71,11 +71,11 @@ def autonomy_request(
     from medulla.decision_client import DeclaredOption, decide_request, declared, param
     from medulla.generated import models
 
-    body = models.AutonomyRequest(
+    body = models.AutonomyRequest(  # type: ignore[attr-defined]
         irreversibility=(
-            models.IrreversibilityClass.IRREVERSIBLE
+            models.IrreversibilityClass.IRREVERSIBLE  # type: ignore[attr-defined]
             if irreversible
-            else models.IrreversibilityClass.REVERSIBLE
+            else models.IrreversibilityClass.REVERSIBLE  # type: ignore[attr-defined]
         )
     ).model_dump(mode="json")
     return decide_request(
@@ -102,7 +102,7 @@ def verdict_of(record: Mapping[str, Any]) -> str:
     outcome = record.get("outcome")
     if isinstance(outcome, Mapping) and outcome.get("outcome") == "abstained":
         return REQUIRE_CONFIRMATION
-    answer = models.FamilyAnswerAutonomy.model_validate(record["answer"]).value
+    answer = models.FamilyAnswerAutonomy.model_validate(record["answer"]).value  # type: ignore[attr-defined]
     return str(getattr(answer.verdict, "value", answer.verdict))
 
 

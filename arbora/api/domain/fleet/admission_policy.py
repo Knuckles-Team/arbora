@@ -19,6 +19,7 @@ from typing import Any
 from arbora.api.domain.fleet.admission_models import (
     AdmissionRefused,
     AuditFinding,
+    Severity,
     SkillAuditReport,
     WorkflowAdmissionRecord,
     parse_workflow_record,
@@ -38,7 +39,7 @@ WORKFLOW_POLICY_KEY = "admission.workflow_policy"
 DEFAULT_SKILL_POLICY = "default_skill_audit_policy"
 DEFAULT_WORKFLOW_POLICY = "default_workflow_admission_policy"
 
-_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+_RULES: tuple[tuple[str, Severity, re.Pattern[str]], ...] = (
     (
         "prompt-override",
         "high",

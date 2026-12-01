@@ -706,7 +706,7 @@ class AgentRunPort:
         from arbora.api.domain.agent_host.usage_ledger import LEDGER, flush_usage
 
         LEDGER.bind(
-            request.run_id,
+            request.run_id,  # type: ignore[arg-type]
             tenant=str(getattr(session, "tenant", "") or ""),
             principal=str(getattr(session, "principal", "") or ""),
         )
@@ -716,7 +716,7 @@ class AgentRunPort:
             ):
                 result = await self._executor.execute_agent(request, **kwargs)
         finally:
-            await flush_usage(request.run_id)
+            await flush_usage(request.run_id)  # type: ignore[arg-type]
         finished = AgentExecutionResult(
             run_id=result.run_id,
             output=result.output,

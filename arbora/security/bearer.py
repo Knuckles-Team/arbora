@@ -198,12 +198,12 @@ def _decode(
     """Signature check only: claims are judged by the caller in the spec's order."""
     from joserfc import jwt
     from joserfc.errors import JoseError
-    from joserfc.jwk import KeySet
+    from joserfc.jwk import KeySet, KeySetSerialization
 
     if len(token.encode("utf-8", "ignore")) > _MAX_TOKEN_BYTES:
         raise BearerRefused(BearerRefusal.SIGNATURE_INVALID)
     try:
-        key_set = KeySet.import_key_set(dict(keys))
+        key_set = KeySet.import_key_set(KeySetSerialization(keys=keys["keys"]))
         decoded = jwt.decode(token, key_set, algorithms=list(profile.algorithms))
     except (JoseError, ValueError, TypeError, KeyError):
         raise BearerRefused(BearerRefusal.SIGNATURE_INVALID) from None

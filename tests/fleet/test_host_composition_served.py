@@ -12,7 +12,9 @@ from typing import Any
 
 import pytest
 
+from arbora.access.action_policy import ActionPolicies
 from arbora.fleet import onboarding_service as _onboarding_service
+from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission
 from arbora.gateway.state import GatewayState
 
@@ -57,19 +59,20 @@ def booted(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> dict[str, Any]:
     monkeypatch.setattr("arbora.fleet.data_prep.data_prep_path", lambda: path)
     monkeypatch.setenv("GRAPH_SERVICE_ENDPOINTS", "tcp://engine:7000")
     started: list[Any] = []
-    monkeypatch.setattr(
-        _onboarding_service.FleetOnboardingService,
-        "start",
-        lambda self: started.append(self) or "thread",
-    )
+
+    def _start(self: Any) -> str:
+        started.append(self)
+        return "thread"
+
+    monkeypatch.setattr(_onboarding_service.FleetOnboardingService, "start", _start)
     _onboarding_service.start_fleet_onboarding(
         gateway=GatewayState(),
         engine=_engine(),
         session=SimpleNamespace(graph="g", tenant="t"),
         multiplexer=SimpleNamespace(),
         virtual_catalog=SimpleNamespace(),
-        declarations=SimpleNamespace(),
-        action_policies=SimpleNamespace(),
+        declarations=Declarations(),
+        action_policies=ActionPolicies(),
         served_url="",
         spawn_worker=lambda argv: _Process(),
     )
@@ -111,11 +114,12 @@ def test_boot_declares_the_ingest_worker_unit(monkeypatch: pytest.MonkeyPatch) -
 
 def _boot_with(monkeypatch: pytest.MonkeyPatch, **extra: Any) -> Any:
     started: list[Any] = []
-    monkeypatch.setattr(
-        _onboarding_service.FleetOnboardingService,
-        "start",
-        lambda self: started.append(self) or "thread",
-    )
+
+    def _start(self: Any) -> str:
+        started.append(self)
+        return "thread"
+
+    monkeypatch.setattr(_onboarding_service.FleetOnboardingService, "start", _start)
     monkeypatch.delenv("GRAPH_SERVICE_ENDPOINTS", raising=False)
     monkeypatch.setattr("arbora.fleet.data_prep.data_prep_path", lambda: None)
     _onboarding_service.start_fleet_onboarding(
@@ -124,8 +128,8 @@ def _boot_with(monkeypatch: pytest.MonkeyPatch, **extra: Any) -> Any:
         session=SimpleNamespace(graph="g", tenant="t"),
         multiplexer=SimpleNamespace(),
         virtual_catalog=SimpleNamespace(),
-        declarations=SimpleNamespace(),
-        action_policies=SimpleNamespace(),
+        declarations=Declarations(),
+        action_policies=ActionPolicies(),
         served_url="",
         **extra,
     )

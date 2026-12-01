@@ -34,7 +34,8 @@ def _engine(monkeypatch: pytest.MonkeyPatch, record: dict[str, Any] | None) -> N
 
 class Probe:
     def __init__(self, up: bool) -> None:
-        self.up, self.seen = up, []
+        self.up = up
+        self.seen: list[str] = []
 
     async def __call__(self, endpoint: str) -> bool:
         self.seen.append(endpoint)

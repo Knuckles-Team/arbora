@@ -278,7 +278,7 @@ def build_research_context(
             "task_plan_work_engine": work,
             "fleet_declarations": _declarations(deployed),
             "now_ms": lambda: NOW_MS,
-            PORTS_BINDING: OperationPorts(work_items=work_items),
+            PORTS_BINDING: OperationPorts(work_items=work_items),  # type: ignore[arg-type]
             **(services or {}),
         },
         client=engine,

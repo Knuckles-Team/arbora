@@ -1316,7 +1316,12 @@ async def _direct_submit(stack: dict[str, Any], connector: str) -> str:
     )
     try:
         await KnowledgeIngest(MedullaIngestTransport(client)).submit(
-            IngestBinding(connector=connector, stream="probe"),
+            IngestBinding(
+                connector=connector,
+                stream="probe",
+                contract_iri="iri:contract:probe",
+                contract_digest="",
+            ),
             ChangeSet(entities=(Entity(id="probe-1", node_type="FixtureItem"),)),
         )
         return "accepted"

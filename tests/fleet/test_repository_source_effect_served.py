@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 import pytest
 
@@ -143,7 +144,12 @@ async def test_actual_effect_readback() -> None:
             await _commit(ctx, params(request, binding))
         assert refused.value.code == "WRITE_BACK_RECEIPT_UNBOUND"
 
-    for echoed in ({"value": {"applied": True}}, {"value": {}}, None):
+    echoes: tuple[dict[str, Any] | None, ...] = (
+        {"value": {"applied": True}},
+        {"value": {}},
+        None,
+    )
+    for echoed in echoes:
         gateway = FakeGateway(echoed)
         ctx = context(bindings=wb.WriteBackBindings((binding,)), gateway=gateway)
         with pytest.raises(OperationRefused) as refused:

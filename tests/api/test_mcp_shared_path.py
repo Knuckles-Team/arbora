@@ -521,7 +521,7 @@ def _projected_tools(surface) -> Any:
     return tools
 
 
-def _served(surface, monkeypatch, *, bound: bool = True) -> SimpleNamespace:
+def _served(surface, monkeypatch, *, bound: bool = True) -> Any:
     """A served invocation whose fleet gateway is (or is not) bound."""
     from arbora.mcp_server.fleet_composition import LateFleetGateway
 

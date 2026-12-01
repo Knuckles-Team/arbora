@@ -50,6 +50,13 @@ class ReleaseRecording(Protocol):
     async def record(self, served: Any, send: RecordSender) -> Mapping[str, Any]: ...
 
 
+def _joined_text(blocks: Any) -> str:
+    texts = [getattr(block, "text", None) for block in blocks]
+    if not texts or not all(isinstance(text, str) for text in texts):
+        raise ReleaseDigestError("release evidence has no text content")
+    return "".join(text for text in texts if isinstance(text, str))
+
+
 class _ReleaseView:
     """The two MCP reads verification needs, over an MCP client or a fastmcp session."""
 
@@ -64,11 +71,7 @@ class _ReleaseView:
         result = await self._session.read_resource(uri)
         if isinstance(result, str):
             return result
-        blocks = getattr(result, "contents", result)
-        texts = [getattr(block, "text", None) for block in blocks]
-        if not texts or not all(isinstance(text, str) for text in texts):
-            raise ReleaseDigestError("release evidence has no text content")
-        return "".join(texts)
+        return _joined_text(getattr(result, "contents", result))
 
 
 def release_view(session: Any) -> Any:

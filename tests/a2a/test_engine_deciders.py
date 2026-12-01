@@ -67,7 +67,8 @@ def main_shape(monkeypatch: pytest.MonkeyPatch) -> None:
 
 class _Ask:
     def __init__(self, answer: Any) -> None:
-        self.answer, self.calls = answer, []
+        self.answer = answer
+        self.calls: list[Any] = []
 
     async def __call__(self, kind: str, params: Any, tenant: str) -> Any:
         self.calls.append((kind, dict(params), tenant))
@@ -247,7 +248,7 @@ def test_an_unreadable_engine_answer_refuses_closed_not_approved(
         return None
 
     bad = _Ask({"answer": {"type": "other", "value": {}}})
-    request = SimpleNamespace(**TOOL.__dict__)
+    request: Any = SimpleNamespace(**TOOL.__dict__)
     request.confirmation_kind = "tool_action"
     with pytest.raises(ToolActionRefusal) as tool:
         asyncio.run(
@@ -258,7 +259,7 @@ def test_an_unreadable_engine_answer_refuses_closed_not_approved(
     assert str(tool.value) == "ENGINE_UNAVAILABLE" or "ENGINE_UNAVAILABLE" in repr(
         tool.value
     )
-    held = SimpleNamespace(**HELD.__dict__)
+    held: Any = SimpleNamespace(**HELD.__dict__)
     with pytest.raises(HeldItemRefusal) as item:
         asyncio.run(
             HeldItemAdmitter(EngineHeldItemDecider(bad), audit).admit(held, tenant="t")

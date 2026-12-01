@@ -328,6 +328,33 @@ def _runs_terminal(
     )
 
 
+def _managed_web_launch(
+    host_runtime: HostRuntimeResources | None,
+    host_start: HostStartContext | None,
+    terminal: bool,
+    web: bool | None,
+    web_logs: bool,
+) -> tuple[HostStartContext, HostRuntimeResources] | None:
+    if host_runtime is None or host_start is None:
+        return None
+    if not _runs_managed_web(host_runtime, host_start, terminal, web, web_logs):
+        return None
+    return host_start, host_runtime
+
+
+def _terminal_launch(
+    host_runtime: HostRuntimeResources | None,
+    host_start: HostStartContext | None,
+    terminal: bool,
+    web: bool | None,
+) -> tuple[HostStartContext, HostRuntimeResources] | None:
+    if host_runtime is None or host_start is None:
+        return None
+    if not _runs_terminal(host_runtime, host_start, terminal, web):
+        return None
+    return host_start, host_runtime
+
+
 def _runs_managed_web(
     host_runtime: HostRuntimeResources | None,
     host_start: HostStartContext | None,
@@ -428,9 +455,15 @@ def create_agent_server(
             (graph, graph_config, executor, host_logs, host_log_runtime),
             _unused_au_hosting_kwargs,
         )
-        if _runs_managed_web(
-            host_runtime, host_start, enable_terminal_ui, enable_web_ui, enable_web_logs
-        ):
+        web_launch = _managed_web_launch(
+            host_runtime,
+            host_start,
+            enable_terminal_ui,
+            enable_web_ui,
+            enable_web_logs,
+        )
+        if web_launch is not None:
+            host_start, host_runtime = web_launch
             import uvicorn
 
             from arbora.agent_host.managed_web import ManagedWebApplication
@@ -446,7 +479,11 @@ def create_agent_server(
                 access_log=False,
             )
             return
-        if _runs_terminal(host_runtime, host_start, enable_terminal_ui, enable_web_ui):
+        terminal_launch = _terminal_launch(
+            host_runtime, host_start, enable_terminal_ui, enable_web_ui
+        )
+        if terminal_launch is not None:
+            host_start, host_runtime = terminal_launch
             from arbora.agent_host.terminal_host import run_terminal_host
 
             run_terminal_host(

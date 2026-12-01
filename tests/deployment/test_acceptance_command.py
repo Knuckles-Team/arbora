@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -75,9 +76,12 @@ def test_runner_reads_every_input_from_the_config_file(
     references: list[str] = []
     FakeGateway.instances.clear()
     monkeypatch.setattr(runner, "Arbora", FakeGateway)
-    monkeypatch.setattr(
-        runner, "secret_minter", lambda ref: (references.append(ref), lambda: "t")[1]
-    )
+
+    def _mint(ref: str) -> Callable[[], str]:
+        references.append(ref)
+        return lambda: "t"
+
+    monkeypatch.setattr(runner, "secret_minter", _mint)
 
     assert runner.main(["run", "--config", str(config)]) == 0
 

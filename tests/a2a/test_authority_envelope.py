@@ -10,8 +10,14 @@ from tests.a2a._admission_support import DIGEST
 
 
 def _request(**extra: object) -> SignedAgentDispatchRequest:
-    return SignedAgentDispatchRequest(
-        job_id="job", work_item_id="w", session_ref="s", agent_name="a", **extra
+    return SignedAgentDispatchRequest.model_validate(
+        {
+            "job_id": "job",
+            "work_item_id": "w",
+            "session_ref": "s",
+            "agent_name": "a",
+            **extra,
+        }
     )
 
 

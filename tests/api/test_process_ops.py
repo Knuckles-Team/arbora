@@ -150,7 +150,8 @@ class _Broker:
     """A broker double that records the deciding call."""
 
     def __init__(self, error: Exception | None = None) -> None:
-        self.error, self.seen = error, []
+        self.error = error
+        self.seen: list[tuple[str, dict[str, Any]]] = []
 
     async def resolve(self, tenant: str, **fields: Any) -> dict[str, Any]:
         self.seen.append((tenant, fields))

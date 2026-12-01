@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Literal
 
 import httpx
 import pytest
@@ -24,9 +25,15 @@ ORIGIN = "http://127.0.0.1:8080"
 POLICY = AnonymousReadPolicy(ORIGIN, "local", "revision-1", frozenset({"tasks/get"}))
 
 
-def _client(value: Any, *, mode: str = "none", supported: bool = True) -> Any:
-    client = MedullaClient(
-        asyncio.StreamReader(), LocalWriter(), None, "default", auth_mode="none"
+def _client(
+    value: Any,
+    *,
+    mode: Literal["authenticated", "none"] = "none",
+    supported: bool = True,
+) -> Any:
+    writer: Any = LocalWriter()  # the test double stands in for the stream writer
+    client: Any = MedullaClient(
+        asyncio.StreamReader(), writer, None, "default", auth_mode="none"
     )
     client._auth_mode = mode
     sent: list[Any] = []
@@ -44,9 +51,10 @@ def _client(value: Any, *, mode: str = "none", supported: bool = True) -> Any:
 
 
 async def _read(owner: Any, task: str = RUN) -> httpx.Response:
+    router: Any = None  # no router: the anonymous read never routes
     app = create_anonymous_a2a_application(
         owner=owner,
-        service=A2AService(authority=owner, router=None, config=RuntimeConfig()),
+        service=A2AService(authority=owner, router=router, config=RuntimeConfig()),
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url=ORIGIN
@@ -66,7 +74,7 @@ async def _read(owner: Any, task: str = RUN) -> httpx.Response:
 @pytest.mark.spec("ARBORA-IDENTITY-R004.8.2")
 @pytest.mark.asyncio
 async def test_native_owner_checks_anonymous_tasks() -> None:
-    audit: list[dict[str, str]] = []
+    audit: list[Mapping[str, str]] = []
     client, sent = _client(response())
     owner = await compose_anonymous_task_reads(
         client, graph="control", policy=POLICY, audit=audit.append

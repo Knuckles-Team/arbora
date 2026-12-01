@@ -11,7 +11,10 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.identity import handle_sessions_revoke
 from arbora.security.run_authority import CallerRevocations
 from arbora.security.session_revocation import SessionNotOwned, revoke_own_session
+from tests.api._support import identity_read_op
 from tests.identity._session_fakes import Engine, caller, context
+
+OP = identity_read_op("identity.sessions.revoke")
 
 
 class _Lease:
@@ -59,17 +62,17 @@ def test_logout_and_revocation_stop_leases(monkeypatch: pytest.MonkeyPatch) -> N
     registry.register(bob, lease)  # type: ignore[arg-type]
     admin = context(caller("person:root", scopes=frozenset({"identity:admin"})))
     params = {"session_id": "b1", "reason": "operator_revoked"}
-    done = asyncio.run(handle_sessions_revoke(admin, params, None))
+    done = asyncio.run(handle_sessions_revoke(admin, params, OP))
     assert done["value"]["leases_stopped"] == 1 and lease.reasons == [
         "operator_revoked"
     ]
     assert len(admin.events) == 1
     plain = context(caller("person:ada"))
     with pytest.raises(OperationRefused) as scope:
-        asyncio.run(handle_sessions_revoke(plain, params, None))
+        asyncio.run(handle_sessions_revoke(plain, params, OP))
     assert scope.value.code == "SCOPE_MISSING"
     with pytest.raises(OperationRefused) as foreign:
         asyncio.run(
-            handle_sessions_revoke(admin, {"session_id": "none", "reason": "x"}, None)
+            handle_sessions_revoke(admin, {"session_id": "none", "reason": "x"}, OP)
         )
     assert foreign.value.code == "SESSION_NOT_OWNED"

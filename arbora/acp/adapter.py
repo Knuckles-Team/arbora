@@ -489,7 +489,7 @@ class _EffectTransport:
     forwarded (ARBORA-ACP-R001.5, R001.6). Each decision is traced (R001.7).
     """
 
-    _OPTIONS = (
+    _OPTIONS: tuple[tuple[str, str, schema.PermissionOptionKind], ...] = (
         ("allow_once", "Allow once", "allow_once"),
         ("allow_always", "Allow always", "allow_always"),
         ("reject", "Reject", "reject_once"),
@@ -578,7 +578,7 @@ class _EffectTransport:
                 content=params["content"], path=params["path"], session_id=sid
             )
             return "written"
-        calls = {
+        calls: dict[ClientCapability, Callable[..., Awaitable[Any]]] = {
             ClientCapability.TERMINAL_CREATE: client.create_terminal,
             ClientCapability.TERMINAL_OUTPUT: client.terminal_output,
             ClientCapability.TERMINAL_WAIT_FOR_EXIT: client.wait_for_terminal_exit,

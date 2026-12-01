@@ -51,6 +51,10 @@ def topic_stream(tenant: str, topic: str) -> str:
     return f"topic.{tenant}.{topic}"
 
 
+def _payloads(rows: Any) -> Any:
+    return getattr(rows, "payload", rows)
+
+
 def _covers(scope: Sequence[str], topic: str) -> bool:
     return any(topic == prefix or topic.startswith(prefix + ".") for prefix in scope)
 
@@ -108,7 +112,7 @@ class HubFederation:
             },
             None,
         )
-        group = [bytes(payload) for _offset, payload in getattr(rows, "payload", rows)]
+        group = [bytes(payload) for _offset, payload in _payloads(rows)]
         if not group:
             return {"forwarded": 0, "replies": 0}
         replies = await self._transport.forward(peer, group)

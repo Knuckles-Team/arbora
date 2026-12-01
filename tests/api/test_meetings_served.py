@@ -40,7 +40,7 @@ SENDERS = ("ingestion", "send_meeting_transcript_read")
 
 @pytest.mark.spec("ARBORA-OPS-R065.1")
 def test_models_round_trip_vectors() -> None:
-    models = {
+    models: dict[Any, dict[str, Any]] = {
         TranscriptEvent: EVENT,
         ProviderChoice: {
             "provider_id": "p1",

@@ -25,7 +25,7 @@ from tests.api._served_support import RecordingEngine, person, route_methods
 from tests.scenarios.conftest import scenario_stack  # noqa: F401
 from tests.test_served_operation_api import _call
 
-PLAN = {
+PLAN: dict[str, Any] = {
     "stages": [
         {"modality": "graph", "op": "neighbourhood"},
         {"modality": "vector", "op": "nearest"},

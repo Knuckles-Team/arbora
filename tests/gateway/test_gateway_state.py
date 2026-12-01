@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -91,8 +92,17 @@ def test_two_hosts_hold_separate_gateway_state() -> None:
 def test_a_slot_builds_once_and_an_unbound_flag_runs_until_it_succeeds() -> None:
     slot: Slot[list[int]] = Slot()
     built: list[int] = []
-    first = slot.get_or_build(lambda: built.append(1) or [1])
-    assert slot.get_or_build(lambda: built.append(2) or [2]) is first and built == [1]
+
+    def build_one() -> list[int]:
+        built.append(1)
+        return [1]
+
+    def build_two() -> list[int]:
+        built.append(2)
+        return [2]
+
+    first = slot.get_or_build(build_one)
+    assert slot.get_or_build(build_two) is first and built == [1]
     gateway = GatewayState()
     attempts = iter([False, True])
     assert gateway.metrics_listener.run_once(lambda: next(attempts)) is False
@@ -118,7 +128,7 @@ def test_a_route_reads_the_gateway_of_its_own_applications_host() -> None:
     assert gateway_of(SimpleNamespace(app=app)) is gateway
 
 
-def _sql_schema_request(gateway: GatewayState) -> SimpleNamespace:
+def _sql_schema_request(gateway: GatewayState) -> Any:
     async def body() -> dict[str, str]:
         return {"schema": "main"}
 

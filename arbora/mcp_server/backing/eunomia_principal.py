@@ -707,6 +707,7 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
         context: MiddlewareContext[ListToolsRequest],
         call_next: CallNext[ListToolsRequest, Sequence[Tool]],
     ) -> Sequence[Tool]:
+
         return await self._authorize_listing(context, await call_next(context))
 
     async def on_list_resources(
@@ -714,6 +715,7 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
         context: MiddlewareContext[ListResourcesRequest],
         call_next: CallNext[ListResourcesRequest, Sequence[Resource]],
     ) -> Sequence[Resource]:
+
         return await self._authorize_listing(context, await call_next(context))
 
     async def on_list_resource_templates(
@@ -721,6 +723,7 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
         context: MiddlewareContext[ListResourceTemplatesRequest],
         call_next: CallNext[ListResourceTemplatesRequest, Sequence[ResourceTemplate]],
     ) -> Sequence[ResourceTemplate]:
+
         return await self._authorize_listing(context, await call_next(context))
 
     async def on_list_prompts(
@@ -728,6 +731,7 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
         context: MiddlewareContext[ListPromptsRequest],
         call_next: CallNext[ListPromptsRequest, Sequence[Prompt]],
     ) -> Sequence[Prompt]:
+
         return await self._authorize_listing(context, await call_next(context))
 
 

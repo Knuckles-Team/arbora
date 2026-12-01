@@ -282,9 +282,10 @@ async def test_arm_needs_owner_receipt_on_head_and_platform_never_merges(
             question["kind"] == "merge_arming" and question["safety"] == "irreversible"
         )
         held_context, held = _arm_context(monkeypatch, "hold", [])
-        assert (await delivery.handle_delivery_arm(held_context, good, None))[
+        no_op: Any = None
+        assert (await delivery.handle_delivery_arm(held_context, good, no_op))[
             "verdict"
-        ] == "hold"  # type: ignore[arg-type]
+        ] == "hold"
         assert held.calls == []
         off_context, off = _arm_context(monkeypatch, "disarm", [])
         await delivery.handle_delivery_arm(off_context, good, None)  # type: ignore[arg-type]

@@ -298,6 +298,7 @@ def _tool_task_service(
         return ()
     if poll <= 0:
         return ()
+    sleep_kwargs: dict[str, Any] = {} if sleep is None else {"sleep": sleep}
     service = build_tool_task_service(
         engine=LazyEngine(authority.engine),
         tenant=str(session().tenant),
@@ -305,7 +306,7 @@ def _tool_task_service(
         invoke=callers.invoke,
         read_delegation=reader,
         poll_interval_s=poll,
-        **({"sleep": sleep} if sleep is not None else {}),
+        **sleep_kwargs,
     )
     health_probes[HEALTH_PROBE] = service.probe
     return (service,)

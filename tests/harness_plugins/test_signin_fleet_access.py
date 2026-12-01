@@ -48,13 +48,16 @@ async def test_one_signin_lists_only_entitled_connectors_and_revocation_stops_ca
     async def impossible(*_args: object) -> None:
         raise AssertionError("not called")
 
+    async def refuse_notify(_text: str) -> bool:
+        raise AssertionError("not called")
+
     ops = MultiplexerOps(
         catalog=FleetCatalog([source], entitled),
         sessions=SessionLoads(),
         loadable=entitled,
         callable_item=entitled,
         mount=impossible,
-        notify=impossible,
+        notify=refuse_notify,
         invoke=impossible,
         health=lambda: {},
     )

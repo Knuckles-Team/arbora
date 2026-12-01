@@ -256,7 +256,9 @@ async def _records(context: Any, listing_id: str) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         raise OperationRefused("UNAVAILABLE", {"reason": "corporate actions malformed"})
     return [
-        r for r in raw if isinstance(r, Mapping) and r.get("listing_id") == listing_id
+        dict(r)
+        for r in raw
+        if isinstance(r, Mapping) and r.get("listing_id") == listing_id
     ]
 
 

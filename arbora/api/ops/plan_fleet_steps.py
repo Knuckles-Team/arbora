@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 from pydantic_ai import RunContext
@@ -205,7 +205,9 @@ class FleetStepTools:
         if done["ok"]:
             return ToolStepResult(result=done["result"])
         code = str(done["error"])
-        outcome = "refused" if code in _REFUSED_STEP_CODES else "failed"
+        outcome: Literal["refused", "failed"] = (
+            "refused" if code in _REFUSED_STEP_CODES else "failed"
+        )
         return ToolStepResult(outcome=outcome, error=code)
 
     def _refuse_item(self, task_id: str, index: int, code: str) -> dict[str, Any]:

@@ -35,15 +35,16 @@ def _served(scopes: frozenset[str]) -> tuple[Any, Any, Any]:
     ops = [_operation(id=name, verb=Verb.ASK) for name in TOOLS]
     services, runtime, *_ = setup_services(ops[0], registry=Registry(ops))
     caller = _caller(effective_scopes=scopes)
-    auth = AmbientHTTPAuthenticator(session_for_request=lambda _: caller.session)
 
-    async def authenticate(request: Any) -> Any:
-        return caller
+    class _CallerAuthenticator(AmbientHTTPAuthenticator):
+        async def authenticate(self, request: Any) -> Any:
+            return caller
+
+    auth = _CallerAuthenticator(session_for_request=lambda _: caller.session)
 
     async def visible(operation: Any, verified: Any) -> bool:
         return True
 
-    auth.authenticate = authenticate
     app = create_api_application(
         services=services,
         authenticator=auth,

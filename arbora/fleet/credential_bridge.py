@@ -67,13 +67,23 @@ class CallbackWaiters:
         if waiter is None:
             return False
         loop, future = waiter
-        loop.call_soon_threadsafe(
-            lambda: future.done() or future.set_result({"state": state, "token": token})
-        )
+
+        def _resolve() -> None:
+            if not future.done():
+                future.set_result({"state": state, "token": token})
+
+        loop.call_soon_threadsafe(_resolve)
         return True
 
 
 CALLBACK_WAITERS = CallbackWaiters()
+
+
+def _token_payload(token: Any) -> Any:
+    """The token as a mapping when it is a dataclass instance, else as given."""
+    if dataclasses.is_dataclass(token) and not isinstance(token, type):
+        return dataclasses.asdict(token)
+    return token
 
 
 class BrokerPkceBridge:
@@ -153,13 +163,7 @@ class BrokerPkceBridge:
             raise CredentialRefused(CredentialRefusal.INPUT_TIMEOUT) from None
         finally:
             self._waiters.drop(challenge.state)
-        token = answer["token"]
-        return {
-            "state": answer["state"],
-            "token": dataclasses.asdict(token)
-            if dataclasses.is_dataclass(token)
-            else token,
-        }
+        return {"state": answer["state"], "token": _token_payload(answer["token"])}
 
     async def refresh(
         self, record: Mapping[str, Any], grant: CredentialUseGrant

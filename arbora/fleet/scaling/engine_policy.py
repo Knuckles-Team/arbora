@@ -14,6 +14,7 @@ engine ``main``: the request is built by ``medulla.decision_client.scale_intent_
 
 from __future__ import annotations
 
+from importlib import import_module
 from typing import Any
 
 from arbora.api.domain.fleet.scale_records import (
@@ -60,7 +61,9 @@ class EngineScalePolicy:
             require_symbol(*REQUEST_BUILDER)
         except PinLagUnavailable as missing:
             raise refusal(missing) from missing
-        from medulla.decision_client import scale_intent_request
+        scale_intent_request = import_module(
+            "medulla.decision_client"
+        ).scale_intent_request
 
         from arbora.api.domain.deployment.placement import (
             check_receipt,

@@ -232,7 +232,9 @@ def test_a_reader_gets_the_receipt_over_http_and_mcp_through_the_invoke_pipeline
 
         async def dispatched() -> dict[str, Any]:
             return await capacity.handle_capacity_receipt_get(
-                _partition_context(throttle_registry=registry), _PARTITION_PARAMS, None
+                _partition_context(throttle_registry=registry),
+                _PARTITION_PARAMS,
+                Registry(capacity.operations())["capacity.throttle.receipt.get"],
             )
 
         runtime.on_dispatch = dispatched

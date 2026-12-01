@@ -113,6 +113,6 @@ def test_the_technique_is_a_closed_set() -> None:
     from arbora.api.ops.serving_techniques import TechniqueActivationRequest
 
     with pytest.raises(ValidationError):
-        TechniqueActivationRequest(
-            technique="turbo", model_ref="m", configuration_digest=DIGEST
+        TechniqueActivationRequest.model_validate(
+            {"technique": "turbo", "model_ref": "m", "configuration_digest": DIGEST}
         )

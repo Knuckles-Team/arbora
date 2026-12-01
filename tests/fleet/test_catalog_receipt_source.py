@@ -38,7 +38,7 @@ class ReceiptPort(EnginePort):
         self.receipt_calls = 0
         self.digest = ""
 
-    async def reconciliation_receipt(self):  # type: ignore[no-untyped-def]
+    async def reconciliation_receipt(self):
         self.receipt_calls += 1
         if not self.reconciled:
             return receipt_from_engine(None)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import dataclasses
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -63,7 +64,7 @@ def test_no_register_call_remains() -> None:
     for path in sorted((ROOT / "arbora").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         offenders.extend(
-            f"{path.relative_to(ROOT)}:{node.lineno}"
+            f"{path.relative_to(ROOT)}:{getattr(node, 'lineno', 0)}"
             for node in ast.walk(tree)
             if _name_of(node) in REMOVED
         )
@@ -78,13 +79,16 @@ def test_build_host_ports_sets_every_named_provider_on_the_real_record() -> None
     from arbora.agent_runs import decide_run, record_run_event, resolve_model
 
     assert type(ports) is HostPorts
+    assert isinstance(ports.decide, partial)
     assert ports.decide.func is decide_run
     assert ports.decide.keywords == {
         "config": host.config,
         "shape_plan": harness_ports.shaped_run_plan,
     }
+    assert isinstance(ports.models, partial)
     assert ports.models.func is resolve_model
     assert ports.models.keywords == {"config": host.config}
+    assert isinstance(ports.events, partial)
     assert ports.events.func is record_run_event
     assert ports.events.keywords == {
         "engine_provider": host.engine.served,
@@ -193,7 +197,10 @@ def test_every_run_entry_point_receives_the_host_ports(
 
     from arbora.agent_host import _default_executor
     from arbora.agent_runs import AgentRunPort
-    from arbora.api.contracts.agent_control_plane import AgentControlPlane
+    from arbora.api.contracts.agent_control_plane import (
+        AgentControlPlane,
+        GraphRlmRunRequest,
+    )
     from arbora.run_origin import RunOriginRegistry
 
     _ = AgentRunPort(
@@ -206,7 +213,7 @@ def test_every_run_entry_point_receives_the_host_ports(
 
     plane = object.__new__(AgentControlPlane)
     plane._ports = slot
-    request = SimpleNamespace(task="t", input_text="i")
+    request = GraphRlmRunRequest(task="t", input_text="i")
     asyncio.run(AgentControlPlane._execute(plane, request))
     assert seen["rlm"] == slot.current()
 
@@ -221,7 +228,7 @@ def test_every_run_entry_point_receives_the_host_ports(
     history.bind_ports(slot.current())
     from arbora.acp.session_policy import PrincipalContext
 
-    request = asyncio.run(
+    history_request = asyncio.run(
         history.request(PrincipalContext("a", "t", frozenset()), "s1", "hello")
     )
-    assert request.ports == slot.current()
+    assert history_request.ports == slot.current()

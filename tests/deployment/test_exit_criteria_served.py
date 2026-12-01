@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +21,10 @@ from tests.deployment.test_release_candidate import (  # noqa: F401
 
 
 def _junit(
-    path: Path, skipped: set[str] = frozenset(), absent: set[str] = frozenset()
-) -> Path:  # type: ignore[assignment]
+    path: Path,
+    skipped: AbstractSet[str] = frozenset(),
+    absent: AbstractSet[str] = frozenset(),
+) -> Path:
     rows = json.loads(default_matrix_path().read_text())["rows"]
     cases = []
     for row in rows:

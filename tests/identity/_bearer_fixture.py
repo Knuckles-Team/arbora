@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from joserfc import jwt
-from joserfc.jwk import KeySet, RSAKey
+from joserfc.jwk import KeySet, KeySetSerialization, RSAKey
 
 from arbora.security.bearer import BearerVerificationProfile
 
@@ -18,7 +18,7 @@ _KEY = RSAKey.generate_key(2048, parameters={"kid": "k1", "use": "sig", "alg": "
 _OTHER = RSAKey.generate_key(
     2048, parameters={"kid": "k1", "use": "sig", "alg": "RS256"}
 )
-JWKS: dict[str, Any] = KeySet([_KEY]).as_dict(private=False)
+JWKS: KeySetSerialization = KeySet([_KEY]).as_dict(private=False)
 PROFILE = BearerVerificationProfile(
     issuer=ISSUER, audience=AUDIENCE, key_authority=JWKS_URI
 )

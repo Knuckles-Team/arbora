@@ -102,7 +102,7 @@ async def test_unavailable_starts_team_available_keeps_primary_and_status_surviv
     None
 ):
     graph = _Graph()
-    args = {
+    args: dict[str, Any] = {
         "team_id": "t1",
         "members": ["a", "b"],
         "tasks": {"k1": "submitted"},

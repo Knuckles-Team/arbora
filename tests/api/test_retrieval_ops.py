@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.steps import require_scopes
+from arbora.api.invoke.steps import VerifiedCaller, require_scopes
 from arbora.api.ops import retrieval
 from arbora.api.ops.retrieval import (
     RetrievalFreshnessOutcome,
@@ -119,11 +119,15 @@ def test_feedback_and_scope_operations_listed() -> None:
 @pytest.mark.spec("ARBORA-OPS-R854.1")
 def test_feedback_principal_comes_from_admission() -> None:
     body = {"document_ref": "d1", "kind": "upvote", "weight": 1.0}
-    assert retrieval.RetrievalFeedbackParams(**body)
+    assert retrieval.RetrievalFeedbackParams.model_validate(body)
     with pytest.raises(ValidationError):
-        retrieval.RetrievalFeedbackParams(principal="someone-else", **body)
+        retrieval.RetrievalFeedbackParams.model_validate(
+            {"principal": "someone-else", **body}
+        )
     with pytest.raises(ValidationError):
-        retrieval.RetrievalFeedbackParams(document_ref="d1", kind="implicit_click")
+        retrieval.RetrievalFeedbackParams.model_validate(
+            {"document_ref": "d1", "kind": "implicit_click"}
+        )
 
 
 @pytest.mark.spec("ARBORA-OPS-R854", "ARBORA-OPS-R854.2")
@@ -175,7 +179,17 @@ async def test_scope_and_feedback_served(monkeypatch: pytest.MonkeyPatch) -> Non
     assert ranks["d2"] > before["d2"] and ranks["d1"] == before["d1"]
     sent = next(p for m, p, _ in engine.sent if m == "RetrievalFeedbackRecord")
     assert "principal" not in sent
-    caller = SimpleNamespace(effective_scopes=frozenset({"memory:read"}))
+    caller = VerifiedCaller(
+        principal="person:one",
+        tenant="tenant:one",
+        effective_scopes=frozenset({"memory:read"}),
+        engine_claims={},
+        principal_kind="human",
+        authenticated=True,
+        delegated=False,
+        credential_kind="bearer",
+        policy_revision="rev-1",
+    )
     for op_id in ("retrieval.feedback", "agent.knowledge_scope.set"):
         refused = require_scopes(_RETRIEVAL_OPS[op_id], caller)
         assert refused is not None and refused.code == "SCOPE_REQUIRED"
@@ -275,16 +289,20 @@ def test_agent_ref_is_taken_from_identity() -> None:
         op = _eg_op(method)
         agent = _who("agent", "agent:one")
         bound = bind_agent_ref(op, {"k": 1}, agent)
+        assert not isinstance(bound, OpError)
         assert bound["agent_ref"] == "agent:one" and bound["k"] == 1
-        assert (
-            bind_agent_ref(op, {"agent_ref": "agent:one"}, agent)["agent_ref"]
-            == "agent:one"
-        )
+        reused = bind_agent_ref(op, {"agent_ref": "agent:one"}, agent)
+        assert not isinstance(reused, OpError)
+        assert reused["agent_ref"] == "agent:one"
         forged = bind_agent_ref(op, {"agent_ref": "agent:two"}, agent)
         assert isinstance(forged, OpError) and forged.code == "AGENT_REF_FORGED"
         human = _who("human")
-        assert "agent_ref" not in bind_agent_ref(op, {"k": 1}, human)
-        assert bind_agent_ref(op, {"agent_ref": "x"}, human).code == "AGENT_REF_FORGED"
+        kept = bind_agent_ref(op, {"k": 1}, human)
+        assert not isinstance(kept, OpError)
+        assert "agent_ref" not in kept
+        refused = bind_agent_ref(op, {"agent_ref": "x"}, human)
+        assert isinstance(refused, OpError)
+        assert refused.code == "AGENT_REF_FORGED"
     other = {"k": 1, "agent_ref": "x"}
     assert bind_agent_ref(_eg_op("GetNodesByLabel"), other, _who("human")) is other
 

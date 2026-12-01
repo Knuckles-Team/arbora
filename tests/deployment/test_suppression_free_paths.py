@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from arbora.access.action_policy import ActionPolicies
 from arbora.deployment import engine_lock, file_lock, self_deploy
 
 MODULES = [
@@ -55,8 +56,8 @@ def test_engine_lock_holder_is_none_for_an_unreadable_or_malformed_record(
     assert engine_lock.engine_lock_holder(None) == {"pid": 1}
 
 
-class _Policies:
-    def for_engine(self, _engine: Any) -> Any:
+class _Policies(ActionPolicies):
+    def for_engine(self, _engine: Any = None) -> Any:
         return types.SimpleNamespace(decide=lambda _request: "allow")
 
 

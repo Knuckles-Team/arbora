@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from arbora.api.domain.fleet.job_loads import JobLoadRequest, apply_load_set
+from tests.api._support import identity_read_op
 
 
 @pytest.mark.spec("ARBORA-FLEET-R037.1")
 def test_job_load_round_trips() -> None:
-    request = JobLoadRequest("search the web", ["web.search"])
+    request = JobLoadRequest("search the web", ("web.search",))
     question = request.question(max_tools=8, max_agents=2)
     assert question == {
         "job_text": "search the web",
@@ -52,7 +55,7 @@ async def test_multiplexer_ops_loads_the_answer_under_the_session_cap() -> None:
     async def load_tools(caller, key, items, **kw):
         loaded.append((key, list(items)))
 
-    host = SimpleNamespace(
+    host: Any = SimpleNamespace(
         sessions=SimpleNamespace(cap=2),
         _session_key_for=lambda caller: "session-1",
         load_tools=load_tools,
@@ -165,7 +168,7 @@ async def test_job_load_refusals(monkeypatch) -> None:
     assert gateway.loaded == [] and gateway.searched == 0
     with pytest.raises(OperationRefused):
         await fleet_ops.handle_fleet_operation(
-            context, {"job_text": "x"}, SimpleNamespace(id="fleet.catalog.list")
+            context, {"job_text": "x"}, identity_read_op("fleet.catalog.list")
         )
 
 

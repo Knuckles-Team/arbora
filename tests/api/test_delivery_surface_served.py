@@ -11,6 +11,7 @@ merges.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -58,7 +59,7 @@ def test_delivery_runs_from_slice_to_merge_over_mcp(
     )
     monkeypatch.setenv("ARBORA_DEVELOPMENT_SCM_SOURCES", SOURCES)
     held: set[str] = set()
-    audit: list[dict[str, str]] = []
+    audit: list[Mapping[str, str]] = []
     app.state.host.policy.ingress.bind(
         ScmSignedIngress(
             scm_sources(SOURCES),

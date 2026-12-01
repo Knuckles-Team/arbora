@@ -80,7 +80,8 @@ def test_replaced_resource_is_denied_even_with_equal_configuration(
     tmp_path: Path, field: str
 ) -> None:
     owner = ConstructionOwner(tmp_path)
-    owner.change["runtime"] = replace(owner.resources, **{field: object()})
+    overrides: dict[str, Any] = {field: object()}
+    owner.change["runtime"] = replace(owner.resources, **overrides)
     with pytest.raises(PermissionError):
         owner.context().check_runtime(owner.configuration, owner.resources)
 

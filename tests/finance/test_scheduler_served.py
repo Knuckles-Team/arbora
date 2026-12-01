@@ -139,7 +139,7 @@ def body(host: Host, now: str) -> FinanceLoopBody:
         run_job=host.run_job,
         mark_run=host.mark_run,
     )
-    return FinanceLoopBody(adapter, clock=lambda: at(now))  # type: ignore[arg-type]
+    return FinanceLoopBody(adapter, clock=lambda: at(now))
 
 
 async def beat() -> None:

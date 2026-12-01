@@ -51,7 +51,7 @@ async def serve_both(
 
     runtime.dispatch = dispatch
     auth = AmbientHTTPAuthenticator(session_for_request=lambda _: caller.session)
-    auth.authenticate = authenticate
+    auth.authenticate = authenticate  # type: ignore[method-assign]
     app = create_api_application(
         services=services,
         authenticator=auth,

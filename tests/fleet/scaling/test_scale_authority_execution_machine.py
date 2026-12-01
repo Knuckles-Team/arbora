@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 from itertools import product
+from typing import Any
 
 import pytest
 
@@ -21,7 +22,7 @@ from tests.architecture.single_writer import field_writers
 from tests.fleet.scaling.test_scaling_authority_contract import EXECUTION, LATER
 
 S, E = AuthorityExecutionState, AuthorityExecutionEvent
-_EVIDENCE = {
+_EVIDENCE: dict[AuthorityExecutionState, dict[str, Any]] = {
     S.SUCCEEDED: {"completed_at": LATER},
     S.FAILED: {"completed_at": LATER, "failure_code": "actuator-error"},
     S.ROLLED_BACK: {"completed_at": LATER, "rollback_target_replicas": 2},

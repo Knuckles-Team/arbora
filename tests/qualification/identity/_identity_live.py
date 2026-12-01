@@ -27,6 +27,13 @@ def require(*names: str) -> dict[str, str]:
     return values
 
 
+def _host_of(parts: urllib.parse.SplitResult) -> str:
+    """The host to reach; a URL without one fails like an unreachable host."""
+    if parts.hostname is None:
+        raise OSError(f"no host to reach in {parts.geturl()!r}")
+    return parts.hostname
+
+
 def request(
     base_url: str,
     method: str,
@@ -46,7 +53,7 @@ def request(
     payload = None if body is None else json.dumps(body)
     sent = {"Content-Type": "application/json", **(headers or {})}
     try:
-        connection = connect(parts.hostname, parts.port, timeout=timeout)
+        connection = connect(_host_of(parts), parts.port, timeout=timeout)
         try:
             connection.request(method, path, payload, sent)
             reply = connection.getresponse()

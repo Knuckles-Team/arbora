@@ -295,7 +295,7 @@ def project_graph(
     snapshot = ExecutionGraphSnapshot(
         plan_digest=digest,
         nodes=list(nodes.values()),
-        edges=_bounded_edges(nodes, tasks),
+        edges=[*_bounded_edges(nodes, tasks)],
         covered_after=page["next_after"],
         has_more=page["has_more"],
         spawns=spawns,

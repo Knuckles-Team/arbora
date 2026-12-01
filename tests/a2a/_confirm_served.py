@@ -114,7 +114,8 @@ class Served:
 
     def __init__(self) -> None:
         self.leases, self.keys = Leases(), Keys()
-        self.engine, self.effects = Loopback(), []
+        self.engine = Loopback()
+        self.effects: list[str] = []
         self.audit = Audit()
         self.clock = [1_800_000_000_000]
         self.chain: ApprovalChain = self._compose()

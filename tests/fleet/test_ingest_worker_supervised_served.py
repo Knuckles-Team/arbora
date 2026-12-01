@@ -13,7 +13,9 @@ from typing import Any
 
 import pytest
 
+from arbora.access.action_policy import ActionPolicies
 from arbora.fleet import onboarding_service as _onboarding_service
+from arbora.fleet.declarations import Declarations
 from arbora.gateway import fleet as fleet_api
 from arbora.gateway.state import GatewayState
 
@@ -85,8 +87,8 @@ def boot(monkeypatch: pytest.MonkeyPatch) -> Any:
             session=SimpleNamespace(graph="g", tenant="t"),
             multiplexer=SimpleNamespace(),
             virtual_catalog=SimpleNamespace(),
-            declarations=SimpleNamespace(),
-            action_policies=SimpleNamespace(),
+            declarations=Declarations(),
+            action_policies=ActionPolicies(),
             served_url="",
             spawn_worker=spawn,
         )
@@ -103,7 +105,7 @@ def _request(gateway: GatewayState) -> Any:
 
 async def _route(gateway: GatewayState) -> dict[str, Any]:
     response = await fleet_api.fleet_health(_request(gateway))
-    body = json.loads(response.body)
+    body = json.loads(bytes(response.body))
     return body["evidence"]["dependencies"]["ingest_worker"]
 
 
@@ -143,7 +145,7 @@ async def test_a_fleet_with_no_worker_reports_not_configured_not_unhealthy(
     boot.start(None)
     assert boot.spawned == []
     response = await fleet_api.fleet_health(_request(boot.gateway))
-    evidence = json.loads(response.body)["evidence"]
+    evidence = json.loads(bytes(response.body))["evidence"]
     assert evidence["dependencies"]["ingest_worker"]["status"] == "not_configured"
     # Nothing supervising a worker never marks the fleet unready by itself.
     assert not any("ingest_worker" in line for line in evidence["diagnostics"])

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -28,7 +30,8 @@ class _Identity:
 
 @pytest.mark.spec("ARBORA-IDENTITY-R011.2.4")
 def test_create_update_patch_deactivate_and_foreign_token() -> None:
-    identity, events = _Identity(), []
+    identity = _Identity()
+    events: list[Mapping[str, str]] = []
     ports = ScimPorts(
         credentials={"tok-a": ScimServiceCredential("okta", "t1")},
         identity=identity,

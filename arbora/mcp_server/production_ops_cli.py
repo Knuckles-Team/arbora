@@ -25,11 +25,15 @@ class ProcessHost:
     def open(self) -> Iterator[tuple[Any, Any]]:
         # ``runtime`` binds bootstrap's host slots on import; import it first.
         from arbora.mcp_server import bootstrap, runtime
+
+        # runtime re-exports bootstrap's exports as module globals at import time, which
+        # mypy cannot see; the session minter is therefore reached through the module object.
+        bound_runtime: Any = runtime
         from arbora.mcp_server.served_engine import EngineHandles
         from arbora.security.actor_context import use_actor
         from arbora.security.session import use_session
 
-        session = runtime._mint_process_session(
+        session = bound_runtime._mint_process_session(
             "http", JwksCache(config := RuntimeConfig()), config
         )
         with use_actor(session.actor), use_session(session):

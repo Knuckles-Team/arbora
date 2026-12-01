@@ -156,7 +156,7 @@ def test_banking_ops_over_http_and_mcp(
         "FinanceSettlementChain": {"hops": 2},
     }
     market = MarketServed(captured, served, monkeypatch, answers)
-    bodies = {
+    bodies: dict[str, dict[str, Any]] = {
         "market.aml_screen": {
             "amount_minor": 5000,
             "rule_id": "r1",

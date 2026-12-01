@@ -43,6 +43,7 @@ def test_operations_declare_the_service_executor_and_the_subject() -> None:
     for op in OPS.values():
         assert op.executor is Executor.SERVICE
         assert op.principals is PrincipalRule.HUMAN_UNDELEGATED
+        assert op.subject is not None
         assert op.subject.source is SubjectSource.PARAM
         assert op.subject.path == "params.account_id"
     paper = OPS["orders.paper_submit"]

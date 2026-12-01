@@ -87,7 +87,7 @@ def test_two_connector_fixture_gives_one_pass_one_fail_and_blocks(
         "alpha": {"tool": "list_things", "arguments": {}},
         "beta": {"tool": "list_things", "arguments": {}},
     }
-    op = SimpleNamespace(id="fleet.acceptance.check")
+    op: Any = SimpleNamespace(id="fleet.acceptance.check")
 
     reply = asyncio.run(
         fleet_ops.handle_fleet_acceptance(

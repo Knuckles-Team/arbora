@@ -660,7 +660,9 @@ def test_a_rendered_prompt_keeps_every_content_block_and_the_role_meta() -> None
     link = types.PromptMessage(
         role="user",
         content=types.ResourceLink(
-            type="resource_link", uri="skill://nextcloud-files/SKILL.md", name="files"
+            type="resource_link",
+            uri="skill://nextcloud-files/SKILL.md",  # type: ignore[arg-type]
+            name="files",  # type: ignore[arg-type]
         ),
     )
     messages = [_relayed_prompt_message(m) for m in (text, link)]

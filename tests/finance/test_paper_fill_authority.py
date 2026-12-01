@@ -81,9 +81,11 @@ async def test_a_delegated_service_fill_is_admitted_and_an_undelegated_one_refus
 def _services(check: Any) -> Any:
     registry = get_registry()
     op = registry.get("orders.paper_submit")
+    assert op is not None
+    executor_scopes = frozenset(op.executor_scopes)
 
     class Runtime:
-        service_scopes = frozenset(op.executor_scopes)
+        service_scopes = executor_scopes
         bindings: dict[str, Any] = {}
 
         @asynccontextmanager
@@ -227,6 +229,7 @@ async def test_the_price_reference_is_recorded_on_the_occurrence_receipt() -> No
         from arbora.api.domain.finance.delegation import _HELD
 
         held = _HELD.get()
+        assert held is not None
         seen.append((held.owner, held.account))
         return {
             "value": {},

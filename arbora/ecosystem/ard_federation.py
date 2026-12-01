@@ -156,12 +156,14 @@ class ArdFederationRelay:
         if not peers:
             return []
         workers = min(len(peers), _FANOUT_CONCURRENCY)
+
+        def _send(peer: dict[str, str]) -> list[dict]:
+            return self._post(peer["url"], body)
+
         with ThreadPoolExecutor(
             max_workers=workers, thread_name_prefix="ard-fed"
         ) as ex:
-            return list(
-                ex.map(carry_errors(lambda p: self._post(p["url"], body)), peers)
-            )
+            return list(ex.map(carry_errors(_send), peers))
 
     def _post(self, url: str, body: dict) -> list[dict]:
         try:

@@ -25,7 +25,7 @@ def store() -> ox.Store:
     return load_store()
 
 
-def _edges(table: dict) -> set[tuple[str, str, str]]:  # type: ignore[type-arg]
+def _edges(table: dict) -> set[tuple[str, str, str]]:
     return {(s.value, e.value, t.value) for (s, e), t in table.items()}
 
 
@@ -78,7 +78,7 @@ def test_machine_matches_its_ontology_description(
     events,
     terminal,
     table,
-    initial,  # type: ignore[no-untyped-def]
+    initial,
 ) -> None:
     check_machine(
         store,

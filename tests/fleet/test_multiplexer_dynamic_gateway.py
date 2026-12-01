@@ -92,7 +92,7 @@ async def test_remove_host_forwarder_converges_only_after_verified_absence(
     assert "tool_ref=<redacted:" in caplog.text
 
     live_tool = _schema_tool("synthetic__still_registered", "legacy")
-    _register_forwarder(host, mux, live_tool)
+    _register_forwarder(host, mux, live_tool)  # type: ignore[arg-type]
     monkeypatch.setattr(
         host._local_provider,
         "remove_tool",
@@ -223,13 +223,13 @@ async def _call_after_schema_recovery(mux, prefixed_name, recovered):
 async def _list_session_tool_names(client: Any, session_id: str) -> set[str]:
     """List tool names visible to ``client`` under ``session_id`` -- shared
     by the session-visibility dynamic-gateway tests below."""
-    from mcp.types import PaginatedRequestParams, RequestParamsMeta
+    from mcp.types import PaginatedRequestParams, RequestParamsMeta  # type: ignore[attr-defined]
 
-    # ``RequestParamsMeta`` is declared ``extra_items=Any`` (an open map per
+    # ``RequestParamsMeta`` is declared ``extra_items=Any`` (an open map per  # type: ignore[attr-defined]
     # the MCP spec); mypy does not yet implement PEP 728's ``extra_items``,
     # so the reserved session key is cast to the TypedDict's own declared
     # type rather than widened to ``Any``.
-    meta = cast(RequestParamsMeta, {LOCAL_SESSION_META_KEY: session_id})
+    meta = cast(RequestParamsMeta, {LOCAL_SESSION_META_KEY: session_id})  # type: ignore[attr-defined]
     result = await client.session.list_tools(params=PaginatedRequestParams(_meta=meta))
     return {t.name for t in result.tools}
 
@@ -653,7 +653,7 @@ def _seed_probe(mux, mapping):
         else:
             mux._probe_cache[server] = {
                 "tools": [
-                    {"name": n, "description": d, "inputSchema": {}} for n, d in val
+                    {"name": n, "description": d, "input_schema": {}} for n, d in val
                 ],
                 "error": None,
             }
@@ -836,7 +836,7 @@ async def test_cached_results_are_labelled_with_age(tmp_path, monkeypatch):
             {
                 "name": CNT_TOOL,
                 "description": "manage docker containers",
-                "inputSchema": {},
+                "input_schema": {},
             }
         ],
         "error": None,
@@ -871,7 +871,7 @@ async def test_probe_entry_past_ttl_is_reported_stale(tmp_path, monkeypatch):
     mux._kg_call = AsyncMock(return_value=None)
     fixed_now = 1_000_000.0
     mux._probe_cache[CNT] = {
-        "tools": [{"name": CNT_TOOL, "description": "containers", "inputSchema": {}}],
+        "tools": [{"name": CNT_TOOL, "description": "containers", "input_schema": {}}],
         "error": None,
         "probed_at": fixed_now,
     }
@@ -1047,7 +1047,7 @@ async def test_discover_prioritizes_named_server_inside_shared_budget(
                     {
                         "name": tool,
                         "description": description,
-                        "inputSchema": {},
+                        "input_schema": {},
                     }
                 ],
                 "error": None,

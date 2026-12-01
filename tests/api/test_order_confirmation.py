@@ -172,7 +172,9 @@ def test_operations_are_registered_and_envelope_is_shared_over_http_and_mcp() ->
         assert {Surface.HTTP, Surface.MCP} <= set(spec.surfaces)
         assert op_id in EXTERNAL_EFFECT_OPERATIONS
     # The proof travels in the envelope of the one pipeline both routes call.
-    assert registry.get("wallet.operate").envelope == ("proof",)
+    wallet = registry.get("wallet.operate")
+    assert wallet is not None
+    assert wallet.envelope == ("proof",)
     assert set(ops.WalletOperateParams.model_fields) == {
         "intent",
         "confirmation",
@@ -361,7 +363,7 @@ def test_the_plan_digest_is_the_same_with_and_without_the_proof() -> None:
     from arbora.core.claims import params_digest
 
     op = get_registry().get("wallet.operate")
-    caller = SimpleNamespace(
+    caller: Any = SimpleNamespace(
         principal="actor-1", tenant="t1", policy_revision="p1", request_id="r1"
     )
     unsigned = confirmed()
@@ -380,8 +382,8 @@ def test_the_plan_digest_is_the_same_with_and_without_the_proof() -> None:
     assert split_envelope(other, signed) == (signed, {})
 
 
-PROPOSAL = {"snapshot": {"proposal_id": "pr-1"}}
-PROMOTION = {
+PROPOSAL: dict[str, Any] = {"snapshot": {"proposal_id": "pr-1"}}
+PROMOTION: dict[str, Any] = {
     "proposal_id": "pr-1",
     "candidate_revision": 1,
     "snapshot_digest": "s",
@@ -428,7 +430,9 @@ def _mcp_planned(market: Any, op_id: str, params: dict[str, Any], key: str) -> A
 
 def _previews_leave_no_engine_call(market: Any, sent: list[Any]) -> None:
     for op_id, params in zip(OPS, (PROPOSAL, PROMOTION), strict=True):
-        assert get_registry().get(op_id).confirm is Confirm.PLAN
+        spec = get_registry().get(op_id)
+        assert spec is not None
+        assert spec.confirm is Confirm.PLAN
         before = len(sent)
         preview = market.http(op_id, params, **{"Idempotency-Key": "k-preview"})
         assert preview.json()["error"]["code"] == "CONFIRMATION_REQUIRED"

@@ -15,7 +15,7 @@ from tests._support import served_host
 from tests.api._lane_double import EngineDouble, context
 
 OP = graph_changes.operations()[0]
-SNAPSHOT = {
+SNAPSHOT: dict[str, Any] = {
     "schema_version": 1,
     "incarnation": 4,
     "committed_revision": 90,
@@ -23,7 +23,7 @@ SNAPSHOT = {
     "visibility_revision": 7,
     "high_water_cursor": "cur-90",
 }
-EVENT = {
+EVENT: dict[str, Any] = {
     "schema_version": 1,
     "commit_id": "c1",
     "event_ordinal": 3,
@@ -323,7 +323,8 @@ async def test_two_browsers_converge_under_gaps_reconnect_and_revocation(
         """Applies pages by event id, so a duplicate or reordered event is harmless."""
 
         def __init__(self) -> None:
-            self.cursor, self.applied = "cur-0", {}
+            self.cursor = "cur-0"
+            self.applied: dict[Any, Any] = {}
 
         async def pull(self) -> None:
             page = await poll(self.cursor)

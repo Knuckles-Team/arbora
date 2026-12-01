@@ -252,7 +252,8 @@ def test_served_composition_binds_both_admitters_behind_the_pin(
     assert isinstance(chain.held_items, HeldItemAdmitter)
     # No feature-schema pin is published in this composition: the question is refused
     # before any engine call, so confirm refuses closed rather than guessing a verdict.
-    ask = chain.tool_actions._decider._ask  # noqa: SLF001
+    decider: Any = chain.tool_actions._decider
+    ask = decider._ask  # noqa: SLF001
     with pytest.raises(OperationRefused) as refused:
         asyncio.run(
             ask(

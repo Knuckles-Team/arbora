@@ -82,7 +82,7 @@ async def test_graph_rlm_is_composed_from_injected_authorities() -> None:
             client if actual_session is session else None
         ),
         origins=object(),
-        run_port=object(),
+        run_port=object(),  # type: ignore[arg-type]
         factory=factory,
     )
     request = GraphRlmRunRequest(task="inspect", input_text="state")
@@ -102,14 +102,14 @@ async def test_graph_rlm_call_has_no_unverified_fallback() -> None:
         yield
 
     original_scope = runtime.verified_tool_session_scope
-    runtime.verified_tool_session_scope = missing_scope
+    runtime.verified_tool_session_scope = missing_scope  # type: ignore[assignment]
     try:
         register_graph_rlm(
             mcp,
             ToolTable(ProcessAuthority(config=RuntimeConfig())),
             client_for_session=lambda session: object(),
             origins=object(),
-            run_port=object(),
+            run_port=object(),  # type: ignore[arg-type]
         )
         with pytest.raises(PermissionError, match="verified authorities required"):
             await mcp.tools["graph_rlm"](
@@ -129,14 +129,14 @@ async def test_graph_rlm_rejects_mismatched_ambient_session() -> None:
         yield
 
     original_scope = runtime.verified_tool_session_scope
-    runtime.verified_tool_session_scope = mismatched_scope
+    runtime.verified_tool_session_scope = mismatched_scope  # type: ignore[assignment]
     try:
         register_graph_rlm(
             mcp,
             ToolTable(ProcessAuthority(config=RuntimeConfig())),
             client_for_session=lambda session: object(),
             origins=object(),
-            run_port=object(),
+            run_port=object(),  # type: ignore[arg-type]
         )
         with pytest.raises(PermissionError, match="authority differ"):
             await mcp.tools["graph_rlm"](

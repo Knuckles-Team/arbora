@@ -52,7 +52,7 @@ def test_decision_is_a_frozen_record_and_the_fleet_toolset_has_two_tools():
     assert {"allowed", "decision", "reason"} == fields
     decision = hb.action_gate({"kind": "message.send"}, engine=None)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        decision.allowed = True  # type: ignore[misc]
+        decision.allowed = True
 
 
 @pytest.mark.spec("ARBORA-HOST-R008.1000")

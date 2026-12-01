@@ -77,13 +77,13 @@ async def test_mapped_sender_runs_turn_under_principal(mapped: None) -> None:
     identity_exchange = identity._exchange_for_principal
     identity._exchange_for_principal = lambda principal, config, delegation: exchange(
         principal
-    )  # type: ignore[assignment]
+    )
     try:
         backend = _Backend()
         responder = planner_handler._burst_responder(_Service())
         await responder("k", [{"event": _event(), "backend": backend, "content": "hi"}])
     finally:
-        identity._exchange_for_principal = identity_exchange  # type: ignore[assignment]
+        identity._exchange_for_principal = identity_exchange
     assert turns[0].principal == "principal-7"
     assert turns[0].key == "messaging:telegram:7"
     assert backend.sent == [("42", "reply")]

@@ -133,7 +133,7 @@ def test_message_only_batch_is_refused_with_log_schema_unsupported(
     register_host_log_routes(app, access_for(sink, owners), metadata_required=True)
     try:
         client = TestClient(app, base_url="http://127.0.0.1:1")
-        ref = reference(client)
+        ref = reference(client)  # type: ignore[arg-type]
         headers = {"Authorization": "Bearer a"}
         refused = client.post(
             "/host/logs/read", headers=headers, json={"version": 1, "log_ref": ref}

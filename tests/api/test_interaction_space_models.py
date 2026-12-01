@@ -48,5 +48,5 @@ def test_models_validate_fields() -> None:
     with pytest.raises(ValidationError):
         _directory(extra="field")
     with pytest.raises(ValidationError):
-        space.boundary.top_k = 5  # type: ignore[misc]
+        space.boundary.top_k = 5
     assert RetrievalPlan().top_k == 20 and RetrievalPlan().max_queries == 8

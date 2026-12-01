@@ -86,9 +86,10 @@ def _instance_budget(entry: Mapping[str, Any]) -> int | None:
     if not isinstance(limits, Mapping):
         return None
     parts = [limits.get("input_tokens_limit"), limits.get("output_tokens_limit")]
-    if all(isinstance(part, int) for part in parts):
-        return sum(parts)
-    return next((part for part in parts if isinstance(part, int)), None)
+    ints = [part for part in parts if isinstance(part, int)]
+    if len(ints) == len(parts):
+        return sum(ints)
+    return next(iter(ints), None)
 
 
 async def _role_defaults(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:

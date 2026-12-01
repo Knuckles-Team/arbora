@@ -175,7 +175,7 @@ async def handle_bookmarks_export(
     if params["max_hits"] > cap:
         raise OperationRefused("LOAD_CAP_EXCEEDED", {"limit": cap})
     answer = await _read(context, "BookmarkSemanticSearch", _search_request(params))
-    hits = [dict(hit) for hit in answer.get("hits", [])]
+    hits: list[Mapping[str, Any]] = [dict(hit) for hit in answer.get("hits", [])]
     if len(hits) > cap:
         raise OperationRefused("LOAD_CAP_EXCEEDED", {"limit": cap})
     body: Any = csv_export(hits) if params["format"] == "csv" else hits

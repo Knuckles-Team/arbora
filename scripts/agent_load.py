@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import http.client
 import json
 import os
 import sys
@@ -71,7 +72,13 @@ async def measure(
             started = clock()
             try:
                 ok = await run_once()
-            except Exception:  # a timeout or any error is one failed run
+            except (
+                TimeoutError,
+                OSError,
+                http.client.HTTPException,
+                ValueError,
+                AttributeError,
+            ):  # a timeout or a transport, JSON or reply-shape error is one failed run
                 ok = False
             samples.append(((clock() - started) * 1000.0, ok))
 
@@ -159,7 +166,6 @@ async def profile(
 
 def _connection(base_url: str) -> tuple[Any, Any]:
     """The parsed base URL and the connection class for its checked scheme."""
-    import http.client
     import urllib.parse
 
     base = urllib.parse.urlsplit(base_url.rstrip("/"))

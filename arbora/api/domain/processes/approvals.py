@@ -34,6 +34,10 @@ def _encode(record: Mapping[str, Any]) -> str:
     return json.dumps(record, sort_keys=True, separators=(",", ":"))
 
 
+def _first(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return rows[0] if rows else None
+
+
 def _entry(answer: Any) -> tuple[int, dict[str, Any] | None]:
     """``(version, record)`` of one ``KvGet`` answer; version 0 means absent."""
     if not isinstance(answer, Mapping) or "value" not in answer:
@@ -229,8 +233,8 @@ class ApprovalBroker:
         for row in rows:
             by_kind.setdefault(str(row.get("kind")), []).append(row)
         return {
-            "run": (by_kind.get("run") or [None])[0],
-            "settled": (by_kind.get("settled") or [None])[0],
+            "run": _first(by_kind.get("run", [])),
+            "settled": _first(by_kind.get("settled", [])),
             "approvals": by_kind.get("approval", []),
         }
 

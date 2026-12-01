@@ -32,7 +32,8 @@ class Verdicts:
     """A recorded engine answer for every capacity question."""
 
     def __init__(self, answer: str | Exception) -> None:
-        self.answer, self.asked = answer, []
+        self.answer = answer
+        self.asked: list[dict[str, Any]] = []
 
     async def __call__(self, proposal: dict[str, Any]) -> str:
         self.asked.append(proposal)
@@ -112,11 +113,12 @@ async def test_raise_requires_allow_verdict() -> None:
 @pytest.mark.spec("ARBORA-CAPACITY-R001.3.2")
 async def test_refused_and_unavailable_verdicts_hold_the_limit() -> None:
     codes = {}
-    for label, answer in {
+    answers: dict[str, str | Exception | None] = {
         "refused": "refuse:CAPACITY_PREMISE_STALE",
         "failed": RuntimeError("engine down"),
         "absent": None,
-    }.items():
+    }
+    for label, answer in answers.items():
         built, registry, recorder, clock = controller(
             FakePort(), ask=None if answer is None else Verdicts(answer)
         )

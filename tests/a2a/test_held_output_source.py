@@ -8,6 +8,7 @@ authority's terminal read, the admitter and the ``POST /a2a`` route are the real
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -75,10 +76,10 @@ class Decide:
 
     def __init__(self, engine: Engine, verdict: str = "admitted") -> None:
         self.engine, self.verdict = engine, verdict
-        self.asked: list[tuple[str, dict[str, str], str]] = []
+        self.asked: list[tuple[str, Mapping[str, str], str]] = []
 
     async def __call__(
-        self, kind: str, params: dict[str, str], tenant: str
+        self, kind: str, params: Mapping[str, str], tenant: str
     ) -> dict[str, Any]:
         self.asked.append((kind, dict(params), tenant))
         stored = self.engine.nodes[params["item_ref"]]
@@ -192,7 +193,7 @@ async def test_arbora_writes_no_critique_field_and_reads_the_checklist() -> None
 
     # An answer with no checklist yields no block: the checklist is the engine's.
     class NoChecklist(Decide):
-        async def __call__(self, kind: str, params: dict[str, str], tenant: str):  # type: ignore[no-untyped-def]
+        async def __call__(self, kind: str, params: Mapping[str, str], tenant: str):
             record = await super().__call__(kind, params, tenant)
             del record["answer"]["value"]["checklist"]
             return record

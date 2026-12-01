@@ -35,7 +35,7 @@ async def _noop(*_args: Any) -> Any:
 def _ops(intake: FeedIntake) -> Any:
     return compose_multiplexer_ops(
         reader=_Reader(),
-        mux=_Mux(),
+        mux=_Mux(),  # type: ignore[arg-type]
         sdk_entries=intake.entries,
         visible=_yes,
         loadable=_yes,

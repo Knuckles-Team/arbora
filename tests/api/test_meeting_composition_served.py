@@ -36,7 +36,7 @@ EVENTS = [
 SEGMENTS = [{"segment_id": "s1", "text": "hello"}]
 HELLO = hashlib.sha256(b"hello").hexdigest()
 SEALED = {"finalization_digest": "seal-1", "segment_digests": {"s1": HELLO}}
-UNSEALED = {"finalization_digest": None, "segment_digests": {}}
+UNSEALED: dict[str, Any] = {"finalization_digest": None, "segment_digests": {}}
 SENDERS = ("ingestion", "send_meeting_transcript_read")
 
 

@@ -49,7 +49,7 @@ class EnginePort(FakeFleetCatalogPort):
     ) -> ServerPage:
         return replace(server_page(SERVER), registry_revision=self.revision)
 
-    async def search_components(self, request):  # type: ignore[no-untyped-def]
+    async def search_components(self, request):
         return component_page(SERVER_COMPONENT, TOOL_COMPONENT)
 
 
@@ -71,7 +71,7 @@ def receipt_for(generation: CatalogGeneration) -> ReconciliationReceipt:
     )
 
 
-def read_and_publish(reader: FleetCatalogReader):  # type: ignore[no-untyped-def]
+def read_and_publish(reader: FleetCatalogReader):
     candidate = asyncio.run(reader.read())
     assert candidate.generation is not None
     reader.publish_generation(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from arbora.a2a.authority import WorkItemA2AAuthority
@@ -11,7 +13,7 @@ from arbora.mcp_server.served_engine import EngineHandles
 from arbora.run_origin import RunOriginRegistry
 
 
-def _authority(**kwargs: object) -> WorkItemA2AAuthority:
+def _authority(**kwargs: Any) -> WorkItemA2AAuthority:
     return WorkItemA2AAuthority(
         lambda: None, origins=RunOriginRegistry(), config=RuntimeConfig(), **kwargs
     )
@@ -30,4 +32,6 @@ def test_authority_never_default_constructs_a_run_port() -> None:
 def test_the_host_context_hands_one_run_port_to_the_authority() -> None:
     """The host context composes the run port once and the A2A authority runs through it."""
     host = compose_host_context(EngineHandles(config=RuntimeConfig()))
-    assert host.runs.a2a.authority.runs._agent_executor() is host.runs.run_port
+    authority = host.runs.a2a.authority
+    assert isinstance(authority, WorkItemA2AAuthority)
+    assert authority.runs._agent_executor() is host.runs.run_port

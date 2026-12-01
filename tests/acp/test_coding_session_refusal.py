@@ -49,12 +49,17 @@ class _Forwarded:
         self.calls.append("terminal")
 
 
+def _no_request(*_: object) -> Any:
+    # The refusal happens before a request is built, so the factory is never called.
+    return None
+
+
 def _agent(capabilities: frozenset[ClientCapability]):
     agent = HostedACPAgent(
         lambda: PRINCIPAL,
         policy=AcpSessionPolicy(timedelta(minutes=5), timedelta(hours=1)),
         trusted_roots=frozenset({"/workspace"}),
-        request_factory=lambda *_: None,
+        request_factory=_no_request,
     )
     agent._initialized = True
     session = agent._admission.admit(
@@ -63,9 +68,8 @@ def _agent(capabilities: frozenset[ClientCapability]):
         chat_adapter_available=True,
         now=datetime.now(UTC),
     )
-    agent._sessions["s"] = SimpleNamespace(
-        admission=session, active=None, output_bytes=0
-    )
+    stub: Any = SimpleNamespace(admission=session, active=None, output_bytes=0)
+    agent._sessions["s"] = stub
     return agent
 
 
@@ -114,7 +118,7 @@ def test_each_reason_is_typed_and_forwards_nothing() -> None:
     for answer in ("reject", None):
         agent = _agent(declared)
         client = _Forwarded(answer)
-        agent._client = client  # type: ignore[assignment]
+        agent._client = client
         transport = _EffectTransport(agent, "s")
         with pytest.raises(ClientCapabilityRefused) as denied:
             asyncio.run(
@@ -128,7 +132,7 @@ def test_each_reason_is_typed_and_forwards_nothing() -> None:
     # An undeclared terminal refuses with no request at all.
     agent = _agent(declared)
     client = _Forwarded()
-    agent._client = client  # type: ignore[assignment]
+    agent._client = client
     with pytest.raises(ClientCapabilityRefused):
         asyncio.run(_EffectTransport(agent, "s").call("terminal/create", {}))
     assert client.calls == []

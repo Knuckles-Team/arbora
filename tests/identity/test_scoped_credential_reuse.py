@@ -15,7 +15,7 @@ from arbora.access.credential_use import (
 from tests.identity._credential_fixture import CODE, TOKEN, VERIFIER, Ports, request
 
 
-def _run(ports: Ports, **kwargs: Any) -> dict[str, Any]:
+def _run(ports: Any, **kwargs: Any) -> dict[str, Any]:
     async def go() -> dict[str, Any]:
         record = dict(await resolve_credential(request(**kwargs), ports))
         ports.use_backend(record)  # the backend is touched only after resolution
@@ -51,7 +51,7 @@ def test_served_pkce_reuse_and_refusal(profile: str) -> None:
     effects = ungranted.backend_calls
     assert _refusal(ungranted) is CredentialRefusal.REUSE_DENIED
     assert ungranted.backend_calls == effects
-    cases = {
+    cases: dict[CredentialRefusal, dict[str, Any]] = {
         CredentialRefusal.INTERACTION_REQUIRED: {"interactive": False},
         CredentialRefusal.STATE_MISMATCH: {
             "callback": {"state": "forged", "token": {"access": TOKEN}}
@@ -81,20 +81,20 @@ def test_served_pkce_reuse_and_refusal(profile: str) -> None:
     )
 
 
-def _refusal_fast(ports: Ports) -> CredentialRefusal:
+def _refusal_fast(ports: Any) -> CredentialRefusal:
     async def go() -> CredentialRefusal:
         original = ports.complete
 
         async def quick(challenge: Any, timeout: float) -> Any:
             raise TimeoutError
 
-        ports.complete = quick  # type: ignore[method-assign]
+        ports.complete = quick
         try:
             await resolve_credential(request(), ports)
         except CredentialRefused as refused:
             return refused.refusal
         finally:
-            ports.complete = original  # type: ignore[method-assign]
+            ports.complete = original
         raise AssertionError("expected a refusal")
 
     return asyncio.run(go())

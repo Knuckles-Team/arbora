@@ -10,6 +10,7 @@ from scion_sdk.artifacts.prompt_blueprint import (
     blueprint_from_source,
     validate_prompt_blueprint,
 )
+from scion_sdk.ports.errors import MalformedArtifactError
 
 import arbora
 
@@ -28,7 +29,7 @@ def test_every_prompt_passes_the_pinned_engine_blueprint() -> None:
             document = blueprint_from_source(
                 path.stem, path, connector="arbora", existing=existing
             )
-        except Exception as exc:
+        except MalformedArtifactError as exc:
             failures[path.name] = [str(exc)]
             continue
         found = validate_prompt_blueprint(document, existing)

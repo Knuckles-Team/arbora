@@ -79,6 +79,20 @@ def _deployment_is_configured(config: Any) -> bool:
     )
 
 
+def _required_issuer_and_audience(origin: Any, config: Any) -> tuple[str, str]:
+    """The JWT issuer and audience, once the HTTPS origin, verifier and signing store are configured."""
+    if (
+        not _origin_is_exact_https(origin)
+        or not _deployment_is_configured(config)
+        or not config.auth_jwt_issuer
+        or not config.auth_jwt_audience
+    ):
+        raise IdentityUnavailable(
+            "EG browser requires configured HTTPS origin, JWT verifier and signing store"
+        )
+    return str(config.auth_jwt_issuer), str(config.auth_jwt_audience)
+
+
 def configured_browser_boundary(
     invocation: Any,
     client_factory: Any,
@@ -99,16 +113,13 @@ def configured_browser_boundary(
         return None
     config = security_settings(settings)
     origin = settings.webui_origin
-    if not _origin_is_exact_https(origin) or not _deployment_is_configured(config):
-        raise IdentityUnavailable(
-            "EG browser requires configured HTTPS origin, JWT verifier and signing store"
-        )
+    issuer, audience = _required_issuer_and_audience(origin, config)
     from arbora.identity.browser_broker import ConfiguredBrowserBroker
 
     broker = ConfiguredBrowserBroker(
         settings.webui_broker_token_ref or "",
         tenant=tenant,
-        audience=config.auth_jwt_audience,
+        audience=audience,
         process_claims=broker_claims,
         keys=keys,
     )
@@ -121,8 +132,8 @@ def configured_browser_boundary(
         graph=graph,
         tenant=deployed.tenant or tenant,
         origin=origin,
-        issuer=deployed.issuer or config.auth_jwt_issuer,
-        audience=config.auth_jwt_audience,
+        issuer=deployed.issuer or issuer,
+        audience=audience,
         store=create_secrets_client().backend,
         request_dispatch=partial(request_dispatch, browser.capacity),
         keys=keys,

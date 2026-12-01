@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from typing import Any
+from typing import Any, Literal
 
 import msgpack
 
@@ -596,6 +596,7 @@ class NativeSourceReader:
         base, head = sides
         entries = []
         for name in sorted(set(base) | set(head)):
+            change: Literal["added", "removed", "modified"]
             if name in base and name in head:
                 if base[name] == head[name]:
                     continue

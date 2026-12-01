@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from arbora.testing.scenario_stack import (
@@ -37,9 +39,10 @@ def test_stack_serves_mcp_and_http_over_one_engine(
 
 @pytest.mark.spec("ARBORA-ACCEPTANCE-R006.5")
 def test_a_stack_without_a_needed_component_fails_instead_of_skipping() -> None:
+    no_mcp: Any = None
     bare = ScenarioStack(
-        application=object(), engine=None, http=lambda *a: None, mcp=None
-    )  # type: ignore[arg-type]
+        application=object(), engine=None, http=lambda *a: None, mcp=no_mcp
+    )
     with pytest.raises(ScenarioRefused) as refused:
         bare.require("application", "engine", "mcp", "connectors")
     assert refused.value.code == SCENARIO_STACK_INCOMPLETE

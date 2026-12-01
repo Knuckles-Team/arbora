@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from functools import partial
 from types import MappingProxyType
 from typing import Any
@@ -838,7 +839,7 @@ def register_analysis_tools(
 ):
     """Register the analysis_tools group on the given FastMCP server."""
 
-    configure_dispatch = {
+    configure_dispatch: dict[str, Callable[..., str]] = {
         **_CONFIGURE_ACTION_DISPATCH,
         "health": partial(_configure_action_health, health),
         "add_connection": partial(_configure_action_add_connection, config),
