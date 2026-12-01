@@ -188,7 +188,7 @@ async def test_three_refusals_have_zero_effects(
         await plans.handle_plan_run(
             ctx,
             {"plan": {"tasks": []}},
-            get_registry().get("plans.run"),
+            get_registry().get("plans.run"),  # type: ignore[arg-type]
         )
     assert plan_denied.value.code == "POLICY_DENIED"
     assert plan_denied.value.details["policy_ref"] == "p:1"
@@ -256,7 +256,9 @@ async def test_policy_create_then_violating_plan_is_refused(
     )
     with pytest.raises(OperationRefused) as refused:
         await plans.handle_plan_run(
-            ctx, {"plan": {"tasks": []}}, get_registry().get("plans.run")
+            ctx,
+            {"plan": {"tasks": []}},
+            get_registry().get("plans.run"),  # type: ignore[arg-type]
         )
     assert refused.value.code == "POLICY_DENIED"
     assert refused.value.details["policy_ref"] == "policy:org/constitution"

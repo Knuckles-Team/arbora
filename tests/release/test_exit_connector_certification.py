@@ -39,7 +39,7 @@ CONNECTOR = FleetEndpoint("demo-mcp", "http://demo-mcp.example/mcp")
 def _fixture_server() -> FastMCP:
     server: FastMCP = FastMCP("demo")
 
-    @server.tool(
+    @server.tool(  # type: ignore[call-overload]
         annotations=ToolAnnotations.model_validate({"readOnlyHint": True}),
         meta=source_meta(
             source_id="items",

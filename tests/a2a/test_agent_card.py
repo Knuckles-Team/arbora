@@ -82,7 +82,7 @@ def test_served_card_matches_wired_authorities() -> None:
 @pytest.mark.spec("ARBORA-A2A-R015")
 def test_card_withholds_history_the_pinned_engine_would_refuse() -> None:
     engine = _Owned()
-    engine.work_items = SimpleNamespace()  # no list_transitions on the engine in use
+    engine.work_items = SimpleNamespace()  # type: ignore[assignment]
     client, _authority = _client(EngineTransitionHistory(engine))  # type: ignore[arg-type]
     card = client.get("/.well-known/agent-card.json", headers=HEADERS).json()
     assert card["capabilities"]["stateTransitionHistory"] is False

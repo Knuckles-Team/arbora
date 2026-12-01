@@ -4,7 +4,7 @@
 CONCEPT:MERISTEM-ECO.ui.mcp-apps-host
 
 Registers each app's entry-point tool (``graph_task_progress_app`` /
-``graph_trace_waterfall_app``), declared via ``@mcp.tool(app=AppConfig(resource_uri=...))``,
+``graph_trace_waterfall_app``), declared via ``@mcp.tool(app=AppConfig(resourceUri=...))``,
 and the ``ui://`` resource itself: a small, dependency-free HTML/JS page.
 
 BUG-071 correction: ``_meta.ui.resourceUri`` (the MCP Apps extension,
@@ -372,7 +372,7 @@ def register_mcp_apps_tools(mcp: Any) -> None:
         ),
         tags=["arbora", "jobs", "mcp-apps"],
         app=AppConfig(
-            resource_uri=TASK_PROGRESS_RESOURCE_URI,
+            resourceUri=TASK_PROGRESS_RESOURCE_URI,
             visibility=["model"],
             csp=ResourceCSP(),
             permissions=ResourcePermissions(),
@@ -408,7 +408,7 @@ def register_mcp_apps_tools(mcp: Any) -> None:
         ),
         tags=["arbora", "observability", "traces", "mcp-apps"],
         app=AppConfig(
-            resource_uri=TRACE_WATERFALL_RESOURCE_URI,
+            resourceUri=TRACE_WATERFALL_RESOURCE_URI,
             visibility=["model"],
             csp=ResourceCSP(),
             permissions=ResourcePermissions(),

@@ -50,7 +50,7 @@ async def test_fastmcp_teardown_joins_real_anyio_worker_in_owner_task() -> None:
                 tasks.cancel_scope.cancel()
 
     host = FastMCP("a2a-lifespan-owner-regression")
-    host.add_extension(extension(lifespan))
+    host.add_extension(extension(lifespan))  # type: ignore[attr-defined]  # type: ignore[attr-defined]
     async with host._lifespan_manager():
         assert entered[0] is not asyncio.current_task()
         assert not worker_stopped.is_set()

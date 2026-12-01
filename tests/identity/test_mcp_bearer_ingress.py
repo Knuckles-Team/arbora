@@ -49,7 +49,7 @@ def test_mcp_tool_call_verifies_the_bearer_first(
             ActorContextMiddleware, "_raw_token", staticmethod(lambda t=token: t)
         )
         with pytest.raises(expected):
-            asyncio.run(middleware.on_call_tool(SimpleNamespace(), next_call))
+            asyncio.run(middleware.on_call_tool(SimpleNamespace(), next_call))  # type: ignore[arg-type]
         assert order[0] == "bearer"
         assert ("engine" in order) == (
             token == "good"

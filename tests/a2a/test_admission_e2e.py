@@ -27,7 +27,7 @@ def test_message_send_enqueues_envelope_with_harness_config() -> None:
     decider = Scripted()
     authority = RecordingAuthority()
     service = A2AService(
-        authority=authority,
+        authority=authority,  # type: ignore[arg-type]
         router=CapabilityRouter(),
         harness_decider=decider,
         principal_kind=lambda: "service",
@@ -53,7 +53,7 @@ def test_message_send_enqueues_envelope_with_harness_config() -> None:
 def test_a_principal_without_a_priority_class_is_refused_before_the_engine() -> None:
     decider = Scripted()
     service = A2AService(
-        authority=RecordingAuthority(),
+        authority=RecordingAuthority(),  # type: ignore[arg-type]
         router=CapabilityRouter(),
         harness_decider=decider,
         principal_kind=lambda: "agent",

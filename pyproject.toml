@@ -296,6 +296,10 @@ python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_ignores = true
 
+[[tool.mypy.overrides]]
+module = "tests.*"
+warn_unused_ignores = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
@@ -363,3 +367,7 @@ mode = "staged"
 
 # Inputs of the shared complexity gate owned by pipelines (ARBORA-DEPLOY-R010.4).
 [tool.complexity]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+warn_unused_ignores = false

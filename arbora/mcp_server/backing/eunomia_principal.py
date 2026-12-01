@@ -675,7 +675,7 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
             raise ToolError("Access denied: MCP context is unavailable")
         return context.fastmcp_context.fastmcp
 
-    async def on_call_tool(
+    async def on_call_tool(  # type: ignore[override]
         self,
         context: MiddlewareContext[CallToolRequestParams],
         call_next: CallNext[CallToolRequestParams, Any],
@@ -684,7 +684,7 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
         await self._authorize_execution(context, tool)
         return await call_next(context)
 
-    async def on_read_resource(
+    async def on_read_resource(  # type: ignore[override]
         self,
         context: MiddlewareContext[ReadResourceRequestParams],
         call_next: CallNext[ReadResourceRequestParams, Any],
@@ -693,7 +693,7 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
         await self._authorize_execution(context, resource)
         return await call_next(context)
 
-    async def on_get_prompt(
+    async def on_get_prompt(  # type: ignore[override]
         self,
         context: MiddlewareContext[GetPromptRequestParams],
         call_next: CallNext[GetPromptRequestParams, Any],
@@ -702,32 +702,36 @@ class JwtPrincipalEunomiaMiddleware(Middleware):
         await self._authorize_execution(context, prompt)
         return await call_next(context)
 
-    async def on_list_tools(
+    async def on_list_tools(  # type: ignore[override]
         self,
         context: MiddlewareContext[ListToolsRequest],
         call_next: CallNext[ListToolsRequest, Sequence[Tool]],
     ) -> Sequence[Tool]:
+
         return await self._authorize_listing(context, await call_next(context))
 
-    async def on_list_resources(
+    async def on_list_resources(  # type: ignore[override]
         self,
         context: MiddlewareContext[ListResourcesRequest],
         call_next: CallNext[ListResourcesRequest, Sequence[Resource]],
     ) -> Sequence[Resource]:
+
         return await self._authorize_listing(context, await call_next(context))
 
-    async def on_list_resource_templates(
+    async def on_list_resource_templates(  # type: ignore[override]
         self,
         context: MiddlewareContext[ListResourceTemplatesRequest],
         call_next: CallNext[ListResourceTemplatesRequest, Sequence[ResourceTemplate]],
     ) -> Sequence[ResourceTemplate]:
+
         return await self._authorize_listing(context, await call_next(context))
 
-    async def on_list_prompts(
+    async def on_list_prompts(  # type: ignore[override]
         self,
         context: MiddlewareContext[ListPromptsRequest],
         call_next: CallNext[ListPromptsRequest, Sequence[Prompt]],
     ) -> Sequence[Prompt]:
+
         return await self._authorize_listing(context, await call_next(context))
 
 

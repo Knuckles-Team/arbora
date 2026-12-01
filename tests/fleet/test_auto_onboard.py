@@ -178,7 +178,7 @@ async def test_orphan_refusal_marks_contract_rejected_and_admits_no_tools(
     other = FleetEndpoint("other", "http://o/mcp")
     onboarding2, _ = make_onboarding([_counted_pack(), _counted_pack()], monkeypatch)
     monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
-    await _onboard_all(onboarding2, [ENDPOINT, other], report)
+    await _onboard_all(onboarding2, [ENDPOINT, other], report)  # type: ignore[arg-type]
     assert report.onboarded == ["crm", "other"] and report.failed == {}
 
 
@@ -283,6 +283,6 @@ async def test_pass_longer_than_authority_lifetime_renews_between_imports(
         return result
 
     monkeypatch.setattr(RecordingOnboarding, "onboard", aging)
-    await _onboard_all(onboarding, [ENDPOINT, other], report)
+    await _onboard_all(onboarding, [ENDPOINT, other], report)  # type: ignore[arg-type]
     assert authority.renewals == 1 and report.failed == {}
     assert len(imports) == 2

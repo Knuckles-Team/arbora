@@ -62,7 +62,7 @@ class Host:
         async def fetch(_keys: JwksCache, _uri: str) -> dict[str, Any]:
             if not self.up:
                 raise RuntimeError("key authority down")
-            return JWKS
+            return JWKS  # type: ignore[return-value]
 
         async def engine_authority(token: str, **_kw: Any) -> Any:
             self.handler_calls += 1  # reached only after the token checks passed

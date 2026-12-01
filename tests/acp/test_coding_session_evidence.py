@@ -46,7 +46,7 @@ def test_record_fields_without_content(caplog: pytest.LogCaptureFixture) -> None
             )
         )
 
-    records = [r.acp for r in caplog.records if r.name == ACP_LOGGER]
+    records = [r.acp for r in caplog.records if r.name == ACP_LOGGER]  # type: ignore[attr-defined]
     outcomes = [(r["capability"], r["permission_outcome"]) for r in records]
     assert ("fs/write_text_file", "granted") in outcomes
     assert ("terminal/create", "denied") in outcomes

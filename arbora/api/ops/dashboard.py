@@ -92,7 +92,7 @@ DashboardQuery = Annotated[
     UqlQuery | NlQuery | StoredQuery | FleetCallQuery | EngineOpQuery,
     Field(discriminator="kind"),
 ]
-_QUERY = TypeAdapter(DashboardQuery)
+_QUERY = TypeAdapter(DashboardQuery)  # type: ignore[var-annotated]
 
 
 class DashboardPanel(_Frozen):

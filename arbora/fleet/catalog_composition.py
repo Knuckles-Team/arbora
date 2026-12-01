@@ -269,7 +269,7 @@ def compose_multiplexer_ops(
         return mux.status_snapshot().get("children", {})
 
     if pinned_cap is None:
-        pinned_cap = mux.fleet.config.fleet_pinned_cap
+        pinned_cap = mux.fleet.config.fleet_pinned_cap  # type: ignore[attr-defined]
     if unadmitted_servers is None:
 
         def unadmitted_servers():

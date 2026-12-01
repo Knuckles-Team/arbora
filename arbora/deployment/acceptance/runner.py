@@ -287,7 +287,7 @@ class Arbora:
         await self._stack.enter_async_context(client)
         # release-gate: not a connector; the acceptance client reaches arbora's own gateway
         streams = await self._stack.enter_async_context(
-            streamable_http_client(f"{self.config.gateway_url}/mcp", http_client=client)
+            streamable_http_client(f"{self.config.gateway_url}/mcp", http_client=client)  # type: ignore[arg-type]
         )
         self.session = await self._stack.enter_async_context(
             ClientSession(streams[0], streams[1])

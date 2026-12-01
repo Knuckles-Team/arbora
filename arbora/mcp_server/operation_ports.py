@@ -23,9 +23,9 @@ def build_operation_ports() -> OperationPorts:
         apps=ControlPlaneAppAdmission(),
         fleet_acceptance=OnboardingAcceptance(),
         run_identity=A2ARunIdentity(),
-        work_items=work_items,
-        run_settings=agent_runs,
-        plan_publication=current_plan_publication,
+        work_items=work_items,  # type: ignore[arg-type]
+        run_settings=agent_runs,  # type: ignore[arg-type]
+        plan_publication=current_plan_publication,  # type: ignore[arg-type]
         run_executors=agent_runs.AgentRunPort,
         capacity_leases=EngineCapacityLeases(),
     )

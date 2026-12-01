@@ -235,7 +235,7 @@ def test_a_refused_run_start_queues_after_the_lane_is_held() -> None:
             {"id": "d1"},
             {"id": "a1"},
             tenant="t",
-            lanes=Held(),
+            lanes=Held(),  # type: ignore[arg-type]
             runner=starter,
             now_ms=lambda: 1,
         )

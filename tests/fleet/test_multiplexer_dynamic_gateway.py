@@ -58,7 +58,7 @@ async def test_forwarder_preserves_child_tool_error_as_outer_error(
         mux,
         mcp.types.CallToolResult(
             content=[mcp.types.TextContent(type="text", text="private child detail")],
-            is_error=True,
+            isError=True,
         ),
     )
 
@@ -92,7 +92,7 @@ async def test_remove_host_forwarder_converges_only_after_verified_absence(
     assert "tool_ref=<redacted:" in caplog.text
 
     live_tool = _schema_tool("synthetic__still_registered", "legacy")
-    _register_forwarder(host, mux, live_tool)
+    _register_forwarder(host, mux, live_tool)  # type: ignore[arg-type]
     monkeypatch.setattr(
         host._local_provider,
         "remove_tool",
@@ -169,11 +169,9 @@ def _schema_tool(name: str, property_name: str) -> mcp.types.Tool:
     return mcp.types.Tool(
         name=name,
         description=f"{property_name} schema",
-        annotations=mcp.types.ToolAnnotations(
-            read_only_hint=True, destructive_hint=False
-        ),
-        output_schema={"type": "object", "properties": {"result": {"type": "string"}}},
-        input_schema={
+        annotations=mcp.types.ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+        outputSchema={"type": "object", "properties": {"result": {"type": "string"}}},
+        inputSchema={
             "type": "object",
             "properties": {property_name: {"type": "string"}},
         },
@@ -223,13 +221,13 @@ async def _call_after_schema_recovery(mux, prefixed_name, recovered):
 async def _list_session_tool_names(client: Any, session_id: str) -> set[str]:
     """List tool names visible to ``client`` under ``session_id`` -- shared
     by the session-visibility dynamic-gateway tests below."""
-    from mcp.types import PaginatedRequestParams, RequestParamsMeta
+    from mcp.types import PaginatedRequestParams, RequestParamsMeta  # type: ignore[attr-defined]
 
-    # ``RequestParamsMeta`` is declared ``extra_items=Any`` (an open map per
+    # ``RequestParamsMeta`` is declared ``extra_items=Any`` (an open map per  # type: ignore[attr-defined]
     # the MCP spec); mypy does not yet implement PEP 728's ``extra_items``,
     # so the reserved session key is cast to the TypedDict's own declared
     # type rather than widened to ``Any``.
-    meta = cast(RequestParamsMeta, {LOCAL_SESSION_META_KEY: session_id})
+    meta = cast(RequestParamsMeta, {LOCAL_SESSION_META_KEY: session_id})  # type: ignore[attr-defined]
     result = await client.session.list_tools(params=PaginatedRequestParams(_meta=meta))
     return {t.name for t in result.tools}
 
@@ -1168,7 +1166,7 @@ async def test_probe_server_keeps_a_mounted_tools_annotations(tmp_path):
 
     async def fake_start_child(server_name, cfg):
         tool = _fake_tool(CNT_TOOL, "containers")
-        tool.annotations = ToolAnnotations(read_only_hint=True)
+        tool.annotations = ToolAnnotations(readOnlyHint=True)
         return server_name, AsyncMock(), [tool], cfg
 
     mux._start_child = AsyncMock(side_effect=fake_start_child)

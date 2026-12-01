@@ -70,7 +70,7 @@ def test_a_branch_question_travels_as_one_wrapped_decide_request(
         "branch_task_id": "b1",
         "inputs": {"n": 3, "ok": True},
     }
-    verdict = asyncio.run(port("BranchSelect", payload, "t1"))
+    verdict = asyncio.run(port("BranchSelect", payload, "t1"))  # type: ignore[var-annotated,arg-type]
     assert verdict.taken_task_ids == ("t2",)
     [(op, params, ref)] = seen
     assert (op, ref) == ("eg.query.Decide", "t1")
@@ -99,10 +99,12 @@ def test_a_missing_tenant_or_schema_sends_nothing(
         ("tenant:one", lambda t, q: None),
     ):
         port = adapters.decision_port(
-            _recorder(seen), tenant_of=lambda _, t=tenant: t, schema_of=schema_of
+            _recorder(seen),
+            tenant_of=lambda _, t=tenant: t,  # type: ignore[misc]
+            schema_of=schema_of,  # type: ignore[misc]
         )
         with pytest.raises(RuntimeError) as refused:
-            asyncio.run(port("BranchSelect", {}, "t1"))
+            asyncio.run(port("BranchSelect", {}, "t1"))  # type: ignore[arg-type]
         assert refused.value.code == "decide_request_incomplete"  # type: ignore[attr-defined]
     assert seen == []
 
@@ -141,6 +143,6 @@ def test_a_pin_that_lacks_the_question_kind_refuses_naming_it(
         _recorder(seen), tenant_of=lambda _: "tenant:one", schema_of=_schema_of
     )
     with pytest.raises(guard.PinLagUnavailable) as refused:
-        asyncio.run(port("BranchSelect", {}, "t1"))
+        asyncio.run(port("BranchSelect", {}, "t1"))  # type: ignore[arg-type]
     assert refused.value.missing == "QuestionKind.branch_select"
     assert seen == []
