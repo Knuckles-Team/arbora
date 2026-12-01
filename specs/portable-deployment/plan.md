@@ -31,9 +31,7 @@ This plan serves the rows of `ARBORA-DEPLOY` in requirements.md. It covers porta
 - `specs/portable-deployment/` (existing): spec, requirements, plan, tasks, test-spec and checklist.
 - Code paths: each row names its files in its `Shape:` sentence. This plan adds no other path.
 
-## Seams
-
-- [contracts/city-sandbox.md](contracts/city-sandbox.md): the fixture fleet, scenario, city route and refusal codes shared between scion-sdk and arbora (`ARBORA-DEPLOY-R019.7`, `R019.8`, `R019.9`, `R022`).
+## Seams: the city-sandbox contract (`contracts/city-sandbox.md`) covers the fixture fleet, scenario, city route and refusal codes for `ARBORA-DEPLOY-R019.7`, `R019.8`, `R019.9` and `R022`.
 
 ## Phase 0: Research
 
