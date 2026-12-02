@@ -7,9 +7,16 @@ implements it, and the host composes the one record that every handler reads fro
 
 from __future__ import annotations
 
+from typing import cast
+
 from arbora import agent_runs, current_plan_publication, work_items
 from arbora.a2a.run_identity import A2ARunIdentity
-from arbora.api.ops.ports import OperationPorts
+from arbora.api.ops.ports import (
+    OperationPorts,
+    PlanPublication,
+    RunSettings,
+    WorkItems,
+)
 from arbora.control_plane.admission.port import ControlPlaneAppAdmission
 from arbora.fleet.acceptance_source import OnboardingAcceptance
 from arbora.fleet.capacity_leases import EngineCapacityLeases
@@ -23,9 +30,9 @@ def build_operation_ports() -> OperationPorts:
         apps=ControlPlaneAppAdmission(),
         fleet_acceptance=OnboardingAcceptance(),
         run_identity=A2ARunIdentity(),
-        work_items=work_items,  # type: ignore[arg-type]
-        run_settings=agent_runs,  # type: ignore[arg-type]
-        plan_publication=current_plan_publication,  # type: ignore[arg-type]
+        work_items=cast(WorkItems, work_items),
+        run_settings=cast(RunSettings, agent_runs),
+        plan_publication=cast(PlanPublication, current_plan_publication),
         run_executors=agent_runs.AgentRunPort,
         capacity_leases=EngineCapacityLeases(),
     )

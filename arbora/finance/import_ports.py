@@ -15,9 +15,10 @@ import binascii
 import hashlib
 import json
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.registry import OpSpec
 
 __all__ = [
     "ACTIVITY_NODE_TYPE",
@@ -51,7 +52,7 @@ class BlobImportSource:
             part = await handle_bundle_download(
                 context,
                 {"bundle_ref": artifact, "index": index},
-                None,  # type: ignore[arg-type]
+                cast(OpSpec, None),
             )
             chunks = int(part["chunks"])
             try:
