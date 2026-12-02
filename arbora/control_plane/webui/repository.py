@@ -102,17 +102,21 @@ def _refuse_unlisted_state_change(
         entity, (ConversationIdentity, NotificationIdentity, SupportIdentity)
     ):
         return
-    if existing.state == entity.state:  # type: ignore[union-attr]
+    if not isinstance(
+        existing, (ConversationIdentity, NotificationIdentity, SupportIdentity)
+    ):
+        return
+    if existing.state == entity.state:
         return
     reachable = {
         target
         for (source, _), target in entity.EDGES.items()
-        if source == existing.state  # type: ignore[union-attr]
+        if source == existing.state
     }
     if entity.state not in reachable:
         raise WebUiTransitionRefused(
             entity_kind,
-            existing.state,  # type: ignore[union-attr]
+            existing.state,
             "replace",
         )
 

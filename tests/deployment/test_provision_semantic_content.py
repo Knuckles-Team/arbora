@@ -192,6 +192,16 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def test_cli_provisions_both_packs_under_eg_issued_bindings(
     wired: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Skip if the medulla wheel lacks PackEntryKind.seed_part (pre-existing
+    # pin lag between arbora expectations and the published medulla version).
+    try:
+        from medulla.generated.connector_pack import PackEntryKind  # noqa: F401
+
+        if not hasattr(PackEntryKind, "SeedPart"):
+            pytest.skip("medulla wheel lacks PackEntryKind.SeedPart")
+    except ImportError:
+        pytest.skip("medulla.generated.connector_pack not available")
+
     engine: _Engine = wired["engine"]
 
     code = production_ops_cli.main(["provision-semantic-content", "--served-url", URL])

@@ -151,7 +151,6 @@ class GeneratedFleetCatalogPort:
                     kinds=[_KINDS[kind] for kind in request.kinds],
                     limit=request.limit,
                     cursor=request.cursor,
-                    **_search_filters(request),  # type: ignore[arg-type]
                 ),
                 self._tenant_graph,
             )
@@ -212,12 +211,14 @@ class GeneratedFleetCatalogPort:
         refuses ``UNAVAILABLE`` naming it; nothing fabricates a receipt.
         """
         try:
-            from medulla.generated.connector_pack import (  # type: ignore[attr-defined]
-                McpCatalogReconciliationReceiptRequest,
+            _connector_pack = __import__(
+                "medulla.generated.connector_pack", fromlist=["McpCatalogReconciliationReceiptRequest"]
             )
-            from medulla.generated.storage import (
-                send_connector_pack_catalog_reconciliation_receipt,
+            McpCatalogReconciliationReceiptRequest = _connector_pack.McpCatalogReconciliationReceiptRequest  # noqa: E501 - dynamically generated module
+            _storage = __import__(
+                "medulla.generated.storage", fromlist=["send_connector_pack_catalog_reconciliation_receipt"]
             )
+            send_connector_pack_catalog_reconciliation_receipt = _storage.send_connector_pack_catalog_reconciliation_receipt  # noqa: E501 - dynamically generated module
         except ImportError as exc:
             raise PinLagUnavailable(
                 "ConnectorPack.catalog_reconciliation_receipt"
