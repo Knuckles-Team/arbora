@@ -99,12 +99,13 @@ def test_context_survives_restart_and_list_is_caller_scoped() -> None:
         assert loaded is not None and loaded["status"]["state"] == "completed"
         # The title is the first user text, cut to 80 characters.
         await second.submit_task("ctx-2", message("another"))
-        listed = await second.list_contexts()
-        assert [c["contextId"] for c in listed["contexts"]] == ["ctx-2", "ctx-1"]
-        assert listed["contexts"][1]["title"] == "x" * 80
+        caller = "person:one"
+        listed, _ = await second.list_contexts(caller, None, 50)
+        assert [c["contextId"] for c in listed] == ["ctx-2", "ctx-1"]
+        assert listed[1]["title"] == "x" * 80
         # Another principal sees none of it and cannot name the context.
         other = host(kv, "person:two", clock)
-        assert (await other.list_contexts())["contexts"] == []
+        assert (await other.list_contexts("person:two", None, 50))[0] == []
         assert await other.load_context("ctx-1") is None
         assert await other.load_task(task["id"]) is None
         with pytest.raises(A2AContextNotFound) as foreign:
@@ -122,17 +123,18 @@ def test_list_pages_hold_fifty_entries_at_most_one_hundred_and_expire() -> None:
         store = host(kv, "person:one", clock, retention_days=1)
         for index in range(120):
             await store.update_context(f"ctx-{index:03d}", [])
-        page = await store.list_contexts()
-        assert len(page["contexts"]) == 50 and page["next_cursor"]
-        second = await store.list_contexts(cursor=page["next_cursor"])
-        assert len(second["contexts"]) == 50
+        caller = "person:one"
+        page, cursor = await store.list_contexts(caller, None, 50)
+        assert len(page) == 50 and cursor
+        second, _ = await store.list_contexts(caller, cursor, 50)
+        assert len(second) == 50
         # No context repeats across pages and the order is newest first.
-        seen = [c["contextId"] for c in page["contexts"] + second["contexts"]]
+        seen = [c["contextId"] for c in page + second]
         assert len(set(seen)) == 100 and seen[0] == "ctx-119"
-        assert len((await store.list_contexts(limit=500))["contexts"]) == MAX_PAGE
+        assert len((await store.list_contexts(caller, None, 500))[0]) == MAX_PAGE
         # Retention: a context past its window is no longer listed.
         clock.now += 2 * 86_400
-        assert (await store.list_contexts())["contexts"] == []
+        assert (await store.list_contexts(caller, None, 50))[0] == []
 
     asyncio.run(scenario())
 

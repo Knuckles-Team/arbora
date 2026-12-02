@@ -277,9 +277,16 @@ class EngineA2AStorage(Storage[Any]):
     # -- the caller's conversations -----------------------------------------------
 
     async def list_contexts(
-        self, *, limit: int = DEFAULT_PAGE, cursor: str | None = None
-    ) -> dict[str, Any]:
-        """The verified caller's conversations, newest first, one bounded page."""
+        self,
+        caller: str | None = None,
+        cursor: str | None = None,
+        limit: int = DEFAULT_PAGE,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Page ``caller``'s contexts from ``cursor`` with at most ``limit`` entries."""
+        effective_caller = caller or self._principal()
+        if effective_caller != self._principal():
+            return [], None
+            return [], None
         size = max(1, min(int(limit), MAX_PAGE))
         now = self._now_ms()
         metas = [m for m in await self._metas() if m["expires_at"] > now]
@@ -293,8 +300,8 @@ class EngineA2AStorage(Storage[Any]):
             ]
         page = metas[:size]
         more = len(metas) > size
-        return {
-            "contexts": [
+        return (
+            [
                 {
                     "contextId": m["context_id"],
                     "updated_at": m["updated_at"],
@@ -302,10 +309,77 @@ class EngineA2AStorage(Storage[Any]):
                 }
                 for m in page
             ],
-            "next_cursor": f"{page[-1]['updated_at']}:{page[-1]['context_id']}"
-            if more
-            else None,
+            f"{page[-1]['updated_at']}:{page[-1]['context_id']}" if more else None,
+        )
+
+    async def _task_context(self, task_id: str) -> str | None:
+        """Resolve task_id → context_id, or None if the task is foreign."""
+        key = f"{self._root()}/_task/{task_id}"
+        value, _version = await self._get(key)
+        if not isinstance(value, str):
+            return None
+        # Verify ownership
+        ctx_key = f"{self._root()}/{value}/task/{task_id}"
+        _task, _version = await self._get(ctx_key)
+        return value if _task is not None else None
+
+    async def append_turn_event(self, task_id: str, event: dict[str, Any]) -> int:
+        """Append one turn event to the task's durable log and return its sequence."""
+        ctx = await self._task_context(task_id)
+        if ctx is None:
+            raise A2AContextNotFound(task_id)
+        seq_key = f"{self._root()}/{ctx}/_task/{task_id}/seq"
+        seq_value, _version = await self._get(seq_key)
+        seq = int(seq_value) + 1 if isinstance(seq_value, (int, float)) else 1
+        event = dict(event)
+        event["seq"] = seq
+        await self._put(seq_key, seq)
+        await self._put(f"{self._root()}/{ctx}/_task/{task_id}/events/{seq}", event)
+        return seq
+
+    async def turn_events_after(
+        self, caller: str | None = None, task_id: str | None = None, after_seq: int = 0
+    ) -> list[dict[str, Any]]:
+        """Return the task's turn events with sequence greater than after_seq."""
+        if task_id is None:
+            return []
+        effective_caller = caller or self._principal()
+        ctx = await self._task_context(task_id)
+        if ctx is None:
+            raise A2AContextNotFound(task_id)
+        if effective_caller != self._principal():
+            return []
+        events: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            rows, cursor = await self._scan_prefix(
+                f"{self._root()}/{ctx}/_task/{task_id}/events/"
+            )
+            for row in rows:
+                key = str(row.get("key", ""))
+                try:
+                    seq = int(key.rsplit("/", 1)[1])
+                except (IndexError, ValueError):
+                    continue
+                if seq > after_seq:
+                    data = _decode(row.get("value"))
+                    if isinstance(data, dict):
+                        events.append(data)
+            if not cursor:
+                break
+        events.sort(key=lambda e: e.get("seq", 0))
+        return events
+
+    async def _scan_prefix(self, prefix: str) -> tuple[list[Any], str | None]:
+        request: dict[str, Any] = {
+            "namespace": NAMESPACE,
+            "prefix": prefix,
+            "limit": 200,
         }
+        page = _payload(await self._send("KvScan", request, None))
+        if not isinstance(page, Mapping):
+            return [], None
+        return list(page.get("entries", [])), page.get("next_cursor")
 
     async def _metas(self) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []

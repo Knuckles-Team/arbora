@@ -539,6 +539,9 @@ class _Mux:
         self.refreshes = 0
         self._skip_servers = {"mcp-multiplexer", "arbora"}
         self._fleet_onboarding: dict[str, Any] | None = None
+        from types import SimpleNamespace
+
+        self.fleet = SimpleNamespace(config=SimpleNamespace())
 
     def load_catalog(self) -> dict[str, Any]:
         return self.catalog

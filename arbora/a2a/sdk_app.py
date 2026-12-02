@@ -146,7 +146,7 @@ def _envelope(body: bytes) -> dict[str, Any]:
 
 
 def _page_params(envelope: dict[str, Any]) -> dict[str, Any] | None:
-    """The ``limit`` and ``cursor`` of a ``tasks/list`` request, or ``None`` if invalid."""
+    """The ``caller``, ``limit`` and ``cursor`` of a ``tasks/list`` request, or ``None`` if invalid."""
     params = envelope.get("params") or {}
     if not isinstance(params, dict) or set(params) - {"limit", "cursor"}:
         return None
@@ -241,6 +241,8 @@ class AdmittedA2AApp:
 
     async def _list(self, envelope: dict[str, Any], send: Send) -> None:
         """``tasks/list``: the verified caller's conversations, newest first."""
+        from scion_sdk.a2a.app import _DEFAULT_PAGE
+
         request_id = envelope.get("id")
         page = _page_params(envelope)
         if self._list_contexts is None:
@@ -252,9 +254,22 @@ class AdmittedA2AApp:
                 send, 400, _rpc_error(request_id, -32602, "Invalid params")
             )
         else:
-            result = await self._list_contexts(**page)
+            limit = page.get("limit", _DEFAULT_PAGE)
+            cursor = page.get("cursor")
+            result_ctx, result_cursor = await self._list_contexts(
+                cursor=cursor, limit=limit
+            )
             await _json_response(
-                send, 200, {"jsonrpc": "2.0", "id": request_id, "result": result}
+                send,
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": {
+                        "contexts": result_ctx,
+                        "nextCursor": result_cursor,
+                    },
+                },
             )
 
     async def _guarded(
