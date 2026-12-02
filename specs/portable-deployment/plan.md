@@ -86,6 +86,8 @@ Each row names its entry point and caller chain in its own text. This plan adds 
 
 ## Cross-repo seams
 
+- `ARBORA-DEPLOY-R019.7`, `R019.8`, `R019.9` and `R022` share the city-sandbox contract (fixture fleet, scenario, city route): [contracts/city-sandbox.md](contracts/city-sandbox.md).
+
 None owned here. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
 
 ### Existing components
