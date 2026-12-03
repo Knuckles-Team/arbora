@@ -19,6 +19,10 @@ with:
 
 The package directory holds `package.json` with `name`, `version` and `arbora.bundleDigest`, plus the rendered tree. The second call uses `dist/plugins/opencode` and `@knuckles-team/arbora-plugin-opencode`.
 
+## First-boot wait
+
+The first start of the local door boots its packaged engine and can take longer than a harness waits by default (about 30 seconds for `claude-code`, 5 seconds for `opencode`). The `opencode` entry sets `timeout.startup` to 120000 milliseconds. The `claude-code` wait is the harness's own `MCP_TIMEOUT` environment variable, which a plugin entry cannot set: the install instructions for `claude-code` must set `MCP_TIMEOUT=120000` or more.
+
 ## Refusal codes
 
 - A package whose `version` differs from the release tag is refused by the workflow before publish.
