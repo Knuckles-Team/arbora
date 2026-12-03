@@ -49,7 +49,7 @@ def test_up_builds_the_child_environment_without_ambient_auth_or_user_config(
         "OIDC_CLIENT_SECRET": "ambient-secret",
         "ARBORA_TOKEN_JWKS_URI": "https://idp.example.test/jwks",
         "ENGINE_TLS_CERT": "/etc/ssl/ambient.pem",
-        "ARBORA_CONFIG_DIR": "/home/someone/.config/arbora",
+        "ARBORA_CONFIG_DIR": "/srv/ambient/arbora-config",
         "KEEP_ME": "kept",
     }
     for name, value in ambient.items():
