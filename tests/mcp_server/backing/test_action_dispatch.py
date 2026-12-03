@@ -335,3 +335,15 @@ def test_body_normalization_keeps_explicit_body_typeerror(asynchronous):
             anyio.run(run)
         else:
             dispatch(Client(), "get_record", {"payload": {}, "stray": 1})
+
+
+@pytest.mark.spec("ARBORA-FLEET-R096")
+def test_fleet_and_bridge_share_one_action_classifier():
+    from arbora.core import action_names
+    from arbora.fleet import multiplexer_ops
+    from arbora.mcp_server.backing import intent_contract
+
+    assert multiplexer_ops.is_destructive_action is action_names.is_destructive_action
+    assert multiplexer_ops.is_read_name is action_names.is_read_name
+    assert intent_contract.is_read_name is action_names.is_read_name
+    assert intent_contract.READ_ACTION_PREFIXES is action_names.READ_ACTION_PREFIXES

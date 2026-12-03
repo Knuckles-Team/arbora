@@ -33,6 +33,8 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.core.action_names import READ_ACTION_PREFIXES, is_read_name
+
 #: Maximum number of tools in a server's default ``tools/list``.
 DEFAULT_SURFACE_TOOL_LIMIT = 10
 #: Token budget for a server's whole default ``tools/list``.
@@ -43,38 +45,6 @@ INTENT_TOOL_TOKEN_BUDGET = 400
 #: The pseudo-action every intent tool answers with its operation catalog.
 DESCRIBE_ACTION = "describe"
 
-#: Leading action-name tokens that read without mutating.
-READ_ACTION_PREFIXES = frozenset(
-    {
-        "check",
-        "count",
-        "describe",
-        "discover",
-        "doctor",
-        "explain",
-        "export",
-        "fetch",
-        "find",
-        "get",
-        "has",
-        "history",
-        "inspect",
-        "list",
-        "lookup",
-        "metrics",
-        "preflight",
-        "profile",
-        "query",
-        "read",
-        "recall",
-        "report",
-        "search",
-        "show",
-        "status",
-        "validate",
-        "view",
-    }
-)
 
 ACTION_FIELD_DESCRIPTION = (
     "Operation id ('<tool>.<op>' or '<tool>') or 'describe'; empty routes `intent`."
@@ -111,12 +81,6 @@ def split_operation_id(op_id: str) -> tuple[str, str | None]:
     """Inverse of :func:`operation_id`."""
     tool, _, action = op_id.partition(".")
     return tool, (action or None)
-
-
-def is_read_name(name: str) -> bool:
-    """Whether an action or tool-name token sequence reads without mutating."""
-    tokens = [token for token in name.casefold().split("_") if token]
-    return bool(tokens) and tokens[0] in READ_ACTION_PREFIXES
 
 
 def schema_without_action(schema: Mapping[str, Any]) -> dict[str, Any]:

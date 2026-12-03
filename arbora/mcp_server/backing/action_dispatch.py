@@ -34,6 +34,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from arbora.api.domain.mcp_server.backing.context_helpers import ctx_confirm_destructive
+from arbora.core.action_names import is_destructive_action
 from arbora.core.concurrency import (
     invoke_client_method,
     wrap_data_kwargs,
@@ -46,10 +47,6 @@ DISCOVERY_ACTIONS = ("list_actions", "help", "actions")
 # fixed bound prevents a caller from forcing an unbounded parse before normal
 # request limits can apply.
 _MAX_JSON_OBJECT_INPUT = 64 * 1024
-
-_DESTRUCTIVE_ACTION_TOKENS = frozenset(
-    {"deactivate", "delete", "destroy", "drop", "purge", "remove"}
-)
 
 
 def public_actions(client: Any) -> list[str]:
@@ -83,19 +80,6 @@ def parse_json_object(
     if not isinstance(parsed, dict):
         raise ValueError(f"{parameter} must decode to a JSON object")
     return parsed
-
-
-def is_destructive_action(
-    action: str,
-    operation: Mapping[str, Any] | None = None,
-) -> bool:
-    """Classify an action using explicit metadata, then exact name tokens."""
-    if operation:
-        if operation.get("destructive") is not None:
-            return bool(operation["destructive"])
-        if str(operation.get("http", "")).upper() == "DELETE":
-            return True
-    return bool(_DESTRUCTIVE_ACTION_TOKENS.intersection(action.casefold().split("_")))
 
 
 def suggest(action: str, valid: Iterable[str], *, n: int = 3) -> list[str]:

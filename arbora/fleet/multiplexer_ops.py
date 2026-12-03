@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Any, cast
 
 from arbora.api.domain.fleet.job_loads import JobLoadResult
+from arbora.core.action_names import is_destructive_action, is_read_name
 from arbora.core.fleet_errors import FleetServerNotFound
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
 from arbora.fleet.pin_store import PinRecord, PinStore, pinned_now_ms
@@ -125,9 +126,6 @@ def _one_line(text: str) -> str:
 
 def _tool_verb(item: CatalogItem | None) -> str:
     """``ask`` for a tool that reads, ``act`` for any other."""
-    from arbora.mcp_server.backing.action_dispatch import is_destructive_action
-    from arbora.mcp_server.backing.intent_contract import is_read_name
-
     if item is None:
         return "act"
     hint = getattr(item.annotations, "get", lambda _k, _d=None: None)("readOnlyHint")
@@ -593,10 +591,14 @@ class MultiplexerOps:
                 }
             )
         if not rows and not query and cursor is None:
-            raise FleetServerNotFound(server, (await self._pack_statuses())[1].get(
-                server, PACK_NOT_IN_FLEET
-            ))
-        return {"server": server, "tools": rows, "next_cursor": result.get("next_cursor")}
+            raise FleetServerNotFound(
+                server, (await self._pack_statuses())[1].get(server, PACK_NOT_IN_FLEET)
+            )
+        return {
+            "server": server,
+            "tools": rows,
+            "next_cursor": result.get("next_cursor"),
+        }
 
     async def server_catalog(self, caller: Any, server: str) -> dict[str, Any]:
         """One server's catalog, read from the same snapshot as the census.
