@@ -10,12 +10,13 @@ one it reads the tenant's engine usage ledger rollup for a time window
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
@@ -196,7 +197,8 @@ class UsageIndexQuery(_common.Params):
     ``query`` is ``cost`` or ``tokens`` (per solved run), ``latency`` or
     ``score`` (the mean of the solved runs that report one) or ``solved``. The
     ``technique``, ``arm`` and ``config_digest`` filters together select one
-    technique measure. The window is both bounds or neither.
+    technique measure. The window is both bounds or neither. ``limit`` and
+    ``cursor`` page the groups (ARBORA-OPS-R982).
     """
 
     schema_version: Literal[1] = 1
@@ -209,6 +211,8 @@ class UsageIndexQuery(_common.Params):
     technique: str | None = _FILTER
     arm: str | None = _FILTER
     config_digest: str | None = _FILTER
+    limit: int = Field(default=100, ge=1, le=500)
+    cursor: str | None = Field(default=None, min_length=1, max_length=512)
 
     @model_validator(mode="after")
     def _window_is_a_nonempty_pair(self) -> UsageIndexQuery:
@@ -235,6 +239,7 @@ def run_metrics_request(context: Any, params: Mapping[str, Any]) -> dict[str, An
     request: dict[str, Any] = {
         "tenant": str(context.caller.tenant),
         "query": params["query"],
+        "limit": params.get("limit", 100),
     }
     if params.get("group_by") is not None:
         request["group_by"] = params["group_by"]
@@ -243,7 +248,7 @@ def run_metrics_request(context: Any, params: Mapping[str, Any]) -> dict[str, An
             "start_ms": params["window_start_ms"],
             "end_ms": params["window_end_ms"],
         }
-    for name in ("technique", "arm", "config_digest"):
+    for name in ("technique", "arm", "config_digest", "cursor"):
         if params.get(name) is not None:
             request[name] = params[name]
     return request
@@ -270,15 +275,91 @@ async def run_metrics_answer(context: Any, params: Mapping[str, Any]) -> dict[st
     return dict(answer)
 
 
+def _pair(value: Any, names: tuple[str, ...]) -> bool:
+    return isinstance(value, Mapping) and all(
+        type(value.get(name)) is int and value[name] >= 0 for name in names
+    )
+
+
+def _accounting_checked(answer: dict[str, Any]) -> dict[str, Any]:
+    """The accounting evidence of ARBORA-OPS-R982 present and well-shaped; none is defaulted."""
+    version = answer.get("accounting_version")
+    watermark = answer.get("index_watermark_ms", -1)
+    cursor = answer.get("next_cursor", 0)
+    if (
+        type(version) is not int
+        or version < 1
+        or not _pair(answer.get("observation_interval"), ("start_ms", "end_ms"))
+        or not _pair(answer.get("source_coverage"), ("expected_runs", "recorded_runs"))
+        or not (watermark is None or (type(watermark) is int and watermark >= 0))
+        or not (cursor is None or isinstance(cursor, str))
+    ):
+        raise unavailable("engine result malformed")
+    return answer
+
+
 async def handle_usage_index_query(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Forward the measure as the verified caller; arbora does no arithmetic."""
-    return {"value": await run_metrics_answer(context, params)}
+    return {"value": _accounting_checked(await run_metrics_answer(context, params))}
+
+
+#: The engine method that publishes the owner's usage query limit
+#: (MEDULLA-ORCH-VOCAB-R820.3; PIN-LAG: refuses ``UNAVAILABLE`` until the re-pin).
+LIMITS_METHOD = "UsageLiveLimits"
+
+
+class UsageLimitsParams(_common.Params):
+    pass
+
+
+class UsageLiveLimits(_common.Params):
+    """The owner's usage query limit as the engine answers it (ARBORA-OPS-R983)."""
+
+    profile_revision: int = Field(gt=0, strict=True)
+    contract_revision: str = Field(min_length=1, max_length=128)
+    workload: str = Field(min_length=1, max_length=512)
+    dataset_rows: int = Field(gt=0, strict=True)
+    query_p95_ms: float = Field(gt=0)
+    unit: str = Field(min_length=1, max_length=64)
+    measurement_boundary: str = Field(min_length=1, max_length=512)
+
+    @field_validator("query_p95_ms", mode="before")
+    @classmethod
+    def _finite_number(cls, value: Any) -> float:
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError("limit must be a finite number")
+        return float(value)
+
+
+class UsageLimitsResult(_common.Params):
+    value: UsageLiveLimits
+
+
+async def handle_usage_limits_read(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Forward the engine's usage limit, or refuse as unavailable; nothing is defaulted."""
+    answer = await engine_send(context, LIMITS_METHOD, {})
+    try:
+        limits = UsageLiveLimits.model_validate(answer)
+    except ValidationError:
+        raise unavailable("engine usage limits are missing or invalid") from None
+    return {"value": limits.model_dump(mode="json")}
 
 
 def operations() -> tuple[OpSpec, ...]:
     return (
+        _common.build_tenant_read_op(
+            op_id="usage.limits.read",
+            summary="Show the owner's usage query limit",
+            examples=("show the usage query limit",),
+            params=UsageLimitsParams,
+            result=UsageLimitsResult,
+            handler="arbora.api.ops.usage.handle_usage_limits_read",
+            scope="usage:read",
+        ),
         _common.build_tenant_read_op(
             op_id="usage.index.query",
             summary="Measure cost, tokens, latency or score over the run traces",
@@ -303,6 +384,10 @@ def operations() -> tuple[OpSpec, ...]:
 specs = operations
 
 __all__ = [
+    "UsageLimitsParams",
+    "UsageLimitsResult",
+    "UsageLiveLimits",
+    "handle_usage_limits_read",
     "UsageIndexProjection",
     "UsageIndexQuery",
     "handle_usage_index_query",
