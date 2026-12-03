@@ -762,7 +762,17 @@ class MCPMultiplexer:
         prefix/discovery state is rebuilt from it.
         """
         reader = self._fleet_catalog_reader
-        self._catalog_event(_catalog_machine.CatalogEvent.LOAD_START)
+        # A cold or degraded catalog starts a load; one already holding a snapshot
+        # re-enters ``Loading`` on an epoch bump (ARBORA-FLEET-R081.1).
+        holds_snapshot = self._catalog_state in (
+            _catalog_machine.CatalogState.SNAPSHOT,
+            _catalog_machine.CatalogState.SERVING,
+        )
+        self._catalog_event(
+            _catalog_machine.CatalogEvent.EPOCH_BUMP
+            if holds_snapshot
+            else _catalog_machine.CatalogEvent.LOAD_START
+        )
         try:
             catalog = await reader.read()
             if self.children or self.sessions:

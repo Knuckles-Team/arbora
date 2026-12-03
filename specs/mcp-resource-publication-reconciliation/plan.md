@@ -22,7 +22,7 @@ This plan serves the rows of `ARBORA-MCP-RESOURCES` in requirements.md. It cover
 
 ### Development environment
 
-No new runtime dependency, service, or fixture. `arbora/fleet/mcp_resource_reconciliation.py`
+No new runtime dependency, service, or fixture. `arbora/api/domain/fleet/mcp_resource_reconciliation.py`
 and its tests run in the existing local test environment with no network, DNS, secret, or live EG
 tenant required — the gate takes a receipt as a plain argument.
 

@@ -35,6 +35,7 @@ from arbora.fleet.onboarding_service import (
     FleetOnboardingService,
     start_fleet_onboarding,
 )
+from arbora.fleet.state import FleetState
 from arbora.fleet.virtual_catalog import VirtualCatalog
 from arbora.gateway.state import GatewayState
 from arbora.mcp_server import production_ops_cli
@@ -539,6 +540,7 @@ class _Mux:
         self.refreshes = 0
         self._skip_servers = {"mcp-multiplexer", "arbora"}
         self._fleet_onboarding: dict[str, Any] | None = None
+        self.fleet = FleetState()
 
     def load_catalog(self) -> dict[str, Any]:
         return self.catalog
