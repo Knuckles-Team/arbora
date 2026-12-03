@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from types import SimpleNamespace
 from typing import Any
 
 from arbora.api.domain.fleet.admission import AdmissionGate
@@ -171,9 +170,8 @@ def no_pin_lag(monkeypatch: Any) -> None:
     from arbora.api.domain.fleet import engine_admission
 
     monkeypatch.setattr(
-        engine_admission,
-        "pin_lag",
-        SimpleNamespace(
-            guard_certification_read=lambda: None, guard_skill_upgrade=lambda: None
-        ),
+        engine_admission.pin_guards, "guard_certification_read", lambda: None
+    )
+    monkeypatch.setattr(
+        engine_admission.pin_guards, "guard_skill_upgrade", lambda: None
     )
