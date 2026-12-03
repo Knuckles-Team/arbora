@@ -359,7 +359,7 @@ async def test_a_failed_sync_carries_its_cause_to_the_receipt_and_job(
     job = (await service.get_job_status(_context(runner), {"job_id": item_id}, None))[
         "value"
     ]
-    assert job["status"] == "failed" and job["reason"] == "tool_failed"
+    assert job["state"] == "failed" and job["reason"] == "tool_failed"
     assert "2026-01-0" not in str(job) + str(receipt)
 
 

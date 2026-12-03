@@ -22,6 +22,7 @@ from arbora.api.domain.ingest.service import (
     IngestSyncReceipt,
 )
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops import ingest
 from arbora.api.ops.ingest import (
     get_job_status,
     get_source_status,
@@ -277,7 +278,14 @@ async def test_job_status_reports_durable_job_state() -> None:
     runner = _FakeRunner()
     result = await get_job_status(_context(runner=runner), {"job_id": "job-9"}, None)
     assert result == {
-        "value": {"job_id": "job-9", "tenant": "tenant-a", "status": "running"}
+        "value": {
+            "job_id": "job-9",
+            "source_id": None,
+            "kind": "sync",
+            "state": "running",
+            "created_at_ms": None,
+            "finished_at_ms": None,
+        }
     }
     assert runner.job_calls == [("tenant-a", "job-9")]
 
@@ -296,3 +304,44 @@ def test_jobs_status_operation_declares_the_read_scope() -> None:
     op = {op.id: op for op in operations()}["ingest.jobs.status"]
     assert op.scopes == frozenset({"ingest:read"})
     assert op.effect.value == "read"
+
+
+@pytest.mark.spec("ARBORA-OPS-R971")
+def test_job_records_carry_closed_state_kind_and_times() -> None:
+    from arbora.api.domain.ingest.service import job_view
+    from arbora.ingest.connector_sources import ConnectorIngestRunner
+
+    record = ConnectorIngestRunner._job_record(
+        "tenant-a",
+        "job-1",
+        {
+            "status": "succeeded",
+            "updated_at_ms": 2_000,
+            "metadata": {"submission_kind": "distill", "submitted_at_ms": 1_000},
+        },
+    )
+    done = job_view(record)
+    assert done == {
+        "job_id": "job-1",
+        "source_id": None,
+        "kind": "distill",
+        "state": "completed",
+        "created_at_ms": 1_000,
+        "finished_at_ms": 2_000,
+    }
+    queued = job_view(
+        ConnectorIngestRunner._job_record(
+            "tenant-a",
+            "job-2",
+            {"status": "queued", "updated_at_ms": 3, "metadata": {"source_id": "a/b"}},
+        )
+    )
+    assert (queued["kind"], queued["source_id"], queued["finished_at_ms"]) == (
+        "sync",
+        "a/b",
+        None,
+    )
+    for value in (done, queued):
+        assert ingest.IngestJobRecord.model_validate(value)
+    with pytest.raises(ValueError):
+        ingest.IngestJobRecord.model_validate({**done, "state": "paused"})
