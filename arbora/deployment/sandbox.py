@@ -171,6 +171,27 @@ def render_sandbox(
     }
 
 
+def bind_plan(listeners: Mapping[str, str]) -> dict[str, str]:
+    """The listeners the sandbox opens, each proven loopback before anything starts.
+
+    ARBORA-DEPLOY-R019.5: ``listeners`` maps a listener name (the engine, Arbora, the
+    web UI, a fixture connector) to its ``host:port`` address. Any address that is not
+    a literal loopback (``127.0.0.1`` or ``::1``), including ``0.0.0.0``, refuses
+    ``SANDBOX_NOT_LOOPBACK`` naming the listener and the address. No setting widens a
+    bind; the plan is the only source of the addresses the commands bind.
+    """
+    from arbora.identity.sandbox_principal import is_loopback_host
+
+    for name, address in listeners.items():
+        host = address.rsplit(":", 1)[0].strip("[]") if ":" in address else address
+        if not is_loopback_host(host):
+            raise SandboxPrincipalRefusal(
+                "SANDBOX_NOT_LOOPBACK",
+                f"listener {name} binds {address}; the sandbox binds loopback only",
+            )
+    return dict(listeners)
+
+
 def resolve_engine(pinned: str | None = None, installed: str | None = None) -> str:
     """The engine version the sandbox starts: the one the package pins, or a refusal.
 
@@ -231,8 +252,14 @@ def up(
     rendered = render_sandbox(
         engine_port=port, webui_port=getattr(args, "webui_port", DEFAULT_WEBUI_PORT)
     )
-    endpoint = engine.ensure(port, store, ("--auth-mode", "none"))
     serving_port = getattr(args, "serving_port", 0) or _free_port()
+    bind_plan(
+        {
+            **rendered["listeners"],
+            "serving": f"{LOOPBACK}:{serving_port}",
+        }
+    )
+    endpoint = engine.ensure(port, store, ("--auth-mode", "none"))
     serving_pid = launcher(serving_command(serving_port), rendered["environment"])
     state.write_text(
         json.dumps(
