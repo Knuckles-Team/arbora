@@ -5,19 +5,19 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import httpx
 
+from arbora.core.environment import read_reference
 from arbora.evals.coverage import (
     EvalCoverageIncomplete,
     check_coverage,
     load_exemptions,
 )
-from arbora.evals.profile import EvalError, load_profile, resolve_endpoint
+from arbora.evals.profile import EvalError, Profile, load_profile, resolve_endpoint
 from arbora.evals.replay import replay_report
 from arbora.evals.report import Report, dump_report, load_report, report_schema
 from arbora.evals.score import Universe
@@ -99,12 +99,22 @@ def _replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _endpoint(profile: Profile) -> str:
+    """The endpoint the profile's variable holds, read through the accessor."""
+    held = {profile.endpoint_env: read_reference(profile.endpoint_env) or ""}
+    return resolve_endpoint(profile, held)
+
+
+def _api_key(profile: Profile) -> str:
+    return read_reference(profile.api_key_env) or ""
+
+
 async def _run(args: argparse.Namespace) -> int:
     from arbora.evals.client import ChatModel, McpDoor
     from arbora.evals.run import run_suite
 
     profile = load_profile(args.profile)
-    endpoint = resolve_endpoint(profile, os.environ)
+    endpoint = _endpoint(profile)
     door = McpDoor(args.door)
 
     async def health() -> dict[str, object]:
@@ -123,7 +133,7 @@ async def _run(args: argparse.Namespace) -> int:
         profile=profile,
         health=health,
         door=door,
-        model=ChatModel(endpoint, os.environ.get(profile.api_key_env, ""), profile),
+        model=ChatModel(endpoint, _api_key(profile), profile),
         reset=reset,
         universe=_universe(),
         engine_version=_engine_version(),

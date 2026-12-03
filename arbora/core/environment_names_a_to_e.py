@@ -264,6 +264,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_EVALS_SUITE",
+        "string",
+        None,
+        "ARBORA-FLEET-R093.2",
+        ("arbora.evals.tasks",),
+        False,
+    ),
+    (
         "ARBORA_FLEET_CATALOG_TTL_S",
         "float",
         None,

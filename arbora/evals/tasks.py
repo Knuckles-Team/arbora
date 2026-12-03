@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,6 +16,8 @@ from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from arbora.core.environment import read_text
 
 #: The closed list of capability areas (ARBORA-FLEET-R093.2).
 AREAS: tuple[str, ...] = (
@@ -38,7 +39,7 @@ PREDICATES: tuple[str, ...] = ("node_count_gte", "record_exists", "answer_cites"
 #: The suite lives in this repository; ``ARBORA_EVALS_SUITE`` points an installed
 #: harness at a checkout of it.
 SUITE_ROOT = Path(
-    os.environ.get("ARBORA_EVALS_SUITE")
+    read_text("ARBORA_EVALS_SUITE")
     or Path(__file__).resolve().parents[2] / "evals" / "mcp-first-try"
 )
 
