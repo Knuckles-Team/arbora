@@ -8,18 +8,21 @@ from typing import Any
 import pytest
 
 from arbora.observer.drain import append_request, drain
-from arbora.observer.emit import EventQueue, ObserverEvent, emit
+from arbora.observer.emit import EventQueue, ObserverEvent, emit, set_drop_hook
 
 
 @pytest.mark.spec("ARBORA-OPS-R960.2")
 @pytest.mark.asyncio
 async def test_emit_never_blocks_drops_when_full_and_drains_in_order() -> None:
+    counted: list[str] = []
+    set_drop_hook(counted.append)
     queue = EventQueue(size=3)
     results = [
         emit("sandbox", subject=f"run-{i}", state="started", tenant="t", queue=queue)
         for i in range(5)
     ]
     assert results == [True, True, True, False, False]  # full: dropped, no raise
+    assert counted == ["sandbox", "sandbox"]  # each drop is counted by kind
     # An invalid event never raises into the producer.
     assert emit("query", tenant="t", queue=queue) is False
     assert emit("sandbox", attrs={"api_token": "x"}, tenant="t", queue=queue) is False

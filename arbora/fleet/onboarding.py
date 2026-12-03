@@ -341,6 +341,9 @@ class FleetOnboarding:
                 contract["reason"] = code
             raise
         self._record_import_receipt(endpoint.name, result)
+        from arbora.observer.connector_owners import register_owner
+
+        register_owner(endpoint.name, str(self.session.tenant))
         self._remember_deployed(
             endpoint.name,
             pack,

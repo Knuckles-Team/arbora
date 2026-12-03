@@ -13,11 +13,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Final
-
-from arbora.observability.gateway_metrics import OBSERVER_DROPPED
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +38,24 @@ ARBORA_KINDS: Final = frozenset(
 #: At most this many attributes, each a string.
 MAX_ATTRS: Final = 16
 _SECRET_WORDS: Final = ("secret", "token", "password", "credential")
+
+
+def _ignore_drop(kind: str) -> None:
+    """The default hook: a drop is not counted until a metric is bound."""
+
+
+_drop_hook: Callable[[str], None] = _ignore_drop
+
+
+def set_drop_hook(hook: Callable[[str], None]) -> None:
+    """Count dropped events: the served composition binds the metric here."""
+    global _drop_hook
+    _drop_hook = hook
+
+
+def dropped(kind: str) -> None:
+    """Record one dropped event of ``kind``."""
+    _drop_hook(kind)
 
 
 class ObserverEventInvalid(ValueError):
@@ -105,7 +121,7 @@ class EventQueue:
             try:
                 self._queue.put_nowait(event)
             except asyncio.QueueFull:
-                OBSERVER_DROPPED.labels(kind=event.kind).inc()
+                dropped(event.kind)
                 return False
         return True
 
@@ -151,7 +167,7 @@ def emit(
         return (queue or QUEUE).offer(event)
     except Exception:  # the producer's work never fails on observation
         logger.warning("observer: event %r was not queued", kind, exc_info=True)
-        OBSERVER_DROPPED.labels(kind=str(kind)).inc()
+        dropped(str(kind))
         return False
 
 
@@ -160,6 +176,8 @@ __all__ = [
     "MAX_ATTRS",
     "QUEUE",
     "QUEUE_SIZE",
+    "dropped",
+    "set_drop_hook",
     "EventQueue",
     "ObserverEvent",
     "ObserverEventInvalid",

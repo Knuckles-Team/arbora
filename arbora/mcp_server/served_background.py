@@ -70,7 +70,11 @@ def _with_observer_drain(
     """Start the one observer drain task on the serving loop (ARBORA-OPS-R960.2)."""
     import asyncio
 
+    from arbora.observability.gateway_metrics import OBSERVER_DROPPED
     from arbora.observer.drain import drain, engine_sender
+    from arbora.observer.emit import set_drop_hook
+
+    set_drop_hook(lambda kind: OBSERVER_DROPPED.labels(kind=kind).inc())
 
     async def startup() -> None:
         task = asyncio.get_running_loop().create_task(

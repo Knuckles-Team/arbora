@@ -16,7 +16,7 @@ import binascii
 import json
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -25,13 +25,14 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.pin_guards import refusal
-from arbora.api.registry import OpSpec
+from arbora.api.registry import Confirm, OpSpec
 from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
 __all__ = [
     "handle_loops_pause",
     "handle_loops_run",
     "handle_loops_status",
+    "handle_proposals_decide",
     "handle_proposals_list",
     "handle_schedules_list",
     "operations",
@@ -42,6 +43,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "evolution.loops.run": "medulla:TaskQueueEnqueue",
         "evolution.loops.pause": "medulla:AnalyticsJob.SchedulePause",
+        "evolution.proposals.decide": "medulla:DecisionLog.review",
     }
 )
 READ_SCOPE = "loops:read"
@@ -255,6 +257,81 @@ async def handle_proposals_list(
     return {"value": {"items": items, "next_cursor": answer.get("next_cursor")}}
 
 
+class ProposalDecideParams(Params):
+    proposal_id: str = Field(min_length=1, max_length=256)
+    decision: Literal["approve", "veto"]
+    proposal_digest: str = Field(min_length=1, max_length=256)
+    reason: str = Field(min_length=1, max_length=1024)
+
+
+#: The engine refusal of a review and the arbora code it answers with.
+_REVIEW_REFUSALS: Mapping[str, str] = MappingProxyType(
+    {
+        "REVISION_NOT_FOUND": "NOT_FOUND",
+        "REVISION_DIGEST_MISMATCH": "PLAN_MISMATCH",
+        "TRANSITION_REFUSED": "TRANSITION_REFUSED",
+        "REVIEW_SELF_APPROVAL": "SELF_APPROVAL",
+    }
+)
+
+
+async def handle_proposals_decide(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Record one review of an ``evaluated`` proposal; the engine owns the transition.
+
+    A pin whose ``DecisionLog`` has no review arm refuses ``UNAVAILABLE`` and
+    changes no state. The reviewer is the verified principal.
+    """
+    from arbora.api.errors import EngineRefusal
+
+    _require_shape("DecisionLogOpReview")
+    review = {
+        "op": "review",
+        "revision_id": params["proposal_id"],
+        "decision": params["decision"],
+        "digest": params["proposal_digest"],
+        "reason": params["reason"],
+    }
+    try:
+        answer = await engine_send(
+            context, "DecisionLog", {"op": review}, idempotent=True
+        )
+    except EngineRefusal as refused:
+        code = _REVIEW_REFUSALS.get(refused.code)
+        if code is None:
+            raise
+        raise OperationRefused(code, {"engine_code": refused.code}) from refused
+    receipt = _mapping(answer, ("revision_id", "stage", "receipt_ref"))
+    _emit_stage(context, receipt["revision_id"], receipt["stage"], params["decision"])
+    return {
+        "id": receipt["revision_id"],
+        "state": receipt["stage"],
+        "digest": params["proposal_digest"],
+        "receipt_ref": receipt["receipt_ref"],
+    }
+
+
+def _emit_stage(context: Any, proposal: str, stage: Any, decision: str) -> None:
+    """One ``evolution_proposal`` event for the stage the engine returned (ARBORA-OPS-R960.9)."""
+    from arbora.observer.emit import emit
+
+    emit(
+        "evolution_proposal",
+        subject=proposal,
+        state=str(stage),
+        attrs={"decision": decision},
+        tenant=str(context.caller.tenant),
+    )
+
+
+class ProposalDecideResult(Params):
+    id: str
+    state: str
+    digest: str
+    receipt_ref: str
+
+
 def operations() -> tuple[OpSpec, ...]:
     module = "arbora.api.ops.evolution"
     return (
@@ -293,6 +370,16 @@ def operations() -> tuple[OpSpec, ...]:
             result=EvolutionResult,
             handler=f"{module}.handle_loops_run",
             scope=CONTROL_SCOPE,
+        ),
+        build_write_op(
+            op_id="evolution.proposals.decide",
+            summary="Approve or veto one evaluated evolution proposal",
+            examples=("approve this evolution proposal",),
+            params=ProposalDecideParams,
+            result=ProposalDecideResult,
+            handler=f"{module}.handle_proposals_decide",
+            scope=CONTROL_SCOPE,
+            confirm=Confirm.PLAN,
         ),
         build_write_op(
             op_id="evolution.loops.pause",

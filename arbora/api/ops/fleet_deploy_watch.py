@@ -30,6 +30,8 @@ from arbora.api.domain.control_plane.fleet_watch.service import (
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import bound_service, build_write_op
 from arbora.api.registry import Composite, Effect, OpSpec, Verb
+from arbora.observer.gates import finish_gate, start_gate
+from arbora.observer.machines import GateEvent
 
 
 class _Params(BaseModel):
@@ -67,12 +69,20 @@ async def handle_fleet_deploy_watch_evaluate(
 ) -> dict[str, Any]:
     """Compute the deploy-watch verdict for a completed probe sequence."""
 
-    del context, op  # authorization already ran at the registry chokepoint
+    del op  # authorization already ran at the registry chokepoint
     probes = tuple(
         probe if isinstance(probe, DeployProbe) else DeployProbe(**probe)
         for probe in params.get("probes", ())
     )
+    gate = start_gate(context, "deploy_watch", params["service"])
     verdict = evaluate_deploy_watch(params["service"], probes)
+    # No observation closes the gate as waived: no evidence is neither pass nor fail.
+    closing = {
+        "success": GateEvent.GATE_PASSED,
+        "failed": GateEvent.FAIL,
+        "unobserved": GateEvent.WAIVE,
+    }[verdict.outcome]
+    finish_gate(context, gate, "deploy_watch", params["service"], closing)
     return verdict.model_dump()
 
 

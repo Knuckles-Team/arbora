@@ -995,6 +995,21 @@ async def _input_hooks(
     return revalidated, outcome.records
 
 
+def _observe_admission(call: _Call, decision: Mapping[str, str] | OpError) -> None:
+    """One ``admission`` event for the decision; no params and no principal (ARBORA-OPS-R960.3)."""
+    from arbora.observer.emit import emit
+
+    refused = isinstance(decision, OpError)
+    emit(
+        "admission",
+        subject=f"urn:arbora:operation:{call.op.id}",
+        state="refused" if refused else "admitted",
+        refusal=decision.code if isinstance(decision, OpError) else None,
+        attrs={"op": call.op.id, "verb": str(call.op.verb.value)},
+        tenant=str(call.caller.tenant),
+    )
+
+
 def observe_refusal(caller: RequestCaller | None, result: OpResult | OpError) -> None:
     """A scope or subject refusal is one ``security_audit`` deny event (ARBORA-OPS-R960.7)."""
     if (
@@ -1095,6 +1110,7 @@ async def _invoke(
         envelope=envelope,
     )
     admitted = await _admission_gate(call)
+    _observe_admission(call, admitted)
     if isinstance(admitted, OpError):
         return admitted
     call = replace(call, admission_evidence=admitted)

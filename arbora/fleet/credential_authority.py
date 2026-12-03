@@ -194,6 +194,16 @@ class CredentialAuthority:
     async def _receipt(
         self, ask: Mapping[str, Any], reason: str, binding: Any, module: Any
     ) -> None:
+        from arbora.observer.emit import emit
+
+        # The audit event names the connector and the outcome, never a credential value.
+        emit(
+            "security_audit",
+            subject=f"urn:arbora:connector:{ask['connector']}",
+            state="allow" if reason == "ok" else "deny",
+            attrs={"action": "secret_read"},
+            tenant=str(ask["tenant"]),
+        )
         await self._receipts.record(
             {
                 "tenant": ask["tenant"],
