@@ -155,3 +155,25 @@ async def test_scatter_and_line_interaction_over_large_source(
             size = len(json.dumps(answer["value"]).encode())
             assert size <= 8192  # measured independently of the handler
             assert client.sent[0][1]["request"]["kind"] == kind
+
+
+@pytest.mark.spec("ARBORA-OPS-R064.3")
+@pytest.mark.asyncio
+async def test_bin_cap_counts_the_engine_tagged_bins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The engine serializes `ViewportBins` as `{"kind": ..., "bins": [...]}`
+    # under the result's own `bins` key, so the list is one level down.
+    tagged = {"bins": {"kind": "line", "bins": [0] * 2000}, "source_revision": 1}
+    ctx = context(EngineDouble(ViewportQuery=tagged), monkeypatch)
+    with pytest.raises(OperationRefused) as refused:
+        await viewport.handle_viewport_bins(
+            ctx, {"request": _request(), "max_bins": 1000}, OPS["graph.viewport.bins"]
+        )
+    assert refused.value.code == "LOAD_CAP_EXCEEDED"
+    within = {"bins": {"kind": "line", "bins": [0] * 10}, "source_revision": 1}
+    ctx = context(EngineDouble(ViewportQuery=within), monkeypatch)
+    answer = await viewport.handle_viewport_bins(
+        ctx, {"request": _request(), "max_bins": 16}, OPS["graph.viewport.bins"]
+    )
+    assert len(answer["value"]["bins"]["bins"]) == 10

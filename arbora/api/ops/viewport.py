@@ -68,11 +68,17 @@ def _bin_limit(params: Mapping[str, Any], config: RuntimeConfig) -> int:
     return int(asked)
 
 
+def _bin_count(bins: Any) -> int:
+    """Bins in an engine answer: a flat list or the tagged `{kind, bins}` form."""
+    if isinstance(bins, Mapping):
+        bins = bins.get("bins")
+    return len(bins) if isinstance(bins, list) else 0
+
+
 def _within(answer: Any, byte_limit: int, bin_limit: int) -> dict[str, Any]:
     body = dict(answer) if isinstance(answer, Mapping) else {"result": answer}
     size = len(json.dumps(body, sort_keys=True, default=str).encode())
-    bins = body.get("bins")
-    if size > byte_limit or (isinstance(bins, list) and len(bins) > bin_limit):
+    if size > byte_limit or _bin_count(body.get("bins")) > bin_limit:
         raise OperationRefused(
             "LOAD_CAP_EXCEEDED", {"max_bytes": byte_limit, "max_bins": bin_limit}
         )
