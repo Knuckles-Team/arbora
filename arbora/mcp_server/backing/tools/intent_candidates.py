@@ -25,6 +25,7 @@ from arbora.mcp_server import runtime
 from arbora.mcp_server.backing.intent_contract import (
     READ_ACTION_PREFIXES,
 )
+from arbora.mcp_server.backing.skill_coverage import EXTERNAL_ARBORA_TOOL_NAMES
 from arbora.mcp_server.backing.tool_specs import (
     INTENT_VERBS,
     READ_ONLY_ACTIONS,
@@ -279,7 +280,11 @@ def _build_candidates(
     runtime.ensure_tools_registered(caches)
     actions_by_tool = _actions_by_tool()
     cpds = _load_cpds_required()
-    live_tools = sorted(set(caches.tools) - set(INTENT_VERBS))
+    # The retained AU operation is served as an ``act`` operation of the registry,
+    # not as a granular tool a request can be routed to (skill_coverage names it).
+    live_tools = sorted(
+        set(caches.tools) - set(INTENT_VERBS) - EXTERNAL_ARBORA_TOOL_NAMES
+    )
     _require_cpd_coverage(live_tools, cpds)
     _require_verb_authority_coverage(live_tools)
 
