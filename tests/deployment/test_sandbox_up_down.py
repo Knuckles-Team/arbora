@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -36,8 +35,8 @@ def test_up_serves_the_real_stack_and_down_removes_it(
     monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
     launched: list[tuple[list[str], dict[str, str]]] = []
 
-    def launcher(command: Sequence[str], environment: Mapping[str, str]) -> int:
-        launched.append((list(command), dict(environment)))
+    def launcher(launch: sandbox.Launch) -> int:
+        launched.append((list(launch.command), dict(launch.environment)))
         return 424242
 
     stopped: list[int] = []
@@ -45,8 +44,8 @@ def test_up_serves_the_real_stack_and_down_removes_it(
         root=str(tmp_path),
         principal="operator",
         second_tenant_principal=None,
-        port=19100,
-        serving_port=19101,
+        engine_port=19100,
+        port=19101,
         webui_port=19102,
     )
     summary = sandbox.up(args, CompositionEngine(), hold=False, launcher=launcher)

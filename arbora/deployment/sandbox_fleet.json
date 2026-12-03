@@ -1,4 +1,23 @@
 {
-  "version": 1,
-  "connectors": ["sql-mcp", "vector-mcp", "audio-transcriber-mcp"]
+  "version": 2,
+  "profiles": {
+    "fixture": {
+      "connectors": [
+        {"name": "sql-mcp"},
+        {"name": "vector-mcp"},
+        {"name": "audio-transcriber-mcp"}
+      ]
+    },
+    "city-local": {
+      "connectors": [
+        {"name": "repository-manager", "package": "repository-manager[mcp]", "script": "repository-manager-mcp"},
+        {"name": "systems-manager", "package": "systems-manager[mcp]", "script": "systems-manager-mcp"},
+        {"name": "tunnel-manager", "package": "tunnel-manager", "script": "tunnel-manager-mcp"},
+        {"name": "sql-mcp", "package": "sql-mcp", "script": "sql-mcp"},
+        {"name": "vector-mcp", "package": "vector-mcp[mcp]", "script": "vector-mcp"},
+        {"name": "data-science-mcp", "package": "data-science-mcp", "script": "data-science-mcp"},
+        {"name": "archimate-mcp", "package": "archimate-mcp", "script": "archimate-mcp"}
+      ]
+    }
+  }
 }

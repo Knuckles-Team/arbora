@@ -77,25 +77,46 @@ authorization policy, secrets backend selection, and first-boot verification.
 
 ## Local sandbox
 
-`arbora-sandbox up` starts a throwaway engine on a loopback port (`--port`, a
-free port by default) and mints sandbox principals; `arbora-sandbox down` stops
+`arbora-sandbox up` starts a throwaway engine on a loopback port (`--engine-port`,
+a free port by default) and mints sandbox principals; `arbora-sandbox down` stops
 it and deletes the store. The engine must be the version this package pins:
 otherwise `up` refuses with `SANDBOX_ENGINE_VERSION_MISMATCH` and names both
-versions.
+versions. `--store` reuses a named store directory instead of a fresh one;
+`down` keeps a named store and deletes a fresh one.
 
 `up` renders the sandbox environment first and refuses any non-loopback bind
 with `SANDBOX_PRINCIPAL_NOT_LOOPBACK`. The serving process and the web UI
 co-service both run in explicit no-auth mode, so the environment sets
 `ARBORA_AUTH_MODE=none`, `WEBUI_AUTH_MODE=none`, `ENABLE_WEB_UI=true`,
 `ARBORA_WEBUI_PORT` (`--webui-port`, 8080 by default) and
-`GRAPH_SERVICE_ENDPOINTS` for the engine port. The web UI co-service is the
+`GRAPH_SERVICE_ENDPOINTS` for the engine port. It also sets
+`ARBORA_CONFIG_DIR` to the sandbox's own `config` directory, so the serving
+process never reads the operator's configuration. The web UI co-service is the
 `webui` entry of the rendered `co_services`; its listener is its own loopback
 port, never the serving process's port.
 
-`up` also starts the serving process (`--serving-port`, a free loopback port by
-default) in that environment, so the web UI co-service is live; it records the
-process ID. `down` stops exactly the processes `up` started, then the engine,
-and deletes the store.
+`up` also starts the serving process (`--port`, a free loopback port by
+default) in that environment, so the web UI co-service is live, and prints one
+JSON summary. Its `mcp_url` field is the MCP address a local client, such as a
+game host page, calls for Arbora operations and connector tools.
+
+`--fleet <profile>` starts a sandbox fleet profile's connectors. Each runs on
+its own loopback port without authentication; `up` waits until it lists its
+tools, writes the sandbox `mcp_config.json` with one loopback entry per ready
+connector, and the serving process onboards them at boot. The summary's
+`fleet` list names each connector with its `state` (`ready` or `failed`) and
+tool count; a connector that fails is reported and never stops the sandbox.
+Profile `city-local` runs real connectors that need no external service or
+credential: repository-manager, systems-manager, tunnel-manager, sql-mcp
+(in-memory SQLite), vector-mcp (on the sandbox engine), data-science-mcp and
+archimate-mcp. An unknown profile refuses with `SANDBOX_FLEET_PROFILE_UNKNOWN`.
+
+A run moves through the states `idle`, `starting`, `running` and `stopping`
+(`failed` on a fault); an illegal move refuses with
+`SANDBOX_TRANSITION_REFUSED`. `down` stops every process `up` started in
+reverse order, then the engine, deletes the store and the run state, and then
+proves no process or port of the sandbox remains; otherwise it refuses with
+`SANDBOX_TEARDOWN_INCOMPLETE`, naming what is left.
 
 Semantic-content provisioning allows 3 runs per hour for each target. Each `up`
 uses a fresh store with no provisioning history, so a repeat `up` never meets

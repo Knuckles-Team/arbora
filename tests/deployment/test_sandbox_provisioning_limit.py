@@ -33,7 +33,7 @@ def test_repeat_up_on_a_fresh_store_is_not_rate_limited(
         root=str(tmp_path),
         principal="operator",
         second_tenant_principal=None,
-        port=19999,
+        engine_port=19999,
     )
 
     # Three ups inside one hour: each gets its own empty store, so the
