@@ -301,14 +301,17 @@ class A2AEventLog:
         if state is None or not tenant:
             return
         meta = item.get("metadata") or {}
+        attrs = {
+            "peer": str(meta.get("a2a_owner_ref") or "unknown"),
+            "direction": "in",
+        }
+        if meta.get("a2a_peer_tenant"):
+            attrs["peer_tenant"] = str(meta["a2a_peer_tenant"])
         emit(
             "a2a_handoff",
             subject=f"urn:arbora:a2a-task:{item.get('work_item_id')}",
             state=state,
-            attrs={
-                "peer": str(meta.get("a2a_owner_ref") or "unknown"),
-                "direction": "in",
-            },
+            attrs=attrs,
             tenant=str(tenant),
         )
 

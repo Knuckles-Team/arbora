@@ -50,6 +50,8 @@ class PeerRegisterParams(_common.Params):
     credential_ref: str = Field(min_length=1, max_length=256)
     #: The topic prefixes this peer may be sent (ARBORA-A2A-R024); none by default.
     topic_scope: list[str] = Field(default_factory=list, max_length=64)
+    #: The tenant the peer belongs to, when known (ARBORA-OPS-R975).
+    tenant_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class PeerDeleteParams(_common.Params):
@@ -156,6 +158,7 @@ class PeerRegistry:
                 "skills": sorted(set(request.skills)),
                 "credential_ref": request.credential_ref,
                 "topic_scope": sorted(set(request.topic_scope)),
+                "tenant_id": request.tenant_id,
                 "refreshed_at": now,
                 "revisions": revisions[-MAX_REVISIONS:],
             }
@@ -183,6 +186,7 @@ def _public(record: Mapping[str, Any]) -> dict[str, Any]:
     )
     return {key: record[key] for key in keys} | {
         "topic_scope": list(record.get("topic_scope", [])),
+        "tenant_id": record.get("tenant_id"),
         "revisions": list(record.get("revisions", [])),
     }
 
