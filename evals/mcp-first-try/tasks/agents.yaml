@@ -1,0 +1,9 @@
+tasks:
+  - id: agents-run-an-agent
+    area: agents
+    family: agents.run
+    prompt: Ask an agent to summarise what this platform can do in one sentence.
+    expect:
+      type: op_call
+      op: agents.run
+    budget: 4

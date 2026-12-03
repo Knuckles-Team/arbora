@@ -1,0 +1,210 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: records-artifact-create
+  area: records
+  family: artifact.create
+  prompt: Create an artifact.
+  expect:
+    type: op_call
+    op: artifact.create
+  budget: 4
+- id: records-artifact-get
+  area: records
+  family: artifact.get
+  prompt: Show this artifact.
+  expect:
+    type: op_call
+    op: artifact.get
+  budget: 3
+- id: records-artifact-refresh
+  area: records
+  family: artifact.refresh
+  prompt: Refresh this artifact.
+  expect:
+    type: op_call
+    op: artifact.refresh
+  budget: 4
+- id: records-bookmarks-export
+  area: records
+  family: bookmarks.export
+  prompt: Download these bookmarks as CSV.
+  expect:
+    type: op_call
+    op: bookmarks.export
+  budget: 3
+- id: records-bookmarks-relationships
+  area: records
+  family: bookmarks.relationships
+  prompt: Show how these bookmarks relate.
+  expect:
+    type: op_call
+    op: bookmarks.relationships
+  budget: 3
+- id: records-bookmarks-search
+  area: records
+  family: bookmarks.search
+  prompt: Find bookmarks like this embedding.
+  expect:
+    type: op_call
+    op: bookmarks.search
+  budget: 3
+- id: records-chats-create
+  area: records
+  family: chats.create
+  prompt: Start a chat.
+  expect:
+    type: op_call
+    op: chats.create
+  budget: 4
+- id: records-chats-delete
+  area: records
+  family: chats.delete
+  prompt: Delete one of my chats.
+  expect:
+    type: op_call
+    op: chats.delete
+  budget: 4
+- id: records-chats-get
+  area: records
+  family: chats.get
+  prompt: Read one of my chats.
+  expect:
+    type: op_call
+    op: chats.get
+  budget: 3
+- id: records-chats-list
+  area: records
+  family: chats.list
+  prompt: List my chats.
+  expect:
+    type: op_call
+    op: chats.list
+  budget: 3
+- id: records-chats-update
+  area: records
+  family: chats.update
+  prompt: Update one of my chats.
+  expect:
+    type: op_call
+    op: chats.update
+  budget: 4
+- id: records-meetings-providers
+  area: records
+  family: meetings.providers
+  prompt: Which providers can summarize a meeting.
+  expect:
+    type: op_call
+    op: meetings.providers.list
+  budget: 3
+- id: records-meetings-summary
+  area: records
+  family: meetings.summary
+  prompt: Show the summary of this meeting.
+  expect:
+    type: op_call
+    op: meetings.summary.get
+  budget: 3
+- id: records-meetings-transcript
+  area: records
+  family: meetings.transcript
+  prompt: Follow this meeting transcript.
+  expect:
+    type: op_call
+    op: meetings.transcript.subscribe
+  budget: 3
+- id: records-memory-delete
+  area: records
+  family: memory.delete
+  prompt: Forget this memory.
+  expect:
+    type: op_call
+    op: memory.delete
+  budget: 4
+- id: records-memory-files
+  area: records
+  family: memory.files
+  prompt: List my memory files.
+  expect:
+    type: op_call
+    op: memory.files.list
+  budget: 3
+- id: records-memory-list
+  area: records
+  family: memory.list
+  prompt: List my memories.
+  expect:
+    type: op_call
+    op: memory.list
+  budget: 3
+- id: records-memory-write
+  area: records
+  family: memory.write
+  prompt: Remember this for later.
+  expect:
+    type: op_call
+    op: memory.write
+  budget: 4
+- id: records-messaging-alert
+  area: records
+  family: messaging.alert
+  prompt: Send this alert to the operator.
+  expect:
+    type: op_call
+    op: messaging.alert
+  budget: 4
+- id: records-messaging-inbox
+  area: records
+  family: messaging.inbox
+  prompt: Read my session inbox.
+  expect:
+    type: op_call
+    op: messaging.inbox.read
+  budget: 3
+- id: records-preferences-get
+  area: records
+  family: preferences.get
+  prompt: Show my preferences.
+  expect:
+    type: op_call
+    op: preferences.get
+  budget: 3
+- id: records-preferences-set
+  area: records
+  family: preferences.set
+  prompt: Save my preferences.
+  expect:
+    type: op_call
+    op: preferences.set
+  budget: 4
+- id: records-resources-list
+  area: records
+  family: resources.list
+  prompt: List resources.
+  expect:
+    type: op_call
+    op: resources.list
+  budget: 3
+- id: records-resources-spawn
+  area: records
+  family: resources.spawn
+  prompt: Spawn a resource.
+  expect:
+    type: op_call
+    op: resources.spawn
+  budget: 4
+- id: records-revision-promote
+  area: records
+  family: revision.promote
+  prompt: Promote this revision.
+  expect:
+    type: op_call
+    op: revision.promote
+  budget: 4
+- id: records-revision-rollback
+  area: records
+  family: revision.rollback
+  prompt: Roll this revision back.
+  expect:
+    type: op_call
+    op: revision.rollback
+  budget: 4

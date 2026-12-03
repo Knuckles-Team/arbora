@@ -1,0 +1,8 @@
+name: reference
+model_id: reference-local-moe
+endpoint_env: ARBORA_EVALS_ENDPOINT
+api_key_env: ARBORA_EVALS_API_KEY
+temperature: 0
+seed: 7
+max_output_tokens: 1024
+max_turns: 12

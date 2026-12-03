@@ -1,0 +1,354 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: graph-eg-cluster
+  area: graph
+  family: eg.cluster
+  prompt: BranchDiff cluster.
+  expect:
+    type: op_call
+    op: eg.cluster.BranchDiff
+  budget: 3
+- id: graph-eg-compute
+  area: graph
+  family: eg.compute
+  prompt: ArchitectureView compute.
+  expect:
+    type: op_call
+    op: eg.compute.ArchitectureView
+  budget: 3
+- id: graph-eg-coordination
+  area: graph
+  family: eg.coordination
+  prompt: CapacityStatus coordination.
+  expect:
+    type: op_call
+    op: eg.coordination.CapacityStatus
+  budget: 3
+- id: graph-eg-finance
+  area: graph
+  family: eg.finance
+  prompt: FinanceAccountProject finance.
+  expect:
+    type: op_call
+    op: eg.finance.FinanceAccountProject
+  budget: 3
+- id: graph-eg-ingestion
+  area: graph
+  family: eg.ingestion
+  prompt: DataPrepDeclarationRead ingestion.
+  expect:
+    type: op_call
+    op: eg.ingestion.DataPrepDeclarationRead
+  budget: 3
+- id: graph-eg-messaging
+  area: graph
+  family: eg.messaging
+  prompt: CdcRead messaging.
+  expect:
+    type: op_call
+    op: eg.messaging.CdcRead
+  budget: 3
+- id: graph-eg-query
+  area: graph
+  family: eg.query
+  prompt: CatalogUsage query.
+  expect:
+    type: op_call
+    op: eg.query.CatalogUsage
+  budget: 3
+- id: graph-eg-reasoning
+  area: graph
+  family: eg.reasoning
+  prompt: ArgumentMapEvaluate reasoning.
+  expect:
+    type: op_call
+    op: eg.reasoning.ArgumentMapEvaluate
+  budget: 3
+- id: graph-eg-security
+  area: graph
+  family: eg.security
+  prompt: CheckAccess security.
+  expect:
+    type: op_call
+    op: eg.security.CheckAccess
+  budget: 3
+- id: graph-eg-storage
+  area: graph
+  family: eg.storage
+  prompt: AgentAssemble storage.
+  expect:
+    type: op_call
+    op: eg.storage.AgentAssemble
+  budget: 3
+- id: graph-eg-transactions
+  area: graph
+  family: eg.transactions
+  prompt: ApplyChangeEnvelope transactions.
+  expect:
+    type: op_call
+    op: eg.transactions.ApplyChangeEnvelope
+  budget: 4
+- id: graph-graph-changes
+  area: graph
+  family: graph.changes
+  prompt: Follow graph changes.
+  expect:
+    type: op_call
+    op: graph.changes.subscribe
+  budget: 3
+- id: graph-graph-limits
+  area: graph
+  family: graph.limits
+  prompt: Show the live graph limits.
+  expect:
+    type: op_call
+    op: graph.limits.read
+  budget: 3
+- id: graph-graph-selection
+  area: graph
+  family: graph.selection
+  prompt: Resolve this selection.
+  expect:
+    type: op_call
+    op: graph.selection.resolve
+  budget: 3
+- id: graph-graph-snapshot
+  area: graph
+  family: graph.snapshot
+  prompt: Recover the graph after a gap.
+  expect:
+    type: op_call
+    op: graph.snapshot.recover
+  budget: 3
+- id: graph-graph-viewport
+  area: graph
+  family: graph.viewport
+  prompt: Bin this viewport.
+  expect:
+    type: op_call
+    op: graph.viewport.bins
+  budget: 3
+- id: graph-knowledge-curation
+  area: graph
+  family: knowledge.curation
+  prompt: What is ready for knowledge curation.
+  expect:
+    type: op_call
+    op: knowledge.curation.inputs
+  budget: 3
+- id: graph-knowledge-flag
+  area: graph
+  family: knowledge.flag
+  prompt: Show this knowledge flag.
+  expect:
+    type: op_call
+    op: knowledge.flag.get
+  budget: 3
+- id: graph-ontology-actions
+  area: graph
+  family: ontology.actions
+  prompt: Which actions can I apply.
+  expect:
+    type: op_call
+    op: ontology.actions.list
+  budget: 3
+- id: graph-ontology-derive
+  area: graph
+  family: ontology.derive
+  prompt: Preview this derived property.
+  expect:
+    type: op_call
+    op: ontology.derive
+  budget: 3
+- id: graph-ontology-document
+  area: graph
+  family: ontology.document
+  prompt: Process this document.
+  expect:
+    type: op_call
+    op: ontology.document.process
+  budget: 4
+- id: graph-ontology-functions
+  area: graph
+  family: ontology.functions
+  prompt: Invoke this function.
+  expect:
+    type: op_call
+    op: ontology.functions.invoke
+  budget: 3
+- id: graph-ontology-inspect
+  area: graph
+  family: ontology.inspect
+  prompt: Inspect this ontology.
+  expect:
+    type: op_call
+    op: ontology.inspect
+  budget: 3
+- id: graph-ontology-interfaces
+  area: graph
+  family: ontology.interfaces
+  prompt: Which classes implement this interface.
+  expect:
+    type: op_call
+    op: ontology.interfaces.implementers
+  budget: 3
+- id: graph-ontology-object-sets
+  area: graph
+  family: ontology.object_sets
+  prompt: List my object sets.
+  expect:
+    type: op_call
+    op: ontology.object_sets.list
+  budget: 3
+- id: graph-ontology-object-views
+  area: graph
+  family: ontology.object_views
+  prompt: Show the object view layout.
+  expect:
+    type: op_call
+    op: ontology.object_views.get
+  budget: 3
+- id: graph-ontology-objects
+  area: graph
+  family: ontology.objects
+  prompt: Count objects by field.
+  expect:
+    type: op_call
+    op: ontology.objects.aggregate
+  budget: 3
+- id: graph-ontology-schema
+  area: graph
+  family: ontology.schema
+  prompt: List the ontology classes.
+  expect:
+    type: op_call
+    op: ontology.schema.classes
+  budget: 3
+- id: graph-ontology-validate
+  area: graph
+  family: ontology.validate
+  prompt: Validate the graph against its shapes.
+  expect:
+    type: op_call
+    op: ontology.validate
+  budget: 3
+- id: graph-query-cross-source-report
+  area: graph
+  family: query.cross_source_report
+  prompt: Which sources does this advisory reach.
+  expect:
+    type: op_call
+    op: query.cross_source_report
+  budget: 3
+- id: graph-query-nl
+  area: graph
+  family: query.nl
+  prompt: Explain why this deployment failed.
+  expect:
+    type: op_call
+    op: query.nl
+  budget: 3
+- id: graph-query-projections
+  area: graph
+  family: query.projections
+  prompt: Which tables can I query.
+  expect:
+    type: op_call
+    op: query.projections
+  budget: 3
+- id: graph-query-sparql
+  area: graph
+  family: query.sparql
+  prompt: Run a SPARQL query.
+  expect:
+    type: op_call
+    op: query.sparql
+  budget: 3
+- id: graph-query-sql
+  area: graph
+  family: query.sql
+  prompt: Run a SQL query.
+  expect:
+    type: op_call
+    op: query.sql
+  budget: 3
+- id: graph-query-uql
+  area: graph
+  family: query.uql
+  prompt: Execute a UQL query.
+  expect:
+    type: op_call
+    op: query.uql
+  budget: 3
+- id: graph-query-workspace
+  area: graph
+  family: query.workspace
+  prompt: Show this workspace query.
+  expect:
+    type: op_call
+    op: query.workspace.get
+  budget: 3
+- id: graph-retrieval-context
+  area: graph
+  family: retrieval.context
+  prompt: Search my documents with context.
+  expect:
+    type: op_call
+    op: retrieval.context.search
+  budget: 3
+- id: graph-retrieval-documents
+  area: graph
+  family: retrieval.documents
+  prompt: List these documents.
+  expect:
+    type: op_call
+    op: retrieval.documents.list
+  budget: 3
+- id: graph-retrieval-evaluation
+  area: graph
+  family: retrieval.evaluation
+  prompt: Compare these retrieval algorithms.
+  expect:
+    type: op_call
+    op: retrieval.evaluation.compare
+  budget: 3
+- id: graph-retrieval-feedback
+  area: graph
+  family: retrieval.feedback
+  prompt: This document was useful.
+  expect:
+    type: op_call
+    op: retrieval.feedback
+  budget: 4
+- id: graph-retrieval-freshness
+  area: graph
+  family: retrieval.freshness
+  prompt: How fresh are my retrieval sources.
+  expect:
+    type: op_call
+    op: retrieval.freshness
+  budget: 3
+- id: graph-retrieval-search
+  area: graph
+  family: retrieval.search
+  prompt: Find passages about this topic.
+  expect:
+    type: op_call
+    op: retrieval.search
+  budget: 3
+- id: graph-retrieval-space
+  area: graph
+  family: retrieval.space
+  prompt: Build a retrieval space for these questions.
+  expect:
+    type: op_call
+    op: retrieval.space
+  budget: 3
+- id: graph-retrieval-span
+  area: graph
+  family: retrieval.span
+  prompt: Read these lines of the document.
+  expect:
+    type: op_call
+    op: retrieval.span.read
+  budget: 3

@@ -1,0 +1,9 @@
+tasks:
+  - id: decisions-list-recent
+    area: decisions
+    family: decision.list
+    prompt: Show me the decisions that were recorded recently.
+    expect:
+      type: op_call
+      op: decision.list
+    budget: 3

@@ -1,0 +1,11 @@
+tasks:
+  - id: graph-count-nodes-by-label
+    area: graph
+    family: eg.graph
+    prompt: How many nodes in the knowledge graph carry the label Agent? Tell me the number.
+    expect:
+      type: result_predicate
+      predicate: node_count_gte
+      args:
+        value: 1
+    budget: 4

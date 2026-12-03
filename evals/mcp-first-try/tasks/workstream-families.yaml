@@ -1,0 +1,154 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: workstream-defect-file
+  area: workstream
+  family: defect.file
+  prompt: File a defect for this failed verdict.
+  expect:
+    type: op_call
+    op: defect.file
+  budget: 4
+- id: workstream-defect-transition
+  area: workstream
+  family: defect.transition
+  prompt: Mark this defect fixed.
+  expect:
+    type: op_call
+    op: defect.transition
+  budget: 4
+- id: workstream-defect-triage
+  area: workstream
+  family: defect.triage
+  prompt: Triage this defect.
+  expect:
+    type: op_call
+    op: defect.triage
+  budget: 4
+- id: workstream-development-delivery
+  area: workstream
+  family: development.delivery
+  prompt: List the deliveries waiting on a person.
+  expect:
+    type: op_call
+    op: development.delivery.list
+  budget: 3
+- id: workstream-development-proposal
+  area: workstream
+  family: development.proposal
+  prompt: List the open proposals for this repository.
+  expect:
+    type: op_call
+    op: development.proposal.list
+  budget: 3
+- id: workstream-development-run
+  area: workstream
+  family: development.run
+  prompt: How is this implementation run going.
+  expect:
+    type: op_call
+    op: development.run.status
+  budget: 3
+- id: workstream-development-scm
+  area: workstream
+  family: development.scm
+  prompt: Poll the code host for quiet proposals.
+  expect:
+    type: op_call
+    op: development.scm.poll
+  budget: 4
+- id: workstream-harness-components
+  area: workstream
+  family: harness.components
+  prompt: Show this harness component.
+  expect:
+    type: op_call
+    op: harness.components.get
+  budget: 3
+- id: workstream-harness-evolution
+  area: workstream
+  family: harness.evolution
+  prompt: Report the harness evolution for this task.
+  expect:
+    type: op_call
+    op: harness.evolution.report
+  budget: 3
+- id: workstream-harness-lessons
+  area: workstream
+  family: harness.lessons
+  prompt: What did we learn about this deficiency.
+  expect:
+    type: op_call
+    op: harness.lessons.retrieve
+  budget: 3
+- id: workstream-harnesses-discovery
+  area: workstream
+  family: harnesses.discovery
+  prompt: How far has harness discovery got.
+  expect:
+    type: op_call
+    op: harnesses.discovery.status
+  budget: 3
+- id: workstream-harnesses-manifest
+  area: workstream
+  family: harnesses.manifest
+  prompt: Which harnesses are synced.
+  expect:
+    type: op_call
+    op: harnesses.manifest
+  budget: 3
+- id: workstream-sessions-browse
+  area: workstream
+  family: sessions.browse
+  prompt: List my recent harness sessions.
+  expect:
+    type: op_call
+    op: sessions.browse
+  budget: 3
+- id: workstream-sessions-costs
+  area: workstream
+  family: sessions.costs
+  prompt: What did my harness sessions cost.
+  expect:
+    type: op_call
+    op: sessions.costs
+  budget: 3
+- id: workstream-sessions-search
+  area: workstream
+  family: sessions.search
+  prompt: Find harness sessions matching this text.
+  expect:
+    type: op_call
+    op: sessions.search
+  budget: 3
+- id: workstream-workstream-checkpoint
+  area: workstream
+  family: workstream.checkpoint
+  prompt: Checkpoint my workstream.
+  expect:
+    type: op_call
+    op: workstream.checkpoint
+  budget: 4
+- id: workstream-workstream-detach
+  area: workstream
+  family: workstream.detach
+  prompt: Detach this session.
+  expect:
+    type: op_call
+    op: workstream.detach
+  budget: 4
+- id: workstream-workstream-get
+  area: workstream
+  family: workstream.get
+  prompt: Show my workstream.
+  expect:
+    type: op_call
+    op: workstream.get
+  budget: 3
+- id: workstream-workstream-list
+  area: workstream
+  family: workstream.list
+  prompt: List my workstreams.
+  expect:
+    type: op_call
+    op: workstream.list
+  budget: 3

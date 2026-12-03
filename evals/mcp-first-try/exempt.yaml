@@ -1,0 +1,4 @@
+# The closed exemption file (ARBORA-FLEET-R093.2). An entry names an operation family
+# that needs no task, with a reason and the owner row. It starts empty: every family
+# gets a task by extending the files under tasks/.
+exempt: []

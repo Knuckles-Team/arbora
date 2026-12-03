@@ -1,0 +1,11 @@
+tasks:
+  - id: records-read-a-stored-record
+    area: records
+    family: memory.read
+    prompt: Read the stored record named release-checklist and show me its value.
+    expect:
+      type: op_call
+      op: memory.read
+      params_match:
+        key: release-checklist
+    budget: 3

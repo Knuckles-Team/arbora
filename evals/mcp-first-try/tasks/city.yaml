@@ -1,0 +1,9 @@
+tasks:
+  - id: city-read-the-growth-rules
+    area: city
+    family: fleet.city
+    prompt: Show me how the city decides which buildings grow.
+    expect:
+      type: op_call
+      op: fleet.city.rules
+    budget: 3

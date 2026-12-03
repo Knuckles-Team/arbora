@@ -1,0 +1,11 @@
+tasks:
+  - id: workflows-run-a-workflow
+    area: workflows
+    family: workflows.run
+    prompt: Run the workflow named daily-digest.
+    expect:
+      type: op_call
+      op: workflows.run
+      params_match:
+        workflow_id: daily-digest
+    budget: 4
