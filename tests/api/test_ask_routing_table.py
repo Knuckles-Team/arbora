@@ -105,7 +105,14 @@ def test_validation_question_routes_to_the_engine_planner(
     assert resolution.params == {"text": question}
 
 
-@pytest.mark.spec("ARBORA-FLEET-R014.3")
+def _leading_op(resolution) -> str | None:
+    """The resolved op, or the head of the ranked candidates of an ambiguous call."""
+    if resolution.ambiguous:
+        return resolution.candidates[0].descriptor.id
+    return resolution.op
+
+
+@pytest.mark.spec("ARBORA-FLEET-R014.3", "ARBORA-FLEET-R092.3")
 @pytest.mark.parametrize(
     ("question", "op"),
     [
@@ -121,7 +128,10 @@ def test_a_question_that_names_an_op_still_routes_to_it(
     resolution = IntentResolver().resolve(
         "ask", question, ask_descriptors, scope_ref=None
     )
-    assert resolution.op == op
+    # ARBORA-FLEET-R092.3: the named op resolves when it leads by the intent margin;
+    # otherwise nothing runs and it heads the ranked candidates. Never the planner.
+    assert _leading_op(resolution) == op
+    assert resolution.op in (None, op)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R014.3")
