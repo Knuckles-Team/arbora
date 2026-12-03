@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from arbora.api.domain.fleet.lexical_floor import evidence
 from arbora.api.domain.fleet.ranking import (
     FLOOR_ONLY,
     RankCandidate,
@@ -68,8 +69,9 @@ _MIN_EVIDENCE = 0.05
 #: The clamp of ``top_k``, applied after the port's order (ARBORA-FLEET-R083.2).
 _TOP_K_CLAMP = 20
 _RANK_QUESTION = "catalog.operation_rank"
-#: Knob ``intent_margin`` (ARBORA-FLEET-R092.3): the evidence gap an operation needs
-#: over the next candidate for an intent to resolve to it alone.
+#: Knob ``intent_margin`` (ARBORA-FLEET-R092.3): the gap an operation needs over the
+#: next candidate for an intent to resolve to it alone. It reads the resolver's
+#: existing evidence flag (1.0 or 0.0); arbora adds no scorer and no second order.
 INTENT_MARGIN = 0.25
 #: Candidates an ambiguous intent returns, best first.
 CANDIDATE_LIMIT = 5
@@ -470,6 +472,7 @@ def _candidates_in_order(
     """
     wanted = frozenset(_tokens(intent))
     by_id = {item.id: item for item in pool}
+    reported = evidence(intent, ((i.id, i.id, _text(i)) for i in pool))
     out: list[Candidate] = []
     for index, op_id in enumerate(i for i in ordered.order if i in by_id):
         item = by_id[op_id]
@@ -477,9 +480,11 @@ def _candidates_in_order(
             set(_WORDS.findall(item.id.lower())) | set(_tokens(_text(item)))
         )
         engine_first = ordered.source == "medulla" and index == 0
-        coverage = len(shared) / len(wanted) if wanted else 0.0
-        score = 1.0 if engine_first else coverage
-        out.append(Candidate(item, score, tuple(sorted(shared))))
+        # The floor's own reported evidence (it scores here only through lexical_floor).
+        relevance = reported[op_id][0] if shared else 0.0
+        out.append(
+            Candidate(item, 1.0 if engine_first else relevance, tuple(sorted(shared)))
+        )
     return tuple(out[:limit])
 
 

@@ -199,7 +199,10 @@ def _misplaced_refusal(
 def _candidate_list(
     projection: MCPProjection, resolution: Any, described: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """At most five ranked candidates with their examples; nothing ran (R092.3)."""
+    """List the resolver's candidates, in the order the ranking port gave, with examples.
+
+    This only formats: it scores nothing and reorders nothing, and nothing ran (R092.3).
+    """
 
     by_id = {item["op"]: item for item in described}
     rows = []
