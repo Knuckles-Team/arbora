@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import Any
 
 import anyio
 import pytest
 from fastmcp import FastMCP
+from starlette.routing import Router
 
 from arbora.host_bindings import A2AAppExtension
 
@@ -17,9 +17,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-FLEET-R015")]
 
 
 def extension(lifespan: Any) -> A2AAppExtension:
-    return A2AAppExtension(
-        SimpleNamespace(router=SimpleNamespace(lifespan_context=lifespan))
-    )
+    return A2AAppExtension(Router(lifespan=lifespan))
 
 
 def leaves(exc: BaseException) -> list[BaseException]:
@@ -156,3 +154,31 @@ async def test_cancel_during_shutdown_joins_sdk_cleanup() -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert cleaned.is_set()
+
+
+class _LifespanApp:
+    """An ASGI application with no ``router``: the contract the SDK's gate serves."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        assert scope["type"] == "lifespan"
+        while True:
+            message = await receive()
+            if message["type"] == "lifespan.startup":
+                self.events.append("startup")
+                await send({"type": "lifespan.startup.complete"})
+            elif message["type"] == "lifespan.shutdown":
+                self.events.append("shutdown")
+                await send({"type": "lifespan.shutdown.complete"})
+                return
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.9")
+async def test_extension_drives_an_application_that_has_no_router_attribute() -> None:
+    app = _LifespanApp()
+    assert not hasattr(app, "router")
+    async with A2AAppExtension(app).lifespan():
+        assert app.events == ["startup"]
+    assert app.events == ["startup", "shutdown"]

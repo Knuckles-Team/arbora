@@ -237,9 +237,51 @@ class A2AAppExtension(ServerExtension):
             raise
 
     async def _own_lifespan(self, ready: asyncio.Event, stop: asyncio.Event) -> None:
-        async with self._app.router.lifespan_context(self._app):
+        """Drive the application's ASGI lifespan, the contract every SDK app serves.
+
+        The application call runs in its own task, so the scopes the SDK enters at
+        startup are exited by the same task at shutdown.
+        """
+        inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        started = asyncio.Event()
+
+        async def receive() -> dict[str, Any]:
+            return await inbox.get()
+
+        async def send(message: dict[str, Any]) -> None:
+            if message["type"] == "lifespan.startup.complete":
+                started.set()
+
+        inbox.put_nowait({"type": "lifespan.startup"})
+        serving = asyncio.create_task(
+            self._app(
+                {"type": "lifespan", "asgi": {"version": "3.0"}, "state": {}},
+                receive,
+                send,
+            )
+        )
+        try:
+            await self._until(serving, started.wait())
             ready.set()
-            await stop.wait()
+            await self._until(serving, stop.wait())
+            inbox.put_nowait({"type": "lifespan.shutdown"})
+            await serving
+        finally:
+            if not serving.done():
+                serving.cancel()
+            await asyncio.gather(serving, return_exceptions=True)
+
+    @staticmethod
+    async def _until(serving: asyncio.Task[None], event: Any) -> None:
+        """Wait for ``event``; raise the application's own failure if it ends first."""
+        waiting = asyncio.ensure_future(event)
+        try:
+            await asyncio.wait({serving, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            waiting.cancel()
+        if serving.done():
+            await serving
+            raise RuntimeError("the A2A application's lifespan ended early")
 
 
 def _engine_storage(engine_provider: Callable[[], Any]) -> Any:
