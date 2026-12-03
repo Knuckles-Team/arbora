@@ -66,12 +66,18 @@ class FakeCityState:
         # One durable simulated_at per revision, as the engine advances it.
         self.simulated_at = datetime.now(UTC) - timedelta(seconds=1)
 
+    def human_entity_id(self, *, tenant: str, subject: str) -> str:
+        """The one function that names a subject's human entity, on read and write."""
+        return f"human:{tenant}:{subject}"
+
     async def snapshot(self, *, tenant: str, context: Any) -> Any:
         self.calls.append({"method": "snapshot", "tenant": tenant})
         simulated_at = self.simulated_at
         entities = tuple(
             {
-                "id": f"entity:{subject}",
+                "id": FakeCityState.human_entity_id(
+                    self, tenant=tenant, subject=subject
+                ),
                 "kind": "human",
                 "x": self.positions.get(subject, {"x": 0.0, "y": 0.0})["x"],
                 "y": self.positions.get(subject, {"x": 0.0, "y": 0.0})["y"],
@@ -199,7 +205,11 @@ def _projection(services: Any) -> MCPProjection:
 
 
 def test_snapshot_is_revisioned_tenant_scoped_and_heartbeat_is_subject_bound() -> None:
-    """HTTP and MCP serve the revisioned snapshot; the heartbeat is subject-bound."""
+    """HTTP and MCP serve the revisioned snapshot; the heartbeat is subject-bound.
+
+    ARBORA-OPS-R915.2 adds ``self`` to every entity, true only for the caller's
+    own, so two viewers' entities now differ in that one key and no other.
+    """
     # person:three is admitted by the city state but never updated it, so its
     # stale write reaches the compare-and-set.
     port = FakeCityState(subjects=("person:one", "person:three"))
@@ -228,7 +238,7 @@ def test_snapshot_is_revisioned_tenant_scoped_and_heartbeat_is_subject_bound() -
     assert isinstance(theirs, OpResult), theirs
     assert theirs.value["value"]["revision"] == first.value["value"]["revision"]
 
-    # Two viewers differ only in which entity is their own.
+    # Two viewers differ only in which entity is their own (ARBORA-OPS-R915.2).
     def unmarked(result: Any) -> list[dict[str, Any]]:
         return [
             {k: v for k, v in e.items() if k != "self"}
@@ -507,8 +517,8 @@ def test_heartbeat_carries_activity_and_snapshot_marks_self() -> None:
     assert port.updates == 1
     # Only the caller's own entity is marked, over HTTP and over MCP.
     for caller_principal, expected in (
-        ("person:one", {"entity:person:one"}),
-        ("person:two", {"entity:person:two"}),
+        ("person:one", {"human:tenant:one:person:one"}),
+        ("person:two", {"human:tenant:one:person:two"}),
     ):
         read = asyncio.run(
             invoke(
@@ -535,7 +545,20 @@ def test_heartbeat_carries_activity_and_snapshot_marks_self() -> None:
         dispatch_verb("ask", projection, op="fleet.city.presence", params={})
     )
     entities = over_mcp["result"]["value"]["entities"]
-    assert {e["id"] for e in entities if e["self"]} == {"entity:person:two"}
+    assert {e["id"] for e in entities if e["self"]} == {"human:tenant:one:person:two"}
+    # A port that mints no human entity id marks nothing: no guessed convention.
+    object.__setattr__(port, "human_entity_id", None)
+    blind = asyncio.run(
+        invoke(
+            "fleet.city.presence",
+            {},
+            viewer(principal="person:one"),
+            Surface.HTTP,
+            services=services,
+        )
+    )
+    assert isinstance(blind, OpResult), blind
+    assert not any(e["self"] for e in blind.value["value"]["entities"])
     # Until the writer takes the fields, the heartbeat refuses them and writes nothing.
     old = FakeCityState()
     refused = asyncio.run(

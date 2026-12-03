@@ -106,6 +106,10 @@ class CityStatePort(Protocol):
         self, *, tenant: str, context: ExecutionContext
     ) -> CityStateSnapshot: ...
 
+    def human_entity_id(self, *, tenant: str, subject: str) -> str:
+        """The id of the subject's one ``human`` entity, as the writer names it."""
+        ...
+
     async def heartbeat(
         self,
         *,
@@ -306,27 +310,28 @@ async def handle_city_presence(
         computed_at=snapshot.simulated_at,
         fresh=age <= interval,
         entities=tuple(
-            e.model_copy(update={"is_self": _is_caller(e, context.caller)})
+            e.model_copy(update={"is_self": _is_caller(e, context.caller, port)})
             for e in snapshot.entities
         ),
     )
     return {"value": value.model_dump(mode="json", by_alias=True)}
 
 
-def human_entity_id(subject: str) -> str:
-    """The id of a subject's own human entity in the engine city state."""
-    return f"entity:{subject}"
+def _is_caller(entity: CityPresenceEntity, caller: Any, port: Any) -> bool:
+    """Whether the entity is the verified caller's own; the sandbox owns none.
 
-
-def _is_caller(entity: CityPresenceEntity, caller: Any) -> bool:
-    """Whether the entity is the verified caller's own; the sandbox owns none."""
+    The id of a subject's ``human`` entity is minted by the city-state port
+    (``human_entity_id``), the one function that also names the entity on write.
+    Arbora holds no id convention of its own: a port without the function marks
+    nothing (ARBORA-OPS-R915.2).
+    """
     principal = str(getattr(caller, "principal", "") or "")
     verified = getattr(caller, "principal_kind", "human") == "human"
-    return (
-        verified
-        and principal not in ("", "anonymous")
-        and entity.kind == "human"
-        and entity.id == human_entity_id(principal)
+    mint = getattr(port, "human_entity_id", None)
+    if not verified or principal in ("", "anonymous") or mint is None:
+        return False
+    return entity.kind == "human" and entity.id == mint(
+        tenant=str(caller.tenant), subject=principal
     )
 
 
