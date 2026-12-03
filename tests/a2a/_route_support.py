@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 
-__all__ = ["bind_route_decision", "bind_run_models"]
+__all__ = ["bind_route_decision", "bind_route_decision_on", "bind_run_models"]
 
 
-def bind_route_decision(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Answer the named-agent route question the way the served engine does.
+def bind_route_decision_on(host: Any) -> None:
+    """Answer the named-agent route question on ``host`` the way the served engine does.
 
     A message that names an agent is routed by the engine ``a2a_route`` decision
     (ARBORA-A2A-R016.5); the host's ``Decide`` port is unbound without an engine
@@ -22,18 +22,25 @@ def bind_route_decision(monkeypatch: pytest.MonkeyPatch) -> None:
     from arbora.mcp_server import host_context
     from tests.a2a.test_host_decision_served import HOST, SCHEMA, Engine
 
+    host_context.bind_a2a_decision(
+        host,
+        SimpleNamespace(
+            engine_send=Engine(),
+            decision_feature_schema=lambda tenant: SCHEMA,
+            decision_principal=lambda: HOST,
+        ),
+    )
+
+
+def bind_route_decision(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer the route question on every host the served app builds next."""
+    from arbora.mcp_server import host_context
+
     build = host_context.build_host_context
 
     def build_bound() -> Any:
         host = build()
-        host_context.bind_a2a_decision(
-            host,
-            SimpleNamespace(
-                engine_send=Engine(),
-                decision_feature_schema=lambda tenant: SCHEMA,
-                decision_principal=lambda: HOST,
-            ),
-        )
+        bind_route_decision_on(host)
         return host
 
     monkeypatch.setattr(host_context, "build_host_context", build_bound)
