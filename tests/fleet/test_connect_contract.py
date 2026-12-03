@@ -221,7 +221,7 @@ def make_onboarding(packs, monkeypatch, *, result=None, error=None):
     )
     onboarding = RecordingOnboarding(
         engine=engine,
-        session=types.SimpleNamespace(graph="g"),
+        session=types.SimpleNamespace(graph="g", tenant="tenant-a"),
         declarations=Declarations(),
         action_policies=ActionPolicies(),
         capture=capture,
