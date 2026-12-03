@@ -596,3 +596,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T782 [US1] ARBORA-OPS-R975 Peer tenant on `a2a.peer.list` and handoff events
 - [ ] T783 [US1] ARBORA-OPS-R976 Query events carry cited sources and coverage
 - [ ] T784 [US1] ARBORA-OPS-R977 Served operation `incidents.list`
+- [ ] T785 [US1] ARBORA-OPS-R978 The graph store addresses named graphs (rollup)
+- [ ] T786 [US1] ARBORA-OPS-R978.1 The graph parameter selects the graph store target
+- [ ] T787 [US1] ARBORA-OPS-R978.2 One graph store handler serves both target kinds
+- [ ] T788 [US1] ARBORA-OPS-R978.3 Prove each graph store verb addresses one named graph
