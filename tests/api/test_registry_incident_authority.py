@@ -29,6 +29,11 @@ def _engine_service(op: Any) -> str:
 
 @pytest.mark.spec("ARBORA-OPS-R069")
 def test_no_local_incident_writer() -> None:
+    """No local incident writer; ARBORA-OPS-R977 adds the one local incident read.
+
+    ``incidents.list`` only projects the incident list a connector declares and
+    holds no incident state, so it is the single non-engine incident operation.
+    """
     registry = get_registry()
     incident_ops = [
         op

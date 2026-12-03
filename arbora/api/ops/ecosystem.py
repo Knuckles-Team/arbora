@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
@@ -247,19 +248,28 @@ async def handle_widget_read(
     }
 
 
-class IncidentSource(Params):
-    """The incident source a connector declares (ARBORA-OPS-R977).
+@dataclass(frozen=True, slots=True)
+class IncidentSource:
+    """The incident source one connector declares (ARBORA-OPS-R977)."""
 
-    ``severity_map`` carries the connector's own urgency vocabulary to Arbora's
-    three severities; ``resolved_states`` names the source states that count as
-    resolved. ``fields`` renames the source's record keys when they differ.
-    """
+    server: str
+    tool: str
+    arguments: dict[str, Any]
+    records_path: str
+    keys: dict[str, str]
+    severity_map: dict[str, str]
+    resolved_states: tuple[str, ...]
 
-    server: str = Field(min_length=1, max_length=128)
-    tool: str = Field(min_length=1, max_length=256)
-    severity_map: dict[str, Literal["low", "medium", "high"]] = Field(min_length=1)
-    resolved_states: list[str] = Field(default_factory=list, max_length=32)
-    fields: dict[str, str] = Field(default_factory=dict, max_length=8)
+
+#: Ontology properties of the declared ``Incident`` mapping and the result key each fills.
+_PROPERTY_KEYS = {
+    "affectedSubject": "subject",
+    "state": "state",
+    "urgency": "urgency",
+    "openedAtMs": "opened_at_ms",
+}
+_INCIDENT_CLASS = "Incident"
+_SEVERITIES = frozenset({"low", "medium", "high"})
 
 
 class IncidentsListParams(Params):
@@ -285,59 +295,133 @@ class IncidentsListResult(Params):
     value: IncidentsPage
 
 
-def _incident_source(context: Any) -> IncidentSource:
-    raw = context.services.get("incident_source")
-    try:
-        return IncidentSource.model_validate(raw)
-    except ValidationError:
+def _local_name(iri: str | None) -> str:
+    return (iri or "").rsplit("#", 1)[-1].rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+
+
+def declared_incident_source(
+    declarations: Mapping[str, Any],
+) -> IncidentSource | None:
+    """The first connector (by server name) declaring an ``Incident`` source.
+
+    A source is the incident source when its schema mapping's ontology class is
+    ``Incident``. The record id is the source ``id_field``; subject, state,
+    urgency and opened-at come from the mapping fields that target the
+    properties ``affectedSubject``, ``state``, ``urgency`` and ``openedAtMs``.
+    The severity map and resolved states are the source's ``preset.incident``
+    entries ``severity_map`` and ``resolved_states``; a source without them
+    declares no usable incident source.
+    """
+    for server, declaration in sorted(declarations.items()):
+        for spec in declaration.sources:
+            mapping = declaration.schema_mappings.get(spec.record_type)
+            if mapping is None or _local_name(mapping.ontology_class) != (
+                _INCIDENT_CLASS
+            ):
+                continue
+            incident = (spec.preset or {}).get("incident")
+            if not isinstance(incident, Mapping):
+                continue
+            keys = {"incident_id": spec.id_field}
+            keys.update(
+                {
+                    _PROPERTY_KEYS[_local_name(target)]: field
+                    for field, target in mapping.fields.items()
+                    if _local_name(target) in _PROPERTY_KEYS
+                }
+            )
+            severity = incident.get("severity_map")
+            resolved = incident.get("resolved_states")
+            if (
+                set(keys) != {"incident_id", *_PROPERTY_KEYS.values()}
+                or not isinstance(severity, Mapping)
+                or not severity
+                or not set(severity.values()) <= _SEVERITIES
+                or not isinstance(resolved, list)
+            ):
+                continue
+            return IncidentSource(
+                server=server,
+                tool=spec.tools[0],
+                arguments=dict(spec.arguments),
+                records_path=spec.records_path,
+                keys=keys,
+                severity_map={str(k): str(v) for k, v in severity.items()},
+                resolved_states=tuple(str(v) for v in resolved),
+            )
+    return None
+
+
+async def _incident_source(context: Any) -> IncidentSource:
+    runner = context.services.get("ingest_runner")
+    declarations = getattr(runner, "declarations", None)
+    found = (
+        None
+        if declarations is None
+        else declared_incident_source(await declarations(context.caller))
+    )
+    if found is None:
         raise OperationRefused(
-            "UNAVAILABLE", {"reason": "no incident source is bound"}
-        ) from None
+            "UNAVAILABLE", {"reason": "no connector declares an incident source"}
+        )
+    return found
 
 
 def _incident(row: Mapping[str, Any], source: IncidentSource) -> IncidentItem | None:
     """One source record as an incident; a record with no id or urgency is not one."""
-    key = {name: source.fields.get(name, name) for name in _INCIDENT_FIELDS}
+    key = source.keys
     ident, urgency = row.get(key["incident_id"]), row.get(key["urgency"])
     severity = source.severity_map.get(str(urgency)) if urgency is not None else None
     if not ident or severity is None:
         return None
     opened = row.get(key["opened_at_ms"])
     subject = row.get(key["subject"])
-    return IncidentItem(
-        incident_id=str(ident),
-        subject=str(subject) if subject else None,
-        state=(
-            "resolved"
-            if str(row.get(key["state"])) in source.resolved_states
-            else "open"
-        ),
-        severity=severity,
-        opened_at_ms=(
-            opened if isinstance(opened, int) and not isinstance(opened, bool) else None
-        ),
+    return IncidentItem.model_validate(
+        {
+            "incident_id": str(ident),
+            "subject": str(subject) if subject else None,
+            "state": (
+                "resolved"
+                if str(row.get(key["state"])) in source.resolved_states
+                else "open"
+            ),
+            "severity": severity,
+            "opened_at_ms": (
+                opened
+                if isinstance(opened, int) and not isinstance(opened, bool)
+                else None
+            ),
+        }
     )
 
 
-_INCIDENT_FIELDS = ("incident_id", "subject", "state", "urgency", "opened_at_ms")
+def _at_path(payload: Any, path: str) -> Any:
+    """The value at a dotted ``records_path``; the payload itself when the path is empty."""
+    for part in filter(None, path.split(".")):
+        payload = payload.get(part) if isinstance(payload, Mapping) else None
+    return payload
 
 
 async def handle_incidents_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """The bound incident source's records, mapped, filtered and paged; none invented."""
-    source = _incident_source(context)
+    source = await _incident_source(context)
     reply = await invoke_registered(
         context,
         "fleet.call",
-        {"server": source.server, "tool": source.tool, "arguments": {}},
+        {
+            "server": source.server,
+            "tool": source.tool,
+            "arguments": dict(source.arguments),
+        },
     )
     value = _unwrap(reply)
     if _failed(value):
         raise OperationRefused("UNAVAILABLE", {"reason": "the incident source failed"})
     incidents = [
         item
-        for row in project_rows(value)
+        for row in project_rows(_at_path(_decoded(value), source.records_path))
         if (item := _incident(row, source)) is not None
     ]
     wanted = params.get("state")
