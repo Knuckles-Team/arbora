@@ -19,6 +19,7 @@ from arbora.access.credential_use import (
     CredentialUseRequest,
     resolve_credential,
 )
+from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 
 __all__ = ["CredentialReuse", "bind_credential_reuse"]
@@ -74,6 +75,22 @@ class CredentialReuse:
         return {"Authorization": f"Bearer {token}"}
 
 
+def _configured_vault() -> Any:
+    """The host secret store, or ``None`` when no store is configured."""
+    if not read_env("SECRETS_VAULT_URL"):
+        return None
+    from arbora.security.secrets import create_secrets_client
+
+    return create_secrets_client()
+
+
+def _vault_for(ask: Any, vault: Any) -> Any:
+    """The store the ports bind: none without an engine decision seam."""
+    if ask is None:
+        return None
+    return vault if vault is not None else _configured_vault()
+
+
 def bind_credential_reuse(
     fleet: Any,
     invocation: Any,
@@ -83,19 +100,20 @@ def bind_credential_reuse(
 ) -> bool:
     """Bind the fleet's reuse ports from the served invocation; ``False`` without an engine.
 
+    Without a ``vault`` and without a configured secret store (``SECRETS_VAULT_URL``)
+    nothing binds and the fleet's credential bearer stays unbound, so a no-auth
+    sandbox boots without the vault client library.
+
     ``invocation.decide_ask`` is the engine ``Decide`` seam of the host, ``vault`` the host
     secret store and ``providers(provider_id)`` the declared provider block.
     """
     ask = getattr(invocation, "decide_ask", None)
-    if ask is None:
+    vault = _vault_for(ask, vault)
+    if vault is None:
         return False
     from arbora.access.host_ports import credential_ports_for_host
     from arbora.fleet.credential_bridge import BrokerPkceBridge
 
-    if vault is None:
-        from arbora.security.secrets import create_secrets_client
-
-        vault = create_secrets_client()
     if providers is None:
         providers = functools.partial(_declared_provider, config=fleet.config)
     bridge = BrokerPkceBridge(fleet.oauth_brokers, providers)
