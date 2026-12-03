@@ -2962,3 +2962,162 @@ arbora:EvalRunMachine_queued-fail-failed a owl:Class ;
     :fromState arbora:EvalRunQueued ;
     :toState arbora:EvalRunFailed ;
     :firedBy arbora:EvalRunMachine_Event_fail .
+
+
+# ---------------------------------------------------------------------------
+# Local sandbox run (ARBORA-DEPLOY-R019.6).
+# Python: SandboxState, SandboxEvent, EDGES in arbora/deployment/sandbox_run.py.
+# ---------------------------------------------------------------------------
+
+arbora:SandboxRunMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Local sandbox run" ;
+    rdfs:comment "One local no-auth sandbox: Idle until start, Starting while the stack comes up, Running when it serves, Driving while a scenario replays, Stopping on teardown, Failed after a refused step. Failed leaves only by stop." ;
+    :initialState arbora:SandboxRunIdle ;
+    :hasState arbora:SandboxRunIdle ,
+        arbora:SandboxRunStarting ,
+        arbora:SandboxRunRunning ,
+        arbora:SandboxRunDriving ,
+        arbora:SandboxRunStopping ,
+        arbora:SandboxRunFailed .
+
+arbora:SandboxRunState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Sandbox run state" .
+
+arbora:SandboxRunTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Sandbox run transition" .
+
+arbora:SandboxRunEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Sandbox run event" .
+
+arbora:SandboxRunTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Sandbox run transition refused" ;
+    rdfs:comment "SandboxTransitionRefused, code SANDBOX_TRANSITION_REFUSED, fields machine (SandboxRun), from_state and event. The run state does not change." .
+
+arbora:SandboxRunIdle a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Idle" .
+
+arbora:SandboxRunStarting a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Starting" .
+
+arbora:SandboxRunRunning a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Running" .
+
+arbora:SandboxRunDriving a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Driving" .
+
+arbora:SandboxRunStopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Stopping" .
+
+arbora:SandboxRunFailed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Failed" .
+
+arbora:SandboxRunMachine_Event_start a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "start" .
+
+arbora:SandboxRunMachine_Event_ready a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "ready" .
+
+arbora:SandboxRunMachine_Event_drive a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "drive" .
+
+arbora:SandboxRunMachine_Event_drive_done a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "drive_done" .
+
+arbora:SandboxRunMachine_Event_stop a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "stop" .
+
+arbora:SandboxRunMachine_Event_stopped a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "stopped" .
+
+arbora:SandboxRunMachine_Event_fail a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "fail" .
+
+arbora:SandboxRunMachine_idle-start-starting a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunIdle ;
+    :toState arbora:SandboxRunStarting ;
+    :firedBy arbora:SandboxRunMachine_Event_start .
+
+arbora:SandboxRunMachine_starting-ready-running a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStarting ;
+    :toState arbora:SandboxRunRunning ;
+    :firedBy arbora:SandboxRunMachine_Event_ready .
+
+arbora:SandboxRunMachine_starting-fail-failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStarting ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
+
+arbora:SandboxRunMachine_running-drive-driving a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunRunning ;
+    :toState arbora:SandboxRunDriving ;
+    :firedBy arbora:SandboxRunMachine_Event_drive .
+
+arbora:SandboxRunMachine_driving-drive_done-running a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunDriving ;
+    :toState arbora:SandboxRunRunning ;
+    :firedBy arbora:SandboxRunMachine_Event_drive_done .
+
+arbora:SandboxRunMachine_running-fail-failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunRunning ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
+
+arbora:SandboxRunMachine_driving-fail-failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunDriving ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
+
+arbora:SandboxRunMachine_running-stop-stopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunRunning ;
+    :toState arbora:SandboxRunStopping ;
+    :firedBy arbora:SandboxRunMachine_Event_stop .
+
+arbora:SandboxRunMachine_driving-stop-stopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunDriving ;
+    :toState arbora:SandboxRunStopping ;
+    :firedBy arbora:SandboxRunMachine_Event_stop .
+
+arbora:SandboxRunMachine_failed-stop-stopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunFailed ;
+    :toState arbora:SandboxRunStopping ;
+    :firedBy arbora:SandboxRunMachine_Event_stop .
+
+arbora:SandboxRunMachine_stopping-stopped-idle a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStopping ;
+    :toState arbora:SandboxRunIdle ;
+    :firedBy arbora:SandboxRunMachine_Event_stopped .
+
+arbora:SandboxRunMachine_stopping-fail-failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStopping ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
