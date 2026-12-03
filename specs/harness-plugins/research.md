@@ -91,3 +91,11 @@ The owner took the default of every decision. The rows above are written to thes
 
 - `opencode` 2.2.5 loads `Plugin.define` modules from `<config>/opencode/plugins/<name>/`. Its plugin context holds `mcp` with `list`, `transform` and `reload` only, so a hook cannot call a tool of a connected MCP server. R006.3 uses the hook runner.
 - `claude-code` `mcp_tool` hooks substitute `${path}` in string values of `input` and never start an OAuth flow.
+
+## Headless harness runs (2026-12-03)
+
+- Both harness command lines install and run headless in CI at pinned versions: `claude-code` 2.1.335 from npm, `opencode` 2.4.3 from the v2 installer script (the v1 installer and the v1 npm package refuse a 2.x version).
+- No model credential exists in the repository secrets, so a prompt-driven `find` run cannot execute in CI. The proof is the harness's own report that the installed plugin's door connected: `claude mcp list` for `claude-code`, `opencode mcp list` for `opencode`. A configured credential adds the prompt run; it is not required.
+- `claude-code` installs an `npm` source only from the default registry, so the test sets the default registry to a loopback one. It needs `MCP_TIMEOUT` raised: the first start of the local door boots its engine and takes longer than the 30-second default.
+- `opencode` 2.4.3 differs from 2.2.5: the config key is `plugins`; the background service uses one fixed port per user, so the test gives the clean home its own; `mcp list` shows plugin-registered servers only once the service has loaded the plugin; its MCP client probes for the 2026-07-28 revision first and the door then refuses the handshake on that connection, so the entry names `protocol: legacy`; the entry's `timeout` is an object, `{startup}`, and the default wait is five seconds.
+

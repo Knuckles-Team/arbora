@@ -111,8 +111,10 @@ def main() -> None:
     from arbora.identity.ports import IdentityLifecycle
     from arbora.mcp_server.browser_composition import configured_browser_boundary
     from arbora.mcp_server.browser_dispatch import dispatch_browser_request
+    from arbora.mcp_server.local_door import select_local_door
     from arbora.mcp_server.server import mcp_server
 
+    select_local_door(sys.argv[1:])
     mcp_server(
         browser_boundary_factory=partial(
             configured_browser_boundary, request_dispatch=dispatch_browser_request

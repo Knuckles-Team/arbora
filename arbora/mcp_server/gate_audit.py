@@ -15,7 +15,8 @@ from arbora.pin_lag.gates import inactive_gate_lines, inactive_gates
 
 __all__ = ["GATE_INACTIVE_OP", "gate_inactive_event", "gate_inactive_startup"]
 
-#: The audit operation of the event; the inactive gate names follow after a colon.
+#: The audit operation of the event; the inactive gate names follow after a colon,
+#: joined with ``/`` (the engine's audit tokens admit no comma).
 GATE_INACTIVE_OP = "host.gate_inactive"
 
 #: Joins the gate names inside the operation token. The engine admits an audit

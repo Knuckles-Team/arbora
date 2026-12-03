@@ -10,6 +10,7 @@ import yaml
 from arbora.harness_plugins.cli import PACKAGES
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/release.yml"
+INSTALL = Path(__file__).resolve().parents[2] / ".github/workflows/harness-install.yml"
 LANE = "Knuckles-Team/pipelines/.github/workflows/npm_pipeline.yml@main"
 
 
@@ -35,3 +36,27 @@ def test_release_builds_and_publishes_both_plugin_packages() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "npm publish" not in text and "NODE_AUTH_TOKEN" not in text
     assert job["secrets"] == {"NPM_TOKEN": "${{ secrets.NPM_TOKEN }}"}
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R018.4")
+def test_harness_install_workflow_runs_both_harnesses_and_fails_on_skip() -> None:
+    document = yaml.safe_load(INSTALL.read_text(encoding="utf-8"))
+    triggers = document[True]  # YAML reads the bare key `on` as a boolean
+    assert triggers["push"]["branches"] == ["main"]
+    assert "workflow_dispatch" in triggers and "workflow_call" in triggers
+    assert document["permissions"] == {"contents": "read"}
+    job = document["jobs"]["install"]
+    legs = job["strategy"]["matrix"]["include"]
+    assert sorted(leg["harness"] for leg in legs) == sorted(PACKAGES)
+    # The command lines are pinned to a version, never a floating tag.
+    env = job["env"]
+    assert (
+        env["CLAUDE_CODE_VERSION"][0].isdigit() and env["OPENCODE_VERSION"][0].isdigit()
+    )
+    text = INSTALL.read_text(encoding="utf-8")
+    assert "tests/harness_plugins/test_harness_install_served.py" in text
+    assert "npm publish" not in text and "NODE_AUTH_TOKEN" not in text
+    # A skipped or missing test fails the job rather than passing as green.
+    last = job["steps"][-1]
+    assert "Fail on a skipped" in last["name"] and "skipped" in last["run"]
+    assert "raise SystemExit" in last["run"]

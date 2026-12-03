@@ -105,7 +105,8 @@ def test_local_door_entry_per_profile_has_no_url_or_oauth(
     assert entry == {
         "type": "local",
         "command": ["arbora", "--transport", "stdio"],
-        "enabled": True,
+        "protocol": "legacy",
+        "timeout": {"startup": 120000},
     }
     tree = tmp_path / "opencode"
     render(spec, tree)
