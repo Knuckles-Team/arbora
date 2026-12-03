@@ -2873,3 +2873,92 @@ arbora:ChildBreakerMachine_half_open-recover-closed a owl:Class ;
     :fromState arbora:ChildBreakerHalfOpen ;
     :toState arbora:ChildBreakerClosed ;
     :firedBy arbora:ChildBreakerMachine_Event_recover .
+
+
+# ---------------------------------------------------------------------------
+# First-try eval run (ARBORA-FLEET-R094.5).
+# Python: RunState, RunEvent, RUN_EDGES in arbora/evals/run_machine.py.
+# ---------------------------------------------------------------------------
+
+arbora:EvalRunMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "First-try eval run" ;
+    rdfs:comment "One run of the first-try suite: queued until the sandbox target is accepted, running while the tasks execute, then scored. A typed refusal before scoring fails the run. Scored and failed are terminal; a release verdict reads the scored report." ;
+    :initialState arbora:EvalRunQueued ;
+    :hasState arbora:EvalRunQueued ,
+        arbora:EvalRunRunning ,
+        arbora:EvalRunScored ,
+        arbora:EvalRunFailed .
+
+arbora:EvalRunState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Eval run state" .
+
+arbora:EvalRunTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunState, :TerminalState ;
+    rdfs:label "Eval run terminal state" .
+
+arbora:EvalRunTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Eval run transition" .
+
+arbora:EvalRunEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Eval run event" .
+
+arbora:EvalRunTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Eval run transition refused" ;
+    rdfs:comment "IllegalRunTransition, code ILLEGAL_TRANSITION, fields machine (eval_run), from_state and event. The run state does not change." .
+
+arbora:EvalRunQueued a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunState ;
+    :storedForm "queued" .
+
+arbora:EvalRunRunning a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunState ;
+    :storedForm "running" .
+
+arbora:EvalRunScored a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunTerminalState ;
+    :storedForm "scored" .
+
+arbora:EvalRunFailed a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunTerminalState ;
+    :storedForm "failed" .
+
+arbora:EvalRunMachine_Event_start a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunEvent ;
+    :storedForm "start" .
+
+arbora:EvalRunMachine_Event_score a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunEvent ;
+    :storedForm "score" .
+
+arbora:EvalRunMachine_Event_fail a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunEvent ;
+    :storedForm "fail" .
+
+arbora:EvalRunMachine_queued-start-running a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunTransition ;
+    :fromState arbora:EvalRunQueued ;
+    :toState arbora:EvalRunRunning ;
+    :firedBy arbora:EvalRunMachine_Event_start .
+
+arbora:EvalRunMachine_running-score-scored a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunTransition ;
+    :fromState arbora:EvalRunRunning ;
+    :toState arbora:EvalRunScored ;
+    :firedBy arbora:EvalRunMachine_Event_score .
+
+arbora:EvalRunMachine_running-fail-failed a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunTransition ;
+    :fromState arbora:EvalRunRunning ;
+    :toState arbora:EvalRunFailed ;
+    :firedBy arbora:EvalRunMachine_Event_fail .
+
+arbora:EvalRunMachine_queued-fail-failed a owl:Class ;
+    rdfs:subClassOf arbora:EvalRunTransition ;
+    :fromState arbora:EvalRunQueued ;
+    :toState arbora:EvalRunFailed ;
+    :firedBy arbora:EvalRunMachine_Event_fail .
