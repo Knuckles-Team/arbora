@@ -19,11 +19,9 @@ from arbora.api.ops import ecosystem
 MAPPING = SchemaMapping(
     ontology_class="https://example.test/ontology#Incident",
     fields={
-        "sys_id": "ex:incidentId",
-        "service": "ex:affectedSubject",
-        "state": "ex:state",
-        "urgency": "ex:urgency",
-        "opened": "ex:openedAtMs",
+        "service": "affectsConfigurationItem",
+        "state": "incidentState",
+        "urgency": "priority",
     },
 )
 
@@ -111,6 +109,8 @@ async def test_incidents_list_maps_severity_and_filters_by_state(
     assert (
         page["items"][1]["subject"] is None and page["items"][0]["subject"] == "svc-a"
     )
+    # No core term holds an incident's opening time yet: it is null, not guessed.
+    assert {i["opened_at_ms"] for i in page["items"]} == {None}
     assert page["next_cursor"] is None
     # The call is the declared tool with the declared fixed arguments.
     assert context.calls[0] == (

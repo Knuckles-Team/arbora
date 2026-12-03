@@ -262,11 +262,13 @@ class IncidentSource:
 
 
 #: Ontology properties of the declared ``Incident`` mapping and the result key each fills.
+#: Existing core terms only: ``:affectsConfigurationItem`` and ``:incidentState``
+#: (archimate-v1.ttl) and ``:priority`` (sdd-v1.ttl). No core term holds an
+#: incident's opening time yet, so ``opened_at_ms`` is null (ARBORA-OPS-R977).
 _PROPERTY_KEYS = {
-    "affectedSubject": "subject",
-    "state": "state",
-    "urgency": "urgency",
-    "openedAtMs": "opened_at_ms",
+    "affectsConfigurationItem": "subject",
+    "incidentState": "state",
+    "priority": "urgency",
 }
 _INCIDENT_CLASS = "Incident"
 _SEVERITIES = frozenset({"low", "medium", "high"})
@@ -306,8 +308,8 @@ def declared_incident_source(
 
     A source is the incident source when its schema mapping's ontology class is
     ``Incident``. The record id is the source ``id_field``; subject, state,
-    urgency and opened-at come from the mapping fields that target the
-    properties ``affectedSubject``, ``state``, ``urgency`` and ``openedAtMs``.
+    and urgency come from the mapping fields that target the
+    properties ``affectsConfigurationItem``, ``incidentState`` and ``priority``.
     The severity map and resolved states are the source's ``preset.incident``
     entries ``severity_map`` and ``resolved_states``; a source without them
     declares no usable incident source.
@@ -374,7 +376,6 @@ def _incident(row: Mapping[str, Any], source: IncidentSource) -> IncidentItem | 
     severity = source.severity_map.get(str(urgency)) if urgency is not None else None
     if not ident or severity is None:
         return None
-    opened = row.get(key["opened_at_ms"])
     subject = row.get(key["subject"])
     return IncidentItem.model_validate(
         {
@@ -386,11 +387,7 @@ def _incident(row: Mapping[str, Any], source: IncidentSource) -> IncidentItem | 
                 else "open"
             ),
             "severity": severity,
-            "opened_at_ms": (
-                opened
-                if isinstance(opened, int) and not isinstance(opened, bool)
-                else None
-            ),
+            "opened_at_ms": None,
         }
     )
 
@@ -426,7 +423,7 @@ async def handle_incidents_list(
     ]
     wanted = params.get("state")
     incidents = [i for i in incidents if wanted is None or i.state == wanted]
-    incidents.sort(key=lambda i: (-(i.opened_at_ms or 0), i.incident_id))
+    incidents.sort(key=lambda i: i.incident_id)
     start = int(params.get("cursor") or 0)
     limit = int(params.get("limit") or 50)
     end = start + limit
