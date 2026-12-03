@@ -64,3 +64,47 @@ def test_mcp_entry_names_native_client_and_profile_callback(skill_root: Path) ->
         assert spec.door.callback == profile(harness).callback
         assert spec.door.callback_port == profile(harness).callback_port
         assert not any("token" in repr(v).lower() for v in vars(spec.door).values())
+
+
+def _mcp(path: Path) -> dict:
+    import json
+
+    return json.loads((path / ".mcp.json").read_text())["mcpServers"]["arbora"]
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.1")
+def test_no_endpoint_selects_the_local_stdio_door(
+    home: Path, skill_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from arbora.harness_plugins import cli
+    from arbora.harness_plugins.compose import LocalDoor
+
+    spec = compose_bundle(profile("claude-code"), skill_roots=[skill_root])
+    assert spec.door == LocalDoor("arbora", ("--transport", "stdio"))
+    for harness in ("claude-code", "grok"):
+        assert cli.main(["bundle", "--harness", harness, "--print-path"]) == 0
+        server = _mcp(Path(capsys.readouterr().out.strip()))
+        assert server == {"command": "arbora", "args": ["--transport", "stdio"]}
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.1")
+def test_endpoint_flag_beats_the_layer_key(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from arbora.harness_plugins import cli
+
+    layer = home / ".arbora" / "bundle.toml"
+    layer.parent.mkdir(parents=True)
+    layer.write_text('[door]\nurl = "https://layer.example.test"\n')
+
+    def url(*extra: str) -> str:
+        argv = ["bundle", "--harness", "claude-code", "--print-path", *extra]
+        assert cli.main(argv) == 0
+        return _mcp(Path(capsys.readouterr().out.strip()))["url"]
+
+    assert url() == "https://layer.example.test/mcp"
+    assert url("--endpoint", ENDPOINT) == ENDPOINT + "/mcp"
+    layer.unlink()
+    layer.parent.rmdir()
+    assert cli.main(["bundle", "--harness", "claude-code", "--print-path"]) == 0
+    assert "url" not in _mcp(Path(capsys.readouterr().out.strip()))

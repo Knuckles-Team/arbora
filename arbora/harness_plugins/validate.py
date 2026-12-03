@@ -57,9 +57,13 @@ def validate_tree(harness: str, root: Path) -> list[str]:
         problems.append("no skills")
     if harness == "opencode":
         bundle = _json(root / "bundle.json")
-        if (
-            bundle["door"]["clientId"] != NATIVE_CLIENT_ID
-            or bundle["door"]["redirectUri"] != prof.callback
+        door = bundle["door"]
+        if "command" in door:
+            if "url" in door or "clientId" in door:
+                problems.append("local door names a URL or a client")
+        elif (
+            door.get("clientId") != NATIVE_CLIENT_ID
+            or door.get("redirectUri") != prof.callback
         ):
             problems.append("door does not name the native client and callback")
         if sorted(bundle["skills"]) != skills:
@@ -68,7 +72,10 @@ def validate_tree(harness: str, root: Path) -> list[str]:
             problems.append("missing server.ts")
         return problems
     server = _json(root / ".mcp.json")["mcpServers"].get(SERVER_NAME, {})
-    if server.get("oauth", {}).get("clientId") != NATIVE_CLIENT_ID:
+    if "command" in server:
+        if set(server) - {"command", "args"}:
+            problems.append("local door entry carries a URL, a client or a header")
+    elif server.get("oauth", {}).get("clientId") != NATIVE_CLIENT_ID:
         problems.append("door entry does not name the native client")
     if "Authorization" in json.dumps(server) or "headers" in server:
         problems.append("door entry carries a header")

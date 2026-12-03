@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from arbora.core.harness_profiles import HarnessProfile, Lifecycle
+from arbora.fleet.coverage import RegisteredConnector
 
 #: The skills every bundle carries (``US-CONTENT-R007``).
 DOOR_SKILLS: tuple[str, ...] = ("canopy", "session-handoff")
@@ -23,6 +24,9 @@ MCP_PATH = "/mcp"
 HOSTED_FILES: tuple[str, ...] = ("connection.md", "playbook.md")
 SERVER_NAME = "arbora"
 PLUGIN_NAME = "arbora"
+#: The console script a local door starts, and the arguments that select stdio.
+LOCAL_COMMAND = "arbora"
+LOCAL_ARGS: tuple[str, ...] = ("--transport", "stdio")
 
 
 class SkillMissing(LookupError):
@@ -30,11 +34,24 @@ class SkillMissing(LookupError):
 
 
 @dataclass(frozen=True)
-class DoorEntry:
+class LocalDoor:
+    """The door as a stdio child of the harness: no network, no credential (R016.1)."""
+
+    command: str = LOCAL_COMMAND
+    args: tuple[str, ...] = LOCAL_ARGS
+
+
+@dataclass(frozen=True)
+class RemoteDoor:
+    """The streamable HTTP door of a remote arbora, signed in through OAuth (R003.1)."""
+
     url: str
     client_id: str
     callback: str
     callback_port: int | None
+
+
+Door = LocalDoor | RemoteDoor
 
 
 @dataclass(frozen=True)
@@ -69,7 +86,7 @@ class HookIntent:
 @dataclass(frozen=True)
 class BundleSpec:
     profile_id: str
-    door: DoorEntry
+    door: Door
     skills: tuple[SkillRef, ...]
     agents: tuple[AgentDef, ...]
     commands: tuple[CommandDef, ...]
@@ -81,6 +98,8 @@ class BundleSpec:
     #: The role persona and the digest of its load set (R014).
     persona: str | None = None
     load_set_digest: str | None = None
+    #: The registry the connector recipe is generated from (R016.5).
+    connectors: tuple[RegisteredConnector, ...] = ()
 
 
 HOOK_INTENTS: tuple[HookIntent, ...] = (
@@ -114,9 +133,14 @@ COMMANDS: tuple[CommandDef, ...] = (
 )
 
 
-def door_entry(profile: HarnessProfile, base_url: str) -> DoorEntry:
-    """The door MCP entry: the profile's client and its fixed callback."""
-    return DoorEntry(
+def door_entry(profile: HarnessProfile, base_url: str | None) -> Door:
+    """The door MCP entry: local over stdio, or the profile's remote client and callback.
+
+    A bundle names a remote door only when an endpoint is given (R016.1).
+    """
+    if not base_url:
+        return LocalDoor()
+    return RemoteDoor(
         url=base_url.rstrip("/") + MCP_PATH,
         client_id=profile.client_id,
         callback=profile.callback,
@@ -152,7 +176,7 @@ def find_skills(names: Iterable[str], roots: Sequence[Path]) -> tuple[SkillRef, 
 def compose_bundle(
     profile: HarnessProfile,
     *,
-    base_url: str,
+    base_url: str | None = None,
     skills: Sequence[str] = (),
     agents: Sequence[AgentDef] = (),
     skill_roots: Sequence[Path] | None = None,
@@ -188,8 +212,10 @@ __all__ = [
     "AgentDef",
     "BundleSpec",
     "CommandDef",
-    "DoorEntry",
+    "Door",
     "HookIntent",
+    "LocalDoor",
+    "RemoteDoor",
     "SkillMissing",
     "SkillRef",
     "compose_bundle",

@@ -4,8 +4,8 @@
 // never committed. The renderer writes bundle.json beside this module; this
 // file holds no endpoint, host, path or credential.
 //
-// setup() registers the door MCP server (native client, fixed loopback
-// callback), the bundle skills and the handoff/resume commands. The session
+// setup() registers the door MCP server (a local stdio child, or the remote
+// door with the native client and its fixed loopback callback), the bundle skills and the handoff/resume commands. The session
 // hooks reach the workstream operations through the arbora hook runner, which
 // signs in with the `arbora plugin login` credential. A failed call adds no
 // context and never blocks the session.
@@ -15,7 +15,13 @@ import { spawn } from "node:child_process"
 
 type Bundle = {
   harness: string
-  door: { name: string; url: string; clientId: string; redirectUri: string }
+  door: {
+    name: string
+    command?: string[]
+    url?: string
+    clientId?: string
+    redirectUri?: string
+  }
   skills: string[]
   commands: { name: string; description: string; template: string }[]
   hooks: Record<string, string>
@@ -81,11 +87,17 @@ export default Plugin.define({
   id: "arbora",
   async setup(ctx: any) {
     ctx.mcp.transform((editor: any) => {
-      editor.set(bundle.door.name, {
-        type: "remote",
-        url: bundle.door.url,
-        oauth: { clientId: bundle.door.clientId, redirectUri: bundle.door.redirectUri },
-      })
+      // A bundle with no endpoint starts the door as a local stdio child.
+      editor.set(
+        bundle.door.name,
+        bundle.door.command
+          ? { type: "local", command: bundle.door.command, enabled: true }
+          : {
+              type: "remote",
+              url: bundle.door.url,
+              oauth: { clientId: bundle.door.clientId, redirectUri: bundle.door.redirectUri },
+            },
+      )
     })
     ctx.skill.transform((editor: any) => {
       for (const name of bundle.skills) {
