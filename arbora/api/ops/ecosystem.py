@@ -19,9 +19,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
@@ -247,6 +247,112 @@ async def handle_widget_read(
     }
 
 
+class IncidentSource(Params):
+    """The incident source a connector declares (ARBORA-OPS-R977).
+
+    ``severity_map`` carries the connector's own urgency vocabulary to Arbora's
+    three severities; ``resolved_states`` names the source states that count as
+    resolved. ``fields`` renames the source's record keys when they differ.
+    """
+
+    server: str = Field(min_length=1, max_length=128)
+    tool: str = Field(min_length=1, max_length=256)
+    severity_map: dict[str, Literal["low", "medium", "high"]] = Field(min_length=1)
+    resolved_states: list[str] = Field(default_factory=list, max_length=32)
+    fields: dict[str, str] = Field(default_factory=dict, max_length=8)
+
+
+class IncidentsListParams(Params):
+    state: Literal["open", "resolved"] | None = None
+    cursor: str | None = Field(default=None, max_length=64, pattern=r"^[0-9]+$")
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class IncidentItem(Params):
+    incident_id: str
+    subject: str | None
+    state: Literal["open", "resolved"]
+    severity: Literal["low", "medium", "high"]
+    opened_at_ms: int | None
+
+
+class IncidentsPage(Params):
+    items: list[IncidentItem]
+    next_cursor: str | None
+
+
+class IncidentsListResult(Params):
+    value: IncidentsPage
+
+
+def _incident_source(context: Any) -> IncidentSource:
+    raw = context.services.get("incident_source")
+    try:
+        return IncidentSource.model_validate(raw)
+    except ValidationError:
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "no incident source is bound"}
+        ) from None
+
+
+def _incident(row: Mapping[str, Any], source: IncidentSource) -> IncidentItem | None:
+    """One source record as an incident; a record with no id or urgency is not one."""
+    key = {name: source.fields.get(name, name) for name in _INCIDENT_FIELDS}
+    ident, urgency = row.get(key["incident_id"]), row.get(key["urgency"])
+    severity = source.severity_map.get(str(urgency)) if urgency is not None else None
+    if not ident or severity is None:
+        return None
+    opened = row.get(key["opened_at_ms"])
+    subject = row.get(key["subject"])
+    return IncidentItem(
+        incident_id=str(ident),
+        subject=str(subject) if subject else None,
+        state=(
+            "resolved"
+            if str(row.get(key["state"])) in source.resolved_states
+            else "open"
+        ),
+        severity=severity,
+        opened_at_ms=(
+            opened if isinstance(opened, int) and not isinstance(opened, bool) else None
+        ),
+    )
+
+
+_INCIDENT_FIELDS = ("incident_id", "subject", "state", "urgency", "opened_at_ms")
+
+
+async def handle_incidents_list(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """The bound incident source's records, mapped, filtered and paged; none invented."""
+    source = _incident_source(context)
+    reply = await invoke_registered(
+        context,
+        "fleet.call",
+        {"server": source.server, "tool": source.tool, "arguments": {}},
+    )
+    value = _unwrap(reply)
+    if _failed(value):
+        raise OperationRefused("UNAVAILABLE", {"reason": "the incident source failed"})
+    incidents = [
+        item
+        for row in project_rows(value)
+        if (item := _incident(row, source)) is not None
+    ]
+    wanted = params.get("state")
+    incidents = [i for i in incidents if wanted is None or i.state == wanted]
+    incidents.sort(key=lambda i: (-(i.opened_at_ms or 0), i.incident_id))
+    start = int(params.get("cursor") or 0)
+    limit = int(params.get("limit") or 50)
+    end = start + limit
+    page = IncidentsPage(
+        items=incidents[start:end],
+        next_cursor=str(end) if end < len(incidents) else None,
+    )
+    return {"value": page.model_dump(mode="json")}
+
+
 def _degraded(context: Any, key: tuple[str, str], widget: str) -> dict[str, Any]:
     return {
         "rows": _last_rows(context).get(key),
@@ -266,6 +372,15 @@ def operations() -> tuple[OpSpec, ...]:
             result=WidgetRows,
             handler="arbora.api.ops.ecosystem.handle_widget_read",
             scope=SCOPE,
+        ),
+        build_read_op(
+            op_id="incidents.list",
+            summary="List incidents from the bound incident source",
+            examples=("list open incidents",),
+            params=IncidentsListParams,
+            result=IncidentsListResult,
+            handler="arbora.api.ops.ecosystem.handle_incidents_list",
+            scope="kg:read",
         ),
     )
 
