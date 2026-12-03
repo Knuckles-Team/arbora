@@ -26,7 +26,7 @@ Consumer: arbora ARBORA-OPS-R960.12
 ## Authoritative types
 
 - `crates/medulla-protocol-types/src/result_contract/observer.rs` in medulla (planned by R023.16).
-- `arbora/api/ops/events.py` and `arbora/observer/emit.py` (planned by R960.1 and R960.2).
+- `arbora/api/ops/observer_events.py` and `arbora/observer/emit.py` (planned by R960.1 and R960.2).
 
 ## Test vectors
 

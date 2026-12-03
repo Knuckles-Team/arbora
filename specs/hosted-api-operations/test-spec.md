@@ -635,7 +635,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R960` | Test: `tests/api/test_observer_events_served.py::test_each_producer_appears_in_events_list` (L3). (planned) |
 | `ARBORA-OPS-R960.1` | Test: `tests/api/test_observer_events_served.py::test_events_list_pages_filters_and_passes_cursor_expired` (L3). (planned) |
 | `ARBORA-OPS-R960.2` | Test: `tests/observer/test_emit.py::test_emit_never_blocks_drops_when_full_and_drains_in_order` (L1). (planned) |
-| `ARBORA-OPS-R960.3` | Test: `tests/observer/test_producers.py::test_admission_emits_admitted_refused_and_rate_limited` (L2). (planned) |
+| `ARBORA-OPS-R960.3` | Test: `tests/observer/test_producers.py::test_admission_emits_admitted_and_refused` (L2). (planned) |
 | `ARBORA-OPS-R960.4` | Test: `tests/observer/test_machines.py::test_release_gate_every_edge_and_every_illegal_pair` (L1). (planned) |
 | `ARBORA-OPS-R960.5` | Test: `tests/observer/test_producers.py::test_a_pipeline_status_change_emits_one_ci_gate_event` (L1). (planned) |
 | `ARBORA-OPS-R960.6` | Test: `tests/observer/test_producers.py::test_alert_intake_emits_firing_and_resolved_with_severity` (L1). (planned) |
