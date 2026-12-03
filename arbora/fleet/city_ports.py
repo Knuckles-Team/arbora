@@ -47,6 +47,27 @@ CITY_SERVICES: tuple[str, ...] = (
 )
 
 
+_CORE = "https://knuckles-team.github.io/ontology/core#"
+_INFRA = "https://knuckles-team.github.io/ontology/infrastructure#"
+#: The one fixed engine request behind ``fleet.city.classes`` (ARBORA-FLEET-R090): each
+#: connector's classes, their ancestors in the core and infrastructure namespaces
+#: and the capabilities it provides. Arbora holds no class or connector list.
+CLASSES_SPARQL = (
+    "PREFIX cp: <https://knuckles-team.github.io/ontology/connector-pack#> "
+    "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "
+    "SELECT ?server ?class ?ancestor ?capability WHERE { "
+    "?connector a cp:Connector ; cp:componentId ?server . "
+    "OPTIONAL { ?connector cp:hasContract ?contract . "
+    "?contract cp:hasSourceObject ?object . ?object cp:ontologyClass ?class . "
+    "OPTIONAL { ?class rdfs:subClassOf+ ?ancestor . "
+    f'FILTER(STRSTARTS(STR(?ancestor), "{_CORE}") '
+    f'|| STRSTARTS(STR(?ancestor), "{_INFRA}")) }} }} '
+    "OPTIONAL { ?connector cp:providesFeature ?feature . "
+    "?feature cp:realizedBy ?tool . ?tool cp:providesCapability ?capability } "
+    "} ORDER BY ?server ?class ?ancestor ?capability"
+)
+
+
 def _pack(value: Mapping[str, Any]) -> bytes:
     return msgpack.packb(dict(value), use_bin_type=True)
 
@@ -266,6 +287,67 @@ async def _rules(context: Any) -> dict[str, Any]:
     }
 
 
+def _fold_rows(raw: Any) -> dict[str, dict[str, set[str]]]:
+    """Group the Sparql rows by server: classes, closure and capabilities."""
+    result = decode(raw)
+    columns = list(result.get("vars", ())) if isinstance(result, Mapping) else []
+    by_server: dict[str, dict[str, set[str]]] = {}
+    for row in result.get("rows", ()) if isinstance(result, Mapping) else ():
+        bound = dict(zip(columns, row, strict=False))
+        server = bound.get("server")
+        if not server:
+            continue
+        entry = by_server.setdefault(
+            str(server), {"classes": set(), "closure": set(), "capabilities": set()}
+        )
+        for column, key in (
+            ("class", "classes"),
+            ("ancestor", "closure"),
+            ("capability", "capabilities"),
+        ):
+            if bound.get(column):
+                entry[key].add(str(bound[column]))
+    return by_server
+
+
+async def _tool_counts(context: Any) -> dict[str, int]:
+    """Each connector's tool count, from the census the bound fleet gateway serves."""
+    gateway = context.services.get("fleet_gateway")
+    if gateway is None:
+        raise OperationRefused("UNAVAILABLE", {"reason": "fleet catalog unbound"})
+    counts: dict[str, int] = {}
+    cursor: str | None = None
+    while True:
+        page = await gateway.list(
+            context.caller, summary=True, cursor=cursor, limit=CATALOG_PAGE
+        )
+        for row in page.get("servers", ()):
+            tools = (row.get("surfaces") or {}).get("tools") or {}
+            counts[str(row["server"])] = int(tools.get("count", 0))
+        cursor = page.get("next_cursor")
+        if cursor is None:
+            return counts
+
+
+async def _classes(context: Any) -> dict[str, Any]:
+    counts = await _tool_counts(context)
+    rows = await engine_send(context, "Sparql", {"query": CLASSES_SPARQL})
+    folded = _fold_rows(rows)
+    connectors = []
+    for server in sorted(set(folded) | set(counts)):
+        entry = folded.get(server, {})
+        connectors.append(
+            {
+                "server": server,
+                "classes": sorted(entry.get("classes", ())),
+                "closure": sorted(entry.get("closure", ())),
+                "capabilities": sorted(entry.get("capabilities", ())),
+                "tool_count": counts.get(server, 0),
+            }
+        )
+    return {"connectors": connectors}
+
+
 class GraphCityPort:
     """Serve each city read and write from the tenant graph as the bound caller."""
 
@@ -298,3 +380,6 @@ class GraphCityPort:
 
     async def rules(self, *, tenant: str, context: Any) -> Any:
         return await _rules(context)
+
+    async def classes(self, *, tenant: str, context: Any) -> Any:
+        return await _classes(context)

@@ -167,6 +167,33 @@ async def handle_city_rules(
     return _envelope(await port.rules(tenant=context.caller.tenant, context=context))
 
 
+CityClassesParams = read_op_models("CityClasses")[0]
+
+
+class CityClassesResult(Params):
+    """One entry for each connector, ordered by server."""
+
+    connectors: list[dict[str, Any]]
+
+
+async def handle_city_classes(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Serve each connector's classes, closure, capabilities and tool count.
+
+    One fixed engine ``Sparql`` request and the bound fleet gateway answer it;
+    Arbora holds no class list and no connector name list (ARBORA-FLEET-R090).
+    """
+    CityClassesParams.model_validate(dict(params))
+    port = _port(context, "city_rules", "world view engine unbound")
+    answer = await port.classes(tenant=context.caller.tenant, context=context)
+    if not isinstance(answer, Mapping):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "world view envelope malformed"}
+        )
+    return dict(answer)
+
+
 def operations() -> tuple[OpSpec, ...]:
     h = "arbora.api.ops.fleet_city.handle_"
     return (
@@ -206,6 +233,15 @@ def operations() -> tuple[OpSpec, ...]:
             params=CityRulesParams,
             result=CityRulesResult,
             handler=h + "city_rules",
+            scope="fleet:read",
+        ),
+        build_read_op(
+            op_id="fleet.city.classes",
+            summary="Read each connector's classes, ancestors, capabilities and tool count",
+            examples=("show the classes each connector serves",),
+            params=CityClassesParams,
+            result=CityClassesResult,
+            handler=h + "city_classes",
             scope="fleet:read",
         ),
         build_read_op(
