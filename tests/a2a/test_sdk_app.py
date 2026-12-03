@@ -94,3 +94,25 @@ async def test_lifespan_passes_through_without_admission() -> None:
     app, auth = _App(), _Auth(None)
     await _call(AdmittedA2AApp(app, auth), {"type": "lifespan"})
     assert app.seen == [("lifespan", None)] and auth.scopes == []
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.3.1")
+async def test_create_a2a_app_accepts_the_engine_storage() -> None:
+    from fasta2a.broker import InMemoryBroker
+    from scion_sdk.a2a import create_a2a_app
+
+    from arbora.a2a.storage import EngineA2AStorage
+
+    async def send(_method: str, _params: dict[str, Any], _key: str | None) -> Any:
+        return {}
+
+    storage = EngineA2AStorage(send, tenant=lambda: "t", principal=lambda: "p")
+    app = create_a2a_app(
+        object(),
+        name="arbora",
+        url="http://testserver/a2a",
+        version="0",
+        storage=storage,
+        broker=InMemoryBroker(),
+    )
+    assert app is not None
