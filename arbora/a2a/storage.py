@@ -32,6 +32,9 @@ __all__ = [
     "engine_kv_send",
 ]
 
+_EVENTS = "_events"
+_SEQ_WIDTH = 12
+
 NAMESPACE = "a2a"
 DEFAULT_RETENTION_DAYS = 30
 DEFAULT_PAGE = 50
@@ -274,6 +277,53 @@ class EngineA2AStorage(Storage[Any]):
         await self._put(f"{self._root()}/{context_id}/context", context)
         await self._touch(context_id)
 
+    # -- the turn-event log (ARBORA-A2A-R001.3.1) ---------------------------------
+
+    def _event_prefix(self, task_id: str) -> str:
+        return f"{self._root()}/{_EVENTS}/{task_id}/"
+
+    async def append_turn_event(self, task_id: str, event: dict[str, Any]) -> int:
+        """Append one event to the task's log and return its 1-based sequence.
+
+        The sequence is claimed by compare-and-set on the event entry itself, so two
+        writers never share one; the head entry only follows and never leads.
+        """
+        if await self._task_key(task_id) is None:
+            raise A2AContextNotFound(task_id)
+        prefix = self._event_prefix(task_id)
+        for _ in range(_CAS_ATTEMPTS * 4):
+            head, version = await self._get(f"{prefix}_head")
+            seq = (int(head) if isinstance(head, int) else 0) + 1
+            stored = {k: v for k, v in event.items() if k != "seq"}
+            if await self._cas(f"{prefix}{seq:0{_SEQ_WIDTH}d}", stored, 0):
+                await self._cas(f"{prefix}_head", seq, version)
+                return seq
+            # Another writer holds this sequence: help the head catch up, then retry.
+            await self._cas(f"{prefix}_head", seq, version)
+        raise RuntimeError("A2A storage write conflicted")
+
+    async def turn_events_after(
+        self, caller: str, task_id: str, after_seq: int
+    ) -> list[dict[str, Any]]:
+        """The task's events with sequence above ``after_seq``, ascending, with ``seq``."""
+        from scion_sdk.a2a import ForeignContextError
+
+        if caller != self._principal() or await self._task_key(task_id) is None:
+            raise ForeignContextError(task_id)
+        prefix = self._event_prefix(task_id)
+        found: list[tuple[int, dict[str, Any]]] = []
+        cursor: str | None = None
+        while True:
+            rows, cursor = await self._scan(cursor, prefix)
+            for row in rows:
+                name = str(row.get("key", ""))[len(prefix) :]
+                value = _decode(row.get("value"))
+                if name.isdigit() and int(name) > after_seq and isinstance(value, dict):
+                    found.append((int(name), {**value, "seq": int(name)}))
+            if not cursor:
+                break
+        return [event for _seq, event in sorted(found, key=lambda pair: pair[0])]
+
     # -- the caller's conversations -----------------------------------------------
 
     async def list_contexts(
@@ -316,10 +366,12 @@ class EngineA2AStorage(Storage[Any]):
             if not cursor:
                 return found
 
-    async def _scan(self, cursor: str | None) -> tuple[list[Any], str | None]:
+    async def _scan(
+        self, cursor: str | None, prefix: str | None = None
+    ) -> tuple[list[Any], str | None]:
         request: dict[str, Any] = {
             "namespace": NAMESPACE,
-            "prefix": f"{self._root()}/",
+            "prefix": prefix or f"{self._root()}/",
             "limit": 200,
         }
         if cursor:
