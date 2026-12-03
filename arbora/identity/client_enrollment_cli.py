@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from arbora.core.environment import read_env
+from arbora.core.settings import RuntimeConfig
 from arbora.identity.client_enrollment import (
     ClientEnrollmentRefused,
     ProviderAdmin,
@@ -139,14 +140,13 @@ def enroll_main(
 
 
 def _provider_token_request(
-    client: str,
+    client: str, config: RuntimeConfig
 ) -> Callable[[], Awaitable[Mapping[str, Any]]] | None:
     """The client-credentials request of one enrolled client; the secret stays in memory."""
-    from arbora.core.settings import RuntimeConfig
     from arbora.identity.client_enrollment import secret_path
     from arbora.security import client_credentials as credentials
 
-    url = credentials._derive_token_url(RuntimeConfig())
+    url = credentials._derive_token_url(config)
     if not url:
         return None
 
@@ -169,6 +169,7 @@ def _provider_token_request(
 def token_main(
     argv: Sequence[str],
     *,
+    config: RuntimeConfig | None = None,
     request_token: Callable[[], Awaitable[Mapping[str, Any]]] | None = None,
     clock: Callable[[], float] | None = None,
     cache_dir: Any = None,
@@ -181,8 +182,8 @@ def token_main(
     parser = argparse.ArgumentParser(prog="arbora token")
     parser.add_argument("--client", required=True)
     args = parser.parse_args(list(argv))
-    if request_token is None:
-        request_token = _provider_token_request(args.client)
+    if request_token is None and config is not None:
+        request_token = _provider_token_request(args.client, config)
     if request_token is None:
         print("TOKEN_ENDPOINT_UNAVAILABLE", file=err)
         return 2
