@@ -10,7 +10,13 @@ import httpx
 import pytest
 
 from arbora.a2a.sdk_app import AdmittedA2AApp
-from tests.a2a.test_event_cursor_served import _frames, _headers, _rpc, _served
+from tests.a2a.test_event_cursor_served import (
+    _client,
+    _frames,
+    _headers,
+    _rpc,
+    _served,
+)
 from tests.a2a.test_sdk_app import _App, _Auth
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
@@ -103,7 +109,7 @@ def test_sdk_route_streams_through_the_one_event_log(
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     message = {
         "role": "user",
         "messageId": "message-sdk-stream",
@@ -112,9 +118,7 @@ def test_sdk_route_streams_through_the_one_event_log(
     }
 
     async def scenario() -> tuple[httpx.Response, httpx.Response]:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             streamed = await client.post(
                 "/a2a/agent",
                 headers=_headers(key="sdk-stream"),

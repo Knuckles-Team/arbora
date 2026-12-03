@@ -10,7 +10,13 @@ import pytest
 
 from arbora import work_items
 from arbora.a2a.event_log import A2AEventStream, A2AEventStreams
-from tests.a2a.test_event_cursor_served import _frames, _headers, _rpc, _served
+from tests.a2a.test_event_cursor_served import (
+    _client,
+    _frames,
+    _headers,
+    _rpc,
+    _served,
+)
 from tests.a2a.test_event_log import (
     ITEM,
     TASK,
@@ -88,7 +94,7 @@ def test_tasks_get_agrees_when_the_final_frame_arrives(
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     authorities: list[Any] = []
     agreed: list[tuple[str, str]] = []
     original_open = A2AEventStreams.resume_from_cursor
@@ -119,9 +125,7 @@ def test_tasks_get_agrees_when_the_final_frame_arrives(
     }
 
     async def scenario() -> httpx.Response:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             return await client.post(
                 "/a2a",
                 headers=_headers(key="order-1"),
@@ -140,7 +144,7 @@ def test_a_commit_that_fails_moves_the_run_to_failed_on_the_stream_and_tasks_get
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     real_commit = work_items.commit_result
 
     def commit(engine_: Any, item_id: str, claim: Any, **kwargs: Any) -> str:
@@ -157,9 +161,7 @@ def test_a_commit_that_fails_moves_the_run_to_failed_on_the_stream_and_tasks_get
     }
 
     async def scenario() -> tuple[httpx.Response, httpx.Response]:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             stream = await client.post(
                 "/a2a",
                 headers=_headers(key="commit-fail"),
