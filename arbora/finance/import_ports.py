@@ -40,8 +40,13 @@ class BlobImportSource:
     """``finance_import_source``: the uploaded blob, read through ``bundle.download``."""
 
     async def read(self, context: Any, artifact: str) -> bytes:
-        from arbora.api.ops.bundle import CHUNK_BYTES, handle_bundle_download
+        from arbora.api.ops.bundle import (
+            CHUNK_BYTES,
+            handle_bundle_download,
+            operations,
+        )
 
+        download_op = next(op for op in operations() if op.id == "bundle.download")
         body = bytearray()
         index = 0
         chunks = 1
@@ -51,7 +56,7 @@ class BlobImportSource:
             part = await handle_bundle_download(
                 context,
                 {"bundle_ref": artifact, "index": index},
-                None,  # type: ignore[arg-type]
+                download_op,
             )
             chunks = int(part["chunks"])
             try:

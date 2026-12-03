@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from types import MappingProxyType
@@ -146,12 +147,14 @@ class GeneratedFleetCatalogPort:
         with self._bind_graph(self._tenant_graph):
             page = await send_agent_component_search(
                 self._tenant,
-                AgentComponentSearchRequest(
-                    tenant_id=request.tenant_id,
-                    kinds=[_KINDS[kind] for kind in request.kinds],
-                    limit=request.limit,
-                    cursor=request.cursor,
-                    **_search_filters(request),  # type: ignore[arg-type]
+                AgentComponentSearchRequest.model_validate(
+                    {
+                        "tenant_id": request.tenant_id,
+                        "kinds": [_KINDS[kind] for kind in request.kinds],
+                        "limit": request.limit,
+                        "cursor": request.cursor,
+                        **_search_filters(request),
+                    }
                 ),
                 self._tenant_graph,
             )
@@ -212,22 +215,22 @@ class GeneratedFleetCatalogPort:
         refuses ``UNAVAILABLE`` naming it; nothing fabricates a receipt.
         """
         try:
-            from medulla.generated.connector_pack import (  # type: ignore[attr-defined]
-                McpCatalogReconciliationReceiptRequest,
+            request_model = importlib.import_module(
+                "medulla.generated.connector_pack"
+            ).McpCatalogReconciliationReceiptRequest
+            send_connector_pack_catalog_reconciliation_receipt = (
+                importlib.import_module(
+                    "medulla.generated.storage"
+                ).send_connector_pack_catalog_reconciliation_receipt
             )
-            from medulla.generated.storage import (
-                send_connector_pack_catalog_reconciliation_receipt,
-            )
-        except ImportError as exc:
+        except (ImportError, AttributeError) as exc:
             raise PinLagUnavailable(
                 "ConnectorPack.catalog_reconciliation_receipt"
             ) from exc
         with self._bind_graph(self._tenant_graph):
             wire = await send_connector_pack_catalog_reconciliation_receipt(
                 self._tenant,
-                McpCatalogReconciliationReceiptRequest(
-                    tenant_id=self._context.tenant_id
-                ),
+                request_model(tenant_id=self._context.tenant_id),
                 self._tenant_graph,
             )
         return receipt_from_engine(wire)

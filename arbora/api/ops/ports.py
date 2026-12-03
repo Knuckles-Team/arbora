@@ -76,33 +76,80 @@ class NativeRunIdentity(Protocol):
 class WorkItems(Protocol):
     """The durable work item store a plan or research run submits to, claims and commits."""
 
-    TERMINAL_WORK_ITEM_STATUSES: Collection[str]
+    @property
+    def TERMINAL_WORK_ITEM_STATUSES(self) -> Collection[str]: ...
 
     def submit_work_item_atomic(
-        self, engine: Any, /, **submission: Any
+        self,
+        engine: Any,
+        *,
+        kind: str,
+        idempotency_key: str,
+        tenant: str | None = None,
+        work_item_id: str | None = None,
+        run_id: str | None = None,
+        queue: str = "",
+        resource_class: str = "",
+        fairness_group: str = "",
+        payload_ref: str = "",
+        max_attempts: int = 1,
+        priority: int = 0,
+        description: str = "",
+        created_by: str = "",
+        metadata: Mapping[str, Any] | None = None,
+        child_input: Mapping[str, Any] | None = None,
+        conversation: Mapping[str, Any] | None = None,
     ) -> tuple[str, bool]: ...
 
-    def get_work_item(self, engine: Any, item_id: str, /) -> Any: ...
+    def get_work_item(self, engine: Any, item_id: str) -> Any: ...
 
     def claim_specific(
-        self, engine: Any, item_id: str, /, **claim: Any
+        self,
+        engine: Any,
+        item_id: str,
+        *,
+        token: str,
+        lease_ttl_s: float,
+        now: float | None = None,
     ) -> Mapping[str, Any] | None: ...
 
     def commit_result(
-        self, engine: Any, item_id: str, claim: Any, /, **outcome: Any
+        self,
+        engine: Any,
+        item_id: str,
+        claim: Mapping[str, Any],
+        *,
+        outcome: str,
+        result_ref: str | None = None,
+        error_ref: str | None = None,
+        retryable: bool = False,
+        run_completion: Mapping[str, Any] | None = None,
     ) -> str: ...
 
-    def native_owner_graph(self, engine: Any, /) -> str | None: ...
+    def native_owner_graph(self, engine: Any) -> str | None: ...
 
 
 class RunSettings(Protocol):
     """The agent run bindings a plan run reads: the model registry and the native run scope."""
 
-    def run_config(self, config: Any, /) -> Mapping[str, Any]: ...
+    def run_config(self, config: Any) -> Mapping[str, Any]: ...
 
-    def resolve_model(self, model_id: str, /, *, config: Any) -> Any: ...
+    def resolve_model(self, model_id: str, *, config: Any) -> Any: ...
 
-    def native_run_scope(self, **scope: Any) -> AbstractContextManager[Any]: ...
+    def native_run_scope(
+        self,
+        *,
+        run_id: str,
+        task_id: str,
+        context_id: str,
+        work_item_id: str,
+        session: Any,
+        claim: Mapping[str, Any],
+        owner_graph: str | None = None,
+        hosted_invocation: Any = None,
+        held_output: Any = None,
+        tool_subset: tuple[str, ...] = (),
+    ) -> AbstractContextManager[Any]: ...
 
 
 class RunExecutors(Protocol):
@@ -115,7 +162,15 @@ class PlanPublication(Protocol):
     """The publication scope that binds an admitted claim around a plan run."""
 
     def bind_admitted_claim(
-        self, engine: Any, /, **claim: Any
+        self,
+        engine: Any,
+        *,
+        session: Any,
+        run_id: str,
+        work_item_id: str,
+        claim: Mapping[str, Any],
+        hosted_invocation: Any,
+        owner_graph: str = ...,
     ) -> AbstractContextManager[Any]: ...
 
 
