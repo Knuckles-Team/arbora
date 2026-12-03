@@ -28,7 +28,7 @@ def gate_inactive_event(tenant: str, principal: str, request_id: str) -> dict[st
     return {
         "tenant": tenant,
         "principal": principal,
-        "op": f"{GATE_INACTIVE_OP}:{','.join(names)}",
+        "op": f"{GATE_INACTIVE_OP}:{'/'.join(names)}",
         "surface": "console",
         "plan_digest": digest,
         "request_id": request_id,

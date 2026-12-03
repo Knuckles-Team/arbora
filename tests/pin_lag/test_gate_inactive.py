@@ -43,6 +43,17 @@ def test_every_gate_without_its_question_is_named(
 
 
 @pytest.mark.spec("ARBORA-OPS-R867")
+def test_the_audit_op_is_a_valid_engine_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine accepts an audit op of ``[A-Za-z0-9._:/-]`` up to 128 characters."""
+    import re
+
+    _served(monkeypatch)
+    event = gate_inactive_event("tenant-a", "alice", "gate-inactive-x")
+    assert re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", event["op"]), event["op"]
+    assert event["op"] == "host.gate_inactive:autonomy/tool_relevance/team_coordination"
+
+
+@pytest.mark.spec("ARBORA-OPS-R867")
 def test_ready_reports_the_inactive_gates_and_stays_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -113,7 +124,7 @@ async def test_start_records_one_audit_event_naming_the_inactive_gates(
         await gate_inactive_startup(adapter, lambda: who)()
     assert [name for name, _ in adapter.calls] == ["preflight", "write"]
     event = adapter.calls[0][1]
-    assert event["op"] == "host.gate_inactive:autonomy,tool_relevance"
+    assert event["op"] == "host.gate_inactive:autonomy/tool_relevance"
     assert event["surface"] == "console"
     assert adapter.calls[1][1]["result_status"] == "OK"
     assert adapter.calls[1][1]["audit_ref"] == "ref-1"
