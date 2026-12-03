@@ -120,6 +120,54 @@ def _resolve_alert_intake_token() -> str | None:
     return str(token)
 
 
+def alert_events(body: Any) -> list[dict[str, str]]:
+    """The observable alerts of a payload: state, severity, name and source label.
+
+    An Alertmanager payload yields one entry per alert with ``firing`` or
+    ``resolved`` from its status; any other payload is one plain ``firing`` alert.
+    """
+    alerts = body.get("alerts") if isinstance(body, dict) else None
+    if not isinstance(alerts, list):
+        return [
+            {"state": "firing", "severity": "warning", "name": "alert", "source": ""}
+        ]
+    found: list[dict[str, str]] = []
+    for alert in alerts[:_MAX_ALERTS]:
+        if not isinstance(alert, dict):
+            continue
+        labels = alert.get("labels")
+        labels = labels if isinstance(labels, dict) else {}
+        found.append(
+            {
+                "state": "resolved" if alert.get("status") == "resolved" else "firing",
+                "severity": str(labels.get("severity") or "warning"),
+                "name": str(labels.get("alertname") or "alert"),
+                "source": str(labels.get("instance") or labels.get("service") or ""),
+            }
+        )
+    return found
+
+
+def observe_alerts(body: Any) -> None:
+    """Emit one ``alert`` event per accepted alert whose source connector has an owner."""
+    from urllib.parse import quote
+
+    from arbora.observer.connector_owners import owner_of
+    from arbora.observer.emit import emit
+
+    for alert in alert_events(body):
+        tenant = owner_of(alert["source"]) if alert["source"] else None
+        if tenant is None:
+            continue
+        emit(
+            "alert",
+            subject=f"urn:arbora:connector:{quote(alert['source'], safe='')}",
+            state=alert["state"],
+            attrs={"severity": alert["severity"], "name": alert["name"]},
+            tenant=tenant,
+        )
+
+
 async def _handle(request: web.Request) -> web.Response:
     supplied = _bearer_token(request)
     required = request.app["alert_intake_token"]
@@ -141,6 +189,7 @@ async def _handle(request: web.Request) -> web.Response:
         except ValueError:
             body = await request.text()
         text = extract_alert_text(body)
+        observe_alerts(body)
 
         platform = read_env("MESSAGING_DEFAULT_PLATFORM")
         channel = read_env("MESSAGING_DEFAULT_CHANNEL")
