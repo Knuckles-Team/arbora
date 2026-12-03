@@ -13,6 +13,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess  # nosec B404 - fixed argv, no shell
@@ -75,11 +76,41 @@ class LocalEngine(Protocol):
     def stand_down(self, address: str) -> None: ...
 
 
+#: Ambient names that would turn credentials, TLS or an upstream login on in a child.
+_AMBIENT_AUTH = re.compile(
+    r"AUTH|TOKEN|OIDC|OAUTH|JWKS|SECRET|TLS|SSL|CERT|CA_BUNDLE|CREDENTIAL|PASSWORD"
+    r"|ISSUER|AUDIENCE|GRAPH_SERVICE|ENGINE_",
+    re.IGNORECASE,
+)
+#: The one per-sandbox config directory: empty, so no user or host config reaches the child.
+CONFIG_DIR = "config"
+
+
+def child_environment(rendered: Mapping[str, str], root: Path) -> dict[str, str]:
+    """The environment of a sandbox child, built from the profile and nothing ambient.
+
+    ARBORA-DEPLOY-R019.5: the sandbox runs anonymous over loopback with no
+    credentials, so a child inherits no authentication, token, TLS or engine setting
+    from the shell, and reads an empty config directory of its own instead of the
+    user's (``ARBORA_CONFIG_DIR``). The rendered profile values are added on top.
+    """
+    config = root / CONFIG_DIR
+    config.mkdir(parents=True, exist_ok=True)
+    kept = {
+        k: v for k, v in inherited_environment().items() if not _AMBIENT_AUTH.search(k)
+    }
+    return {**kept, **rendered, "ARBORA_CONFIG_DIR": str(config)}
+
+
 def _launch(command: Sequence[str], environment: Mapping[str, str]) -> int:
-    """Start ``command`` detached from this terminal, on loopback, and return its PID."""
+    """Start ``command`` detached from this terminal, on loopback, and return its PID.
+
+    ``environment`` is the complete child environment (:func:`child_environment`);
+    nothing ambient is added here.
+    """
     process = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argv, no shell
         list(command),
-        env={**inherited_environment(), **environment},
+        env=dict(environment),
         stdin=subprocess.DEVNULL,
         start_new_session=True,
     )
@@ -259,7 +290,9 @@ def _start(
     bind_plan({**rendered["listeners"], "serving": f"{LOOPBACK}:{serving_port}"})
     endpoint = engine.ensure(port, store, ("--auth-mode", "none"))
     _record(state, address=endpoint.address)
-    serving_pid = launcher(serving_command(serving_port), rendered["environment"])
+    serving_pid = launcher(
+        serving_command(serving_port), child_environment(rendered["environment"], root)
+    )
     _record(state, processes=[serving_pid])
     return rendered, endpoint, serving_port, serving_pid
 
