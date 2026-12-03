@@ -171,3 +171,39 @@ def test_registry_and_projection_use_sdk_contract() -> None:
     assert op.params is CurrentPlanRequest
     value = CurrentPlanRead(availability="available", snapshot=_snapshot())
     assert project_current_plan(value, run_id="run-one", now=NOW) == value
+
+
+@pytest.mark.spec("ARBORA-OPS-R974")
+@pytest.mark.asyncio
+async def test_runs_get_carries_budget_and_usage_or_null() -> None:
+    from types import SimpleNamespace
+
+    class Trace:
+        def __init__(self, value: dict[str, object]) -> None:
+            self.value = value
+
+        async def get(self, **kwargs: object) -> dict[str, object]:
+            return dict(self.value)
+
+    async def served(value: dict[str, object]) -> dict[str, object]:
+        context = SimpleNamespace(services={"run_trace_reader": Trace(value)})
+        answer = await runs.handle_runs_get(context, {"run_id": "run-one"}, None)
+        return dict(answer["value"])
+
+    full = await served(
+        {
+            "budget": {"tokens": 5000, "cost": "1.25"},
+            "usage": {"tokens_used": 1200, "cost_used": "0.30"},
+        }
+    )
+    assert full["budget"] == {"tokens": 5000, "cost": "1.25"}
+    assert full["usage"] == {"tokens_used": 1200, "cost_used": "0.30"}
+    # Undeclared is null, never zero; a bad value is not served.
+    bare = await served(
+        {"budget": {"tokens": 0}, "usage": {"tokens_used": -1, "cost_used": "x"}}
+    )
+    assert bare["budget"] == {"tokens": 0, "cost": None}
+    assert bare["usage"] == {"tokens_used": None, "cost_used": None}
+    none = await served({})
+    assert none["budget"] == {"tokens": None, "cost": None}
+    assert none["usage"] == {"tokens_used": None, "cost_used": None}
