@@ -153,11 +153,31 @@ async def _issue_plan(
         return unavailable
     if not isinstance(reference, str) or not reference:
         return unavailable
-    details = {"plan_ref": reference, "op": op.id, "effect": op.effect.value}
+    details: dict[str, Any] = {
+        "plan_ref": reference,
+        "op": op.id,
+        "effect": op.effect.value,
+    }
+    expires = await _plan_expiry(services.plans, binding.tenant, reference)
+    if expires is not None:
+        details["expires_at_ms"] = expires
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"
         return OpResult(code="STEP_UP_REQUIRED", details=details)
     return OpResult(code="CONFIRMATION_REQUIRED", details=details)
+
+
+async def _plan_expiry(plans: Any, tenant: str, reference: str) -> int | None:
+    """When the issued plan stops being valid, if the store can say (R092.4)."""
+    reader = getattr(plans, "expires_at_ms", None)
+    if not callable(reader):
+        return None
+    try:
+        expires = await reader(reference, tenant)
+    except Exception:
+        logging.getLogger(__name__).warning("plan expiry unavailable", exc_info=True)
+        return None
+    return expires if isinstance(expires, int) and expires > 0 else None
 
 
 def _requires_plan(op: Any, resolved_from_intent: bool) -> bool:

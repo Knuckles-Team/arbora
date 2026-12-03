@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from arbora.api.mcp.examples import fleet_example, minimal_example
+
 FleetSearch = Callable[..., Awaitable[Sequence[Mapping[str, Any]]]]
 FleetCatalog = Callable[..., Awaitable[Mapping[str, Any]]]
 
@@ -89,6 +91,7 @@ def describe_op(op: Any) -> dict[str, Any]:
         "confirm": op.confirm.value,
         "stability": op.stability.value,
         "examples": list(op.examples),
+        **minimal_example(op),
     }
 
 
@@ -101,6 +104,7 @@ def _fleet_descriptor(item: Mapping[str, Any]) -> dict[str, Any]:
         "verb": "act",
         "op": "fleet.call",
         "authorized": True,
+        **fleet_example(item),
     }
 
 

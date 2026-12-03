@@ -174,6 +174,21 @@ class PolicyEntity(_Frozen):
 
 
 class PolicyChangeParams(_common.Params):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "constitution": {
+                        "repository": "example",
+                        "path": "example",
+                        "commit": "example",
+                        "blob_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    },
+                    "receipt_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                }
+            ]
+        }
+    )
     constitution: ConstitutionSource
     receipt_digest: str
 
@@ -189,6 +204,20 @@ class PolicyChangeResult(_common.Params):
 
 
 class PolicySourceBindParams(_common.Params):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "source_ref": "example",
+                    "source_revision": "example",
+                    "source_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "policy_iri": "example",
+                    "approver": "example",
+                    "component_version": "example",
+                }
+            ]
+        }
+    )
     source_ref: str = Field(min_length=1, max_length=512)
     source_revision: str = Field(min_length=1, max_length=128)
     source_digest: str

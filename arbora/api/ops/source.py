@@ -588,6 +588,19 @@ class SourceTrailers(Params):
 class SourceCommitParams(Params):
     """Submit one changeset to one branch; the engine checks each path grant."""
 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "repository": "example",
+                    "branch": "example",
+                    "message": "example",
+                    "paths": [{"path": "example.txt", "op": "delete", "mode": 0}],
+                }
+            ]
+        }
+    )
+
     repository: str = Field(min_length=1, max_length=_NAME_MAX)
     branch: str = Field(min_length=1, max_length=_NAME_MAX)
     message: str = Field(min_length=1, max_length=8192)

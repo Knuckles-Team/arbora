@@ -43,6 +43,7 @@ from arbora.api.invoke.pipeline_services import (
 from arbora.api.invoke.plan import bind_plan
 from arbora.api.invoke.privacy import mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
+from arbora.api.invoke.refusal_fix import fix_details
 from arbora.api.invoke.screening import (
     ContentOrigin,
     ContentScreenVerdict,
@@ -58,6 +59,7 @@ from arbora.api.invoke.steps import (
     freeze_claims,
     validate_params,
 )
+from arbora.api.mcp.examples import ExampleUnavailable
 from arbora.api.registry import (
     AuditClass,
     Confirm,
@@ -373,12 +375,23 @@ def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     return merged
 
 
+def _with_fix(op: Any, params: Mapping[str, Any], refused: OpError) -> OpError:
+    """An ``INVALID_ARGUMENT`` refusal that names the exact fix (ARBORA-FLEET-R092.2)."""
+    if refused.code != "INVALID_ARGUMENT" or not isinstance(params, Mapping):
+        return refused
+    try:
+        fix = fix_details(op, params)
+    except ExampleUnavailable:
+        return refused
+    return replace(refused, details={**refused.details, **fix})
+
+
 def _arguments(
     op: Any, params: Mapping[str, Any], services: InvokeServices
 ) -> Mapping[str, Any] | OpError:
     validated = validate_params(op, params, services.schema_validate)
     if isinstance(validated, OpError):
-        return validated
+        return _with_fix(op, params, validated)
     plain = (
         validated.model_dump(mode="json")
         if isinstance(validated, BaseModel)

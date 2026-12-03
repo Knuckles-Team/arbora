@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_graph_op, unavailable
@@ -22,6 +22,9 @@ TELEMETRY_READ_SCOPE = "telemetry:read"
 
 
 class WindowParams(Params):
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"start_ms": 0, "end_ms": 1}]}
+    )
     start_ms: int = Field(ge=0)
     end_ms: int = Field(ge=0)
 
@@ -33,10 +36,18 @@ class WindowParams(Params):
 
 
 class MeasuresParams(WindowParams):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"start_ms": 0, "end_ms": 1, "skill_ref": "example"}]
+        }
+    )
     skill_ref: str = Field(min_length=1, max_length=512)
 
 
 class RankParams(WindowParams):
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"start_ms": 0, "end_ms": 1}]}
+    )
     skill_refs: list[str] = Field(default_factory=list, max_length=200)
     limit: int | None = Field(default=None, ge=1, le=200)
 

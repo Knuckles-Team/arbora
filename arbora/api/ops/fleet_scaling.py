@@ -68,6 +68,45 @@ class FleetReconcileRunResult(BaseModel):
 
 
 class FleetScaleEvaluateParams(_Params):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "intent": {
+                        "intent_id": "example",
+                        "unit_id": "example",
+                        "revision": 1,
+                        "expected_unit_revision": 1,
+                        "cadence": "shard_placement",
+                        "desired_replicas": 0,
+                        "signal_summary_ref": {
+                            "summary_id": "example",
+                            "summary_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                            "source": "prometheus",
+                            "unit_id": "example",
+                            "signal": "example",
+                            "aggregation": "last",
+                            "window_start": "2026-01-01T00:00:00Z",
+                            "window_end": "2026-01-01T00:01:00Z",
+                            "sample_count": 1,
+                        },
+                        "controller_mode": "native",
+                        "proposer_id": "example",
+                        "replica_writer_id": "example",
+                        "lease_fence": {
+                            "lease_id": "example",
+                            "lease_epoch": 1,
+                            "fence_token": 1,
+                            "expires_at": "2026-01-01T00:00:00Z",
+                        },
+                        "idempotency_key": "example",
+                        "reason": "example",
+                        "created_at": "2026-01-01T00:00:00Z",
+                    }
+                }
+            ]
+        }
+    )
     intent: ScaleIntent
 
 

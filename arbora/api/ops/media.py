@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_write_op
@@ -37,6 +37,7 @@ _MAGIC = (
 
 
 class TranscribeParams(Params):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"blob_ref": "example"}]})
     blob_ref: str | None = Field(default=None, min_length=1, max_length=4096)
     content_base64: str | None = Field(
         default=None, max_length=(MAX_AUDIO_BYTES // 3 + 1) * 4

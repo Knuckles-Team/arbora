@@ -37,7 +37,7 @@ from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params
@@ -90,6 +90,7 @@ _FALLBACK_BACKEND = MappingProxyType(
 
 
 class ResearchWebParams(Params):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"query": "example"}]})
     query: str | None = Field(default=None, min_length=1, max_length=512)
     urls: tuple[str, ...] = Field(default=(), max_length=32)
     max_pages: int = Field(default=5, ge=1, le=32)

@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.steps import surface_caller_admitted
+from arbora.api.mcp.descriptions import VERB_DESCRIPTIONS
 from arbora.api.mcp.discovery import (
     FleetCatalog,
     FleetSearch,
@@ -17,6 +18,7 @@ from arbora.api.mcp.discovery import (
     find_visible,
     visible_ops,
 )
+from arbora.api.mcp.examples import PREVIEW_VERBS
 from arbora.api.registry import Invoke
 from arbora.observability.state import SubsystemWindows
 
@@ -172,6 +174,52 @@ async def _try_find_discovery(
     return _envelope(found, projection.registry)
 
 
+def _misplaced_refusal(
+    projection: MCPProjection,
+    caller: Any,
+    op: str | None,
+    arguments: Mapping[str, Any],
+    names: tuple[str, ...],
+) -> dict[str, Any]:
+    """Refuse op fields sent beside ``params`` and show the corrected call."""
+
+    from arbora.api.invoke.refusal_fix import fix_details
+    from arbora.api.mcp.examples import ExampleUnavailable
+
+    selected = projection.registry.get(op) if op else None
+    details: dict[str, Any] = {"misplaced": list(names)}
+    if selected is not None:
+        try:
+            details.update(fix_details(selected, arguments, misplaced=names))
+        except ExampleUnavailable:
+            pass
+    return _refusal("INVALID_ARGUMENT", projection, caller, op or "find", details)
+
+
+def _candidate_list(
+    projection: MCPProjection, resolution: Any, described: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """At most five ranked candidates with their examples; nothing ran (R092.3)."""
+
+    by_id = {item["op"]: item for item in described}
+    rows = []
+    for candidate in resolution.candidates:
+        item = by_id.get(candidate.descriptor.id, {})
+        rows.append(
+            {
+                "op": candidate.descriptor.id,
+                "score": round(candidate.score, 4),
+                "summary": candidate.descriptor.summary,
+                "example": item.get("example"),
+            }
+        )
+    return _envelope(
+        {"resolved_op": None, "executed": False, "candidates": rows},
+        projection.registry,
+        meta={"why": resolution.why},
+    )
+
+
 def _missing_required_preview(
     projection: MCPProjection, resolved_op: str, resolution: Any
 ) -> dict[str, Any]:
@@ -232,6 +280,9 @@ async def _resolve_op(
     resolution = await projection.resolver.resolve_async(
         verb, intent, candidates, scope_ref=scope_ref, params=arguments
     )
+    if getattr(resolution, "ambiguous", False):
+        ranked = _candidate_list(projection, resolution, candidates)
+        return "", arguments, resolution, ranked
     resolved_op = resolution.op
     if not resolved_op:
         return "", arguments, None, _refusal("UNKNOWN_OP", projection, caller, verb)
@@ -240,6 +291,77 @@ async def _resolve_op(
         return resolved_op, resolved_arguments, resolution, None
     preview = _missing_required_preview(projection, resolved_op, resolution)
     return resolved_op, resolved_arguments, resolution, preview
+
+
+def _plan_preview(
+    op: str, outcome: Any, projection: MCPProjection, arguments: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The plan details plus the exact resubmit call (ARBORA-FLEET-R092.4)."""
+    plan = dict(outcome.details)
+    selected = projection.registry.get(op)
+    plan_ref = plan.get("plan_ref")
+    if selected is not None and isinstance(plan_ref, str):
+        plan["resubmit"] = resubmit_call(selected.verb.value, op, arguments, plan_ref)
+    return plan
+
+
+_FIX_CODES = frozenset({"SCOPE_REQUIRED", "PLAN_MISMATCH"})
+
+
+def resubmit_call(
+    verb: str, op: str, params: Mapping[str, Any], plan_ref: str
+) -> dict[str, Any]:
+    """The exact call that executes a previewed plan, ready to send unchanged."""
+    return {
+        "tool": verb,
+        "arguments": {
+            "op": op,
+            "params": dict(params),
+            "plan_ref": plan_ref,
+            "execute": True,
+        },
+    }
+
+
+async def _sealed_resubmit(
+    projection: MCPProjection, caller: Any, op: str, plan_ref: str | None
+) -> dict[str, Any] | None:
+    """The resubmit of a still-sealed plan for the same call, else ``None``."""
+    plans = getattr(projection.services, "plans", None)
+    reader = getattr(plans, "get_console_plan", None)
+    selected = projection.registry.get(op)
+    if reader is None or selected is None or not plan_ref:
+        return None
+    sealed, refused = await reader(plan_ref, caller, projection.registry.digest)
+    if refused is not None or not sealed or sealed.get("op") != op:
+        return None
+    return resubmit_call(selected.verb.value, op, sealed["params"], plan_ref)
+
+
+async def _refusal_fix(
+    projection: MCPProjection,
+    caller: Any,
+    op: str,
+    outcome: Any,
+    plan_ref: str | None,
+) -> Any:
+    """Add the example, and the sealed resubmit, to a scope or plan refusal."""
+    from arbora.api.invoke.refusal_fix import fix_details
+    from arbora.api.mcp.examples import ExampleUnavailable
+    from arbora.security.operation_result import OpError
+
+    selected = projection.registry.get(op)
+    if selected is None or outcome.code not in _FIX_CODES:
+        return outcome
+    try:
+        extra: dict[str, Any] = {"example": fix_details(selected, {})["example"]}
+    except ExampleUnavailable:
+        return outcome
+    if outcome.code == "PLAN_MISMATCH":
+        resubmit = await _sealed_resubmit(projection, caller, op, plan_ref)
+        if resubmit is not None:
+            extra["resubmit"] = resubmit
+    return OpError(outcome.code, {**outcome.details, **extra}, outcome.source)
 
 
 async def invoke_and_render(
@@ -269,6 +391,7 @@ async def invoke_and_render(
     if _is_op_error(outcome):
         from arbora.api.errors import to_envelope
 
+        outcome = await _refusal_fix(projection, caller, op, outcome, plan_ref)
         _, envelope = to_envelope(
             outcome,
             op=op,
@@ -285,8 +408,23 @@ async def invoke_and_render(
             "fallback": bool(getattr(resolution, "fallback", False)),
         }
     if outcome.code != "OK":
-        meta["plan"] = dict(outcome.details)
+        meta["plan"] = _plan_preview(op, outcome, projection, arguments)
     return _envelope(outcome.value, projection.registry, meta=meta)
+
+
+def _intent_preview_only(selected: Any, resolution: Any, plan_ref: str | None) -> bool:
+    """A write, act or manage intent that needs no plan still previews first."""
+
+    from arbora.api.registry import Confirm, Effect
+
+    if resolution is None or plan_ref is not None:
+        return False
+    if selected.verb.value not in PREVIEW_VERBS:
+        return False
+    return not (
+        selected.confirm in (Confirm.PLAN, Confirm.CONSOLE)
+        or selected.effect is Effect.WRITE
+    )
 
 
 async def _dispatch_resolved_op(
@@ -308,6 +446,21 @@ async def _dispatch_resolved_op(
         return _refusal("UNKNOWN_OP", projection, caller, op)
     if selected.verb.value != verb:
         return _refusal("VERB_MISMATCH", projection, caller, op)
+    if _intent_preview_only(selected, resolution, plan_ref):
+        return _envelope(
+            {
+                "preview": True,
+                "op": op,
+                "params": arguments,
+                "spec": describe_op(selected),
+                "resubmit": {
+                    "tool": verb,
+                    "arguments": {"op": op, "params": dict(arguments), "execute": True},
+                },
+            },
+            projection.registry,
+            meta={"resolved_op": op, "why": resolution.why},
+        )
     if not execute:
         return _envelope(
             {
@@ -339,6 +492,7 @@ async def dispatch_verb(
     plan_ref: str | None = None,
     execute: bool = True,
     idempotency_key: str | None = None,
+    misplaced: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Route one verb, recorded against its subsystem (ARBORA-FLEET-R065)."""
 
@@ -354,6 +508,7 @@ async def dispatch_verb(
             plan_ref=plan_ref,
             execute=execute,
             idempotency_key=idempotency_key,
+            misplaced=misplaced,
         )
         if isinstance(result, dict) and result.get("ok") is False:
             outcome["ok"] = False
@@ -370,12 +525,15 @@ async def _dispatch_verb(
     plan_ref: str | None = None,
     execute: bool = True,
     idempotency_key: str | None = None,
+    misplaced: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Route one verb without granting authority through a client hint."""
 
     caller, arguments, refusal = _authenticated_arguments(verb, projection, op, params)
     if refusal is not None:
         return refusal
+    if misplaced:
+        return _misplaced_refusal(projection, caller, op, arguments, tuple(misplaced))
     scope_ref = _scope_ref(projection, caller)
     found = await _try_find_discovery(
         verb,
@@ -429,6 +587,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
         plan_ref: str | None = None,
         execute: bool = True,
         idempotency_key: str | None = None,
+        **misplaced: Any,
     ) -> ToolResult:
         payload = await dispatch_verb(
             name,
@@ -439,6 +598,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
             plan_ref=plan_ref,
             execute=execute,
             idempotency_key=idempotency_key,
+            misplaced=misplaced,
         )
         summary = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return ToolResult(
@@ -448,7 +608,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
 
     return FunctionTool(
         name=name,
-        description=f"Arbora {name} intent over the authorized operation registry",
+        description=VERB_DESCRIPTIONS[name],
         parameters=dict(PARAMETERS),
         fn=_call,
     )
@@ -471,6 +631,7 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
         plan_ref: str | None = None,
         execute: bool = True,
         idempotency_key: str | None = None,
+        **misplaced: Any,
     ) -> dict[str, Any]:
         return await dispatch_verb(
             name,
@@ -481,6 +642,7 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
             plan_ref=plan_ref,
             execute=execute,
             idempotency_key=idempotency_key,
+            misplaced=misplaced,
         )
 
     verb.__name__ = name
@@ -498,6 +660,7 @@ def mcp_instructions(projection: MCPProjection) -> str:
 
     return (
         "Arbora exposes find, ask, why, write, act, manage and four fleet tools. "
-        "Use find or arbora://registry for operation schemas. "
+        "Use find(intent='...') for ready-to-copy example calls, or "
+        "arbora://registry for operation schemas. "
         f"registry_digest={projection.registry.digest}"
     )

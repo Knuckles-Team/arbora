@@ -531,7 +531,80 @@ def _argument_details(details: Mapping[str, Any]) -> dict[str, Any]:
     reason = details.get("reason")
     if isinstance(reason, str) and 0 < len(reason) <= 200:
         public["reason"] = reason
+    public.update(_fix_details(details))
     return public
+
+
+#: The field-name lists the fix carries beside the example (ARBORA-FLEET-R092.2).
+_FIX_SIZE_LIMIT = 8_000
+
+
+def _bounded_json(value: Any) -> bool:
+    try:
+        return len(json.dumps(value, sort_keys=True)) <= _FIX_SIZE_LIMIT
+    except (TypeError, ValueError):
+        return False
+
+
+def _fix_unknown(values: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(values, (list, tuple)) or not values or len(values) > 64:
+        return None
+    rows = [
+        {"field": item.get("field"), "closest": item.get("closest")}
+        for item in values
+        if isinstance(item, Mapping)
+        and isinstance(item.get("field"), str)
+        and len(item["field"]) <= 140
+        and (item.get("closest") is None or isinstance(item.get("closest"), str))
+    ]
+    return rows if len(rows) == len(values) else None
+
+
+def _fix_valid_values(values: Any) -> dict[str, list[Any]] | None:
+    if not isinstance(values, Mapping) or not values or len(values) > 64:
+        return None
+    scalar = (str, int, float, bool)
+    if not all(
+        isinstance(name, str)
+        and isinstance(allowed, (list, tuple))
+        and len(allowed) <= 32
+        and all(isinstance(item, scalar) for item in allowed)
+        for name, allowed in values.items()
+    ):
+        return None
+    return {name: list(allowed) for name, allowed in values.items()}
+
+
+def _fix_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The schema-derived fix a refusal carries: names and allowed values only."""
+    fix: dict[str, Any] = {}
+    shape = details.get("expected_shape")
+    if isinstance(shape, (list, tuple)) and _bounded_json(shape):
+        fix["expected_shape"] = list(shape)
+    for key, check in (("unknown", _fix_unknown), ("valid_values", _fix_valid_values)):
+        checked = check(details.get(key))
+        if checked is not None:
+            fix[key] = checked
+    names = _short_names(details.get("misplaced"))
+    if names is not None:
+        fix["misplaced"] = names
+    fix.update(_call_fields(details))
+    return fix
+
+
+def _call_fields(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The ready-to-copy ``example`` and ``resubmit`` calls, when well formed."""
+    found: dict[str, Any] = {}
+    for key in ("example", "resubmit"):
+        call = details.get(key)
+        if (
+            isinstance(call, Mapping)
+            and isinstance(call.get("tool"), str)
+            and isinstance(call.get("arguments"), Mapping)
+            and _bounded_json(call)
+        ):
+            found[key] = {"tool": call["tool"], "arguments": dict(call["arguments"])}
+    return found
 
 
 def engine_reason_details(detail: str | None) -> dict[str, str]:
@@ -583,6 +656,8 @@ def _public_details(
         return _load_cap_details(details)
     if code == ArboraErrorCode.UNAVAILABLE:
         return _coverage_details(details)
+    if code == ArboraErrorCode.PLAN_MISMATCH:
+        return _call_fields(details)
     key = {ArboraErrorCode.SCOPE_REQUIRED: "missing_scopes"}.get(code)
     if key is None:
         return {}
@@ -591,7 +666,7 @@ def _public_details(
         return {}
     if any(not isinstance(item, str) or len(item) > 128 for item in values):
         return {}
-    return {key: list(values)}
+    return {key: list(values), **_call_fields(details)}
 
 
 def _group_details(details: Mapping[str, Any]) -> dict[str, Any]:
@@ -716,7 +791,10 @@ def _confirmation_details(
         return {}
     if effect not in {"read", "write", "admin", "destructive"}:
         return {}
-    projected = {"plan_ref": plan_ref, "op": op, "effect": effect}
+    projected: dict[str, Any] = {"plan_ref": plan_ref, "op": op, "effect": effect}
+    expires = details.get("expires_at_ms")
+    if type(expires) is int and expires > 0:
+        projected["expires_at_ms"] = expires
     if code == ArboraErrorCode.STEP_UP_REQUIRED:
         console_url = details.get("console_url")
         if console_url == f"/console/confirm/{plan_ref}":

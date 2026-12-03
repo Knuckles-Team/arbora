@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from arbora.api.domain.a2a.media_refs import MediaStoreUnavailable
 from arbora.api.domain.a2a.parts import IMAGE_TYPES, MediaLimits, sniff_image_type
@@ -23,6 +23,11 @@ from arbora.api.registry import OpSpec
 
 
 class MediaUploadParams(_common.Params):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"media_type": "audio/wav", "data": "AAAAAA=="}]
+        }
+    )
     media_type: str = Field(min_length=1, max_length=64)
     data: str = Field(min_length=4, max_length=45_000_000)
 
