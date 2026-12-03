@@ -28,6 +28,7 @@ from arbora.api.ops._common import (
 )
 from arbora.api.registry import Confirm, Effect, OpSpec
 from arbora.observability.state import HealthState
+from arbora.observer.machines import RemediationEvent, RemediationMachine
 
 
 class OpsDoctorParams(Params):
@@ -456,6 +457,19 @@ async def _process_verdict(context: Any, params: Mapping[str, Any]) -> ProcessVe
     return verdict
 
 
+def _emit_remediation(context: Any, run_id: str, machine: RemediationMachine) -> None:
+    """One ``remediation`` event for the machine's state (ARBORA-OPS-R960.8)."""
+    from arbora.observer.emit import emit
+
+    emit(
+        "remediation",
+        subject=run_id,
+        state=machine.state.value.lower(),
+        attrs={},
+        tenant=str(context.caller.tenant),
+    )
+
+
 async def handle_process_propose(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -467,6 +481,7 @@ async def handle_process_propose(
         evidence_digest=liveness_digest(params),
         verdict=verdict,
     )
+    _emit_remediation(context, params["run_id"], RemediationMachine())
     return {"value": proposal.model_dump(mode="json")}
 
 
@@ -484,11 +499,21 @@ async def handle_process_terminate(
     verdict = await _process_verdict(context, params)
     if verdict == "progressing":
         raise OperationRefused("POLICY_DENIED", {"reason": "process_is_progressing"})
-    await terminator.terminate(
-        run_id=params["run_id"],
-        process_id=params["process_id"],
-        approval_ref=params["evidence_digest"],
-    )
+    machine = RemediationMachine()
+    machine.apply(RemediationEvent.APPROVE)
+    _emit_remediation(context, params["run_id"], machine)
+    try:
+        await terminator.terminate(
+            run_id=params["run_id"],
+            process_id=params["process_id"],
+            approval_ref=params["evidence_digest"],
+        )
+    except Exception:
+        machine.apply(RemediationEvent.FAIL)
+        _emit_remediation(context, params["run_id"], machine)
+        raise
+    machine.apply(RemediationEvent.APPLY)
+    _emit_remediation(context, params["run_id"], machine)
     return {
         "value": {
             "run_id": params["run_id"],

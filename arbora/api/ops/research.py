@@ -40,7 +40,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import Field, model_validator
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops._common import Params
+from arbora.api.ops._common import FleetCaller, Params
 from arbora.api.ops.ports import port_of
 from arbora.api.registry import (
     AuditClass,
@@ -271,49 +271,6 @@ def _is_error(value: Any) -> str:
         if "error" in value and len(value) <= 3:
             return str(value["error"])[:300]
     return ""
-
-
-@dataclass
-class FleetCaller:
-    """Calls fleet children through the same authority ``fleet.call`` uses."""
-
-    context: Any
-
-    async def decision(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
-        """The caller-scope-checked effect decision for one fleet tool call."""
-        from arbora.api.ops import fleet
-
-        gateway = self.context.services.get("fleet_gateway")
-        if gateway is None:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "fleet gateway is not bound"}
-            )
-        call_op = next(op for op in fleet.operations() if op.id == "fleet.call")
-        params = {"server": server, "tool": tool, "arguments": arguments}
-        caller = self.context.caller
-        decision = await gateway.effect(call_op, params, caller)
-        missing = set(decision.required_scopes) - set(caller.effective_scopes)
-        if missing:
-            raise OperationRefused(
-                "SCOPE_DENIED", {"server": server, "missing": sorted(missing)}
-            )
-        return decision
-
-    async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
-        decision = await self.decision(server, tool, arguments)
-        caller = self.context.caller
-        return await self.context.services["fleet_gateway"].call(
-            caller,
-            server,
-            tool,
-            arguments,
-            expected_effect=decision.effect,
-            service_identity=self.context.service_identity,
-            owner=self.context.owner,
-            owner_ref=getattr(self.context, "owner_ref", None),
-            fleet_decision=decision,
-            registry_digest=self.context.registry_digest,
-        )
 
 
 async def _admitted_extract(fleet: FleetCaller, server: str, url: str) -> Any:

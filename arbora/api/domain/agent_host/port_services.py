@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
 from arbora.api.invoke.plan import approval_id_for
+
+logger = logging.getLogger(__name__)
 
 COMPILE_OP = "eg.query.ContextCompile"
 NODE_OP = "eg.graph.GetNodeProperties"
@@ -86,6 +89,11 @@ class SandboxProcess:
     async def alive(self) -> bool:
         return bool(self._handle.returncode is None)
 
+    @property
+    def exit_code(self) -> int | None:
+        code: int | None = self._handle.returncode
+        return code
+
     async def kill(self) -> None:
         if not self._admit(self.run_id, "terminate", self.process_id):
             raise SandboxProcessRefused("ADMISSION_DENIED")
@@ -106,9 +114,11 @@ class SandboxProcessTable:
         self,
         admit: Callable[[str, str, str], bool],
         sandbox_verified: Callable[[], bool],
+        tenant_of: Callable[[str], str | None] | None = None,
     ) -> None:
         self._admit = admit
         self._verified = sandbox_verified
+        self._tenant_of = tenant_of
         self._by_run: dict[str, dict[str, SandboxProcess]] = {}
         self._sequence = 0
 
@@ -131,7 +141,26 @@ class SandboxProcessTable:
             f"{run_id}:proc:{self._sequence}", run_id, handle, self._admit
         )
         self._by_run.setdefault(run_id, {})[process.process_id] = process
+        self._observe(process, "started")
         return process
+
+    def _observe(self, process: SandboxProcess, state: str) -> None:
+        """One ``sandbox`` event; it holds the run and never the command line."""
+        from arbora.observer.emit import emit
+
+        tenant = None
+        if self._tenant_of is not None:
+            try:
+                tenant = self._tenant_of(process.run_id)
+            except Exception:  # an unresolved run emits nothing
+                logger.warning("sandbox event: run tenant unresolved", exc_info=True)
+                tenant = None
+        if not tenant:
+            return
+        attrs = {}
+        if state == "finished":
+            attrs["outcome"] = "ok" if process.exit_code == 0 else "error"
+        emit("sandbox", subject=process.run_id, state=state, attrs=attrs, tenant=tenant)
 
     def list(self, run_id: str) -> tuple[SandboxProcess, ...]:
         """The ``SandboxProcessProvider`` read: this run's processes only."""
@@ -143,6 +172,7 @@ class SandboxProcessTable:
             return False
         await process.kill()
         self._by_run[run_id].pop(process_id, None)
+        self._observe(process, "finished")
         return True
 
     async def release(self, run_id: str) -> None:
@@ -150,6 +180,7 @@ class SandboxProcessTable:
         for process in list(self._by_run.pop(run_id, {}).values()):
             if self._admit(run_id, "terminate", process.process_id):
                 await process.kill()
+                self._observe(process, "finished")
 
 
 class SummaryService:

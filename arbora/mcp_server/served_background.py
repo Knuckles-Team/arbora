@@ -62,6 +62,31 @@ def _with_loop_worker(
     return {**bindings, "loop_worker_runner": runner}, startup
 
 
+def _with_observer_drain(
+    pool: Any,
+    graph: str,
+    connect_context: Callable[[str], Any],
+) -> Callable[[], Coroutine[Any, Any, Any]]:
+    """Start the one observer drain task on the serving loop (ARBORA-OPS-R960.2)."""
+    import asyncio
+
+    from arbora.observer.drain import drain, engine_sender
+
+    async def startup() -> None:
+        task = asyncio.get_running_loop().create_task(
+            drain(engine_sender(pool, graph, connect_context)),
+            name="arbora-observer-drain",
+        )
+        # The task lives as long as the process; a held reference keeps it alive.
+        _DRAIN_TASKS.add(task)
+        task.add_done_callback(_DRAIN_TASKS.discard)
+
+    return startup
+
+
+_DRAIN_TASKS: set[Any] = set()
+
+
 def _chained_startup(
     first: Callable[[], Coroutine[Any, Any, Any]] | None,
     second: Callable[[], Coroutine[Any, Any, Any]],
