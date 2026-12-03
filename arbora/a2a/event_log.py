@@ -196,6 +196,15 @@ def wire_event(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+#: The hand-off state of each terminal task state; ``working`` is handled apart.
+_HANDOFF_STATES = {
+    "completed": "completed",
+    "failed": "failed",
+    "canceled": "failed",
+    "rejected": "rejected",
+}
+
+
 class A2AEventLog:
     """Durable per-task event sequence, publisher and reader."""
 
@@ -270,7 +279,38 @@ class A2AEventLog:
         if not applied:
             raise A2AEventFenceLost("the event sequence advanced elsewhere")
         self.notify(item_id)
+        self._observe_handoff(item, draft, sequence)
         return sequence
+
+    @staticmethod
+    def _observe_handoff(
+        item: Mapping[str, Any], draft: Mapping[str, Any], sequence: int
+    ) -> None:
+        """One ``a2a_handoff`` event for a committed task state change (ARBORA-OPS-R960.10).
+
+        The first ``working`` event is the accepted hand-off; terminal states map
+        to their own state. The event holds no message content.
+        """
+        from arbora.observer.emit import emit
+
+        raw = str(draft.get("state") or "")
+        state = _HANDOFF_STATES.get(raw)
+        if raw == "working":
+            state = "accepted" if sequence == 1 else None
+        tenant = item.get("tenant")
+        if state is None or not tenant:
+            return
+        meta = item.get("metadata") or {}
+        emit(
+            "a2a_handoff",
+            subject=f"urn:arbora:a2a-task:{item.get('work_item_id')}",
+            state=state,
+            attrs={
+                "peer": str(meta.get("a2a_owner_ref") or "unknown"),
+                "direction": "in",
+            },
+            tenant=str(tenant),
+        )
 
     def notify(self, item_id: str) -> None:
         """Wake every waiting stream of the task. Waking is never correctness."""
