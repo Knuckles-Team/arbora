@@ -912,7 +912,7 @@ def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     if not (enabled() and graph):
         return None
     from arbora import __version__
-    from arbora.a2a.anonymous_host import anonymous_a2a_provider
+    from arbora.a2a.anonymous_host import anonymous_a2a_provider, anonymous_revision
     from arbora.mcp_server.composition import parse_engine_endpoint
 
     endpoint = parse_engine_endpoint((settings.graph_service_endpoints or [""])[0])
@@ -924,7 +924,7 @@ def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     return anonymous_a2a_provider(
         origin=f"http://{host}:{port}",
         graph=graph,
-        revision=__version__,
+        revision=anonymous_revision(__version__),
         connect=connect,
         config=settings,
     )
