@@ -229,6 +229,10 @@ def _shared_parts(spec: BundleSpec, root: Path, prof: HarnessProfile) -> None:
     _write_layered_config(spec, root)
 
 
+#: How long a harness waits for the local door's first start, in milliseconds.
+LOCAL_DOOR_TIMEOUT_MS = 120_000
+
+
 def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
     """The one MCP entry of the door in the profile's own shape (R016.2, R003.1).
 
@@ -241,7 +245,12 @@ def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
             return {
                 "type": "local",
                 "command": [door.command, *door.args],
-                "enabled": True,
+                # The harness probes for the newer protocol, and the door then
+                # refuses the handshake on that connection; name the one it serves.
+                "protocol": "legacy",
+                # The first start of the door boots its engine; the harness
+                # default of five seconds would end the connection first.
+                "timeout": {"startup": LOCAL_DOOR_TIMEOUT_MS},
             }
         return {"command": door.command, "args": list(door.args)}
     if prof.id == "codex":

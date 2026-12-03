@@ -1,0 +1,81 @@
+# Disposable test fixtures only: each job installs a pinned harness command line
+# into a clean home and a loopback registry; no deployed account, key or publish.
+name: Harness install
+
+# Every push to main, a manual dispatch and a caller (the release) install the
+# packed plugins into the real harness command lines. A skipped harness test
+# fails the job, so a missing tool never passes as a green run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'arbora/harness_plugins/**'
+      - 'arbora/mcp_server/local_door.py'
+      - 'tests/harness_plugins/**'
+      - '.github/workflows/harness-install.yml'
+  workflow_dispatch: {}
+  workflow_call: {}
+
+concurrency:
+  group: harness-install-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: install (${{ matrix.harness }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - harness: claude-code
+            selector: claude_code
+          - harness: opencode
+            selector: opencode
+    env:
+      CLAUDE_CODE_VERSION: '2.1.335'
+      OPENCODE_VERSION: '2.4.3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          version: '0.13.1'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Install the pinned claude-code command line
+        if: matrix.harness == 'claude-code'
+        run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+      - name: Install the pinned opencode command line
+        if: matrix.harness == 'opencode'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Install locked dependencies
+        run: uv sync --frozen --python 3.14 --extra test
+      - name: Install the plugin into the harness and start its door
+        run: |
+          set -euo pipefail
+          uv run pytest tests/harness_plugins/test_harness_install_served.py \
+            -k "${{ matrix.selector }}" -rs -n0 -p no:cacheprovider \
+            --junitxml="$RUNNER_TEMP/harness-install.xml"
+      - name: Fail on a skipped harness test
+        run: |
+          python3 - "$RUNNER_TEMP/harness-install.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          suite = ET.parse(sys.argv[1]).getroot()
+          cases = list(suite.iter("testcase"))
+          skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
+          if not cases or skipped:
+              raise SystemExit(f"harness install did not run: cases={len(cases)} skipped={skipped}")
+          PY

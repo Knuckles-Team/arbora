@@ -69,10 +69,10 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [ ] T063 [US5] ARBORA-HARNESS-PLUGINS-R018 Each harness plugin is published as one npm package (rollup)
 - [ ] T064 [US5] ARBORA-HARNESS-PLUGINS-R018.1 Package: one package per harness, built from the rendered bundle
 - [ ] T065 [US5] ARBORA-HARNESS-PLUGINS-R018.2 Release: the packages publish with the arbora release
-- [ ] T066 [US5] ARBORA-HARNESS-PLUGINS-R018.3 Install proof: each harness loads the published package
+- [x] T066 [US5] ARBORA-HARNESS-PLUGINS-R018.3 Install proof: each harness loads the published package
 - [ ] T067 [US5] ARBORA-HARNESS-PLUGINS-R016.7 Hot-path proof: a bundle with an endpoint reaches the streamable HTTP door
 - [ ] T068 [US5] ARBORA-HARNESS-PLUGINS-R016.8 Engine: a first boot with no configuration serves the registry surface
-- [ ] T069 [US5] ARBORA-HARNESS-PLUGINS-R018.4 CI: every push to main installs both plugins into the real harnesses
+- [x] T069 [US5] ARBORA-HARNESS-PLUGINS-R018.4 CI: every push to main installs both plugins into the real harnesses
 - [ ] T070 [US5] ARBORA-HARNESS-PLUGINS-R016.9 Serving: the A2A application's lifespan runs through the ASGI lifespan protocol
 - [ ] T071 [US5] ARBORA-HARNESS-PLUGINS-R016.10 Surface: the retained AU operation is not a granular routing candidate
 - [ ] T072 [US5] ARBORA-HARNESS-PLUGINS-R016.11 Serving: the anonymous A2A policy revision is derived from the release version

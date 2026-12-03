@@ -32,10 +32,16 @@ jobs:
       contents: read
     uses: ./.github/workflows/checks.yml
 
+  harness-install:
+    name: harness-install
+    permissions:
+      contents: read
+    uses: ./.github/workflows/harness-install.yml
+
   publish-pypi:
     timeout-minutes: 60
     name: publish
-    needs: [checks]
+    needs: [checks, harness-install]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     # D-ORC-10-style gate (see meristem release.yml): publishing is

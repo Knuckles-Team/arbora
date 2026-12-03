@@ -87,11 +87,15 @@ export default Plugin.define({
   id: "arbora",
   async setup(ctx: any) {
     ctx.mcp.transform((editor: any) => {
-      // A bundle with no endpoint starts the door as a local stdio child.
+      // A bundle with no endpoint starts the door as a local stdio child. The
+      // harness's MCP client probes a server for the newer protocol first, and a
+      // door that answers the probe then refuses the handshake on that
+      // connection, so the entry names the handshake the door serves. The first start boots the
+      // door's engine, so the entry also names a wait longer than the harness default.
       editor.set(
         bundle.door.name,
         bundle.door.command
-          ? { type: "local", command: bundle.door.command, enabled: true }
+          ? { type: "local", command: bundle.door.command, protocol: "legacy", timeout: { startup: 120000 } }
           : {
               type: "remote",
               url: bundle.door.url,
