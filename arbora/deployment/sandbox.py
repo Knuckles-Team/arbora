@@ -389,6 +389,10 @@ def _listening(port: int) -> bool:
         return probe.connect_ex((LOOPBACK, port)) == 0
 
 
+#: How long the teardown proof waits for a stopped process to exit and a port to close.
+TEARDOWN_WAIT_S = 30.0
+
+
 def teardown(
     root: Path,
     record: Mapping[str, Any],
@@ -415,13 +419,22 @@ def teardown(
         shutil.rmtree(record["store"], ignore_errors=True)
     (root / STATE_FILE).unlink(missing_ok=True)
     (root / RUN_FILE).unlink(missing_ok=True)
-    remaining = [f"process {pid}" for pid in processes if alive(pid)]
-    remaining += [
-        f"port {port}" for port in record.get("ports", []) if listening(int(port))
-    ]
-    if remaining:
+    ports = [int(port) for port in record.get("ports", [])]
+
+    def remaining() -> list[str]:
+        return [f"process {pid}" for pid in processes if alive(pid)] + [
+            f"port {port}" for port in ports if listening(port)
+        ]
+
+    # A stopped process takes a moment to exit; the proof waits that long, no longer.
+    deadline = time.monotonic() + TEARDOWN_WAIT_S
+    left = remaining()
+    while left and time.monotonic() < deadline:
+        time.sleep(0.2)
+        left = remaining()
+    if left:
         raise SandboxPrincipalRefusal(
-            "SANDBOX_TEARDOWN_INCOMPLETE", "still running: " + ", ".join(remaining)
+            "SANDBOX_TEARDOWN_INCOMPLETE", "still running: " + ", ".join(left)
         )
 
 

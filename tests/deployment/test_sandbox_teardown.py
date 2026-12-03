@@ -86,8 +86,9 @@ def test_down_stops_in_reverse_order_and_leaves_no_process_port_or_store(
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.10")
 def test_a_remaining_process_or_port_refuses_naming_each_and_fails_the_run(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(sandbox, "TEARDOWN_WAIT_S", 0.0)
     engine = Engine()
     sandbox.up(_args(tmp_path), engine, hold=False, launcher=lambda *_: 4242)
     with pytest.raises(SandboxPrincipalRefusal) as refused:
@@ -130,3 +131,37 @@ def test_a_failed_run_also_stops_and_cleans_a_real_process(tmp_path: Path) -> No
             real.kill()
     assert not Path(leftover["store"]).exists()
     assert not (tmp_path / RUN_FILE).exists()
+
+
+@pytest.mark.real_boot
+@pytest.mark.timeout(600)
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="reads the sockets from /proc"
+)
+@pytest.mark.spec("ARBORA-DEPLOY-R019.10")
+def test_down_leaves_no_process_port_or_store_after_a_driven_run(
+    tmp_path: Path,
+) -> None:
+    from tests.deployment.sandbox_stack import (
+        booted_sandbox,
+        descendants,
+        listeners,
+        run_command,
+    )
+
+    root = tmp_path / "sandbox"
+    with booted_sandbox(root, sandbox._free_port()) as (holder, _):
+        record = json.loads((root / sandbox.STATE_FILE).read_text())
+        pids = descendants(holder.pid)
+        ports = {port for _, port, _ in listeners(pids)}
+        assert ports and Path(record["store"]).is_dir()
+        assert run_command(root, "down").wait(timeout=120) == 0
+        assert holder.wait(timeout=120) == 0
+
+    assert not [pid for pid in pids if sandbox._alive(pid)]
+    assert not [port for port in ports if sandbox._listening(port)]
+    assert not Path(record["store"]).exists()
+    assert not (root / sandbox.STATE_FILE).exists()
+    assert not (root / RUN_FILE).exists()
+    again = run_command(root, "down")
+    assert again.wait(timeout=60) == 0
