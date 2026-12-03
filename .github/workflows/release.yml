@@ -7,6 +7,9 @@ name: Release
 # names its stage); publish-pypi and github-release run only for a tag, and
 # github-release alone holds a job-scoped contents: write. Pull requests never
 # reach this workflow. Container images have a separate delivery owner.
+# publish-plugin builds the two harness plugin packages from the tagged source
+# and publishes them through the shared pipelines npm lane (PIPE-RELEASE-R033.8)
+# once the wheel is on PyPI, so a plugin's `arbora` command resolves at its version.
 
 on:
   push:
@@ -54,6 +57,28 @@ jobs:
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: uv publish --check-url https://pypi.org/simple dist/arbora-*.whl dist/arbora-*.tar.gz
+
+  publish-plugin:
+    name: publish-plugin (${{ matrix.harness }})
+    needs: [publish-pypi]
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [claude-code, opencode]
+    permissions:
+      contents: read
+      id-token: write
+    uses: Knuckles-Team/pipelines/.github/workflows/npm_pipeline.yml@main
+    with:
+      package-manager: npm
+      working-directory: dist/plugin-${{ matrix.harness }}
+      # `arbora plugin package` refuses a bundle the validator rejects, so the
+      # lane stops before it installs or publishes anything.
+      prepare: python3 -m pip install --quiet uv && uv run --frozen arbora plugin package --harness ${{ matrix.harness }} --out dist/plugin-${{ matrix.harness }}
+      publish: true
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   github-release:
     name: github-release
