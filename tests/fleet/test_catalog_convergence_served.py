@@ -7,7 +7,11 @@ from typing import Any
 
 import pytest
 
-from arbora.api.domain.fleet.catalog_reader import CatalogGeneration, GenerationStatus
+from arbora.api.domain.fleet.catalog_reader import (
+    CatalogGeneration,
+    GenerationStatus,
+    ReplicaState,
+)
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.fleet import (
     ConvergenceResult,
@@ -36,11 +40,13 @@ def context(gateway: Gateway | None, tenant: str = "tenant-a") -> SimpleNamespac
     )
 
 
-def status(tenant: str = "tenant-a", state: str = "converged") -> GenerationStatus:
+def status(
+    tenant: str = "tenant-a", state: ReplicaState = ReplicaState.CONVERGED
+) -> GenerationStatus:
     return GenerationStatus(
         replica="a",
-        state=state,  # type: ignore[arg-type]
-        reason="catalog_generation_behind" if state == "degraded" else None,
+        state=state,
+        reason="catalog_generation_behind" if state is ReplicaState.DEGRADED else None,
         active=CatalogGeneration(tenant, 7, DIGEST),
         engine_generation=7,
     )
@@ -54,7 +60,7 @@ async def test_convergence_read_over_mcp() -> None:
     assert Surface.MCP in op.surfaces
     assert op.result is ConvergenceResult
 
-    gateway = Gateway(status(state="degraded"))
+    gateway = Gateway(status(state=ReplicaState.DEGRADED))
     result = await handle_catalog_convergence(context(gateway), {}, op)
     parsed = ConvergenceResult.model_validate(result)
     row = parsed.replicas[0]

@@ -15,7 +15,6 @@ from collections.abc import (
 )
 from typing import Any, Protocol, cast
 
-from arbora.api.domain.fleet.ranking import FLOOR_ONLY
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.catalog_sources import CombinedFleetSource, SdkRead
 from arbora.fleet.multiplexer_ops import (
@@ -33,6 +32,7 @@ from arbora.fleet.multiplexer_ops import (
 )
 from arbora.fleet.pin_store import PinStore
 from arbora.fleet.session_loads import SessionLoads
+from arbora.fleet.state import FleetState
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,9 @@ class VerifiedReader(Protocol):
 
 class CachedProbe(Protocol):
     _probe_cache: MutableMapping[str, Mapping[str, Any]]
+
+    @property
+    def fleet(self) -> FleetState: ...
 
     def status_snapshot(self) -> Mapping[str, Any]: ...
 
@@ -257,19 +260,18 @@ def compose_multiplexer_ops(
     source = CombinedFleetSource(
         verified=reader.read, live=live, sdk=sdk_entries, on_redeploy=drop_probe
     )
-    virtual = getattr(getattr(mux, "fleet", None), "virtual_catalog", None)
     catalog = FleetCatalog(
         (source,),
         visible,
-        source_approvals=getattr(virtual, "source_approval_report", None),
-        ranking=getattr(getattr(mux, "fleet", None), "ranking", FLOOR_ONLY),
+        source_approvals=mux.fleet.virtual_catalog.source_approval_report,
+        ranking=mux.fleet.ranking,
     )
 
     def health() -> Mapping[str, Any]:
         return mux.status_snapshot().get("children", {})
 
     if pinned_cap is None:
-        pinned_cap = mux.fleet.config.fleet_pinned_cap  # type: ignore[attr-defined]
+        pinned_cap = mux.fleet.config.fleet_pinned_cap
     if unadmitted_servers is None:
 
         def unadmitted_servers():

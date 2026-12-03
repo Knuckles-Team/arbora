@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,6 +10,7 @@ import pytest
 
 from arbora.fleet.catalog_composition import compose_multiplexer_ops
 from arbora.fleet.feeds import FEED_INTAKE, FeedEventRejected, FeedIntake
+from arbora.fleet.state import FleetState
 
 
 class _Reader:
@@ -18,7 +19,8 @@ class _Reader:
 
 
 class _Mux:
-    _probe_cache: dict[str, Mapping[str, Any]] = {}
+    _probe_cache: MutableMapping[str, Mapping[str, Any]] = {}
+    fleet = FleetState()
 
     def status_snapshot(self) -> Mapping[str, Any]:
         return {"children": {}}
@@ -35,7 +37,7 @@ async def _noop(*_args: Any) -> Any:
 def _ops(intake: FeedIntake) -> Any:
     return compose_multiplexer_ops(
         reader=_Reader(),
-        mux=_Mux(),  # type: ignore[arg-type]
+        mux=_Mux(),
         sdk_entries=intake.entries,
         visible=_yes,
         loadable=_yes,

@@ -16,6 +16,7 @@ import pytest
 from arbora.access.action_policy import ActionPolicies
 from arbora.fleet import onboarding_service as _onboarding_service
 from arbora.fleet.declarations import Declarations
+from arbora.fleet.state import FleetState
 from arbora.gateway import fleet as fleet_api
 from arbora.gateway.state import GatewayState
 
@@ -85,7 +86,7 @@ def boot(monkeypatch: pytest.MonkeyPatch) -> Any:
             gateway=gateway,
             engine=_engine(),
             session=SimpleNamespace(graph="g", tenant="t"),
-            multiplexer=SimpleNamespace(),
+            multiplexer=SimpleNamespace(fleet=FleetState()),
             virtual_catalog=SimpleNamespace(),
             declarations=Declarations(),
             action_policies=ActionPolicies(),
