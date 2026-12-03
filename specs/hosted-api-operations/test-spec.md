@@ -666,3 +666,11 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | PT-2 | ARBORA-OPS-R978.1 | `tests/api/test_sparql_protocol.py::test_graph_parameter_selects_exactly_one_target_and_preserves_the_iri` (planned) | The result the row states holds. | Each refusal the row states is returned. |
 | PT-3 | ARBORA-OPS-R978.2 | `tests/api/test_sparql_protocol.py::test_one_handler_serves_default_and_named_graph_targets` (planned) | The result the row states holds. | Each refusal the row states is returned. |
 | PT-4 | ARBORA-OPS-R978.3 | `tests/api/test_sparql_protocol_named_graphs_served.py::test_each_graph_store_verb_addresses_one_named_graph` (planned) | The result the row states holds. | Each refusal the row states is returned. |
+| `ARBORA-OPS-R979` | Test: `tests/api/test_bookmarks_served.py::test_text_query_is_forwarded_and_exclusive_with_the_embedding` (planned) |
+| `ARBORA-OPS-R980` | Test: `tests/api/test_meetings_served.py::test_transcript_page_carries_transcript_and_context_revisions` (planned) |
+| `ARBORA-OPS-R981` | Test: `tests/api/test_evolution_served.py::test_proposal_rows_carry_runs_traces_progress_and_metric_keys` (planned) |
+| `ARBORA-OPS-R982` | Test: `tests/api/test_usage_index_served.py::test_answer_carries_accounting_version_interval_coverage_and_pages` (planned) |
+| `ARBORA-OPS-R983` | Test: `tests/api/test_usage_index_served.py::test_usage_limits_forward_positive_finite_values_or_refuse_unavailable` (planned) |
+| `ARBORA-OPS-R984` | Test: `tests/api/test_semantic_bindings_served.py::test_list_bind_and_unbind_forward_semantic_index_ops_and_read_back` (planned) |
+| `ARBORA-OPS-R985` | Test: `tests/api/test_design_ops.py::test_agents_are_path_discovered_with_admitted_sequence_and_artifacts_are_caller_scoped` (planned) |
+| `ARBORA-OPS-R986` | Test: `tests/api/test_code_explanations_ops.py::test_explanation_and_notes_forward_engine_reads_and_refuse_stale_revisions` (planned) |
