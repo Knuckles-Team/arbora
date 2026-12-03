@@ -14,6 +14,7 @@ import pytest
 from arbora.deployment import sandbox
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
+from tests.deployment.sandbox_stack import city_seams
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019")
@@ -49,7 +50,9 @@ def test_up_serves_the_real_stack_and_down_removes_it(
         serving_port=19101,
         webui_port=19102,
     )
-    summary = sandbox.up(args, CompositionEngine(), hold=False, launcher=launcher)
+    summary = sandbox.up(
+        args, CompositionEngine(), hold=False, seams=city_seams(launcher)
+    )
 
     assert len(launched) == 1
     command, environment = launched[0]

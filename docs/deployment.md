@@ -97,6 +97,30 @@ default) in that environment, so the web UI co-service is live; it records the
 process ID. `down` stops exactly the processes `up` started, then the engine,
 and deletes the store.
 
+After the serving process starts, `up` fetches the city route `/apps/city` of
+the web UI co-service. It must answer a success status with the page shell;
+otherwise `up` refuses with `SANDBOX_CITY_ROUTE_UNAVAILABLE` and names the
+status. The sandbox never passes the city demo flag `VITE_CITY_SANDBOX`, so the
+city reads live data. The JSON summary names the route in `city` and the MCP
+address in `mcp_url`.
+
+`--fixture-fleet` starts one fixture connector of the connector SDK for each
+city role, each on the loopback port its fleet entry names. The connector SDK
+coverage check proves the fleet covers the city coverage manifest. Each
+connector must list its tools and report fixture mode. The sandbox writes its
+own `mcp_config.json`, and the serving process onboards each connector at boot.
+`fleet.catalog.list` must then return a tool for each connector. Otherwise
+`up` refuses with `SANDBOX_FLEET_INCOMPLETE` and names each gap. This needs a
+connector SDK release that ships the fixture fleet.
+
+`arbora-sandbox drive` replays a scenario of the city scenario format on a
+running sandbox. It takes a file path, or a bundled scenario id with
+`--city-package`, the city package directory. Each step fires at its time
+through a real Arbora operation or a call on the fixture connector of its role.
+The refusals are `SCENARIO_INVALID` with the JSON path, `SCENARIO_ROLE_ABSENT`,
+`SCENARIO_NOT_FOUND` and `SANDBOX_PRODUCER_UNAVAILABLE`. A run that is not
+running refuses with `SANDBOX_TRANSITION_REFUSED`.
+
 Semantic-content provisioning allows 3 runs per hour for each target. Each `up`
 uses a fresh store with no provisioning history, so a repeat `up` never meets
 the limit. When the limit is met, the refusal is `PROVISIONING_RATE_LIMITED`

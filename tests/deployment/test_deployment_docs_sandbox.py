@@ -31,7 +31,7 @@ def test_documented_sandbox_commands_and_variables_match_the_code() -> None:
         assert f"`{name}" in section, name
 
     for command in re.findall(r"`arbora-sandbox (\w+)`", section):
-        assert command in {"up", "down"}
+        assert command in {"up", "down", "drive"}
     assert "`arbora-sandbox up`" in section and "`arbora-sandbox down`" in section
 
     parser_text = Path(sandbox.__file__).read_text(encoding="utf-8")

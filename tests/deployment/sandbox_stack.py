@@ -12,8 +12,31 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from arbora.deployment import sandbox
+
 #: Boot of the engine plus the serving process; the engine log shows ~30 s on a warm host.
 BOOT_TIMEOUT_S = 240
+
+#: Why the served stack cannot boot yet: the serving process stops at startup.
+A2A_SKIP = (
+    "the served process stops at startup on scion-sdk 0.13.2 "
+    "('storage must implement list_contexts'); it starts once the A2A storage "
+    "rows ARBORA-A2A-R001.3 and ARBORA-A2A-R001.3.1 land"
+)
+#: Why the fixture fleet cannot start yet: the pinned SDK predates it.
+FIXTURE_FLEET_SKIP = (
+    "needs scion-sdk release with SCION-CONNECTOR-CONTROL-R932 "
+    "(the pinned scion-sdk has no scion_sdk.fixtures)"
+)
+#: Why no bundled scenario exists yet: the published city package predates them.
+SCENARIOS_SKIP = "needs arbora-city release with CITY-SOURCE-R011.3 (bundled scenarios)"
+#: The city route's page shell, as the web UI co-service answers it (R019.7).
+CITY_PAGE = '<!doctype html><html><body><div id="root"></div></body></html>'
+
+
+def city_seams(launcher: sandbox.Launcher) -> sandbox.Seams:
+    """``launcher``, and a city route that answers its page shell; no web UI starts."""
+    return sandbox.Seams(launcher=launcher, fetch=lambda url, timeout: (200, CITY_PAGE))
 
 
 def descendants(root_pid: int) -> set[int]:
@@ -88,10 +111,10 @@ def run_command(root: Path, *argv: str) -> subprocess.Popen[str]:
 
 @contextmanager
 def booted_sandbox(
-    root: Path, webui_port: int
+    root: Path, webui_port: int, *extra: str
 ) -> Iterator[tuple[subprocess.Popen[str], dict[str, object]]]:
     """``arbora-sandbox up``, waited until the serving process listens; ``down`` after."""
-    holder = run_command(root, "up", "--webui-port", str(webui_port))
+    holder = run_command(root, "up", "--webui-port", str(webui_port), *extra)
     try:
         assert holder.stdout is not None
         summary = json.loads(holder.stdout.readline())

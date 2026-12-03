@@ -22,7 +22,7 @@ Consumer: arbora ARBORA-DEPLOY-R022
 ## Refusal codes
 
 - `SCENARIO_INVALID` (with the JSON path), `SCENARIO_ROLE_ABSENT`, `COVERAGE_GAP`, `fixture_not_found`, `fixture_events_invalid`.
-- Arbora adds `SANDBOX_CITY_ROUTE_UNAVAILABLE`, `SANDBOX_FLEET_INCOMPLETE` and `SANDBOX_CONNECTOR_NOT_FIXTURE`.
+- Arbora adds `SANDBOX_CITY_ROUTE_UNAVAILABLE`, `SANDBOX_FLEET_INCOMPLETE`, `SANDBOX_CONNECTOR_NOT_FIXTURE`, `SANDBOX_PRODUCER_UNAVAILABLE` and `SCENARIO_NOT_FOUND`. The driver routes are in [city-sandbox-scenarios.md](city-sandbox-scenarios.md).
 
 ## Authoritative types
 

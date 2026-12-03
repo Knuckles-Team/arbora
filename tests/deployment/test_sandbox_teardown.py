@@ -15,6 +15,7 @@ import pytest
 from arbora.deployment import sandbox
 from arbora.deployment.sandbox_run import RUN_FILE, SandboxRun, SandboxState
 from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
+from tests.deployment.sandbox_stack import city_seams
 
 
 class Engine:
@@ -57,7 +58,7 @@ def test_down_stops_in_reverse_order_and_leaves_no_process_port_or_store(
         _args(tmp_path),
         engine,
         hold=False,
-        launcher=lambda *_: next(pids),
+        seams=city_seams(lambda *_: next(pids)),
     )
     record = json.loads((tmp_path / sandbox.STATE_FILE).read_text())
     store = Path(record["store"])
@@ -90,7 +91,7 @@ def test_a_remaining_process_or_port_refuses_naming_each_and_fails_the_run(
 ) -> None:
     monkeypatch.setattr(sandbox, "TEARDOWN_WAIT_S", 0.0)
     engine = Engine()
-    sandbox.up(_args(tmp_path), engine, hold=False, launcher=lambda *_: 4242)
+    sandbox.up(_args(tmp_path), engine, hold=False, seams=city_seams(lambda *_: 4242))
     with pytest.raises(SandboxPrincipalRefusal) as refused:
         sandbox.down(
             _args(tmp_path),
@@ -113,7 +114,9 @@ def test_a_failed_run_also_stops_and_cleans_a_real_process(tmp_path: Path) -> No
             raise RuntimeError("engine did not start")
 
     with pytest.raises(RuntimeError):
-        sandbox.up(_args(tmp_path), Failing(), hold=False, launcher=lambda *_: 1)
+        sandbox.up(
+            _args(tmp_path), Failing(), hold=False, seams=city_seams(lambda *_: 1)
+        )
     assert SandboxRun.resume(tmp_path).state is SandboxState.FAILED
     leftover = json.loads((tmp_path / sandbox.STATE_FILE).read_text())
     assert Path(leftover["store"]).is_dir()

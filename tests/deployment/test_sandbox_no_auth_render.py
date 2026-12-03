@@ -9,6 +9,7 @@ import pytest
 
 from arbora.deployment import sandbox
 from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
+from tests.deployment.sandbox_stack import city_seams
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.1")
@@ -49,7 +50,7 @@ def test_up_builds_the_child_environment_without_ambient_auth_or_user_config(
         "OIDC_CLIENT_SECRET": "ambient-secret",
         "ARBORA_TOKEN_JWKS_URI": "https://idp.example.test/jwks",
         "ENGINE_TLS_CERT": "/etc/ssl/ambient.pem",
-        "ARBORA_CONFIG_DIR": "/home/someone/.config/arbora",
+        "ARBORA_CONFIG_DIR": "/srv/operator/config/arbora",
         "KEEP_ME": "kept",
     }
     for name, value in ambient.items():
@@ -76,7 +77,7 @@ def test_up_builds_the_child_environment_without_ambient_auth_or_user_config(
         seen.append(dict(environment))
         return 1
 
-    sandbox.up(args, Engine(), hold=False, launcher=record)
+    sandbox.up(args, Engine(), hold=False, seams=city_seams(record))
     environment = seen[0]
     for name in ambient:
         if name != "KEEP_ME" and name != "ARBORA_CONFIG_DIR":

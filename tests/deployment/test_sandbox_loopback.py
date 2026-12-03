@@ -68,7 +68,7 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
             args,
             Engine(),
             hold=False,
-            launcher=launch,
+            seams=sandbox.Seams(launcher=launch),
         )
     assert up_refused.value.code == "SANDBOX_NOT_LOOPBACK"
     assert started == []
