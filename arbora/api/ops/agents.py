@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import AsyncIterator, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -355,13 +355,20 @@ async def handle_agent(
                 raise
             await _audit_run(context, op, params, result)
         elif op.id == "agents.tasks.get":
-            result = await service.get_task(params["task_id"])
-            if result is None:
+            found = await service.get_task(params["task_id"])
+            if found is None:
                 raise LookupError("A2A task not found")
+            return {"value": task_record(found)}
         elif op.id == "agents.tasks.list":
-            result = await service.list_tasks(
+            listed = await service.list_tasks(
                 cursor=params.get("cursor"), limit=params["limit"]
             )
+            return {
+                "value": {
+                    "tasks": [task_record(task) for task in listed.tasks],
+                    "nextCursor": listed.next_cursor,
+                }
+            }
         elif op.id in ("agents.tasks.message", "agents.tasks.continue"):
             if not context.idempotency_key:
                 raise ValueError("Idempotency-Key is required")
@@ -403,6 +410,68 @@ async def _source_grant_scope(context: Any) -> AsyncIterator[None]:
         return
     async with grants.admission_scope(context):
         yield
+
+
+TaskState = Literal["queued", "pending_approval", "active", "done", "failed"]
+_TASK_STATES: dict[str, TaskState] = {
+    "submitted": "queued",
+    "input-required": "pending_approval",
+    "working": "active",
+    "completed": "done",
+    "failed": "failed",
+    "rejected": "failed",
+    "canceled": "failed",
+}
+
+
+class TaskRecord(Params):
+    """The one closed task record of ``agents.tasks.list`` and ``agents.tasks.get`` (R967)."""
+
+    task_id: str
+    agent_id: str | None
+    state: TaskState
+    step: int = Field(ge=0)
+    updated_at_ms: int | None
+    error_code: str | None
+
+
+def _nonnegative(value: Any) -> int:
+    ok = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    return value if ok else 0
+
+
+def _timestamp_ms(task: Any) -> int | None:
+    import datetime as _dt
+
+    history = task.transition_history or ()
+    if history:
+        return int(history[-1].at_ms)
+    stamp = task.status.timestamp
+    if not stamp:
+        return None
+    try:
+        moment = _dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return int(moment.timestamp() * 1000)
+
+
+def task_record(task: Any) -> dict[str, Any]:
+    """One A2A task as a ``TaskRecord``; ``error_code`` is set only for a failed task."""
+    state = _TASK_STATES[str(task.status.state)]
+    meta = task.metadata or {}
+    agent = meta.get("agent_id")
+    code = meta.get("error_code")
+    if state == "failed" and not code:
+        code = str(task.status.state).upper()
+    return TaskRecord(
+        task_id=task.id,
+        agent_id=str(agent) if agent else None,
+        state=state,
+        step=_nonnegative(meta.get("step")),
+        updated_at_ms=_timestamp_ms(task),
+        error_code=str(code) if state == "failed" and code else None,
+    ).model_dump(mode="json")
 
 
 async def handle_rlm(

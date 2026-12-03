@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import inspect
 import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -66,6 +67,11 @@ def _error_ref(reason: str | None, engine_code: str | None) -> str | None:
     if not reason:
         return None
     return f"{_ERROR_REF}:{reason}" + (f":{engine_code}" if engine_code else "")
+
+
+def _ms(value: Any) -> int | None:
+    ok = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    return value if ok else None
 
 
 def _parse_error_ref(value: Any) -> tuple[str | None, str | None]:
@@ -354,7 +360,11 @@ class ConnectorIngestRunner:
             idempotency_key=key,
             tenant=tenant,
             description=f"sync {source_id}",
-            metadata={"source_id": source_id, "mode": mode},
+            metadata={
+                "source_id": source_id,
+                "mode": mode,
+                "submitted_at_ms": int(time.time() * 1000),
+            },
         )
         if not created:
             current = await _seam(work_items.get_work_item, control, item_id) or {}
@@ -494,12 +504,23 @@ class ConnectorIngestRunner:
             "leased": "running",
         }
         reason, engine_code = _parse_error_ref(item.get("error_ref"))
+        status = mapped.get(str(item.get("status")), "queued")
+        meta = item.get("metadata")
+        meta = meta if isinstance(meta, Mapping) else {}
+        created = meta.get("submitted_at_ms")
+        updated = item.get("updated_at_ms")
         return IngestJobRecord(
             job_id=job_id,
             tenant=tenant,
-            status=mapped.get(str(item.get("status")), "queued"),
+            status=status,
             reason=reason,
             engine_code=engine_code,
+            source_id=str(meta["source_id"]) if meta.get("source_id") else None,
+            kind=str(meta.get("submission_kind") or "sync"),
+            created_at_ms=_ms(created),
+            finished_at_ms=(
+                _ms(updated) if status in ("completed", "failed") else None
+            ),
         )
 
     async def _control(self, tenant: str) -> _SyncEngine:
@@ -533,7 +554,12 @@ class ConnectorIngestRunner:
                     idempotency_key=key,
                     tenant=tenant,
                     description=f"{kind} {target}"[:256],
-                    metadata={"submission_kind": kind, "target": target, **options},
+                    metadata={
+                        "submission_kind": kind,
+                        "target": target,
+                        "submitted_at_ms": int(time.time() * 1000),
+                        **options,
+                    },
                 )
         except WorkItemBackendUnavailable as exc:
             raise OperationRefused("UNAVAILABLE", {"reason": str(exc)}) from exc
@@ -611,16 +637,4 @@ class ConnectorIngestRunner:
             item = await _seam(work_items.get_work_item, control, job_id)
         if item is None:
             raise OperationRefused("NOT_FOUND", {"reason": "job is not known"})
-        mapped: dict[str, IngestJobStatus] = {
-            "succeeded": "completed",
-            "failed": "failed",
-            "leased": "running",
-        }
-        reason, engine_code = _parse_error_ref(item.get("error_ref"))
-        return IngestJobRecord(
-            job_id=job_id,
-            tenant=tenant,
-            status=mapped.get(str(item.get("status")), "queued"),
-            reason=reason,
-            engine_code=engine_code,
-        )
+        return self._job_record(tenant, job_id, item)

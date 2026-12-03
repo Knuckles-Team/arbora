@@ -117,6 +117,12 @@ class IngestJobRecord(BaseModel):
     #: The failure cause the job recorded (ARBORA-OPS-R020.6.8).
     reason: str | None = None
     engine_code: str | None = None
+    #: The closed record fields (ARBORA-OPS-R971). ``kind`` is a submission
+    #: kind or ``sync``; ``finished_at_ms`` is null until the job ends.
+    source_id: str | None = None
+    kind: str | None = None
+    created_at_ms: int | None = None
+    finished_at_ms: int | None = None
 
 
 IngestSubmissionKind = Literal[
@@ -395,13 +401,31 @@ async def list_packs(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return {"value": inventory.model_dump(mode="json")}
 
 
+def job_view(record: IngestJobRecord) -> dict[str, Any]:
+    """The closed six-key job record, plus the failure cause when there is one."""
+    view: dict[str, Any] = {
+        "job_id": record.job_id,
+        "source_id": record.source_id,
+        "kind": record.kind or "sync",
+        "state": record.status,
+        "created_at_ms": record.created_at_ms,
+        "finished_at_ms": record.finished_at_ms,
+    }
+    # A failed job still names why, never with a payload (ARBORA-OPS-R020.6.8).
+    if record.reason:
+        view["reason"] = record.reason
+    if record.engine_code:
+        view["engine_code"] = record.engine_code
+    return view
+
+
 async def get_job_status(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Report one durable ingestion job's state through the composed runner."""
     runner = _bound_runner(context)
     record = await runner.get_job_status(
         tenant=context.caller.tenant, job_id=params["job_id"]
     )
-    return {"value": record.model_dump(mode="json", exclude_none=True)}
+    return {"value": job_view(record)}
 
 
 async def submit_ingest(context: Any, params: Mapping[str, Any], op: Any) -> Any:
@@ -429,7 +453,12 @@ async def list_jobs(context: Any, params: Mapping[str, Any], op: Any) -> Any:
         limit=params.get("limit", 50),
         caller=context.caller,
     )
-    return {"value": page.model_dump(mode="json", exclude_none=True)}
+    return {
+        "value": {
+            "jobs": [job_view(job) for job in page.jobs],
+            "next_cursor": page.next_cursor,
+        }
+    }
 
 
 async def cancel_job(context: Any, params: Mapping[str, Any], op: Any) -> Any:

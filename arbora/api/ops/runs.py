@@ -189,6 +189,52 @@ async def handle_runs_current_plan(
     return {"value": read.model_dump(mode="json")}
 
 
+def _count(value: Any) -> int | None:
+    ok = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    return value if ok else None
+
+
+def _decimal(value: Any) -> str | None:
+    """A decimal string as the trace served it; a number or text that is no decimal is null."""
+    import decimal
+
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None
+    try:
+        parsed = decimal.Decimal(str(value))
+    except decimal.InvalidOperation:
+        return None
+    return str(value) if parsed.is_finite() else None
+
+
+class RunBudget(Params):
+    tokens: int | None = Field(default=None, ge=0)
+    cost: str | None = None
+
+
+class RunUsage(Params):
+    tokens_used: int | None = Field(default=None, ge=0)
+    cost_used: str | None = None
+
+
+def _section(raw: Any) -> Mapping[str, Any]:
+    return raw if isinstance(raw, Mapping) else {}
+
+
+def with_budget_and_usage(value: dict[str, Any]) -> dict[str, Any]:
+    """Add ``budget`` and ``usage`` from the trace as served: null when undeclared, never zero."""
+    budget: Mapping[str, Any] = _section(value.get("budget"))
+    usage: Mapping[str, Any] = _section(value.get("usage"))
+    value["budget"] = RunBudget(
+        tokens=_count(budget.get("tokens")), cost=_decimal(budget.get("cost"))
+    ).model_dump()
+    value["usage"] = RunUsage(
+        tokens_used=_count(usage.get("tokens_used")),
+        cost_used=_decimal(usage.get("cost_used")),
+    ).model_dump()
+    return value
+
+
 async def handle_runs_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -208,7 +254,7 @@ async def handle_runs_get(
     value["current_plan"] = (
         await read_current_plan(context, request.run_id)
     ).model_dump(mode="json")
-    return {"value": value}
+    return {"value": with_budget_and_usage(value)}
 
 
 async def handle_runs_events(

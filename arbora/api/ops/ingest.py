@@ -145,8 +145,28 @@ class IngestJobStatusParams(_Params):
     job_id: str = Field(min_length=1, max_length=256)
 
 
+class IngestJobRecord(_Params):
+    """The one closed job record of ``ingest.jobs.list`` and ``ingest.jobs.status`` (R971)."""
+
+    job_id: str
+    source_id: str | None
+    kind: Literal[
+        "ingest",
+        "ingest_url",
+        "ingest_knowledge_pack",
+        "fact_extract",
+        "distill",
+        "sync",
+    ]
+    state: Literal["queued", "running", "completed", "failed"]
+    created_at_ms: int | None
+    finished_at_ms: int | None
+    reason: str | None = None
+    engine_code: str | None = None
+
+
 class IngestJobStatusResult(_Params):
-    value: dict[str, str]
+    value: IngestJobRecord
 
 
 class IngestSubmitParams(_Params):
@@ -166,8 +186,13 @@ class IngestJobsListParams(_Params):
     limit: int = Field(default=50, ge=1, le=100)
 
 
+class IngestJobsPage(_Params):
+    jobs: list[IngestJobRecord]
+    next_cursor: str | None
+
+
 class IngestJobsListResult(_Params):
-    value: dict[str, object]
+    value: IngestJobsPage
 
 
 class IngestJobCancelParams(_Params):
