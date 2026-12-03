@@ -12,8 +12,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from arbora.observability.gateway_metrics import OBSERVER_DROPPED
-from arbora.observer.emit import QUEUE, EventQueue, ObserverEvent
+from arbora.observer.emit import QUEUE, EventQueue, ObserverEvent, dropped
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +44,7 @@ async def drain(send: Sender, queue: EventQueue | None = None) -> None:
             raise
         except Exception:
             logger.warning("observer: append of %r failed", event.kind, exc_info=True)
-            OBSERVER_DROPPED.labels(kind=event.kind).inc()
+            dropped(event.kind)
 
 
 def engine_sender(
