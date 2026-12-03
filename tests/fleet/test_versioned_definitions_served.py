@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -74,7 +74,8 @@ class _Onboarding(FleetOnboarding):
     async def _check_projection(self, connector: str) -> None:
         return None
 
-    events: list[str]
+    #: Rebound by each ``_Stack``: the frozen, slotted base dataclass refuses instance writes.
+    events: ClassVar[list[str]]
 
     async def _import_pack(self, endpoint: Any, pack: Any) -> None:
         self.events.append("import")
@@ -110,7 +111,7 @@ class _Stack:
             capture=capture,
             definition_admission=self.admission,
         )
-        self.onboarding.events = self.events  # type: ignore[attr-defined]
+        _Onboarding.events = self.events
         monkeypatch.setattr(
             "arbora.fleet.onboarding._remember_declaration", lambda *a: None
         )
