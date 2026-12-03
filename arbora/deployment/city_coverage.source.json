@@ -1,0 +1,8 @@
+{
+  "package": "@knuckles-team/arbora-city",
+  "version": "0.1.0",
+  "ref": "main",
+  "path": "mapping/coverage.json",
+  "sha256": "6da3a6d1c911544d735ab9a896e934b1348987699ee531bfe7f9ae8c6b02d761",
+  "note": "Pinned to the main build until the package publishes the manifest; bump version to the published release then."
+}
