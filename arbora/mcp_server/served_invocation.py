@@ -35,6 +35,7 @@ from arbora.mcp_server.served_background import (
     _scim_ports,
     _scm_ingress,
     _with_loop_worker,
+    _with_observer_drain,
 )
 from arbora.mcp_server.served_engine import no_process_session
 from arbora.mcp_server.served_finance import (
@@ -694,6 +695,9 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, capacity_startup)
+        process_startup = _chained_startup(
+            process_startup, _with_observer_drain(pool, graph, connect_context)
+        )
     if (
         bindings is not None
         and task_plan_config is not None

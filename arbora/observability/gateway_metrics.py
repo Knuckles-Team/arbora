@@ -444,6 +444,11 @@ GATEWAY_RATE_LIMITED = _counter(
     "Requests rejected (429) by the per-tenant token-bucket rate limiter.",
     ("tenant",),
 )
+OBSERVER_DROPPED = _counter(
+    "arbora_observer_dropped_total",
+    "Observer events dropped before the engine saw them, by kind (ARBORA-OPS-R960.2).",
+    ("kind",),
+)
 ENGINE_SPAWNS = _counter(
     "engine_spawn_total",
     "Local medulla engine processes this host started (ARBORA-DEPLOY-R018.3).",
