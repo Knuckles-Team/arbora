@@ -7,6 +7,8 @@ the identity commands their :class:`~arbora.identity.cli.Environment`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from arbora.identity.cli import (
     DEFAULT_OVERLAP_SECONDS,
     OVERLAP_RANGE,
@@ -52,3 +54,11 @@ def process_environment() -> Environment:
 def main() -> int:
     """Console entry point of ``arbora-identity``."""
     return identity_main(environment=process_environment)
+
+
+def token_command(argv: Sequence[str]) -> int:
+    """``arbora token``: a one-shot command that is its own composition root."""
+    from arbora.core.settings import RuntimeConfig
+    from arbora.identity.client_enrollment_cli import token_main
+
+    return token_main(argv, config=RuntimeConfig())
