@@ -217,10 +217,14 @@ class RunUsage(Params):
     cost_used: str | None = None
 
 
+def _section(raw: Any) -> Mapping[str, Any]:
+    return raw if isinstance(raw, Mapping) else {}
+
+
 def with_budget_and_usage(value: dict[str, Any]) -> dict[str, Any]:
     """Add ``budget`` and ``usage`` from the trace as served: null when undeclared, never zero."""
-    budget = value.get("budget") if isinstance(value.get("budget"), Mapping) else {}
-    usage = value.get("usage") if isinstance(value.get("usage"), Mapping) else {}
+    budget: Mapping[str, Any] = _section(value.get("budget"))
+    usage: Mapping[str, Any] = _section(value.get("usage"))
     value["budget"] = RunBudget(
         tokens=_count(budget.get("tokens")), cost=_decimal(budget.get("cost"))
     ).model_dump()
