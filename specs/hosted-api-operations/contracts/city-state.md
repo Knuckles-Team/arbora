@@ -3,6 +3,7 @@
 Seam between the engine city-state facts and the arbora presence read and heartbeat write.
 
 Provider: medulla MEDULLA-WORLD-VIEW-R004
+Provider: medulla MEDULLA-WORLD-VIEW-R004.1
 Consumer: arbora ARBORA-OPS-R915.1
 Consumer: arbora ARBORA-OPS-R915.2
 
