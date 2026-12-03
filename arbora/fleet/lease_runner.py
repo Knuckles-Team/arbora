@@ -25,6 +25,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from arbora.core.environment import inherited_environment
+
 __all__ = [
     "RUN_EDGES",
     "DoorRefused",
@@ -288,7 +290,7 @@ class LeaseRun:
         self._door, self._pool, self._priority = door, pool, priority
         self._argv, self._wait_s, self._ttl_ms = list(argv), wait_secs, ttl_ms
         self._poll_s, self._grace_s = poll_s, kill_grace_s
-        self._env = dict(os.environ if env is None else env)
+        self._env = inherited_environment() if env is None else dict(env)
         self._clock = clock
         self._lease: dict[str, Any] = {}
         self._child: subprocess.Popen[bytes] | None = None
