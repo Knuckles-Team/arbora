@@ -193,6 +193,7 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "orders.change",
     "positions.change",
     "wallet.operate",
+    "market.forecast.sample",
 )
 
 
