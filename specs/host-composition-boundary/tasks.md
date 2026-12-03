@@ -202,3 +202,4 @@
 - [ ] T201 [US1] ARBORA-HOST-R037.3 Every connector launch is verified at one gate and fails closed. Size: M, 1 PR, 4 hours.
 - [ ] T202 [US1] ARBORA-HOST-R041.1 The migration records are explicit state machines. Size: M, 1 PR, 4 hours.
 - [ ] T203 [US1] ARBORA-HOST-R041.2 The Web UI identity records are explicit state machines. Size: S, 1 PR, 2 hours.
+- [ ] T205 [US1] ARBORA-HOST-R042 One loop owns the engine client at start; background services start after process start-up. Size: M, 1 PR, 3 hours.
