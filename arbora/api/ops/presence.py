@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
@@ -42,6 +42,8 @@ from arbora.api.registry import (
 )
 
 CityKind = Literal["npc", "ai", "human"]
+#: The avatar activities a human may publish (ARBORA-OPS-R915.2).
+ActivityState = Literal["walking", "driving", "flying", "sailing", "inside"]
 
 #: One accepted heartbeat update per subject per this many seconds.
 HEARTBEAT_WINDOW_S = 5.0
@@ -69,6 +71,10 @@ class CityPresenceEntity(FrozenState):
     observed_at: datetime
     provenance: str
     expires_at: datetime | None = None
+    #: True only for the entity of the verified caller; computed here, never stored.
+    is_self: bool = Field(default=False, alias="self")
+
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
     @model_validator(mode="after")
     def _expiry_is_human_only(self) -> CityPresenceEntity:
@@ -110,6 +116,8 @@ class CityStatePort(Protocol):
         y: float,
         heading: float,
         context: ExecutionContext,
+        activity_state: str | None = None,
+        target_ref: str | None = None,
     ) -> HeartbeatReceipt: ...
 
 
@@ -134,6 +142,8 @@ class HeartbeatParams(Params):
     x: float
     y: float
     heading: float
+    activity_state: ActivityState | None = None
+    target_ref: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class PresenceSnapshotParams(Params):
@@ -207,6 +217,12 @@ async def handle_city_heartbeat(
     port = context.services.get("city_state")
     if port is None:
         raise OperationRefused("UNAVAILABLE", {"reason": "city state engine unbound"})
+    carries_activity = request.activity_state is not None or request.target_ref
+    if carries_activity and getattr(port, "accepts_activity", False) is not True:
+        # The engine writer does not take the two fields yet: write nothing.
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "the city state writer takes no activity yet"}
+        )
     tenant = context.caller.tenant
     subject = context.caller.principal
     key = (tenant, subject, request.expected_revision)
@@ -221,6 +237,11 @@ async def handle_city_heartbeat(
                 "RATE_LIMITED",
                 {"subject": subject, "window_s": HEARTBEAT_WINDOW_S},
             )
+    extra: dict[str, Any] = (
+        {"activity_state": request.activity_state, "target_ref": request.target_ref}
+        if carries_activity
+        else {}
+    )
     receipt = await port.heartbeat(
         tenant=tenant,
         subject=subject,
@@ -229,6 +250,7 @@ async def handle_city_heartbeat(
         y=request.y,
         heading=request.heading,
         context=context,
+        **extra,
     )
     try:
         receipt = (
@@ -283,9 +305,29 @@ async def handle_city_presence(
         interval_s=interval,
         computed_at=snapshot.simulated_at,
         fresh=age <= interval,
-        entities=snapshot.entities,
+        entities=tuple(
+            e.model_copy(update={"is_self": _is_caller(e, context.caller)})
+            for e in snapshot.entities
+        ),
     )
-    return {"value": value.model_dump(mode="json")}
+    return {"value": value.model_dump(mode="json", by_alias=True)}
+
+
+def human_presence_id(subject: str) -> str:
+    """The id of a subject's one ``human`` city node (MEDULLA-WORLD-VIEW-R004.1)."""
+    return f"world:presence:human:{subject}"
+
+
+def _is_caller(entity: CityPresenceEntity, caller: Any) -> bool:
+    """Whether the entity is the verified caller's own; the sandbox owns none."""
+    principal = str(getattr(caller, "principal", "") or "")
+    verified = getattr(caller, "principal_kind", "human") == "human"
+    return (
+        verified
+        and principal not in ("", "anonymous")
+        and entity.kind == "human"
+        and entity.id == human_presence_id(principal)
+    )
 
 
 def operations() -> tuple[OpSpec, ...]:

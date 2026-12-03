@@ -235,6 +235,10 @@ class ConnectorIngestRunner:
         observer = self._ci_gates.setdefault(tenant, CiGateObserver(tenant))
         return ObservedIngest(ingest, observer)
 
+    async def declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
+        """Each fleet server's declared sources, as the caller (a public read)."""
+        return await self._declarations(caller)
+
     async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
         """Each fleet server's declaration, read from ``connector://resources``."""
         items: list[Mapping[str, Any]] = []
