@@ -85,6 +85,16 @@ the caller, who is responsible for having actually asked medulla for it.
 4. `ARBORA-MCP-RESOURCES-R004`: confirm `docs/status.md` / `docs/fleet.md` match the gate's actual
    status/reason vocabulary.
 
+### Design answers
+
+- **Owner.** Arbora owns the receipt model and the pure gate in `arbora/api/domain/fleet/mcp_resource_reconciliation.py`. Medulla owns the durable commit and issues the reconciliation receipt (`MEDULLA-REPO-INGEST-R001`). The fleet publish step (`ARBORA-FLEET-R051`) owns the swap.
+- **Cohesion.** The receipt model, the gate result and the gate function change together and live in one module. The publish step calls the gate; the engine adapter (`arbora/fleet/epistemic_adapter.py`) builds the receipt from the engine answer with `receipt_from_engine`.
+- **Dependency direction.** The publish step and `arbora/fleet/agent_surface.py` import the gate from the domain module. The domain module imports nothing from `arbora/fleet`. The engine never calls arbora.
+- **Interface depth.** One function, `gate_mcp_resource_publication`, and two frozen types, `ReconciliationReceipt` and `PublicationGateResult`. The receipt is a plain argument, so the gate has no client, cache or store.
+- **Special cases.** None per family or per tenant: the four MCP families are checked by one rule, and every refusal is `reingestion-unreconciled` with the reason `missing`, `stale` or `invalid`.
+- **State.** The gate is stateless. The generation state machine stays in `ARBORA-FLEET-R051`, and the gate result is the guard on its swap edge.
+- **Environment.** The receipt age limit is a caller argument. The gate reads no environment variable, file or network address.
+
 ## Phase 2: Task approach
 
 tasks.md lists one task per row, producer first. Tasks of independent rows run in parallel.
