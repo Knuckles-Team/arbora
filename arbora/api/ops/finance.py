@@ -123,7 +123,7 @@ class _OrderFilters(Params):
 
 
 class MarketsListParams(_PageParams, _MarketFilters):
-    pass
+    class_key: str | None = Field(default=None, pattern=read_models.CLASS_KEY_PATTERN)
 
 
 class MarketsSearchParams(_SearchParams, _PageParams, _MarketFilters):
@@ -222,6 +222,7 @@ _READS: Mapping[str, Any] = MappingProxyType(
                 "starts_at_to",
                 "ends_at_from",
                 "ends_at_to",
+                "class_key",
             ),
             read_models.project_market_page,
             read_models.project_market,

@@ -30,6 +30,7 @@ ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 INSTANT_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$"
 DECIMAL_PATTERN = r"^-?\d+(\.\d+)?$"
 UNIT_PATTERN = r"^[A-Za-z][A-Za-z0-9._-]{0,31}$"
+CLASS_KEY_PATTERN = r"^[a-z0-9_-]{1,64}$"
 CURRENCY_PATTERN = r"^[A-Z]{3}$"
 
 Instant = Annotated[str, Field(pattern=INSTANT_PATTERN)]
@@ -87,6 +88,8 @@ class MarketItem(_Item):
     ends_at: Instant | None
     outcomes: list[Outcome] = Field(max_length=256)
     updated_at: Instant | None
+    #: What the market trades, as the provider says; null when it supplies none (R009.9).
+    class_key: str | None = Field(default=None, pattern=CLASS_KEY_PATTERN)
 
 
 class EventItem(_Item):

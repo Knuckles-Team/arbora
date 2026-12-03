@@ -29,7 +29,7 @@ def test_projection_keys_types_and_cursor_binding() -> None:
     item = page["items"][0]
     assert set(item) == {
         "market_id", "event_id", "question", "status", "starts_at", "ends_at",
-        "outcomes", "updated_at", "source", "as_of", "session", "freshness", "provenance",
+        "outcomes", "updated_at", "class_key", "source", "as_of", "session", "freshness", "provenance",
     }  # fmt: skip
     assert item["ends_at"] is None and item["session"] is None
     assert item["outcomes"] == [
