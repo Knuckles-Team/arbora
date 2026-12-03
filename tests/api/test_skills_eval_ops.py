@@ -81,3 +81,37 @@ async def test_config_layers_forward_the_read(monkeypatch: pytest.MonkeyPatch) -
     sent = _record(monkeypatch, config_layers, layers)
     reply = await config_layers.handle_config_layers(caller_context(), {}, NO_OP)
     assert reply == {"value": layers} and sent[0][:2] == ("ConfigLayers", {})
+
+
+@pytest.mark.spec("ARBORA-OPS-R969")
+async def test_report_scoped_to_agent_returns_score_and_sample_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.api.ops import agent_library
+
+    sent = _record(
+        monkeypatch, skills_eval, {"score": 0.75, "sample_count": 12, "x": 1}
+    )
+    _record(monkeypatch, agent_library, {"entry": {"agent_id": "agent-1"}})
+    context = caller_context()
+    answer = await skills_eval.handle_report(context, {"agent_id": "agent-1"}, NO_OP)
+    assert answer == {"value": {"score": 0.75, "sample_count": 12}}
+    assert sent[0][1]["op"]["request"] == {
+        "agent_id": "agent-1",
+        "tenant_id": "tenant:one",
+    }
+    # No samples: a null score, never zero.
+    _record(monkeypatch, skills_eval, {"score": None, "sample_count": 0})
+    empty = await skills_eval.handle_report(context, {"agent_id": "agent-1"}, NO_OP)
+    assert empty == {"value": {"score": None, "sample_count": 0}}
+    # An unknown agent is NOT_FOUND and the engine report is never read.
+    sent = _record(monkeypatch, skills_eval)
+    _record(monkeypatch, agent_library, {"entry": {}})
+    with pytest.raises(OperationRefused) as refused:
+        await skills_eval.handle_report(context, {"agent_id": "ghost"}, NO_OP)
+    assert refused.value.code == "NOT_FOUND" and sent == []
+    # Without an agent the per-skill shape is unchanged.
+    _record(monkeypatch, skills_eval, {"ok": True})
+    skill = await skills_eval.handle_report(context, {"skill_ref": "s"}, NO_OP)
+    assert skill == {"value": {"ok": True}}

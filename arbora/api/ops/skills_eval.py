@@ -13,10 +13,10 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, ValidationError, model_validator
 
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.registry import OpSpec, Verb
 
@@ -41,7 +41,21 @@ class EvalCaseAddParams(Params):
 
 
 class EvalReportParams(Params):
-    skill_ref: str = _Ref
+    skill_ref: str | None = Field(default=None, min_length=1, max_length=512)
+    agent_id: str | None = Field(default=None, min_length=1, max_length=512)
+
+    @model_validator(mode="after")
+    def names_a_skill_or_an_agent(self) -> EvalReportParams:
+        if self.skill_ref is None and self.agent_id is None:
+            raise ValueError("a skill_ref or an agent_id is required")
+        return self
+
+
+class AgentEvalScore(Params):
+    """The per-agent reply: the engine's score and the runs behind it (R969)."""
+
+    score: float | None = Field(default=None, ge=0, le=1)
+    sample_count: int = Field(ge=0, strict=True)
 
 
 class EvalCalibrateParams(Params):
@@ -78,8 +92,26 @@ async def handle_case_add(
 async def handle_report(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    request = {"skill_ref": params["skill_ref"]}
-    return await _eval(context, "skill_eval_report", request, write=False)
+    agent_id = params.get("agent_id")
+    if agent_id is None:
+        request = {"skill_ref": params["skill_ref"]}
+        return await _eval(context, "skill_eval_report", request, write=False)
+    from arbora.api.ops.agent_library import current_entry
+
+    await current_entry(context, agent_id)  # an unknown agent is NOT_FOUND
+    request = {"agent_id": agent_id}
+    if params.get("skill_ref"):
+        request["skill_ref"] = params["skill_ref"]
+    answer = (await _eval(context, "skill_eval_report", request, write=False))["value"]
+    try:
+        score = AgentEvalScore.model_validate(
+            {k: answer.get(k) for k in ("score", "sample_count")}
+            if isinstance(answer, Mapping)
+            else None
+        )
+    except ValidationError:
+        raise unavailable("the engine report carries no per-agent score") from None
+    return {"value": score.model_dump(mode="json")}
 
 
 async def handle_calibrate(
