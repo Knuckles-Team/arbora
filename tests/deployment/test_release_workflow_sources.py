@@ -262,7 +262,7 @@ def test_install_smoke_covers_exactly_the_engine_wheel_platforms() -> None:
     assert not any("optional" in leg for leg in legs)
     assert smoke["strategy"]["fail-fast"] is False
     assert smoke["needs"] == ["build"]
-    assert _release()["jobs"]["publish-pypi"]["needs"] == ["checks"]
+    assert _release()["jobs"]["publish-pypi"]["needs"] == ["checks", "harness-install"]
 
     commands = "\n".join(step.get("run", "") for step in smoke["steps"])
     assert "uv export --frozen" in commands
