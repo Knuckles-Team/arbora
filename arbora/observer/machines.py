@@ -53,7 +53,7 @@ class GateState(enum.Enum):
 
 class GateEvent(enum.Enum):
     START = "Start"
-    PASS = "Pass"
+    GATE_PASSED = "Pass"
     FAIL = "Fail"
     WAIVE = "Waive"
 
@@ -68,7 +68,7 @@ class ReleaseGateMachine(TransitionMachine[GateState, GateEvent]):
     edges = MappingProxyType(
         {
             (_G.PENDING, _GE.START): _G.RUNNING,
-            (_G.RUNNING, _GE.PASS): _G.PASSED,
+            (_G.RUNNING, _GE.GATE_PASSED): _G.PASSED,
             (_G.RUNNING, _GE.FAIL): _G.FAILED,
             (_G.PENDING, _GE.WAIVE): _G.WAIVED,
             (_G.RUNNING, _GE.WAIVE): _G.WAIVED,

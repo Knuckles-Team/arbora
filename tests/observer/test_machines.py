@@ -36,7 +36,7 @@ def test_release_gate_every_edge_and_every_illegal_pair() -> None:
     s, e = GateState, GateEvent
     legal = {
         (s.PENDING, e.START): s.RUNNING,
-        (s.RUNNING, e.PASS): s.PASSED,
+        (s.RUNNING, e.GATE_PASSED): s.PASSED,
         (s.RUNNING, e.FAIL): s.FAILED,
         (s.PENDING, e.WAIVE): s.WAIVED,
         (s.RUNNING, e.WAIVE): s.WAIVED,
