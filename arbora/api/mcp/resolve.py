@@ -69,9 +69,11 @@ _MIN_EVIDENCE = 0.05
 #: The clamp of ``top_k``, applied after the port's order (ARBORA-FLEET-R083.2).
 _TOP_K_CLAMP = 20
 _RANK_QUESTION = "catalog.operation_rank"
-#: Knob ``intent_margin`` (ARBORA-FLEET-R092.3): the gap an operation needs over the
-#: next candidate for an intent to resolve to it alone. It reads the resolver's
-#: existing evidence flag (1.0 or 0.0); arbora adds no scorer and no second order.
+#: Knob ``intent_margin``, named with its start value by ARBORA-FLEET-R092.3: "When one
+#: candidate scores at least the declared margin above the next (knob
+#: ``intent_margin``, start 0.25), the call resolves to that operation". The score is
+#: the resolver's existing evidence (the floor's reported evidence, or 1.0 for the
+#: engine's first); arbora adds no scorer and no second order.
 INTENT_MARGIN = 0.25
 #: Candidates an ambiguous intent returns, best first.
 CANDIDATE_LIMIT = 5
