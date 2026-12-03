@@ -207,3 +207,180 @@ async def test_sandbox_spawn_and_exit_emit_started_and_finished(
     assert dict(emitted[0].attrs) == {}
     assert dict(emitted[1].attrs) == {"outcome": "error"}  # killed: not exit code 0
     assert all("SECRET-COMMAND-LINE" not in repr(e) for e in emitted)
+
+
+@pytest.mark.spec("ARBORA-OPS-R960.6")
+def test_alert_intake_emits_firing_and_resolved_with_severity(
+    queue: EventQueue,
+) -> None:
+    from arbora.messaging.alert_intake import observe_alerts
+    from arbora.observer.connector_owners import clear_owners, register_owner
+
+    clear_owners()
+    register_owner("graph-mcp", "tenant-a")
+    body = {
+        "alerts": [
+            {
+                "status": "firing",
+                "labels": {
+                    "alertname": "Down",
+                    "instance": "graph-mcp",
+                    "severity": "critical",
+                },
+            },
+            {
+                "status": "resolved",
+                "labels": {"alertname": "Down", "service": "graph-mcp"},
+            },
+            {
+                "status": "firing",
+                "labels": {"alertname": "Elsewhere", "instance": "unknown"},
+            },
+        ]
+    }
+    observe_alerts(body)
+    observe_alerts("a plain text alert")  # no source connector: no tenant, no event
+    emitted = _events(queue)
+    assert [(e.kind, e.state, e.tenant) for e in emitted] == [
+        ("alert", "firing", "tenant-a"),
+        ("alert", "resolved", "tenant-a"),
+    ]
+    assert [dict(e.attrs) for e in emitted] == [
+        {"severity": "critical", "name": "Down"},
+        {"severity": "warning", "name": "Down"},  # absent severity reads warning
+    ]
+    assert emitted[0].subject == "urn:arbora:connector:graph-mcp"
+    clear_owners()
+
+
+@pytest.mark.spec("ARBORA-OPS-R960.4")
+@pytest.mark.asyncio
+async def test_acceptance_and_deploy_watch_emit_release_gate_events(
+    queue: EventQueue,
+) -> None:
+    from arbora.api.ops import fleet_deploy_watch
+
+    op = fleet_deploy_watch.operations()[1]
+    ctx = _context()
+    for probes in (({"status": "up"},), ({"status": "down"},), ()):
+        await fleet_deploy_watch.handle_fleet_deploy_watch_evaluate(
+            ctx, {"service": "checkout", "probes": probes}, op
+        )
+    emitted = _events(queue)
+    assert [e.state for e in emitted] == [
+        "running",
+        "passed",
+        "running",
+        "failed",
+        "running",
+        "waived",
+    ]
+    assert {e.kind for e in emitted} == {"release_gate"}
+    assert dict(emitted[0].attrs) == {"gate": "deploy_watch", "target": "checkout"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R960.7")
+@pytest.mark.asyncio
+async def test_credential_admission_emits_secret_read_without_a_value(
+    queue: EventQueue,
+) -> None:
+    from tests.gateway.test_credential_authority import (
+        _ASK,
+        _authority,
+        _Grants,
+        _Receipts,
+        decision,
+    )
+
+    authority = _authority(_Grants(decision()), _Receipts())
+    async with authority.admitted(**_ASK):
+        pass
+    [event] = _events(queue)
+    assert (event.kind, event.state, dict(event.attrs)) == (
+        "security_audit",
+        "allow",
+        {"action": "secret_read"},
+    )
+    assert event.subject == f"urn:arbora:connector:{_ASK['connector']}"
+
+
+@pytest.mark.spec("ARBORA-OPS-R960.10")
+@pytest.mark.asyncio
+async def test_a2a_state_changes_emit_handoff_events(queue: EventQueue) -> None:
+    from arbora.a2a.event_log import A2AEventLog
+    from arbora.core.settings import RuntimeConfig
+
+    class Log(A2AEventLog):
+        async def _item(self, item_id: str) -> dict[str, Any]:
+            return {
+                "work_item_id": item_id,
+                "tenant": "tenant-a",
+                "metadata": {"a2a_owner_ref": "peer-1", "a2a_event_seq": 0},
+            }
+
+    for sequence, state in (
+        (1, "working"),
+        (2, "working"),  # a later working event is no new hand-off
+        (3, "completed"),
+        (4, "failed"),
+        (5, "rejected"),
+        (6, "artifact"),
+    ):
+        Log._observe_handoff(
+            await Log(lambda: None, config=RuntimeConfig())._item("t1"),
+            {"state": state, "kind": "status-update", "message": "SECRET TEXT"},
+            sequence,
+        )
+    emitted = _events(queue)
+    assert [e.state for e in emitted] == ["accepted", "completed", "failed", "rejected"]
+    assert dict(emitted[0].attrs) == {"peer": "peer-1", "direction": "in"}
+    assert emitted[0].subject == "urn:arbora:a2a-task:t1"
+    assert all("SECRET" not in repr(e) for e in emitted)
+
+
+@pytest.mark.spec("ARBORA-OPS-R960.3")
+@pytest.mark.asyncio
+async def test_admission_emits_admitted_and_refused(
+    queue: EventQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.api.invoke import pipeline
+    from arbora.api.ops import _common
+    from tests.api._served_pair import serve_both
+
+    class Params(_common.Params):
+        pass
+
+    class Result(_common.Params):
+        ok: bool = True
+
+    op = _common.build_read_op(
+        op_id="probe.admission",
+        summary="Probe",
+        examples=("probe",),
+        params=Params,
+        result=Result,
+        handler="tests.observer.test_producers.never",
+        scope="kg:read",
+    )
+
+    async def handler(operation: Any, arguments: Any, execution: Any) -> Any:
+        return {"ok": True}
+
+    scopes = frozenset({"kg:read"})
+    await serve_both(op, handler, {}, scopes=scopes, verb="ask")
+    admitted = _events(queue)
+    assert admitted and all(e.state == "admitted" for e in admitted)
+    assert {e.kind for e in admitted} == {"admission"}
+    assert dict(admitted[0].attrs) == {"op": "probe.admission", "verb": "ask"}
+    assert admitted[0].subject == "urn:arbora:operation:probe.admission"
+    assert admitted[0].refusal is None
+
+    async def refuse(call: Any) -> Any:
+        return pipeline.OpError("POLICY_DENIED")
+
+    monkeypatch.setattr(pipeline, "_admission_gate", refuse)
+    await serve_both(op, handler, {}, scopes=scopes, verb="ask")
+    refused = _events(queue)
+    assert refused and all(
+        (e.state, e.refusal) == ("refused", "POLICY_DENIED") for e in refused
+    )
