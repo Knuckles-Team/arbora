@@ -8,6 +8,7 @@ network. Table rows sort by natural key, so the same facts give the same bytes.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -25,6 +26,28 @@ _PART_RELATIONS = {
 }
 NONE_RECORDED = "None recorded."
 _GIB = 1073741824
+
+CORE_NAMESPACE = "https://knuckles-team.github.io/ontology/core#"
+_HOST_PATTERN = r"^[a-z0-9][a-z0-9-]{0,62}$"
+_IRI_PATTERN = r"^urn:machine:(uuid|serial|bmc|host):[0-9a-f]{32}$"
+#: A validated host name or machine IRI; anything else is refused before a query.
+MACHINE_PATTERN = f"(?:{_HOST_PATTERN[1:-1]})|(?:{_IRI_PATTERN[1:-1]})"
+
+#: The one fixed query: the canonical machine, its parts, its observers and its
+#: transition records. ``{selector}`` is replaced by a validated fragment only.
+MACHINE_FACTS_QUERY = (
+    f"PREFIX core: <{CORE_NAMESPACE}>\n"
+    "SELECT ?s ?p ?o WHERE {{\n"
+    "  {{ SELECT ?m WHERE {{ ?m core:identityTier ?tier . {selector} }} }}\n"
+    "  {{ {{ BIND(?m AS ?s) ?s ?p ?o }}\n"
+    "    UNION {{ ?m ?owns ?s . ?s ?p ?o .\n"
+    "      VALUES ?owns {{ core:hasProcessor core:hasMemoryModule core:hasStorageDevice"
+    " core:hasNetworkInterface core:hasNetworkBond core:hasAccelerator"
+    " core:hasManagementController }} }}\n"
+    "    UNION {{ ?s core:observes ?m . ?s ?p ?o }}\n"
+    "    UNION {{ ?s core:transitionOf ?m . ?s ?p ?o }} }}\n"
+    "}}"
+)
 
 Row = tuple[str, str, Any]
 Props = Mapping[str, Any]
@@ -318,9 +341,36 @@ def render_machine_markdown(facts: MachineFacts) -> str:
     return "\n".join(line.rstrip() for line in lines) + "\n"
 
 
+def machine_query(machine: str) -> str:
+    """``MACHINE_FACTS_QUERY`` for one validated host name or machine IRI."""
+    if re.fullmatch(_IRI_PATTERN[1:-1], machine):
+        selector = f"FILTER(?m = <{machine}>)"
+    elif re.fullmatch(_HOST_PATTERN[1:-1], machine):
+        selector = f'?m core:machineName "{machine}"'
+    else:
+        raise ValueError("machine is neither a host name nor a machine IRI")
+    return MACHINE_FACTS_QUERY.format(selector=selector)
+
+
+def term_value(term: Any) -> Any:
+    """A SPARQL result term as plain data: IRIs lose their brackets, literals their type."""
+    if not isinstance(term, str):
+        return term
+    if term.startswith("<") and term.endswith(">"):
+        return term[1:-1]
+    if term.startswith('"'):
+        end = term.rfind('"')
+        return term[1:end] if end > 0 else term
+    return term
+
+
 __all__ = [
+    "MACHINE_FACTS_QUERY",
+    "MACHINE_PATTERN",
     "NONE_RECORDED",
     "MachineFacts",
     "facts_from_rows",
+    "machine_query",
     "render_machine_markdown",
+    "term_value",
 ]
