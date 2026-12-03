@@ -124,6 +124,8 @@ class ArboraErrorCode(StrEnum):
     RUN_NOT_FOUND = "RUN_NOT_FOUND"
     DELIVERY_NOT_FOUND = "DELIVERY_NOT_FOUND"
     MACHINE_NOT_FOUND = "MACHINE_NOT_FOUND"
+    # A machine refused a state and event pair (ARBORA-OPS-R960.4, R962).
+    TRANSITION_REFUSED = "TRANSITION_REFUSED"
     MERGE_APPROVAL_REQUIRED = "MERGE_APPROVAL_REQUIRED"
     MERGE_HEAD_MISMATCH = "MERGE_HEAD_MISMATCH"
     MERGE_BY_PLATFORM_REFUSED = "MERGE_BY_PLATFORM_REFUSED"
@@ -291,6 +293,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.RUN_NOT_FOUND: 404,
         ArboraErrorCode.DELIVERY_NOT_FOUND: 404,
         ArboraErrorCode.MACHINE_NOT_FOUND: 404,
+        ArboraErrorCode.TRANSITION_REFUSED: 409,
         ArboraErrorCode.MERGE_APPROVAL_REQUIRED: 403,
         ArboraErrorCode.MERGE_HEAD_MISMATCH: 409,
         ArboraErrorCode.MERGE_BY_PLATFORM_REFUSED: 403,
@@ -903,6 +906,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.RUN_NOT_FOUND: -32002,
         ArboraErrorCode.DELIVERY_NOT_FOUND: -32002,
         ArboraErrorCode.MACHINE_NOT_FOUND: -32002,
+        ArboraErrorCode.TRANSITION_REFUSED: -32009,
         ArboraErrorCode.MERGE_APPROVAL_REQUIRED: -32003,
         ArboraErrorCode.MERGE_HEAD_MISMATCH: -32009,
         ArboraErrorCode.MERGE_BY_PLATFORM_REFUSED: -32003,
