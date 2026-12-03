@@ -66,18 +66,12 @@ class FakeCityState:
         # One durable simulated_at per revision, as the engine advances it.
         self.simulated_at = datetime.now(UTC) - timedelta(seconds=1)
 
-    def human_entity_id(self, *, tenant: str, subject: str) -> str:
-        """The one function that names a subject's human entity, on read and write."""
-        return f"human:{tenant}:{subject}"
-
     async def snapshot(self, *, tenant: str, context: Any) -> Any:
         self.calls.append({"method": "snapshot", "tenant": tenant})
         simulated_at = self.simulated_at
         entities = tuple(
             {
-                "id": FakeCityState.human_entity_id(
-                    self, tenant=tenant, subject=subject
-                ),
+                "id": presence_ops.human_presence_id(subject),
                 "kind": "human",
                 "x": self.positions.get(subject, {"x": 0.0, "y": 0.0})["x"],
                 "y": self.positions.get(subject, {"x": 0.0, "y": 0.0})["y"],
@@ -517,8 +511,8 @@ def test_heartbeat_carries_activity_and_snapshot_marks_self() -> None:
     assert port.updates == 1
     # Only the caller's own entity is marked, over HTTP and over MCP.
     for caller_principal, expected in (
-        ("person:one", {"human:tenant:one:person:one"}),
-        ("person:two", {"human:tenant:one:person:two"}),
+        ("person:one", {"world:presence:human:person:one"}),
+        ("person:two", {"world:presence:human:person:two"}),
     ):
         read = asyncio.run(
             invoke(
@@ -545,20 +539,14 @@ def test_heartbeat_carries_activity_and_snapshot_marks_self() -> None:
         dispatch_verb("ask", projection, op="fleet.city.presence", params={})
     )
     entities = over_mcp["result"]["value"]["entities"]
-    assert {e["id"] for e in entities if e["self"]} == {"human:tenant:one:person:two"}
-    # A port that mints no human entity id marks nothing: no guessed convention.
-    object.__setattr__(port, "human_entity_id", None)
-    blind = asyncio.run(
-        invoke(
-            "fleet.city.presence",
-            {},
-            viewer(principal="person:one"),
-            Surface.HTTP,
-            services=services,
-        )
+    assert {e["id"] for e in entities if e["self"]} == {
+        "world:presence:human:person:two"
+    }
+    # The id is the one MEDULLA-WORLD-VIEW-R004 names, spelled out once here.
+    assert (
+        presence_ops.human_presence_id("person:one")
+        == "world:presence:human:person:one"
     )
-    assert isinstance(blind, OpResult), blind
-    assert not any(e["self"] for e in blind.value["value"]["entities"])
     # Until the writer takes the fields, the heartbeat refuses them and writes nothing.
     old = FakeCityState()
     refused = asyncio.run(
