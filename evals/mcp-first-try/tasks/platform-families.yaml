@@ -920,3 +920,27 @@ tasks:
     type: op_call
     op: write_back.proposals.list
   budget: 3
+- id: platform-incidents-list
+  area: platform
+  family: incidents.list
+  prompt: List the open incidents.
+  expect:
+    type: op_call
+    op: incidents.list
+  budget: 3
+- id: platform-inventory-describe
+  area: platform
+  family: inventory.describe
+  prompt: Describe this machine from the inventory.
+  expect:
+    type: op_call
+    op: inventory.describe
+  budget: 3
+- id: platform-observer-events
+  area: platform
+  family: observer.events
+  prompt: Show the recent observer events.
+  expect:
+    type: op_call
+    op: observer.events.list
+  budget: 3

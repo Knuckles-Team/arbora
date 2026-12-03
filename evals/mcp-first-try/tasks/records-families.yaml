@@ -208,3 +208,11 @@ tasks:
     type: op_call
     op: revision.rollback
   budget: 4
+- id: records-payments-ledger
+  area: records
+  family: payments.ledger
+  prompt: Show the payments ledger.
+  expect:
+    type: op_call
+    op: payments.ledger.list
+  budget: 3
