@@ -112,3 +112,159 @@ def test_registry_lists_the_describe_operation_with_its_scope() -> None:
     op = next(o for o in get_registry() if o.id == "inventory.describe")
     assert op.scopes == {"sparql:read"} and op.effect.name == "READ"
     assert op.verb.name == "ASK"
+
+
+# ----------------------------------------------------------------- inventory.build
+
+BUILD = next(o for o in inventory.operations() if o.id == "inventory.build")
+
+
+class RecordingWriter:
+    def __init__(self, refuse: str | None = None) -> None:
+        self.batches: list[Any] = []
+        self.observations: list[Any] = []
+        self.refuse = refuse
+
+    async def write(self, records: Any) -> dict[str, int]:
+        from arbora.inventory.refusal import InventoryRefused
+
+        if self.refuse:
+            raise InventoryRefused(self.refuse, {"engine_code": "SHAPE_VIOLATION"})
+        self.batches.append(records.canonical_json())
+        return {
+            "affected": len(records.entities),
+            "relationships": len(records.relationships),
+        }
+
+    async def write_observations(self, records: Any) -> dict[str, int]:
+        self.observations.append(records.canonical_json())
+        return {"affected": len(records.entities), "relationships": 0}
+
+
+def _build_context(
+    monkeypatch: pytest.MonkeyPatch, writer: Any, services: dict[str, Any] | None = None
+) -> Any:
+    ctx = context(
+        EngineDouble(),
+        monkeypatch,
+        services={"inventory_ingest": writer, **(services or {})},
+    )
+    return ctx
+
+
+def _replay_params() -> dict[str, Any]:
+    import medulla.engine as machine
+
+    from tests.inventory._world import HOSTS_YAML, bundle
+
+    digest = str(machine.machine_hosts_digest(HOSTS_YAML))
+    return {"hosts_yaml": HOSTS_YAML, "replay": bundle(digest).dump()}
+
+
+@pytest.mark.spec("ARBORA-OPS-R959.6")
+def test_build_params_schema_bounds_and_extra_fields() -> None:
+    params = inventory.InventoryBuildParams
+    ok = params.model_validate({"hosts_yaml": "x"})
+    assert ok.probes == ("system", "management", "orchestrator")
+    assert (ok.allow_unreachable, ok.deadline_s, ok.replay) == (False, 60, None)
+    for bad in (
+        {"hosts_yaml": ""},
+        {"hosts_yaml": "x" * 1_048_577},
+        {"hosts_yaml": "x", "probes": []},
+        {"hosts_yaml": "x", "probes": ["system", "bogus"]},
+        {"hosts_yaml": "x", "deadline_s": 0},
+        {"hosts_yaml": "x", "deadline_s": 601},
+        {"hosts_yaml": "x", "surprise": 1},
+    ):
+        with pytest.raises(ValueError):
+            params.model_validate(bad)
+    assert BUILD.verb.name == "ACT" and BUILD.effect.name == "WRITE"
+    assert BUILD.scopes == {"ingest:write", "mcp:delegate"}
+    assert BUILD.idempotency.name == "NATURAL" and BUILD.audit.name == "EVENT"
+    assert inventory.NATIVE_IDEMPOTENCY["inventory.build"] == "medulla:SourceIngest"
+
+
+@pytest.mark.spec("ARBORA-OPS-R959.6")
+@pytest.mark.asyncio
+async def test_build_refuses_each_code_with_its_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.inventory.test_probes import Fleet
+
+    async def refused(
+        params: dict[str, Any], writer: Any = None, fleet: Any = None
+    ) -> Any:
+        if fleet is not None:
+            monkeypatch.setattr(inventory._common, "FleetCaller", lambda _ctx: fleet)
+        ctx = _build_context(monkeypatch, writer or RecordingWriter())
+        with pytest.raises(OperationRefused) as caught:
+            await inventory.handle_inventory_build(ctx, params, BUILD)
+        return caught.value
+
+    bad = await refused({"hosts_yaml": "schema: hosts/v9\nhosts: []\n"})
+    assert bad.code == "HOSTS_FILE_INVALID" and "reason" in bad.details
+    replay = _replay_params()
+    stale = await refused(
+        {**replay, "hosts_yaml": replay["hosts_yaml"] + "# changed\n"}
+    )
+    assert (
+        stale.code == "SNAPSHOT_INVALID" and stale.details["reason"] == "hosts_changed"
+    )
+    ingest = await refused(replay, RecordingWriter("INGEST_REFUSED"))
+    assert ingest.code == "INGEST_REFUSED" and ingest.details == {
+        "engine_code": "SHAPE_VIOLATION"
+    }
+    live = {"hosts_yaml": replay["hosts_yaml"], "deadline_s": 1}
+    missing = await refused(live, fleet=Fleet(servers=set()))
+    assert missing.code == "CONNECTOR_MISSING"
+    down = await refused(live, fleet=Fleet(down={"alpha.example.org"}))
+    assert down.code == "HOST_UNREACHABLE" and down.details == {"hosts": ["alpha"]}
+
+    class Slow(Fleet):
+        async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
+            import asyncio
+
+            await asyncio.sleep(5)
+
+    slow = await refused(live, fleet=Slow())
+    assert slow.code == "TIMEOUT" and slow.details == {"deadline_s": 1}
+
+
+@pytest.mark.spec("ARBORA-OPS-R959.6")
+@pytest.mark.asyncio
+async def test_replay_makes_no_fleet_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(_ctx: Any) -> Any:
+        raise AssertionError("a replay build called the fleet")
+
+    monkeypatch.setattr(inventory._common, "FleetCaller", forbidden)
+    writer = RecordingWriter()
+    answer = await inventory.handle_inventory_build(
+        _build_context(monkeypatch, writer), _replay_params(), BUILD
+    )
+    assert answer["mode"] == "replay"
+    assert [m["name"] for m in answer["machines"]] == ["alpha", "beta"]
+    assert answer["entities"] and answer["records_digest"].startswith("sha256:")
+    assert answer["snapshot"].probes and len(writer.batches) == 1
+    assert answer["written"]["affected"] == answer["entities"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R959.10")
+def test_registry_lists_both_operations_with_their_scopes() -> None:
+    ops = {o.id: o for o in get_registry() if o.id.startswith("inventory.")}
+    assert set(ops) == {"inventory.build", "inventory.describe"}
+    assert ops["inventory.build"].scopes == {"ingest:write", "mcp:delegate"}
+    assert ops["inventory.describe"].scopes == {"sparql:read"}
+    from arbora.api.errors import ArboraErrorCode
+
+    for code in (
+        "HOSTS_FILE_INVALID",
+        "CONNECTOR_MISSING",
+        "HOST_UNREACHABLE",
+        "PROBE_SHAPE_INVALID",
+        "SNAPSHOT_INVALID",
+        "IDENTITY_CONFLICT",
+        "IDENTITY_DUPLICATE",
+        "MACHINE_NOT_FOUND",
+        "INGEST_REFUSED",
+    ):
+        assert ArboraErrorCode(code)
