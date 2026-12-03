@@ -41,6 +41,7 @@ __all__ = [
     "bind_health_probes",
     "bind_messaging_ports",
     "fleet_agent",
+    "conversation_storage",
     "mount_sdk_a2a",
     "outbound_mirror",
     "prompt_normalizer",
@@ -294,6 +295,11 @@ def _engine_storage(engine_provider: Callable[[], Any]) -> Any:
         tenant=lambda: str(session().tenant),
         principal=lambda: str(session().actor.actor_id),
     )
+
+
+def conversation_storage(engine_provider: Callable[[], Any]) -> Any:
+    """The caller-scoped conversation storage, for the operations that read it."""
+    return _engine_storage(engine_provider)
 
 
 def mount_sdk_a2a(

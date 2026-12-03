@@ -218,6 +218,7 @@ class EngineA2AStorage:
                 "timestamp": datetime.now(UTC).isoformat(),
             },
             "history": [message],
+            "created_at": self._now_ms(),
         }
         await self._put(f"{self._root()}/{context_id}/task/{task_id}", task)
         await self._put(f"{self._root()}/_task/{task_id}", context_id)
@@ -283,6 +284,40 @@ class EngineA2AStorage:
         await self._claim(context_id, create=True)
         await self._put(f"{self._root()}/{context_id}/context", context)
         await self._touch(context_id)
+
+    # -- conversation forks (ARBORA-A2A-R001.3.2) ----------------------------------
+
+    async def context_tasks(self, context_id: str) -> list[Task] | None:
+        """The context's tasks oldest first, or ``None`` when it is absent or foreign."""
+        try:
+            await self._claim(context_id, create=False)
+        except A2AContextNotFound:
+            return None
+        prefix = f"{self._root()}/{context_id}/task/"
+        tasks: list[Task] = []
+        cursor: str | None = None
+        while True:
+            rows, cursor = await self._scan(cursor, prefix)
+            for row in rows:
+                task = _decode(row.get("value"))
+                if isinstance(task, dict) and "id" in task:
+                    tasks.append(task)
+            if not cursor:
+                break
+        tasks.sort(key=lambda t: (int(t.get("created_at") or 0), str(t["id"])))
+        return tasks
+
+    async def read_record(self, name: str) -> Any | None:
+        """One caller-scoped record by name (the fork lineage and key reservations)."""
+        value, _version = await self._get(f"{self._root()}/_records/{name}")
+        return value
+
+    async def claim_record(self, name: str, value: Any) -> bool:
+        """Create the record only if absent; ``False`` when it already exists."""
+        return await self._cas(f"{self._root()}/_records/{name}", value, 0)
+
+    async def replace_record(self, name: str, value: Any) -> None:
+        await self._put(f"{self._root()}/_records/{name}", value)
 
     # -- the turn-event log (ARBORA-A2A-R001.3.1) ---------------------------------
 

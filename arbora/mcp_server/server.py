@@ -206,12 +206,14 @@ def _served_invocation(
         if task_plan_config is not None:
             raise ValueError("task planning requires graph service endpoints")
         return None, None
+    from arbora.a2a.fork import ConversationForks, fork_run_starter
     from arbora.a2a.source_grant import EngineSourceGrants
     from arbora.api.domain.agent_host.default_agent import (
         DefaultAgentDefinition,
         DefaultAgentRegistrar,
     )
     from arbora.core.agent_names import FLEET_AGENT_NAME
+    from arbora.host_bindings import conversation_storage
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.current_plan_reader import NativeCurrentPlanReader
     from arbora.mcp_server.fleet_composition import LateFleetGateway
@@ -238,6 +240,10 @@ def _served_invocation(
         action_policies=host.policy.action_policies,
         bindings={
             "a2a": host.runs.a2a,
+            "a2a_forks": ConversationForks(
+                conversation_storage(host.engine.served),
+                fork_run_starter(host.runs.a2a),
+            ),
             "default_agent": DefaultAgentRegistrar(
                 DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME)
             ),

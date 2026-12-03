@@ -158,6 +158,11 @@ class ArboraConfig(BaseModel):
         alias="PRESENCE_SNAPSHOT_INTERVAL_S",
         description="City presence snapshot cadence in seconds (ARBORA-OPS-R915). A snapshot whose simulated_at is older than this interval is served flagged fresh: false; a consumer polling faster than the interval receives the same snapshot, not a new computation.",
     )
+    design_executables: list[str] = Field(
+        default_factory=lambda: [],
+        alias="DESIGN_EXECUTABLES",
+        description="Executable names the host looks for on its own PATH to offer as design agents (ARBORA-OPS-R985). Empty by default, so none is discovered; the browser never probes.",
+    )
     bookmarks_max_export_rows: int = Field(
         default=50_000,
         ge=100,
