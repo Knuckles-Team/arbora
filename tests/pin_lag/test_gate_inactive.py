@@ -113,7 +113,7 @@ async def test_start_records_one_audit_event_naming_the_inactive_gates(
         await gate_inactive_startup(adapter, lambda: who)()
     assert [name for name, _ in adapter.calls] == ["preflight", "write"]
     event = adapter.calls[0][1]
-    assert event["op"] == "host.gate_inactive:autonomy,tool_relevance"
+    assert event["op"] == "host.gate_inactive:autonomy/tool_relevance"
     assert event["surface"] == "console"
     assert adapter.calls[1][1]["result_status"] == "OK"
     assert adapter.calls[1][1]["audit_ref"] == "ref-1"
