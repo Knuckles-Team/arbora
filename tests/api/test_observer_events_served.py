@@ -274,3 +274,23 @@ async def test_each_producer_appears_in_events_list(
     )
     assert [e["state"] for e in only["events"]] == ["started", "finished"]
     clear_owners()
+
+
+@pytest.mark.spec("ARBORA-OPS-R976")
+@pytest.mark.asyncio
+async def test_query_event_attrs_carry_sources_and_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _engine_serves(monkeypatch, "ObserverList")
+    attrs = {
+        "source_count": "3",
+        "sources": "a,b,c",
+        "excluded": "d:policy,e:stale",
+        "duration_ms": "42",
+    }
+    client = EngineDouble(ObserverList=_page(_raw(7, "query", attrs=attrs)))
+    answer = await observer_events.handle_observer_events_list(
+        context(client, monkeypatch), {"kinds": ["query"]}, OP
+    )
+    [event] = answer["events"]
+    assert event["attrs"] == attrs  # the engine event, passed through unchanged
