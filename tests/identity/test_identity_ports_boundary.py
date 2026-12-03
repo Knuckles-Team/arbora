@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.test_identity_ports_boundary import COMPOSITION_ROOTS
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ARBORA = REPO_ROOT / "arbora"
 
@@ -81,6 +83,10 @@ def test_served_package_depends_only_on_identity_ports(package_name: str) -> Non
     assert package_dir.is_dir(), f"expected {package_dir} to exist"
     violations: list[str] = []
     for path in _iter_python_files(package_dir):
+        if path in COMPOSITION_ROOTS:
+            # The composition roots that build the concrete identity runtime
+            # (ARBORA-HOST-R038.5); every other serving module takes the ports.
+            continue
         for module_name in _imported_module_names(path):
             submodule = _identity_submodule(module_name)
             if submodule is None:

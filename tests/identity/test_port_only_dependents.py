@@ -28,6 +28,7 @@ import pytest
 import arbora.gateway as gateway_pkg
 import arbora.mcp_server as mcp_server_pkg
 import arbora.webui_host as webui_host_pkg
+from tests.architecture.test_identity_ports_boundary import COMPOSITION_ROOTS
 
 #: Only the ports/DTO module may be imported by a dependent package; every
 #: other ``arbora.identity`` submodule holds a concrete implementation.
@@ -94,6 +95,10 @@ def test_package_depends_only_on_identity_ports(package_name: str) -> None:
     package = _CHECKED_PACKAGES[package_name]
     violations: dict[str, set[str]] = {}
     for source_file in _package_source_files(package):
+        if source_file in COMPOSITION_ROOTS:
+            # The composition roots that build the concrete identity runtime
+            # (ARBORA-HOST-R038.5); every other serving module takes the ports.
+            continue
         found = _forbidden_identity_imports(source_file)
         if found:
             violations[str(source_file)] = found
