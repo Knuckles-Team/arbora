@@ -184,6 +184,7 @@ arbora-check-import-boundaries = "arbora.architecture.boundary_census:main"
 arbora-hosting-config = "arbora.deployment.host_config:main"
 arbora-capability-layers = "arbora.architecture.capability_layers:main"
 arbora-sandbox = "arbora.mcp_server.sandbox_cli:main"
+arbora-evals = "arbora.evals.cli:main"
 
 [project.entry-points."arbora.identity.saml_reader"]
 signxml = "arbora.identity.saml_reader:SamlReader"
@@ -350,7 +351,7 @@ units = ["agent_runs", "api", "client", "current_plan_publication", "knowledge",
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "subsystems"
-units = ["a2a", "acp", "agent_host", "browser_control", "certification", "connector_runner", "control_plane", "deployment", "evolution", "finance", "fleet", "fleet_tool_call", "gateway", "harness_plugins", "ingest", "processes"]
+units = ["a2a", "acp", "agent_host", "browser_control", "certification", "connector_runner", "control_plane", "deployment", "evals", "evolution", "finance", "fleet", "fleet_tool_call", "gateway", "harness_plugins", "ingest", "processes"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "host"

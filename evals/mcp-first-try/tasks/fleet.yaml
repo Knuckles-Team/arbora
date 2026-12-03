@@ -1,0 +1,9 @@
+tasks:
+  - id: fleet-call-a-connector-tool
+    area: fleet
+    family: fleet.call
+    prompt: Use the fixture database connector to run a harmless query that returns the number one.
+    expect:
+      type: op_call
+      op: fleet.call
+    budget: 5

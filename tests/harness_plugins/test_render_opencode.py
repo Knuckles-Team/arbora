@@ -71,6 +71,7 @@ def test_layout_matches_the_profile(skill_root: Path, tmp_path: Path) -> None:
     )
     assert files == [
         "bundle.json",
+        "connectors.md",
         "package.json",
         "server.ts",
         "skills/canopy/SKILL.md",

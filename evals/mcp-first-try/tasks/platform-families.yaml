@@ -1,0 +1,922 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: platform-access-request-decide
+  area: platform
+  family: access_request.decide
+  prompt: Approve this access request.
+  expect:
+    type: op_call
+    op: access_request.decide
+  budget: 4
+- id: platform-agent-knowledge-scope
+  area: platform
+  family: agent.knowledge_scope
+  prompt: Limit this agent to these sources.
+  expect:
+    type: op_call
+    op: agent.knowledge_scope.set
+  budget: 4
+- id: platform-audit-operator
+  area: platform
+  family: audit.operator
+  prompt: Read the operator audit record of this request.
+  expect:
+    type: op_call
+    op: audit.operator.read
+  budget: 3
+- id: platform-browser-act
+  area: platform
+  family: browser.act
+  prompt: Act on the last observed frame.
+  expect:
+    type: op_call
+    op: browser.act
+  budget: 4
+- id: platform-browser-desktop-action
+  area: platform
+  family: browser.desktop_action
+  prompt: Click the granted desktop button.
+  expect:
+    type: op_call
+    op: browser.desktop_action
+  budget: 4
+- id: platform-browser-discover
+  area: platform
+  family: browser.discover
+  prompt: Find my WebMCP browser tools.
+  expect:
+    type: op_call
+    op: browser.discover
+  budget: 3
+- id: platform-browser-observe
+  area: platform
+  family: browser.observe
+  prompt: Observe my browser frame for this run.
+  expect:
+    type: op_call
+    op: browser.observe
+  budget: 4
+- id: platform-browser-request-call
+  area: platform
+  family: browser.request_call
+  prompt: Ask the attended browser owner to navigate.
+  expect:
+    type: op_call
+    op: browser.request_call
+  budget: 4
+- id: platform-capacity-adjust
+  area: platform
+  family: capacity.adjust
+  prompt: Apply this capacity adjustment.
+  expect:
+    type: op_call
+    op: capacity.adjust.apply
+  budget: 4
+- id: platform-capacity-ingest-shortfall
+  area: platform
+  family: capacity.ingest_shortfall
+  prompt: How should the paper ingest shortfall be funded.
+  expect:
+    type: op_call
+    op: capacity.ingest_shortfall.get
+  budget: 3
+- id: platform-capacity-lease
+  area: platform
+  family: capacity.lease
+  prompt: Show this build slot lease.
+  expect:
+    type: op_call
+    op: capacity.lease.get
+  budget: 3
+- id: platform-capacity-run-adjustment
+  area: platform
+  family: capacity.run_adjustment
+  prompt: What adjustment did the engine decide for this run.
+  expect:
+    type: op_call
+    op: capacity.run_adjustment.get
+  budget: 3
+- id: platform-capacity-throttle
+  area: platform
+  family: capacity.throttle
+  prompt: Show the last capacity change receipt for this child.
+  expect:
+    type: op_call
+    op: capacity.throttle.receipt.get
+  budget: 3
+- id: platform-code-context
+  area: platform
+  family: code.context
+  prompt: Read code navigation context.
+  expect:
+    type: op_call
+    op: code.context.read
+  budget: 3
+- id: platform-config-layers
+  area: platform
+  family: config.layers
+  prompt: What configuration layers apply to me.
+  expect:
+    type: op_call
+    op: config.layers.get
+  budget: 3
+- id: platform-curation-proposals
+  area: platform
+  family: curation.proposals
+  prompt: List the open curation proposals.
+  expect:
+    type: op_call
+    op: curation.proposals.list
+  budget: 3
+- id: platform-dashboard-access
+  area: platform
+  family: dashboard.access
+  prompt: Who can edit this dashboard.
+  expect:
+    type: op_call
+    op: dashboard.access.get
+  budget: 3
+- id: platform-dashboard-delete
+  area: platform
+  family: dashboard.delete
+  prompt: Delete this dashboard.
+  expect:
+    type: op_call
+    op: dashboard.delete
+  budget: 4
+- id: platform-dashboard-get
+  area: platform
+  family: dashboard.get
+  prompt: Open this dashboard.
+  expect:
+    type: op_call
+    op: dashboard.get
+  budget: 3
+- id: platform-dashboard-list
+  area: platform
+  family: dashboard.list
+  prompt: List my dashboards.
+  expect:
+    type: op_call
+    op: dashboard.list
+  budget: 3
+- id: platform-dashboard-save
+  area: platform
+  family: dashboard.save
+  prompt: Save this dashboard.
+  expect:
+    type: op_call
+    op: dashboard.save
+  budget: 4
+- id: platform-dashboard-share
+  area: platform
+  family: dashboard.share
+  prompt: Share this dashboard with a colleague.
+  expect:
+    type: op_call
+    op: dashboard.share
+  budget: 4
+- id: platform-dca-plans
+  area: platform
+  family: dca.plans
+  prompt: Pause my DCA plan.
+  expect:
+    type: op_call
+    op: dca.plans.pause
+  budget: 4
+- id: platform-decide-commit
+  area: platform
+  family: decide.commit
+  prompt: Commit this routing decision.
+  expect:
+    type: op_call
+    op: decide.commit
+  budget: 4
+- id: platform-deploy-manifest
+  area: platform
+  family: deploy.manifest
+  prompt: What would this deployment manifest change.
+  expect:
+    type: op_call
+    op: deploy.manifest.plan
+  budget: 3
+- id: platform-deploy-ontology
+  area: platform
+  family: deploy.ontology
+  prompt: Import the deployment ontology.
+  expect:
+    type: op_call
+    op: deploy.ontology.import
+  budget: 4
+- id: platform-deploy-placement
+  area: platform
+  family: deploy.placement
+  prompt: Where should this workload run.
+  expect:
+    type: op_call
+    op: deploy.placement.plan
+  budget: 3
+- id: platform-deploy-promotions
+  area: platform
+  family: deploy.promotions
+  prompt: Promote this image to staging.
+  expect:
+    type: op_call
+    op: deploy.promotions.plan
+  budget: 3
+- id: platform-deployment-record
+  area: platform
+  family: deployment.record
+  prompt: Record this deployment.
+  expect:
+    type: op_call
+    op: deployment.record
+  budget: 4
+- id: platform-domain-pack
+  area: platform
+  family: domain.pack
+  prompt: Read the legal domain pack.
+  expect:
+    type: op_call
+    op: domain.pack
+  budget: 3
+- id: platform-ecosystem-widgets
+  area: platform
+  family: ecosystem.widgets
+  prompt: Read the services widget.
+  expect:
+    type: op_call
+    op: ecosystem.widgets.read
+  budget: 3
+- id: platform-entity-approve-link
+  area: platform
+  family: entity.approve_link
+  prompt: Approve this entity link.
+  expect:
+    type: op_call
+    op: entity.approve_link
+  budget: 4
+- id: platform-federation-sources
+  area: platform
+  family: federation.sources
+  prompt: Show the columns of this federated source.
+  expect:
+    type: op_call
+    op: federation.sources.columns
+  budget: 3
+- id: platform-finance-delegation
+  area: platform
+  family: finance.delegation
+  prompt: Let the scheduler run my finance jobs.
+  expect:
+    type: op_call
+    op: finance.delegation.grant
+  budget: 4
+- id: platform-finance-guide
+  area: platform
+  family: finance.guide
+  prompt: Which revision of the trading guide is in force.
+  expect:
+    type: op_call
+    op: finance.guide.get
+  budget: 3
+- id: platform-finance-import
+  area: platform
+  family: finance.import
+  prompt: Preview this brokerage export.
+  expect:
+    type: op_call
+    op: finance.import.preview
+  budget: 3
+- id: platform-finance-receipts
+  area: platform
+  family: finance.receipts
+  prompt: Show the delivery state of my finance alerts.
+  expect:
+    type: op_call
+    op: finance.receipts.list
+  budget: 3
+- id: platform-kb-articles
+  area: platform
+  family: kb.articles
+  prompt: Find knowledge base articles.
+  expect:
+    type: op_call
+    op: kb.articles.read
+  budget: 3
+- id: platform-lifecycle-trace
+  area: platform
+  family: lifecycle.trace
+  prompt: Trace this requirement to its deployment.
+  expect:
+    type: op_call
+    op: lifecycle.trace
+  budget: 3
+- id: platform-lineage-columns
+  area: platform
+  family: lineage.columns
+  prompt: What depends on this column.
+  expect:
+    type: op_call
+    op: lineage.columns
+  budget: 3
+- id: platform-maintenance-paper-shortfall
+  area: platform
+  family: maintenance.paper_shortfall
+  prompt: Run the paper shortfall maintenance.
+  expect:
+    type: op_call
+    op: maintenance.paper_shortfall.run
+  budget: 4
+- id: platform-market-aml-screen
+  area: platform
+  family: market.aml_screen
+  prompt: Screen this payment against the AML rule.
+  expect:
+    type: op_call
+    op: market.aml_screen
+  budget: 3
+- id: platform-market-backtest-run
+  area: platform
+  family: market.backtest_run
+  prompt: Backtest this strategy draft.
+  expect:
+    type: op_call
+    op: market.backtest_run
+  budget: 3
+- id: platform-market-capital-ratios
+  area: platform
+  family: market.capital_ratios
+  prompt: Compute the capital ratios of this balance sheet.
+  expect:
+    type: op_call
+    op: market.capital_ratios
+  budget: 3
+- id: platform-market-distribution-shift
+  area: platform
+  family: market.distribution_shift
+  prompt: Has this distribution shifted.
+  expect:
+    type: op_call
+    op: market.distribution_shift
+  budget: 3
+- id: platform-market-evaluate
+  area: platform
+  family: market.evaluate
+  prompt: Compute the Brier score of these forecasts.
+  expect:
+    type: op_call
+    op: market.evaluate
+  budget: 3
+- id: platform-market-expected-loss
+  area: platform
+  family: market.expected_loss
+  prompt: What is the expected loss of this exposure.
+  expect:
+    type: op_call
+    op: market.expected_loss
+  budget: 3
+- id: platform-market-flip-confidence
+  area: platform
+  family: market.flip_confidence
+  prompt: How confident is this trend flip.
+  expect:
+    type: op_call
+    op: market.flip_confidence
+  budget: 3
+- id: platform-market-forecast
+  area: platform
+  family: market.forecast
+  prompt: Sample a forecast for these series.
+  expect:
+    type: op_call
+    op: market.forecast.sample
+  budget: 4
+- id: platform-market-instrument
+  area: platform
+  family: market.instrument
+  prompt: Show the dividends for this listing.
+  expect:
+    type: op_call
+    op: market.instrument.detail
+  budget: 3
+- id: platform-market-order
+  area: platform
+  family: market.order
+  prompt: Confirm and promote a staged order proposal.
+  expect:
+    type: op_call
+    op: market.order.confirm
+  budget: 4
+- id: platform-market-pattern-classify
+  area: platform
+  family: market.pattern_classify
+  prompt: Classify the candlestick patterns in this window.
+  expect:
+    type: op_call
+    op: market.pattern_classify
+  budget: 3
+- id: platform-market-performance
+  area: platform
+  family: market.performance
+  prompt: How is my portfolio performing this year.
+  expect:
+    type: op_call
+    op: market.performance
+  budget: 3
+- id: platform-market-position-size
+  area: platform
+  family: market.position_size
+  prompt: How large should this position be.
+  expect:
+    type: op_call
+    op: market.position_size
+  budget: 3
+- id: platform-market-positions
+  area: platform
+  family: market.positions
+  prompt: Show my positions.
+  expect:
+    type: op_call
+    op: market.positions
+  budget: 3
+- id: platform-market-profit-attribution
+  area: platform
+  family: market.profit_attribution
+  prompt: Attribute this portfolio's profit to its groups.
+  expect:
+    type: op_call
+    op: market.profit_attribution
+  budget: 3
+- id: platform-market-recommendation
+  area: platform
+  family: market.recommendation
+  prompt: What does the strategy recommend for this listing.
+  expect:
+    type: op_call
+    op: market.recommendation.get
+  budget: 3
+- id: platform-market-settlement-chain
+  area: platform
+  family: market.settlement_chain
+  prompt: Resolve the settlement chain for this payment.
+  expect:
+    type: op_call
+    op: market.settlement_chain
+  budget: 3
+- id: platform-market-signal-replay
+  area: platform
+  family: market.signal_replay
+  prompt: Replay this signal over the stored bars.
+  expect:
+    type: op_call
+    op: market.signal_replay
+  budget: 3
+- id: platform-market-signal-scan
+  area: platform
+  family: market.signal_scan
+  prompt: Scan these instruments for trend flips.
+  expect:
+    type: op_call
+    op: market.signal_scan
+  budget: 3
+- id: platform-market-size
+  area: platform
+  family: market.size
+  prompt: Size this position from the regime forecast.
+  expect:
+    type: op_call
+    op: market.size
+  budget: 3
+- id: platform-markets-get
+  area: platform
+  family: markets.get
+  prompt: Show this market.
+  expect:
+    type: op_call
+    op: markets.get
+  budget: 3
+- id: platform-markets-list
+  area: platform
+  family: markets.list
+  prompt: List the open markets.
+  expect:
+    type: op_call
+    op: markets.list
+  budget: 3
+- id: platform-markets-search
+  area: platform
+  family: markets.search
+  prompt: Search markets for a phrase.
+  expect:
+    type: op_call
+    op: markets.search
+  budget: 3
+- id: platform-media-transcribe
+  area: platform
+  family: media.transcribe
+  prompt: Transcribe a voice note.
+  expect:
+    type: op_call
+    op: media.transcribe
+  budget: 4
+- id: platform-meeting-summarize
+  area: platform
+  family: meeting.summarize
+  prompt: Summarize the finalized meeting.
+  expect:
+    type: op_call
+    op: meeting.summarize
+  budget: 4
+- id: platform-ops-backup
+  area: platform
+  family: ops.backup
+  prompt: Back up this tenant now.
+  expect:
+    type: op_call
+    op: ops.backup
+  budget: 4
+- id: platform-ops-config
+  area: platform
+  family: ops.config
+  prompt: Show the current operational config.
+  expect:
+    type: op_call
+    op: ops.config
+  budget: 3
+- id: platform-ops-doctor
+  area: platform
+  family: ops.doctor
+  prompt: Run a diagnostic check on this tenant.
+  expect:
+    type: op_call
+    op: ops.doctor
+  budget: 3
+- id: platform-ops-hooks
+  area: platform
+  family: ops.hooks
+  prompt: Install the agent hooks.
+  expect:
+    type: op_call
+    op: ops.hooks.install
+  budget: 4
+- id: platform-ops-maintenance
+  area: platform
+  family: ops.maintenance
+  prompt: Read the maintenance status.
+  expect:
+    type: op_call
+    op: ops.maintenance.status
+  budget: 3
+- id: platform-ops-process
+  area: platform
+  family: ops.process
+  prompt: Is this run's process stuck.
+  expect:
+    type: op_call
+    op: ops.process.propose
+  budget: 3
+- id: platform-ops-restore
+  area: platform
+  family: ops.restore
+  prompt: Restore this tenant from a backup.
+  expect:
+    type: op_call
+    op: ops.restore
+  budget: 4
+- id: platform-ops-tenants
+  area: platform
+  family: ops.tenants
+  prompt: List the tenants I can administer.
+  expect:
+    type: op_call
+    op: ops.tenants
+  budget: 3
+- id: platform-orders-change
+  area: platform
+  family: orders.change
+  prompt: Amend or cancel an open order.
+  expect:
+    type: op_call
+    op: orders.change
+  budget: 4
+- id: platform-orders-get
+  area: platform
+  family: orders.get
+  prompt: Show this order.
+  expect:
+    type: op_call
+    op: orders.get
+  budget: 3
+- id: platform-orders-list
+  area: platform
+  family: orders.list
+  prompt: List my orders.
+  expect:
+    type: op_call
+    op: orders.list
+  budget: 3
+- id: platform-orders-paper-submit
+  area: platform
+  family: orders.paper_submit
+  prompt: Paper trade this symbol.
+  expect:
+    type: op_call
+    op: orders.paper_submit
+  budget: 4
+- id: platform-orders-search
+  area: platform
+  family: orders.search
+  prompt: Search my orders for a phrase.
+  expect:
+    type: op_call
+    op: orders.search
+  budget: 3
+- id: platform-positions-change
+  area: platform
+  family: positions.change
+  prompt: Change a position to a target quantity.
+  expect:
+    type: op_call
+    op: positions.change
+  budget: 4
+- id: platform-positions-list
+  area: platform
+  family: positions.list
+  prompt: Show my open positions.
+  expect:
+    type: op_call
+    op: positions.list
+  budget: 3
+- id: platform-profile-run
+  area: platform
+  family: profile.run
+  prompt: Profile this dataset.
+  expect:
+    type: op_call
+    op: profile.run
+  budget: 4
+- id: platform-program-optimize
+  area: platform
+  family: program.optimize
+  prompt: Optimize this program.
+  expect:
+    type: op_call
+    op: program.optimize
+  budget: 4
+- id: platform-quality-evaluate
+  area: platform
+  family: quality.evaluate
+  prompt: Evaluate quality for this table.
+  expect:
+    type: op_call
+    op: quality.evaluate
+  budget: 4
+- id: platform-quality-rule
+  area: platform
+  family: quality.rule
+  prompt: Require this column to be complete.
+  expect:
+    type: op_call
+    op: quality.rule.put
+  budget: 4
+- id: platform-quality-scores
+  area: platform
+  family: quality.scores
+  prompt: Show the quality scores for this table.
+  expect:
+    type: op_call
+    op: quality.scores
+  budget: 3
+- id: platform-release-record
+  area: platform
+  family: release.record
+  prompt: Record this release.
+  expect:
+    type: op_call
+    op: release.record
+  budget: 4
+- id: platform-report-supply-chain-impact
+  area: platform
+  family: report.supply_chain_impact
+  prompt: Which services does this vulnerability impact.
+  expect:
+    type: op_call
+    op: report.supply_chain_impact
+  budget: 3
+- id: platform-research-web
+  area: platform
+  family: research.web
+  prompt: Research kubernetes pod disruption budgets on the web.
+  expect:
+    type: op_call
+    op: research.web
+  budget: 4
+- id: platform-review-changeset
+  area: platform
+  family: review.changeset
+  prompt: Review this changeset.
+  expect:
+    type: op_call
+    op: review.changeset
+  budget: 3
+- id: platform-rlm-run
+  area: platform
+  family: rlm.run
+  prompt: Run with RLM.
+  expect:
+    type: op_call
+    op: rlm.run
+  budget: 4
+- id: platform-schedule-tasks
+  area: platform
+  family: schedule.tasks
+  prompt: Read the schedule calendar and logs.
+  expect:
+    type: op_call
+    op: schedule.tasks.read
+  budget: 3
+- id: platform-schema-context
+  area: platform
+  family: schema.context
+  prompt: What does this table mean and what depends on it.
+  expect:
+    type: op_call
+    op: schema.context
+  budget: 3
+- id: platform-sdd-documents
+  area: platform
+  family: sdd.documents
+  prompt: Read the constitution.
+  expect:
+    type: op_call
+    op: sdd.documents.read
+  budget: 3
+- id: platform-security-evaluate
+  area: platform
+  family: security.evaluate
+  prompt: Run a security evaluation against this target.
+  expect:
+    type: op_call
+    op: security.evaluate
+  budget: 3
+- id: platform-security-posture
+  area: platform
+  family: security.posture
+  prompt: Show the current security posture.
+  expect:
+    type: op_call
+    op: security.posture.read
+  budget: 3
+- id: platform-serving-technique
+  area: platform
+  family: serving.technique
+  prompt: Activate this serving technique.
+  expect:
+    type: op_call
+    op: serving.technique.activate
+  budget: 4
+- id: platform-spec-query
+  area: platform
+  family: spec.query
+  prompt: What is the next unblocked task of this phase.
+  expect:
+    type: op_call
+    op: spec.query
+  budget: 3
+- id: platform-spec-status
+  area: platform
+  family: spec.status
+  prompt: Which spec rows are verified.
+  expect:
+    type: op_call
+    op: spec.status
+  budget: 3
+- id: platform-specialists-install
+  area: platform
+  family: specialists.install
+  prompt: Install a specialist package.
+  expect:
+    type: op_call
+    op: specialists.install
+  budget: 4
+- id: platform-swarm-topology
+  area: platform
+  family: swarm.topology
+  prompt: Show the current swarm topology.
+  expect:
+    type: op_call
+    op: swarm.topology.read
+  budget: 3
+- id: platform-telemetry-read
+  area: platform
+  family: telemetry.read
+  prompt: Show telemetry for this tenant.
+  expect:
+    type: op_call
+    op: telemetry.read
+  budget: 3
+- id: platform-usage-index
+  area: platform
+  family: usage.index
+  prompt: What did runs cost by technique last week.
+  expect:
+    type: op_call
+    op: usage.index.query
+  budget: 3
+- id: platform-usage-read
+  area: platform
+  family: usage.read
+  prompt: Show usage for this tenant.
+  expect:
+    type: op_call
+    op: usage.read
+  budget: 3
+- id: platform-wallet-operate
+  area: platform
+  family: wallet.operate
+  prompt: Run one confirmed wallet operation.
+  expect:
+    type: op_call
+    op: wallet.operate
+  budget: 4
+- id: platform-webhook-memory
+  area: platform
+  family: webhook.memory
+  prompt: List my memory webhooks.
+  expect:
+    type: op_call
+    op: webhook.memory.list
+  budget: 3
+- id: platform-wire-access-grant
+  area: platform
+  family: wire_access.grant
+  prompt: Give this client a SQL login.
+  expect:
+    type: op_call
+    op: wire_access.grant
+  budget: 4
+- id: platform-wire-access-revoke
+  area: platform
+  family: wire_access.revoke
+  prompt: Revoke this client's SQL login.
+  expect:
+    type: op_call
+    op: wire_access.revoke
+  budget: 4
+- id: platform-work-items
+  area: platform
+  family: work.items
+  prompt: Show this work item.
+  expect:
+    type: op_call
+    op: work.items.get
+  budget: 3
+- id: platform-work-offers
+  area: platform
+  family: work.offers
+  prompt: Offer to take this work item.
+  expect:
+    type: op_call
+    op: work.offers.create
+  budget: 4
+- id: platform-workbench-compatibility
+  area: platform
+  family: workbench.compatibility
+  prompt: What does my workbench support.
+  expect:
+    type: op_call
+    op: workbench.compatibility.get
+  budget: 3
+- id: platform-workbench-extensions
+  area: platform
+  family: workbench.extensions
+  prompt: Can my workbench load this extension.
+  expect:
+    type: op_call
+    op: workbench.extensions.admit
+  budget: 3
+- id: platform-workspace-files
+  area: platform
+  family: workspace.files
+  prompt: List workspace files.
+  expect:
+    type: op_call
+    op: workspace.files.list
+  budget: 3
+- id: platform-write-back-proposal
+  area: platform
+  family: write_back.proposal
+  prompt: Approve this write-back proposal.
+  expect:
+    type: op_call
+    op: write_back.proposal.approve
+  budget: 4
+- id: platform-write-back-proposals
+  area: platform
+  family: write_back.proposals
+  prompt: List queued write-back proposals.
+  expect:
+    type: op_call
+    op: write_back.proposals.list
+  budget: 3

@@ -1,0 +1,138 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: fleet-apps-admit
+  area: fleet
+  family: apps.admit
+  prompt: Admit this application source.
+  expect:
+    type: op_call
+    op: apps.admit
+  budget: 4
+- id: fleet-apps-retire-connector
+  area: fleet
+  family: apps.retire_connector
+  prompt: Retire the old connector for this admitted source.
+  expect:
+    type: op_call
+    op: apps.retire_connector
+  budget: 4
+- id: fleet-fleet-acceptance
+  area: fleet
+  family: fleet.acceptance
+  prompt: Run the fleet acceptance checks.
+  expect:
+    type: op_call
+    op: fleet.acceptance.check
+  budget: 3
+- id: fleet-fleet-catalog
+  area: fleet
+  family: fleet.catalog
+  prompt: Which catalog generation does each replica serve.
+  expect:
+    type: op_call
+    op: fleet.catalog.convergence
+  budget: 3
+- id: fleet-fleet-connections
+  area: fleet
+  family: fleet.connections
+  prompt: Which connectors are connected.
+  expect:
+    type: op_call
+    op: fleet.connections.state
+  budget: 3
+- id: fleet-fleet-deploy-watch
+  area: fleet
+  family: fleet.deploy_watch
+  prompt: Did the deploy watch for this service pass.
+  expect:
+    type: op_call
+    op: fleet.deploy_watch.evaluate
+  budget: 3
+- id: fleet-fleet-packs
+  area: fleet
+  family: fleet.packs
+  prompt: Show the connector pack status of gitlab-mcp.
+  expect:
+    type: op_call
+    op: fleet.packs.status
+  budget: 3
+- id: fleet-fleet-pins
+  area: fleet
+  family: fleet.pins
+  prompt: List the pinned fleet tools in this tenant.
+  expect:
+    type: op_call
+    op: fleet.pins.list
+  budget: 3
+- id: fleet-fleet-prompts
+  area: fleet
+  family: fleet.prompts
+  prompt: Get this connector prompt.
+  expect:
+    type: op_call
+    op: fleet.prompts.get
+  budget: 3
+- id: fleet-fleet-reconcile
+  area: fleet
+  family: fleet.reconcile
+  prompt: Reconcile this scale intent.
+  expect:
+    type: op_call
+    op: fleet.reconcile.run
+  budget: 4
+- id: fleet-fleet-resources
+  area: fleet
+  family: fleet.resources
+  prompt: List the resources and ontologies a connector serves.
+  expect:
+    type: op_call
+    op: fleet.resources.list
+  budget: 3
+- id: fleet-fleet-scale
+  area: fleet
+  family: fleet.scale
+  prompt: Would this scale intent be admitted.
+  expect:
+    type: op_call
+    op: fleet.scale.evaluate
+  budget: 3
+- id: fleet-fleet-servers
+  area: fleet
+  family: fleet.servers
+  prompt: Read one fleet server configuration with secrets as references.
+  expect:
+    type: op_call
+    op: fleet.servers.config.get
+  budget: 3
+- id: fleet-fleet-skills
+  area: fleet
+  family: fleet.skills
+  prompt: Enable or disable one skill.
+  expect:
+    type: op_call
+    op: fleet.skills.toggle
+  budget: 4
+- id: fleet-fleet-status
+  area: fleet
+  family: fleet.status
+  prompt: Show my fleet multiplexer status.
+  expect:
+    type: op_call
+    op: fleet.status
+  budget: 3
+- id: fleet-fleet-tools
+  area: fleet
+  family: fleet.tools
+  prompt: Load these tools for this session.
+  expect:
+    type: op_call
+    op: fleet.tools.load
+  budget: 4
+- id: fleet-fleet-write-back
+  area: fleet
+  family: fleet.write_back
+  prompt: Preview this repository change.
+  expect:
+    type: op_call
+    op: fleet.write_back.preview
+  budget: 3

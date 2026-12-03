@@ -18,6 +18,11 @@ __all__ = ["GATE_INACTIVE_OP", "gate_inactive_event", "gate_inactive_startup"]
 #: The audit operation of the event; the inactive gate names follow after a colon.
 GATE_INACTIVE_OP = "host.gate_inactive"
 
+#: Joins the gate names inside the operation token. The engine admits an audit
+#: ``op`` of ASCII letters, digits and ``._:-/`` only, so a comma refuses the whole
+#: append (``invalid privacy-safe audit event fields``) and halts the host at start.
+GATE_NAME_SEPARATOR = "/"
+
 
 def gate_inactive_event(tenant: str, principal: str, request_id: str) -> dict[str, str]:
     """The audit event naming every inactive gate, or an empty mapping when none is."""
@@ -28,7 +33,7 @@ def gate_inactive_event(tenant: str, principal: str, request_id: str) -> dict[st
     return {
         "tenant": tenant,
         "principal": principal,
-        "op": f"{GATE_INACTIVE_OP}:{','.join(names)}",
+        "op": f"{GATE_INACTIVE_OP}:{GATE_NAME_SEPARATOR.join(names)}",
         "surface": "console",
         "plan_digest": digest,
         "request_id": request_id,

@@ -1,0 +1,12 @@
+tasks:
+  - id: ingest-a-fixture-document
+    area: ingest
+    family: ingest.submissions
+    prompt: Ingest the fixture document at fixtures/welcome.md into the knowledge graph.
+    expect:
+      type: op_call
+      op: ingest.submissions.create
+      params_match:
+        kind: ingest
+        target: fixtures/welcome.md
+    budget: 4

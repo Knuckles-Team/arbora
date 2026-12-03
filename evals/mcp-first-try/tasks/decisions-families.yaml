@@ -1,0 +1,354 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: decisions-access-check
+  area: decisions
+  family: access.check
+  prompt: Check current graph access.
+  expect:
+    type: op_call
+    op: access.check
+  budget: 3
+- id: decisions-access-elevation
+  area: decisions
+  family: access.elevation
+  prompt: List visible elevation requests.
+  expect:
+    type: op_call
+    op: access.elevation.list
+  budget: 3
+- id: decisions-access-explain-policy
+  area: decisions
+  family: access.explain_policy
+  prompt: Explain RLS policy for a query plan.
+  expect:
+    type: op_call
+    op: access.explain_policy
+  budget: 3
+- id: decisions-access-leases
+  area: decisions
+  family: access.leases
+  prompt: Get a tenant control lease.
+  expect:
+    type: op_call
+    op: access.leases.get
+  budget: 3
+- id: decisions-access-ownership
+  area: decisions
+  family: access.ownership
+  prompt: Plan graph ownership from the engine's signals.
+  expect:
+    type: op_call
+    op: access.ownership.plan
+  budget: 3
+- id: decisions-access-share
+  area: decisions
+  family: access.share
+  prompt: Share a node with named grantees at one scope.
+  expect:
+    type: op_call
+    op: access.share.grant
+  budget: 4
+- id: decisions-approvals-decide
+  area: decisions
+  family: approvals.decide
+  prompt: Approve this plan.
+  expect:
+    type: op_call
+    op: approvals.decide
+  budget: 4
+- id: decisions-approvals-digest
+  area: decisions
+  family: approvals.digest
+  prompt: How many approvals are waiting.
+  expect:
+    type: op_call
+    op: approvals.digest
+  budget: 3
+- id: decisions-approvals-get
+  area: decisions
+  family: approvals.get
+  prompt: Show this approval item.
+  expect:
+    type: op_call
+    op: approvals.get
+  budget: 3
+- id: decisions-approvals-list
+  area: decisions
+  family: approvals.list
+  prompt: What is waiting for my approval.
+  expect:
+    type: op_call
+    op: approvals.list
+  budget: 3
+- id: decisions-decision-provenance
+  area: decisions
+  family: decision.provenance
+  prompt: Show the provenance of this decision.
+  expect:
+    type: op_call
+    op: decision.provenance.get
+  budget: 3
+- id: decisions-decision-why-not
+  area: decisions
+  family: decision.why_not
+  prompt: Why was this option not chosen.
+  expect:
+    type: op_call
+    op: decision.why_not
+  budget: 3
+- id: decisions-identity-api-keys
+  area: decisions
+  family: identity.api_keys
+  prompt: Revoke an API key.
+  expect:
+    type: op_call
+    op: identity.api_keys.revoke
+  budget: 4
+- id: decisions-identity-audit
+  area: decisions
+  family: identity.audit
+  prompt: Export identity audit events for a time range.
+  expect:
+    type: op_call
+    op: identity.audit.export
+  budget: 3
+- id: decisions-identity-clients
+  area: decisions
+  family: identity.clients
+  prompt: Read one of the caller's own client sessions.
+  expect:
+    type: op_call
+    op: identity.clients.get
+  budget: 3
+- id: decisions-identity-groups
+  area: decisions
+  family: identity.groups
+  prompt: List groups.
+  expect:
+    type: op_call
+    op: identity.groups.list
+  budget: 3
+- id: decisions-identity-mode
+  area: decisions
+  family: identity.mode
+  prompt: Read the authentication mode.
+  expect:
+    type: op_call
+    op: identity.mode.get
+  budget: 3
+- id: decisions-identity-mode-transition
+  area: decisions
+  family: identity.mode_transition
+  prompt: Switch the identity mode.
+  expect:
+    type: op_call
+    op: identity.mode_transition
+  budget: 4
+- id: decisions-identity-policy
+  area: decisions
+  family: identity.policy
+  prompt: Read the identity policy.
+  expect:
+    type: op_call
+    op: identity.policy.get
+  budget: 3
+- id: decisions-identity-providers
+  area: decisions
+  family: identity.providers
+  prompt: List identity providers.
+  expect:
+    type: op_call
+    op: identity.providers.list
+  budget: 3
+- id: decisions-identity-roles
+  area: decisions
+  family: identity.roles
+  prompt: List roles.
+  expect:
+    type: op_call
+    op: identity.roles.list
+  budget: 3
+- id: decisions-identity-self
+  area: decisions
+  family: identity.self
+  prompt: Read the caller's own identity record.
+  expect:
+    type: op_call
+    op: identity.self.get
+  budget: 3
+- id: decisions-identity-service-accounts
+  area: decisions
+  family: identity.service_accounts
+  prompt: List service accounts.
+  expect:
+    type: op_call
+    op: identity.service_accounts.list
+  budget: 3
+- id: decisions-identity-sessions
+  area: decisions
+  family: identity.sessions
+  prompt: List the sessions of a user.
+  expect:
+    type: op_call
+    op: identity.sessions.list
+  budget: 3
+- id: decisions-identity-users
+  area: decisions
+  family: identity.users
+  prompt: Read one user.
+  expect:
+    type: op_call
+    op: identity.users.get
+  budget: 3
+- id: decisions-participant-ask
+  area: decisions
+  family: participant.ask
+  prompt: What do we know about this person.
+  expect:
+    type: op_call
+    op: participant.ask
+  budget: 3
+- id: decisions-participant-card
+  area: decisions
+  family: participant.card
+  prompt: Show this person's card.
+  expect:
+    type: op_call
+    op: participant.card
+  budget: 3
+- id: decisions-participant-derivation
+  area: decisions
+  family: participant.derivation
+  prompt: How far behind is memory derivation.
+  expect:
+    type: op_call
+    op: participant.derivation.status
+  budget: 3
+- id: decisions-participant-get
+  area: decisions
+  family: participant.get
+  prompt: Show this participant.
+  expect:
+    type: op_call
+    op: participant.get
+  budget: 3
+- id: decisions-participant-list
+  area: decisions
+  family: participant.list
+  prompt: List the participants.
+  expect:
+    type: op_call
+    op: participant.list
+  budget: 3
+- id: decisions-participant-member
+  area: decisions
+  family: participant.member
+  prompt: Add this participant to the session.
+  expect:
+    type: op_call
+    op: participant.member.add
+  budget: 4
+- id: decisions-participant-observation
+  area: decisions
+  family: participant.observation
+  prompt: Let this participant observe others.
+  expect:
+    type: op_call
+    op: participant.observation.set
+  budget: 4
+- id: decisions-participant-put
+  area: decisions
+  family: participant.put
+  prompt: Add a person to the workspace.
+  expect:
+    type: op_call
+    op: participant.put
+  budget: 4
+- id: decisions-participant-scope
+  area: decisions
+  family: participant.scope
+  prompt: Create a shared memory scope.
+  expect:
+    type: op_call
+    op: participant.scope.put
+  budget: 4
+- id: decisions-participant-turn
+  area: decisions
+  family: participant.turn
+  prompt: Remember what was just said.
+  expect:
+    type: op_call
+    op: participant.turn.append
+  budget: 4
+- id: decisions-policy-bundle
+  area: decisions
+  family: policy.bundle
+  prompt: Validate this policy bundle.
+  expect:
+    type: op_call
+    op: policy.bundle.validate
+  budget: 3
+- id: decisions-policy-create
+  area: decisions
+  family: policy.create
+  prompt: Activate a policy from a reviewed repository file.
+  expect:
+    type: op_call
+    op: policy.create
+  budget: 4
+- id: decisions-policy-read
+  area: decisions
+  family: policy.read
+  prompt: Show the active policy state.
+  expect:
+    type: op_call
+    op: policy.read
+  budget: 3
+- id: decisions-policy-retire
+  area: decisions
+  family: policy.retire
+  prompt: Retire the active policy of a repository.
+  expect:
+    type: op_call
+    op: policy.retire
+  budget: 4
+- id: decisions-policy-review
+  area: decisions
+  family: policy.review
+  prompt: Approve this policy review.
+  expect:
+    type: op_call
+    op: policy.review.approve
+  budget: 4
+- id: decisions-policy-source
+  area: decisions
+  family: policy.source
+  prompt: Bind this reviewed policy source.
+  expect:
+    type: op_call
+    op: policy.source.bind
+  budget: 4
+- id: decisions-policy-update
+  area: decisions
+  family: policy.update
+  prompt: Replace the active policy from a reviewed file.
+  expect:
+    type: op_call
+    op: policy.update
+  budget: 4
+- id: decisions-roles-instances
+  area: decisions
+  family: roles.instances
+  prompt: Bind a role template to the tenant profile.
+  expect:
+    type: op_call
+    op: roles.instances.create
+  budget: 4
+- id: decisions-roles-templates
+  area: decisions
+  family: roles.templates
+  prompt: Read one role template.
+  expect:
+    type: op_call
+    op: roles.templates.get
+  budget: 3

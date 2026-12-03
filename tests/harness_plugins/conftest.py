@@ -43,3 +43,31 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skill_root: Path) -> P
     monkeypatch.setenv("ARBORA_PLUGIN_FILE_STORE", "1")
     monkeypatch.chdir(root)
     return root
+
+
+REGISTRY = {
+    "subdirectories": {
+        "connectors": {
+            "repositories": [
+                {
+                    "url": "https://github.com/example-org/alpha-mcp.git",
+                    "mcp_server": "alpha",
+                    "settings": ["ALPHA_URL", "ALPHA_TOKEN"],
+                },
+                {"url": "https://github.com/example-org/beta-mcp.git"},
+            ]
+        }
+    }
+}
+
+
+def write_registry(home: Path, document: dict | None = None) -> Path:
+    """The org registry file of the isolated home (what ``workspace.yml`` holds)."""
+    import yaml
+
+    from arbora.core.settings import platform_config_file
+
+    path = platform_config_file("workspace.yml")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(document or REGISTRY), encoding="utf-8")
+    return path

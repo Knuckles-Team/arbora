@@ -1,0 +1,23 @@
+# Public sample of the sandbox instance profile (ARBORA-DEPLOY-R022).
+# Every host name, namespace name and address is a reference into the site profile;
+# every secret reference sits under the sandbox's own path.
+version: 1
+namespace: site://sandbox/namespace
+store:
+  mode: fresh
+  restore_backup: false
+fleet:
+  fixture_mode: true
+identity:
+  auth_mode: oidc
+user:
+  principal: site://sandbox/user
+  scopes:
+    - fleet:read
+    - fleet:control
+ingress:
+  host: site://sandbox/ingress_host
+  gated: true
+secrets:
+  user_credential_ref: vault://sandbox/user
+  tls_secret_ref: k8s-secret://site/sandbox-tls

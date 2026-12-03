@@ -17,9 +17,20 @@ from arbora.core.settings import RuntimeConfig
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["AnonymousA2AEntry", "anonymous_a2a_provider"]
+__all__ = ["AnonymousA2AEntry", "anonymous_a2a_provider", "anonymous_revision"]
 
 Provider = Callable[[], Awaitable[Any]]
+
+
+def anonymous_revision(version: str) -> str:
+    """The policy revision of a package version: the read policy admits letters,
+    digits, ``-`` and ``_`` only, so every other character (the dots of ``0.1.11``)
+    becomes ``-``. Without this the anonymous serving process refused to start on any
+    dotted release version (ARBORA-DEPLOY-R019).
+    """
+    import re
+
+    return re.sub(r"[^A-Za-z0-9_-]", "-", version)[:128] or "unversioned"
 
 
 def anonymous_a2a_provider(

@@ -1,0 +1,12 @@
+tasks:
+  - id: platform-set-the-project-mode
+    area: platform
+    family: project.mode
+    prompt: Put the repository demo-repo into development mode.
+    expect:
+      type: op_call
+      op: project.mode.set
+      params_match:
+        repository: demo-repo
+        mode: development
+    budget: 4

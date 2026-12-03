@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "OpCallExpect": {
+      "additionalProperties": false,
+      "description": "The call the model must make: the op plus a params subset it must contain.",
+      "properties": {
+        "op": {
+          "minLength": 1,
+          "title": "Op",
+          "type": "string"
+        },
+        "params_match": {
+          "additionalProperties": true,
+          "title": "Params Match",
+          "type": "object"
+        },
+        "type": {
+          "const": "op_call",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "op"
+      ],
+      "title": "OpCallExpect",
+      "type": "object"
+    },
+    "PredicateExpect": {
+      "additionalProperties": false,
+      "description": "A named predicate over the final state or answer.",
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
+        },
+        "predicate": {
+          "enum": [
+            "node_count_gte",
+            "record_exists",
+            "answer_cites"
+          ],
+          "title": "Predicate",
+          "type": "string"
+        },
+        "type": {
+          "const": "result_predicate",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "predicate"
+      ],
+      "title": "PredicateExpect",
+      "type": "object"
+    },
+    "Task": {
+      "additionalProperties": false,
+      "properties": {
+        "area": {
+          "enum": [
+            "graph",
+            "records",
+            "decisions",
+            "ingest",
+            "fleet",
+            "agents",
+            "workflows",
+            "workstream",
+            "platform",
+            "city"
+          ],
+          "title": "Area",
+          "type": "string"
+        },
+        "budget": {
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Budget",
+          "type": "integer"
+        },
+        "expect": {
+          "discriminator": {
+            "mapping": {
+              "op_call": "#/$defs/OpCallExpect",
+              "result_predicate": "#/$defs/PredicateExpect"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/OpCallExpect"
+            },
+            {
+              "$ref": "#/$defs/PredicateExpect"
+            }
+          ],
+          "title": "Expect"
+        },
+        "family": {
+          "pattern": "^[a-z][a-z0-9_]*\\.[A-Za-z][A-Za-z0-9_]*$",
+          "title": "Family",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{2,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "prompt": {
+          "maxLength": 2000,
+          "minLength": 8,
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "area",
+        "family",
+        "prompt",
+        "expect",
+        "budget"
+      ],
+      "title": "Task",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One data file: the tasks of one capability area.",
+  "properties": {
+    "tasks": {
+      "items": {
+        "$ref": "#/$defs/Task"
+      },
+      "minItems": 1,
+      "title": "Tasks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "tasks"
+  ],
+  "title": "TaskFile",
+  "type": "object"
+}

@@ -1,0 +1,274 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: agents-a2a-federation
+  area: agents
+  family: a2a.federation
+  prompt: Forward this topic to a peer hub.
+  expect:
+    type: op_call
+    op: a2a.federation.forward
+  budget: 4
+- id: agents-a2a-media
+  area: agents
+  family: a2a.media
+  prompt: Upload an image for a message.
+  expect:
+    type: op_call
+    op: a2a.media.upload
+  budget: 4
+- id: agents-a2a-peer
+  area: agents
+  family: a2a.peer
+  prompt: List A2A peers.
+  expect:
+    type: op_call
+    op: a2a.peer.list
+  budget: 3
+- id: agents-a2a-team
+  area: agents
+  family: a2a.team
+  prompt: Show the team working this task.
+  expect:
+    type: op_call
+    op: a2a.team.get
+  budget: 3
+- id: agents-agents-certify
+  area: agents
+  family: agents.certify
+  prompt: Certify this skill.
+  expect:
+    type: op_call
+    op: agents.certify
+  budget: 4
+- id: agents-agents-goals
+  area: agents
+  family: agents.goals
+  prompt: Show the iterations of this goal.
+  expect:
+    type: op_call
+    op: agents.goals.iterations
+  budget: 3
+- id: agents-agents-library
+  area: agents
+  family: agents.library
+  prompt: Agent card for this library agent.
+  expect:
+    type: op_call
+    op: agents.library.a2a
+  budget: 3
+- id: agents-agents-plan-run
+  area: agents
+  family: agents.plan_run
+  prompt: Plan and run agents that triage the latest incidents and cross-check related issues.
+  expect:
+    type: op_call
+    op: agents.plan_run
+  budget: 4
+- id: agents-agents-tasks
+  area: agents
+  family: agents.tasks
+  prompt: Show the status of this agent task.
+  expect:
+    type: op_call
+    op: agents.tasks.get
+  budget: 3
+- id: agents-assistant-document-set
+  area: agents
+  family: assistant.document_set
+  prompt: Read one document set.
+  expect:
+    type: op_call
+    op: assistant.document_set.get
+  budget: 3
+- id: agents-assistant-profile
+  area: agents
+  family: assistant.profile
+  prompt: Read one assistant profile.
+  expect:
+    type: op_call
+    op: assistant.profile.get
+  budget: 3
+- id: agents-commands-autocomplete
+  area: agents
+  family: commands.autocomplete
+  prompt: Complete a command from the served operations.
+  expect:
+    type: op_call
+    op: commands.autocomplete
+  budget: 3
+- id: agents-commands-execute
+  area: agents
+  family: commands.execute
+  prompt: Execute a command that is a served operation.
+  expect:
+    type: op_call
+    op: commands.execute
+  budget: 4
+- id: agents-models-get
+  area: agents
+  family: models.get
+  prompt: Show the settings of this model.
+  expect:
+    type: op_call
+    op: models.get
+  budget: 3
+- id: agents-models-list
+  area: agents
+  family: models.list
+  prompt: Which model profiles can I pick.
+  expect:
+    type: op_call
+    op: models.list
+  budget: 3
+- id: agents-prompts-active
+  area: agents
+  family: prompts.active
+  prompt: Show the active instructions of this agent.
+  expect:
+    type: op_call
+    op: prompts.active.get
+  budget: 3
+- id: agents-prompts-create
+  area: agents
+  family: prompts.create
+  prompt: Save a new prompt.
+  expect:
+    type: op_call
+    op: prompts.create
+  budget: 4
+- id: agents-prompts-diff
+  area: agents
+  family: prompts.diff
+  prompt: Diff prompt versions.
+  expect:
+    type: op_call
+    op: prompts.diff
+  budget: 3
+- id: agents-prompts-get
+  area: agents
+  family: prompts.get
+  prompt: Show this prompt.
+  expect:
+    type: op_call
+    op: prompts.get
+  budget: 3
+- id: agents-prompts-list
+  area: agents
+  family: prompts.list
+  prompt: List my prompts.
+  expect:
+    type: op_call
+    op: prompts.list
+  budget: 3
+- id: agents-prompts-rollback
+  area: agents
+  family: prompts.rollback
+  prompt: Roll back this prompt.
+  expect:
+    type: op_call
+    op: prompts.rollback
+  budget: 4
+- id: agents-prompts-update
+  area: agents
+  family: prompts.update
+  prompt: Edit this prompt.
+  expect:
+    type: op_call
+    op: prompts.update
+  budget: 4
+- id: agents-prompts-versions
+  area: agents
+  family: prompts.versions
+  prompt: Prompt history.
+  expect:
+    type: op_call
+    op: prompts.versions
+  budget: 3
+- id: agents-skills-ablation
+  area: agents
+  family: skills.ablation
+  prompt: Record this ablation result.
+  expect:
+    type: op_call
+    op: skills.ablation.record
+  budget: 4
+- id: agents-skills-canary
+  area: agents
+  family: skills.canary
+  prompt: Should this skill canary ramp.
+  expect:
+    type: op_call
+    op: skills.canary.decide
+  budget: 3
+- id: agents-skills-eval
+  area: agents
+  family: skills.eval
+  prompt: How did this skill do in evaluation.
+  expect:
+    type: op_call
+    op: skills.eval.report
+  budget: 3
+- id: agents-skills-friction
+  area: agents
+  family: skills.friction
+  prompt: Show this friction group.
+  expect:
+    type: op_call
+    op: skills.friction.get
+  budget: 3
+- id: agents-skills-measures
+  area: agents
+  family: skills.measures
+  prompt: How is this skill performing.
+  expect:
+    type: op_call
+    op: skills.measures.read
+  budget: 3
+- id: agents-skills-peers
+  area: agents
+  family: skills.peers
+  prompt: Which skills do people like me use.
+  expect:
+    type: op_call
+    op: skills.peers.recommend
+  budget: 3
+- id: agents-skills-persona
+  area: agents
+  family: skills.persona
+  prompt: Which skills does the support persona get.
+  expect:
+    type: op_call
+    op: skills.persona.get
+  budget: 3
+- id: agents-skills-rank
+  area: agents
+  family: skills.rank
+  prompt: Rank these skills by quality.
+  expect:
+    type: op_call
+    op: skills.rank
+  budget: 3
+- id: agents-skills-telemetry
+  area: agents
+  family: skills.telemetry
+  prompt: Report that a skill ran.
+  expect:
+    type: op_call
+    op: skills.telemetry.ingest
+  budget: 4
+- id: agents-skills-tier
+  area: agents
+  family: skills.tier
+  prompt: Promote this skill to the domain tier.
+  expect:
+    type: op_call
+    op: skills.tier.promote
+  budget: 4
+- id: agents-skills-traces
+  area: agents
+  family: skills.traces
+  prompt: Show the failing traces of this skill.
+  expect:
+    type: op_call
+    op: skills.traces.by_eval
+  budget: 3

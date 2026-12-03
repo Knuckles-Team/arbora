@@ -1,0 +1,202 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: ingest-bundle-download
+  area: ingest
+  family: bundle.download
+  prompt: Download this bundle.
+  expect:
+    type: op_call
+    op: bundle.download
+  budget: 3
+- id: ingest-bundle-export
+  area: ingest
+  family: bundle.export
+  prompt: Export these graphs as a bundle.
+  expect:
+    type: op_call
+    op: bundle.export
+  budget: 3
+- id: ingest-bundle-import
+  area: ingest
+  family: bundle.import
+  prompt: Import this bundle.
+  expect:
+    type: op_call
+    op: bundle.import
+  budget: 4
+- id: ingest-bundle-upload
+  area: ingest
+  family: bundle.upload
+  prompt: Upload a bundle.
+  expect:
+    type: op_call
+    op: bundle.upload
+  budget: 4
+- id: ingest-catalog-assets
+  area: ingest
+  family: catalog.assets
+  prompt: Browse the catalog by asset kind.
+  expect:
+    type: op_call
+    op: catalog.assets.browse
+  budget: 3
+- id: ingest-catalog-trust-flag
+  area: ingest
+  family: catalog.trust_flag
+  prompt: Deprecate this table.
+  expect:
+    type: op_call
+    op: catalog.trust_flag.set
+  budget: 4
+- id: ingest-catalog-usage
+  area: ingest
+  family: catalog.usage
+  prompt: Who uses this table.
+  expect:
+    type: op_call
+    op: catalog.usage
+  budget: 3
+- id: ingest-ingest-drift
+  area: ingest
+  family: ingest.drift
+  prompt: Show this drift.
+  expect:
+    type: op_call
+    op: ingest.drift.get
+  budget: 3
+- id: ingest-ingest-embedding
+  area: ingest
+  family: ingest.embedding
+  prompt: Admit this embedding model.
+  expect:
+    type: op_call
+    op: ingest.embedding.admit
+  budget: 4
+- id: ingest-ingest-jobs
+  area: ingest
+  family: ingest.jobs
+  prompt: List my ingestion jobs.
+  expect:
+    type: op_call
+    op: ingest.jobs.list
+  budget: 3
+- id: ingest-ingest-maintenance
+  area: ingest
+  family: ingest.maintenance
+  prompt: Repair the ingest shortfall.
+  expect:
+    type: op_call
+    op: ingest.maintenance.run
+  budget: 4
+- id: ingest-ingest-packs
+  area: ingest
+  family: ingest.packs
+  prompt: List my ingestion packs.
+  expect:
+    type: op_call
+    op: ingest.packs.list
+  budget: 3
+- id: ingest-ingest-pipeline
+  area: ingest
+  family: ingest.pipeline
+  prompt: Read the ingest pipeline status.
+  expect:
+    type: op_call
+    op: ingest.pipeline.status
+  budget: 3
+- id: ingest-ingest-repositories
+  area: ingest
+  family: ingest.repositories
+  prompt: Index this repository now.
+  expect:
+    type: op_call
+    op: ingest.repositories.index
+  budget: 4
+- id: ingest-ingest-sources
+  area: ingest
+  family: ingest.sources
+  prompt: Show this source connection.
+  expect:
+    type: op_call
+    op: ingest.sources.connections.get
+  budget: 3
+- id: ingest-source-blame
+  area: ingest
+  family: source.blame
+  prompt: What last touched src/app.py on main.
+  expect:
+    type: op_call
+    op: source.blame
+  budget: 3
+- id: ingest-source-blob
+  area: ingest
+  family: source.blob
+  prompt: Read the file at src/app.py on main.
+  expect:
+    type: op_call
+    op: source.blob
+  budget: 3
+- id: ingest-source-commit
+  area: ingest
+  family: source.commit
+  prompt: Commit these file changes to the branch.
+  expect:
+    type: op_call
+    op: source.commit
+  budget: 4
+- id: ingest-source-diff
+  area: ingest
+  family: source.diff
+  prompt: What changed between main and this branch.
+  expect:
+    type: op_call
+    op: source.diff
+  budget: 3
+- id: ingest-source-edit-symbol
+  area: ingest
+  family: source.edit_symbol
+  prompt: Replace the body of this function.
+  expect:
+    type: op_call
+    op: source.edit_symbol
+  budget: 4
+- id: ingest-source-git
+  area: ingest
+  family: source.git
+  prompt: Export a pack for these wanted commits.
+  expect:
+    type: op_call
+    op: source.git.pack
+  budget: 3
+- id: ingest-source-history
+  area: ingest
+  family: source.history
+  prompt: Which refs carry src/app.py.
+  expect:
+    type: op_call
+    op: source.history
+  budget: 3
+- id: ingest-source-land
+  area: ingest
+  family: source.land
+  prompt: Land this changeset once the fast gates pass.
+  expect:
+    type: op_call
+    op: source.land
+  budget: 4
+- id: ingest-source-revert
+  area: ingest
+  family: source.revert
+  prompt: Revert this landed changeset.
+  expect:
+    type: op_call
+    op: source.revert
+  budget: 4
+- id: ingest-source-tree
+  area: ingest
+  family: source.tree
+  prompt: List the files under src on main.
+  expect:
+    type: op_call
+    op: source.tree
+  budget: 3

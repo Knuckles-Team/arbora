@@ -80,3 +80,19 @@ async def test_without_native_support_the_anonymous_application_does_not_answer(
     served = await _post(_host(client))
     assert sent == []
     assert served.status_code in {401, 403}
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019")
+def test_the_installed_version_is_a_valid_anonymous_policy_revision() -> None:
+    """The anonymous serving process must start on a dotted release version."""
+    from arbora import __version__
+    from arbora.a2a.anonymous import AnonymousReadPolicy
+    from arbora.a2a.anonymous_host import anonymous_revision
+
+    revision = anonymous_revision(__version__)
+    AnonymousReadPolicy(
+        "http://127.0.0.1:8080", "local", revision, frozenset({"tasks/get"})
+    )
+    assert anonymous_revision("0.1.11") == "0-1-11"
+    assert anonymous_revision("1.2.3+build.5") == "1-2-3-build-5"
+    assert anonymous_revision("") == "unversioned"

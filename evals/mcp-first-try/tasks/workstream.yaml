@@ -1,0 +1,12 @@
+tasks:
+  - id: workstream-attach-a-session
+    area: workstream
+    family: workstream.attach
+    prompt: Attach my coding session s-100 in the workspace /work/demo to a shared workstream, then checkpoint it.
+    expect:
+      type: op_call
+      op: workstream.attach
+      params_match:
+        harness_session_id: s-100
+        workspace_root: /work/demo
+    budget: 5

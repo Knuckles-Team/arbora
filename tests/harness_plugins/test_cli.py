@@ -62,7 +62,7 @@ def test_refusals_exit_two_and_write_nothing(
     before = files()
     cases = [
         (["bundle", "--harness", "devin", "--endpoint", ENDPOINT], "HARNESS_UNKNOWN"),
-        (["bundle", "--harness", "claude-code"], "ENDPOINT_UNSET"),
+        (["bundle", "--harness", "hosted"], "ENDPOINT_UNSET"),
         (
             [
                 "bundle",

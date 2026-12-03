@@ -1,0 +1,266 @@
+# One task for each operation family of this area (ARBORA-FLEET-R093.2).
+tasks:
+- id: workflows-bus-dispatch
+  area: workflows
+  family: bus.dispatch
+  prompt: Give that agent this task.
+  expect:
+    type: op_call
+    op: bus.dispatch
+  budget: 4
+- id: workflows-bus-heartbeat
+  area: workflows
+  family: bus.heartbeat
+  prompt: Keep this agent registered.
+  expect:
+    type: op_call
+    op: bus.heartbeat
+  budget: 4
+- id: workflows-bus-receive
+  area: workflows
+  family: bus.receive
+  prompt: Read this agent's messages.
+  expect:
+    type: op_call
+    op: bus.receive
+  budget: 3
+- id: workflows-bus-register
+  area: workflows
+  family: bus.register
+  prompt: Register this agent on the bus.
+  expect:
+    type: op_call
+    op: bus.register
+  budget: 4
+- id: workflows-bus-roster
+  area: workflows
+  family: bus.roster
+  prompt: Which agents are on the bus.
+  expect:
+    type: op_call
+    op: bus.roster
+  budget: 3
+- id: workflows-bus-send
+  area: workflows
+  family: bus.send
+  prompt: Message that agent.
+  expect:
+    type: op_call
+    op: bus.send
+  budget: 4
+- id: workflows-events-get
+  area: workflows
+  family: events.get
+  prompt: Show this event.
+  expect:
+    type: op_call
+    op: events.get
+  budget: 3
+- id: workflows-events-list
+  area: workflows
+  family: events.list
+  prompt: List the upcoming events.
+  expect:
+    type: op_call
+    op: events.list
+  budget: 3
+- id: workflows-events-search
+  area: workflows
+  family: events.search
+  prompt: Search events for a phrase.
+  expect:
+    type: op_call
+    op: events.search
+  budget: 3
+- id: workflows-evolution-loops
+  area: workflows
+  family: evolution.loops
+  prompt: What is this loop doing.
+  expect:
+    type: op_call
+    op: evolution.loops.status
+  budget: 3
+- id: workflows-evolution-proposals
+  area: workflows
+  family: evolution.proposals
+  prompt: List the evolution proposals.
+  expect:
+    type: op_call
+    op: evolution.proposals.list
+  budget: 3
+- id: workflows-evolution-schedules
+  area: workflows
+  family: evolution.schedules
+  prompt: List the loop schedules.
+  expect:
+    type: op_call
+    op: evolution.schedules.list
+  budget: 3
+- id: workflows-loops-pause
+  area: workflows
+  family: loops.pause
+  prompt: Pause this loop.
+  expect:
+    type: op_call
+    op: loops.pause
+  budget: 4
+- id: workflows-loops-run
+  area: workflows
+  family: loops.run
+  prompt: Run this loop.
+  expect:
+    type: op_call
+    op: loops.run
+  budget: 4
+- id: workflows-loops-status
+  area: workflows
+  family: loops.status
+  prompt: What is this loop's status.
+  expect:
+    type: op_call
+    op: loops.status
+  budget: 3
+- id: workflows-process-approval
+  area: workflows
+  family: process.approval
+  prompt: Approve this process step.
+  expect:
+    type: op_call
+    op: process.approval.decide
+  budget: 4
+- id: workflows-process-approvals
+  area: workflows
+  family: process.approvals
+  prompt: Which approvals are pending for this run.
+  expect:
+    type: op_call
+    op: process.approvals.list
+  budget: 3
+- id: workflows-process-plan
+  area: workflows
+  family: process.plan
+  prompt: Plan this process workflow.
+  expect:
+    type: op_call
+    op: process.plan
+  budget: 3
+- id: workflows-process-run
+  area: workflows
+  family: process.run
+  prompt: Run this process workflow.
+  expect:
+    type: op_call
+    op: process.run
+  budget: 4
+- id: workflows-runs-current-plan
+  area: workflows
+  family: runs.current_plan
+  prompt: What is the current plan of this run.
+  expect:
+    type: op_call
+    op: runs.current_plan
+  budget: 3
+- id: workflows-runs-events
+  area: workflows
+  family: runs.events
+  prompt: Replay public events of an owned run.
+  expect:
+    type: op_call
+    op: runs.events
+  budget: 3
+- id: workflows-runs-execution-graph
+  area: workflows
+  family: runs.execution_graph
+  prompt: Show the declared steps and evidenced lifecycle of this run.
+  expect:
+    type: op_call
+    op: runs.execution_graph
+  budget: 3
+- id: workflows-runs-get
+  area: workflows
+  family: runs.get
+  prompt: Read an owned durable run.
+  expect:
+    type: op_call
+    op: runs.get
+  budget: 3
+- id: workflows-runs-metrics
+  area: workflows
+  family: runs.metrics
+  prompt: What did runs cost last week, grouped by agent.
+  expect:
+    type: op_call
+    op: runs.metrics
+  budget: 3
+- id: workflows-runs-node
+  area: workflows
+  family: runs.node
+  prompt: Show this node of the run and what I may do with it.
+  expect:
+    type: op_call
+    op: runs.node
+  budget: 3
+- id: workflows-schedules-create
+  area: workflows
+  family: schedules.create
+  prompt: Schedule this task.
+  expect:
+    type: op_call
+    op: schedules.create
+  budget: 4
+- id: workflows-schedules-delete
+  area: workflows
+  family: schedules.delete
+  prompt: Delete this schedule.
+  expect:
+    type: op_call
+    op: schedules.delete
+  budget: 4
+- id: workflows-schedules-pause
+  area: workflows
+  family: schedules.pause
+  prompt: Pause this schedule.
+  expect:
+    type: op_call
+    op: schedules.pause
+  budget: 4
+- id: workflows-schedules-resume
+  area: workflows
+  family: schedules.resume
+  prompt: Resume this schedule.
+  expect:
+    type: op_call
+    op: schedules.resume
+  budget: 4
+- id: workflows-schedules-runs
+  area: workflows
+  family: schedules.runs
+  prompt: What did this schedule do.
+  expect:
+    type: op_call
+    op: schedules.runs
+  budget: 3
+- id: workflows-schedules-update
+  area: workflows
+  family: schedules.update
+  prompt: Change this schedule.
+  expect:
+    type: op_call
+    op: schedules.update
+  budget: 4
+- id: workflows-workflows-create
+  area: workflows
+  family: workflows.create
+  prompt: Create a workflow.
+  expect:
+    type: op_call
+    op: workflows.create
+  budget: 4
+- id: workflows-workflows-list
+  area: workflows
+  family: workflows.list
+  prompt: List workflows.
+  expect:
+    type: op_call
+    op: workflows.list
+  budget: 3

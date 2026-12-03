@@ -27,12 +27,21 @@ class FleetCoverageError(Exception):
     """The org registry is missing or unparsable; the gate cannot run."""
 
 
+#: A setting name a connector reads; names only, never a value.
+_SETTING = re.compile(r"[A-Z][A-Z0-9_]{0,127}\Z")
+
+
 @dataclass(frozen=True, slots=True)
 class RegisteredConnector:
-    """One ``workspace.yml`` ``connectors`` entry: repo plus server key."""
+    """One ``workspace.yml`` ``connectors`` entry: repo plus server key.
+
+    ``settings`` lists the setting names the connector reads, when the entry
+    declares them (``ARBORA-HARNESS-PLUGINS-R016.5``).
+    """
 
     repo: str
     server: str
+    settings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +62,16 @@ def _repo_from_url(url: str) -> str:
     """The repository name of a clone URL: its last path segment, no ``.git``."""
     name = url.strip().rstrip("/").rsplit("/", 1)[-1]
     return name.removesuffix(".git")
+
+
+def _entry_settings(entry: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """The declared setting names of one entry; ``None`` when malformed."""
+    raw = entry.get("settings", ())
+    if not isinstance(raw, (list, tuple)):
+        return None
+    if not all(isinstance(name, str) and _SETTING.fullmatch(name) for name in raw):
+        return None
+    return tuple(sorted(dict.fromkeys(raw)))
 
 
 def _entry_repo_server(entry: Any) -> tuple[str, str] | None:
@@ -135,12 +154,17 @@ def registered_connectors(
         if parsed is None:
             raise FleetCoverageError("workspace.yml is missing or unparsable")
         repo, server = parsed
+        settings = _entry_settings(entry)
+        if settings is None:
+            raise FleetCoverageError("workspace.yml is missing or unparsable")
         if repo in excluded or server in excluded:
             continue
         if server in seen:
             raise FleetCoverageError("workspace.yml is missing or unparsable")
         seen.add(server)
-        registered.append(RegisteredConnector(repo=repo, server=server))
+        registered.append(
+            RegisteredConnector(repo=repo, server=server, settings=settings)
+        )
     return tuple(sorted(registered, key=lambda item: item.server))
 
 

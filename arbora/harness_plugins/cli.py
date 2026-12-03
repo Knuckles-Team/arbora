@@ -18,6 +18,7 @@ import sys
 import tempfile
 import webbrowser
 from collections.abc import Sequence
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
@@ -29,6 +30,7 @@ from arbora.core.harness_profiles import (
     profile,
     profile_ids,
 )
+from arbora.harness_plugins import connectors as connectors_mod
 from arbora.harness_plugins import install as inst
 from arbora.harness_plugins.compose import (
     HOSTED_FILES,
@@ -62,6 +64,9 @@ class BundleRefusal(StrEnum):
     HOSTED_ENDPOINT_UNREACHABLE = "HOSTED_ENDPOINT_UNREACHABLE"
     HOSTED_CLIENT_UNSET = "HOSTED_CLIENT_UNSET"
     HOSTED_HARNESS = "HOSTED_HARNESS"
+    CONNECTOR_UNKNOWN = "CONNECTOR_UNKNOWN"
+    PACKAGE_HARNESS_UNSUPPORTED = "PACKAGE_HARNESS_UNSUPPORTED"
+    BUNDLE_INVALID = "BUNDLE_INVALID"
 
 
 class Refused(Exception):
@@ -83,6 +88,35 @@ def _endpoint(arg: str | None, config: inst.PluginsConfig) -> str:
     if not value.startswith(("http://", "https://")):
         raise Refused(BundleRefusal.ENDPOINT_UNSET)
     return value.rstrip("/")
+
+
+def _door_endpoint(
+    arg: str | None, config: inst.PluginsConfig, files: list[Layer]
+) -> str | None:
+    """The remote door's endpoint, or ``None`` for the local stdio door (R016.1).
+
+    Precedence: ``--endpoint``, then the ``door.url`` layer key, then the
+    installed configuration and ``ARBORA_PUBLIC_URL``, then local.
+    """
+    from arbora.harness_plugins.layers import door_url
+
+    try:
+        named = door_url(files)
+    except LayerRefused as exc:
+        raise Refused(BundleRefusal.LAYER_MALFORMED, exc.detail) from exc
+    try:
+        return _endpoint(arg or named, config)
+    except Refused:
+        return None
+
+
+def _file_layers() -> list[Layer]:
+    from arbora.core.settings import config_dir
+
+    try:
+        return file_layers(Path.cwd(), config_dir())
+    except LayerRefused as exc:
+        raise Refused(BundleRefusal.LAYER_MALFORMED, exc.detail) from exc
 
 
 def _require_hosted_client() -> None:
@@ -163,15 +197,17 @@ def _persona_set(
     return skills, digest
 
 
-def _layers(prof: HarnessProfile, endpoint: str) -> list[Layer]:
-    """The six-layer inputs: served company and team, then the client's files."""
-    from arbora.core.settings import config_dir
+def _layers(
+    prof: HarnessProfile, endpoint: str | None, layers: list[Layer]
+) -> list[Layer]:
+    """The six-layer inputs: served company and team, then the client's files.
+
+    A local door has no served layers: only the client's own files apply.
+    """
     from arbora.harness_plugins.door import DoorRefused, call
 
-    try:
-        layers = file_layers(Path.cwd(), config_dir())
-    except LayerRefused as exc:
-        raise Refused(BundleRefusal.LAYER_MALFORMED, exc.detail) from exc
+    if endpoint is None:
+        return layers
     token = _door_token(prof)
     if token is None:
         return layers
@@ -193,13 +229,25 @@ def build(
         prof = profile(harness)
     except KeyError as exc:
         raise Refused(BundleRefusal.HARNESS_UNKNOWN, harness) from exc
-    endpoint = _endpoint(getattr(args, "endpoint", None), config)
+    files = _file_layers()
+    endpoint = (
+        None
+        if getattr(args, "local", False)
+        else _door_endpoint(getattr(args, "endpoint", None), config, files)
+    )
     if prof.id == "hosted":
+        if endpoint is None:
+            raise Refused(BundleRefusal.ENDPOINT_UNSET)
         _require_hosted_client()
     persona = getattr(args, "persona", None)
-    persona_skills, load_set_digest = (
-        _persona_set(persona, prof, endpoint) if persona else ([], None)
-    )
+    persona_skills: list[str] = []
+    load_set_digest: str | None = None
+    if persona:
+        if endpoint is None:
+            raise Refused(
+                BundleRefusal.PERSONA_UNAVAILABLE, "a persona needs a remote door"
+            )
+        persona_skills, load_set_digest = _persona_set(persona, prof, endpoint)
     roots = _skill_roots(args)
     try:
         spec = compose_bundle(
@@ -212,8 +260,11 @@ def build(
             persona_skills=persona_skills,
             load_set_digest=load_set_digest,
         )
+        spec = replace(
+            spec, connectors=connectors_mod.registry(getattr(args, "registry", None))
+        )
         spec = resolve(
-            _layers(prof, endpoint),
+            _layers(prof, endpoint, files),
             spec,
             installed_skill_roots() if roots is None else roots,
         )
@@ -256,10 +307,12 @@ def install_command(args: argparse.Namespace) -> int:
     prof = profile(args.harness) if args.harness in profile_ids() else None
     if prof is None:
         raise Refused(BundleRefusal.HARNESS_UNKNOWN, args.harness)
-    endpoint = _endpoint(None, config)
+    endpoint = _door_endpoint(None, config, _file_layers())
     if prof.id == "hosted":
+        if endpoint is None:
+            raise Refused(BundleRefusal.ENDPOINT_UNSET)
         _refuse_hosted_install(endpoint)
-    doors = inst.find_duplicate_doors(prof, _home(), endpoint, [Path.cwd()])
+    doors = inst.find_duplicate_doors(prof, _home(), endpoint or "", [Path.cwd()])
     if doors:
         print(
             f"{BundleRefusal.DUPLICATE_DOOR.value}: remove each entry, then rerun install.",
@@ -398,6 +451,130 @@ def statusline_command(args: argparse.Namespace) -> int:
     return 0
 
 
+#: The harnesses published as npm packages, and each package name (R018.1).
+PACKAGES = MappingProxyType(
+    {
+        "claude-code": "@knuckles-team/arbora-plugin-claude-code",
+        "opencode": "@knuckles-team/arbora-plugin-opencode",
+    }
+)
+
+
+def package_command(args: argparse.Namespace) -> int:
+    """``arbora plugin package``: one npm package directory holding the local-door tree (R018.1).
+
+    The directory is the tree, a ``package.json`` and the frozen lockfile of a
+    package with no dependency.
+
+    The tree is the no-endpoint bundle, so the package works with no network
+    service. A tree the validator of ``R001.7`` rejects refuses
+    ``BUNDLE_INVALID`` and writes nothing, so a release never publishes it.
+    """
+    from arbora.harness_plugins.validate import validate_tree
+    from arbora.version import __version__
+
+    name = PACKAGES.get(args.harness)
+    if name is None:
+        raise Refused(BundleRefusal.PACKAGE_HARNESS_UNSUPPORTED, args.harness)
+    staging = Path(tempfile.mkdtemp(prefix="arbora-package-"))
+    try:
+        digest, tree = build(
+            args.harness,
+            argparse.Namespace(
+                out=str(staging / "tree"),
+                endpoint=None,
+                local=True,
+                skills_root=args.skills_root,
+                skill=None,
+                persona=None,
+                registry=args.registry,
+            ),
+            inst.PluginsConfig(),
+        )
+        problems = validate_tree(args.harness, tree)
+        if problems:
+            raise Refused(BundleRefusal.BUNDLE_INVALID, "; ".join(problems))
+        manifest = {}
+        if args.harness == "opencode":
+            manifest = json.loads((tree / "package.json").read_text(encoding="utf-8"))
+        package = {
+            **manifest,
+            "name": name,
+            "version": __version__,
+            "private": False,
+            "description": manifest.get("description")
+            or "The arbora door for this harness, served over stdio.",
+            "license": "MIT",
+            "publishConfig": {"access": "public", "provenance": True},
+            "arbora": {"bundleDigest": digest, "harness": args.harness},
+            "files": sorted(p.name for p in tree.iterdir() if p.name != "package.json"),
+        }
+        # No dependency, so the lockfile is the root entry only; the release lane
+        # installs with a frozen lockfile (PIPE-RELEASE-R033).
+        lock = {
+            "name": name,
+            "version": __version__,
+            "lockfileVersion": 3,
+            "requires": True,
+            "packages": {"": {"name": name, "version": __version__}},
+        }
+        target = Path(args.out)
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(tree, target)
+        (target / "package.json").write_text(
+            json.dumps(package, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        (target / "package-lock.json").write_text(
+            json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    print(
+        json.dumps(
+            {
+                "package": name,
+                "version": __version__,
+                "digest": digest,
+                "path": str(target.resolve()),
+            }
+        )
+    )
+    return 0
+
+
+def connector_command(args: argparse.Namespace) -> int:
+    """``arbora plugin connector add|remove|list``: edit only the fleet file (R016.4)."""
+    from arbora.core.settings import mcp_config_path
+
+    connectors = connectors_mod
+
+    path = mcp_config_path()
+    if args.action == "add":
+        try:
+            row = connectors.add(path, args.name, connectors.registry())
+        except connectors.ConnectorUnknown as exc:
+            raise Refused(BundleRefusal.CONNECTOR_UNKNOWN, str(exc)) from exc
+        print(json.dumps({"connector": row.name, "package": row.package}))
+    elif args.action == "remove":
+        print(
+            json.dumps(
+                {"connector": args.name, "removed": connectors.remove(path, args.name)}
+            )
+        )
+    else:
+        print(
+            json.dumps(
+                [
+                    {"connector": r.name, "package": r.package, "digest": r.digest}
+                    for r in connectors.rows(path)
+                ],
+                indent=2,
+            )
+        )
+    return 0
+
+
 def targets_command(args: argparse.Namespace) -> int:
     """Print the harness target and version matrix (ARBORA-HOST-R008.6)."""
     from arbora.core.harness_profiles import TARGET_MATRIX
@@ -423,10 +600,19 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("--endpoint")
             cmd.add_argument("--skill", action="append")
             cmd.add_argument("--out")
+            cmd.add_argument("--registry", type=Path)
         if name == "bundle":
             cmd.add_argument("--print-path", action="store_true")
             cmd.add_argument("--persona")
     sub.add_parser("targets")
+    package = sub.add_parser("package")
+    package.add_argument("--harness", required=True)
+    package.add_argument("--out", required=True)
+    package.add_argument("--skills-root", type=Path, action="append")
+    package.add_argument("--registry", type=Path)
+    connector = sub.add_parser("connector")
+    connector.add_argument("action", choices=("add", "remove", "list"))
+    connector.add_argument("name", nargs="?")
     remove = sub.add_parser("remove")
     remove.add_argument("--harness", required=True)
     login = sub.add_parser("login")
@@ -443,6 +629,8 @@ def parser() -> argparse.ArgumentParser:
 COMMANDS = MappingProxyType(
     {
         "targets": targets_command,
+        "connector": connector_command,
+        "package": package_command,
         "bundle": bundle_command,
         "install": install_command,
         "status": status_command,
@@ -455,7 +643,10 @@ COMMANDS = MappingProxyType(
 
 
 def main(argv: Sequence[str]) -> int:
-    args = parser().parse_args(list(argv))
+    top = parser()
+    args = top.parse_args(list(argv))
+    if args.command == "connector" and (args.action != "list") == (not args.name):
+        top.error("connector add and remove take a name; list takes none")
     if args.command == "install":
         args.out = None
     try:

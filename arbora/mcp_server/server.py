@@ -687,20 +687,13 @@ def mcp_server(
             )
             logger.info("Decide consumers installed: %s", installed)
 
-            # The host's own schedulers start with the process (ARBORA-OPS-R958).
-            if invocation is not None and invocation.background_services:
-                from arbora.mcp_server.background import BackgroundHost
+            # Process-owned publications run first, then the host's own schedulers
+            # (ARBORA-HOST-R042; ARBORA-RELEASE-R003.4.4, ARBORA-OPS-R958).
+            from arbora.mcp_server.host_start import start_host_processes
 
-                background_host = BackgroundHost(
-                    invocation.background_services,
-                    host_context.observability.errors,
-                )
-                background_host.start()
-
-            # Process-owned publications run here, under the process
-            # authority, before any request is served (ARBORA-RELEASE-R003.4.4).
-            if invocation is not None and invocation.process_startup is not None:
-                asyncio.run(invocation.process_startup())
+            background_host = start_host_processes(
+                invocation, host_context.observability.errors
+            )
 
             from arbora.mcp_server.backing.arbora_surface import backing_server
 

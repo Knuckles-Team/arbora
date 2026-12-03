@@ -16,7 +16,7 @@ import ipaddress
 import json
 import re
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
@@ -24,11 +24,15 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from arbora.core.harness_profiles import HarnessProfile, HookKind, Lifecycle, profile
+from arbora.fleet.coverage import RegisteredConnector
 from arbora.harness_plugins.compose import (
     PLUGIN_NAME,
     SERVER_NAME,
     BundleSpec,
+    Door,
     HookIntent,
+    LocalDoor,
+    RemoteDoor,
 )
 
 #: The hook runner of ``ARBORA-HARNESS-PLUGINS-R007``.
@@ -217,18 +221,80 @@ def _shared_parts(spec: BundleSpec, root: Path, prof: HarnessProfile) -> None:
             _frontmatter({"description": command.description}, command.body),
         )
     _write(
-        root, ".mcp.json", _dump({"mcpServers": {SERVER_NAME: _mcp_server(spec, prof)}})
+        root,
+        ".mcp.json",
+        _dump({"mcpServers": {SERVER_NAME: door_entry(spec.door, prof)}}),
     )
     _write(root, "hooks/hooks.json", _dump(hook_entries(spec.hooks, prof)))
     _write_layered_config(spec, root)
 
 
-def _mcp_server(spec: BundleSpec, prof: HarnessProfile) -> dict[str, Any]:
+def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
+    """The one MCP entry of the door in the profile's own shape (R016.2, R003.1).
+
+    A local door is a stdio child: a command and its arguments, with no URL, no
+    client ID and no ``oauth`` block. A remote door is the streamable HTTP entry
+    with the native client.
+    """
+    if isinstance(door, LocalDoor):
+        if prof.id == "opencode":
+            return {
+                "type": "local",
+                "command": [door.command, *door.args],
+                "enabled": True,
+            }
+        return {"command": door.command, "args": list(door.args)}
+    if prof.id == "codex":
+        return {"type": "http", "url": door.url, "oauth": {"clientId": door.client_id}}
     oauth: dict[str, Any] = {
-        "clientId": spec.door.client_id,
-        "callbackPort": spec.door.callback_port,
+        "clientId": door.client_id,
+        "callbackPort": door.callback_port,
     }
-    return {"type": "http", "url": spec.door.url, "oauth": oauth}
+    return {"type": "http", "url": door.url, "oauth": oauth}
+
+
+RECIPE_FILE = "connectors.md"
+
+
+def connector_recipe(registry: Sequence[RegisteredConnector]) -> str:
+    """The connector recipe: one section per registered connector, sorted by name.
+
+    Each section gives the add command, the names of the settings the connector
+    reads (names only, never a value), the remote-door alternative and one
+    ``find`` call that proves the connector is reachable (R016.5). A line that
+    holds a secret pattern refuses the bundle.
+    """
+    lines = [
+        "# Connectors",
+        "",
+        "Every connector is reached through the one arbora door: `find` lists its "
+        "tools and `fleet.call` runs one. The harness configuration never gains an "
+        "entry per connector.",
+        "",
+    ]
+    for connector in sorted(registry, key=lambda c: c.server):
+        settings = ", ".join(f"`{name}`" for name in connector.settings)
+        lines += [
+            f"## {connector.server}",
+            "",
+            f"- Add: `arbora plugin connector add {connector.server}`",
+            f"- Settings it reads (names only): {settings or 'none declared'}",
+            "- Remote door instead: serve it from a remote arbora and run "
+            "`arbora plugin bundle --harness <harness> --endpoint <arbora-url>`",
+            f'- Check: `find` with `op="fleet.catalog.search"` and params '
+            f'`{{"query": "{connector.server}", "kinds": ["tool"], "limit": 5}}`',
+            "",
+        ]
+    text = "\n".join(lines)
+    for number, line in enumerate(text.splitlines(), start=1):
+        if _SECRET.search(line):
+            raise TreeRefused("SECRET_IN_BUNDLE", f"{RECIPE_FILE}:{number}")
+    return text
+
+
+def _door_urls(spec: BundleSpec) -> tuple[str, ...]:
+    """The URLs the secret and path scan lets through: the remote door's, if any."""
+    return (spec.door.url,) if isinstance(spec.door, RemoteDoor) else ()
 
 
 def _manifest(version: str) -> dict[str, Any]:
@@ -285,12 +351,11 @@ def render_codex(spec: BundleSpec, root: Path) -> None:
     """Skills, a streamable HTTP door entry and command hooks (R008)."""
     prof = profile("codex")
     _copy_skills(spec, root, "skills")
-    server = {
-        "type": "http",
-        "url": spec.door.url,
-        "oauth": {"clientId": spec.door.client_id},
-    }
-    _write(root, ".mcp.json", _dump({"mcpServers": {SERVER_NAME: server}}))
+    _write(
+        root,
+        ".mcp.json",
+        _dump({"mcpServers": {SERVER_NAME: door_entry(spec.door, prof)}}),
+    )
     _write(root, "hooks/hooks.json", _dump(hook_entries(spec.hooks, prof)))
     _write_layered_config(spec, root)
 
@@ -308,14 +373,18 @@ def render_opencode(spec: BundleSpec, root: Path) -> None:
     prof = profile("opencode")
     _copy_skills(spec, root, "skills")
     _write(root, "server.ts", _template("server.ts"))
-    bundle = {
-        "harness": prof.id,
-        "door": {
-            "name": SERVER_NAME,
+    door: dict[str, Any] = {"name": SERVER_NAME}
+    if isinstance(spec.door, LocalDoor):
+        door["command"] = [spec.door.command, *spec.door.args]
+    else:
+        door |= {
             "url": spec.door.url,
             "clientId": spec.door.client_id,
             "redirectUri": spec.door.callback,
-        },
+        }
+    bundle = {
+        "harness": prof.id,
+        "door": door,
         "skills": [s.name for s in spec.skills],
         "commands": [
             {"name": c.name, "description": c.description, "template": c.body}
@@ -350,6 +419,7 @@ def _hosted_reachable(url: str) -> bool:
 
 
 def _connection_sheet(spec: BundleSpec) -> str:
+    assert isinstance(spec.door, RemoteDoor)
     return (
         "# Connect a hosted coding agent to the arbora door\n\n"
         f"- Door endpoint: {spec.door.url}\n"
@@ -385,6 +455,8 @@ def _playbook(spec: BundleSpec) -> str:
 
 def render_hosted(spec: BundleSpec, root: Path) -> None:
     """The connection sheet and the playbook; no plugin manifest (R010.1, R010.3)."""
+    if not isinstance(spec.door, RemoteDoor):
+        raise TreeRefused(HOSTED_ENDPOINT_UNREACHABLE, "no remote door")
     if not _hosted_reachable(spec.door.url):
         raise TreeRefused(HOSTED_ENDPOINT_UNREACHABLE, spec.door.url)
     _write(root, "connection.md", _connection_sheet(spec))
@@ -410,7 +482,9 @@ def render(spec: BundleSpec, out_dir: Path) -> str:
         shutil.rmtree(out_dir)
         out_dir.mkdir(parents=True)
     RENDERERS[prof.id](spec, out_dir)
-    check_tree(out_dir, allowed_urls=(spec.door.url,))
+    if prof.manifest is not None:
+        _write(out_dir, RECIPE_FILE, connector_recipe(spec.connectors))
+    check_tree(out_dir, allowed_urls=_door_urls(spec))
     if prof.manifest is None:
         return tree_digest(out_dir)
     digest = tree_digest(out_dir, exclude=(prof.manifest,))
@@ -437,6 +511,8 @@ __all__ = [
     "RENDERERS",
     "TreeRefused",
     "check_tree",
+    "connector_recipe",
+    "door_entry",
     "hook_entries",
     "render",
     "render_claude_code",

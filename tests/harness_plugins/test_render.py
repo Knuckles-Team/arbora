@@ -79,3 +79,37 @@ def test_bundle_holds_no_secret_and_no_escaping_path(
             ),
             tmp_path / "l",
         )
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.2")
+def test_local_door_entry_per_profile_has_no_url_or_oauth(
+    skill_root: Path, tmp_path: Path
+) -> None:
+    import json
+
+    from arbora.harness_plugins.render import door_entry
+    from tests.harness_plugins.test_render_opencode import _run_loader
+
+    stdio = {"command": "arbora", "args": ["--transport", "stdio"]}
+    for name in ("claude-code", "codex", "grok"):
+        prof = profile(name)
+        spec = compose_bundle(prof, skill_roots=[skill_root])
+        assert door_entry(spec.door, prof) == stdio
+        tree = tmp_path / name
+        render(spec, tree)
+        written = json.loads((tree / ".mcp.json").read_text())
+        assert written == {"mcpServers": {"arbora": stdio}}
+    opencode = profile("opencode")
+    spec = compose_bundle(opencode, skill_roots=[skill_root])
+    entry = door_entry(spec.door, opencode)
+    assert entry == {
+        "type": "local",
+        "command": ["arbora", "--transport", "stdio"],
+        "enabled": True,
+    }
+    tree = tmp_path / "opencode"
+    render(spec, tree)
+    record, _ = _run_loader(tree, tmp_path)
+    assert record["mcp"] == {"arbora": entry}
+    text = (tree / "bundle.json").read_text()
+    assert "http" not in text and "clientId" not in text and "oauth" not in text
