@@ -772,6 +772,7 @@ Each row names its entry point and caller chain in its own text. This plan adds 
 | Connector release digest | [`contracts/release-digest.md`](contracts/release-digest.md) | `SCION-CONNECTOR-CONTROL-R650.1.4`, `PIPE-RELEASE-R019` |
 | Fleet multiplexer ownership | [`contracts/fleet-multiplexer.md`](contracts/fleet-multiplexer.md) | `ARBORA-HOST-R006` |
 | Harness host-facing module set (meristem) | [`contracts/harness-host-modules.md`](contracts/harness-host-modules.md) | `ARBORA-HOST-R007` |
+| Harness knowledge tools (meristem) | [`contracts/harness-knowledge-tools.md`](contracts/harness-knowledge-tools.md) | `ARBORA-HOST-R040.5` |
 
 The `Depends on` lines of requirements.md name every other dependency by the row ID that owns it in the other repository.
 
