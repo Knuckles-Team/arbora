@@ -18,8 +18,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from fasta2a.schema import Artifact, Message, Task, TaskState, TaskStatus
-from fasta2a.storage import Storage
 from pydantic_core import to_jsonable_python
 
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
@@ -42,6 +40,14 @@ MAX_PAGE = 100
 TITLE_CHARS = 80
 _CAS_ATTEMPTS = 5
 _DAY_MS = 86_400_000
+
+#: The protocol library's task, message and artifact are plain JSON objects; the storage
+#: keeps them as such and never imports the library, so ``arbora/a2a`` stays first-party
+#: (ARBORA-A2A-R008). The SDK checks the storage structurally (``scion_sdk.a2a.Storage``).
+Task = dict[str, Any]
+Message = dict[str, Any]
+Artifact = dict[str, Any]
+TaskState = str
 
 #: ``send(method, params, idempotency_key)`` returns the engine payload.
 EngineSend = Callable[[str, dict[str, Any], str | None], Awaitable[Any]]
@@ -96,7 +102,7 @@ def engine_kv_send(engine_provider: Callable[[], Any]) -> EngineSend:
     return send
 
 
-class EngineA2AStorage(Storage[Any]):
+class EngineA2AStorage:
     """The SDK storage protocol over the engine KV; the engine is the only store."""
 
     def __init__(
@@ -203,15 +209,16 @@ class EngineA2AStorage(Storage[Any]):
         task_id = str(uuid.uuid4())
         message["task_id"] = task_id
         message["context_id"] = context_id
-        task = Task(
-            id=task_id,
-            context_id=context_id,
-            kind="task",
-            status=TaskStatus(
-                state="submitted", timestamp=datetime.now(UTC).isoformat()
-            ),
-            history=[message],
-        )
+        task: Task = {
+            "id": task_id,
+            "context_id": context_id,
+            "kind": "task",
+            "status": {
+                "state": "submitted",
+                "timestamp": datetime.now(UTC).isoformat(),
+            },
+            "history": [message],
+        }
         await self._put(f"{self._root()}/{context_id}/task/{task_id}", task)
         await self._put(f"{self._root()}/_task/{task_id}", context_id)
         await self._touch(context_id, message)
