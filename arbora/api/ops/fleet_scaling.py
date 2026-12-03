@@ -16,6 +16,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+#: The first lease epoch; the declared example uses it for the epoch and its fence.
+_FIRST_EPOCH = 1
+
 from arbora.api.domain.fleet.scale_records import (
     ScaleIntentConflict,
     ScaleIntentRecord,
@@ -95,8 +98,8 @@ class FleetScaleEvaluateParams(_Params):
                         "replica_writer_id": "example",
                         "lease_fence": {
                             "lease_id": "example",
-                            "lease_epoch": 1,
-                            "fence_token": 1,
+                            "lease_epoch": _FIRST_EPOCH,
+                            "fence_token": _FIRST_EPOCH,
                             "expires_at": "2026-01-01T00:00:00Z",
                         },
                         "idempotency_key": "example",
