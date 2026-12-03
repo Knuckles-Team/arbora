@@ -54,6 +54,8 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.api.mcp.descriptions import LAUNCHER_DESCRIPTIONS
+
 # The iframe <-> host MCP-app bridge both views share; ``%PROP%`` is the init
 # prop the host hands the view and ``%ON_INIT%`` the view's own init handler.
 _BRIDGE_SCRIPT = """  // Bridge protocol (see mcp_apps.py / overstory bridge.ts docstrings):
@@ -366,10 +368,7 @@ def register_mcp_apps_tools(mcp: Any) -> None:
 
     @mcp.tool(
         name="graph_task_progress_app",
-        description=(
-            "Launch the live task-progress MCP App for a durable job id; "
-            "the user can approve or deny when it needs input."
-        ),
+        description=LAUNCHER_DESCRIPTIONS["graph_task_progress_app"],
         tags=["arbora", "jobs", "mcp-apps"],
         app=AppConfig(
             resource_uri=TASK_PROGRESS_RESOURCE_URI,
@@ -402,10 +401,7 @@ def register_mcp_apps_tools(mcp: Any) -> None:
 
     @mcp.tool(
         name="graph_trace_waterfall_app",
-        description=(
-            "Launch the trace-waterfall MCP App for one trace id: where a run's "
-            "time and cost went, span by span."
-        ),
+        description=LAUNCHER_DESCRIPTIONS["graph_trace_waterfall_app"],
         tags=["arbora", "observability", "traces", "mcp-apps"],
         app=AppConfig(
             resource_uri=TRACE_WATERFALL_RESOURCE_URI,

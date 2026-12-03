@@ -156,7 +156,14 @@ async def _issue_plan(
         return unavailable
     if not isinstance(reference, str) or not reference:
         return unavailable
-    details = {"plan_ref": reference, "op": op.id, "effect": op.effect.value}
+    details: dict[str, Any] = {
+        "plan_ref": reference,
+        "op": op.id,
+        "effect": op.effect.value,
+    }
+    expires = await _plan_expiry(services.plans, binding.tenant, reference)
+    if expires is not None:
+        details["expires_at_ms"] = expires
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"
         return OpResult(code="STEP_UP_REQUIRED", details=details)

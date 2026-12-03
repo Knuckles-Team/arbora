@@ -150,6 +150,13 @@ class DashboardListParams(Params):
 
 
 class DashboardShareParams(DashboardRefParams):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {"id": "a", "grantee": "example", "role": "view", "action": "grant"}
+            ]
+        }
+    )
     grantee: str | None = Field(default=None, min_length=1, max_length=256)
     group: str | None = Field(default=None, min_length=1, max_length=256)
     role: Literal["view", "edit"]

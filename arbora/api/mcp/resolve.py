@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from arbora.api.domain.fleet.lexical_floor import evidence
 from arbora.api.domain.fleet.ranking import (
     FLOOR_ONLY,
     RankCandidate,
@@ -68,6 +69,14 @@ _MIN_EVIDENCE = 0.05
 #: The clamp of ``top_k``, applied after the port's order (ARBORA-FLEET-R083.2).
 _TOP_K_CLAMP = 20
 _RANK_QUESTION = "catalog.operation_rank"
+#: Knob ``intent_margin``, named with its start value by ARBORA-FLEET-R092.3: "When one
+#: candidate scores at least the declared margin above the next (knob
+#: ``intent_margin``, start 0.25), the call resolves to that operation". The score is
+#: the resolver's existing evidence (the floor's reported evidence, or 1.0 for the
+#: engine's first); arbora adds no scorer and no second order.
+INTENT_MARGIN = 0.25
+#: Candidates an ambiguous intent returns, best first.
+CANDIDATE_LIMIT = 5
 
 
 def _tokens(value: str) -> Counter[str]:
@@ -148,16 +157,27 @@ class Resolution:
     alternatives: tuple[str, ...]
     why: str
     fallback: bool = False
+    #: ARBORA-FLEET-R092.3: no candidate led by ``intent_margin``; nothing runs and
+    #: ``candidates`` holds the ranked list the caller picks from.
+    ambiguous: bool = False
+    candidates: tuple[Candidate, ...] = ()
 
 
 class IntentResolver:
     """Bounded router: the ranking port orders, the scope-partitioned cache bounds."""
 
     def __init__(
-        self, *, cache_limit: int = _CACHE_LIMIT, ranking: RankingPort = FLOOR_ONLY
+        self,
+        *,
+        cache_limit: int = _CACHE_LIMIT,
+        ranking: RankingPort = FLOOR_ONLY,
+        intent_margin: float = INTENT_MARGIN,
     ) -> None:
         if cache_limit < 1:
             raise ValueError("cache_limit must be positive")
+        if not 0 <= intent_margin <= 1:
+            raise ValueError("intent_margin must be within 0 and 1")
+        self.intent_margin = intent_margin
         self._secret = secrets.token_bytes(32)
         self._cache_limit = cache_limit
         self._cache: OrderedDict[
@@ -358,6 +378,18 @@ class IntentResolver:
                 winner = runnable
         selected = winner.descriptor
         missing = _missing_required(selected.params_schema, supplied)
+        contenders = tuple(c for c in ranked if c.score >= _MIN_EVIDENCE)
+        if _ambiguous(winner, contenders, self.intent_margin):
+            return Resolution(
+                op=None,
+                params=supplied,
+                preview=False,
+                missing_required=(),
+                alternatives=tuple(c.descriptor.id for c in contenders),
+                why="No candidate leads by the intent margin; nothing ran",
+                ambiguous=True,
+                candidates=contenders[:CANDIDATE_LIMIT],
+            )
         return Resolution(
             op=selected.id,
             params=supplied,
@@ -390,6 +422,14 @@ class IntentResolver:
         return self.resolve(
             verb, intent, descriptors, scope_ref=scope_ref, params=params
         )
+
+
+def _ambiguous(
+    winner: Candidate, contenders: Sequence[Candidate], margin: float
+) -> bool:
+    """True when another candidate is within ``margin`` of the winner's evidence."""
+    rivals = [c.score for c in contenders if c.descriptor.id != winner.descriptor.id]
+    return bool(rivals) and winner.score - max(rivals) < margin
 
 
 def _coerce(item: Descriptor | Mapping[str, Any]) -> Descriptor:
@@ -434,14 +474,19 @@ def _candidates_in_order(
     """
     wanted = frozenset(_tokens(intent))
     by_id = {item.id: item for item in pool}
+    reported = evidence(intent, ((i.id, i.id, _text(i)) for i in pool))
     out: list[Candidate] = []
     for index, op_id in enumerate(i for i in ordered.order if i in by_id):
         item = by_id[op_id]
         shared = wanted & (
             set(_WORDS.findall(item.id.lower())) | set(_tokens(_text(item)))
         )
-        evidenced = bool(shared) or (ordered.source == "medulla" and index == 0)
-        out.append(Candidate(item, 1.0 if evidenced else 0.0, tuple(sorted(shared))))
+        engine_first = ordered.source == "medulla" and index == 0
+        # The floor's own reported evidence (it scores here only through lexical_floor).
+        relevance = reported[op_id][0] if shared else 0.0
+        out.append(
+            Candidate(item, 1.0 if engine_first else relevance, tuple(sorted(shared)))
+        )
     return tuple(out[:limit])
 
 

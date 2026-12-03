@@ -51,6 +51,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
+from arbora.api.mcp.descriptions import LEGACY_INSTRUCTIONS, SERVED_INSTRUCTIONS
 from arbora.core.agent_names import FLEET_TOOLS
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
@@ -659,32 +660,8 @@ for _bootstrap_name in _bootstrap.BOOTSTRAP_EXPORTS:
     globals()[_bootstrap_name] = getattr(_bootstrap, _bootstrap_name)
 
 
-#: The served intent surface (ARBORA-HOST-R024): every verb takes ``op``,
-#: ``intent`` and ``params``.
-SERVED_INSTRUCTIONS = (
-    "Arbora MCP server. One tool contract: the intent tools find (discover), "
-    "ask (read), why (explain), write, act (run) and manage (configure). Each "
-    "takes op='<operation id>' with params={...}, or a natural-language "
-    "intent='...' with op empty. find(intent='...') lists the matching "
-    "operations with their params schema; find(op='<operation id>') returns "
-    "one operation's spec. Engine methods are operations named "
-    "'eg.<service>.<Method>', for example ask(op='eg.graph.GetNodesByLabel', "
-    "params={'label': 'Agent', 'limit': 10}). write/act/manage preview first: "
-    "resubmit with the returned plan_ref and execute=true. The MCP fleet is "
-    "reached the same way: find(intent='...') also returns fleet tools, and "
-    "act(op='fleet.call', params={'server': ..., 'tool': ..., 'arguments': "
-    "{...}}) calls one. Discover before concluding a capability is unavailable."
-)
-
 #: The engine-less backing surface's contract (no operation registry).
-_LEGACY_INSTRUCTIONS = (
-    "Arbora MCP server. One tool contract: the intent tools ask (read), "
-    "find (discover), write, act (run), manage (configure, approve, load fleet "
-    "servers) and why (explain). Each takes action='<tool>.<op>' + params, or "
-    "a natural-language intent with action empty. find(action='describe') "
-    "lists operations. write/act/manage preview first: resubmit the returned "
-    "plan_ref with execute=true."
-)
+_LEGACY_INSTRUCTIONS = LEGACY_INSTRUCTIONS
 
 
 def _with_unsecured_banner(instructions: str, config: RuntimeConfig) -> str:

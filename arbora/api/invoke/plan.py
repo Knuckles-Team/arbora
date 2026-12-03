@@ -259,6 +259,14 @@ class EgPlanStore:
         if answer.get("outcome") != "issued":
             raise RuntimeError("EG did not issue the approval lease")
 
+    async def expires_at_ms(self, plan_ref: str, tenant: str) -> int | None:
+        """When the plan stops being valid, or ``None`` for an unknown plan."""
+        lease = await self._leases.get(tenant=tenant, lease_id=plan_ref)
+        if not isinstance(lease, Mapping):
+            return None
+        expires = lease.get("expires_at_ms")
+        return expires if isinstance(expires, int) else None
+
     async def get_console_plan(
         self, plan_ref: str, caller: RequestCaller, registry_digest: str
     ) -> tuple[dict[str, Any] | None, OpError | None]:

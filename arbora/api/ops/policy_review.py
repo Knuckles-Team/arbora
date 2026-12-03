@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
@@ -44,6 +44,21 @@ def _digest(value: str) -> str:
 
 
 class PolicyReviewParams(_common.Params):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "repository": "example",
+                    "path": "example",
+                    "commit": "example",
+                    "blob_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "candidate_set_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "invariant_generation": "example",
+                    "author": "example",
+                }
+            ]
+        }
+    )
     repository: str = Field(min_length=1, max_length=256)
     path: str = Field(min_length=1, max_length=512)
     commit: str = Field(min_length=7, max_length=64)

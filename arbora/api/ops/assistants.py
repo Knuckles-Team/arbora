@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
@@ -50,6 +50,13 @@ class ProfileRefParams(Params):
 
 
 class DocumentSetPutParams(Params):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {"set_id": "example", "name": "example", "members": ["example"]}
+            ]
+        }
+    )
     set_id: str = _Id
     name: str = Field(min_length=1, max_length=256)
     members: list[str] | None = Field(default=None, max_length=1024)
