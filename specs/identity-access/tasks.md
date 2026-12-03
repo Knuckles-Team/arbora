@@ -340,3 +340,15 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T176 ARBORA-IDENTITY-R006.2.2 The WebAuthn finish route verifies origin and counter. Size: S, 1 PR, 2 hours.
 - [ ] T177 ARBORA-IDENTITY-R006.2.3 The recovery route consumes a one-use code and group enforcement holds the login incomplete. Size: S, 1 PR, 2 hours.
 - [x] T178 ARBORA-IDENTITY-R012.2.5 SAML response reader over a maintained signature library.
+- [ ] T179 [US1] ARBORA-IDENTITY-R031 Native-client reconciliation is provider-neutral (rollup)
+- [ ] T180 [US1] ARBORA-IDENTITY-R031.1 One registrar port with a realm admin adapter and a dynamic registration adapter
+- [ ] T181 [US1] ARBORA-IDENTITY-R031.2 The supervisor and the provisioner build the registrar through one factory
+- [ ] T182 [US1] ARBORA-IDENTITY-R031.3 Prove convergence through either registrar
+- [ ] T183 [US1] ARBORA-IDENTITY-R032 A forwarded fleet call carries an audience-scoped credential (rollup)
+- [ ] T184 [US1] ARBORA-IDENTITY-R032.1 Mint one audience-bound credential per forwarded call
+- [ ] T185 [US1] ARBORA-IDENTITY-R032.2 Every fleet call path attaches the forward credential
+- [ ] T186 [US1] ARBORA-IDENTITY-R032.3 Prove forwarding is audience-scoped end to end
+- [ ] T187 [US1] ARBORA-IDENTITY-R033 Tenant resolution from IdP claims is configured (rollup)
+- [ ] T188 [US1] ARBORA-IDENTITY-R033.1 Ordered tenant rules replace the fixed claim key list
+- [ ] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
+- [ ] T190 [US1] ARBORA-IDENTITY-R033.3 Prove a group-derived tenant reaches the engine actor

@@ -662,3 +662,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R975` | Test: `tests/api/test_a2a_peers.py::test_peer_list_and_handoff_event_carry_peer_tenant` (planned) |
 | `ARBORA-OPS-R976` | Test: `tests/api/test_observer_events_served.py::test_query_event_attrs_carry_sources_and_coverage` (planned) |
 | `ARBORA-OPS-R977` | Test: `tests/api/test_incidents_ops.py::test_incidents_list_maps_severity_and_filters_by_state` (planned) |
+| PT-1 | ARBORA-OPS-R978 | `tests/api/test_sparql_protocol_named_graphs_served.py::test_each_graph_store_verb_addresses_one_named_graph` (planned) | The result the row states holds. | Each refusal the row states is returned. |
+| PT-2 | ARBORA-OPS-R978.1 | `tests/api/test_sparql_protocol.py::test_graph_parameter_selects_exactly_one_target_and_preserves_the_iri` (planned) | The result the row states holds. | Each refusal the row states is returned. |
+| PT-3 | ARBORA-OPS-R978.2 | `tests/api/test_sparql_protocol.py::test_one_handler_serves_default_and_named_graph_targets` (planned) | The result the row states holds. | Each refusal the row states is returned. |
+| PT-4 | ARBORA-OPS-R978.3 | `tests/api/test_sparql_protocol_named_graphs_served.py::test_each_graph_store_verb_addresses_one_named_graph` (planned) | The result the row states holds. | Each refusal the row states is returned. |
