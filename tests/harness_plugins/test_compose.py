@@ -10,6 +10,7 @@ from arbora.core.harness_profiles import NATIVE_CLIENT_ID, Lifecycle, profile
 from arbora.harness_plugins.compose import (
     DOOR_SKILLS,
     AgentDef,
+    RemoteDoor,
     SkillMissing,
     compose_bundle,
 )
@@ -59,6 +60,7 @@ def test_mcp_entry_names_native_client_and_profile_callback(skill_root: Path) ->
         spec = compose_bundle(
             profile(harness), base_url=ENDPOINT + "/", skill_roots=[skill_root]
         )
+        assert isinstance(spec.door, RemoteDoor)
         assert spec.door.url == ENDPOINT + "/mcp"
         assert spec.door.client_id == NATIVE_CLIENT_ID
         assert spec.door.callback == profile(harness).callback
