@@ -77,7 +77,10 @@ def _imports(package: Path, path: Path) -> Iterator[tuple[int, list[str], str | 
 
 @functools.cache
 def coupling_run() -> tuple[int, list[str]]:
-    """Run the shared ``coupling`` hook on this repository: exit code and finding lines."""
+    """Run the shared ``coupling`` hook on this repository: exit code and finding lines.
+
+    The whole-policy test asserts the exit code, so a crash with no finding line still fails.
+    """
     installed = shutil.which("pipelines-hook")
     command = (
         [installed] if installed else ["uvx", "--from", HOOK_SOURCE, "pipelines-hook"]
@@ -89,7 +92,8 @@ def coupling_run() -> tuple[int, list[str]]:
         check=False,
         timeout=600,
     )
-    lines = (done.stdout + done.stderr).splitlines()
+    # The hook prints each finding to stdout; stderr carries only the installer's progress.
+    lines = done.stdout.splitlines()
     return done.returncode, [line for line in lines if line.strip()]
 
 
