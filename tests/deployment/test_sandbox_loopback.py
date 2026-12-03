@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -71,3 +72,25 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
         )
     assert up_refused.value.code == "SANDBOX_NOT_LOOPBACK"
     assert started == []
+
+
+@pytest.mark.real_boot
+@pytest.mark.timeout(600)
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="reads the sockets from /proc"
+)
+@pytest.mark.spec("ARBORA-DEPLOY-R019.5")
+def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None:
+    from tests.deployment.sandbox_stack import booted_sandbox, descendants, listeners
+
+    with booted_sandbox(tmp_path / "sandbox", sandbox._free_port()) as (
+        holder,
+        summary,
+    ):
+        sockets = listeners(descendants(holder.pid))
+        ports = {port for _, port, _ in sockets}
+        assert int(str(summary["address"]).rsplit(":", 1)[1]) in ports
+        assert int(str(summary["serving"]).rsplit(":", 1)[1]) in ports
+        assert sockets
+        for address, port, pid in sockets:
+            assert address in {"127.0.0.1", "::1"}, (address, port, pid)
