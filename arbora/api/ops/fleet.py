@@ -247,8 +247,20 @@ async def handle_fleet_acceptance(
         pack_op=op,
         probes={name: dict(probe) for name, probe in params["probes"].items()},
     )
+    from arbora.observer.gates import finish_gate, start_gate
+    from arbora.observer.machines import GateEvent
+
     connectors = tuple(params["connectors"]) or await ports.configured()
+    target = ",".join(sorted(connectors))
+    gate = start_gate(context, "fleet_acceptance", target)
     receipt = await check_fleet(ports, connectors, params["expected_skip"])
+    finish_gate(
+        context,
+        gate,
+        "fleet_acceptance",
+        target,
+        GateEvent.FAIL if receipt["state"] == "blocked" else GateEvent.GATE_PASSED,
+    )
     if receipt["state"] == "blocked":
         receipt["refusal"] = "ACCEPTANCE_BLOCKED"
     return {"value": receipt}
