@@ -130,13 +130,34 @@ def _array(schema: Mapping[str, Any], root: Mapping[str, Any], depth: int) -> li
     return [_value(items, root, depth + 1) for _ in range(count)]
 
 
+def _required_names(schema: Mapping[str, Any]) -> tuple[str, ...]:
+    """The fields the example must carry: the required ones, or else the first
+    alternative of a declared one-of-required (``anyOf``/``oneOf`` of ``required``)."""
+    required = tuple(schema.get("required", ()))
+    if required:
+        return required
+    for key in ("anyOf", "oneOf"):
+        for option in schema.get(key, ()):
+            if _only_required(option):
+                return tuple(option["required"])
+    return ()
+
+
+def _only_required(option: Any) -> bool:
+    return (
+        isinstance(option, Mapping)
+        and bool(option.get("required"))
+        and set(option) == {"required"}
+    )
+
+
 def _object(
     schema: Mapping[str, Any], root: Mapping[str, Any], depth: int
 ) -> dict[str, Any]:
     properties = schema.get("properties", {})
     found = {
         name: _value(properties.get(name, {}), root, depth + 1)
-        for name in schema.get("required", ())
+        for name in _required_names(schema)
     }
     extra = schema.get("additionalProperties")
     if not found and int(schema.get("minProperties", 0)) > 0:
@@ -145,15 +166,22 @@ def _object(
     return found
 
 
+def _alternatives(schema: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
+    """The value alternatives of ``anyOf``/``oneOf``: not null, not one-of-required."""
+    return [
+        option
+        for option in schema.get(key, ())
+        if isinstance(option, Mapping)
+        and option.get("type") != "null"
+        and not _only_required(option)
+    ]
+
+
 def _variant(
     schema: Mapping[str, Any], root: Mapping[str, Any], depth: int
 ) -> Any | None:
     for key in ("anyOf", "oneOf"):
-        options = [
-            option
-            for option in schema.get(key, ())
-            if isinstance(option, Mapping) and option.get("type") != "null"
-        ]
+        options = _alternatives(schema, key)
         if options:
             return _value(options[0], root, depth + 1)
     return None

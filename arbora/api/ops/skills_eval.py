@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
@@ -41,6 +41,13 @@ class EvalCaseAddParams(Params):
 
 
 class EvalReportParams(Params):
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "anyOf": [{"required": ["skill_ref"]}, {"required": ["agent_id"]}]
+        },
+    )
+
     skill_ref: str | None = Field(default=None, min_length=1, max_length=512)
     agent_id: str | None = Field(default=None, min_length=1, max_length=512)
 
