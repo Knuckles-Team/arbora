@@ -18,7 +18,7 @@ _JWT = ".".join(("ey" + "JhbGciOiJIUzI1NiJ9", "ey" + "JzdWIiOiJ4In0", "c2lnbmF0d
 _PLANTED = (_KEY, _QUERY_VALUE, _PASSWORD, _JWT)
 
 
-class _EngineRefusal(Exception):
+class _EngineRefusal(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(f"{code}: {message}")
         self.code = code
