@@ -584,6 +584,12 @@ class FleetGateway:
     async def list(self, caller: Any, **params: Any) -> Any:
         return await self._catalog(caller, "mcp:discover").list(caller, **params)
 
+    async def servers(self, caller: Any, **params: Any) -> Any:
+        return await self._catalog(caller, "mcp:discover").servers(caller, **params)
+
+    async def tools(self, caller: Any, **params: Any) -> Any:
+        return await self._catalog(caller, "mcp:discover").tools(caller, **params)
+
     async def server_groups(self, caller: Any, servers: Iterable[str]) -> Any:
         return await self._catalog(caller, "mcp:discover").server_groups(
             caller, servers

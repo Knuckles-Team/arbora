@@ -673,7 +673,9 @@ SERVED_INSTRUCTIONS = (
     "resubmit with the returned plan_ref and execute=true. The MCP fleet is "
     "reached the same way: find(intent='...') also returns fleet tools, and "
     "act(op='fleet.call', params={'server': ..., 'tool': ..., 'arguments': "
-    "{...}}) calls one. Discover before concluding a capability is unavailable."
+    "{...}}) calls one. ask(op='fleet.servers') lists every connected server "
+    "and ask(op='fleet.tools', params={'server': ...}) pages its tools. "
+    "Discover before concluding a capability is unavailable."
 )
 
 #: The engine-less backing surface's contract (no operation registry).

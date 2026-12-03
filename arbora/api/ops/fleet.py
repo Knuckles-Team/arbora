@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.domain.fleet.approval_meta import ApprovalRefused, checked_approval_ref
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
+from arbora.core.fleet_errors import FleetServerNotFound
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -60,6 +61,23 @@ class FleetCatalogParams(_Params):
     #: (ARBORA-FLEET-R037.3).
     job_text: str | None = Field(default=None, min_length=1, max_length=4_096)
     required_capabilities: tuple[str, ...] = ()
+
+
+class FleetServersParams(_Params):
+    """``fleet.servers``: every configured fleet server (ARBORA-FLEET-R095)."""
+
+    query: str = Field(default="", max_length=4_096)
+    cursor: str | None = Field(default=None, max_length=1_024)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class FleetToolsParams(_Params):
+    """``fleet.tools``: page one server's tools (ARBORA-FLEET-R095)."""
+
+    server: str = Field(min_length=1, max_length=128)
+    query: str = Field(default="", max_length=4_096)
+    cursor: str | None = Field(default=None, max_length=1_024)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 class FleetSurfaceListParams(_Params):
@@ -328,6 +346,17 @@ async def handle_fleet_operation(
         result = await gateway.search(caller, **params)
     elif op.id == "fleet.catalog.list":
         result = await gateway.list(caller, **params)
+    elif op.id == "fleet.servers":
+        result = await gateway.servers(caller, **params)
+    elif op.id == "fleet.tools":
+        try:
+            result = await gateway.tools(caller, **params)
+        except FleetServerNotFound as exc:
+            from arbora.api.invoke.pipeline import OperationRefused
+
+            raise OperationRefused(
+                "NOT_FOUND", {"server": exc.server, "pack": exc.pack_status}
+            ) from exc
     elif op.id == "fleet.tools.load":
         if not params.get("items") and not params.get("groups"):
             from arbora.api.invoke.pipeline import OperationRefused
@@ -740,6 +769,28 @@ def operations() -> tuple[OpSpec, ...]:
             )
         ),
         OpSpec(
+            id="fleet.servers",
+            verb=Verb.ASK,
+            summary="List every configured fleet server with reachability, tool count and pack status",
+            examples=("list servers", "which connectors are connected"),
+            params=FleetServersParams,
+            result=FleetResult,
+            binding=Composite(handler="arbora.api.ops.fleet.handle_fleet_operation"),
+            scopes=frozenset({"mcp:discover"}),
+            effect=Effect.READ,
+        ),
+        OpSpec(
+            id="fleet.tools",
+            verb=Verb.ASK,
+            summary="List one fleet server's tools: name, description, verb, schema fingerprint",
+            examples=("list tools", "what tools does this server have"),
+            params=FleetToolsParams,
+            result=FleetResult,
+            binding=Composite(handler="arbora.api.ops.fleet.handle_fleet_operation"),
+            scopes=frozenset({"mcp:discover"}),
+            effect=Effect.READ,
+        ),
+        OpSpec(
             id="fleet.packs.status",
             verb=Verb.ASK,
             summary="Show one connector's durable pack status in the engine",
@@ -818,7 +869,9 @@ __all__ = [
     "FleetPromptGetParams",
     "FleetResourceReadParams",
     "FleetResult",
+    "FleetServersParams",
     "FleetStatusParams",
+    "FleetToolsParams",
     "FleetSurfaceListParams",
     "FleetUnloadParams",
     "ConnectionRow",

@@ -579,3 +579,4 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T309 [US1] ARBORA-FLEET-R094.3 A recorded transcript replays to a byte-identical report. Size: S, 1 PR, 2 hours.
 - [ ] T310 [US1] ARBORA-FLEET-R094.4 The report carries the regression comparison and the seam to the release gate. Size: S, 1 PR, 2 hours.
 - [ ] T311 [US1] ARBORA-FLEET-R094.5 The eval run is an explicit state machine in the harness. Size: S, 1 PR, 2 hours.
+- [ ] T312 [US1] ARBORA-FLEET-R095 Two read-only discovery operations, `fleet.servers` and `fleet.tools`. Size: S, 1 PR, 2 hours.

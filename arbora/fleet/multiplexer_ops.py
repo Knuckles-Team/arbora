@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, cast
@@ -117,6 +118,27 @@ PACK_REGISTERED_UNPUBLISHED = "registered_unpublished"
 PACK_NOT_IN_FLEET = "not_in_fleet"
 
 
+def _one_line(text: str) -> str:
+    line = text.strip().splitlines()[0] if text.strip() else ""
+    return line[:160]
+
+
+def _tool_verb(item: CatalogItem | None) -> str:
+    """``ask`` for a tool that reads, ``act`` for any other."""
+    from arbora.mcp_server.backing.action_dispatch import is_destructive_action
+    from arbora.mcp_server.backing.intent_contract import is_read_name
+
+    if item is None:
+        return "act"
+    hint = getattr(item.annotations, "get", lambda _k, _d=None: None)("readOnlyHint")
+    if hint is not None:
+        return "ask" if hint else "act"
+    if is_destructive_action(item.name):
+        return "act"
+    tokens = item.name.casefold().split("_")
+    return "ask" if any(is_read_name(t) for t in tokens[:2]) else "act"
+
+
 def _require_discover_scope(caller: Any) -> None:
     if "mcp:discover" not in caller.effective_scopes:
         raise PermissionError("mcp:discover is required")
@@ -198,6 +220,7 @@ class MultiplexerOps:
         coverage_registry: CoverageRegistry | None = None,
         coverage_endpoints: CoverageEndpoints | None = None,
         unadmitted_servers: UnadmittedServers | None = None,
+        pack_rejections: Callable[[], Mapping[str, str]] | None = None,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
     ) -> None:
         self.catalog = catalog
@@ -222,6 +245,9 @@ class MultiplexerOps:
         self._coverage_registry = coverage_registry or _default_coverage_registry
         self._coverage_endpoints = coverage_endpoints or _default_coverage_endpoints
         self._unadmitted_servers = unadmitted_servers or (lambda: [])
+        #: Server name -> the engine's rejection code for its last pack import
+        #: (ARBORA-FLEET-R095); empty when nothing was rejected.
+        self._pack_rejections = pack_rejections or (lambda: {})
         #: The last registry failure logged, so a repeated status call does not
         #: repeat the warning (ARBORA-FLEET-R060.6).
         self._registry_warned: str | None = None
@@ -458,6 +484,113 @@ class MultiplexerOps:
             "servers": rows,
             "next_cursor": page[-1] if more else None,
         }
+
+    async def servers(
+        self,
+        caller: Any,
+        *,
+        query: str = "",
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """One page of every configured fleet server (ARBORA-FLEET-R095).
+
+        Each row: name, reachable, tool count, pack status (``admitted`` or
+        ``rejected/<code>``, else the census status), a one-line description
+        and when it was checked. ``query`` matches name and description."""
+        _require_discover_scope(caller)
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be in 1..100")
+        names, statuses = await self._pack_statuses()
+        counts = await self.catalog.tool_counts()
+        rejected = dict(self._pack_rejections())
+        checked = time.time()
+        rows: builtins.list[dict[str, Any]] = []
+        for name in names:
+            pack = statuses[name]
+            if pack == PACK_SERVED:
+                pack = "admitted"
+            if name in rejected:
+                pack = f"rejected/{rejected[name]}"
+            error = self._probe_error(name)
+            tools = counts.get(name, 0)
+            row: dict[str, Any] = {
+                "name": name,
+                "reachable": error is None and tools > 0,
+                "tool_count": tools,
+                "pack": pack,
+                "description": await self._server_description(caller, name, tools),
+                "last_checked": checked,
+            }
+            if error is not None:
+                row["probe_error"] = error
+            terms = query.lower().split()
+            if terms and not any(
+                t in f"{name} {row['description']}".lower() for t in terms
+            ):
+                continue
+            rows.append(row)
+        start = 0
+        if cursor is not None:
+            known = [row["name"] for row in rows]
+            if cursor not in known:
+                raise ValueError("catalog cursor expired")
+            start = known.index(cursor) + 1
+        page = rows[start : start + limit]
+        more = start + limit < len(rows) and bool(page)
+        return {
+            "servers": page,
+            "total": len(rows),
+            "next_cursor": page[-1]["name"] if more else None,
+        }
+
+    async def _server_description(self, caller: Any, server: str, tools: int) -> str:
+        if not tools:
+            return "no tools served"
+        result = await self.catalog.search(
+            caller, query="", kinds=("tool",), servers=(server,), browse=True, limit=3
+        )
+        names = ", ".join(str(row["name"]) for row in result.get("items", ()))
+        return f"{tools} tools, e.g. {names}"
+
+    async def tools(
+        self,
+        caller: Any,
+        *,
+        server: str,
+        query: str = "",
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """One page of a server's tools: name, one-line description, verb and
+        input schema fingerprint (ARBORA-FLEET-R095). The full schema stays at
+        ``find(op="fleet:tool:<server>/<tool>")``."""
+        _require_discover_scope(caller)
+        result = await self.find_tools(
+            caller,
+            query=query,
+            kinds=("tool",),
+            servers=(server,),
+            browse=True,
+            cursor=cursor,
+            limit=limit,
+        )
+        rows = []
+        for row in result["items"]:
+            item = await self._tool_item(server, str(row["name"]))
+            rows.append(
+                {
+                    "name": row["name"],
+                    "description": _one_line(str(row.get("description") or "")),
+                    "verb": _tool_verb(item),
+                    "schema_fingerprint": row.get("schema_fingerprint"),
+                }
+            )
+        if not rows and not query and cursor is None:
+            raise FleetServerNotFound(server, (await self._pack_statuses())[1].get(
+                server, PACK_NOT_IN_FLEET
+            ))
+        return {"server": server, "tools": rows, "next_cursor": result.get("next_cursor")}
 
     async def server_catalog(self, caller: Any, server: str) -> dict[str, Any]:
         """One server's catalog, read from the same snapshot as the census.
