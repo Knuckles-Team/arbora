@@ -138,10 +138,13 @@ def test_packaged_console_injects_exact_identity_factory(monkeypatch):
     import tomllib
     from pathlib import Path
 
-    from arbora.mcp_server import browser_composition, server
+    from arbora.mcp_server import browser_composition, local_door, server
 
     calls = []
     monkeypatch.setattr(sys, "argv", ["arbora", "--transport", "stdio"])
+    # The door's first boot (ARBORA-HARNESS-PLUGINS-R016.8) starts an engine; this
+    # test is about the injected identity factory only.
+    monkeypatch.setattr(local_door, "select_local_door", lambda argv: False)
     monkeypatch.setattr(server, "mcp_server", lambda **kw: calls.append(kw))
     manifest = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())
     module, name = manifest["project"]["scripts"]["arbora"].split(":")
