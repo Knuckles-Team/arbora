@@ -49,6 +49,11 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
             "co_services": [],
         },
     )
+
+    def launch(*_: object) -> int:
+        started.append("process")
+        return 1
+
     args = argparse.Namespace(
         root=str(tmp_path),
         principal="operator",
@@ -62,7 +67,7 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
             args,
             Engine(),
             hold=False,
-            launcher=lambda *_: started.append("process") or 1,
+            launcher=launch,
         )
     assert up_refused.value.code == "SANDBOX_NOT_LOOPBACK"
     assert started == []

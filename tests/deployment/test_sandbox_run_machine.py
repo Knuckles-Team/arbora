@@ -38,7 +38,7 @@ LEGAL = [
 @pytest.mark.spec("ARBORA-DEPLOY-R019.6")
 @pytest.mark.parametrize(("state", "event", "target"), LEGAL)
 def test_each_legal_edge_moves_state(
-    tmp_path: Path, state: S, event: E, target: S
+    tmp_path: Path, state: SandboxState, event: SandboxEvent, target: SandboxState
 ) -> None:
     run = SandboxRun(tmp_path, state)
     assert run.apply(event) is target
