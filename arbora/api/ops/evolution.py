@@ -176,6 +176,32 @@ def _identity(item: Mapping[str, Any]) -> str:
     return str(item.get("id", item.get("name", "")))
 
 
+def _int_or_none(value: Any) -> int | None:
+    ok = isinstance(value, int) and not isinstance(value, bool)
+    return value if ok else None
+
+
+def _schedule_item(row: Mapping[str, Any]) -> dict[str, Any]:
+    """One schedule as the closed eight-key record (ARBORA-OPS-R966)."""
+    state = row.get("state")
+    if state not in ("active", "paused"):
+        state = "paused" if row.get("paused") else "active"
+    agent = row.get("agent_id")
+    expression = row.get("expression", row.get("cron"))
+    return {
+        "id": _identity(row),
+        "name": str(row.get("name", _identity(row))),
+        "agent_id": str(agent) if agent else None,
+        "state": state,
+        "expression": None if expression is None else str(expression),
+        "next_run_ms": _int_or_none(
+            row.get("next_run_ms", row.get("next_run_after_ms"))
+        ),
+        "budget_seconds": _int_or_none(row.get("budget_seconds")),
+        "budget_tokens": _int_or_none(row.get("budget_tokens")),
+    }
+
+
 def _decode_cursor(cursor: str | None) -> tuple[int, str] | None:
     if cursor is None:
         return None
@@ -214,7 +240,7 @@ async def handle_schedules_list(
     more = len(ordered) > len(page)
     return {
         "value": {
-            "items": [dict(row) for row in page],
+            "items": [_schedule_item(row) for row in page],
             "next_cursor": _encode_cursor(page[-1]) if more else None,
         }
     }

@@ -265,3 +265,51 @@ async def test_pause_requires_loops_control_and_is_idempotent(
             refusing, {"loop_id": "x"}, OPS["evolution.loops.pause"]
         )
     assert unknown.value.code == "NOT_FOUND"
+
+
+@pytest.mark.spec("ARBORA-OPS-R966")
+@pytest.mark.asyncio
+async def test_schedules_list_items_carry_agent_state_and_budgets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    rows = [
+        {
+            "id": "s1",
+            "name": "nightly",
+            "agent_id": "agent-1",
+            "state": "paused",
+            "expression": "0 3 * * *",
+            "next_run_ms": 5,
+            "budget_seconds": 60,
+            "budget_tokens": 1000,
+            "internal": "dropped",
+        },
+        {"id": "s2", "name": "loop", "expression": "@hourly", "next_run_ms": 9},
+    ]
+    client = _Client({"AnalyticsJob": {"schedules": rows}})
+    answer = await evolution.handle_schedules_list(
+        _context(client, monkeypatch), {"limit": 10}, OPS["evolution.schedules.list"]
+    )
+    keys = {
+        "id",
+        "name",
+        "agent_id",
+        "state",
+        "expression",
+        "next_run_ms",
+        "budget_seconds",
+        "budget_tokens",
+    }
+    first, second = answer["value"]["items"]
+    assert set(first) == keys == set(second)
+    assert (first["agent_id"], first["state"], first["budget_tokens"]) == (
+        "agent-1",
+        "paused",
+        1000,
+    )
+    assert (second["agent_id"], second["state"], second["budget_seconds"]) == (
+        None,
+        "active",
+        None,
+    )
