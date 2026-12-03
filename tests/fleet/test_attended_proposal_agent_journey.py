@@ -39,13 +39,15 @@ from arbora.fleet import shared_multiplexer
 from arbora.fleet.state import FleetState
 from arbora.mcp_server import runtime
 from arbora.mcp_server.composition import install_gateway_application
+from arbora.mcp_server.fleet_composition import LateFleetGateway, session_key
 from arbora.mcp_server.harness_ports import build_host_ports
 from arbora.mcp_server.host_context import compose_host_context
+from arbora.mcp_server.registration import FleetMCPBinding, register_mcp_tools
 from arbora.mcp_server.served_invocation import (
     compose_served_invocation,
     refused_fleet_effect,
 )
-from arbora.mcp_server.server import _attach_fleet_runtime
+from arbora.mcp_server.server import _attach_fleet_runtime, _bind_served_fleet
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
 from arbora.run_origin import RunOriginRegistry
 from arbora.security import request_identity
@@ -106,7 +108,10 @@ async def _served(
         graph=session.graph,
         process_session=lambda: session,
         action_policies=ActionPolicies(),
-        bindings={"browser_control": partial(dispatch_browser_operation, host.browser)},
+        bindings={
+            "browser_control": partial(dispatch_browser_operation, host.browser),
+            "fleet_gateway": LateFleetGateway(),
+        },
         fleet_effect=refused_fleet_effect,
     )
     fleet = FleetState()
@@ -123,8 +128,17 @@ async def _served(
     )
     for middleware in middlewares:
         mcp.add_middleware(middleware)
-    mux = _attach_fleet_runtime(
-        mcp, DeferredFleetCatalogReader(), fleet, host.authority
+    reader = DeferredFleetCatalogReader()
+    mux = _attach_fleet_runtime(mcp, reader, fleet, host.authority)
+    # The served host attaches the six verbs once the fleet gateway is bound
+    # (ARBORA-OPS-R035.2); the journey drives the same path.
+    _bind_served_fleet(invocation, mux, reader)
+    late = invocation.services.runtime.bindings["fleet_gateway"]
+    assert isinstance(late, LateFleetGateway) and late.ops is not None
+    projection = host.caches.tools.projection
+    assert projection is not None
+    await register_mcp_tools(
+        mcp, mux, FleetMCPBinding(projection, late.ops, session_key)
     )
     events: list[Any] = []
     # The served host's record, with the plan decision and the event sink the

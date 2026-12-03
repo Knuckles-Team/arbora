@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "arbora"
-_OWNER = _PACKAGE_ROOT / "fleet" / "mcp_resource_reconciliation.py"
+_OWNER = _PACKAGE_ROOT / "api" / "domain" / "fleet" / "mcp_resource_reconciliation.py"
 _NAME = "ReconciliationReceipt"
 
 

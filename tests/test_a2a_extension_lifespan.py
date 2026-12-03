@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import Any
 
 import anyio
 import pytest
 from fastmcp import FastMCP
+from starlette.applications import Starlette
 
 from arbora.host_bindings import A2AAppExtension
 
@@ -17,9 +17,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-FLEET-R015")]
 
 
 def extension(lifespan: Any) -> A2AAppExtension:
-    return A2AAppExtension(
-        SimpleNamespace(router=SimpleNamespace(lifespan_context=lifespan))
-    )
+    return A2AAppExtension(Starlette(lifespan=lifespan))
 
 
 def leaves(exc: BaseException) -> list[BaseException]:
