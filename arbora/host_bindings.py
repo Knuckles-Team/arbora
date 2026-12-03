@@ -237,9 +237,44 @@ class A2AAppExtension(ServerExtension):
             raise
 
     async def _own_lifespan(self, ready: asyncio.Event, stop: asyncio.Event) -> None:
-        async with self._app.router.lifespan_context(self._app):
+        """Drive the application's ASGI lifespan protocol until ``stop`` is set.
+
+        The SDK application is an ASGI callable (a protocol gate over the A2A
+        application); its task manager and worker start and stop through the
+        standard ``lifespan`` scope, in one task.
+        """
+        inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        inbox.put_nowait({"type": "lifespan.startup"})
+        started = asyncio.Event()
+
+        async def receive() -> dict[str, Any]:
+            return await inbox.get()
+
+        async def send(message: dict[str, Any]) -> None:
+            if message["type"] == "lifespan.startup.complete":
+                started.set()
+
+        scope = {"type": "lifespan", "asgi": {"version": "3.0", "spec_version": "2.0"}}
+        serving = asyncio.create_task(self._app(scope, receive, send))
+        waits = [asyncio.create_task(started.wait()), asyncio.create_task(stop.wait())]
+        try:
+            await asyncio.wait({serving, waits[0]}, return_when=asyncio.FIRST_COMPLETED)
+            if not started.is_set():
+                # The application ended during startup: surface its own failure.
+                await serving
+                raise RuntimeError("A2A application ended before startup completed")
             ready.set()
-            await stop.wait()
+            await asyncio.wait({serving, waits[1]}, return_when=asyncio.FIRST_COMPLETED)
+            if not serving.done():
+                inbox.put_nowait({"type": "lifespan.shutdown"})
+            await serving
+        except asyncio.CancelledError:
+            serving.cancel()
+            await asyncio.gather(serving, return_exceptions=True)
+            raise
+        finally:
+            for wait in waits:
+                wait.cancel()
 
 
 def _engine_storage(engine_provider: Callable[[], Any]) -> Any:
