@@ -924,7 +924,8 @@ def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     return anonymous_a2a_provider(
         origin=f"http://{host}:{port}",
         graph=graph,
-        revision=__version__,
+        # The policy revision admits letters, digits, '-' and '_' only.
+        revision=re.sub(r"[^A-Za-z0-9_-]", "-", __version__),
         connect=connect,
         config=settings,
     )
