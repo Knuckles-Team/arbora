@@ -65,6 +65,7 @@ def _engine_serves(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(bookmarks, "require_methods", lambda *_names: None)
+    monkeypatch.setattr(bookmarks, "guard_field", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",
@@ -210,3 +211,46 @@ async def test_ingest_to_browser_search_relationships_and_export(
     # The download matches the engine snapshot it was read at.
     assert [hit["id"] for hit in exported["value"]["content"]] == ids
     assert exported["value"]["binding"] == found["value"]["binding"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R979")
+@pytest.mark.asyncio
+async def test_text_query_is_forwarded_and_exclusive_with_the_embedding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _engine_serves(monkeypatch)
+    answer = {
+        "hits": HITS,
+        "binding": {**BINDING, "embedder": {"model_id": "m", "dimension": 2}},
+    }
+    client = EngineDouble(BookmarkSemanticSearch=answer)
+    ctx = context(client, monkeypatch)
+    text_only = {k: v for k, v in SEARCH.items() if k != "query_embedding"}
+    found = await bookmarks.handle_bookmarks_search(
+        ctx, {**text_only, "query_text": "reading list"}, OPS["bookmarks.search"]
+    )
+    request = client.sent[0][1]["request"]
+    assert request["query_text"] == "reading list" and "query_embedding" not in request
+    assert found["value"] == answer  # the engine answer, embedder included
+    exported = await bookmarks.handle_bookmarks_export(
+        ctx,
+        {**text_only, "query_text": "x", "format": "json", "max_hits": 5},
+        OPS["bookmarks.export"],
+    )
+    assert exported["value"]["binding"]["embedder"]["dimension"] == 2
+    for bad in ({**SEARCH, "query_text": "x"}, text_only):
+        before = len(client.sent)
+        with pytest.raises(OperationRefused) as refused:
+            await bookmarks.handle_bookmarks_search(ctx, bad, OPS["bookmarks.search"])
+        assert refused.value.code == "PARAMS_INVALID" and len(client.sent) == before
+    for bad_text in ("", "x" * 2001, "a\nb"):
+        with pytest.raises(ValidationError):
+            bookmarks.BookmarkSearchParams(**{**text_only, "query_text": bad_text})
+    # A pinned engine whose request lacks query_text refuses UNAVAILABLE by name.
+    monkeypatch.undo()
+    ctx = context(client, monkeypatch)
+    with pytest.raises(OperationRefused) as refused:
+        await bookmarks.handle_bookmarks_search(
+            ctx, {**text_only, "query_text": "x"}, OPS["bookmarks.search"]
+        )
+    assert refused.value.code == "UNAVAILABLE"

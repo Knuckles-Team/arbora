@@ -24,7 +24,7 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
+from arbora.api.ops.pin_guards import guard_field, refusal
 from arbora.api.registry import OpSpec
 from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
@@ -52,10 +52,19 @@ class _Limits(Params):
 
 
 class BookmarkSearchParams(_Limits):
-    """A semantic search over named bookmark sources by a caller-supplied embedding."""
+    """A semantic search over named bookmark sources.
+
+    Exactly one of ``query_embedding`` and ``query_text`` is given; the engine
+    embeds ``query_text`` with the model of the bookmark index binding.
+    """
 
     schema_version: Literal[1] = 1
-    query_embedding: list[float] = Field(min_length=1, max_length=4096)
+    query_embedding: list[float] | None = Field(
+        default=None, min_length=1, max_length=4096
+    )
+    query_text: str | None = Field(
+        default=None, min_length=1, max_length=2000, pattern=r"^[^\x00-\x1f\x7f]+$"
+    )
     source_ids: list[str] = Field(min_length=1, max_length=64)
 
 
@@ -96,9 +105,26 @@ async def _read(context: Any, method: str, request: dict[str, Any]) -> dict[str,
     return dict(answer)
 
 
+def _query_field(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The one query field, forwarded as given; both or neither is refused."""
+    given = {
+        key: params[key]
+        for key in ("query_embedding", "query_text")
+        if params.get(key) is not None
+    }
+    if len(given) != 1:
+        raise OperationRefused(
+            "PARAMS_INVALID", {"fields": ["query_embedding", "query_text"]}
+        )
+    if "query_text" in given:
+        # PIN-LAG (MEDULLA-MEDIA-VOCAB-R001.102.5): remove after the re-pin.
+        guard_field("BookmarkSemanticSearchRequest", "query_text")
+    return given
+
+
 def _search_request(params: Mapping[str, Any]) -> dict[str, Any]:
     request = {
-        "query_embedding": params["query_embedding"],
+        **_query_field(params),
         "source_ids": params["source_ids"],
         "limit_policy": {
             key: params[key]
