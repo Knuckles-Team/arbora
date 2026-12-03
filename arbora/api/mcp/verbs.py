@@ -501,6 +501,7 @@ async def dispatch_verb(
     execute: bool = True,
     idempotency_key: str | None = None,
     require_plan: bool = False,
+    misplaced: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Route one verb, recorded against its subsystem (ARBORA-FLEET-R065)."""
 
@@ -517,6 +518,7 @@ async def dispatch_verb(
             execute=execute,
             idempotency_key=idempotency_key,
             require_plan=require_plan,
+            misplaced=misplaced,
         )
         if isinstance(result, dict) and result.get("ok") is False:
             outcome["ok"] = False
@@ -534,6 +536,7 @@ async def _dispatch_verb(
     execute: bool = True,
     idempotency_key: str | None = None,
     require_plan: bool = False,
+    misplaced: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Route one verb without granting authority through a client hint."""
 
@@ -597,6 +600,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
         execute: bool = True,
         idempotency_key: str | None = None,
         require_plan: bool = False,
+        **misplaced: Any,
     ) -> ToolResult:
         payload = await dispatch_verb(
             name,
@@ -608,6 +612,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
             execute=execute,
             idempotency_key=idempotency_key,
             require_plan=require_plan,
+            misplaced=misplaced,
         )
         summary = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return ToolResult(
@@ -641,6 +646,7 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
         execute: bool = True,
         idempotency_key: str | None = None,
         require_plan: bool = False,
+        **misplaced: Any,
     ) -> dict[str, Any]:
         return await dispatch_verb(
             name,
@@ -652,6 +658,7 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
             execute=execute,
             idempotency_key=idempotency_key,
             require_plan=require_plan,
+            misplaced=misplaced,
         )
 
     verb.__name__ = name
