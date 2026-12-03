@@ -146,6 +146,9 @@ def make_endpoint(
             params = await _params(request, generic=generic)
         except (ValueError, TypeError):
             return error_response("INVALID_ARGUMENT", digest=digest, op=op.id)
+        require_plan = params.pop("require_plan", False)
+        if not isinstance(require_plan, bool):
+            return error_response("INVALID_ARGUMENT", digest=digest, op=op.id)
         key = request.headers.get("idempotency-key")
         if key is None and derive_key is not None:
             # A protocol client that cannot send the header (an OTLP exporter)
@@ -172,6 +175,7 @@ def make_endpoint(
                 services=services,
                 plan_ref=plan_ref,
                 idempotency_key=key,
+                require_plan=require_plan,
             )
         return response(outcome, op, caller.request_id)
 

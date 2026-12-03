@@ -269,6 +269,7 @@ class _Call:
     plan_ref: str | None
     idempotency_key: str | None
     resolved_from_intent: bool
+    require_plan: bool = False
     hook_records: tuple[HookRecord, ...] = ()
     hooks_enabled: bool = True
     #: Digests, policy names and field names the admission gate recorded.
@@ -278,7 +279,7 @@ class _Call:
 
     @property
     def needs_plan(self) -> bool:
-        return _requires_plan(self.op, self.resolved_from_intent)
+        return _requires_plan(self.op, self.resolved_from_intent, self.require_plan)
 
     @property
     def external_replay(self) -> bool:
@@ -301,6 +302,7 @@ class _Call:
             self.services,
             plan_ref=plan_ref,
             resolved_from_intent=self.resolved_from_intent,
+            require_plan=self.require_plan,
         )
 
 
@@ -1039,6 +1041,7 @@ async def invoke(
     idempotency_key: str | None = None,
     resolved_from_intent: bool = False,
     hooks_enabled: bool = True,
+    require_plan: bool = False,
 ) -> OpResult | OpError:
     """One fail-closed validation, authorization, effect and outcome boundary."""
     result = await _invoke(
@@ -1051,6 +1054,7 @@ async def invoke(
         idempotency_key=idempotency_key,
         resolved_from_intent=resolved_from_intent,
         hooks_enabled=hooks_enabled,
+        require_plan=require_plan,
     )
     observe_refusal(caller, result)
     return result
@@ -1067,6 +1071,7 @@ async def _invoke(
     idempotency_key: str | None = None,
     resolved_from_intent: bool = False,
     hooks_enabled: bool = True,
+    require_plan: bool = False,
 ) -> OpResult | OpError:
     """One fail-closed validation, authorization, effect and outcome boundary."""
     op = services.registry.get(op_id)
@@ -1083,6 +1088,8 @@ async def _invoke(
     if isinstance(resolved, OpError):
         return resolved
     effective_op, verified, decision = resolved
+    if require_plan and effective_op.effect == Effect.READ:
+        return OpError("INVALID_ARGUMENT", {"field": "require_plan"})
     bound_arguments = bind_agent_ref(effective_op, arguments, verified)
     if isinstance(bound_arguments, OpError):
         return bound_arguments
@@ -1105,6 +1112,7 @@ async def _invoke(
         plan_ref,
         idempotency_key,
         resolved_from_intent,
+        require_plan,
         input_records,
         hooks_enabled,
         envelope=envelope,
