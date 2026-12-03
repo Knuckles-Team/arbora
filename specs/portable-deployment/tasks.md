@@ -334,3 +334,11 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [ ] T097 [US1] ARBORA-DEPLOY-R019.9 A scenario driver replays the scenario format through real Arbora operations and connector events. Size: M, 1 PR, 4 hours.
 - [ ] T098 [US1] ARBORA-DEPLOY-R019.10 Teardown leaves no process, port or store. Size: M, 1 PR, 4 hours.
 - [ ] T099 [US1] ARBORA-DEPLOY-R022 A sandbox instance profile runs the city on real infrastructure with no production data. Size: L, 2 PRs, 1 day.
+- [ ] T100 [US3] ARBORA-DEPLOY-R604.1 Model the service endpoint machine.
+- [ ] T101 [P] [US3] ARBORA-DEPLOY-R604.2 Describe the service endpoint machine in the ontology.
+- [ ] T102 [P] [US3] ARBORA-DEPLOY-R604.3 Check the routing rules over the endpoint entries.
+- [ ] T103 [US3] ARBORA-DEPLOY-R604.4 Serve the inventory check and transition operations.
+- [ ] T104 [P] [US3] ARBORA-DEPLOY-R604.5 Resolve inventory role references in model profiles.
+- [ ] T105 [P] [US3] ARBORA-DEPLOY-R604.6 Add the thin inventory subcommand.
+- [ ] T106 [US3] ARBORA-DEPLOY-R604.7 Prove the endpoint lifecycle served.
+- [ ] T107 [US3] ARBORA-DEPLOY-R604 Close the endpoint lifecycle rollup.
