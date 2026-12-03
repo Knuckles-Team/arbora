@@ -51,6 +51,7 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.ingest_contract import binding_contract
 
 logger = logging.getLogger(__name__)
 
@@ -421,12 +422,18 @@ class SourceIngestWriter:
             connector = BACKEND_SERVERS[backend]
             _require_declared_mappings(self.declarations, connector)
             records = [_page_document(Document, doc) for doc in batch]
+            declared = (
+                self.declarations.declaration_of(connector)
+                if self.declarations is not None
+                else None
+            )
+            contract_iri, contract_digest = binding_contract(connector, declared)
             receipt = await ingest.submit(
                 IngestBinding(
                     connector=connector,
                     stream=PAGE_STREAM,
-                    contract_iri="iri:contract:knowledge",
-                    contract_digest="",
+                    contract_iri=contract_iri,
+                    contract_digest=contract_digest,
                 ),
                 ChangeSet(documents=tuple(records)),
             )
