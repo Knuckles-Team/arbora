@@ -351,7 +351,7 @@ units = ["agent_runs", "api", "client", "current_plan_publication", "knowledge",
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "subsystems"
-units = ["a2a", "acp", "agent_host", "browser_control", "certification", "connector_runner", "control_plane", "deployment", "evolution", "finance", "fleet", "fleet_tool_call", "gateway", "harness_plugins", "ingest", "processes"]
+units = ["a2a", "acp", "agent_host", "browser_control", "certification", "connector_runner", "control_plane", "deployment", "evals", "evolution", "finance", "fleet", "fleet_tool_call", "gateway", "harness_plugins", "ingest", "processes"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "host"
