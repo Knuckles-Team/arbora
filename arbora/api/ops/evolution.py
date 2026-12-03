@@ -218,6 +218,23 @@ async def handle_schedules_list(
     }
 
 
+def _emit_stage_changes(context: Any, items: list[dict[str, Any]]) -> None:
+    """One ``evolution_proposal`` event per proposal whose stage moved (ARBORA-OPS-R960.9)."""
+    from arbora.observer.emit import emit
+    from arbora.observer.proposal_stages import STAGES
+
+    tenant = str(context.caller.tenant)
+    page = {f"{tenant}\n{row['id']}": row["state"] for row in items}
+    for key, stage in STAGES.observe(page):
+        emit(
+            "evolution_proposal",
+            subject=key.split("\n", 1)[1],
+            state=str(stage),
+            attrs={},
+            tenant=tenant,
+        )
+
+
 async def handle_proposals_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -234,6 +251,7 @@ async def handle_proposals_list(
         for row in rows
         if isinstance(row, Mapping)
     ]
+    _emit_stage_changes(context, items)
     return {"value": {"items": items, "next_cursor": answer.get("next_cursor")}}
 
 

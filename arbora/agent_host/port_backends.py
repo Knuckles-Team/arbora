@@ -90,6 +90,7 @@ def approval_lease_reader(call: RunCall) -> LeaseReader:
 def sandbox_process_table(
     action_policy: Callable[[], Any] | None,
     sandbox_verified: Callable[[], bool] | None,
+    tenant_of: Callable[[str], str | None] | None = None,
 ) -> SandboxProcessTable:
     """The per-run table, admitted by the action policy.
 
@@ -114,7 +115,7 @@ def sandbox_process_table(
         )
         return bool(decision.allowed)
 
-    return SandboxProcessTable(admit, sandbox_verified or (lambda: False))
+    return SandboxProcessTable(admit, sandbox_verified or (lambda: False), tenant_of)
 
 
 class RunConfirmExchange:
@@ -311,7 +312,11 @@ def production_backends(
     return PortBackends(
         read_lease=approval_lease_reader(call),
         now_ms=seams.clock_ms,
-        processes=sandbox_process_table(seams.action_policy, seams.sandbox_verified),
+        processes=sandbox_process_table(
+            seams.action_policy,
+            seams.sandbox_verified,
+            lambda run_id: str(resolve_run(run_id).session.tenant),
+        ),
         summary_model=seams.summary_model,
         confirm_exchange=confirm,
         terminal_extension=terminal_extension_supplier(

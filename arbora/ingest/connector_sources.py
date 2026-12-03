@@ -220,6 +220,14 @@ class ConnectorIngestRunner:
         self._data_client = data_client
         self._control_client = control_client
         self._ingest_for = ingest_for or _knowledge_ingest
+        self._ci_gates: dict[str, Any] = {}
+
+    def _observed(self, ingest: Any, tenant: str) -> Any:
+        """The ingest service that emits ``ci_gate`` events (ARBORA-OPS-R960.5)."""
+        from arbora.observer.ci_gate import CiGateObserver, ObservedIngest
+
+        observer = self._ci_gates.setdefault(tenant, CiGateObserver(tenant))
+        return ObservedIngest(ingest, observer)
 
     async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
         """Each fleet server's declaration, read from ``connector://resources``."""
@@ -367,7 +375,7 @@ class ConnectorIngestRunner:
             connector=declaration.connector,
             server=server,
             session=FleetSourceSession(self._fleet, caller, server),
-            ingest=self._ingest_for(client),
+            ingest=self._observed(self._ingest_for(client), tenant),
             checkpoints=KvSourceCheckpoints(client),
             contract=ContractSource(digest=declaration.connector),
         )

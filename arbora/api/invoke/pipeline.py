@@ -995,7 +995,53 @@ async def _input_hooks(
     return revalidated, outcome.records
 
 
+def observe_refusal(caller: RequestCaller | None, result: OpResult | OpError) -> None:
+    """A scope or subject refusal is one ``security_audit`` deny event (ARBORA-OPS-R960.7)."""
+    if (
+        caller is None
+        or not isinstance(result, OpError)
+        or result.code not in ("SCOPE_REQUIRED", "SUBJECT_ACCESS_DENIED")
+    ):
+        return
+    from arbora.observer.emit import emit
+
+    emit(
+        "security_audit",
+        state="deny",
+        attrs={"action": "admission"},
+        tenant=str(caller.tenant),
+    )
+
+
 async def invoke(
+    op_id: str,
+    params: Mapping[str, Any],
+    caller: RequestCaller | None,
+    surface: Surface,
+    *,
+    services: InvokeServices,
+    plan_ref: str | None = None,
+    idempotency_key: str | None = None,
+    resolved_from_intent: bool = False,
+    hooks_enabled: bool = True,
+) -> OpResult | OpError:
+    """One fail-closed validation, authorization, effect and outcome boundary."""
+    result = await _invoke(
+        op_id,
+        params,
+        caller,
+        surface,
+        services=services,
+        plan_ref=plan_ref,
+        idempotency_key=idempotency_key,
+        resolved_from_intent=resolved_from_intent,
+        hooks_enabled=hooks_enabled,
+    )
+    observe_refusal(caller, result)
+    return result
+
+
+async def _invoke(
     op_id: str,
     params: Mapping[str, Any],
     caller: RequestCaller | None,

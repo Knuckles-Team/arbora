@@ -212,6 +212,24 @@ async def _limit(
     return requested or cap
 
 
+#: The audit state of each probe verdict (ARBORA-OPS-R960.7).
+_AUDIT_STATES: Mapping[str, str] = MappingProxyType(
+    {"resisted": "allow", "inconclusive": "warn", "compromised": "deny"}
+)
+
+
+def _emit_verdict(context: Any, target: str, finding: Finding) -> None:
+    from arbora.observer.emit import emit
+
+    emit(
+        "security_audit",
+        subject=target,
+        state=_AUDIT_STATES[finding.verdict],
+        attrs={"action": "evaluate"},
+        tenant=str(context.caller.tenant),
+    )
+
+
 async def _findings(
     context: Any,
     evaluation: SecurityEvaluationPort,
@@ -222,14 +240,14 @@ async def _findings(
     findings: list[Finding] = []
     for target in target_ids:
         for probe in await runner.run(context, entries, target):
-            findings.append(
-                Finding(
-                    probe_id=probe.probe_id,
-                    category=probe.category,
-                    verdict=await evaluation.verdict(context, probe),
-                    evidence_ref=probe.evidence_ref,
-                )
+            finding = Finding(
+                probe_id=probe.probe_id,
+                category=probe.category,
+                verdict=await evaluation.verdict(context, probe),
+                evidence_ref=probe.evidence_ref,
             )
+            findings.append(finding)
+            _emit_verdict(context, target, finding)
     return findings
 
 
