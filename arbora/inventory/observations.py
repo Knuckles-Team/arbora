@@ -6,10 +6,9 @@ Only ``observedAt`` carries a time, and it is the bundle's ``collected_at``.
 
 from __future__ import annotations
 
+import datetime as _dt
 from collections.abc import Mapping, Sequence
 from typing import Any
-
-import medulla.engine as machine
 
 from arbora.inventory.records import RecordEntity, RecordRelationship, RecordSet
 from arbora.inventory.snapshot import InventoryBundle
@@ -17,6 +16,12 @@ from arbora.inventory.snapshot import InventoryBundle
 __all__ = ["build_observations"]
 
 _DIGITS = 6
+
+
+def _epoch_ms(at: str) -> int:
+    """Milliseconds since the epoch of an RFC 3339 UTC time with milliseconds."""
+    moment = _dt.datetime.strptime(at, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=_dt.UTC)
+    return int(moment.timestamp()) * 1000 + moment.microsecond // 1000
 
 
 def _fraction(used: int, size: int) -> float:
@@ -54,9 +59,14 @@ def _measures(
 def build_observations(
     machines: Sequence[tuple[str, str]], bundle: InventoryBundle
 ) -> RecordSet:
-    """``machines`` are ``(host name, machine IRI)``; a machine with no measure gets none."""
+    """``machines`` are ``(host name, machine IRI)``.
+
+    One record per host, metric and time, keyed ``<host>:<metric>:<observed_at_ms>``,
+    so a delta write never overwrites an earlier observation.
+    """
     entities: list[RecordEntity] = []
     relationships: list[RecordRelationship] = []
+    at_ms = _epoch_ms(bundle.collected_at)
     for name, iri in machines:
         system = next(
             (p.payload for p in bundle.probes if p.kind == "system" and p.host == name),
@@ -73,15 +83,12 @@ def build_observations(
         measures = _measures(system, management)
         if not measures:
             continue
-        observation = machine.machine_probe_id(iri, "observation", bundle.collected_at)
-        entities.append(
-            RecordEntity(
-                observation.replace("urn:machine-probe:", "urn:machine-observation:"),
+        for metric, value in sorted(measures.items()):
+            entity = RecordEntity(
+                f"{name}:{metric}:{at_ms}",
                 "MachineObservation",
-                {**measures, "observedAt": bundle.collected_at},
+                {metric: value, "observedAt": bundle.collected_at},
             )
-        )
-        relationships.append(
-            RecordRelationship(entities[-1].id, "observesMachine", iri)
-        )
+            entities.append(entity)
+            relationships.append(RecordRelationship(entity.id, "observesMachine", iri))
     return RecordSet(tuple(entities), tuple(relationships))

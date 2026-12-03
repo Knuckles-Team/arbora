@@ -46,7 +46,7 @@ class InventoryIngestWriter:
         return await self._submit(records, STREAM, reconcile=True)
 
     async def write_observations(self, records: RecordSet) -> dict[str, int]:
-        """Append the pressure observations; none is a no-op."""
+        """Write the pressure observations in delta mode; each has a time-keyed id."""
         if not records.entities:
             return {"affected": 0, "relationships": 0}
         return await self._submit(records, OBSERVATION_STREAM, reconcile=False)
@@ -66,14 +66,7 @@ class InventoryIngestWriter:
         from scion_sdk.ingest.transport import MedullaIngestTransport
 
         self._require_declared()
-        mode = SourceIngestionMode.RECONCILE
-        if not reconcile:
-            append = getattr(SourceIngestionMode, "APPEND", None)
-            if append is None:
-                raise InventoryRefused(
-                    "UNAVAILABLE", {"reason": "the ingest SDK has no append mode"}
-                )
-            mode = append
+        mode = SourceIngestionMode.RECONCILE if reconcile else SourceIngestionMode.DELTA
         change = ChangeSet(
             entities=tuple(
                 Entity(id=e.id, node_type=e.node_type, properties=e.properties)
