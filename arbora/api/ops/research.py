@@ -51,6 +51,7 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.ingest_contract import binding_contract
 
 logger = logging.getLogger(__name__)
 
@@ -421,18 +422,28 @@ class SourceIngestWriter:
             connector = BACKEND_SERVERS[backend]
             _require_declared_mappings(self.declarations, connector)
             records = [_page_document(Document, doc) for doc in batch]
+            contract_iri, contract_digest = binding_contract(
+                connector, _declared_declaration(self.declarations, connector)
+            )
             receipt = await ingest.submit(
                 IngestBinding(
                     connector=connector,
                     stream=PAGE_STREAM,
-                    contract_iri="iri:contract:knowledge",
-                    contract_digest="",
+                    contract_iri=contract_iri,
+                    contract_digest=contract_digest,
                 ),
                 ChangeSet(documents=tuple(records)),
             )
             affected += receipt.affected_count
             relationships += receipt.relationship_count
         return {"affected": affected, "relationships": relationships}
+
+
+def _declared_declaration(declarations: Any, connector: str) -> Any:
+    """The connector's captured declaration, or None when no registry is bound."""
+    if declarations is None:
+        return None
+    return declarations.declaration_of(connector)
 
 
 def _require_declared_mappings(declarations: Any, connector: str) -> None:
