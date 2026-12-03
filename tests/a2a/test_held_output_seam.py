@@ -218,7 +218,7 @@ def test_the_run_plan_carries_the_config_only_where_the_pin_has_the_field(
 def test_the_run_decision_sets_held_output_for_a_run_that_has_refs(
     monkeypatch: pytest.MonkeyPatch, pinned_config: None
 ) -> None:
-    import meristem.runtime as runtime
+    import meristem.graph as runtime
 
     from arbora import agent_runs
     from arbora.mcp_server.harness_ports import shaped_run_plan
