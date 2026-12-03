@@ -666,6 +666,10 @@ def compose_served_invocation(
     bindings, process_startup = _with_task_plan_schema(
         bindings, pool, graph, connect_context, session, action_policies
     )
+    # A runner that owns a thread (and so its own event loop) starts after every
+    # awaited start-up step: one loop drives the engine client at a time
+    # (ARBORA-HOST-R042).
+    thread_starters: list[Callable[[], Coroutine[Any, Any, Any]]] = []
     if bindings is not None:
         process_startup = _chained_startup(
             process_startup,
@@ -677,7 +681,7 @@ def compose_served_invocation(
         bindings, outbox_startup = _with_approval_notices(
             bindings, pool, graph, connect_context, session
         )
-        process_startup = _chained_startup(process_startup, outbox_startup)
+        thread_starters.append(outbox_startup)
         bindings = _with_finance_import_ports(bindings)
         bindings = _with_finance_schedule_host(
             bindings, pool, graph, connect_context, session
@@ -689,7 +693,7 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         if loop_startup is not None:
-            process_startup = _chained_startup(process_startup, loop_startup)
+            thread_starters.append(loop_startup)
         bindings, capacity_startup = _with_capacity(
             bindings, pool, graph, connect_context, session
         )
@@ -892,6 +896,8 @@ def compose_served_invocation(
         process_startup,
         gate_inactive_startup(EgAuditAdapter(audit_client), session),
     )
+    for starter in thread_starters:
+        process_startup = _chained_startup(process_startup, starter)
 
     if services.hooks:
         # ARBORA-OPS-R009.7: a hook runs through ``invoke`` as the host service
