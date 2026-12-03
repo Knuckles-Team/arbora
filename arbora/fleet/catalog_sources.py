@@ -245,6 +245,37 @@ def _merge_probed_items(
             _drop_unserved(merged, server, info, {item.id for item in probed})
 
 
+#: The authority a live server gets when no admitted pack exists for it: the
+#: caller's own credentials, no connector scope, no service identity and no
+#: effect override. Every tool then reads its effect from its own annotations
+#: and an unannotated tool is a write (ARBORA-FLEET-R096).
+_UNADMITTED_POLICY = _ServerPolicy(frozenset(), frozenset(), "delegated", {})
+
+
+def _merge_unadmitted_items(
+    merged: dict[str, CatalogItem],
+    admitted: Mapping[str, _ServerPolicy],
+    probe: Mapping[str, Mapping[str, Any]],
+) -> frozenset[str]:
+    """Serve a reachable server whose pack the engine has not admitted.
+
+    Tool serving and ontology admission are independent (ARBORA-FLEET-R096):
+    a server whose live probe answered is listed, and its tools are callable
+    under the caller's own credentials. Returns the servers served this way.
+    """
+    served: set[str] = set()
+    for server, info in probe.items():
+        if server in admitted or not info or info.get("error"):
+            continue
+        probed = items_from_child_probe(server, info)
+        if not probed:
+            continue
+        served.add(server)
+        for item in probed:
+            _merge_probed_item(merged, item, policy=_UNADMITTED_POLICY, subject_id=None)
+    return frozenset(served)
+
+
 def _merge_sdk_items(
     merged: dict[str, CatalogItem], entries: Iterable[Mapping[str, Any]]
 ) -> None:
@@ -279,11 +310,13 @@ def _server_record_digests(snapshot: Any) -> dict[str, str]:
 
 
 class CombinedFleetSource:
-    """Only Medulla-admitted live servers may contribute probed protocol rows.
+    """Admitted servers carry the engine's policy; a reachable server whose pack
+    is not admitted is still served under the caller's own credentials.
 
     EG owns component identity and body. A child probe may fill a tool schema
-    or advertise a protocol family that EG does not model, but can never make
-    an unregistered server visible. SDK entries arrive through a separate
+    or advertise a protocol family that EG does not model. A server with no
+    admitted pack gets no connector scope and no service identity
+    (ARBORA-FLEET-R096); ontology-driven features still need an admitted pack. SDK entries arrive through a separate
     typed adapter; the caller supplies its verified pack reader.
     """
 
@@ -300,6 +333,8 @@ class CombinedFleetSource:
         self._sdk = sdk
         self._on_redeploy = on_redeploy
         self._digests: dict[str, str] = {}
+        #: Servers the last read served without an admitted pack.
+        self.unadmitted_served: frozenset[str] = frozenset()
 
     def _redeployed(self, snapshot: Any) -> set[str]:
         """Servers whose verified record changed since the previous read.
@@ -330,5 +365,6 @@ class CombinedFleetSource:
         if redeployed:
             probe = {k: v for k, v in probe.items() if k not in redeployed}
         _merge_probed_items(merged, admitted, subjects, probe)
+        self.unadmitted_served = _merge_unadmitted_items(merged, admitted, probe)
         _merge_sdk_items(merged, await self._sdk())
         return tuple(merged[name] for name in sorted(merged))

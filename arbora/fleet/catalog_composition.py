@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import (
     Awaitable,
@@ -45,6 +46,23 @@ class CachedProbe(Protocol):
     _probe_cache: MutableMapping[str, Mapping[str, Any]]
 
     def status_snapshot(self) -> Mapping[str, Any]: ...
+
+
+_REJECTED = re.compile(r"was rejected: ([A-Z][A-Z0-9_]+)")
+_EXCEPTION = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Refused|Failed))\b")
+
+
+def rejection_codes(failed: Mapping[str, Any]) -> dict[str, str]:
+    """Each failed server's pack rejection code, exactly as the engine gave it.
+
+    A failure without an engine code reports its exception type, so the reason
+    is never hidden (ARBORA-FLEET-R096)."""
+    codes: dict[str, str] = {}
+    for name, text in failed.items():
+        message = str(text)
+        found = _REJECTED.search(message) or _EXCEPTION.match(message)
+        codes[str(name)] = found.group(1) if found else "UNKNOWN"
+    return codes
 
 
 async def _cached_protocol(mux: CachedProbe) -> Mapping[str, Mapping[str, Any]]:
@@ -275,6 +293,10 @@ def compose_multiplexer_ops(
         def unadmitted_servers():
             return list(mux.status_snapshot().get("unadmitted_servers", ()))
 
+    def pack_rejections() -> Mapping[str, str]:
+        record = mux.status_snapshot().get("fleet_onboarding") or {}
+        return rejection_codes(record.get("failed") or {})
+
     return MultiplexerOps(
         catalog=catalog,
         sessions=SessionLoads(
@@ -295,5 +317,7 @@ def compose_multiplexer_ops(
         coverage_registry=coverage_registry,
         coverage_endpoints=coverage_endpoints,
         unadmitted_servers=unadmitted_servers,
+        pack_rejections=pack_rejections,
+        served_unadmitted=lambda: source.unadmitted_served,
         tool_ranker=tool_ranker,
     )

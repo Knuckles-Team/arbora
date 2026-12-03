@@ -100,3 +100,16 @@ async def test_tools_of_an_unknown_server_is_not_found(tmp_path) -> None:
     with pytest.raises(OperationRefused) as refused:
         await _call(served, "fleet.tools", server="gamma")
     assert refused.value.code == "NOT_FOUND"
+
+
+async def test_servers_pack_shows_rejection_code_and_unadmitted(tmp_path) -> None:
+    from arbora.fleet.multiplexer_ops import MultiplexerOps
+
+    served = _served_two(tmp_path)
+    ops = served.gateway._catalog(served.caller, "mcp:discover")
+    assert isinstance(ops, MultiplexerOps)
+    ops._pack_rejections = lambda: {"alpha": "ONTOLOGY_ORPHAN"}
+    ops._served_unadmitted = lambda: {"beta"}
+    rows = {r["name"]: r for r in (await _call(served, "fleet.servers"))["servers"]}
+    assert rows["alpha"]["pack"] == "rejected/ONTOLOGY_ORPHAN"
+    assert rows["beta"]["pack"] == "unadmitted"

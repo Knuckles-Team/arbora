@@ -212,7 +212,7 @@ async def test_notification_redelivery_and_policy_revocation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_combined_source_admits_only_registered_eg_server() -> None:
+async def test_combined_source_gives_unregistered_server_no_engine_policy() -> None:
     from arbora.fleet.catalog_sources import CombinedFleetSource
 
     tool = SimpleNamespace(
@@ -276,14 +276,24 @@ async def test_combined_source_admits_only_registered_eg_server() -> None:
         )
 
     items = await CombinedFleetSource(verified=verified, live=live, sdk=sdk)()
-    assert [item.id for item in items] == ["connector:p/sync", "fleet:tool:good/read"]
-    assert items[1].description == "EG description"
-    assert items[1].schema == {"type": "object"}
-    assert items[1].annotations == {"readOnlyHint": True}
-    assert items[1].effect_override == "admin"
-    assert items[1].required_scopes == frozenset({"data:read"})
-    assert "annotations" not in items[1].public()
-    assert "effect_override" not in items[1].public()
+    # ARBORA-FLEET-R096: the unregistered ``bad`` server is served from its
+    # live probe, but with no engine policy: caller credentials, no scope.
+    assert [item.id for item in items] == [
+        "connector:p/sync",
+        "fleet:tool:bad/admin",
+        "fleet:tool:good/read",
+    ]
+    bad_item, good_item = items[1], items[2]
+    assert bad_item.credential_mode == "delegated"
+    assert bad_item.required_scopes == frozenset()
+    assert bad_item.effect_override is None and bad_item.subject_id is None
+    assert good_item.description == "EG description"
+    assert good_item.schema == {"type": "object"}
+    assert good_item.annotations == {"readOnlyHint": True}
+    assert good_item.effect_override == "admin"
+    assert good_item.required_scopes == frozenset({"data:read"})
+    assert "annotations" not in good_item.public()
+    assert "effect_override" not in good_item.public()
 
 
 @pytest.mark.asyncio

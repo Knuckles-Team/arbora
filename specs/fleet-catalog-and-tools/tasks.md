@@ -580,3 +580,4 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T310 [US1] ARBORA-FLEET-R094.4 The report carries the regression comparison and the seam to the release gate. Size: S, 1 PR, 2 hours.
 - [ ] T311 [US1] ARBORA-FLEET-R094.5 The eval run is an explicit state machine in the harness. Size: S, 1 PR, 2 hours.
 - [ ] T312 [US1] ARBORA-FLEET-R095 Two read-only discovery operations, `fleet.servers` and `fleet.tools`. Size: S, 1 PR, 2 hours.
+- [ ] T313 [US1] ARBORA-FLEET-R096 Serve reachable servers whether or not their pack is admitted. Size: M, 1 PR, 4 hours.

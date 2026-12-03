@@ -221,6 +221,7 @@ class MultiplexerOps:
         coverage_endpoints: CoverageEndpoints | None = None,
         unadmitted_servers: UnadmittedServers | None = None,
         pack_rejections: Callable[[], Mapping[str, str]] | None = None,
+        served_unadmitted: Callable[[], Iterable[str]] | None = None,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
     ) -> None:
         self.catalog = catalog
@@ -248,6 +249,8 @@ class MultiplexerOps:
         #: Server name -> the engine's rejection code for its last pack import
         #: (ARBORA-FLEET-R095); empty when nothing was rejected.
         self._pack_rejections = pack_rejections or (lambda: {})
+        #: Servers served from a live probe without an admitted pack (R096).
+        self._served_unadmitted = served_unadmitted or (lambda: ())
         #: The last registry failure logged, so a repeated status call does not
         #: repeat the warning (ARBORA-FLEET-R060.6).
         self._registry_warned: str | None = None
@@ -504,6 +507,7 @@ class MultiplexerOps:
         names, statuses = await self._pack_statuses()
         counts = await self.catalog.tool_counts()
         rejected = dict(self._pack_rejections())
+        unadmitted = set(self._served_unadmitted())
         checked = time.time()
         rows: builtins.list[dict[str, Any]] = []
         for name in names:
@@ -512,6 +516,8 @@ class MultiplexerOps:
                 pack = "admitted"
             if name in rejected:
                 pack = f"rejected/{rejected[name]}"
+            elif name in unadmitted:
+                pack = "unadmitted"
             error = self._probe_error(name)
             tools = counts.get(name, 0)
             row: dict[str, Any] = {
