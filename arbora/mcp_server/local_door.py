@@ -9,16 +9,14 @@ identity leaves the process as it is and never starts an engine.
 
 from __future__ import annotations
 
-import os
 from collections.abc import MutableMapping, Sequence
 
-from arbora.core.environment import read_env
+from arbora.core.environment import process_environment, read_env
 from arbora.core.settings import RuntimeConfig
 
 __all__ = ["select_local_door"]
 
 _NO_AUTH = "none"
-_ENGINE_SECRETS = ("GRAPH_SERVICE_AUTH_SECRET", "MEDULLA_SIGNER_KEYS_JSON")
 
 
 def _transport(argv: Sequence[str]) -> str:
@@ -37,7 +35,8 @@ def _unconfigured(config: RuntimeConfig) -> bool:
         or config.arbora_auth_mode != "external"
         or config.kg_auth_token_ref
         or config.kg_identity_oauth2
-        or any(read_env(name) for name in _ENGINE_SECRETS)
+        or read_env("GRAPH_SERVICE_AUTH_SECRET")
+        or read_env("MEDULLA_SIGNER_KEYS_JSON")
     )
 
 
@@ -48,15 +47,16 @@ def select_local_door(
 
     Returns whether the local door was selected. Only the stdio transport selects it.
     """
-    env = os.environ if environ is None else environ
-    if _transport(argv) != "stdio" or not _unconfigured(RuntimeConfig()):
+    env = process_environment() if environ is None else environ
+    config = RuntimeConfig()
+    if _transport(argv) != "stdio" or not _unconfigured(config):
         return False
     from arbora.mcp_server.composition import ensure_local_engine, local_engine_config
     from arbora.mcp_server.served_engine import EngineAttachments
 
     env["ARBORA_AUTH_MODE"] = _NO_AUTH
     endpoint = ensure_local_engine(
-        local_engine_config(RuntimeConfig()),
+        local_engine_config(config),
         EngineAttachments(),
     )
     env["GRAPH_SERVICE_ENDPOINTS"] = f"tcp://{endpoint.address}"

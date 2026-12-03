@@ -24,6 +24,8 @@ COMPOSITION_ROOTS = frozenset(
         "deployment/doctor.py",
         "deployment/production_ops.py",
         "deployment/provision.py",
+        # The stdio launcher decides the first boot before any host exists.
+        "mcp_server/local_door.py",
         # Singleton service pending its host-state move (ARBORA-HOST-R039.13).
         "messaging/service.py",
     }
