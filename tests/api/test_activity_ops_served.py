@@ -266,3 +266,60 @@ def test_activity_serves_run_trace_facts_with_cursor_and_refuses_unrecorded() ->
     )
     assert isinstance(unbound, OpError) and unbound.code == "UNAVAILABLE"
     assert unbound.details == {"reason": "run trace engine unbound"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R916.1")
+def test_activity_entries_carry_tool_server_outcome_and_duration() -> None:
+    first, second = PAGE_ONE
+    page = {
+        "tenant": "tenant:one",
+        "entries": (
+            {
+                **first,
+                "tool": "list_incidents",
+                "server": "ticketing",
+                "outcome": "refused",
+                "duration_ms": 42,
+                "sandboxed": True,
+            },
+            second,
+        ),
+        "next_cursor": None,
+    }
+
+    class Port:
+        async def steps(self, **kwargs: Any) -> Any:
+            return page
+
+    services = _services(Port())
+    served = asyncio.run(
+        invoke("fleet.city.activity", {}, caller(), Surface.HTTP, services=services)
+    )
+    assert isinstance(served, OpResult), served
+    called, plain = served.value["value"]["entries"]
+    assert (called["tool"], called["server"], called["outcome"]) == (
+        "list_incidents",
+        "ticketing",
+        "refused",
+    )
+    assert (called["duration_ms"], called["sandboxed"]) == (42, True)
+    # A step with no tool call keeps its R916 fields and nulls the tool fields.
+    assert plain["step"] == "step:2" and plain["run"] == "run:one"
+    assert [
+        plain[k] for k in ("tool", "server", "outcome", "duration_ms", "sandboxed")
+    ] == [None] * 5
+    # An outcome outside the closed set is a malformed page, not served.
+    page["entries"] = (
+        {
+            **first,
+            "tool": "t",
+            "server": "s",
+            "outcome": "maybe",
+            "duration_ms": 1,
+            "sandboxed": False,
+        },
+    )
+    bad = asyncio.run(
+        invoke("fleet.city.activity", {}, caller(), Surface.HTTP, services=services)
+    )
+    assert isinstance(bad, OpError) and bad.code == "UNAVAILABLE"

@@ -15,9 +15,9 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
@@ -38,6 +38,26 @@ class ActivityStepRecord(FrozenState):
     result_digest: str
     provenance: str
     observed_at: datetime
+    #: The tool call of the step (ARBORA-OPS-R916.1), all null when the step
+    #: has none. No argument or result value is ever held here.
+    tool: str | None = None
+    server: str | None = None
+    outcome: Literal["ok", "refused", "error"] | None = None
+    duration_ms: int | None = Field(default=None, ge=0)
+    sandboxed: bool | None = None
+
+    @model_validator(mode="after")
+    def _tool_fields_come_together(self) -> ActivityStepRecord:
+        fields = (
+            self.tool,
+            self.server,
+            self.outcome,
+            self.duration_ms,
+            self.sandboxed,
+        )
+        if any(f is None for f in fields) and any(f is not None for f in fields):
+            raise ValueError("a tool call carries all five fields or none")
+        return self
 
 
 class ActivityPageState(FrozenState):
