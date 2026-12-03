@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, Literal
@@ -408,9 +409,32 @@ def transcript_events(
     return sorted(events, key=lambda e: e.sequence), last
 
 
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _sealed_revisions(answer: Any) -> dict[str, Any]:
+    """The engine's revisions copied unchanged; none is defaulted (ARBORA-OPS-R980)."""
+    revisions: dict[str, Any] = {}
+    for key in ("transcript_revision", "context_revision"):
+        value = answer.get(key) if isinstance(answer, Mapping) else None
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise OperationRefused("UNAVAILABLE", {"reason": f"engine omitted {key}"})
+        revisions[key] = value
+    digest = answer.get("finalization_digest")
+    if digest is not None and not (
+        isinstance(digest, str) and _HEX64.fullmatch(digest)
+    ):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "engine finalization_digest malformed"}
+        )
+    revisions["finalization_digest"] = digest
+    return revisions
+
+
 def transcript_page(answer: Any, request: TranscriptSubscribeParams) -> dict[str, Any]:
     """Order by sequence; withhold past a gap; ``finalized`` only when contiguous."""
     events, last = transcript_events(answer, request)
+    revisions = _sealed_revisions(answer)
     delivered, missing = _contiguous(events, request.cursor)
     complete = missing is None and bool(answer.get("finalization_digest"))
     delivered = [e for e in delivered if complete or e.finalization_digest is None]
@@ -421,6 +445,7 @@ def transcript_page(answer: Any, request: TranscriptSubscribeParams) -> dict[str
         "events": [e.model_dump(mode="json") for e in delivered],
         "gap": None if missing is None else {"after": cursor, "missing": missing},
         "finalized": complete and cursor == last,
+        **revisions,
     }
 
 

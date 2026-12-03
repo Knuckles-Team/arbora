@@ -170,7 +170,7 @@ async def test_corrections_gaps_and_finalization_are_ordered(monkeypatch) -> Non
     state["events"] = [segment(1, **seal), segment(3)]
     assert [e["sequence"] for e in (await subscribe())["events"]] == []
     state["events"] = [segment(n) for n in (1, 2, 3, 4)] + [segment(5, **seal)]
-    state["digest"] = "seal"
+    state["digest"] = "a" * 64
     done = await subscribe(cursor=3)
     assert [e["sequence"] for e in done["events"]] == [4, 5]
     assert done["gap"] is None and done["finalized"] is True
@@ -386,7 +386,7 @@ def test_ordered_corrections_finalization_and_provider_routes(monkeypatch) -> No
 
     def finish():
         state["events"] += [segment(3, op="finalize", finalization_digest="seal")]
-        state["digest"] = "seal"
+        state["digest"] = "a" * 64
 
     app, polls = stream_app(monkeypatch, OPS, [correct, finish])
     with TestClient(app).websocket_connect("/ws/meetings/m1/transcript") as socket:
@@ -428,3 +428,34 @@ def test_stream_reports_a_gap_and_closes_on_refusals(monkeypatch) -> None:
         with pytest.raises(WebSocketDisconnect) as closed:
             socket.receive_json()
         assert closed.value.code == 4401
+
+
+@pytest.mark.spec("ARBORA-OPS-R980")
+async def test_transcript_page_carries_transcript_and_context_revisions(
+    monkeypatch,
+) -> None:
+    engine, state = transcript_engine(monkeypatch, [segment(1), segment(2)])
+    page = await subscribe()
+    assert page["transcript_revision"] == 2 and page["context_revision"] == 0
+    assert page["finalization_digest"] is None
+    state["digest"] = "b" * 64
+    assert (await subscribe())["finalization_digest"] == "b" * 64
+    # Arbora computes nothing: an engine answer without a revision, or with a
+    # malformed digest, is UNAVAILABLE and nothing is defaulted.
+    for broken in (
+        {"events": [], "last_sequence": 0, "context_revision": 0},
+        {"events": [], "last_sequence": 0, "transcript_revision": 1},
+        {
+            "events": [],
+            "last_sequence": 0,
+            "transcript_revision": 1,
+            "context_revision": 0,
+            "finalization_digest": "seal",
+        },
+    ):
+        engine.serve(
+            "MeetingTranscriptRead", lambda _p, answer=broken: answer, sender=SENDERS
+        )
+        with pytest.raises(OperationRefused) as refused:
+            await subscribe()
+        assert refused.value.code == "UNAVAILABLE"
