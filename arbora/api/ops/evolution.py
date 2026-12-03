@@ -16,9 +16,9 @@ import binascii
 import json
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError, model_validator
 
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
@@ -218,6 +218,70 @@ async def handle_schedules_list(
     }
 
 
+_HEX64 = r"^[0-9a-f]{64}$"
+_LABEL = Field(min_length=1, max_length=256)
+_COUNT = Field(ge=0, strict=True)
+_PROPOSAL_KEYS = (
+    "id", "stage", "digest", "revision", "subject_kind", "technique", "arm",
+    "config_digest", "source_run_ids", "trace_digests", "progress_state",
+    "coverage", "metric_window", "schema_revision",
+)  # fmt: skip
+
+
+class _Coverage(Params):
+    expected_runs: int = _COUNT
+    recorded_runs: int = _COUNT
+    missing_runs: int = _COUNT
+
+
+class _MetricWindow(Params):
+    start_ms: int = _COUNT
+    end_ms: int = _COUNT
+
+
+class ProposalItem(Params):
+    """One engine proposal row as served; nothing is defaulted (ARBORA-OPS-R981)."""
+
+    id: str
+    stage: str
+    digest: str
+    revision: int = _COUNT
+    subject_kind: str
+    technique: str | None = _LABEL
+    arm: str | None = _LABEL
+    config_digest: str | None = _LABEL
+    source_run_ids: list[str] = Field(max_length=200)
+    trace_digests: list[Annotated[str, Field(pattern=_HEX64)]] = Field(max_length=200)
+    progress_state: Literal["awaiting_runs", "measuring", "evaluated"]
+    coverage: _Coverage
+    metric_window: _MetricWindow | None
+    schema_revision: int = Field(ge=1, strict=True)
+
+    @model_validator(mode="after")
+    def _one_trace_per_run(self) -> ProposalItem:
+        if len(self.trace_digests) != len(self.source_run_ids):
+            raise ValueError("one trace digest per source run")
+        return self
+
+
+def _proposal_item(row: Any) -> dict[str, Any]:
+    """One engine proposal row after its shape check, ``stage`` served as ``state``."""
+    if not isinstance(row, Mapping):
+        raise OperationRefused("UNAVAILABLE", {"reason": "engine proposal row"})
+    try:
+        item = ProposalItem.model_validate(
+            {key: row[key] for key in _PROPOSAL_KEYS if key in row}
+        )
+    except ValidationError as error:
+        field = ".".join(map(str, error.errors()[0]["loc"]))
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": f"engine proposal {field}"}
+        ) from None
+    served = item.model_dump(mode="json")
+    served["state"] = served.pop("stage")
+    return served
+
+
 async def handle_proposals_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -229,11 +293,7 @@ async def handle_proposals_list(
     rows = answer.get("rows") if isinstance(answer, Mapping) else None
     if not isinstance(rows, list):
         raise OperationRefused("UNAVAILABLE", {"reason": "unexpected engine answer"})
-    items = [
-        {"id": row["id"], "state": row["stage"], "digest": row["digest"]}
-        for row in rows
-        if isinstance(row, Mapping)
-    ]
+    items = [_proposal_item(row) for row in rows]
     return {"value": {"items": items, "next_cursor": answer.get("next_cursor")}}
 
 

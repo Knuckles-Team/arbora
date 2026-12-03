@@ -16,6 +16,19 @@ from arbora.api.ops import evolution
 from arbora.api.registry import Effect, Registry
 
 OPS = {op.id: op for op in evolution.operations()}
+PROPOSAL_EVIDENCE: dict[str, Any] = {
+    "revision": 2,
+    "subject_kind": "skill",
+    "technique": "prompt-search",
+    "arm": "b",
+    "config_digest": "cfg-1",
+    "source_run_ids": ["run-1", "run-2"],
+    "trace_digests": ["a" * 64, "b" * 64],
+    "progress_state": "measuring",
+    "coverage": {"expected_runs": 5, "recorded_runs": 2, "missing_runs": 3},
+    "metric_window": {"start_ms": 10, "end_ms": 20},
+    "schema_revision": 1,
+}
 
 
 class _Client:
@@ -184,7 +197,7 @@ async def test_proposals_list_reaches_runner_with_tenant_and_fails_closed(
     _serve(monkeypatch, "RevisionProposalList")
     page = {
         "rows": [
-            {"id": "p1", "stage": "proposed", "digest": "d1", "subject_ref": "s"},
+            {"id": "p1", "stage": "proposed", "digest": "d1", **PROPOSAL_EVIDENCE},
         ],
         "next_cursor": "c2",
         "schema_version": 1,
@@ -196,7 +209,9 @@ async def test_proposals_list_reaches_runner_with_tenant_and_fails_closed(
     )
     assert answer == {
         "value": {
-            "items": [{"id": "p1", "state": "proposed", "digest": "d1"}],
+            "items": [
+                {"id": "p1", "state": "proposed", "digest": "d1", **PROPOSAL_EVIDENCE}
+            ],
             "next_cursor": "c2",
         }
     }
@@ -265,3 +280,45 @@ async def test_pause_requires_loops_control_and_is_idempotent(
             refusing, {"loop_id": "x"}, OPS["evolution.loops.pause"]
         )
     assert unknown.value.code == "NOT_FOUND"
+
+
+@pytest.mark.spec("ARBORA-OPS-R981")
+@pytest.mark.asyncio
+async def test_proposal_rows_carry_runs_traces_progress_and_metric_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch, "RevisionProposalList")
+    base = {"id": "p1", "stage": "proposed", "digest": "d1", **PROPOSAL_EVIDENCE}
+
+    async def listed(row: dict[str, Any]) -> Any:
+        client = _Client({"RevisionProposalList": {"rows": [row], "next_cursor": None}})
+        return await evolution.handle_proposals_list(
+            _context(client, monkeypatch),
+            {"limit": 10},
+            OPS["evolution.proposals.list"],
+        )
+
+    item = (await listed(base))["value"]["items"][0]
+    assert item["technique"] == "prompt-search" and item["arm"] == "b"
+    assert item["source_run_ids"] == ["run-1", "run-2"]
+    assert (
+        item["coverage"]["missing_runs"] == 3 and item["metric_window"]["end_ms"] == 20
+    )
+    nulls = {**base, "technique": None, "arm": None, "config_digest": None}
+    nulls["metric_window"] = None
+    assert (await listed(nulls))["value"]["items"][0]["metric_window"] is None
+    # A missing or malformed field refuses UNAVAILABLE and is never defaulted.
+    broken = [{k: v for k, v in base.items() if k != "coverage"}]
+    broken += [
+        {**base, "trace_digests": ["a" * 64]},
+        {**base, "trace_digests": ["A" * 64, "b" * 64]},
+        {**base, "progress_state": "done"},
+        {**base, "schema_revision": 0},
+        {**base, "revision": -1},
+        {**base, "source_run_ids": [f"r{n}" for n in range(201)]},
+        {**base, "technique": ""},
+    ]
+    for row in broken:
+        with pytest.raises(OperationRefused) as refused:
+            await listed(row)
+        assert refused.value.code == "UNAVAILABLE"

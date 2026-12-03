@@ -17,6 +17,7 @@ class Loops:
         self.state = {"L1": "running"}
         self.jobs: dict[str, str] = {}
         self.calls: list[str] = []
+        self.rows: list[dict[str, Any]] = []
 
     def status(self, params: dict[str, Any], principal: str) -> Any:
         self.calls.append("Loops")
@@ -24,6 +25,10 @@ class Loops:
             "instance": {"state": self.state[params["op"]["loop_id"]]},
             "transitions": [{"at_ms": 1}],
         }
+
+    def proposals(self, params: dict[str, Any], principal: str) -> Any:
+        self.calls.append("RevisionProposalList")
+        return {"rows": self.rows, "next_cursor": None}
 
     def job(self, params: dict[str, Any], principal: str) -> Any:
         op = params["op"]
@@ -44,6 +49,7 @@ def loops(served: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Loops]:  #
         {
             "Loops": engine.status,
             "AnalyticsJob": engine.job,
+            "RevisionProposalList": engine.proposals,
         },
         monkeypatch,
         {
@@ -88,3 +94,33 @@ def test_scopes_idempotent_run_and_pause(loops: tuple[Any, Loops]) -> None:
         _value(_call(http, "evolution.loops.status", {"loop_id": "L1"}))["state"]
         == "paused"
     )
+
+
+@pytest.mark.spec("ARBORA-OPS-R981")
+def test_proposal_rows_carry_runs_traces_progress_and_metric_keys(
+    loops: tuple[Any, Loops],
+) -> None:
+    http, engine = loops
+    row: dict[str, Any] = {
+        "id": "p1",
+        "stage": "proposed",
+        "digest": "d1",
+        "revision": 1,
+        "subject_kind": "skill",
+        "technique": "t",
+        "arm": "a",
+        "config_digest": "c",
+        "source_run_ids": ["r1"],
+        "trace_digests": ["0" * 64],
+        "progress_state": "evaluated",
+        "coverage": {"expected_runs": 1, "recorded_runs": 1, "missing_runs": 0},
+        "metric_window": {"start_ms": 1, "end_ms": 2},
+        "schema_revision": 1,
+    }
+    engine.rows = [row]
+    item = _value(_call(http, "evolution.proposals.list", {}))["items"][0]
+    assert item["state"] == "proposed" and item["technique"] == "t"
+    assert item["source_run_ids"] == ["r1"] and item["progress_state"] == "evaluated"
+    engine.rows = [{k: v for k, v in row.items() if k != "arm"}]
+    refused = _call(http, "evolution.proposals.list", {})
+    assert refused.status_code == 503 and "UNAVAILABLE" in refused.text
