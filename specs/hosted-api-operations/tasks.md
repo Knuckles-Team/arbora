@@ -600,3 +600,11 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T786 [US1] ARBORA-OPS-R978.1 The graph parameter selects the graph store target
 - [ ] T787 [US1] ARBORA-OPS-R978.2 One graph store handler serves both target kinds
 - [ ] T788 [US1] ARBORA-OPS-R978.3 Prove each graph store verb addresses one named graph
+- [ ] T789 [US1] ARBORA-OPS-R979 Bookmark search and export accept a text query
+- [ ] T790 [US1] ARBORA-OPS-R980 The transcript page carries the sealed revisions
+- [ ] T791 [US1] ARBORA-OPS-R981 Evolution proposal rows carry their source runs and progress
+- [ ] T792 [US1] ARBORA-OPS-R982 Usage index answers carry accounting evidence and pages
+- [ ] T793 [US1] ARBORA-OPS-R983 Serve the owner's usage query limit
+- [ ] T794 [US1] ARBORA-OPS-R984 Serve column vector bindings
+- [ ] T795 [US1] ARBORA-OPS-R985 Serve design agent discovery and artifact reads
+- [ ] T796 [US1] ARBORA-OPS-R986 Serve code explanation reads
