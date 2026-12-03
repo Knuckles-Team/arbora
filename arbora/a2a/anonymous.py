@@ -62,13 +62,15 @@ class AnonymousReadPolicy:
             raise ValueError("Explicit loopback read policy required")
         if self.tenant != "local":
             raise ValueError("Anonymous namespace is local only")
-        for value in (self.tenant, self.revision):
+        # The revision is the release version, so it may carry dots; the
+        # namespace may not.
+        for value, extra in ((self.tenant, "-_"), (self.revision, "-_.")):
             if (
                 type(value) is not str
                 or not value
                 or len(value) > 128
                 or not value.isascii()
-                or not all(c.isalnum() or c in "-_" for c in value)
+                or not all(c.isalnum() or c in extra for c in value)
             ):
                 raise ValueError("Explicit namespace and revision required")
 

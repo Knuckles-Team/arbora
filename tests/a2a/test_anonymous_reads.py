@@ -168,6 +168,13 @@ async def test_revocation_during_await_discards_result_and_cleans_capacity():
     assert owner._binding.get() is None
 
 
+def test_a_release_version_is_a_revision_and_a_dotted_namespace_is_not():
+    # The served host passes the package version (dotted) as the revision.
+    assert AnonymousReadPolicy("http://127.0.0.1:8080", "local", "0.1.11").revision
+    with pytest.raises(ValueError):
+        AnonymousReadPolicy("http://127.0.0.1:8080", "local", "0.1/11")
+
+
 def test_generic_signed_client_and_wrong_mode_are_not_native_contracts():
     policy = AnonymousReadPolicy("http://127.0.0.1:8080", "local", "revision-1")
     with pytest.raises(ValueError):
