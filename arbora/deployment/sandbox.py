@@ -24,6 +24,12 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from arbora.core.environment import inherited_environment
+from arbora.deployment.sandbox_run import (
+    RUN_FILE,
+    SandboxEvent,
+    SandboxRun,
+    SandboxState,
+)
 from arbora.identity.sandbox_principal import (
     ROLES,
     SANDBOX_TENANTS,
@@ -222,6 +228,42 @@ def resolve_engine(pinned: str | None = None, installed: str | None = None) -> s
     return pinned
 
 
+def _record(state: Path, **fields: Any) -> None:
+    """Write the one sandbox state file; ``down`` reads it to stop and clean."""
+    current = json.loads(state.read_text()) if state.exists() else {}
+    state.write_text(json.dumps({**current, **fields}))
+
+
+def _start(
+    args: argparse.Namespace,
+    engine: LocalEngine,
+    launcher: Launcher,
+    root: Path,
+    state: Path,
+) -> tuple[dict[str, Any], Any, int, Any]:
+    """The work ``up`` names: plan the binds, then start the engine and the serving process."""
+    store = Path(tempfile.mkdtemp(prefix="store-", dir=root))
+    port = args.port or _free_port()
+    webui_port = getattr(args, "webui_port", DEFAULT_WEBUI_PORT)
+    serving_port = getattr(args, "serving_port", 0) or _free_port()
+    # The state file exists from here, so a failed start is cleaned by ``down``.
+    _record(
+        state,
+        pid=os.getpid(),
+        store=str(store),
+        address=None,
+        processes=[],
+        ports=[port, serving_port, webui_port],
+    )
+    rendered = render_sandbox(engine_port=port, webui_port=webui_port)
+    bind_plan({**rendered["listeners"], "serving": f"{LOOPBACK}:{serving_port}"})
+    endpoint = engine.ensure(port, store, ("--auth-mode", "none"))
+    _record(state, address=endpoint.address)
+    serving_pid = launcher(serving_command(serving_port), rendered["environment"])
+    _record(state, processes=[serving_pid])
+    return rendered, endpoint, serving_port, serving_pid
+
+
 def up(
     args: argparse.Namespace,
     engine: LocalEngine,
@@ -234,11 +276,13 @@ def up(
     ARBORA-DEPLOY-R019: the serving process starts in the rendered no-auth
     environment on loopback with the web UI co-service enabled; its PID is
     recorded so ``down`` stops exactly that process. The summary names no secret.
+    The run follows ``SandboxRun`` (ARBORA-DEPLOY-R019.6): ``start`` before the work,
+    ``ready`` after it succeeded, ``fail`` when it raised.
     """
     resolve_engine()
     root = _root(args.root)
     state = root / STATE_FILE
-    if state.exists():
+    if state.exists() or SandboxRun.resume(root).state is not SandboxState.IDLE:
         raise SandboxPrincipalRefusal(
             "SANDBOX_PRINCIPAL_DUPLICATE", "a sandbox is already up; run down first"
         )
@@ -247,30 +291,16 @@ def up(
         pairs.append((args.second_tenant_principal, SANDBOX_TENANTS[1]))
     principals = mint_sandbox_principals(pairs, profile="sandbox", bind_host=LOOPBACK)
     root.mkdir(parents=True, exist_ok=True)
-    store = Path(tempfile.mkdtemp(prefix="store-", dir=root))
-    port = args.port or _free_port()
-    rendered = render_sandbox(
-        engine_port=port, webui_port=getattr(args, "webui_port", DEFAULT_WEBUI_PORT)
-    )
-    serving_port = getattr(args, "serving_port", 0) or _free_port()
-    bind_plan(
-        {
-            **rendered["listeners"],
-            "serving": f"{LOOPBACK}:{serving_port}",
-        }
-    )
-    endpoint = engine.ensure(port, store, ("--auth-mode", "none"))
-    serving_pid = launcher(serving_command(serving_port), rendered["environment"])
-    state.write_text(
-        json.dumps(
-            {
-                "pid": os.getpid(),
-                "store": str(store),
-                "address": endpoint.address,
-                "processes": [serving_pid],
-            }
+    run = SandboxRun(root)
+    run.apply(SandboxEvent.START)
+    try:
+        rendered, endpoint, serving_port, _ = _start(
+            args, engine, launcher, root, state
         )
-    )
+    except Exception:
+        run.apply(SandboxEvent.FAIL)
+        raise
+    run.apply(SandboxEvent.READY)
     summary = {
         "address": endpoint.address,
         "serving": f"{LOOPBACK}:{serving_port}",
@@ -301,10 +331,81 @@ def _hold() -> None:
         time.sleep(0.5)
 
 
+def _alive(pid: int) -> bool:
+    if pid <= 0:
+        return False  # not a process; kill(0, 0) would probe the whole group
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        # A terminated child that nobody has reaped yet is a zombie: it runs nothing.
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def _listening(port: int) -> bool:
+    import socket
+
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex((LOOPBACK, port)) == 0
+
+
+def teardown(
+    root: Path,
+    record: Mapping[str, Any],
+    engine: LocalEngine,
+    *,
+    terminate: Terminator = _terminate,
+    alive: Callable[[int], bool] = _alive,
+    listening: Callable[[int], bool] = _listening,
+) -> None:
+    """Stop everything in reverse start order, delete the store, then prove it is gone.
+
+    ARBORA-DEPLOY-R019.10: the processes stop last-started first, the engine stops
+    after them, the store, the state file and the run file are deleted, and a process
+    that still runs or a sandbox port that still listens refuses
+    ``SANDBOX_TEARDOWN_INCOMPLETE`` naming each one. Only the sandbox directory is
+    deleted.
+    """
+    processes = [int(pid) for pid in record.get("processes", [])]
+    for pid in reversed(processes):
+        terminate(pid)
+    if record.get("address"):
+        engine.stand_down(record["address"])
+    if record.get("store"):
+        shutil.rmtree(record["store"], ignore_errors=True)
+    (root / STATE_FILE).unlink(missing_ok=True)
+    (root / RUN_FILE).unlink(missing_ok=True)
+    remaining = [f"process {pid}" for pid in processes if alive(pid)]
+    remaining += [
+        f"port {port}" for port in record.get("ports", []) if listening(int(port))
+    ]
+    if remaining:
+        raise SandboxPrincipalRefusal(
+            "SANDBOX_TEARDOWN_INCOMPLETE", "still running: " + ", ".join(remaining)
+        )
+
+
 def down(
-    args: argparse.Namespace, engine: LocalEngine, *, terminate: Terminator = _terminate
+    args: argparse.Namespace,
+    engine: LocalEngine,
+    *,
+    terminate: Terminator = _terminate,
+    alive: Callable[[int], bool] = _alive,
+    listening: Callable[[int], bool] = _listening,
 ) -> bool:
-    """Stop the holding process, the processes ``up`` launched, and the engine; delete the store."""
+    """Stop the holding process, the processes ``up`` launched, and the engine; delete the store.
+
+    A run in ``Idle`` prints that nothing runs and applies no event
+    (ARBORA-DEPLOY-R019.6); otherwise ``stop`` precedes the teardown and ``stopped``
+    follows its proof, or ``fail`` when something remains (ARBORA-DEPLOY-R019.10).
+    """
     root = _root(args.root)
     state = root / STATE_FILE
     if not state.exists():
@@ -314,11 +415,18 @@ def down(
         with contextlib.suppress(ProcessLookupError):
             os.kill(int(record["pid"]), signal.SIGTERM)
             return True
-    for pid in record.get("processes", []):
-        terminate(int(pid))
-    engine.stand_down(record["address"])
-    shutil.rmtree(record["store"], ignore_errors=True)
-    state.unlink(missing_ok=True)
+    run = SandboxRun.resume(root)
+    if run.state is SandboxState.IDLE:
+        run = SandboxRun(root, SandboxState.FAILED)
+    run.apply(SandboxEvent.STOP)
+    try:
+        teardown(
+            root, record, engine, terminate=terminate, alive=alive, listening=listening
+        )
+    except SandboxPrincipalRefusal:
+        run.state = SandboxState.STOPPING
+        run.apply(SandboxEvent.FAIL)
+        raise
     return True
 
 
