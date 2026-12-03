@@ -368,6 +368,7 @@ async def handle_fleet_operation(
         result = await gateway.resources_read(caller, **params)
     elif op.id == "fleet.status":
         result = await gateway.status(caller, **params)
+        await _with_desired_status(context, result)
         if params.get("require_full_coverage"):
             coverage = result.get("coverage")
             if not isinstance(coverage, Mapping) or coverage.get("ok") is not True:
@@ -385,6 +386,28 @@ async def handle_fleet_operation(
     else:
         raise ValueError("unknown fleet operation")
     return {"value": result}
+
+
+async def _with_desired_status(context: Any, status: Any) -> None:
+    """Add ``desired_status`` to each connector entry from the control plane (ARBORA-OPS-R973).
+
+    The value is what the connector control plane holds, never inferred from the
+    connection state; an entry the control plane does not know, or a process with
+    no control plane bound, carries null.
+    """
+    children = status.get("children") if isinstance(status, Mapping) else None
+    if not isinstance(children, dict):
+        return
+    control = context.services.get("connector_control")
+    held: Mapping[str, str] = {}
+    if control is not None:
+        held = await control.desired_statuses(context.caller, tuple(children))
+    for name, child in children.items():
+        if isinstance(child, dict):
+            value = held.get(name)
+            child["desired_status"] = (
+                value if value in ("disabled", "enabled", "quarantined") else None
+            )
 
 
 #: The fields of one child's health a connection-state row carries. Nothing a
