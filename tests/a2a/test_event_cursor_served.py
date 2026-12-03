@@ -3,22 +3,34 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import json
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 import pytest
+from meristem.host_ports import HostPorts
 
+from arbora import agent_runs
+from arbora.api.domain.agent_host.host_port_adapters import HostPortsBinding
+from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime as mcp_runtime
-from tests.a2a._route_support import bind_route_decision, bind_run_models
+from arbora.mcp_server.host_context import compose_host_context
+from tests._support import FixedEngineHandles, run_events
+from tests.a2a._route_support import bind_route_decision_on
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
 _TOKENS = {"fixture-verified": "tenant:one", "fixture-foreign": "tenant:two"}
 
 
 def _served(
-    monkeypatch: pytest.MonkeyPatch, gate: asyncio.Event, started: asyncio.Event
+    monkeypatch: pytest.MonkeyPatch,
+    gate: asyncio.Event,
+    started: asyncio.Event,
+    scripted: FakeEngine,
 ) -> Any:
     from pydantic_ai.messages import ModelResponse, TextPart
     from pydantic_ai.models.function import FunctionModel
@@ -52,13 +64,51 @@ def _served(
         yield "the reply, "
         yield "key sk-" + "Zz9" * 8
 
-    bind_run_models(
-        monkeypatch,
-        lambda _id: FunctionModel(gated_model, stream_function=gated_stream),
+    # The host runs on the scripted engine: a host-less build would start a local one.
+    host = compose_host_context(FixedEngineHandles(scripted))
+    bind_route_decision_on(host)
+    host.runs.ports.bind(
+        HostPortsBinding(
+            HostPorts(
+                decide=functools.partial(agent_runs.decide_run, config=RuntimeConfig()),
+                models=lambda _id: FunctionModel(
+                    gated_model, stream_function=gated_stream
+                ),
+                events=run_events(scripted),
+            ),
+            None,
+        )
     )
-    bind_route_decision(monkeypatch)
-    _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False)
+    _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False, host=host)
     return mcp.http_app()
+
+
+@contextlib.asynccontextmanager
+async def _client(app: Any) -> AsyncIterator[httpx.AsyncClient]:
+    """A client over the served app with its lifespan running.
+
+    The SDK application starts its task manager and worker in the ASGI lifespan, so a
+    run is only scheduled while the server's lifespan is live, as it is in a host.
+    """
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://served"
+        ) as client:
+            yield client
+
+
+async def _until_started(started: asyncio.Event, stream: asyncio.Task[Any]) -> None:
+    """Wait for the run to start, failing with the request's own error if it ends first."""
+    waiting = asyncio.ensure_future(started.wait())
+    await asyncio.wait(
+        {waiting, stream}, timeout=30, return_when=asyncio.FIRST_COMPLETED
+    )
+    if started.is_set():
+        return
+    waiting.cancel()
+    if stream.done():
+        stream.result()  # raises the request's failure
+    raise AssertionError("the run did not start within 30 s")
 
 
 def _headers(token: str = "fixture-verified", key: str = "") -> dict[str, str]:
@@ -81,13 +131,14 @@ def _frames(text: str) -> list[tuple[str | None, dict[str, Any]]]:
     return frames
 
 
+@pytest.mark.timeout(60)  # a guard only: a run that never starts must fail, not hang
 @pytest.mark.spec("ARBORA-A2A-R001.4.1", "ARBORA-A2A-R001.2.1")
 def test_stream_disconnect_and_resubscribe_from_a_mid_cursor_get_exactly_the_rest(
     engine: FakeEngine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     message = {
         "role": "user",
         "messageId": "message-stream",
@@ -96,9 +147,7 @@ def test_stream_disconnect_and_resubscribe_from_a_mid_cursor_get_exactly_the_res
     }
 
     async def scenario() -> dict[str, Any]:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             card = (
                 await client.get("/.well-known/agent-card.json", headers=_headers())
             ).json()
@@ -110,7 +159,7 @@ def test_stream_disconnect_and_resubscribe_from_a_mid_cursor_get_exactly_the_res
                     json=_rpc("message/stream", {"message": message}),
                 )
             )
-            await started.wait()
+            await _until_started(started, stream)
             stream.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await stream
@@ -202,7 +251,7 @@ def test_message_stream_sends_then_streams_the_events_in_order(
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     message = {
         "role": "user",
         "messageId": "message-stream-2",
@@ -211,9 +260,7 @@ def test_message_stream_sends_then_streams_the_events_in_order(
     }
 
     async def scenario() -> httpx.Response:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             return await client.post(
                 "/a2a",
                 headers=_headers(key="stream-2"),

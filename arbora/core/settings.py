@@ -1228,7 +1228,7 @@ class RuntimeConfig:
                 self._owned[name] = build()
             return self._owned[name]
 
-    def setting(self, key: str) -> Any:
+    def value_of(self, key: str) -> Any:
         """One setting by its environment name: an override, else the declared field.
 
         A key that is no declared field reads the environment as text.

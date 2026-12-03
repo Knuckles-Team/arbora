@@ -30,6 +30,7 @@ def broker_fixture(monkeypatch, synthetic_signing_key):
         auth_jwt_audience="fixture",
         kg_policy_version="fixture-policy",
         auth_jwt_algorithms=["RS256"],
+        identity_group_capability_map={},
     )
     monkeypatch.setattr(settings, "security_settings", lambda _config: config)
     key = RSAKey.import_key(synthetic_signing_key)

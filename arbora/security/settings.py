@@ -33,7 +33,7 @@ DEFAULT_JWT_ALGORITHMS: tuple[str, ...] = (
 
 def _raw(config: RuntimeConfig, key: str) -> Any:
     """The value of ``key`` through the host's own configuration view."""
-    value = config.setting(key)
+    value = config.value_of(key)
     if isinstance(value, (list, dict)):
         return json.dumps(value)
     return value
@@ -97,7 +97,7 @@ def security_settings(config: RuntimeConfig) -> SecuritySettings:
         deployment_profile=_text(config, "DEPLOYMENT_PROFILE") or "tiny",
         graph_service_endpoints=_list(config, "GRAPH_SERVICE_ENDPOINTS") or None,
         identity_group_capability_map=_mapping(config, "IDENTITY_GROUP_CAPABILITY_MAP"),
-        engine_breaker_cooldown=float(config.setting("ENGINE_BREAKER_COOLDOWN")),
+        engine_breaker_cooldown=float(config.value_of("ENGINE_BREAKER_COOLDOWN")),
         oidc_tls_profile=_text(config, "OIDC_TLS_PROFILE"),
         oidc_tls_profile_ref=_text(config, "OIDC_TLS_PROFILE_REF"),
         oidc_http_allowed_private_hosts=_list(

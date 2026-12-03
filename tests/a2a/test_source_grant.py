@@ -219,6 +219,11 @@ async def test_agents_run_binds_the_resolved_grant_for_the_admission(
     monkeypatch.setattr(
         "arbora.security.session.use_session", lambda _session: nullcontext()
     )
+
+    async def attested(*_args: Any, **_kw: Any) -> None:
+        """The run's skill attestation reads the engine library; it is proven elsewhere."""
+
+    monkeypatch.setattr(agents, "_attest_run", attested)
     await agents.handle_agent(
         context,
         {"message": {"kind": "message", "metadata": {"source_grant": {"x": 1}}}},

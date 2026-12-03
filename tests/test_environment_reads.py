@@ -91,13 +91,17 @@ def test_every_table_row_names_its_type_default_secret_flag_and_owner_row() -> N
 def test_a_tool_family_toggle_is_a_declared_pattern_with_a_fixed_shape(
     monkeypatch,
 ) -> None:
-    assert env.read_env("CMDBTOOL", True) is True
+    families = ("cmdb",)
+    assert env.read_tool_family_toggle("CMDBTOOL", families) is True
     monkeypatch.setenv("CMDBTOOL", "false")
-    assert env.read_env("CMDBTOOL", True) is False
-    for refused in ("cmdbtool", "CMDB_TOOLS", "1TOOL"):
+    assert env.read_tool_family_toggle("CMDBTOOL", families) is False
+    for refused in ("cmdbtool", "CMDB_TOOLS", "1TOOL", "OTHERTOOL"):
         with pytest.raises(EnvironmentRefusal) as raised:
-            env.read_env(refused)
+            env.read_tool_family_toggle(refused, families)
         assert raised.value.code == "ENV_UNDECLARED_READ"
+    # The generic reader never accepts a toggle: only the tools module being built may.
+    with pytest.raises(EnvironmentRefusal):
+        env.read_env("CMDBTOOL", True)
 
 
 @pytest.mark.spec("ARBORA-HOST-R010.2")

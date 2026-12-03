@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
@@ -39,13 +39,15 @@ from arbora.fleet import shared_multiplexer
 from arbora.fleet.state import FleetState
 from arbora.mcp_server import runtime
 from arbora.mcp_server.composition import install_gateway_application
+from arbora.mcp_server.fleet_composition import LateFleetGateway, session_key
 from arbora.mcp_server.harness_ports import build_host_ports
 from arbora.mcp_server.host_context import compose_host_context
+from arbora.mcp_server.registration import FleetMCPBinding, register_mcp_tools
 from arbora.mcp_server.served_invocation import (
     compose_served_invocation,
     refused_fleet_effect,
 )
-from arbora.mcp_server.server import _attach_fleet_runtime
+from arbora.mcp_server.server import _attach_fleet_runtime, _bind_served_fleet
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
 from arbora.run_origin import RunOriginRegistry
 from arbora.security import request_identity
@@ -54,11 +56,7 @@ from arbora.security.key_cache import JwksCache
 from arbora.security.session import use_session
 from tests._support import FixedEngineHandles
 from tests.browser_control.test_browser_control_service import _setup
-from tests.browser_control.test_browser_proposals import (
-    _registered,
-    _request,
-    _response,
-)
+from tests.browser_control.test_browser_proposals import _request, _response
 from tests.fleet.test_attended_proposal_effect_owner import EffectClient
 from tests.test_served_operation_api import FakePool
 
@@ -66,6 +64,17 @@ from tests.test_served_operation_api import FakePool
 _PORTS: Any = None
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-FLEET-R015")]
+
+
+@contextmanager
+def _registered(browser: Any, service: Any) -> Iterator[None]:
+    """Attach the service to the served host's own browser-control state."""
+    browser.register(service)
+    browser.bind_owner(service)
+    try:
+        yield
+    finally:
+        browser.unregister(service)
 
 
 def _isolate_registration(monkeypatch: pytest.MonkeyPatch, client: Any) -> None:
@@ -106,7 +115,10 @@ async def _served(
         graph=session.graph,
         process_session=lambda: session,
         action_policies=ActionPolicies(),
-        bindings={"browser_control": partial(dispatch_browser_operation, host.browser)},
+        bindings={
+            "browser_control": partial(dispatch_browser_operation, host.browser),
+            "fleet_gateway": LateFleetGateway(),
+        },
         fleet_effect=refused_fleet_effect,
     )
     fleet = FleetState()
@@ -123,8 +135,17 @@ async def _served(
     )
     for middleware in middlewares:
         mcp.add_middleware(middleware)
-    mux = _attach_fleet_runtime(
-        mcp, DeferredFleetCatalogReader(), fleet, host.authority
+    reader = DeferredFleetCatalogReader()
+    mux = _attach_fleet_runtime(mcp, reader, fleet, host.authority)
+    # The served host attaches the six verbs once the fleet gateway is bound
+    # (ARBORA-OPS-R035.2); the journey drives the same path.
+    _bind_served_fleet(invocation, mux, reader)
+    late = invocation.services.runtime.bindings["fleet_gateway"]
+    assert isinstance(late, LateFleetGateway) and late.ops is not None
+    projection = host.caches.tools.projection
+    assert projection is not None
+    await register_mcp_tools(
+        mcp, mux, FleetMCPBinding(projection, late.ops, session_key)
     )
     events: list[Any] = []
     # The served host's record, with the plan decision and the event sink the
@@ -147,7 +168,7 @@ async def _served(
     try:
         async with mcp._lifespan_manager():
             with use_actor(session.actor), use_session(session):
-                yield session, events, host.caches.tools
+                yield session, events, host
     finally:
         await mux.aclose()
 
@@ -258,7 +279,9 @@ async def _assert_replays(
     assert len(sent) == before
 
 
-async def _journey(session: Any, label: str, mutation: bool, cancel: bool) -> None:
+async def _journey(
+    session: Any, browser: Any, label: str, mutation: bool, cancel: bool
+) -> None:
     service, connection, engine, sent, tool = await _setup(session, mutation=mutation)
     model = _Model(_request(session, tool).model_dump(mode="json"), label, not cancel)
     _PORTS.bind(
@@ -267,7 +290,7 @@ async def _journey(session: Any, label: str, mutation: bool, cancel: bool) -> No
         )
     )
     run_id = "journey-" + label
-    with _registered(service):
+    with _registered(browser, service):
         task = asyncio.create_task(_run(session, run_id))
         try:
             if cancel:
@@ -292,8 +315,8 @@ async def test_actual_agent_journal_consent_replay_cancel_and_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with monkeypatch.context() as scoped:
-        async with _served(scoped) as (session, events, tools):
-            helpers = webui_mcp_delegation_helpers(tools)
+        async with _served(scoped) as (session, events, host):
+            helpers = webui_mcp_delegation_helpers(host.caches.tools)
             inventory = await helpers["list_mcp_server_tools"](server_name="arbora")
             assert {"find", "act"} <= {item["name"] for item in inventory}
             refused = await helpers["call_mcp_tool"](
@@ -307,5 +330,5 @@ async def test_actual_agent_journal_consent_replay_cancel_and_lifecycle(
                 ("mutation", True, False),
                 ("cancelled", False, True),
             ):
-                await _journey(session, label, mutation, cancel)
+                await _journey(session, host.browser, label, mutation, cancel)
             assert any(event["type"] == "tool_call" for event in events)

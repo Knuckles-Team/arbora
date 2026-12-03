@@ -86,7 +86,11 @@ class _Engine:
 
     def __init__(self, *, status_fails: bool = False) -> None:
         self.calls: list[str] = []
+        # The onboarding pass reads the pack status once to check the projection
+        # (ARBORA-FLEET-R041.19); the outage this double models is the approval's
+        # head read after it, so the first status read is always served.
         self.status_fails = status_fails
+        self.status_reads = 0
         engine = self
 
         class _Client:
@@ -95,7 +99,8 @@ class _Engine:
                 name = op.get("op") if isinstance(op, dict) else None
                 engine.calls.append(f"{method}.{name}")
                 if method == "ConnectorPack" and name == "status":
-                    if engine.status_fails:
+                    engine.status_reads += 1
+                    if engine.status_fails and engine.status_reads > 1:
                         raise ConnectionError("engine unreachable")
                     return engine.status()
                 if method == "ConnectorPack" and name == "approve_source":

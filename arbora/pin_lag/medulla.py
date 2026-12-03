@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Iterable
+from types import ModuleType
 from typing import Any
 
 from arbora.pin_lag.unavailable import PinLagUnavailable
@@ -49,6 +50,7 @@ from arbora.pin_lag.unavailable import PinLagUnavailable
 __all__ = [
     "ADMISSION_MODELS",
     "AUTONOMY_MODELS",
+    "autonomy_models",
     "AGENT_RUN_DELEGATION_FIELDS",
     "CLAIM_IDENTITY_FIELDS",
     "agent_run_delegation_served",
@@ -147,6 +149,19 @@ def missing_model(names: Iterable[str]) -> str | None:
     from medulla.generated import models
 
     return next((name for name in names if not hasattr(models, name)), None)
+
+
+def autonomy_models() -> ModuleType:
+    """The engine model module once it declares the autonomy shapes, else name the first missing.
+
+    ``AutonomyRequest``, ``IrreversibilityClass`` and ``FamilyAnswerAutonomy`` are engine
+    ``main`` shapes the pinned release lacks (R867), so its typed module has no such
+    attributes; reading them goes through this check instead of an unchecked access.
+    """
+    from medulla.generated import models
+
+    require_models(AUTONOMY_MODELS)
+    return models
 
 
 def require_models(names: Iterable[str]) -> None:

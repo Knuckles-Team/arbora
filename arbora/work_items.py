@@ -488,6 +488,7 @@ __all__ = [
     "SPEC_ROW",
     "cas_work_item_metadata",
     "list_work_items",
+    "native_owner_graph",
     "set_priority_bucket",
     "TERMINAL_WORK_ITEM_STATUSES",
     "cancel_work_item",

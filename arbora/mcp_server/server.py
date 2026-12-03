@@ -444,11 +444,11 @@ def mcp_server(
 
     enforce_startup()  # refuses before any listener, child process or engine call
     startup_args = parse_serving_options(create_mcp_parser)
-    validate_startup(startup_args, RuntimeConfig())
     early_session = None
     from arbora.mcp_server.host_context import build_host_context
 
     host_context = build_host_context()
+    validate_startup(startup_args, host_context.config)
     _require_browser_identity_factory(
         host_context.config, browser_boundary_factory, invocation
     )

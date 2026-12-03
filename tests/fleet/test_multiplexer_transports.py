@@ -73,7 +73,7 @@ def transports(monkeypatch):
     monkeypatch.setattr(
         _mod_child_transport, "sse_client", _fake_client(("r", "w"), rec["sse"])
     )
-    monkeypatch.setattr(mod, "ClientSession", _FakeSessionCM)
+    monkeypatch.setattr(_mod_child_transport, "ClientSession", _FakeSessionCM)
     return rec
 
 

@@ -196,15 +196,16 @@ def test_one_request_traverses_discovery_to_skill(sdk: Any) -> None:
 @pytest.mark.spec("ARBORA-FLEET-R027.4")
 def test_denials_have_no_effect(sdk: Any) -> None:
     cases = {
-        "SKILL_NOT_FOUND": {"skills": ()},
-        "PRODUCER_UNAVAILABLE": {"down": True},
-        "SCHEMA_INCOMPATIBLE": {"decision": replace(DECISION, schema_digest="z" * 64)},
-        "CROSS_TENANT_RECEIPT": {"decision": replace(DECISION, tenant="tenant:two")},
-        "TOOL_NOT_APPROVED": {"decision": replace(DECISION, approved_tools=())},
+        "SKILL_NOT_FOUND": Probe(skills=()),
+        "PRODUCER_UNAVAILABLE": Probe(down=True),
+        "SCHEMA_INCOMPATIBLE": Probe(
+            decision=replace(DECISION, schema_digest="z" * 64)
+        ),
+        "CROSS_TENANT_RECEIPT": Probe(decision=replace(DECISION, tenant="tenant:two")),
+        "TOOL_NOT_APPROVED": Probe(decision=replace(DECISION, approved_tools=())),
     }
     assert set(cases) == set(REFUSALS)
-    for code, over in cases.items():
-        probe = Probe(**over)
+    for code, probe in cases.items():
         service, adapter, journal = _service(sdk, probe)
         with pytest.raises(ProvisionFlowRefused) as refused:
             service.for_work_item(VIEW, request("deny", 1))

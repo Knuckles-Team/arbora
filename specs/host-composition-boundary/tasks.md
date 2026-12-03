@@ -195,6 +195,7 @@
 - [ ] T195 [US1] ARBORA-HOST-R040.2 One HostPorts record replaces the register calls. Size: M, 1 PR, 5 hours.
 - [ ] T196 [US1] ARBORA-HOST-R040.3 HTTP client and proxy builders use the collapsed functions. Size: S, 1 PR, 3 hours.
 - [ ] T197 [US1] ARBORA-HOST-R040.4 Fresh-install boot proof. Size: S, 1 PR, 2 hours.
+- [ ] T204 [US1] ARBORA-HOST-R040.5 The native toolset serves the flag and friction tools. Size: S, 1 PR, 2 hours.
 - [ ] T198 [US1] ARBORA-HOST-R041 The shared state-machine census runs in staged mode. Size: S, 1 PR, 1 h
 - [ ] T199 [US1] ARBORA-HOST-R037.1 Onboarding records the release the connector serves. Size: M, 1 PR, 3 hours.
 - [ ] T200 [US1] ARBORA-HOST-R037.2 A release that does not match the index is not recorded. Size: S, 1 PR, 1 hour.

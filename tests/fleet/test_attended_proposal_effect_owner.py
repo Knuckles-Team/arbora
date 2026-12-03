@@ -20,7 +20,6 @@ from arbora.browser_control.browser_control_client import (
     ControlResultStatus,
 )
 from arbora.browser_control.browser_control_runtime import dispatch_browser_operation
-from arbora.browser_control.browser_state import BrowserState
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.served_invocation import (
     compose_served_invocation,
@@ -34,6 +33,7 @@ from arbora.security.operation_result import OpError, OpResult
 from arbora.security.session import use_session
 from tests.browser_control.test_browser_control_service import _setup
 from tests.browser_control.test_browser_proposals import (
+    _BROWSER,
     _registered,
     _request,
     _response,
@@ -163,9 +163,7 @@ def _composed_authority(
         graph=session.graph,
         process_session=lambda: session,
         action_policies=ActionPolicies(),
-        bindings={
-            "browser_control": partial(dispatch_browser_operation, BrowserState())
-        },
+        bindings={"browser_control": partial(dispatch_browser_operation, _BROWSER)},
         fleet_effect=refused_fleet_effect,
     )
     return session, client, invocation.services

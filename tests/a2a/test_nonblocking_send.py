@@ -3,22 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import time
 from typing import Any
 
 import httpx
 import pytest
+from meristem.host_ports import HostPorts
 
+from arbora import agent_runs
+from arbora.api.domain.agent_host.host_port_adapters import HostPortsBinding
+from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime as mcp_runtime
-from tests.a2a._route_support import bind_route_decision, bind_run_models
+from arbora.mcp_server.host_context import compose_host_context
+from tests._support import FixedEngineHandles, run_events
+from tests.a2a._route_support import bind_route_decision_on
 from tests.a2a._support import streaming_model
+from tests.a2a.test_event_cursor_served import _client
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
 #: The TUI's A2A read timeout. A turn must not hold the request past it.
 CLIENT_READ_TIMEOUT_S = 30.0
 
 
-def _served_app(monkeypatch: pytest.MonkeyPatch, run_seconds: float) -> Any:
+def _served_app(
+    monkeypatch: pytest.MonkeyPatch, run_seconds: float, scripted: FakeEngine
+) -> Any:
     from pydantic_ai.messages import ModelResponse, TextPart
 
     from arbora.security import request_identity
@@ -44,9 +54,20 @@ def _served_app(monkeypatch: pytest.MonkeyPatch, run_seconds: float) -> Any:
         await asyncio.sleep(run_seconds)
         return ModelResponse(parts=[TextPart("long turn done")])
 
-    bind_run_models(monkeypatch, lambda _id: streaming_model(slow_model))
-    bind_route_decision(monkeypatch)
-    _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False)
+    # The host runs on the scripted engine: a host-less build would start a local one.
+    host = compose_host_context(FixedEngineHandles(scripted))
+    bind_route_decision_on(host)
+    host.runs.ports.bind(
+        HostPortsBinding(
+            HostPorts(
+                decide=functools.partial(agent_runs.decide_run, config=RuntimeConfig()),
+                models=lambda _id: streaming_model(slow_model),
+                events=run_events(scripted),
+            ),
+            None,
+        )
+    )
+    _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False, host=host)
     return mcp.http_app()
 
 
@@ -108,12 +129,10 @@ def test_non_blocking_send_outlives_the_client_read_timeout(
 ) -> None:
     """A 31 s turn: ``message/send`` answers at once; ``tasks/get`` follows it."""
     run_seconds = CLIENT_READ_TIMEOUT_S + 1.0
-    app = _served_app(monkeypatch, run_seconds)
+    app = _served_app(monkeypatch, run_seconds, engine)
 
     async def scenario() -> tuple[float, dict[str, Any], list[str], float]:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             started = time.monotonic()
             response = await asyncio.wait_for(
                 client.post(
@@ -148,12 +167,10 @@ def test_send_without_blocking_false_keeps_blocking(
     monkeypatch: pytest.MonkeyPatch,
     configuration: dict[str, Any] | None,
 ) -> None:
-    app = _served_app(monkeypatch, 0.0)
+    app = _served_app(monkeypatch, 0.0, engine)
 
     async def scenario() -> dict[str, Any]:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             response = await client.post(
                 "/a2a",
                 headers=_headers("blocking-1"),
@@ -173,12 +190,10 @@ def test_unknown_send_configuration_is_refused_before_admission(
     engine: FakeEngine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app = _served_app(monkeypatch, 0.0)
+    app = _served_app(monkeypatch, 0.0, engine)
 
     async def scenario() -> dict[str, Any]:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as client:
+        async with _client(app) as client:
             response = await client.post(
                 "/a2a",
                 headers=_headers("bad-config-1"),

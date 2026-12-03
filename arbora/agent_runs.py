@@ -56,6 +56,7 @@ __all__ = [
     "decide_run",
     "ignore_event",
     "keep_plan",
+    "native_run_scope",
     "record_run_event",
     "resolve_model",
     "run_config",
@@ -705,18 +706,21 @@ class AgentRunPort:
             kwargs["stream_observer"] = observer
         from arbora.api.domain.agent_host.usage_ledger import LEDGER, flush_usage
 
-        LEDGER.bind(
-            request.run_id,  # type: ignore[arg-type]
-            tenant=str(getattr(session, "tenant", "") or ""),
-            principal=str(getattr(session, "principal", "") or ""),
-        )
+        usage_run_id = request.run_id
+        if usage_run_id is not None:
+            LEDGER.bind(
+                usage_run_id,
+                tenant=str(getattr(session, "tenant", "") or ""),
+                principal=str(getattr(session, "principal", "") or ""),
+            )
         try:
             with self._origins.agent_run_origin_scope(
                 session, request.agent_name, request.run_id
             ):
                 result = await self._executor.execute_agent(request, **kwargs)
         finally:
-            await flush_usage(request.run_id)  # type: ignore[arg-type]
+            if usage_run_id is not None:
+                await flush_usage(usage_run_id)
         finished = AgentExecutionResult(
             run_id=result.run_id,
             output=result.output,

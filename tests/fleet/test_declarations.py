@@ -105,7 +105,10 @@ def test_research_mappings_resolve_from_the_captured_declaration() -> None:
         held, "web-mcp", _pack({"schema_mappings": {"Document": {}, "Chunk": {}}})
     )
     _require_declared_mappings(held, "web-mcp")  # both declared
+    # The engine's EnrichDocument makes the chunks: only Document must be declared.
     _remember_declaration(held, "web-mcp", _pack({"schema_mappings": {"Document": {}}}))
+    _require_declared_mappings(held, "web-mcp")
+    _remember_declaration(held, "web-mcp", _pack({"schema_mappings": {"Chunk": {}}}))
     with pytest.raises(OperationRefused):
         _require_declared_mappings(held, "web-mcp")
     held.remember("web-mcp", None)

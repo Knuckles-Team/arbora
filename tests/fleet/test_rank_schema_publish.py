@@ -15,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from arbora.api.domain.fleet.ranking import QUESTION_IDS, HostRanking
+from arbora.api.domain.fleet.ranking import QUESTION_IDS
 from arbora.api.task_plan_schema import catalog_rank_pins, publish_at_startup, rank_pin
-from arbora.mcp_server.host_context import bind_ranking
+from arbora.mcp_server.host_context import bind_ranking, build_host_context
 from tests.fleet.test_ranking_served import (
     PRINCIPAL,
     TENANT,
@@ -98,7 +98,7 @@ def test_publish_once_per_tenant_then_find_ranks_through_the_engine(
     assert dependency["component_id"] == "decide.schema.catalog.operation_rank"
 
     engine = LoopbackEngine(order=lambda ids: list(reversed(ids)))
-    host: Any = SimpleNamespace(fleet=SimpleNamespace(ranking=HostRanking()))
+    host = build_host_context()
     bind_ranking(
         host,
         SimpleNamespace(

@@ -202,7 +202,7 @@ async def test_orphan_refusal_marks_contract_rejected_and_admits_no_tools(
     assert record["counts"]["contract_state"] == "contract_rejected"
     assert "surface_gap" in record
     # another connector in the same pass is unaffected
-    report = types.SimpleNamespace(failed={}, onboarded=[], renewed=[], surfaces={})
+    report = onboarding_module.OnboardingReport()
     other = FleetEndpoint("other", "http://o/mcp")
     onboarding2, _ = make_onboarding([_counted_pack(), _counted_pack()], monkeypatch)
     monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
@@ -299,7 +299,7 @@ async def test_pass_longer_than_authority_lifetime_renews_between_imports(
         for f in ("engine", "session", "declarations", "action_policies", "capture")
     }
     onboarding = RecordingOnboarding(**fields, authority=authority)
-    report = types.SimpleNamespace(failed={}, onboarded=[], renewed=[], surfaces={})
+    report = onboarding_module.OnboardingReport()
     monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
     other = FleetEndpoint("other", "http://o/mcp")
 

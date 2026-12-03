@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
+from arbora.access.action_policy import ActionPolicies
 from arbora.api.domain.fleet.engine_admission import EngineAdmission
+from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingStepRefused
 from arbora.fleet.onboarding_capture import FleetEndpoint
@@ -72,7 +74,8 @@ class _Onboarding(FleetOnboarding):
     async def _check_projection(self, connector: str) -> None:
         return None
 
-    events: list[str]
+    #: Rebound by each ``_Stack``: the frozen, slotted base dataclass refuses instance writes.
+    events: ClassVar[list[str]]
 
     async def _import_pack(self, endpoint: Any, pack: Any) -> None:
         self.events.append("import")
@@ -103,12 +106,12 @@ class _Stack:
                 )
             ),
             session=SimpleNamespace(graph="g", tenant="tenant-a"),
-            declarations=SimpleNamespace(remember=lambda *a: None),
-            action_policies=SimpleNamespace(),
+            declarations=Declarations(),
+            action_policies=ActionPolicies(),
             capture=capture,
             definition_admission=self.admission,
         )
-        self.onboarding.events = self.events  # type: ignore[attr-defined]
+        _Onboarding.events = self.events
         monkeypatch.setattr(
             "arbora.fleet.onboarding._remember_declaration", lambda *a: None
         )
@@ -145,6 +148,7 @@ async def test_receipt_names_consumed_definition(monkeypatch) -> None:
     assert "DefinitionAdmissionReceipt" in ntriples
     assert '"dec-1"' in ntriples  # the engine decision id
     assert "inputSchema" not in ntriples and "properties" not in ntriples  # no body
+    assert stack.admission.generation.definitions is not None
     receipt = stack.admission.generation.definitions["tool:crm-mcp/lookup"]
     assert receipt.version == "1.1.0"
 
@@ -194,9 +198,7 @@ async def test_missing_engine_shape_refuses_unavailable(monkeypatch) -> None:
 
     from arbora.api.domain.fleet import engine_admission
 
-    monkeypatch.setattr(
-        engine_admission, "pin_lag", SimpleNamespace(guard_skill_upgrade=lacking)
-    )
+    monkeypatch.setattr(engine_admission.pin_guards, "guard_skill_upgrade", lacking)
     stack.pack = _pack("1.1.0", {"q": {"type": "string"}})
     with pytest.raises(OnboardingStepRefused) as refused:
         await stack.run()
