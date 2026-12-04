@@ -4,7 +4,7 @@ These tests do not qualify a deployed credential issuer or durable provider.
 """
 
 import asyncio
-from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
@@ -49,6 +49,23 @@ def composed(monkeypatch, *, scopes=frozenset({"example:write"})):
     return value, effect, audit, journal, admitted
 
 
+def _host() -> Any:
+    """The real host composition with this test's A2A service, policy and browser state."""
+    from dataclasses import replace
+
+    from arbora.mcp_server.host_context import compose_host_context
+    from tests._support import FixedEngineHandles
+
+    host = compose_host_context(FixedEngineHandles(None))
+    service = A2AService(authority=Authority(), router=Router(), config=RuntimeConfig())
+    return replace(
+        host,
+        runs=replace(host.runs, a2a=service),
+        policy=PolicyState(),
+        browser=BrowserState(),
+    )
+
+
 def mount_a2a(monkeypatch, value):
     from arbora.browser_control import mcp as browser_mcp
     from arbora.mcp_server.backing import arbora_surface
@@ -58,21 +75,12 @@ def mount_a2a(monkeypatch, value):
         arbora_surface, "register_arbora_surface", lambda _mcp, **_kwargs: served
     )
     monkeypatch.setattr(
-        browser_mcp, "register_browser_control_tools", lambda _, __: None
+        browser_mcp, "register_browser_control_tools", lambda _, __, ___: None
     )
     runtime._register_graph_tool_surface(
         served,
         invocation=value,
-        host=SimpleNamespace(
-            runs=SimpleNamespace(
-                a2a=A2AService(
-                    authority=Authority(), router=Router(), config=RuntimeConfig()
-                )
-            ),
-            policy=PolicyState(),
-            caches=build_host_caches(RuntimeConfig()),
-            browser=BrowserState(),
-        ),
+        host=_host(),
     )
     return served.http_app()
 

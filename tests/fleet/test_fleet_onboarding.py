@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet import onboarding as _onboarding_module
 from arbora.fleet import onboarding_capture as _onboarding_capture
 from arbora.fleet import onboarding_service as _onboarding_service
@@ -533,6 +534,8 @@ def test_missing_child_credential_reports_once(
 
 
 class _Mux:
+    fleet = SimpleNamespace(config=RuntimeConfig())
+
     def __init__(self, catalog: dict[str, Any], error: Exception | None = None):
         self.catalog = catalog
         self.error = error

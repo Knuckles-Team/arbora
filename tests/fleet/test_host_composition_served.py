@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet import onboarding_service as _onboarding_service
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission
@@ -69,7 +70,7 @@ def booted(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> dict[str, Any]:
         gateway=GatewayState(),
         engine=_engine(),
         session=SimpleNamespace(graph="g", tenant="t"),
-        multiplexer=SimpleNamespace(),
+        multiplexer=SimpleNamespace(fleet=SimpleNamespace(config=RuntimeConfig())),
         virtual_catalog=SimpleNamespace(),
         declarations=Declarations(),
         action_policies=ActionPolicies(),
@@ -126,7 +127,7 @@ def _boot_with(monkeypatch: pytest.MonkeyPatch, **extra: Any) -> Any:
         gateway=GatewayState(),
         engine=_engine(),
         session=SimpleNamespace(graph="g", tenant="t"),
-        multiplexer=SimpleNamespace(),
+        multiplexer=SimpleNamespace(fleet=SimpleNamespace(config=RuntimeConfig())),
         virtual_catalog=SimpleNamespace(),
         declarations=Declarations(),
         action_policies=ActionPolicies(),

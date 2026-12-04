@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_composition import compose_multiplexer_ops
 from arbora.fleet.feeds import FEED_INTAKE, FeedEventRejected, FeedIntake
 
@@ -18,6 +19,8 @@ class _Reader:
 
 
 class _Mux:
+    fleet = SimpleNamespace(config=RuntimeConfig())
+
     _probe_cache: dict[str, Mapping[str, Any]] = {}
 
     def status_snapshot(self) -> Mapping[str, Any]:
