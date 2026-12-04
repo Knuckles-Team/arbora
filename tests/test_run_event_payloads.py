@@ -67,7 +67,9 @@ def read(records: list[dict[str, Any]], status: str = "succeeded") -> Any:
 
 
 @pytest.mark.parametrize("character", ["a", "漢", "\x00", "😀", '"'])
-@pytest.mark.parametrize("status", ["completed", "stopped"])
+@pytest.mark.parametrize(
+    "status", ["completed", "stopped_requested", "stopped_budget", "stopped_cancelled"]
+)
 def test_maximum_reply_roundtrips_without_mutating_event(
     monkeypatch: pytest.MonkeyPatch, character: str, status: str
 ) -> None:

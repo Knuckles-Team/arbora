@@ -55,6 +55,13 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _replying_status(status: Any, *, allow_absent: bool = False) -> bool:
+    """Whether a run's result status is one whose terminal event carries a reply."""
+    from arbora.agent_runs import replying_run_statuses
+
+    return (status is None and allow_absent) or status in replying_run_statuses()
+
+
 class TaskProjection:
     """Projects a stored WorkItem and its reply to the A2A task shape.
 
@@ -192,7 +199,7 @@ class TaskProjection:
             and type(error["max_bytes"]) is int
             and error["max_bytes"] == MAX_RUN_EVENT_PAYLOAD_BYTES
             and isinstance(error["code"], str)
-            and event.get("status") in (None, "completed", "stopped")
+            and _replying_status(event.get("status"), allow_absent=True)
             and error["code"] in {"payload_too_large", "payload_serialization_failed"}
         ):
             raise RuntimeError("durable A2A reply is unavailable")
@@ -208,7 +215,7 @@ class TaskProjection:
             and event.get("run_id") == task_id
             and isinstance(result, dict)
             and result.get("run_id") == task_id
-            and result.get("status") in {"completed", "stopped"}
+            and _replying_status(result.get("status"))
             and isinstance(result.get("output"), str)
         ):
             raise RuntimeError("durable A2A reply is unavailable")

@@ -447,11 +447,21 @@ def canonical_run_statuses() -> tuple[str, ...]:
     """The closed run status set of the harness run machine (ARBORA-OPS-R900).
 
     Arbora owns no run machine and no second vocabulary: the set is the harness
-    ``RunStatus`` (``Pending``, ``Running``, ``Completed``, ``Stopped``, ``Failed``).
+    ``RunStatus`` (``Pending``, ``Running``, ``Cancelling``, ``Completed``, ``Failed``
+    and the three ``Stopped*`` terminals that carry the stop reason).
     """
     from meristem.graph.state import RunStatus
 
     return tuple(map(attrgetter("value"), RunStatus))
+
+
+def replying_run_statuses() -> frozenset[str]:
+    """The terminal statuses whose result carries a reply: completed or stopped, any reason."""
+    return frozenset(
+        status
+        for status in canonical_run_statuses()
+        if status == "completed" or status.startswith("stopped")
+    )
 
 
 class UnknownRunStatus(ValueError):

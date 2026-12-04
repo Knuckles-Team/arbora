@@ -4,21 +4,19 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import get_args
 
 import pytest
+from meristem.graph.state import RunStatus
 
 from arbora import agent_runs
 from arbora.agent_runs import UnknownRunStatus, canonical_run_status
 
-CANONICAL = ("pending", "running", "completed", "stopped", "failed")
+CANONICAL = tuple(status.value for status in RunStatus)
 
 
 @pytest.mark.spec("ARBORA-OPS-R900")
 def test_status_comes_from_the_canonical_state_and_unknown_is_refused() -> None:
-    from meristem.graph.state import RunStatus
-
-    assert agent_runs.canonical_run_statuses() == tuple(get_args(RunStatus))
+    assert agent_runs.canonical_run_statuses() == CANONICAL
     with pytest.raises(UnknownRunStatus) as refused:
         canonical_run_status("paused", "running")
     assert refused.value.code == "RUN_STATUS_UNKNOWN"
