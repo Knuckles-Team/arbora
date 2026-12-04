@@ -226,7 +226,7 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={"a2a": a2a},
+        bindings={"a2a": a2a, "engine": lambda: client},
         fleet_effect=refused_fleet_effect,
     )
     host = build_host_context()
