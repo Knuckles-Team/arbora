@@ -926,7 +926,8 @@ def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     return anonymous_a2a_provider(
         origin=f"http://{host}:{port}",
         graph=graph,
-        revision=__version__,
+        # The policy revision is a bare token: a dotted release version is not one.
+        revision=__version__.replace(".", "-"),
         connect=connect,
         config=settings,
     )
