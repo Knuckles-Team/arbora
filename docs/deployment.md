@@ -87,10 +87,25 @@ versions.
 with `SANDBOX_PRINCIPAL_NOT_LOOPBACK`. The serving process and the web UI
 co-service both run in explicit no-auth mode, so the environment sets
 `ARBORA_AUTH_MODE=none`, `WEBUI_AUTH_MODE=none`, `ENABLE_WEB_UI=true`,
+`ARBORA_CONFIG_DIR` (a directory inside the sandbox state directory, so no
+host configuration or credential reaches the sandbox),
 `ARBORA_WEBUI_PORT` (`--webui-port`, 8080 by default) and
 `GRAPH_SERVICE_ENDPOINTS` for the engine port. The web UI co-service is the
 `webui` entry of the rendered `co_services`; its listener is its own loopback
 port, never the serving process's port.
+
+Before any process starts, the bind plan checks the listeners of the engine, the
+serving process, the web UI and each fixture connector. The sandbox reads no
+setting that widens a bind; a plan that holds any address other than `127.0.0.1`
+or `::1` refuses with `SANDBOX_NOT_LOOPBACK`, naming the listener and the address.
+
+A sandbox run is an explicit state machine (`Idle`, `Starting`, `Running`,
+`Driving`, `Stopping`, `Failed`) whose state file `sandbox-run.json` sits in the
+sandbox state directory. `up` applies each event only after the work it names has
+succeeded, and a failed start leaves the run `Failed`; `down` then stops what was
+started. An event the state does not accept refuses with
+`SANDBOX_TRANSITION_REFUSED`, naming the machine, the state and the event.
+`down` on an idle run prints that nothing runs.
 
 `up` also starts the serving process (`--serving-port`, a free loopback port by
 default) in that environment, so the web UI co-service is live; it records the
