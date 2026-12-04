@@ -138,7 +138,7 @@ class EffectClient(FakeClient):
 
 def _composed_authority(
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[Any, EffectClient, Any]:
+) -> tuple[Any, EffectClient, Any, BrowserState]:
     monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora-fixture")
     monkeypatch.setenv("KG_POLICY_VERSION", "test-1")
     session = request_identity.mint_graph_session(
@@ -156,6 +156,7 @@ def _composed_authority(
         RuntimeConfig(),
     )
     client = EffectClient()
+    browser = BrowserState()
     invocation = compose_served_invocation(
         config=RuntimeConfig(),
         keys=JwksCache(RuntimeConfig()),
@@ -163,23 +164,23 @@ def _composed_authority(
         graph=session.graph,
         process_session=lambda: session,
         action_policies=ActionPolicies(),
-        bindings={
-            "browser_control": partial(dispatch_browser_operation, BrowserState())
-        },
+        bindings={"browser_control": partial(dispatch_browser_operation, browser)},
         fleet_effect=refused_fleet_effect,
     )
-    return session, client, invocation.services
+    return session, client, invocation.services, browser
 
 
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_served_proposal_replay_and_cancellation_do_not_redispatch(
     monkeypatch: pytest.MonkeyPatch, cancel: bool
 ) -> None:
-    session, client, services = _composed_authority(monkeypatch)
+    session, client, services, browser = _composed_authority(monkeypatch)
     assert isinstance(services.effects, EgEffectJournal)
     assert "browser.request_call" in services.external_effect_operations
     with use_actor(session.actor), use_session(session):
-        service, connection, engine, sent, tool = await _setup(session)
+        service, connection, engine, sent, tool = await _setup(session, browser=browser)
+        browser.register(service)
+        browser.bind_owner(service)
         caller = caller_from_session(
             session, credential_kind="bearer", request_id="proposal-test"
         )
@@ -248,9 +249,11 @@ async def test_completed_browser_replay_requires_same_live_run_and_session(
 
     from arbora.run_origin import require_native_call_origin
 
-    session, client, services = _composed_authority(monkeypatch)
+    session, client, services, browser = _composed_authority(monkeypatch)
     with use_actor(session.actor), use_session(session):
-        service, connection, engine, sent, tool = await _setup(session)
+        service, connection, engine, sent, tool = await _setup(session, browser=browser)
+        browser.register(service)
+        browser.bind_owner(service)
         payload = {"payload": _request(session, tool).model_dump(mode="json")}
         caller = caller_from_session(
             session, credential_kind="bearer", request_id="replay-boundary"

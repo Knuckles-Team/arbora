@@ -391,18 +391,24 @@ class _Sent(list[Any]):
         self.append(value)
 
 
+def _state_of(browser: BrowserState | None) -> BrowserState:
+    """The caller's browser state, or a fresh one for a test that composes none."""
+    return BrowserState() if browser is None else browser
+
+
 async def _setup(
     session: GraphSession,
     *,
     mutation: bool = False,
     nullable_output: bool = False,
     exporter: _Exporter | None = None,
+    browser: BrowserState | None = None,
 ) -> tuple[BrowserControlService, Any, _Engine, _Sent, BrowserToolDescriptor]:
     engine = _Engine()
     sent = _Sent()
     service = BrowserControlService(
         engine,
-        browser=BrowserState(),
+        browser=_state_of(browser),
         telemetry=Telemetry(),
         sync_runner=_runner,
         session_revalidator=_live_session,
