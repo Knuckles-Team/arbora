@@ -46,6 +46,15 @@ class _MockMCP:
 
         return decorator
 
+    def resource(self, *args, **kwargs):
+        def decorator(fn):
+            self.funcs[fn.__name__] = fn
+            return fn
+
+        return decorator
+
+    prompt = resource
+
     def add_extension(self, extension):
         self.funcs[type(extension).__name__] = extension
 
