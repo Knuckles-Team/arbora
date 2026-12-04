@@ -65,6 +65,11 @@ def _create_all_enabled_with_one_missing(
 ) -> tuple[MessagingRegistry, dict[str, Any]]:
     """Build a registry with one adapter that fails to import and one that
     loads fine, then run ``create_all_enabled()`` against it."""
+    # The fake backends are the installed ones: the declared platform families name them.
+    monkeypatch.setattr(
+        "arbora.core.environment._installed_backends",
+        lambda: frozenset({"MISSING", "PRESENT"}),
+    )
     monkeypatch.setenv("MESSAGING_MISSING_TOKEN", synthetic_token("x", "y", "z"))
     monkeypatch.setenv("MESSAGING_PRESENT_TOKEN", synthetic_token("a", "b", "c"))
 

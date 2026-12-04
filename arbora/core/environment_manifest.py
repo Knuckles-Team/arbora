@@ -129,6 +129,9 @@ _PASS_THROUGH: frozenset[tuple[str, str]] = frozenset(
         ("arbora/a2a/push.py", "name"),
         ("arbora/agent_runs.py", "api_key_env"),
         ("arbora/core/environment.py", "key"),
+        ("arbora/core/settings.py", "key"),
+        ("arbora/mcp_server/backing/server_filters.py", "key"),
+        ("arbora/security/delegation_config.py", "env"),
         ("arbora/core/environment.py", "name"),
         ("arbora/deployment/production_ops.py", "name"),
         ("arbora/api/domain/fleet/catalog_reader.py", "key"),
@@ -373,7 +376,7 @@ _READ_HELPERS: Mapping[str, frozenset[str]] = MappingProxyType(
         "arbora/identity/host_services.py": frozenset({"read"}),
         "arbora/messaging/backends/email.py": frozenset({"self._setting"}),
         "arbora/observability/langfuse_trust.py": frozenset({"_value"}),
-        "arbora/mcp_server/backing/server_factory.py": frozenset({"_csv_setting"}),
+        "arbora/mcp_server/backing/server_filters.py": frozenset({"_csv_setting"}),
         "arbora/mcp_server/composition.py": frozenset({"_ranged"}),
         "arbora/security/client_credentials.py": frozenset(
             {"_configured_text", "_runtime_secret_reference"}
@@ -402,6 +405,7 @@ def _string_constant(node: ast.AST) -> tuple[str, str] | None:
 _NAME_TABLES: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "arbora/messaging/registry.py": frozenset({"native_token_vars", "app_id_vars"}),
+        "arbora/observability/state.py": frozenset({"IDENTITY_CONTRACT_KEY"}),
         "arbora/observability/telemetry.py": frozenset({"_ENDPOINT_NAMES"}),
         "arbora/observability/langfuse_trust.py": frozenset(
             {
@@ -474,12 +478,32 @@ def _constants(tree: ast.AST) -> dict[str, str]:
     return found
 
 
+def _read_call_argument(
+    args: list[ast.expr], accessor: bool, helper: bool
+) -> ast.expr | None:
+    """The argument that names the variable: an accessor's first, a helper's string literal.
+
+    A helper may take the host configuration ahead of the name, so its name is the
+    first string literal among the arguments, else its first argument.
+    """
+    if accessor:
+        return args[0]
+    if not helper:
+        return None
+    literals = [
+        arg
+        for arg in args
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+    ]
+    return literals[0] if literals else args[0]
+
+
 def _name_argument(
     node: ast.AST, helpers: frozenset[str] = frozenset()
 ) -> ast.expr | None:
     if isinstance(node, ast.Call) and node.args:
         callee = ast.unparse(node.func)
-        return node.args[0] if callee in _READ_CALLS | helpers else None
+        return _read_call_argument(node.args, callee in _READ_CALLS, callee in helpers)
     if (
         isinstance(node, ast.Subscript)
         and isinstance(node.ctx, ast.Load)
