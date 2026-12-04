@@ -49,7 +49,9 @@ class CachedProbe(Protocol):
 
 
 _REJECTED = re.compile(r"was rejected: ([A-Z][A-Z0-9_]+)")
-_EXCEPTION = re.compile(r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Refused|Failed))\b")
+_EXCEPTION = re.compile(
+    r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Refused|Failed))\b"
+)
 
 
 def rejection_codes(failed: Mapping[str, Any]) -> dict[str, str]:
@@ -66,8 +68,13 @@ def rejection_codes(failed: Mapping[str, Any]) -> dict[str, str]:
 
 
 async def _cached_protocol(mux: CachedProbe) -> Mapping[str, Mapping[str, Any]]:
-    """Use completed probes only; discovery never starts a fleet sweep here."""
-    return dict(mux._probe_cache)
+    """Use completed probes of registered servers only; never start a sweep here.
+
+    The registry is the operation authority: a cached probe of a server the
+    registry does not hold is never served.
+    """
+    registered = mux.status_snapshot().get("children", {})
+    return dict(filter(lambda entry: entry[0] in registered, mux._probe_cache.items()))
 
 
 #: A server whose probe failed or is never cached (an OAuth-gated child) is

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, connector_items
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.session_loads import SessionLoads
@@ -307,6 +308,7 @@ async def test_composition_binds_verified_reader_without_starting_probe() -> Non
     class Mux:
         """A fake structurally satisfying ``catalog_composition.CachedProbe``."""
 
+        fleet = SimpleNamespace(config=RuntimeConfig())
         _probe_cache: MutableMapping[str, Mapping[str, Any]] = {
             "unregistered": {"tools": [{"name": "leak"}]}
         }
