@@ -89,7 +89,7 @@ def test_security_operation_declares_the_read_scope() -> None:
 
 
 def test_usage_operation_declares_the_read_scope() -> None:
-    (op,) = usage.operations()
+    (op,) = filter(lambda candidate: candidate.id == "usage.read", usage.operations())
     assert op.id == "usage.read"
     assert op.scopes == frozenset({"usage:read"})
     assert op.effect.value == "read"

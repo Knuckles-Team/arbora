@@ -61,7 +61,7 @@ def _mux(tmp_path: Any, monkeypatch: Any, *, oauth: bool) -> tuple[Any, _MetaSes
     async def open_one(_server: str, _cfg: dict[str, Any], _stack: Any) -> Any:
         return session
 
-    monkeypatch.setattr(mux, "_open_one_session", open_one)
+    monkeypatch.setattr(mux.transport, "_open_one_session", open_one)
     monkeypatch.setattr(mux, "load_catalog", lambda: {"markets": cfg})
     monkeypatch.setattr(
         multiplexer_module,

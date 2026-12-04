@@ -119,7 +119,9 @@ def test_minter_token_url_from_discovery(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.delenv("OIDC_TOKEN_URL", raising=False)
     monkeypatch.setenv("OIDC_ISSUER", ISS)
-    assert client_credentials._derive_token_url() == DOC["token_endpoint"]  # type: ignore[call-arg]
+    assert (
+        client_credentials._derive_token_url(RuntimeConfig()) == DOC["token_endpoint"]
+    )
 
 
 def test_minter_explicit_token_url_wins(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,7 +129,10 @@ def test_minter_explicit_token_url_wins(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setenv("OIDC_TOKEN_URL", "http://explicit.test/token")
     monkeypatch.setenv("OIDC_ISSUER", ISS)
-    assert client_credentials._derive_token_url() == "http://explicit.test/token"  # type: ignore[call-arg]
+    assert (
+        client_credentials._derive_token_url(RuntimeConfig())
+        == "http://explicit.test/token"
+    )
 
 
 def test_minter_multi_issuer_uses_primary(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,7 +140,9 @@ def test_minter_multi_issuer_uses_primary(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.delenv("OIDC_TOKEN_URL", raising=False)
     monkeypatch.setenv("OIDC_ISSUER", f"{ISS},{OKTA}")  # primary = first
-    assert client_credentials._derive_token_url() == DOC["token_endpoint"]  # type: ignore[call-arg]
+    assert (
+        client_credentials._derive_token_url(RuntimeConfig()) == DOC["token_endpoint"]
+    )
 
 
 def test_server_factory_discovers_jwks(monkeypatch: pytest.MonkeyPatch) -> None:
