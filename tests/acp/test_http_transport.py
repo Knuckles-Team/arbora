@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import acp
 import httpx
@@ -22,6 +23,7 @@ from starlette.datastructures import Headers
 from arbora.acp.adapter import HostedACPAgent
 from arbora.acp.http_transport import AcpHttpLimits, register_acp_routes
 from arbora.acp.session_policy import AcpSessionPolicy
+from arbora.core.settings import RuntimeConfig
 from arbora.security.actor_context import ActorContext
 from arbora.security.session import GraphSession, use_session
 
@@ -97,13 +99,20 @@ async def http_server(tmp_path, request, monkeypatch):
 
     ports = HostPorts(decide=plan)
     app = Starlette()
+    app.state.host = SimpleNamespace(config=RuntimeConfig())
     parameter = getattr(request, "param", None)
     headers = {"x-test-user": "alice"}
     if parameter == "jwt":
+        from arbora.security.key_cache import JwksCache
         from arbora.security.request_identity import ActorIdentityMiddleware
+        from arbora.security.signed_ingress import SignedIngressSlot
 
-        app.add_middleware(ActorIdentityMiddleware)
         app.state.test_token = _test_issuer(monkeypatch)
+        app.add_middleware(
+            ActorIdentityMiddleware,
+            keys=JwksCache(RuntimeConfig()),
+            ingress=SignedIngressSlot(),
+        )
         headers = {"authorization": "Bearer " + app.state.test_token()}
     else:
         app.add_middleware(_SyntheticIdentity)
