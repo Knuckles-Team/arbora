@@ -18,7 +18,10 @@ _TOKENS = {"fixture-verified": "tenant:one", "fixture-foreign": "tenant:two"}
 
 
 def _served(
-    monkeypatch: pytest.MonkeyPatch, gate: asyncio.Event, started: asyncio.Event
+    monkeypatch: pytest.MonkeyPatch,
+    gate: asyncio.Event,
+    started: asyncio.Event,
+    served_engine: FakeEngine,
 ) -> Any:
     from pydantic_ai.messages import ModelResponse, TextPart
     from pydantic_ai.models.function import FunctionModel
@@ -55,6 +58,7 @@ def _served(
     bind_run_models(
         monkeypatch,
         lambda _id: FunctionModel(gated_model, stream_function=gated_stream),
+        served_engine,
     )
     bind_route_decision(monkeypatch)
     _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False)
@@ -87,7 +91,7 @@ def test_stream_disconnect_and_resubscribe_from_a_mid_cursor_get_exactly_the_res
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     message = {
         "role": "user",
         "messageId": "message-stream",
@@ -202,7 +206,7 @@ def test_message_stream_sends_then_streams_the_events_in_order(
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     message = {
         "role": "user",
         "messageId": "message-stream-2",

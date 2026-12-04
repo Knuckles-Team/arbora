@@ -103,7 +103,7 @@ def test_sdk_route_streams_through_the_one_event_log(
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     message = {
         "role": "user",
         "messageId": "message-sdk-stream",

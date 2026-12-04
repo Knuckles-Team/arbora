@@ -39,12 +39,25 @@ def bind_route_decision(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(host_context, "build_host_context", build_bound)
 
 
-def bind_run_models(monkeypatch: pytest.MonkeyPatch, provider: Any) -> None:
+def _composed_host(build: Any, engine: Any) -> Any:
+    """The host the build makes, or one serving the given engine handle."""
+    if engine is None:
+        return build()
+    from arbora.mcp_server import host_context
+    from tests._support import FixedEngineHandles
+
+    return host_context.compose_host_context(FixedEngineHandles(engine))
+
+
+def bind_run_models(
+    monkeypatch: pytest.MonkeyPatch, provider: Any, engine: Any = None
+) -> None:
     """Serve every run of the host built next on ``provider`` as its model port.
 
     The host binds its ``HostPorts`` once at composition; these served tests build the
     app without that step, so the model provider they control is bound on the host's
-    run slot the moment the host context is built.
+    run slot the moment the host context is built. With ``engine`` the host serves that
+    engine handle instead of starting one.
     """
     from meristem.host_ports import HostPorts
 
@@ -54,7 +67,7 @@ def bind_run_models(monkeypatch: pytest.MonkeyPatch, provider: Any) -> None:
     build = host_context.build_host_context
 
     def build_bound() -> Any:
-        host = build()
+        host = _composed_host(build, engine)
         host.runs.ports.bind(HostPortsBinding(HostPorts(models=provider), None))
         return host
 

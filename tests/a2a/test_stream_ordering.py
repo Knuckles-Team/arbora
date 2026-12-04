@@ -88,7 +88,7 @@ def test_tasks_get_agrees_when_the_final_frame_arrives(
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     authorities: list[Any] = []
     agreed: list[tuple[str, str]] = []
     original_open = A2AEventStreams.resume_from_cursor
@@ -140,7 +140,7 @@ def test_a_commit_that_fails_moves_the_run_to_failed_on_the_stream_and_tasks_get
 ) -> None:
     gate, started = asyncio.Event(), asyncio.Event()
     gate.set()
-    app = _served(monkeypatch, gate, started)
+    app = _served(monkeypatch, gate, started, engine)
     real_commit = work_items.commit_result
 
     def commit(engine_: Any, item_id: str, claim: Any, **kwargs: Any) -> str:
