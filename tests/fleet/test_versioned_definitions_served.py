@@ -48,34 +48,45 @@ def _pack(version: str, properties: dict[str, Any]) -> Any:
     return SimpleNamespace(archive=SimpleNamespace(entries=[entry], data=body_bytes))
 
 
-class _Onboarding(FleetOnboarding):
-    """The real ``onboard`` with the engine-bound steps outside admission stubbed."""
+async def _false(*_a: Any, **_k: Any) -> bool:
+    return False
 
-    async def pack_unchanged(self, endpoint: Any, pack: Any) -> bool:
-        return False
 
-    def register_contracts(self, endpoint: Any, pack: Any) -> tuple[()]:
-        return ()
+async def _nothing(*_a: Any, **_k: Any) -> None:
+    return None
 
-    async def approve_contracts(self, *a: Any, **k: Any) -> None:
-        return None
 
-    async def write_catalog(self, *a: Any, **k: Any) -> None:
-        return None
+def _none(*_a: Any, **_k: Any) -> None:
+    return None
 
-    def _record_contract(self, connector: str, pack: Any) -> None:
-        return None
 
-    def _check_contract(self, connector: str, pack: Any) -> None:
-        return None
+def _empty(*_a: Any, **_k: Any) -> tuple[()]:
+    return ()
 
-    async def _check_projection(self, connector: str) -> None:
-        return None
 
-    events: list[str]
+def _stub_engine_bound_steps(
+    monkeypatch: pytest.MonkeyPatch, events: list[str]
+) -> None:
+    """The real ``onboard`` with the engine-bound steps outside admission stubbed.
 
-    async def _import_pack(self, endpoint: Any, pack: Any) -> None:
-        self.events.append("import")
+    The steps are replaced on the class, not in a subclass: a subclass of a frozen
+    slotted dataclass cannot set an attribute on the 3.12 floor.
+    """
+
+    async def import_pack(_self: Any, _endpoint: Any, _pack: Any) -> None:
+        events.append("import")
+
+    for name, stub in {
+        "pack_unchanged": _false,
+        "register_contracts": _empty,
+        "approve_contracts": _nothing,
+        "write_catalog": _nothing,
+        "_record_contract": _none,
+        "_check_contract": _none,
+        "_check_projection": _nothing,
+        "_import_pack": import_pack,
+    }.items():
+        monkeypatch.setattr(FleetOnboarding, name, stub)
 
 
 class _Stack:
@@ -96,7 +107,8 @@ class _Stack:
         self.admission = DefinitionAdmission(
             EngineAdmission(self.engine.send, lambda _t: {}), write
         )
-        self.onboarding = _Onboarding(
+        _stub_engine_bound_steps(monkeypatch, self.events)
+        self.onboarding = FleetOnboarding(
             engine=SimpleNamespace(
                 graph_compute=SimpleNamespace(
                     for_graph=lambda graph: SimpleNamespace(async_client=object())
@@ -108,7 +120,6 @@ class _Stack:
             capture=capture,
             definition_admission=self.admission,
         )
-        self.onboarding.events = self.events  # type: ignore[attr-defined]
         monkeypatch.setattr(
             "arbora.fleet.onboarding._remember_declaration", lambda *a: None
         )
