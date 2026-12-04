@@ -5,24 +5,53 @@ The profile applies only when the operator selects the sandbox
 connector name is data here, never a branch in code. The fixture-serving
 mode that makes each connector run without credentials belongs to the
 connector SDK; this module implements none of it.
+
+ARBORA-FLEET-R085.2: the file holds one entry ``{ role, server, profile, port }``
+for each role of the city coverage manifest. ``server`` is ``fixture-<role>`` and
+``profile`` names the bundled fixture profile of the connector SDK.
 """
 
 import json
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 PROFILE_PATH = Path(__file__).with_name("sandbox_fleet.json")
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2
 
 #: Failure keys the onboarding pass uses for shared infrastructure, not for one
 #: connector. They always fail the run, in every mode.
 INFRASTRUCTURE_KEYS = frozenset({"child-auth", "registry"})
 
+COVERAGE_GAP = "COVERAGE_GAP"
+PROFILE_INVALID = "SANDBOX_FLEET_PROFILE_INVALID"
+
 
 class SandboxProfileError(ValueError):
     """The profile file is missing, malformed or not the supported version."""
+
+
+class SandboxFleetRefused(SandboxProfileError):
+    """A typed refusal: ``code`` is ``COVERAGE_GAP`` or ``SANDBOX_FLEET_PROFILE_INVALID``.
+
+    ``names`` holds each missing role (a gap) or the entry that is invalid.
+    """
+
+    def __init__(self, code: str, names: Iterable[str]) -> None:
+        self.code = code
+        self.names = tuple(names)
+        super().__init__(f"{code}: {', '.join(self.names)}")
+
+
+@dataclass(frozen=True, slots=True)
+class FixtureEntry:
+    """One fixture connector of the sandbox: a role served from its bundled profile."""
+
+    role: str
+    server: str
+    profile: str
+    port: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,26 +59,91 @@ class SandboxFleetProfile:
     """The closed set of connectors the sandbox declares."""
 
     connectors: frozenset[str]
+    entries: tuple[FixtureEntry, ...] = field(default=())
 
 
-def load_sandbox_profile(path: Path | None = None) -> SandboxFleetProfile:
-    """Read and validate the profile; a malformed file refuses, never defaults."""
-    target = path or PROFILE_PATH
+_ENTRY_FIELDS = {"role", "server", "profile", "port"}
+
+
+def _entry_is_valid(raw: Mapping[str, Any]) -> bool:
+    """The shape rules of one entry: ``fixture-<role>`` served from the profile of its role."""
+    role, port = raw["role"], raw["port"]
+    return (
+        set(raw) == _ENTRY_FIELDS
+        and isinstance(role, str)
+        and bool(role)
+        and raw["server"] == f"fixture-{role}"
+        and raw["profile"] == role
+        and type(port) is int
+        and 1024 <= port <= 65535
+    )
+
+
+def _entry(raw: Any, position: int) -> FixtureEntry:
+    complete = isinstance(raw, dict) and _ENTRY_FIELDS <= set(raw)
+    label = raw.get("role") if isinstance(raw, dict) else None
+    name = label if isinstance(label, str) and label else f"entry {position}"
+    if not complete or not _entry_is_valid(raw):
+        raise SandboxFleetRefused(PROFILE_INVALID, [name])
+    return FixtureEntry(raw["role"], raw["server"], raw["profile"], raw["port"])
+
+
+def _repeats(values: Iterable[Any]) -> list[Any]:
+    seen: set[Any] = set()
+    return sorted({v for v in values if v in seen or seen.add(v)})
+
+
+def _check_unique(entries: tuple[FixtureEntry, ...]) -> None:
+    repeated = [f"role {r}" for r in _repeats(e.role for e in entries)]
+    repeated += [f"port {p}" for p in _repeats(e.port for e in entries)]
+    if repeated:
+        raise SandboxFleetRefused(PROFILE_INVALID, repeated)
+
+
+def manifest_roles(manifest: Mapping[str, Any]) -> tuple[str, ...]:
+    """The role keys of a city coverage manifest."""
+    return tuple(str(role["key"]) for role in manifest.get("roles", []))
+
+
+def check_manifest_roles(
+    entries: tuple[FixtureEntry, ...], manifest: Mapping[str, Any]
+) -> None:
+    """Refuse an entry whose role is not in the manifest, then a role with no entry."""
+    roles = set(manifest_roles(manifest))
+    unknown = [e.role for e in entries if e.role not in roles]
+    if unknown:
+        raise SandboxFleetRefused(PROFILE_INVALID, unknown)
+    missing = sorted(roles - {e.role for e in entries})
+    if missing:
+        raise SandboxFleetRefused(COVERAGE_GAP, missing)
+
+
+def _declared_entries(target: Path) -> tuple[FixtureEntry, ...]:
     try:
         raw: Any = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise SandboxProfileError("sandbox fleet profile unreadable") from exc
     if not isinstance(raw, dict) or raw.get("version") != PROFILE_VERSION:
         raise SandboxProfileError("sandbox fleet profile version unsupported")
-    names = raw.get("connectors")
-    if (
-        not isinstance(names, list)
-        or not names
-        or not all(isinstance(n, str) and n for n in names)
-        or len(set(names)) != len(names)
-    ):
-        raise SandboxProfileError("sandbox fleet profile needs a closed name list")
-    return SandboxFleetProfile(connectors=frozenset(names))
+    declared = raw.get("fleet")
+    if not isinstance(declared, list) or not declared:
+        raise SandboxProfileError("sandbox fleet profile needs a closed entry list")
+    return tuple(_entry(item, number) for number, item in enumerate(declared))
+
+
+def load_sandbox_profile(
+    path: Path | None = None, manifest: Mapping[str, Any] | None = None
+) -> SandboxFleetProfile:
+    """Read and validate the profile; a malformed file refuses, never defaults.
+
+    With ``manifest`` (the city coverage manifest) the profile must hold exactly
+    one entry for each manifest role.
+    """
+    entries = _declared_entries(path or PROFILE_PATH)
+    _check_unique(entries)
+    if manifest is not None:
+        check_manifest_roles(entries, manifest)
+    return SandboxFleetProfile(frozenset(e.server for e in entries), entries)
 
 
 def select_endpoints[T](

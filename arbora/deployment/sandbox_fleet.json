@@ -1,4 +1,215 @@
 {
-  "version": 1,
-  "connectors": ["sql-mcp", "vector-mcp", "audio-transcriber-mcp"]
+  "version": 2,
+  "fleet": [
+    {
+      "role": "arcade",
+      "server": "fixture-arcade",
+      "profile": "arcade",
+      "port": 39101
+    },
+    {
+      "role": "bank",
+      "server": "fixture-bank",
+      "profile": "bank",
+      "port": 39102
+    },
+    {
+      "role": "billboards",
+      "server": "fixture-billboards",
+      "profile": "billboards",
+      "port": 39103
+    },
+    {
+      "role": "cinema",
+      "server": "fixture-cinema",
+      "profile": "cinema",
+      "port": 39104
+    },
+    {
+      "role": "construction-yard",
+      "server": "fixture-construction-yard",
+      "profile": "construction-yard",
+      "port": 39105
+    },
+    {
+      "role": "cooling-plant",
+      "server": "fixture-cooling-plant",
+      "profile": "cooling-plant",
+      "port": 39106
+    },
+    {
+      "role": "exchange",
+      "server": "fixture-exchange",
+      "profile": "exchange",
+      "port": 39107
+    },
+    {
+      "role": "fire-watch",
+      "server": "fixture-fire-watch",
+      "profile": "fire-watch",
+      "port": 39108
+    },
+    {
+      "role": "gym-market",
+      "server": "fixture-gym-market",
+      "profile": "gym-market",
+      "port": 39109
+    },
+    {
+      "role": "heritage-museum",
+      "server": "fixture-heritage-museum",
+      "profile": "heritage-museum",
+      "port": 39110
+    },
+    {
+      "role": "library",
+      "server": "fixture-library",
+      "profile": "library",
+      "port": 39111
+    },
+    {
+      "role": "maintenance-depot",
+      "server": "fixture-maintenance-depot",
+      "profile": "maintenance-depot",
+      "port": 39112
+    },
+    {
+      "role": "observatory",
+      "server": "fixture-observatory",
+      "profile": "observatory",
+      "port": 39113
+    },
+    {
+      "role": "office-towers",
+      "server": "fixture-office-towers",
+      "profile": "office-towers",
+      "port": 39114
+    },
+    {
+      "role": "passport-office",
+      "server": "fixture-passport-office",
+      "profile": "passport-office",
+      "port": 39115
+    },
+    {
+      "role": "planning-bureau",
+      "server": "fixture-planning-bureau",
+      "profile": "planning-bureau",
+      "port": 39116
+    },
+    {
+      "role": "police-court",
+      "server": "fixture-police-court",
+      "profile": "police-court",
+      "port": 39117
+    },
+    {
+      "role": "port",
+      "server": "fixture-port",
+      "profile": "port",
+      "port": 39118
+    },
+    {
+      "role": "post-office",
+      "server": "fixture-post-office",
+      "profile": "post-office",
+      "port": 39119
+    },
+    {
+      "role": "radio-station",
+      "server": "fixture-radio-station",
+      "profile": "radio-station",
+      "port": 39120
+    },
+    {
+      "role": "records-office",
+      "server": "fixture-records-office",
+      "profile": "records-office",
+      "port": 39121
+    },
+    {
+      "role": "sandbox-yard",
+      "server": "fixture-sandbox-yard",
+      "profile": "sandbox-yard",
+      "port": 39122
+    },
+    {
+      "role": "stadium-lab",
+      "server": "fixture-stadium-lab",
+      "profile": "stadium-lab",
+      "port": 39123
+    },
+    {
+      "role": "storage-depot",
+      "server": "fixture-storage-depot",
+      "profile": "storage-depot",
+      "port": 39124
+    },
+    {
+      "role": "studio",
+      "server": "fixture-studio",
+      "profile": "studio",
+      "port": 39125
+    },
+    {
+      "role": "suburbs",
+      "server": "fixture-suburbs",
+      "profile": "suburbs",
+      "port": 39126
+    },
+    {
+      "role": "traffic-control",
+      "server": "fixture-traffic-control",
+      "profile": "traffic-control",
+      "port": 39127
+    },
+    {
+      "role": "transit-tunnels",
+      "server": "fixture-transit-tunnels",
+      "profile": "transit-tunnels",
+      "port": 39128
+    },
+    {
+      "role": "treasury",
+      "server": "fixture-treasury",
+      "profile": "treasury",
+      "port": 39129
+    },
+    {
+      "role": "tv-tower",
+      "server": "fixture-tv-tower",
+      "profile": "tv-tower",
+      "port": 39130
+    },
+    {
+      "role": "university",
+      "server": "fixture-university",
+      "profile": "university",
+      "port": 39131
+    },
+    {
+      "role": "utility-works",
+      "server": "fixture-utility-works",
+      "profile": "utility-works",
+      "port": 39132
+    },
+    {
+      "role": "warehouse-factory",
+      "server": "fixture-warehouse-factory",
+      "profile": "warehouse-factory",
+      "port": 39133
+    },
+    {
+      "role": "water-works",
+      "server": "fixture-water-works",
+      "profile": "water-works",
+      "port": 39134
+    },
+    {
+      "role": "workshop",
+      "server": "fixture-workshop",
+      "profile": "workshop",
+      "port": 39135
+    }
+  ]
 }

@@ -1,0 +1,684 @@
+{
+  "version": 1,
+  "catalogVersion": 1,
+  "roles": [
+    {
+      "key": "arcade",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Game",
+        "https://knuckles-team.github.io/ontology/core#GameSave",
+        "https://knuckles-team.github.io/ontology/core#GameSystem"
+      ]
+    },
+    {
+      "key": "bank",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Account",
+        "https://knuckles-team.github.io/ontology/core#Budget",
+        "https://knuckles-team.github.io/ontology/core#LedgerTransaction"
+      ]
+    },
+    {
+      "key": "billboards",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#SocialMediaCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#SocialPost"
+      ]
+    },
+    {
+      "key": "cinema",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Album",
+        "https://knuckles-team.github.io/ontology/core#Artist",
+        "https://knuckles-team.github.io/ontology/core#Book",
+        "https://knuckles-team.github.io/ontology/core#MediaCollection",
+        "https://knuckles-team.github.io/ontology/core#MediaFile",
+        "https://knuckles-team.github.io/ontology/core#MediaItem",
+        "https://knuckles-team.github.io/ontology/core#MediaLibrary",
+        "https://knuckles-team.github.io/ontology/core#Series"
+      ]
+    },
+    {
+      "key": "construction-yard",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ITSMCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Issue",
+        "https://knuckles-team.github.io/ontology/core#Iteration",
+        "https://knuckles-team.github.io/ontology/core#WorkItem"
+      ]
+    },
+    {
+      "key": "cooling-plant",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#CoolingUnit"
+      ]
+    },
+    {
+      "key": "exchange",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#FinancialExchangeCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ExchangeBackend",
+        "https://knuckles-team.github.io/ontology/core#Order",
+        "https://knuckles-team.github.io/ontology/core#TradeJournalEntry"
+      ]
+    },
+    {
+      "key": "fire-watch",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#MonitoringCapability",
+        "https://knuckles-team.github.io/ontology/core#UptimeMonitoringCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Alert",
+        "https://knuckles-team.github.io/ontology/core#Dashboard",
+        "https://knuckles-team.github.io/ontology/core#Heartbeat",
+        "https://knuckles-team.github.io/ontology/core#Monitor"
+      ]
+    },
+    {
+      "key": "gym-market",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Exercise",
+        "https://knuckles-team.github.io/ontology/core#NutritionalRequirement",
+        "https://knuckles-team.github.io/ontology/core#Recipe",
+        "https://knuckles-team.github.io/ontology/core#WorkoutRoutine",
+        "https://knuckles-team.github.io/ontology/core#WorkoutSession"
+      ]
+    },
+    {
+      "key": "heritage-museum",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Family"
+      ]
+    },
+    {
+      "key": "library",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ResearchCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Feed",
+        "https://knuckles-team.github.io/ontology/core#PaperSource",
+        "https://knuckles-team.github.io/ontology/core#ResearchPaper",
+        "https://knuckles-team.github.io/ontology/core#SearchEngine",
+        "https://knuckles-team.github.io/ontology/core#SearchIndex",
+        "https://knuckles-team.github.io/ontology/core#SearchQuery",
+        "https://knuckles-team.github.io/ontology/core#SearchResult",
+        "https://knuckles-team.github.io/ontology/core#Transcript",
+        "https://knuckles-team.github.io/ontology/core#VectorIndex",
+        "https://knuckles-team.github.io/ontology/core#WebCapture",
+        "https://knuckles-team.github.io/ontology/core#WebResource"
+      ]
+    },
+    {
+      "key": "maintenance-depot",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ActionInvocation",
+        "https://knuckles-team.github.io/ontology/core#Job",
+        "https://knuckles-team.github.io/ontology/core#WorkflowDefinition"
+      ]
+    },
+    {
+      "key": "observatory",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Metric",
+        "https://knuckles-team.github.io/ontology/core#Observation"
+      ]
+    },
+    {
+      "key": "office-towers",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#CRMCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Customer",
+        "https://knuckles-team.github.io/ontology/core#Opportunity"
+      ]
+    },
+    {
+      "key": "passport-office",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#AuthenticationCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#IdentityGroup",
+        "https://knuckles-team.github.io/ontology/core#IdentityUser"
+      ]
+    },
+    {
+      "key": "planning-bureau",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#EnterpriseArchitectureCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ArchiMateElement",
+        "https://knuckles-team.github.io/ontology/core#BpmnFlowElement",
+        "https://knuckles-team.github.io/ontology/core#ProcessModel",
+        "https://knuckles-team.github.io/ontology/core#StateMachine"
+      ]
+    },
+    {
+      "key": "police-court",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Assessment",
+        "https://knuckles-team.github.io/ontology/core#GovernanceRule",
+        "https://knuckles-team.github.io/ontology/core#LegalEntity",
+        "https://knuckles-team.github.io/ontology/core#Regulation",
+        "https://knuckles-team.github.io/ontology/core#SecurityAuditEvent"
+      ]
+    },
+    {
+      "key": "port",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ContainerOrchestrationCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Deployment",
+        "https://knuckles-team.github.io/ontology/infrastructure#Container",
+        "https://knuckles-team.github.io/ontology/infrastructure#Network",
+        "https://knuckles-team.github.io/ontology/infrastructure#Node",
+        "https://knuckles-team.github.io/ontology/infrastructure#Pod",
+        "https://knuckles-team.github.io/ontology/infrastructure#Service",
+        "https://knuckles-team.github.io/ontology/infrastructure#Workload"
+      ]
+    },
+    {
+      "key": "post-office",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#MailingCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#EmailCampaign",
+        "https://knuckles-team.github.io/ontology/core#MailingList",
+        "https://knuckles-team.github.io/ontology/core#Message"
+      ]
+    },
+    {
+      "key": "radio-station",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#CollaborationCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ChatMessage",
+        "https://knuckles-team.github.io/ontology/core#MessageChannel"
+      ]
+    },
+    {
+      "key": "records-office",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#DocumentManagementCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Document",
+        "https://knuckles-team.github.io/ontology/core#File"
+      ]
+    },
+    {
+      "key": "sandbox-yard",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ComputerUseCapability",
+        "https://knuckles-team.github.io/ontology/core#SandboxExecutionCapability"
+      ],
+      "classAnchors": []
+    },
+    {
+      "key": "stadium-lab",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#EvaluationRun",
+        "https://knuckles-team.github.io/ontology/core#Experiment",
+        "https://knuckles-team.github.io/ontology/core#Model",
+        "https://knuckles-team.github.io/ontology/core#ModelArtifact"
+      ]
+    },
+    {
+      "key": "storage-depot",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#StorageArray",
+        "https://knuckles-team.github.io/ontology/core#StorageContainer",
+        "https://knuckles-team.github.io/ontology/infrastructure#Volume"
+      ]
+    },
+    {
+      "key": "studio",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Artifact",
+        "https://knuckles-team.github.io/ontology/core#CreativeWork"
+      ]
+    },
+    {
+      "key": "suburbs",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/infrastructure#Device",
+        "https://knuckles-team.github.io/ontology/infrastructure#Entity"
+      ]
+    },
+    {
+      "key": "traffic-control",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#DNSCapability",
+        "https://knuckles-team.github.io/ontology/core#ReverseProxyCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#DNSService",
+        "https://knuckles-team.github.io/ontology/core#DnsRecord",
+        "https://knuckles-team.github.io/ontology/core#DnsZone",
+        "https://knuckles-team.github.io/ontology/core#ReverseProxy",
+        "https://knuckles-team.github.io/ontology/core#Route",
+        "https://knuckles-team.github.io/ontology/infrastructure#DNSRewrite",
+        "https://knuckles-team.github.io/ontology/infrastructure#ProxyRoute"
+      ]
+    },
+    {
+      "key": "transit-tunnels",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#TransportCapability",
+        "https://knuckles-team.github.io/ontology/core#VPNCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Tunnel",
+        "https://knuckles-team.github.io/ontology/core#VPNTunnel"
+      ]
+    },
+    {
+      "key": "treasury",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#SecretManagementCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Credential"
+      ]
+    },
+    {
+      "key": "tv-tower",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#BroadcastChannel",
+        "https://knuckles-team.github.io/ontology/core#ChannelLineup"
+      ]
+    },
+    {
+      "key": "university",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Concept",
+        "https://knuckles-team.github.io/ontology/core#GlossaryTerm",
+        "https://knuckles-team.github.io/ontology/core#Module",
+        "https://knuckles-team.github.io/ontology/core#ReferenceTerm"
+      ]
+    },
+    {
+      "key": "utility-works",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Host",
+        "https://knuckles-team.github.io/ontology/core#InfrastructureHost",
+        "https://knuckles-team.github.io/ontology/core#PowerDistribution"
+      ]
+    },
+    {
+      "key": "warehouse-factory",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#ERPCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#PayrollRecord",
+        "https://knuckles-team.github.io/ontology/core#Supplier",
+        "https://knuckles-team.github.io/ontology/core#SupplyChainItem"
+      ]
+    },
+    {
+      "key": "water-works",
+      "capabilityAnchors": [],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#DataCatalog",
+        "https://knuckles-team.github.io/ontology/core#Database",
+        "https://knuckles-team.github.io/ontology/core#Dataset",
+        "https://knuckles-team.github.io/ontology/core#Partition",
+        "https://knuckles-team.github.io/ontology/core#Table",
+        "https://knuckles-team.github.io/ontology/core#Topic",
+        "https://knuckles-team.github.io/ontology/core#Transformation",
+        "https://knuckles-team.github.io/ontology/core#TransformationRun",
+        "https://knuckles-team.github.io/ontology/core#Warehouse"
+      ]
+    },
+    {
+      "key": "workshop",
+      "capabilityAnchors": [
+        "https://knuckles-team.github.io/ontology/core#CICDCapability",
+        "https://knuckles-team.github.io/ontology/core#SourceControlCapability"
+      ],
+      "classAnchors": [
+        "https://knuckles-team.github.io/ontology/core#Commit",
+        "https://knuckles-team.github.io/ontology/core#MergeRequest",
+        "https://knuckles-team.github.io/ontology/core#PipelineRun"
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "key": "a2a_airport",
+      "ops": [
+        "a2a.peer.list",
+        "events.list"
+      ],
+      "streams": [
+        "a2a.peer.list",
+        "events.list"
+      ]
+    },
+    {
+      "key": "admission_toll_plaza",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "agents_citizens",
+      "ops": [
+        "agents.tasks.list",
+        "fleet.city.presence"
+      ],
+      "streams": [
+        "fleet.city.presence"
+      ]
+    },
+    {
+      "key": "alerts_fires",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "ci_gate_booths",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "connector_buildings",
+      "ops": [
+        "fleet.catalog.list",
+        "fleet.city.classes",
+        "fleet.connections.state",
+        "fleet.packs.status"
+      ],
+      "streams": []
+    },
+    {
+      "key": "decisions_courthouse",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "disk_landfill",
+      "ops": [
+        "inventory.machines.list"
+      ],
+      "streams": [
+        "inventory.machines.list"
+      ]
+    },
+    {
+      "key": "evolution_planning_office",
+      "ops": [
+        "events.list",
+        "evolution.proposals.list"
+      ],
+      "streams": [
+        "events.list",
+        "evolution.proposals.list"
+      ]
+    },
+    {
+      "key": "fan_cooling_towers",
+      "ops": [
+        "inventory.machines.list"
+      ],
+      "streams": [
+        "inventory.machines.list"
+      ]
+    },
+    {
+      "key": "fleet_health_power",
+      "ops": [
+        "fleet.connections.state",
+        "fleet.status"
+      ],
+      "streams": [
+        "fleet.status"
+      ]
+    },
+    {
+      "key": "forced_analogies_are_scenery",
+      "ops": [],
+      "streams": []
+    },
+    {
+      "key": "incident_disaster",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "ingest_cargo_rail",
+      "ops": [
+        "ingest.drift.list",
+        "ingest.jobs.list",
+        "ingest.packs.list",
+        "ingest.sources.list"
+      ],
+      "streams": [
+        "ingest.jobs.list"
+      ]
+    },
+    {
+      "key": "intrusion_pirates",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "machines_power_plants",
+      "ops": [
+        "inventory.machines.list"
+      ],
+      "streams": [
+        "inventory.machines.list"
+      ]
+    },
+    {
+      "key": "news_ticker_event_stream",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "queries_library",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "rate_limit_congestion",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "release_festival",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "release_gate_drawbridge",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "remediation_ambulance",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "runs_bus_routes",
+      "ops": [
+        "agents.tasks.get",
+        "agents.tasks.list",
+        "runs.events",
+        "runs.execution_graph"
+      ],
+      "streams": [
+        "runs.events"
+      ]
+    },
+    {
+      "key": "sandbox_test_track",
+      "ops": [
+        "events.list",
+        "fleet.city.activity"
+      ],
+      "streams": [
+        "events.list",
+        "fleet.city.activity"
+      ]
+    },
+    {
+      "key": "security_police",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "skills_school",
+      "ops": [
+        "fleet.city.activity",
+        "fleet.prompts.list",
+        "fleet.resources.list"
+      ],
+      "streams": [
+        "fleet.city.activity"
+      ]
+    },
+    {
+      "key": "tool_call_vans",
+      "ops": [
+        "fleet.city.activity"
+      ],
+      "streams": [
+        "fleet.city.activity"
+      ]
+    },
+    {
+      "key": "tunnels_subway",
+      "ops": [
+        "fleet.city.chunk",
+        "inventory.machines.list"
+      ],
+      "streams": [
+        "inventory.machines.list"
+      ]
+    },
+    {
+      "key": "vault_treasury",
+      "ops": [
+        "events.list",
+        "fleet.city.chunk"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "weather_follows_alert_level",
+      "ops": [
+        "events.list"
+      ],
+      "streams": [
+        "events.list"
+      ]
+    },
+    {
+      "key": "work_construction_sites",
+      "ops": [
+        "work.items.list"
+      ],
+      "streams": [
+        "work.items.list"
+      ]
+    }
+  ],
+  "streamKinds": [
+    "a2a.peer.list",
+    "events.list",
+    "evolution.proposals.list",
+    "fleet.city.activity",
+    "fleet.city.presence",
+    "fleet.status",
+    "ingest.jobs.list",
+    "inventory.machines.list",
+    "runs.events",
+    "work.items.list"
+  ]
+}
