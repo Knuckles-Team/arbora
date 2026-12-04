@@ -14,9 +14,11 @@ import hashlib
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
 from arbora.api.invoke.plan import approval_id_for
+from arbora.observer.emit import emit
 
 COMPILE_OP = "eg.query.ContextCompile"
 NODE_OP = "eg.graph.GetNodeProperties"
@@ -82,6 +84,7 @@ class SandboxProcess:
     run_id: str
     _handle: Any = field(repr=False)
     _admit: Callable[[str, str, str], bool] = field(repr=False)
+    _watch: asyncio.Task[None] | None = field(default=None, repr=False)
 
     async def alive(self) -> bool:
         return bool(self._handle.returncode is None)
@@ -92,6 +95,27 @@ class SandboxProcess:
         if self._handle.returncode is None:
             self._handle.kill()
         await self._handle.wait()
+
+    async def settled(self) -> None:
+        """Wait until the ``finished`` event of this process has been emitted."""
+        if self._watch is not None:
+            await self._watch
+
+
+def run_iri(run_id: str) -> str:
+    """The subject of a run's observer events."""
+    return f"urn:arbora:run:{quote(run_id, safe='')}"
+
+
+async def _finished(run_id: str, handle: Any) -> None:
+    """Wait for the process to end, then emit its one ``finished`` event.
+
+    ARBORA-OPS-R960.11: the outcome is ``ok`` for exit code 0 and ``error`` otherwise.
+    The event holds the run IRI and the outcome, never the command line.
+    """
+    code = await handle.wait()
+    outcome = "ok" if code == 0 else "error"
+    emit("sandbox", run_iri(run_id), "finished", attrs={"outcome": outcome})
 
 
 class SandboxProcessTable:
@@ -128,8 +152,13 @@ class SandboxProcessTable:
         )
         self._sequence += 1
         process = SandboxProcess(
-            f"{run_id}:proc:{self._sequence}", run_id, handle, self._admit
+            f"{run_id}:proc:{self._sequence}",
+            run_id,
+            handle,
+            self._admit,
+            asyncio.ensure_future(_finished(run_id, handle)),
         )
+        emit("sandbox", run_iri(run_id), "started")
         self._by_run.setdefault(run_id, {})[process.process_id] = process
         return process
 
@@ -142,6 +171,7 @@ class SandboxProcessTable:
         if process is None:
             return False
         await process.kill()
+        await process.settled()
         self._by_run[run_id].pop(process_id, None)
         return True
 
@@ -150,6 +180,7 @@ class SandboxProcessTable:
         for process in list(self._by_run.pop(run_id, {}).values()):
             if self._admit(run_id, "terminate", process.process_id):
                 await process.kill()
+                await process.settled()
 
 
 class SummaryService:

@@ -575,7 +575,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T761 [US1] ARBORA-OPS-R960.8 Process remediation emits remediation events through an explicit machine
 - [ ] T762 [US1] ARBORA-OPS-R960.9 Revision stage changes emit evolution_proposal events
 - [ ] T763 [US1] ARBORA-OPS-R960.10 A2A hand-offs emit a2a_handoff events
-- [ ] T764 [US1] ARBORA-OPS-R960.11 Sandbox processes emit sandbox events
+- [x] T764 [US1] ARBORA-OPS-R960.11 Sandbox processes emit sandbox events
 - [ ] T765 [US1] ARBORA-OPS-R960.12 Wiring and served proof
 - [ ] T766 [US1] ARBORA-OPS-R961 Served operation `inventory.machines.list`
 - [ ] T767 [US1] ARBORA-OPS-R007.3 A caller may require a plan on any write
