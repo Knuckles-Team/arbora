@@ -21,6 +21,7 @@ from typing import Any
 from fasta2a.schema import Artifact, Message, Task, TaskState, TaskStatus
 from fasta2a.storage import Storage
 from pydantic_core import to_jsonable_python
+from scion_sdk.a2a import ForeignContextError
 
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
 
@@ -274,6 +275,42 @@ class EngineA2AStorage(Storage[Any]):
         await self._put(f"{self._root()}/{context_id}/context", context)
         await self._touch(context_id)
 
+    # -- the SDK turn-event log ---------------------------------------------------
+
+    def _turn_prefix(self, task_id: str) -> str:
+        return f"{self._root()}/_turn/{task_id}/"
+
+    async def append_turn_event(self, task_id: str, event: dict[str, Any]) -> int:
+        """Append one wire event to the task's durable log; return its 1-based sequence."""
+        if await self._task_key(task_id) is None:
+            raise A2AContextNotFound(task_id)
+        prefix = self._turn_prefix(task_id)
+        counter = f"{prefix}count"
+        for _ in range(_CAS_ATTEMPTS):
+            current, version = await self._get(counter)
+            seq = int(current or 0) + 1
+            if await self._cas(counter, seq, version):
+                await self._put(f"{prefix}{seq:012d}", {**event, "seq": seq})
+                return seq
+        raise RuntimeError("A2A storage write conflicted")
+
+    async def turn_events_after(
+        self, caller: str, task_id: str, after_seq: int
+    ) -> list[dict[str, Any]]:
+        """The task's turn events past ``after_seq`` in order; a foreign task is refused."""
+        if caller != self._principal() or await self._task_key(task_id) is None:
+            raise ForeignContextError(task_id)
+        events: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            rows, cursor = await self._scan(cursor, self._turn_prefix(task_id))
+            for row in rows:
+                event = _decode(row.get("value"))
+                if isinstance(event, dict) and int(event.get("seq", 0)) > after_seq:
+                    events.append(event)
+            if not cursor:
+                return sorted(events, key=lambda item: int(item["seq"]))
+
     # -- the caller's conversations -----------------------------------------------
 
     async def list_contexts(
@@ -311,15 +348,17 @@ class EngineA2AStorage(Storage[Any]):
         found: list[dict[str, Any]] = []
         cursor: str | None = None
         while True:
-            rows, cursor = await self._scan(cursor)
+            rows, cursor = await self._scan(cursor, f"{self._root()}/")
             found.extend(_metas_of(rows))
             if not cursor:
                 return found
 
-    async def _scan(self, cursor: str | None) -> tuple[list[Any], str | None]:
+    async def _scan(
+        self, cursor: str | None, prefix: str
+    ) -> tuple[list[Any], str | None]:
         request: dict[str, Any] = {
             "namespace": NAMESPACE,
-            "prefix": f"{self._root()}/",
+            "prefix": prefix,
             "limit": 200,
         }
         if cursor:

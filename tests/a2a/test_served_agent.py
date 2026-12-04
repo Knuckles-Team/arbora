@@ -115,6 +115,35 @@ def test_context_survives_restart_and_list_is_caller_scoped() -> None:
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.3")
+def test_storage_satisfies_the_sdk_protocol_and_keeps_a_caller_scoped_turn_log() -> (
+    None
+):
+    from scion_sdk.a2a import ForeignContextError, Storage
+
+    kv, clock = Kv(), Clock()
+
+    async def scenario() -> None:
+        store = host(kv, "person:one", clock)
+        assert isinstance(store, Storage)
+        task = await store.submit_task("ctx-1", message("hello"))
+        first = await store.append_turn_event(task["id"], {"kind": "text-delta"})
+        second = await store.append_turn_event(task["id"], {"kind": "final-state"})
+        assert (first, second) == (1, 2)
+        # A restart reads the same durable log, in order, past the cursor.
+        again = host(kv, "person:one", clock)
+        tail = await again.turn_events_after("person:one", task["id"], 1)
+        assert [(e["seq"], e["kind"]) for e in tail] == [(2, "final-state")]
+        # Another principal cannot read the log, and an absent task answers alike.
+        other = host(kv, "person:two", clock)
+        with pytest.raises(ForeignContextError):
+            await other.turn_events_after("person:two", task["id"], 0)
+        with pytest.raises(ForeignContextError):
+            await again.turn_events_after("person:one", "no-such-task", 0)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.3")
 def test_list_pages_hold_fifty_entries_at_most_one_hundred_and_expire() -> None:
     kv, clock = Kv(), Clock()
 

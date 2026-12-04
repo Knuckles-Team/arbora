@@ -237,9 +237,67 @@ class A2AAppExtension(ServerExtension):
             raise
 
     async def _own_lifespan(self, ready: asyncio.Event, stop: asyncio.Event) -> None:
-        async with self._app.router.lifespan_context(self._app):
+        # The SDK application is an ASGI callable; its task manager and worker run
+        # under the ASGI lifespan protocol, the only lifecycle seam it publishes.
+        lifespan = _AsgiLifespan(self._app)
+        try:
+            await lifespan.started()
             ready.set()
-            await stop.wait()
+            await lifespan.until(stop)
+        finally:
+            await lifespan.close(started=ready.is_set())
+
+
+class _AsgiLifespan:
+    """Drive one ASGI application's lifespan scope from startup to shutdown."""
+
+    def __init__(self, app: Any) -> None:
+        self._inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._started: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._inbox.put_nowait({"type": "lifespan.startup"})
+        self._serving = asyncio.create_task(
+            app({"type": "lifespan"}, self._inbox.get, self._send)
+        )
+
+    async def _send(self, message: dict[str, Any]) -> None:
+        kind = message["type"]
+        if self._started.done():
+            return
+        if kind == "lifespan.startup.complete":
+            self._started.set_result(None)
+        elif kind == "lifespan.startup.failed":
+            self._started.set_exception(
+                RuntimeError(message.get("message") or "A2A startup failed")
+            )
+
+    async def _first(self, other: asyncio.Future[Any] | asyncio.Task[Any]) -> None:
+        """Wait for ``other`` or the application's end; an early end raises its error."""
+        await asyncio.wait({self._serving, other}, return_when=asyncio.FIRST_COMPLETED)
+        if self._serving.done():
+            self._serving.result()
+            raise RuntimeError("A2A application ended outside shutdown")
+
+    async def started(self) -> None:
+        await self._first(self._started)
+        await self._started
+
+    async def until(self, stop: asyncio.Event) -> None:
+        waiter = asyncio.create_task(stop.wait())
+        try:
+            await self._first(waiter)
+        finally:
+            waiter.cancel()
+
+    async def close(self, *, started: bool) -> None:
+        if not self._serving.done():
+            if started:
+                self._inbox.put_nowait({"type": "lifespan.shutdown"})
+            else:
+                self._serving.cancel()  # never started: unwind the SDK's startup
+        if started or self._serving.done():
+            await self._serving
+        else:
+            await asyncio.gather(self._serving, return_exceptions=True)
 
 
 def _engine_storage(engine_provider: Callable[[], Any]) -> Any:
