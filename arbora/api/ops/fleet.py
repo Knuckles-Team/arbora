@@ -29,7 +29,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.domain.fleet.approval_meta import ApprovalRefused, checked_approval_ref
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
-from arbora.core.fleet_errors import FleetServerNotFound
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -39,6 +38,7 @@ from arbora.api.registry import (
     Surface,
     Verb,
 )
+from arbora.core.fleet_errors import FleetServerNotFound
 
 
 class _Params(BaseModel):

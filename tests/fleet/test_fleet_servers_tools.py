@@ -12,7 +12,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.fleet import handle_fleet_operation, operations
 from arbora.api.registry import Registry
 from arbora.fleet.catalog_items import CatalogItem
-
 from tests.fleet.test_fleet_census_summary import _rows, _served
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-FLEET-R095")]
