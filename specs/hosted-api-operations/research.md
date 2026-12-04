@@ -32,3 +32,45 @@ Decisions and rejected options.
 - Rejected: nested operation forms. A nested expression tree hides the call order from the engine that validates the plan. A flat DAG with `$ref` bindings lets the engine check bindings, bounds and cycles before any call.
 - Rejected: concurrent iteration. The project leaves the order of iterations open. Arbora runs items in order so the effect journal and replay stay exact.
 - Not adopted: a bounded loop with carried state. The engine cannot prove a bound for it before the run.
+
+## Code-intelligence reads: grounding and decisions
+
+## Grounding
+
+- Registry: `arbora/api/registry/eg_binding.py:248`, built from the engine contract, row `ARBORA-OPS-R987`.
+- Verb entry point: `arbora/api/mcp/verbs.py`, row `ARBORA-OPS-R987`.
+- Existing code read: `ARBORA-OPS-R986`.
+- Engine rows: `MEDULLA-REPO-INGEST-R804.2` and `MEDULLA-FEDERATED-QUERY-R654.8`, bound by `contracts/code-intelligence-reads.md`.
+
+## Assumptions
+
+- A-1: The registry lists each engine method from the contract with no arbora code. Status: decided D-1. Decision: `ARBORA-OPS-R987` is a test only and adds no operation.
+
+## Gap sweep
+
+- crud: n/a: every method is a read
+- consumers: ARBORA-OPS-R987
+- config: n/a: the row adds no setting
+- docs: n/a: the contract and this file document the change
+- observability: n/a: the registry already traces each call
+- security-privacy: ARBORA-OPS-R987
+- performance: n/a: the row adds no hot path
+- deploy: n/a: the row adds no service
+- non-goals: n/a: viewers and per-question operations are out of scope
+
+## Contradictions
+
+- same-repo: none found against `ARBORA-OPS-R986`
+- cross-repo-index: none found with `pipelines-hook spec-id-index`; the engine rows `MEDULLA-REPO-INGEST-R804.2` and `MEDULLA-FEDERATED-QUERY-R654.8` provide the reads
+- constitution: none found
+- ecosystem-boundaries: none found; arbora serves the reads and adds no policy table
+
+## Alternatives
+
+- A bespoke operation per code question. Rejected: the intent tools already reach every engine method, and per-question operations multiply.
+
+## Review
+
+- Author: the authoring agent of the arbora spec lane
+- Reviewer: an independent read-only review agent in a separate session
+- R-1: the registry and scope claims were checked against the tree. Closed by: ARBORA-OPS-R987

@@ -91,3 +91,47 @@ The owner took the default of every decision. The rows above are written to thes
 
 - `opencode` 2.2.5 loads `Plugin.define` modules from `<config>/opencode/plugins/<name>/`. Its plugin context holds `mcp` with `list`, `transform` and `reload` only, so a hook cannot call a tool of a connected MCP server. R006.3 uses the hook runner.
 - `claude-code` `mcp_tool` hooks substitute `${path}` in string values of `input` and never start an OAuth flow.
+
+## Code-graph line in the attach context: grounding and decisions
+
+## Grounding
+
+- Entry point: `arbora/api/ops/workstreams.py` (`handle_attach`), row `ARBORA-HARNESS-PLUGINS-R004.2`.
+- Hook that calls it: `ARBORA-HARNESS-PLUGINS-R005.2`.
+- Non-blocking hook rule: `ARBORA-HARNESS-PLUGINS-R003.4`.
+- Context builder: `arbora/api/ops/workstreams.py:170` (`_context_of`), with `CONTEXT_BYTES` of 4096.
+- Engine read: `MEDULLA-FEDERATED-QUERY-R654.8`, bound by `contracts/code-graph-presence.md`.
+
+## Assumptions
+
+- A-1: The attach context has room for one line of 160 bytes. Status: resolved-by-fact `ARBORA-HARNESS-PLUGINS-R004.2`. Decision: the row keeps the total at 4096 bytes or fewer.
+
+## Gap sweep
+
+- crud: ARBORA-HARNESS-PLUGINS-R019.1
+- consumers: ARBORA-HARNESS-PLUGINS-R019.3
+- config: ARBORA-HARNESS-PLUGINS-R019.2
+- docs: n/a: the rows and this file document the change
+- observability: ARBORA-HARNESS-PLUGINS-R019.2
+- security-privacy: ARBORA-HARNESS-PLUGINS-R019.2
+- performance: ARBORA-HARNESS-PLUGINS-R019.2
+- deploy: n/a: the row adds no service and no image
+- non-goals: n/a: hosted agents have no hook, and the playbook text is unchanged
+
+## Contradictions
+
+- same-repo: none found against `ARBORA-HARNESS-PLUGINS-R004.2` and `ARBORA-HARNESS-PLUGINS-R003.4`
+- cross-repo-index: none found with `pipelines-hook spec-id-index`; the engine rows `MEDULLA-REPO-INGEST-R804.2` and `MEDULLA-FEDERATED-QUERY-R654.8` provide the reads
+- constitution: none found
+- ecosystem-boundaries: none found; arbora serves the reads and adds no policy table
+
+## Alternatives
+
+- A new `SessionStart` hook that probes the engine. Rejected: it adds a hook and a second path, and the attach call already runs once per session.
+- A static note in every bundle. Rejected: it would name reads that an unindexed caller cannot use.
+
+## Review
+
+- Author: the authoring agent of the arbora spec lane
+- Reviewer: an independent read-only review agent in a separate session
+- R-1: cited files and the registry claim were checked against the tree. Closed by: ARBORA-HARNESS-PLUGINS-R019.1

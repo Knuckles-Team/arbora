@@ -75,3 +75,15 @@ Focused: `uv run pytest tests/harness_plugins tests/api/ops/test_workstreams.py 
 | T-065 | `ARBORA-HARNESS-PLUGINS-R018.2` | `tests/harness_plugins/test_release_workflow.py::test_release_builds_and_publishes_both_plugin_packages` | Release: the packages publish with the arbora release. (planned) |
 | T-066 | `ARBORA-HARNESS-PLUGINS-R018.3` | `tests/harness_plugins/test_harness_install_served.py::test_claude_code_installs_the_package_and_calls_find` | Install proof: each harness loads the published package. (planned) |
 | T-067 | `ARBORA-HARNESS-PLUGINS-R018.3` | `tests/harness_plugins/test_harness_install_served.py::test_opencode_installs_the_package_and_calls_find` | Install proof: each harness loads the published package. (planned) |
+| T-068 | `ARBORA-HARNESS-PLUGINS-R019` | `tests/api/ops/test_workstreams_served.py::test_first_attach_after_index_holds_the_code_line_and_a_repeat_does_not` | The attach context tells the agent when a code graph exists (rollup) (planned) |
+| T-069 | `ARBORA-HARNESS-PLUGINS-R019.1` | `tests/api/test_workstreams.py::test_code_graph_line_is_added_only_when_the_index_has_a_symbol` | Behavior: the first attach context carries one line that names the code-intelligence reads (planned) |
+| T-070 | `ARBORA-HARNESS-PLUGINS-R019.2` | `tests/api/test_workstreams.py::test_probe_failure_denial_and_timeout_leave_the_attach_unchanged` | Refusal: a failed code-graph read never blocks the attach (planned) |
+| T-071 | `ARBORA-HARNESS-PLUGINS-R019.3` | `tests/api/ops/test_workstreams_served.py::test_first_attach_after_index_holds_the_code_line_and_a_repeat_does_not` | Hot-path proof: a harness session learns the code reads from its first prompt (planned) |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-HARNESS-PLUGINS-R019.1` | ARBORA-HARNESS-PLUGINS-R019.1 | ARBORA-HARNESS-PLUGINS-R019.2 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R019.2 | n/a: idempotent-key | ARBORA-HARNESS-PLUGINS-R019.2 | ARBORA-HARNESS-PLUGINS-R019.3 | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R019.2` | n/a: no-input | ARBORA-HARNESS-PLUGINS-R019.1 | n/a: single-writer | n/a: all-or-nothing | n/a: idempotent-key | ARBORA-HARNESS-PLUGINS-R019.2 | ARBORA-HARNESS-PLUGINS-R019.3 | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R019.3` | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R019.2 | n/a: single-writer | n/a: all-or-nothing | n/a: fixture-only | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R019.3 | n/a: fixture-only |

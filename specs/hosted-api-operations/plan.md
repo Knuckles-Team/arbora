@@ -1227,6 +1227,8 @@ The golden file continues with the remaining sections in the order of `ARBORA-OP
 
 ## Phase 2: Task approach
 
+The row `ARBORA-OPS-R987` belongs to the release train after the current medulla release.
+
 tasks.md carries one numbered task line for each active row. Tasks run producer first. A task marked `[P]` may run in parallel with its neighbours. The development rows `R896.1` to `R896.5` run after the engine rows they cite.
 
 ## Complexity Tracking

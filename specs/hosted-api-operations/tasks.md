@@ -608,3 +608,4 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T794 [US1] ARBORA-OPS-R984 Serve column vector bindings
 - [ ] T795 [US1] ARBORA-OPS-R985 Serve design agent discovery and artifact reads
 - [ ] T796 [US1] ARBORA-OPS-R986 Serve code explanation reads
+- [ ] T797 [US1] ARBORA-OPS-R987 Every code-intelligence engine method is served read-only and listed by `find`.

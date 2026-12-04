@@ -186,6 +186,8 @@ The attach context holds the last checkpoint, the open run IDs of `development.r
 
 ## Phase 2: Task approach
 
+These rows (`ARBORA-HARNESS-PLUGINS-R019` and its children) belong to the release train after the current medulla release.
+
 Tasks run producer first: the profile table, the composer, the renderers, then install and login. The workstream operations wait for `MEDULLA-IDENTITY-R723`. The `claude-code` and `opencode` renderers come before `codex` and `grok`.
 
 ## Complexity Tracking
