@@ -37,6 +37,7 @@ def test_redacted_traceback_keeps_frames_and_drops_messages() -> None:
 
 
 @pytest.mark.spec("ARBORA-HOST-R039.12")
+@pytest.mark.spec("ARBORA-IDENTITY-R653")
 def test_installed_factory_redacts_every_formatter_and_is_idempotent() -> None:
     install_traceback_redaction()
     factory = logging.getLogRecordFactory()
