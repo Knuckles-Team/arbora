@@ -5,9 +5,8 @@ from __future__ import annotations
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import certification
+from arbora.api.ops import certification, pin_guards
 from arbora.api.registry import Effect
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._engine_double import EngineDouble, context
 
 _OP = certification.operations()[0]
@@ -34,7 +33,7 @@ async def test_certify_stamps_the_verified_tenant_and_key_and_forwards_one_job(
         lambda p: {"attestation_digest": "d1"},
         "LocalCertificationRequest",
     )
-    engine.install(pin_lag)
+    engine.install(pin_guards)
     answer = await certification.handle_agents_certify(
         context(key="idem-1"), {"request": dict(_REQUEST)}, _OP
     )

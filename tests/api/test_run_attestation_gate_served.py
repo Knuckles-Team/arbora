@@ -13,8 +13,7 @@ from typing import Any
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import agents, plans
-from arbora.pin_lag import medulla as pin_lag
+from arbora.api.ops import agents, pin_guards, plans
 from arbora.security.session import use_session
 from tests.a2a.test_operation_bridge import session
 from tests.api._engine_double import EngineDouble, context
@@ -56,7 +55,7 @@ class _A2A:
 def _engine(monkeypatch: pytest.MonkeyPatch, stored: Any) -> EngineDouble:
     engine = EngineDouble(monkeypatch)
     engine.serve("DecisionEval", lambda params: stored, *_MODELS)
-    engine.install(pin_lag)
+    engine.install(pin_guards)
     return engine
 
 

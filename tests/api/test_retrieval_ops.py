@@ -11,14 +11,13 @@ from pydantic import ValidationError
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import VerifiedCaller, require_scopes
-from arbora.api.ops import retrieval
+from arbora.api.ops import pin_guards, retrieval
 from arbora.api.ops.retrieval import (
     RetrievalFreshnessOutcome,
     RetrievalHit,
     RetrievalSearchOutcome,
 )
 from arbora.api.registry import AuditClass, Effect
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._engine_double import EngineDouble
 from tests.api._engine_double import context as engine_context
 from tests.api._ops_support import tenant_store_context
@@ -152,7 +151,7 @@ async def test_scope_and_feedback_served(monkeypatch: pytest.MonkeyPatch) -> Non
     engine.serve("CompareAndSetNodeFields", set_scope)
     engine.install(retrieval)
     engine.serve("RetrievalFeedbackRecord", feedback)
-    engine.install(pin_lag)
+    engine.install(pin_guards)
     ctx = engine_context()
 
     await retrieval.handle_agent_knowledge_scope_set(
@@ -215,7 +214,7 @@ async def test_listing_toc_digest_equals_read_span_digest(
         return {"document_id": p["document_id"], "toc_digest": digest, "text": "line"}
 
     engine.serve("ReadSpan", read_span)
-    engine.install(pin_lag)
+    engine.install(pin_guards)
     ctx = engine_context()
     listing = await retrieval.handle_retrieval_documents_list(
         ctx, {"document_ids": ["d1"]}, _RETRIEVAL_OPS["retrieval.documents.list"]

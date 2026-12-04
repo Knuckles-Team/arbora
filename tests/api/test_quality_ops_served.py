@@ -9,9 +9,8 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import require_scopes
-from arbora.api.ops import governance
+from arbora.api.ops import governance, pin_guards
 from arbora.api.registry import Composite, Effect
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._engine_double import EngineDouble, context
 
 _OPS = {op.id: op for op in governance.operations()}
@@ -108,7 +107,7 @@ async def test_quality_incident_served(monkeypatch: pytest.MonkeyPatch) -> None:
 
     engine.serve("Uql", uql)
     engine.serve("ColumnLineage", lambda p: {"columns": ["orders.id"]})
-    engine.install(pin_lag)
+    engine.install(pin_guards)
     engine.install(governance)
     ctx = context()
 

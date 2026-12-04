@@ -7,9 +7,8 @@ from typing import Any
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import bus
+from arbora.api.ops import bus, pin_guards
 from arbora.api.registry import Effect
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._engine_double import EngineDouble, context
 
 _OPS = {op.id: op for op in bus.operations()}
@@ -46,7 +45,7 @@ class _Bus:
             "StreamRead", lambda p: self.topics.get(p["stream"], [])[p["from_offset"] :]
         )
         self.engine.install(bus)
-        self.engine.install(pin_lag)
+        self.engine.install(pin_guards)
 
     def _register(self, p: dict[str, Any]) -> Any:
         self.roster.append(dict(p["participant"]))

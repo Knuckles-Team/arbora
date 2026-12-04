@@ -11,9 +11,8 @@ from pydantic import ValidationError
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import require_scopes
-from arbora.api.ops import entity
+from arbora.api.ops import entity, pin_guards
 from arbora.api.registry import AuditClass, Confirm, Effect
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._engine_double import EngineDouble, context
 
 _OP = entity.operations()[0]
@@ -77,7 +76,7 @@ async def test_approval_receipt_and_refusal_pass_through_unchanged(
         }
 
     engine.serve("ApproveEntityLink", approve)
-    engine.install(pin_lag)
+    engine.install(pin_guards)
     receipt = await entity.handle_entity_approve_link(context(), _PAIR, _OP)
     assert receipt["value"]["predicate"] == "owl:sameAs"
     assert receipt["value"]["proposal"]["approved_by"] == "alice"
