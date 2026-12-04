@@ -51,7 +51,13 @@ def clean_oauth_loggers():
         target = logging.getLogger(name)
         snapshots[name] = list(target.filters)
         target.filters = []
+    # Importing arbora installs a process-wide record factory that redacts
+    # every traceback; these tests prove the leak and the hygiene filter on
+    # their own, so they run on the stdlib record factory.
+    factory = logging.getLogRecordFactory()
+    logging.setLogRecordFactory(logging.LogRecord)
     yield
+    logging.setLogRecordFactory(factory)
     for name, filters in snapshots.items():
         logging.getLogger(name).filters = filters
 
