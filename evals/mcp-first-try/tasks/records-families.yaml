@@ -785,3 +785,21 @@ tasks:
     op: write_back.proposals.list
     params_match: {}
   budget: 3
+- id: code-explanations
+  area: records
+  family: code.explanations
+  prompt: 'Show the stored explanation of one code question. For example: Show the stored explanation of one code question.'
+  expect:
+    kind: op_call
+    op: code.explanations.get
+    params_match: {}
+  budget: 3
+- id: design-artifacts
+  area: records
+  family: design.artifacts
+  prompt: 'Show one design artifact by its engine reference. For example: Show one design artifact by its engine reference.'
+  expect:
+    kind: op_call
+    op: design.artifacts.get
+    params_match: {}
+  budget: 3

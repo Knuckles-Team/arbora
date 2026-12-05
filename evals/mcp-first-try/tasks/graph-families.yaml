@@ -633,3 +633,21 @@ tasks:
     op: source.tree
     params_match: {}
   budget: 3
+- id: semantic-bindings
+  area: graph
+  family: semantic.bindings
+  prompt: 'List the column vector bindings of the semantic index. For example: List the column vector bindings of the semantic index.'
+  expect:
+    kind: op_call
+    op: semantic.bindings.list
+    params_match: {}
+  budget: 3
+- id: tenants-graphs
+  area: graph
+  family: tenants.graphs
+  prompt: 'List the graphs the caller may read with their lifecycle. For example: List the graphs the caller may read with their lifecycle.'
+  expect:
+    kind: op_call
+    op: tenants.graphs.list
+    params_match: {}
+  budget: 3

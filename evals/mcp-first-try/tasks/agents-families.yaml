@@ -477,3 +477,12 @@ tasks:
     op: skills.traces.by_eval
     params_match: {}
   budget: 3
+- id: design-agents
+  area: agents
+  family: design.agents
+  prompt: 'List the design agents the host finds. For example: List the design agents the host finds.'
+  expect:
+    kind: op_call
+    op: design.agents.list
+    params_match: {}
+  budget: 3
