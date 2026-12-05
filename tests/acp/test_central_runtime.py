@@ -16,6 +16,7 @@ import acp
 import httpx
 import pytest
 from meristem import host_ports
+from meristem.harness.knowledge_tools import FLAG_TOOL, FRICTION_TOOL
 from meristem.host_ports import HostPorts
 from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
@@ -103,8 +104,11 @@ async def central(http_server, chain, monkeypatch):
     authority = WorkItemA2AAuthority(
         lambda: engine,
         task_plan_config=host.task_plan_config,
-        origins=RunOriginRegistry(),
+        origins=(origins := RunOriginRegistry()),
         ports=slot,
+        executor=agent_runs.AgentRunPort(
+            origins=origins, ports=slot, config=RuntimeConfig()
+        ),
         config=RuntimeConfig(),
     )
     service = A2AService(
@@ -208,7 +212,8 @@ async def central(http_server, chain, monkeypatch):
         return tools
 
     native = host_ports.NativeToolsetProvider(
-        available_tools=lambda: ["find", "act"], build_toolset=bind_tools
+        available_tools=lambda: ["find", "act", FLAG_TOOL, FRICTION_TOOL],
+        build_toolset=bind_tools,
     )
 
     async def model(messages, info):

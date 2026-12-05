@@ -503,6 +503,8 @@ def _test_issuer(monkeypatch):
             "sub": "alice",
             "tenant_id": "tenant",
             "scope": "kg:write",
+            # A hosted run attributes itself to the session that opened it.
+            "session_ref": "session-test",
             "iss": issuer,
             "aud": audience,
             "exp": int(time.time()) + 120,

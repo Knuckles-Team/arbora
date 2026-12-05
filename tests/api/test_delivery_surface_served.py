@@ -95,7 +95,7 @@ def test_delivery_runs_from_slice_to_merge_over_mcp(
         }
 
     route_methods(
-        engine,
+        engine.client,
         {"DeliveryOpen": open_delivery, "DeliveryFeedback": feedback},
         monkeypatch,
         {"fixture-verified": person("one", extra_scopes=("lifecycle:write",))},

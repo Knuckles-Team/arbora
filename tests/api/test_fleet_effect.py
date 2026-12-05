@@ -253,7 +253,9 @@ async def test_effect_change_after_preview_refuses_dispatch() -> None:
 def test_fleet_ops_are_distinct_and_loading_is_mcp_only() -> None:
     registry = Registry(fleet.specs())
     assert {spec.id for spec in registry} == {
+        "fleet.acceptance.check",
         "fleet.call",
+        "fleet.catalog.convergence",
         "fleet.catalog.search",
         "fleet.catalog.list",
         "fleet.catalog.refresh",
@@ -269,6 +271,8 @@ def test_fleet_ops_are_distinct_and_loading_is_mcp_only() -> None:
         "fleet.prompts.get",
         "fleet.resources.list",
         "fleet.resources.read",
+        "fleet.servers",
+        "fleet.tools",
     }
     assert registry["fleet.catalog.search"].scopes == frozenset({"mcp:discover"})
     assert registry["fleet.tools.load"].surfaces == frozenset({Surface.MCP})
@@ -456,6 +460,8 @@ async def test_service_child_requires_resolved_decision_and_owner(
         executor_scopes: frozenset[str]
         subject_id: str | None
         credential_mode: str
+        resource_protocol: str | None = None
+        resource_param: str | None = None
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)

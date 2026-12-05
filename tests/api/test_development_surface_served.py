@@ -36,6 +36,8 @@ class LoopbackEngine:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.modes: dict[str, str] = {}
+        #: The served engine client the fixture routes methods through.
+        self.client: Any = None
         self.proposals = {
             "proposal:1": {
                 "id": "proposal:1",
@@ -401,6 +403,7 @@ def runs_env(stack: Any, served: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  
 
     app, client = served
     engine = LoopbackEngine()
+    engine.client = client
     runs = RunEngine(engine.modes)
     task_plan = TaskPlanDouble(runs.calls_order)
     monkeypatch.setattr(plans, "engine_task_plan", lambda *_a, **_k: task_plan)

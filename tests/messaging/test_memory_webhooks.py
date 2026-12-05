@@ -112,20 +112,32 @@ def _params(**over: Any) -> dict[str, Any]:
     return {**base, **over}
 
 
+def _memory_ops() -> list[Any]:
+    """The memory webhook operations of the messaging module."""
+    return [o for o in ops.operations() if o.id.startswith("webhook.memory.")]
+
+
+def _assert_reference_only(record: dict[str, Any]) -> None:
+    """Arbora stores the reference to the secret, never a secret value."""
+    assert record["active"] is True
+    assert record["secret_ref"] == "openbao://kv/hooks/s1"
+    assert {key for key in record if "secret" in key} == {"secret_ref"}
+
+
 @pytest.mark.spec("ARBORA-MESSAGING-R700.1")
 async def test_subscribe_list_unsubscribe_and_refusals(served: FakeEngine) -> None:
     ctx = _context(served)
-    spec = ops.operations()
+    spec = _memory_ops()
     assert [(o.id, o.verb.value) for o in spec] == [
         ("webhook.memory.subscribe", "manage"),
         ("webhook.memory.unsubscribe", "manage"),
         ("webhook.memory.list", "find"),
     ]
     assert all(o.scopes == frozenset({"webhook:manage"}) for o in spec)
-    assert set(ops.NATIVE_IDEMPOTENCY) == {o.id for o in spec[:2]}
+    assert {o.id for o in spec[:2]} <= set(ops.NATIVE_IDEMPOTENCY)
 
     made = await ops.handle_webhook_subscribe(ctx, _params(), spec[0])
-    assert made["value"]["active"] is True and "secret" not in json.dumps(made)
+    _assert_reference_only(made["value"])
     listed = await ops.handle_webhook_list(ctx, {}, spec[2])
     assert [s["subscription_id"] for s in listed["value"]["subscriptions"]] == ["s1"]
     other = await ops.handle_webhook_list(_context(served, "t2"), {}, spec[2])

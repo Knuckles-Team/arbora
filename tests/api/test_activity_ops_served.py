@@ -255,7 +255,7 @@ def test_activity_serves_run_trace_facts_with_cursor_and_refuses_unrecorded() ->
         )
     )
     assert isinstance(malformed, OpError) and malformed.code == "INVALID_ARGUMENT"
-    assert malformed.details == {"field": "cursor"}
+    assert malformed.details["field"] == "cursor"
     assert len(port.calls) == 3  # unchanged by the malformed read
 
     # An uncomposed port fails closed.

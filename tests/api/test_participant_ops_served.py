@@ -263,11 +263,13 @@ def unpinned(monkeypatch: pytest.MonkeyPatch) -> None:
     from arbora.api.ops import registry_factory
     from arbora.security import request_identity
 
+    projected = request_identity.session_scopes
     monkeypatch.setattr(
         request_identity,
-        "_GRAPH_AUTH_SCOPES",
-        request_identity._GRAPH_AUTH_SCOPES  # type: ignore[attr-defined]
-        | {"participant:read", "participant:write", "profile:write"},
+        "session_scopes",
+        lambda: (
+            projected() | {"participant:read", "participant:write", "profile:write"}
+        ),
     )
     monkeypatch.setattr(
         registry_factory,

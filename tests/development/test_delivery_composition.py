@@ -143,7 +143,7 @@ def test_run_start_reaches_the_lane_and_a_signed_event_is_stamped_with_productio
         }
 
     route_methods(
-        engine,
+        engine.client,
         {"DeliveryOpen": open_delivery, "DeliveryFeedback": feedback},
         monkeypatch,
         {"fixture-verified": person("one", extra_scopes=("lifecycle:write",))},

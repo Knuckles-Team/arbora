@@ -63,6 +63,15 @@ tasks:
     op: incidents.list
     params_match: {}
   budget: 3
+- id: inventory-describe
+  area: platform
+  family: inventory.describe
+  prompt: 'Describe one machine from the facts in the graph. For example: describe the machine alpha.'
+  expect:
+    kind: op_call
+    op: inventory.describe
+    params_match: {}
+  budget: 3
 - id: inventory-endpoints
   area: platform
   family: inventory.endpoints

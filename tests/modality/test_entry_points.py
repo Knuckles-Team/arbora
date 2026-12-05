@@ -140,6 +140,7 @@ async def test_agents_run_maps_a_modality_refusal_to_a_typed_operation_refusal(
     context = SimpleNamespace(
         caller=SimpleNamespace(session=object()),
         services={"a2a": _Service()},
+        operation_services=None,
         idempotency_key="k",
     )
     op = SimpleNamespace(id="agents.run")

@@ -29,7 +29,12 @@ class _A2A:
 def _run_context(tenant: str, a2a: _A2A) -> Any:
     base = context(tenant)
     base.caller.session = object()
-    base.services = {"a2a": a2a}
+
+    async def definition(_agent: str) -> dict[str, Any]:
+        """The run's definition node: it names no skill, so nothing needs attesting."""
+        return {"skills": []}
+
+    base.services = {"a2a": a2a, "attestation_definition_reader": definition}
     return base
 
 

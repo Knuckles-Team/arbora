@@ -17,6 +17,7 @@ def _context(**services: object) -> SimpleNamespace:
         client=object(),
         idempotency_key="key-1",
         services=services,
+        operation_services=None,
     )
 
 

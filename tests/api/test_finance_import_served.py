@@ -247,7 +247,7 @@ async def test_composed_source_reads_the_uploaded_blob_and_sink_sends_the_ingest
 
     chunks = [b"id,when\n1,", b"2026\n"]
 
-    async def download(_c: Any, params: Any, _op: Any) -> Any:
+    async def download(_c: Any, params: Any, _op: Any = None) -> Any:
         return {
             "chunks": len(chunks),
             "data_b64": base64.b64encode(chunks[params["index"]]).decode(),

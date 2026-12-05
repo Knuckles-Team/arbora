@@ -40,6 +40,7 @@ def person(
         authenticated=True,
         roles=(*SCOPES, *extra_scopes),
         credential_expires_at=int(time.time()) + 3600,
+        session_ref=f"session-{name}",
     )
 
 

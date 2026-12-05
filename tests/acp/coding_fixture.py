@@ -7,6 +7,7 @@ import socket
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import acp
@@ -21,6 +22,7 @@ from starlette.applications import Starlette
 from arbora.acp.adapter import HostedACPAgent
 from arbora.acp.http_transport import AcpHttpLimits, register_acp_routes
 from arbora.acp.session_policy import AcpSessionPolicy
+from arbora.core.settings import RuntimeConfig
 from tests.acp.test_http_transport import (
     _Client,
     _Server,
@@ -87,6 +89,7 @@ async def coding_server(tmp_path):
 
     ports = HostPorts(decide=plan)
     app = Starlette()
+    app.state.host = SimpleNamespace(config=RuntimeConfig())
     app.add_middleware(_SyntheticIdentity)
     app.state.acp_agent_factory = lambda provider, **kwargs: HostedACPAgent(
         provider,
