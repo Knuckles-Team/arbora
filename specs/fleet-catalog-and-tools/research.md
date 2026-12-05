@@ -13,3 +13,9 @@ The first cut of the coverage check allowed a closed exemption file. A file of e
 grows: each new family is the cheapest to exempt and the suite stops measuring it. Every
 family now needs a task, and the refusal names the file and the shape to add, so covering a
 new family is one data entry.
+
+## R092.5 names the file that registers the tools
+
+The row named a registration module that does not exist. The six intent tools are built by
+`make_verb` and attached by `arbora/mcp_server/registration.py`, so the caller chain now names
+that file. The descriptions are data in one module that `make_verb` reads.
