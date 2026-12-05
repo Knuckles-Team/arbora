@@ -54,10 +54,16 @@ def _arguments(action: str, params: dict[str, Any], params_style: str) -> dict:
 
 
 def _credential(
-    actor: Any, server: str, url: str, exchange: Callable[[str], str] | None
+    actor: Any,
+    server: str,
+    url: str,
+    exchange: Callable[[str], str] | None,
+    config: Any,
 ) -> ForwardCredential:
     """The credential bound to this call's target, or the refusal (no I/O yet)."""
-    return mint_forward_credential(actor, server or url, exchange=exchange)
+    return mint_forward_credential(
+        actor, server or url, exchange=exchange, config=config
+    )
 
 
 async def call_fleet_tool(
@@ -72,6 +78,7 @@ async def call_fleet_tool(
     client: Any = None,
     actor: Any = None,
     exchange: Callable[[str], str] | None = None,
+    config: Any = None,
 ) -> Any:
     """Call ``tool`` once on a fleet server and return the decoded result.
 
@@ -81,7 +88,7 @@ async def call_fleet_tool(
     I/O (ARBORA-IDENTITY-R032.2). The call fails with :class:`FleetToolCallError`
     and never echoes the arguments.
     """
-    credential = _credential(actor, server, url, exchange)
+    credential = _credential(actor, server, url, exchange, config)
     if client is None:
         from fastmcp import Client
 

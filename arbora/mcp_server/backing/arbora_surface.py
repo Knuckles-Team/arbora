@@ -273,7 +273,11 @@ def arbora_registrars(
             ),
         ),
         bound(au_tools.register_engine_tools),
-        bound(au_tools.register_engine_surface_tools, include_unserved_mining=False),
+        bound(
+            au_tools.register_engine_surface_tools,
+            config=config,
+            include_unserved_mining=False,
+        ),
         bound(au_tools.register_domain_ops_tools, engine_provider),
         bound(au_tools.register_governance_tools, approvals, engine_provider, config),
         bound(au_tools.register_audit_tools, engine_provider),

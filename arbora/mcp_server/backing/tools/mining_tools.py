@@ -376,7 +376,7 @@ def _deep_unavailable(action: str, error: str) -> str:
 
 
 def _deep_call_delegate(
-    action: str, tool_params: dict[str, Any]
+    action: str, tool_params: dict[str, Any], config: Any = None
 ) -> tuple[Any, str | None]:
     """Call data-science-mcp once, synchronously, and normalize its response.
 
@@ -397,6 +397,7 @@ def _deep_call_delegate(
                 params=tool_params,
                 params_style="args",
                 actor=current_actor_or_none(),
+                config=config,
             )
         )
     except Exception as exc:
@@ -461,7 +462,11 @@ def _deep_writeback(
 
 
 def register_mining_tools(
-    mcp, tools: ToolTable, *, include_unserved_mining: bool = False
+    mcp,
+    tools: ToolTable,
+    *,
+    config: Any = None,
+    include_unserved_mining: bool = False,
 ) -> None:
     """Register the mining_tools tools and their REST twins."""
 
@@ -823,7 +828,7 @@ def register_mining_tools(
             )
             return _surface_error(exc, surface="mining_deep", action=action)
 
-        raw, delegate_error = _deep_call_delegate(action, tool_params)
+        raw, delegate_error = _deep_call_delegate(action, tool_params, config)
         if delegate_error is not None:
             return delegate_error
 

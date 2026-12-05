@@ -485,7 +485,11 @@ def _invoke_mining_projection(
 
 
 def register_engine_surface_tools(
-    mcp, tools: ToolTable, *, include_unserved_mining: bool = False
+    mcp,
+    tools: ToolTable,
+    *,
+    config: Any = None,
+    include_unserved_mining: bool = False,
 ) -> None:
     """Register the KG-2.310 engine-surface tools + their REST twins.
 
@@ -498,4 +502,6 @@ def register_engine_surface_tools(
     register_trace_tools(mcp, tools)
     register_viz_tools(mcp, tools)
     register_deep_tools(mcp, tools)
-    register_mining_tools(mcp, tools, include_unserved_mining=include_unserved_mining)
+    register_mining_tools(
+        mcp, tools, config=config, include_unserved_mining=include_unserved_mining
+    )
