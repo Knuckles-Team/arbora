@@ -77,7 +77,7 @@ def _stack(loop: Any, answer: str, echoed: dict[str, Any] = PROPOSAL) -> None:
             "CapacityStatus": lambda params, principal: {
                 "cells": [{"capacity": 6}],
                 "leases": [
-                    {"amount": 2, "state": "active"},
+                    {"amount": 2, "state": "granted"},
                     {"amount": 5, "state": "released"},
                 ],
             }
