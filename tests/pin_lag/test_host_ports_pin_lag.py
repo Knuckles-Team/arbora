@@ -99,6 +99,8 @@ class _HostPorts:
     checkpoint_store: Any = None
     changeset_submitter: Any = None
     gate_runner: Any = None
+    cycle: Any = None
+    probe: Any = None
 
 
 @pytest.fixture
