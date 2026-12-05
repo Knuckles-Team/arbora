@@ -14,6 +14,7 @@ from arbora.deployment import sandbox, sandbox_run
 from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
+from tests.deployment._sandbox_support import healthy_probes
 
 LISTENERS = ("engine", "serving", "webui")
 WIDE = ["0.0.0.0", "::", "10.0.0.5", "192.168.1.9", "localhost", "example.test", ""]
@@ -56,6 +57,7 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
             hold=False,
             launcher=launcher,
             listener_hosts={listener: address},
+            probes=healthy_probes(),
         )
     assert refused.value.code == "SANDBOX_NOT_LOOPBACK"
     assert listener in str(refused.value)
@@ -109,10 +111,11 @@ def test_the_sandbox_reads_no_setting_that_widens_a_bind(
         CompositionEngine(),
         hold=False,
         launcher=lambda command, environment: launched.append(command) or 7,
+        probes=healthy_probes(),
     )
     assert summary["serving"].startswith("127.0.0.1:")
     assert summary["webui"].startswith("127.0.0.1:")
-    assert "0.0.0.0" not in " ".join(launched[0])  # noqa: S104
+    assert "0.0.0.0" not in " ".join(map(" ".join, launched))  # noqa: S104
     assert (
         sandbox_run.SandboxRun.resume(tmp_path).state
         is sandbox_run.SandboxState.RUNNING

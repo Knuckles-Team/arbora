@@ -571,7 +571,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T301 [US1] ARBORA-FLEET-R093 The first-try task suite covers every registered operation family (rollup). Size: S, 1 PR, 2 hours.
 - [ ] T302 [US1] ARBORA-FLEET-R093.1 Task format: prompt, machine-checkable outcome and call budget. Size: S, 1 PR, 2 hours.
 - [ ] T303 [US1] ARBORA-FLEET-R093.2 A new operation family without a task fails the coverage check. Size: S, 1 PR, 2 hours.
-- [ ] T304 [US1] ARBORA-FLEET-R093.3 Tasks run only against the no-auth sandbox with fixture connectors. Size: S, 1 PR, 2 hours.
+- [x] T304 [US1] ARBORA-FLEET-R093.3 Tasks run only against the no-auth sandbox with fixture connectors. Size: S, 1 PR, 2 hours.
 - [ ] T305 [US1] ARBORA-FLEET-R093.4 The seed suite holds one task for each capability area. Size: S, 1 PR, 2 hours.
 - [ ] T306 [US1] ARBORA-FLEET-R094 The harness runs the suite through an MCP client and scores it (rollup). Size: S, 1 PR, 2 hours.
 - [ ] T307 [US1] ARBORA-FLEET-R094.1 The model is a profile parameter, and the endpoint is never written in the repository. Size: S, 1 PR, 2 hours.

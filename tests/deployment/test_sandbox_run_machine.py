@@ -18,6 +18,7 @@ from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
 from arbora.work_items import TransitionRefused
 from tests.architecture.single_writer import field_writers
+from tests.deployment._sandbox_support import healthy_probes
 
 # The edges the row names, written out independently of the table under test.
 LEGAL = [
@@ -142,8 +143,10 @@ def test_up_and_down_walk_idle_starting_running_stopping_idle(
         seen.append(_state(root))  # the work of `start` runs while Starting
         return 11
 
-    sandbox.up(_args(root), engine, hold=False, launcher=launcher)
-    assert seen == [S.STARTING]
+    sandbox.up(
+        _args(root), engine, hold=False, launcher=launcher, probes=healthy_probes()
+    )
+    assert set(seen) == {S.STARTING}
     assert _state(root) is S.RUNNING
     assert sandbox.down(_args(root), engine, terminate=lambda pid: None) is True
     assert _state(root) is S.IDLE
@@ -160,11 +163,19 @@ def test_a_failed_start_applies_fail_and_down_recovers_it(
         raise OSError("cannot launch")
 
     with pytest.raises(OSError, match="cannot launch"):
-        sandbox.up(_args(root), engine, hold=False, launcher=broken)
+        sandbox.up(
+            _args(root), engine, hold=False, launcher=broken, probes=healthy_probes()
+        )
     assert _state(root) is S.FAILED
     # A failed run is not started again in place: the edge is refused, typed.
     with pytest.raises(SandboxPrincipalRefusal):
-        sandbox.up(_args(root), engine, hold=False, launcher=lambda *_: 1)
+        sandbox.up(
+            _args(root),
+            engine,
+            hold=False,
+            launcher=lambda *_: 1,
+            probes=healthy_probes(),
+        )
     assert sandbox.down(_args(root), engine, terminate=stopped.append) is True
     assert _state(root) is S.IDLE
     assert not (root / sandbox.STATE_FILE).exists()
@@ -185,7 +196,13 @@ def test_a_failed_teardown_applies_fail_from_stopping(
     tmp_path: Path, engine: CompositionEngine
 ) -> None:
     root = tmp_path / "sandbox"
-    sandbox.up(_args(root), engine, hold=False, launcher=lambda *_: 5)
+    sandbox.up(
+        _args(root),
+        engine,
+        hold=False,
+        launcher=lambda *_: 5,
+        probes=healthy_probes(),
+    )
 
     def refuse(pid: int) -> None:
         raise OSError("cannot stop")

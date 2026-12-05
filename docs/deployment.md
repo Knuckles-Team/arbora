@@ -112,6 +112,33 @@ default) in that environment, so the web UI co-service is live; it records the
 process ID. `down` stops exactly the processes `up` started, then the engine,
 and deletes the store.
 
+`up` then starts the fixture fleet: one connector for each role of the city
+coverage manifest (`mapping/coverage.json` of the arbora-city package), each on
+its own loopback port from `arbora/deployment/sandbox_fleet.json`, served from
+the bundled fixture profile of the connector SDK with no credential. It starts
+them before the serving process, so the MCP config in the sandbox configuration
+directory lists exactly them. After the serving process listens, `up` provisions
+Arbora content, runs `arbora-production-ops onboard-fleet --sandbox`, and proves
+the fleet covers the city: the SDK coverage check accepts the profiles,
+`fleet.catalog.list` returns a tool for every profile, and each connector reports
+`fixture_mode: true`. A profile that is missing, down or not in fixture mode
+refuses with `SANDBOX_FLEET_INCOMPLETE`, naming it.
+
+Last, `up` fetches `/apps/city` from the web UI co-service and requires a success
+status and the city page shell. The demo flag of the city route is never set and
+is removed from the environment of every process the sandbox starts, so the city
+reads live data. Any other answer refuses with `SANDBOX_CITY_ROUTE_UNAVAILABLE`,
+naming the status. The summary then prints the city address and the sandbox
+health (`mode: sandbox`, `fleet.fixture_only: true`) that the evaluation harness
+reads before it runs a task.
+
+Start and stop the sandbox with these two commands:
+
+```bash
+arbora-sandbox up
+arbora-sandbox down
+```
+
 Semantic-content provisioning allows 3 runs per hour for each target. Each `up`
 uses a fresh store with no provisioning history, so a repeat `up` never meets
 the limit. When the limit is met, the refusal is `PROVISIONING_RATE_LIMITED`

@@ -1,0 +1,185 @@
+"""The sandbox onboards the fixture fleet and proves it covers the city (ARBORA-DEPLOY-R019.8)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from arbora.deployment import sandbox
+from arbora.deployment.sandbox_fleet import load_sandbox_profile
+from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
+from arbora.mcp_server import composition
+from arbora.mcp_server.sandbox_cli import CompositionEngine
+from tests.deployment._sandbox_support import city_manifest, healthy_probes
+
+
+@pytest.fixture
+def engine(monkeypatch: pytest.MonkeyPatch) -> CompositionEngine:
+    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(
+        composition,
+        "ensure_local_engine",
+        lambda config, attachments: SimpleNamespace(address=f"127.0.0.1:{config.port}"),
+    )
+    monkeypatch.setattr(composition, "stand_down_engine", lambda *a: None)
+    return CompositionEngine()
+
+
+def _args(root: Path) -> argparse.Namespace:
+    return argparse.Namespace(
+        root=str(root),
+        principal="operator",
+        second_tenant_principal=None,
+        port=19400,
+        serving_port=19401,
+        webui_port=19402,
+    )
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.launched: list[list[str]] = []
+
+    def __call__(self, command: Sequence[str], environment: Mapping[str, str]) -> int:
+        self.launched.append(list(command))
+        return 1000 + len(self.launched)
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_seams(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    manifest = city_manifest()
+    profile = load_sandbox_profile(manifest=manifest)
+    root = tmp_path / "sandbox"
+    launcher = _Recorder()
+    ran: list[list[str]] = []
+    probes = healthy_probes(run=lambda command, env: ran.append(list(command)) or 0)
+
+    summary = sandbox.up(
+        _args(root), engine, hold=False, launcher=launcher, probes=probes
+    )
+
+    # One fixture connector per profile, each on its own loopback port, then the serving process.
+    fleet, serving = launcher.launched[:-1], launcher.launched[-1]
+    assert len(fleet) == len(profile.entries) == 35
+    for command, entry in zip(fleet, profile.entries, strict=True):
+        assert command == [
+            sys.executable, "-m", "scion_sdk.fixtures.fleet",
+            "serve", entry.profile, "--port", str(entry.port),
+        ]  # fmt: skip
+    assert serving[-6:-2] == ["--transport", "streamable-http", "--host", "127.0.0.1"]
+    # The MCP config the onboarding reads lists exactly the fixture connectors, on loopback.
+    config = json.loads((root / "config" / "mcp_config.json").read_text())["mcpServers"]
+    assert set(config) == profile.connectors
+    assert all(spec["url"].startswith("http://127.0.0.1:") for spec in config.values())
+    # Provisioning, then the onboarding through the production operation, sandbox profile only.
+    assert [c[3] for c in ran] == ["provision-semantic-content", "onboard-fleet"]
+    assert ran[1][-1] == "--sandbox"
+    assert summary["fleet"] == sorted(profile.connectors, key=summary["fleet"].index)
+    assert len(summary["fleet"]) == 35
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+@pytest.mark.parametrize(
+    ("override", "expected"),
+    [
+        pytest.param(
+            {"catalog_tools": lambda url: {}},
+            "(missing)",
+            id="no-tool-in-the-catalog",
+        ),
+        pytest.param(
+            {"fixture_mode": lambda entry: entry.role != "bank"},
+            "bank (not fixture mode)",
+            id="not-fixture-mode",
+        ),
+        pytest.param(
+            {"listening": lambda port: port != 39102},
+            "(down)",
+            id="connector-down",
+        ),
+    ],
+)
+def test_a_missing_down_or_live_connector_refuses_fleet_incomplete_naming_it(
+    tmp_path: Path, engine: CompositionEngine, override: dict[str, Any], expected: str
+) -> None:
+    root = tmp_path / "sandbox"
+    with pytest.raises(SandboxPrincipalRefusal) as refused:
+        sandbox.up(
+            _args(root),
+            engine,
+            hold=False,
+            launcher=_Recorder(),
+            probes=healthy_probes(**override),
+        )
+    assert refused.value.code == "SANDBOX_FLEET_INCOMPLETE"
+    assert expected in str(refused.value)
+    # The failed start leaves the run Failed, and down removes what was started.
+    assert json.loads((root / "sandbox-run.json").read_text()) == {"state": "Failed"}
+    assert sandbox.down(_args(root), engine, terminate=lambda pid: None) is True
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_a_failed_onboarding_command_refuses_and_names_it(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    probes = healthy_probes(
+        run=lambda command, env: 0 if "provision" in command[3] else 1
+    )
+    with pytest.raises(SandboxPrincipalRefusal, match="onboard-fleet failed"):
+        sandbox.up(
+            _args(tmp_path / "sandbox"),
+            engine,
+            hold=False,
+            launcher=_Recorder(),
+            probes=probes,
+        )
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_a_manifest_role_without_a_profile_entry_refuses_before_any_process_starts(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    manifest = city_manifest()
+    manifest["roles"].append(
+        {"key": "casino", "capabilityAnchors": [], "classAnchors": []}
+    )
+    launcher = _Recorder()
+    with pytest.raises(Exception, match="casino") as refused:
+        sandbox.up(
+            _args(tmp_path / "sandbox"),
+            engine,
+            hold=False,
+            launcher=launcher,
+            probes=healthy_probes(manifest=lambda: manifest),
+        )
+    assert getattr(refused.value, "code", "") == "COVERAGE_GAP"
+    assert launcher.launched == []
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    """The coverage check is the connector SDK's own, over the bundled fixture descriptors."""
+    pytest.importorskip(
+        "scion_sdk.fixtures.coverage",
+        reason="the installed connector SDK has no fixture fleet (needs scion-sdk 0.14 or later)",
+    )
+    probes = healthy_probes(covered=sandbox._check_coverage)
+    summary = sandbox.up(
+        _args(tmp_path / "sandbox"),
+        engine,
+        hold=False,
+        launcher=_Recorder(),
+        probes=probes,
+    )
+    assert len(summary["fleet"]) == 35

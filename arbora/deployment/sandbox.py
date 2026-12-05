@@ -10,20 +10,31 @@ of the no-auth envelope; nothing here writes a credential.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import contextlib
 import json
+import logging
 import os
 import shutil
 import signal
+import socket
 import subprocess  # nosec B404 - fixed argv, no shell
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
 from arbora.core.environment import inherited_environment
+from arbora.deployment.sandbox_fleet import (
+    FixtureEntry,
+    SandboxFleetProfile,
+    load_sandbox_profile,
+)
 from arbora.deployment.sandbox_run import (
     SandboxEvent,
     SandboxRun,
@@ -37,10 +48,14 @@ from arbora.identity.sandbox_principal import (
     mint_sandbox_principals,
 )
 
+logger = logging.getLogger(__name__)
+
 LOOPBACK = "127.0.0.1"
 STATE_FILE = "sandbox.json"
 #: The explicit no-auth mode of the serving process and of the web UI co-service.
 NO_AUTH_MODE = "none"
+#: The mode the sandbox reports in its health: ``arbora-evals`` refuses any other target.
+SANDBOX_MODE = "sandbox"
 #: The web UI co-service's own listener; never the serving process's port.
 DEFAULT_WEBUI_PORT = 8080
 #: The sandbox-local configuration directory name, inside the sandbox state directory.
@@ -77,11 +92,24 @@ class LocalEngine(Protocol):
     def stand_down(self, address: str) -> None: ...
 
 
+#: Names the sandbox never lets a child inherit: the demo flag of the city route, so the
+#: city reads live data (ARBORA-DEPLOY-R019.7).
+SCRUBBED_ENVIRONMENT = ("VITE_CITY_SANDBOX",)
+
+
+def _inherited_without_demo_flag() -> dict[str, str]:
+    """This process's environment, less the names the sandbox never lets a child inherit."""
+    inherited = inherited_environment()
+    for name in SCRUBBED_ENVIRONMENT:
+        inherited.pop(name, None)
+    return inherited
+
+
 def _launch(command: Sequence[str], environment: Mapping[str, str]) -> int:
     """Start ``command`` detached from this terminal, on loopback, and return its PID."""
-    process = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argv, no shell
+    process = subprocess.Popen(  # nosec B603 - fixed argv, no shell
         list(command),
-        env={**inherited_environment(), **environment},
+        env={**_inherited_without_demo_flag(), **environment},
         stdin=subprocess.DEVNULL,
         start_new_session=True,
     )
@@ -232,12 +260,289 @@ def resolve_engine(pinned: str | None = None, installed: str | None = None) -> s
     return pinned
 
 
-def _ports(args: argparse.Namespace) -> dict[str, int]:
+# -- the stack the sandbox starts around the engine -------------------------------------
+
+#: The fixture connector the sandbox serves one profile with (``SCION-CONNECTOR-CONTROL-R932``).
+FIXTURE_FLEET_MODULE = "scion_sdk.fixtures.fleet"
+#: The city route of the web UI and a marker of its page shell (``OVERSTORY-CITYHOST-R001``).
+CITY_ROUTE = "/apps/city"
+CITY_SHELL_MARKER = '<div id="root"'
+#: How long ``up`` waits for a listener or the city route before it refuses.
+READY_TIMEOUT_S = 300.0
+
+
+def _listening(port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex((LOOPBACK, port)) == 0
+
+
+def _http_get(url: str) -> tuple[int | None, str]:
+    """``(status, body)`` of one GET, or ``(None, "")`` when nothing answers."""
+    try:
+        with urllib.request.urlopen(url, timeout=10) as reply:  # nosec B310 - loopback http URL built here
+            return int(reply.status), reply.read(1_000_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as refused:
+        return int(refused.code), ""
+    except (urllib.error.URLError, OSError):
+        return None, ""
+
+
+def _run_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int:
+    """Run one operator command to its end under the sandbox environment."""
+    return subprocess.run(  # nosec B603 - fixed argv, no shell
+        list(command), env={**inherited_environment(), **environment}, check=False
+    ).returncode
+
+
+def _city_manifest() -> dict[str, Any]:
+    """The coverage manifest ``./mapping/coverage.json`` of the arbora-city package."""
+    resolved = subprocess.run(  # nosec B603 - fixed argv, no shell
+        [
+            "node",
+            "-p",
+            "require.resolve('@knuckles-team/arbora-city/mapping/coverage.json')",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    path = Path(resolved.stdout.strip())
+    if resolved.returncode or not path.is_file():
+        raise SandboxPrincipalRefusal(
+            "SANDBOX_FLEET_INCOMPLETE",
+            "the arbora-city coverage manifest mapping/coverage.json was not found",
+        )
+    manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return manifest
+
+
+async def _fixture_mode_of(entry: FixtureEntry) -> bool:
+    """Whether the connector answers in fixture mode: ``fixture_mode`` of its reply meta."""
+    from fastmcp import Client
+
+    async with Client(f"http://{LOOPBACK}:{entry.port}/mcp") as client:
+        reply = await client.call_tool("describe_role", {})
+    return bool((reply.meta or {}).get("fixture_mode") is True)
+
+
+def _fixture_mode(entry: FixtureEntry) -> bool:
+    try:
+        return asyncio.run(_fixture_mode_of(entry))
+    except Exception:
+        logger.warning("fixture connector unreadable", exc_info=True)
+        return False
+
+
+def _catalog_tools(serving_url: str) -> dict[str, int]:
+    """Tool count per connector of ``fleet.catalog.list``, read through the served API."""
+    request = urllib.request.Request(  # nosec B310 - loopback http URL built here
+        f"{serving_url}/api/v1/ops/fleet.catalog.list",
+        data=json.dumps({"kinds": ["tool"], "limit": 1000}).encode(),
+        headers={"content-type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=30) as reply:  # nosec B310 - loopback
+        body = json.loads(reply.read())
+    items = (body.get("result") or body).get("items", [])
+    counts: dict[str, int] = {}
+    for item in items:
+        counts[item["server"]] = counts.get(item["server"], 0) + 1
+    return counts
+
+
+def _check_coverage(manifest: Mapping[str, Any], profile: SandboxFleetProfile) -> None:
+    """``check_fleet_coverage`` of the connector SDK over the descriptors of the profile."""
+    try:
+        from scion_sdk.fixtures.coverage import FleetCoverageError, check_fleet_coverage
+        from scion_sdk.fixtures.fleet import load_descriptors
+    except ImportError:
+        raise SandboxPrincipalRefusal(
+            "SANDBOX_FLEET_INCOMPLETE",
+            "the installed connector SDK has no fixture fleet",
+        ) from None
+    descriptors = load_descriptors()
+    chosen = {e.role: descriptors[e.profile] for e in profile.entries}
+    try:
+        check_fleet_coverage(manifest, chosen)
+    except FleetCoverageError as gap:
+        raise SandboxPrincipalRefusal(
+            "SANDBOX_FLEET_INCOMPLETE", f"missing {', '.join(gap.missing)}"
+        ) from None
+
+
+@dataclass(frozen=True)
+class StackProbes:
+    """What ``up`` reads from the processes it starts; each default is the real read.
+
+    The listener, the HTTP fetch, the one-shot operator commands and the two connector
+    reads are the process edges of the stack; the identity of the sandbox is never one.
+    """
+
+    listening: Callable[[int], bool] = _listening
+    fetch: Callable[[str], tuple[int | None, str]] = _http_get
+    run: Callable[[Sequence[str], Mapping[str, str]], int] = _run_one_shot
+    manifest: Callable[[], Mapping[str, Any]] = _city_manifest
+    catalog_tools: Callable[[str], Mapping[str, int]] = _catalog_tools
+    fixture_mode: Callable[[FixtureEntry], bool] = _fixture_mode
+    timeout_s: float = READY_TIMEOUT_S
+    pause_s: float = 1.0
+    covered: Callable[[Mapping[str, Any], SandboxFleetProfile], None] = _check_coverage
+
+
+def _await(condition: Callable[[], bool], probes: StackProbes) -> bool:
+    deadline = time.monotonic() + probes.timeout_s
+    while not condition():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(probes.pause_s)
+    return True
+
+
+def _listens(entry: FixtureEntry, probes: StackProbes) -> bool:
+    return _listens_on(entry.port, probes)
+
+
+def _listens_on(port: int, probes: StackProbes) -> bool:
+    return _await(lambda: probes.listening(port), probes)
+
+
+def fixture_fleet_command(entry: FixtureEntry) -> list[str]:
+    """One fixture connector, served from its bundled profile on its own loopback port."""
+    return [
+        sys.executable,
+        "-m",
+        FIXTURE_FLEET_MODULE,
+        "serve",
+        entry.profile,
+        "--port",
+        str(entry.port),
+    ]
+
+
+def _write_mcp_config(config_dir: Path, profile: SandboxFleetProfile) -> None:
+    """The MCP config the onboarding reads: each fixture connector at its loopback URL."""
+    servers = {
+        e.server: {
+            "url": f"http://{LOOPBACK}:{e.port}/mcp",
+            "transport": "streamable-http",
+        }
+        for e in profile.entries
+    }
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": servers}))
+
+
+def start_fixture_fleet(
+    profile: SandboxFleetProfile,
+    config_dir: Path,
+    launcher: Launcher,
+    probes: StackProbes,
+) -> list[int]:
+    """Start one fixture connector per profile entry, each on its own loopback port.
+
+    ARBORA-DEPLOY-R019.8: the connectors are the bundled fixture profiles of the connector
+    SDK, one process each; the MCP config lists exactly them. A connector that does not
+    listen refuses ``SANDBOX_FLEET_INCOMPLETE`` naming it. Registrations are written by the
+    onboarding step into the sandbox store only.
+    """
+    _write_mcp_config(config_dir, profile)
+    pids = [launcher(fixture_fleet_command(e), {}) for e in profile.entries]
+    down = [f"{e.role} (down)" for e in profile.entries if not _listens(e, probes)]
+    if down:
+        raise SandboxPrincipalRefusal("SANDBOX_FLEET_INCOMPLETE", ", ".join(down))
+    return pids
+
+
+def onboard_command(operation: str, serving_url: str, *flags: str) -> list[str]:
+    """One ``arbora-production-ops`` operation against the sandbox Arbora."""
+    return [
+        sys.executable,
+        "-m",
+        "arbora.mcp_server.production_ops_cli",
+        operation,
+        "--served-url",
+        f"{serving_url}/mcp",
+        *flags,
+    ]
+
+
+def prove_fixture_fleet(
+    profile: SandboxFleetProfile,
+    manifest: Mapping[str, Any],
+    serving_url: str,
+    probes: StackProbes,
+) -> None:
+    """Prove the onboarded fleet covers the city, or refuse ``SANDBOX_FLEET_INCOMPLETE``.
+
+    ARBORA-DEPLOY-R019.8: ``check_fleet_coverage`` accepts the profiles against the
+    manifest, ``fleet.catalog.list`` returns a tool for every profile, and each connector
+    reports ``fixture_mode: true``. The refusal names each profile that is missing, down or
+    not in fixture mode.
+    """
+    probes.covered(manifest, profile)
+    tools = probes.catalog_tools(serving_url)
+    faults = [f"{e.role} (missing)" for e in profile.entries if not tools.get(e.server)]
+    faults += [
+        f"{e.role} (down)" for e in profile.entries if not probes.listening(e.port)
+    ]
+    faults += [
+        f"{e.role} (not fixture mode)"
+        for e in profile.entries
+        if probes.listening(e.port) and not probes.fixture_mode(e)
+    ]
+    if faults:
+        raise SandboxPrincipalRefusal("SANDBOX_FLEET_INCOMPLETE", ", ".join(faults))
+
+
+def start_web_ui(webui_port: int, probes: StackProbes) -> str:
+    """Require the live city route on the sandbox web UI, and return its address.
+
+    ARBORA-DEPLOY-R019.7: the web UI co-service (overstory) starts with the serving process in
+    explicit no-auth mode on loopback, and the demo flag of the city route is scrubbed from
+    its environment, so the city reads live data. ``up`` fetches ``/apps/city`` and requires a
+    success status and the city page shell; anything else refuses
+    ``SANDBOX_CITY_ROUTE_UNAVAILABLE`` naming the status of the fetch.
+    """
+    url = f"http://{LOOPBACK}:{webui_port}{CITY_ROUTE}"
+    outcome: list[tuple[int | None, str]] = [(None, "")]
+
+    def served() -> bool:
+        outcome[0] = probes.fetch(url)
+        status, body = outcome[0]
+        return status is not None and 200 <= status < 300 and CITY_SHELL_MARKER in body
+
+    if not _await(served, probes):
+        status = outcome[0][0]
+        raise SandboxPrincipalRefusal(
+            "SANDBOX_CITY_ROUTE_UNAVAILABLE",
+            f"{CITY_ROUTE} answered {status if status is not None else 'no status'}",
+        )
+    return url
+
+
+DEFAULT_PROBES = StackProbes()
+
+
+def sandbox_health(profile: SandboxFleetProfile) -> dict[str, Any]:
+    """The sandbox health read: the mode, and a fleet that is fixture-only by construction."""
     return {
+        "mode": SANDBOX_MODE,
+        "fleet": {"fixture_only": True, "connectors": sorted(profile.connectors)},
+    }
+
+
+def _fixture_ports(profile: SandboxFleetProfile) -> dict[str, int]:
+    return {e.server: e.port for e in profile.entries}
+
+
+def _ports(args: argparse.Namespace, profile: SandboxFleetProfile) -> dict[str, int]:
+    ports = {
         "engine": args.port or _free_port(),
         "serving": getattr(args, "serving_port", 0) or _free_port(),
         "webui": getattr(args, "webui_port", DEFAULT_WEBUI_PORT),
     }
+    return ports | _fixture_ports(profile)
 
 
 def _checked_binds(
@@ -259,13 +564,59 @@ def _record(state: Path, record: Mapping[str, Any]) -> None:
     state.write_text(json.dumps(record))
 
 
+def _serve_and_onboard(
+    served: tuple[str, int],
+    profile: SandboxFleetProfile,
+    manifest: Mapping[str, Any],
+    probes: StackProbes,
+    environment: Mapping[str, str],
+) -> None:
+    """Provision Arbora content, onboard the fixture fleet and prove it covers the city."""
+    serving_url, webui_port = served
+    for command in (
+        onboard_command("provision-semantic-content", serving_url),
+        onboard_command("onboard-fleet", serving_url, "--sandbox"),
+    ):
+        if probes.run(command, environment) != 0:
+            raise SandboxPrincipalRefusal(
+                "SANDBOX_FLEET_INCOMPLETE", f"{command[3]} failed; see its output"
+            )
+    prove_fixture_fleet(profile, manifest, serving_url, probes)
+    start_web_ui(webui_port, probes)
+
+
+def _fleet_names(profile: SandboxFleetProfile) -> list[str]:
+    return [e.server for e in profile.entries]
+
+
+def _launch_stack(
+    record: dict[str, Any],
+    state: Path,
+    fleet: tuple[SandboxFleetProfile, StackProbes, Launcher],
+    serving: tuple[Path, Mapping[str, int], Mapping[str, Any]],
+) -> None:
+    """Launch the fixture fleet, then the serving process, recording each as it starts."""
+    profile, probes, launcher = fleet
+    root, ports, rendered = serving
+    record["processes"] += start_fixture_fleet(
+        profile, root / DEFAULT_CONFIG_DIR, launcher, probes
+    )
+    _record(state, record)
+    record["processes"].append(
+        launcher(serving_command(ports["serving"]), rendered["environment"])
+    )
+    _record(state, record)
+
+
 def _start(
     args: argparse.Namespace,
     engine: LocalEngine,
     launcher: Launcher,
     ports: Mapping[str, int],
+    stack: tuple[SandboxFleetProfile, Mapping[str, Any], StackProbes],
 ) -> dict[str, Any]:
-    """The work of the ``start`` event: the engine, then the serving process."""
+    """The work of the ``start`` event: the engine, the fixture fleet, the serving process."""
+    profile, manifest, probes = stack
     root = _root(args.root)
     state = root / STATE_FILE
     store = Path(tempfile.mkdtemp(prefix="store-", dir=root))
@@ -283,14 +634,23 @@ def _start(
     endpoint = engine.ensure(ports["engine"], store, ("--auth-mode", "none"))
     record["address"] = endpoint.address
     _record(state, record)
-    record["processes"].append(
-        launcher(serving_command(ports["serving"]), rendered["environment"])
+    _launch_stack(record, state, (profile, probes, launcher), (root, ports, rendered))
+    serving_url = f"http://{LOOPBACK}:{ports['serving']}"
+    _listens_on(ports["serving"], probes)
+    _serve_and_onboard(
+        (serving_url, ports["webui"]),
+        profile,
+        manifest,
+        probes,
+        rendered["environment"],
     )
-    _record(state, record)
     return {
         "address": endpoint.address,
         "serving": f"{LOOPBACK}:{ports['serving']}",
         "webui": rendered["listeners"]["webui"],
+        "city": f"http://{LOOPBACK}:{ports['webui']}{CITY_ROUTE}",
+        "fleet": _fleet_names(profile),
+        "health": sandbox_health(profile),
         "environment": rendered["environment"],
         "principals": [
             {"principal": p.principal, "tenant": p.tenant, "role": p.role}
@@ -306,8 +666,9 @@ def up(
     hold: bool = True,
     launcher: Launcher = _launch,
     listener_hosts: Mapping[str, str] | None = None,
+    probes: StackProbes = DEFAULT_PROBES,
 ) -> dict[str, Any]:
-    """Start the engine, the serving process and its web UI co-service.
+    """Start the engine, the fixture fleet, the serving process and its web UI co-service.
 
     ARBORA-DEPLOY-R019: the serving process starts in the rendered no-auth
     environment on loopback with the web UI co-service enabled; its PID is
@@ -315,12 +676,15 @@ def up(
     ARBORA-DEPLOY-R019.5: the bind plan is checked before any process starts.
     ARBORA-DEPLOY-R019.6: the run is a ``SandboxRun``; each event is applied only after
     the work it names has succeeded, and a failure while starting applies ``fail``.
+    ARBORA-DEPLOY-R019.7 and R019.8: the fixture fleet, the onboarding and the city route.
     ``listener_hosts`` can only name an address for the bind plan to check; the plan
     refuses any that is not loopback, so it never widens a bind.
     """
     resolve_engine()
+    manifest = probes.manifest()
+    profile = load_sandbox_profile(manifest=manifest)
     root = _root(args.root)
-    ports = _ports(args)
+    ports = _ports(args, profile)
     _checked_binds(ports, listener_hosts)
     if (root / STATE_FILE).exists():
         raise SandboxPrincipalRefusal(
@@ -331,7 +695,7 @@ def up(
     root.mkdir(parents=True, exist_ok=True)
     run.apply(SandboxEvent.START)
     try:
-        summary = _start(args, engine, launcher, ports)
+        summary = _start(args, engine, launcher, ports, (profile, manifest, probes))
         run.apply(SandboxEvent.READY)
     except BaseException:
         run.apply(SandboxEvent.FAIL)

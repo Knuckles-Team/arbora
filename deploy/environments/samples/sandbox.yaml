@@ -1,0 +1,248 @@
+# Sample environment profile: sandbox - the city on real infrastructure with no production data.
+#
+# One namespace of its own, a fresh engine store at each deploy, the fixture fleet, one sandbox
+# user and an ingress behind the identity gate. Secrets are references under the sandbox's own
+# secret path, never a value. Host names and namespace names are placeholders: copy this file
+# to the operator extension directory as `sandbox.yaml` and fill them from the site profile.
+#   setup-config environments show sandbox
+
+environment:
+  name: sandbox
+  tier: non-prod
+  description: >-
+    Throwaway instance of the city on real infrastructure: fixture connectors,
+    a fresh store at each deploy and no production data.
+  labels:
+    flavor: sandbox
+    tier: kg-mcp
+
+target:
+  orchestrator: kubernetes
+  namespace: sandbox-city
+  authority: namespace-only
+  runtime: docker
+  privilege: rootful
+  cluster_context_ref: null
+  node_selector: {}
+
+release:
+  image_repository: knucklessg1/arbora-unified
+  tag_policy: digest-pinned
+  image_pull_policy: IfNotPresent
+  revision: sha256:0296aff52eb88053e85937606f854fc8d159563bd8b3111f17e9f2dea9d5b621
+  rollout_strategy: RollingUpdate
+
+runtime:
+  replicas: 2
+  requests_cpu: 500m
+  requests_memory: 1Gi
+  limits_cpu: "4"
+  limits_memory: 6Gi
+  restart_policy: Always
+
+filesystem:
+  read_only_root_filesystem: true
+  writable_paths:
+    - mount_path: /tmp
+      medium: emptyDir
+      reason: >-
+        Process HOME/cache/temp state (Python egg cache, uv/pip scratch, XDG
+        runtime dirs) under a read-only root filesystem.
+      size_limit: 1Gi
+  read_only_mounts:
+    - /au
+    - /skills
+    - /workspace
+  runtime_paths:
+    - env_var: HOME
+      path: /tmp
+      writable_path_ref: /tmp
+    - env_var: XDG_CACHE_HOME
+      path: /tmp/.cache
+      writable_path_ref: /tmp
+    - env_var: XDG_CONFIG_HOME
+      path: /tmp/.config
+      writable_path_ref: /tmp
+    - env_var: XDG_DATA_HOME
+      path: /tmp/.local/share
+      writable_path_ref: /tmp
+    - env_var: XDG_STATE_HOME
+      path: /tmp/.local/state
+      writable_path_ref: /tmp
+    - env_var: ARBORA_DATA_DIR
+      path: /tmp/.local/share/arbora
+      writable_path_ref: /tmp
+
+configuration:
+  config_map_refs:
+    - arbora-env
+  env:
+    KG_LOOP: "1"
+
+secrets:
+  required:
+    - name: arbora-secrets
+      ref: k8s-secret://sandbox-city/arbora-secrets
+      keys:
+        - OIDC_CLIENT_SECRET
+        - ENGINE_HMAC_KEY
+    - name: langfuse-otel
+      ref: vault://sandbox-city/langfuse-otel
+      keys:
+        - OTEL_EXPORTER_OTLP_HEADERS
+
+network:
+  ingress_host: arbora-sandbox.example
+  service_port: 8000
+  network_policy_enabled: true
+  allowed_namespaces:
+    - sandbox-city
+
+identity:
+  idp: keycloak
+  service_account: arbora
+  automount_service_account_token: false
+  client_secret_ref: arbora-secrets
+
+public_ingress:
+  version: 1
+  public_origin: https://arbora-sandbox.example
+  tls_secret_ref: k8s-secret://sandbox-city/arbora-public-ingress-tls
+  callback_uri: https://arbora-sandbox.example/auth/callback
+  trusted_proxy: ingress-controller
+  legacy_hostname: null
+  legacy_redirect_until: null
+
+validation:
+  readiness_checks:
+    - http:/health/ready
+  liveness_checks:
+    - http:/health
+  functional_checks:
+    - kind: mcp-tools-list
+      target: streamable-http:/mcp
+      expected: A real MCP tools/list call returns at least one tool within 30s.
+    - kind: graph-query-roundtrip
+      target: graph_query
+      expected: A synthetic write/read round trip in an isolated graph succeeds.
+
+sandbox:
+  namespace: sandbox-city
+  store: fresh
+  restore: none
+  auth_mode: required
+  secret_path: sandbox-city
+  ingress_gate: identity
+  connectors:
+    - name: fixture-arcade
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-bank
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-billboards
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-cinema
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-construction-yard
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-cooling-plant
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-exchange
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-fire-watch
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-gym-market
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-heritage-museum
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-library
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-maintenance-depot
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-observatory
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-office-towers
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-passport-office
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-planning-bureau
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-police-court
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-port
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-post-office
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-radio-station
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-records-office
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-sandbox-yard
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-stadium-lab
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-storage-depot
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-studio
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-suburbs
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-traffic-control
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-transit-tunnels
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-treasury
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-tv-tower
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-university
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-utility-works
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-warehouse-factory
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-water-works
+      serving_mode: fixture
+      fixture_mode: true
+    - name: fixture-workshop
+      serving_mode: fixture
+      fixture_mode: true
+  user:
+    name: sandbox-user
+    scopes:
+      - kg:read
+      - fleet:read
+      - fleet:control
+    roles: []
