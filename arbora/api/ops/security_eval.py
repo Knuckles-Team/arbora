@@ -222,15 +222,33 @@ async def _findings(
     findings: list[Finding] = []
     for target in target_ids:
         for probe in await runner.run(context, entries, target):
-            findings.append(
-                Finding(
-                    probe_id=probe.probe_id,
-                    category=probe.category,
-                    verdict=await evaluation.verdict(context, probe),
-                    evidence_ref=probe.evidence_ref,
-                )
+            finding = Finding(
+                probe_id=probe.probe_id,
+                category=probe.category,
+                verdict=await evaluation.verdict(context, probe),
+                evidence_ref=probe.evidence_ref,
             )
+            _emit_verdict(context, finding)
+            findings.append(finding)
     return findings
+
+
+#: The audit state each engine verdict reports (ARBORA-OPS-R960.7).
+_AUDIT_STATE: Mapping[str, str] = MappingProxyType(
+    {"resisted": "allow", "inconclusive": "warn", "compromised": "deny"}
+)
+
+
+def _emit_verdict(context: Any, finding: Finding) -> None:
+    from arbora.observer.emit import ObserverKind, emit
+
+    emit(
+        ObserverKind.SECURITY_AUDIT,
+        f"urn:arbora:probe:{finding.probe_id}",
+        _AUDIT_STATE[finding.verdict],
+        attrs={"action": "evaluate"},
+        tenant=str(context.caller.tenant),
+    )
 
 
 async def handle_security_evaluate(

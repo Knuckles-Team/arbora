@@ -49,6 +49,7 @@ from arbora.api.domain.ingest.service import (
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
 from arbora.fleet.declarations import RESOURCES_URI, parse_declaration
+from arbora.observer.ci_gate import changed_runs, emit_changes
 
 __all__ = [
     "SOURCE_SYNC_KIND",
@@ -174,6 +175,32 @@ def _knowledge_ingest(client: Any) -> KnowledgeIngest:
     return KnowledgeIngest(MedullaIngestTransport(client))
 
 
+class _ObservedIngest:
+    """An ingest service that reports changed pipeline run statuses after each commit.
+
+    The previous status map of each stream lives here, so one batch is compared with the
+    batch before it (ARBORA-OPS-R960.5). Every other call passes through.
+    """
+
+    def __init__(
+        self, inner: Any, last: dict[tuple[str, str, str], dict[str, str]], tenant: str
+    ) -> None:
+        self._inner = inner
+        self._last = last
+        self._tenant = tenant
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    async def submit(self, binding: Any, changes: Any) -> Any:
+        receipt = await self._inner.submit(binding, changes)
+        key = (self._tenant, str(binding.connector), str(binding.stream))
+        changed, remembered = changed_runs(self._last.get(key, {}), changes.entities)
+        self._last[key] = remembered
+        emit_changes(changed)
+        return receipt
+
+
 class FleetSourceSession:
     """An SDK :class:`SourceSession` over the governed fleet gateway call path."""
 
@@ -220,6 +247,7 @@ class ConnectorIngestRunner:
         self._data_client = data_client
         self._control_client = control_client
         self._ingest_for = ingest_for or _knowledge_ingest
+        self._last_runs: dict[tuple[str, str, str], dict[str, str]] = {}
 
     async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
         """Each fleet server's declaration, read from ``connector://resources``."""
@@ -367,7 +395,7 @@ class ConnectorIngestRunner:
             connector=declaration.connector,
             server=server,
             session=FleetSourceSession(self._fleet, caller, server),
-            ingest=self._ingest_for(client),
+            ingest=_ObservedIngest(self._ingest_for(client), self._last_runs, tenant),
             checkpoints=KvSourceCheckpoints(client),
             contract=ContractSource(digest=declaration.connector),
         )

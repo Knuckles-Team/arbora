@@ -461,6 +461,10 @@ async def handle_process_propose(
 ) -> dict[str, Any]:
     """Return the engine's verdict on one process as a proposal; nothing is stopped."""
     verdict = await _process_verdict(context, params)
+    from arbora.api.domain.agent_host.port_services import run_iri
+    from arbora.observer.machines import RemediationMachine
+
+    RemediationMachine(run_iri(params["run_id"])).start()
     proposal = ProcessProposal(
         run_id=params["run_id"],
         process_id=params["process_id"],
@@ -468,6 +472,28 @@ async def handle_process_propose(
         verdict=verdict,
     )
     return {"value": proposal.model_dump(mode="json")}
+
+
+async def _terminate_remediated(
+    terminator: ProcessTerminator, params: Mapping[str, Any]
+) -> None:
+    """Stop the process through the remediation machine: approve, then apply or fail."""
+    from arbora.api.domain.agent_host.port_services import run_iri
+    from arbora.observer.machines import RemediationEvent, RemediationMachine
+
+    # The confirmed plan is the approval of the proposal the machine recorded.
+    remediation = RemediationMachine(run_iri(params["run_id"]))
+    remediation.apply(RemediationEvent.APPROVE)
+    try:
+        await terminator.terminate(
+            run_id=params["run_id"],
+            process_id=params["process_id"],
+            approval_ref=params["evidence_digest"],
+        )
+    except Exception:
+        remediation.apply(RemediationEvent.FAIL)
+        raise
+    remediation.apply(RemediationEvent.APPLY)
 
 
 async def handle_process_terminate(
@@ -484,11 +510,7 @@ async def handle_process_terminate(
     verdict = await _process_verdict(context, params)
     if verdict == "progressing":
         raise OperationRefused("POLICY_DENIED", {"reason": "process_is_progressing"})
-    await terminator.terminate(
-        run_id=params["run_id"],
-        process_id=params["process_id"],
-        approval_ref=params["evidence_digest"],
-    )
+    await _terminate_remediated(terminator, params)
     return {
         "value": {
             "run_id": params["run_id"],

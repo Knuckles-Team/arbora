@@ -63,6 +63,14 @@ class EventRefused(ValueError):
 
 _queue: asyncio.Queue[ObserverEvent] | None = None
 _dropped: Counter[str] = Counter()
+#: The loop the drain task runs on; an event emitted from another thread crosses to it.
+_drain_loop: asyncio.AbstractEventLoop | None = None
+
+
+def bind_loop(loop: asyncio.AbstractEventLoop | None) -> None:
+    """Name the loop the drain task runs on, or ``None`` when it stops."""
+    global _drain_loop
+    _drain_loop = loop
 
 
 def _text(name: str, value: str, limit: int, *, required: bool) -> str:
@@ -120,23 +128,54 @@ def _verified_tenant() -> str:
     return str(session.tenant) if session is not None else ""
 
 
+def _tenant_of(tenant: str | None) -> str:
+    return _verified_tenant() if tenant is None else tenant
+
+
 def emit(
     kind: ObserverKind | str,
     subject: str,
     state: str,
     refusal: str = "",
     attrs: Mapping[str, str] | None = None,
+    *,
+    tenant: str | None = None,
 ) -> bool:
-    """Queue one event; ``True`` when queued. Never blocks and never raises."""
+    """Queue one event; ``True`` when queued. Never blocks and never raises.
+
+    The event's tenant is the verified tenant of the emitting context unless the producer
+    holds the verified caller already and passes its ``tenant``.
+    """
     try:
         event = validate(
-            str(kind), subject, state, refusal, attrs or {}, _verified_tenant()
+            str(kind), subject, state, refusal, attrs or {}, _tenant_of(tenant)
         )
-        events().put_nowait(event)
-    except asyncio.QueueFull:
-        _dropped[str(kind)] += 1
-        return False
+        return _enqueue(event)
     except Exception:
         logger.warning("observer event not queued", exc_info=True)
+        return False
+
+
+def _enqueue(event: ObserverEvent) -> bool:
+    loop = _drain_loop
+    if loop is not None and not _on_loop(loop):
+        loop.call_soon_threadsafe(_put, event)
+        return True
+    return _put(event)
+
+
+def _on_loop(loop: asyncio.AbstractEventLoop) -> bool:
+    try:
+        return asyncio.get_running_loop() is loop
+    except RuntimeError:
+        return False
+
+
+def _put(event: ObserverEvent) -> bool:
+    """Queue an event; a full queue drops it and counts it."""
+    try:
+        events().put_nowait(event)
+    except asyncio.QueueFull:
+        _dropped[event.kind.value] += 1
         return False
     return True

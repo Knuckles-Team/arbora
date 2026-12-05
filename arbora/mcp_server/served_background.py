@@ -62,6 +62,50 @@ def _with_loop_worker(
     return {**bindings, "loop_worker_runner": runner}, startup
 
 
+def _with_observer_drain(
+    bindings: Mapping[str, Any],
+    pool: Any,
+    graph: str,
+    connect_context: Callable[[str], Any],
+    session: Callable[[], Any],
+) -> tuple[Mapping[str, Any], Callable[[], Coroutine[Any, Any, Any]]]:
+    """Start the one observer drain task beside the other background tasks (ARBORA-OPS-R960.2).
+
+    The task appends each queued event with ``ObserverAppend`` under the service
+    principal and the event's tenant. It stays referenced from the bindings so the serving
+    loop keeps it alive.
+    """
+    if "observer_drain" in bindings:
+
+        async def nothing() -> None:
+            return None
+
+        return bindings, nothing
+    holder: dict[str, Any] = {}
+    from arbora.observer.secret_reads import install
+
+    install()
+
+    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        from medulla.generated import send_by_id
+
+        client = await pool.connected_client(
+            connect_context(tenant or str(session().tenant)), graph
+        )
+        return await send_by_id(client, method, params, graph)
+
+    async def startup() -> None:
+        import asyncio
+
+        from arbora.observer.drain import drain
+
+        holder["task"] = asyncio.get_running_loop().create_task(
+            drain(send), name="arbora-observer-drain"
+        )
+
+    return {**bindings, "observer_drain": holder}, startup
+
+
 def _chained_startup(
     first: Callable[[], Coroutine[Any, Any, Any]] | None,
     second: Callable[[], Coroutine[Any, Any, Any]],

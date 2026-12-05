@@ -85,8 +85,18 @@ async def send_on_client(
     try:
         payload = await send_by_id(client, method, params, graph, idempotency_key=key)
     except EngineResponseError as exc:
-        raise EngineRefusal(refusal_code(exc.code, exc.detail)) from exc
+        code = refusal_code(exc.code, exc.detail)
+        raise EngineRefusal(code, details=_refusal_details(code, exc.detail)) from exc
     return decode(payload)
+
+
+def _refusal_details(code: str, detail: str | None) -> dict[str, Any]:
+    """The one engine detail a refusal is allowed to carry: the first retained cursor."""
+    if code == "CURSOR_EXPIRED":
+        digits = "".join(ch if ch.isdigit() else " " for ch in detail or "").split()
+        if digits:
+            return {"first_retained_seq": int(digits[0])}
+    return {}
 
 
 async def engine_graph_op(

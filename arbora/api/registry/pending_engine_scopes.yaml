@@ -6,6 +6,7 @@ pending_engine_scopes:
   - access:ownership
   - access:share
   - actions:read
+  - events:read
   - knowledge:approve
   - knowledge:curate
   - knowledge:flag

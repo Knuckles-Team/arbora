@@ -58,6 +58,30 @@ def _context(client: _Client, monkeypatch: pytest.MonkeyPatch) -> Any:
     )
 
 
+def engine_proposal_row(proposal_id: str, **over: Any) -> dict[str, Any]:
+    """One engine proposal row with every field ``ARBORA-OPS-R981`` lists."""
+    return {
+        "id": proposal_id,
+        "stage": "evaluated",
+        "digest": "d1",
+        "created_ms": 1,
+        "subject_ref": "s",
+        "evaluation_receipt_id": None,
+        "revision": 3,
+        "subject_kind": "skill",
+        "technique": "reflexion",
+        "arm": "b",
+        "config_digest": "c" * 64,
+        "source_run_ids": ["run-1", "run-2"],
+        "trace_digests": ["a" * 64, "b" * 64],
+        "progress_state": "measuring",
+        "coverage": {"expected_runs": 4, "recorded_runs": 2, "missing_runs": 2},
+        "metric_window": {"start_ms": 10, "end_ms": 20},
+        "schema_revision": 1,
+        **over,
+    }
+
+
 def _serve(monkeypatch: pytest.MonkeyPatch, *extra: str) -> None:
     from medulla.generated import _runtime
 
@@ -184,7 +208,7 @@ async def test_proposals_list_reaches_runner_with_tenant_and_fails_closed(
     _serve(monkeypatch, "RevisionProposalList")
     page = {
         "rows": [
-            {"id": "p1", "stage": "proposed", "digest": "d1", "subject_ref": "s"},
+            engine_proposal_row("p1", stage="evaluated"),
         ],
         "next_cursor": "c2",
         "schema_version": 1,
@@ -194,12 +218,9 @@ async def test_proposals_list_reaches_runner_with_tenant_and_fails_closed(
     answer = await evolution.handle_proposals_list(
         context, {"limit": 10, "cursor": "c1"}, OPS["evolution.proposals.list"]
     )
-    assert answer == {
-        "value": {
-            "items": [{"id": "p1", "state": "proposed", "digest": "d1"}],
-            "next_cursor": "c2",
-        }
-    }
+    assert answer["value"]["next_cursor"] == "c2"
+    [item] = answer["value"]["items"]
+    assert (item["id"], item["state"], item["digest"]) == ("p1", "evaluated", "d1")
     assert client.sent[0][1] == {"request": {"limit": 10, "cursor": "c1"}}
     refusing = _context(_Client({}, refuse="INVALID_ARGUMENT"), monkeypatch)
     with pytest.raises(EngineRefusal) as refused:
@@ -265,3 +286,70 @@ async def test_pause_requires_loops_control_and_is_idempotent(
             refusing, {"loop_id": "x"}, OPS["evolution.loops.pause"]
         )
     assert unknown.value.code == "NOT_FOUND"
+
+
+@pytest.mark.spec("ARBORA-OPS-R981")
+@pytest.mark.asyncio
+async def test_proposal_row_shapes_are_closed_and_malformed_rows_refuse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch, "RevisionProposalList")
+    rows = [
+        engine_proposal_row("p1"),
+        engine_proposal_row("p2", technique=None, arm=None, config_digest=None),
+        engine_proposal_row(
+            "p3",
+            source_run_ids=[],
+            trace_digests=[],
+            progress_state="awaiting_runs",
+            metric_window=None,
+            coverage={"expected_runs": 0, "recorded_runs": 0, "missing_runs": 0},
+        ),
+    ]
+    context = _context(
+        _Client({"RevisionProposalList": {"rows": rows, "next_cursor": None}}),
+        monkeypatch,
+    )
+    op = OPS["evolution.proposals.list"]
+    answer = await evolution.handle_proposals_list(context, {"limit": 10}, op)
+    first, second, third = answer["value"]["items"]
+    assert set(first) == {
+        "id", "state", "digest", "revision", "subject_kind", "technique", "arm",
+        "config_digest", "source_run_ids", "trace_digests", "progress_state",
+        "coverage", "metric_window", "schema_revision",
+    }  # fmt: skip
+    assert first["source_run_ids"] == ["run-1", "run-2"]
+    assert first["trace_digests"] == ["a" * 64, "b" * 64]
+    assert first["metric_window"] == {"start_ms": 10, "end_ms": 20}
+    assert second["technique"] is None and third["metric_window"] is None
+    for bad in (
+        {"revision": -1},
+        {"technique": ""},
+        {"trace_digests": ["a" * 64]},  # one digest for each run id
+        {"trace_digests": ["A" * 64, "b" * 64]},
+        {"progress_state": "done"},
+        {"schema_revision": 0},
+        {"source_run_ids": [f"r{n}" for n in range(201)]},
+    ):
+        broken = _context(
+            _Client(
+                {
+                    "RevisionProposalList": {
+                        "rows": [engine_proposal_row("p9", **bad)],
+                        "next_cursor": None,
+                    }
+                }
+            ),
+            monkeypatch,
+        )
+        with pytest.raises(OperationRefused) as refused:
+            await evolution.handle_proposals_list(broken, {"limit": 10}, op)
+        assert refused.value.code == "UNAVAILABLE"
+    missing = engine_proposal_row("p8")
+    del missing["coverage"]
+    absent = _context(
+        _Client({"RevisionProposalList": {"rows": [missing], "next_cursor": None}}),
+        monkeypatch,
+    )
+    with pytest.raises(OperationRefused):
+        await evolution.handle_proposals_list(absent, {"limit": 10}, op)

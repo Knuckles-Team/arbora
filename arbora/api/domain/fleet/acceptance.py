@@ -20,6 +20,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from arbora.observer.machines import GateEvent, emit_release_gate
+
 CHECK_OK = "PASS"
 FAIL = "FAIL"
 GAP = "GAP"
@@ -109,11 +111,24 @@ def _read_outcome(called: bool | None) -> tuple[str, str]:
     return (CHECK_OK, "") if called else (FAIL, "the read-only call failed")
 
 
+def _gate_event(outcomes: Mapping[str, tuple[str, str]]) -> GateEvent:
+    failed = any(result in (FAIL, GAP) for result, _ in outcomes.values())
+    return GateEvent.FAIL if failed else GateEvent.PASS
+
+
+def _emit_gate(connector: str, outcome: GateEvent) -> None:
+    """Report one connector's finished acceptance gate to the observer log (ARBORA-OPS-R960.4)."""
+    emit_release_gate(
+        "acceptance", connector, f"urn:arbora:connector:{connector}", outcome
+    )
+
+
 async def check_connector(
     ports: AcceptancePorts, connector: str, skip_reason: str | None
 ) -> ConnectorResult:
     """Run the four checks for one connector."""
     if skip_reason is not None:
+        _emit_gate(connector, GateEvent.WAIVE)
         return _skipped(connector, skip_reason)
     child = await ports.child(connector)
     pack = await ports.pack(connector)
@@ -124,6 +139,7 @@ async def check_connector(
     digest = _digest(matches)
     read = _read_outcome(called)
     outcomes = dict(zip(CHECKS, (health, count, read, digest), strict=True))
+    _emit_gate(connector, _gate_event(outcomes))
     return ConnectorResult(
         connector,
         {name: result for name, (result, _) in outcomes.items()},

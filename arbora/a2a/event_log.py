@@ -164,6 +164,38 @@ class EngineKvEventStore:
         return bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
 
 
+#: The hand-off state each A2A task state reports to the observer log (ARBORA-OPS-R960.10).
+_HANDOFF_STATE = MappingProxyType(
+    {
+        "submitted": "accepted",
+        "completed": "completed",
+        "failed": "failed",
+        "canceled": "failed",
+        "rejected": "rejected",
+    }
+)
+
+
+def _emit_handoff(item: Mapping[str, Any], record: Mapping[str, Any]) -> None:
+    """One ``a2a_handoff`` event for a committed task state change; never the message."""
+    state = (
+        _HANDOFF_STATE.get(str(record.get("state")))
+        if record.get("kind") == "status-update"
+        else None
+    )
+    if state is None:
+        return
+    from arbora.observer.emit import ObserverKind, emit
+
+    emit(
+        ObserverKind.A2A_HANDOFF,
+        f"urn:arbora:task:{item['work_item_id']}",
+        state,
+        attrs={"peer": str(item.get("created_by") or ""), "direction": "in"},
+        tenant=str(item["tenant"]) if item.get("tenant") else None,
+    )
+
+
 def _key(item_id: str, seq: int) -> str:
     return f"{item_id}/{seq:012d}"
 
@@ -269,6 +301,7 @@ class A2AEventLog:
         )
         if not applied:
             raise A2AEventFenceLost("the event sequence advanced elsewhere")
+        _emit_handoff(item, record)
         self.notify(item_id)
         return sequence
 

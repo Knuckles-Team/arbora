@@ -14,24 +14,27 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError, model_validator
 
+from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
-from arbora.api.registry import OpSpec
+from arbora.api.ops.pin_guards import guard, refusal
+from arbora.api.registry import Confirm, OpSpec
 from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
 __all__ = [
     "handle_loops_pause",
     "handle_loops_run",
     "handle_loops_status",
+    "handle_proposals_decide",
     "handle_proposals_list",
     "handle_schedules_list",
     "operations",
@@ -42,6 +45,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "evolution.loops.run": "medulla:TaskQueueEnqueue",
         "evolution.loops.pause": "medulla:AnalyticsJob.SchedulePause",
+        "evolution.proposals.decide": "medulla:DecisionLog.review",
     }
 )
 READ_SCOPE = "loops:read"
@@ -218,10 +222,66 @@ async def handle_schedules_list(
     }
 
 
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+_Text = Field(min_length=1, max_length=256)
+
+
+class RunCoverage(Params):
+    expected_runs: int = Field(ge=0, strict=True)
+    recorded_runs: int = Field(ge=0, strict=True)
+    missing_runs: int = Field(ge=0, strict=True)
+
+
+class MetricWindow(Params):
+    start_ms: int = Field(strict=True)
+    end_ms: int = Field(strict=True)
+
+
+class ProposalItem(Params):
+    """One proposal row as the engine serves it (ARBORA-OPS-R981); nothing is defaulted."""
+
+    id: str
+    state: str
+    digest: str
+    revision: int = Field(ge=0, strict=True)
+    subject_kind: str
+    technique: str | None = _Text
+    arm: str | None = _Text
+    config_digest: str | None = _Text
+    source_run_ids: list[str] = Field(max_length=200)
+    trace_digests: list[str] = Field(max_length=200)
+    progress_state: Literal["awaiting_runs", "measuring", "evaluated"]
+    coverage: RunCoverage
+    metric_window: MetricWindow | None
+    schema_revision: int = Field(ge=1, strict=True)
+
+    @model_validator(mode="after")
+    def _traces_match_runs(self) -> ProposalItem:
+        if len(self.trace_digests) != len(self.source_run_ids) or not all(
+            _HEX64.match(digest) for digest in self.trace_digests
+        ):
+            raise ValueError("one 64-hex trace digest for each source run id")
+        return self
+
+
+def _proposal_item(row: Any) -> dict[str, Any]:
+    """One engine row as a closed item; a missing or malformed field refuses ``UNAVAILABLE``."""
+    try:
+        if not isinstance(row, Mapping):
+            raise ValueError("a proposal row is a mapping")
+        known = {key: row[key] for key in ProposalItem.model_fields if key in row}
+        item = ProposalItem.model_validate({**known, "state": row.get("stage")})
+    except (ValidationError, ValueError):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "unexpected engine answer"}
+        ) from None
+    return item.model_dump(mode="json")
+
+
 async def handle_proposals_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """This tenant's revision proposals with state and digest, paged by cursor."""
+    """This tenant's revision proposals with runs, progress and metric keys, paged by cursor."""
     request: dict[str, Any] = {"limit": params["limit"]}
     if params.get("cursor") is not None:
         request["cursor"] = params["cursor"]
@@ -229,12 +289,103 @@ async def handle_proposals_list(
     rows = answer.get("rows") if isinstance(answer, Mapping) else None
     if not isinstance(rows, list):
         raise OperationRefused("UNAVAILABLE", {"reason": "unexpected engine answer"})
-    items = [
-        {"id": row["id"], "state": row["stage"], "digest": row["digest"]}
-        for row in rows
-        if isinstance(row, Mapping)
-    ]
+    items = [_proposal_item(row) for row in rows]
+    _emit_stage_changes(str(context.caller.tenant), items)
     return {"value": {"items": items, "next_cursor": answer.get("next_cursor")}}
+
+
+def _emit_stage_changes(tenant: str, items: list[dict[str, Any]]) -> None:
+    """One ``evolution_proposal`` event for each proposal whose stage changed since the last read."""
+    from arbora.observer.emit import ObserverKind, emit
+    from arbora.observer.proposal_stages import STAGES, proposal_iri
+
+    stages = {item["id"]: item["state"] for item in items}
+    for proposal, stage in STAGES.observe(tenant, stages):
+        emit(
+            ObserverKind.EVOLUTION_PROPOSAL,
+            proposal_iri(proposal),
+            stage,
+            tenant=tenant,
+        )
+
+
+class ProposalDecideParams(Params):
+    proposal_id: str = Field(min_length=1, max_length=256)
+    decision: Literal["approve", "veto"]
+    proposal_digest: str = Field(min_length=1, max_length=256)
+    reason: str = Field(min_length=1, max_length=1024)
+
+
+#: Engine review refusals and the closed Arbora codes they map to (ARBORA-OPS-R962).
+_REVIEW_REFUSALS: Mapping[str, str] = MappingProxyType(
+    {
+        "REVISION_NOT_FOUND": "NOT_FOUND",
+        "REVISION_DIGEST_MISMATCH": "PLAN_MISMATCH",
+        "TRANSITION_REFUSED": "TRANSITION_REFUSED",
+        "REVIEW_SELF_APPROVAL": "SELF_APPROVAL",
+    }
+)
+
+
+async def handle_proposals_decide(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Record one reviewer's decision; the engine owns the stage transition.
+
+    ``approve`` moves an ``evaluated`` revision to ``published`` and ``veto`` moves it to
+    ``retired``. Arbora applies no machine of its own; an engine without the review arm
+    refuses ``UNAVAILABLE`` and nothing changes.
+    """
+    from arbora.observer.emit import ObserverKind, emit
+    from arbora.observer.proposal_stages import STAGES, proposal_iri
+
+    guard("DecisionLog", models=("DecisionLogOpReview",))
+    try:
+        answer = await engine_send(
+            context,
+            "DecisionLog",
+            {
+                "op": {
+                    "op": "review",
+                    "revision_id": params["proposal_id"],
+                    "decision": params["decision"],
+                    "digest": params["proposal_digest"],
+                    "reason": params["reason"],
+                }
+            },
+            idempotent=True,
+        )
+    except EngineRefusal as refused:
+        mapped = _REVIEW_REFUSALS.get(refused.code)
+        if mapped is None or mapped == refused.code:
+            raise  # an engine code the contract already names stays the engine's
+        raise OperationRefused(mapped, {"engine_code": refused.code}) from None
+    stage = answer.get("stage") if isinstance(answer, Mapping) else None
+    receipt = (
+        answer.get("receipt_ref", answer.get("receipt_id"))
+        if isinstance(answer, Mapping)
+        else None
+    )
+    if not isinstance(stage, str) or not isinstance(receipt, str):
+        raise OperationRefused("UNAVAILABLE", {"reason": "unexpected engine answer"})
+    digest = answer.get("digest", params["proposal_digest"])
+    tenant = str(context.caller.tenant)
+    STAGES.record(tenant, {params["proposal_id"]: stage})
+    emit(
+        ObserverKind.EVOLUTION_PROPOSAL,
+        proposal_iri(params["proposal_id"]),
+        stage,
+        attrs={"decision": params["decision"]},
+        tenant=tenant,
+    )
+    return {
+        "value": {
+            "id": params["proposal_id"],
+            "state": stage,
+            "digest": digest,
+            "receipt_ref": receipt,
+        }
+    }
 
 
 def operations() -> tuple[OpSpec, ...]:
@@ -266,6 +417,16 @@ def operations() -> tuple[OpSpec, ...]:
             result=EvolutionResult,
             handler=f"{module}.handle_proposals_list",
             scope=READ_SCOPE,
+        ),
+        build_write_op(
+            op_id="evolution.proposals.decide",
+            summary="Approve or veto one evaluated evolution proposal",
+            examples=("approve this proposal", "veto this proposal"),
+            params=ProposalDecideParams,
+            result=EvolutionResult,
+            handler=f"{module}.handle_proposals_decide",
+            scope=CONTROL_SCOPE,
+            confirm=Confirm.PLAN,
         ),
         build_write_op(
             op_id="evolution.loops.run",

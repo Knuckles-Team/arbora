@@ -21,6 +21,7 @@ import hmac
 import ipaddress
 import json
 import logging
+from collections.abc import Collection
 from typing import Any
 
 from aiohttp import web
@@ -88,6 +89,51 @@ def extract_alert_text(body: Any) -> str:
     return json.dumps(body, ensure_ascii=False, default=str)[:_MAX_ALERT_CHARS]
 
 
+def _alert_subject(
+    labels: dict[str, Any], name: str, connectors: Collection[str] | None
+) -> str:
+    """The connector IRI of the alert's ``service`` or ``instance`` label, else the alert's own."""
+    for key in ("service", "instance"):
+        value = str(labels.get(key) or "")
+        for candidate in (value, value.rsplit(":", 1)[0]):
+            if candidate and connectors and candidate in connectors:
+                return f"urn:arbora:connector:{candidate}"
+    return f"urn:arbora:alert:{name}"
+
+
+def _alert_list(body: Any) -> list[dict[str, Any]]:
+    """The alerts of a webhook body, or the one plain alert of any other body."""
+    listed = body.get("alerts") if isinstance(body, dict) else None
+    if not isinstance(listed, list):
+        return [{}]
+    return [alert for alert in listed[:_MAX_ALERTS] if isinstance(alert, dict)]
+
+
+def _emit_alert(alert: dict[str, Any], connectors: Collection[str] | None) -> bool:
+    from arbora.observer.emit import ObserverKind, emit
+
+    labels = alert.get("labels")
+    labels = labels if isinstance(labels, dict) else {}
+    name = (str(labels.get("alertname") or "alert") or "alert")[:128]
+    resolved = str(alert.get("status", "")).lower() == "resolved"
+    return emit(
+        ObserverKind.ALERT,
+        _alert_subject(labels, name, connectors),
+        "resolved" if resolved else "firing",
+        attrs={"severity": str(labels.get("severity") or "warning")[:64], "name": name},
+    )
+
+
+def emit_alerts(body: Any, connectors: Collection[str] | None = None) -> int:
+    """Emit one ``alert`` event for each accepted alert of ``body``; return how many queued.
+
+    A webhook ``alerts`` list gives one event each, firing or resolved by its ``status``; any
+    other body is one plain-text alert and fires (ARBORA-OPS-R960.6). The event holds the
+    severity and name only, never the alert text.
+    """
+    return sum(_emit_alert(alert, connectors) for alert in _alert_list(body))
+
+
 def _loopback_bind(host: str) -> bool:
     value = str(host or "").strip().lower()
     if value in {"localhost", "localhost."}:
@@ -141,6 +187,7 @@ async def _handle(request: web.Request) -> web.Response:
         except ValueError:
             body = await request.text()
         text = extract_alert_text(body)
+        emit_alerts(body)
 
         platform = read_env("MESSAGING_DEFAULT_PLATFORM")
         channel = read_env("MESSAGING_DEFAULT_CHANNEL")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -1009,6 +1010,118 @@ async def _input_hooks(
     return revalidated, outcome.records
 
 
+#: Codes that mean the operation was refused before any effect (the admission decision).
+_ADMISSION_REFUSALS = frozenset(
+    {
+        "UNAUTHENTICATED",
+        "UNKNOWN_OP",
+        "SURFACE_NOT_ALLOWED",
+        "PRINCIPAL_NOT_ALLOWED",
+        "SCOPE_REQUIRED",
+        "SUBJECT_ACCESS_DENIED",
+        "POLICY_DENIED",
+        "POLICY_UNAVAILABLE",
+    }
+)
+_THROTTLED = frozenset({"RATE_LIMITED", "CAPACITY_THROTTLED", "LOAD_CAP_EXCEEDED"})
+_SECURITY_REFUSALS = frozenset({"SCOPE_REQUIRED", "SUBJECT_ACCESS_DENIED"})
+#: Invocations decided and still running: the admission queue the events report.
+_in_flight = 0
+_OBSERVER_READ = "observer.events.list"
+
+
+def _emit_admission(
+    op_id: str,
+    verb: str,
+    caller: RequestCaller | None,
+    outcome: OpResult | OpError | None,
+    depth: int,
+) -> None:
+    """One ``admission`` event for the decision, and a ``security_audit`` deny for a scope refusal."""
+    if op_id == _OBSERVER_READ:
+        return  # reading the log must not write the log
+    from arbora.observer.emit import ObserverKind, emit
+
+    code = outcome.code if isinstance(outcome, OpError) else ""
+    state = (
+        "refused"
+        if code in _ADMISSION_REFUSALS
+        else "rate_limited"
+        if code in _THROTTLED
+        else "admitted"
+    )
+    tenant = str(caller.tenant) if caller is not None else None
+    subject = f"urn:arbora:op:{op_id}"
+    emit(
+        ObserverKind.ADMISSION,
+        subject,
+        state,
+        code if state != "admitted" else "",
+        {"op": op_id, "verb": verb, "queue_depth": str(depth)},
+        tenant=tenant,
+    )
+    if code in _SECURITY_REFUSALS:
+        emit(
+            ObserverKind.SECURITY_AUDIT,
+            subject,
+            "deny",
+            code,
+            {"action": "admission"},
+            tenant=tenant,
+        )
+
+
+def _emit_plan_rejection(
+    op_id: str, params: Mapping[str, Any], outcome: OpResult | OpError
+) -> None:
+    """An expired plan of ``ops.process.terminate`` rejects the remediation proposal."""
+    if (
+        op_id != "ops.process.terminate"
+        or not isinstance(outcome, OpError)
+        or outcome.code != "PLAN_EXPIRED"
+        or not isinstance(params.get("run_id"), str)
+    ):
+        return
+    from arbora.api.domain.agent_host.port_services import run_iri
+    from arbora.observer.machines import RemediationEvent, RemediationMachine
+
+    RemediationMachine(run_iri(params["run_id"])).apply(RemediationEvent.REJECT)
+
+
+def _observed(inner: Any) -> Any:
+    """Report each invocation's admission decision to the observer log (ARBORA-OPS-R960.3)."""
+
+    @functools.wraps(inner)
+    async def invoke(
+        op_id: str,
+        params: Mapping[str, Any],
+        caller: RequestCaller | None,
+        surface: Surface,
+        *,
+        services: InvokeServices,
+        **options: Any,
+    ) -> OpResult | OpError:
+        global _in_flight
+        _in_flight += 1
+        outcome: OpResult | OpError | None = None
+        try:
+            outcome = await inner(
+                op_id, params, caller, surface, services=services, **options
+            )
+            return outcome
+        finally:
+            depth = _in_flight - 1
+            _in_flight = depth
+            if outcome is not None:
+                op = services.registry.get(op_id)
+                verb = op.verb.value if op is not None else ""
+                _emit_admission(op_id, verb, caller, outcome, depth)
+                _emit_plan_rejection(op_id, params, outcome)
+
+    return invoke
+
+
+@_observed
 async def invoke(
     op_id: str,
     params: Mapping[str, Any],

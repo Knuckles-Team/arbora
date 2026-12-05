@@ -26,6 +26,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.observer.machines import GateEvent, emit_release_gate
+
 ProbeStatus = Literal["up", "down"]
 Outcome = Literal["success", "failed", "unobserved"]
 
@@ -57,8 +59,22 @@ class DeployWatchVerdict(BaseModel):
 def evaluate_deploy_watch(
     service: str, probes: tuple[DeployProbe, ...]
 ) -> DeployWatchVerdict:
-    """Reduce a deploy-watch probe sequence to its success/failed/unobserved verdict."""
+    """Reduce a deploy-watch probe sequence to its verdict and report it as a release gate."""
+    verdict = _verdict(service, probes)
+    emit_release_gate(
+        "deploy_watch",
+        service,
+        f"urn:arbora:connector:{service}",
+        {
+            OUTCOME_SUCCESS: GateEvent.PASS,
+            OUTCOME_FAILED: GateEvent.FAIL,
+            OUTCOME_UNOBSERVED: GateEvent.WAIVE,
+        }[verdict.outcome],
+    )
+    return verdict
 
+
+def _verdict(service: str, probes: tuple[DeployProbe, ...]) -> DeployWatchVerdict:
     healthy = 0
     seen = 0
     for probe in probes:

@@ -477,6 +477,23 @@ class VaultBackend(SecretsBackend):
 # ---------------------------------------------------------------------------
 
 
+_read_observers: list[Callable[[str], None]] = []
+
+
+def register_read_observer(observer: Callable[[str], None]) -> None:
+    """Report each credential read, by key and never by value, to ``observer`` (once)."""
+    if observer not in _read_observers:
+        _read_observers.append(observer)
+
+
+def _audit_read(key: str) -> None:
+    for observer in tuple(_read_observers):
+        try:
+            observer(key)
+        except Exception:  # an audit sink never fails a read
+            logger.warning("credential read observer failed", exc_info=True)
+
+
 class SecretsClient:
     """High-level secrets client over one :class:`SecretsBackend`.
 
@@ -496,6 +513,7 @@ class SecretsClient:
 
     def get(self, key: str) -> str | None:
         """Retrieve a secret by key."""
+        _audit_read(key)
         return self._backend.get(key)
 
     def set(self, key: str, value: str, **metadata: Any) -> None:
@@ -568,6 +586,7 @@ class SecretsClient:
             character.isalnum() or character in "_./#@-" for character in target
         ):
             raise ValueError("runtime secret reference is invalid")
+        _audit_read(target)
         return self._backend.get(target)
 
     def vault_sync(

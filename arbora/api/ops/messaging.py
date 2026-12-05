@@ -27,7 +27,7 @@ from arbora.api.domain.fleet.fleet_tool_call import call_fleet_tool
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.registry import AuditClass, Composite, Effect, HttpShape, OpSpec, Verb
 from arbora.core.environment import read_env
-from arbora.messaging.alert_intake import extract_alert_text
+from arbora.messaging.alert_intake import emit_alerts, extract_alert_text
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,18 @@ def _alert_text(params: Mapping[str, Any]) -> str:
     return extract_alert_text(body)
 
 
+def _accept_alert(context: Any, params: Mapping[str, Any]) -> str:
+    """The alert text of an accepted alert; each accepted alert is reported to the observer log."""
+    from arbora.api.ops.ports import configured_connectors
+
+    text = _alert_text(params)
+    emit_alerts(
+        {key: value for key, value in params.items() if value is not None},
+        configured_connectors(context),
+    )
+    return text
+
+
 async def _post_to_mattermost(context: Any, channel: str, text: str) -> str:
     """Post through the fleet's mattermost connector under the caller's authority."""
     gateway = context.services.get("fleet_gateway")
@@ -108,7 +120,7 @@ async def handle_messaging_alert(
 ) -> dict[str, Any]:
     """Deliver one alert to the configured default channel."""
     del op
-    text = _alert_text(params)
+    text = _accept_alert(context, params)
     platform = str(read_env("MESSAGING_DEFAULT_PLATFORM") or "telegram")
     channel = str(read_env("MESSAGING_DEFAULT_CHANNEL") or "")
     if not channel:
