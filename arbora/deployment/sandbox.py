@@ -36,6 +36,7 @@ from arbora.deployment.sandbox_fleet import (
     load_sandbox_profile,
 )
 from arbora.deployment.sandbox_run import (
+    RUN_STATE_FILE,
     SandboxEvent,
     SandboxRun,
     SandboxState,
@@ -630,6 +631,7 @@ def _start(
         "store": str(store),
         "address": None,
         "processes": [],
+        "ports": sorted(set(ports.values())),
     }
     rendered = render_sandbox(
         engine_port=ports["engine"],
@@ -735,15 +737,71 @@ def _signalled_holder(record: Mapping[str, Any]) -> bool:
     return False
 
 
+#: How long the teardown proof waits for a stopped process to exit and a port to close.
+TEARDOWN_WAIT_S = 30.0
+
+Alive = Callable[[int], bool]
+Listening = Callable[[int], bool]
+
+
+def _alive(pid: int) -> bool:
+    """True when ``pid`` runs; a terminated child nobody has reaped yet runs nothing."""
+    if pid <= 0:
+        return False  # not a process; kill(0, 0) would probe the whole group
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def _remaining(
+    record: Mapping[str, Any], alive: Alive, listening: Listening
+) -> list[str]:
+    """Each process of the record that still runs and each sandbox port that still listens."""
+    return [
+        f"process {pid}" for pid in record.get("processes", []) if alive(int(pid))
+    ] + [f"port {port}" for port in record.get("ports", []) if listening(int(port))]
+
+
+def _prove_gone(record: Mapping[str, Any], proof: tuple[Alive, Listening]) -> None:
+    """Wait up to :data:`TEARDOWN_WAIT_S` for the record to leave nothing behind.
+
+    ARBORA-DEPLOY-R019.10: a process that still runs or a sandbox port that still
+    listens refuses ``SANDBOX_TEARDOWN_INCOMPLETE``, naming each.
+    """
+    alive, listening = proof
+    deadline = time.monotonic() + TEARDOWN_WAIT_S
+    left = _remaining(record, alive, listening)
+    while left and time.monotonic() < deadline:
+        time.sleep(0.2)
+        left = _remaining(record, alive, listening)
+    if left:
+        raise SandboxPrincipalRefusal(
+            "SANDBOX_TEARDOWN_INCOMPLETE", "still running: " + ", ".join(left)
+        )
+
+
 def _teardown(
-    record: Mapping[str, Any], engine: LocalEngine, terminate: Terminator
+    record: Mapping[str, Any],
+    engine: LocalEngine,
+    terminate: Terminator,
+    proof: tuple[Alive, Listening] = (_alive, _listening),
 ) -> None:
-    for pid in record.get("processes", []):
+    """Stop everything last-started first, delete the store, then prove it is gone."""
+    for pid in reversed(record.get("processes", [])):
         terminate(int(pid))
     if record.get("address"):
         engine.stand_down(record["address"])
     if record.get("store"):
         shutil.rmtree(record["store"], ignore_errors=True)
+    _prove_gone(record, proof)
 
 
 def _stored(root: Path) -> dict[str, Any]:
@@ -758,21 +816,27 @@ def _stop(
     record: Mapping[str, Any],
     engine: LocalEngine,
     terminate: Terminator,
+    proof: tuple[Alive, Listening] = (_alive, _listening),
 ) -> bool:
     if run.state is not SandboxState.STOPPING:
         run.apply(SandboxEvent.STOP)
     try:
-        _teardown(record, engine, terminate)
+        _teardown(record, engine, terminate, proof)
         (root / STATE_FILE).unlink(missing_ok=True)
     except BaseException:
         run.apply(SandboxEvent.FAIL)
         raise
     run.apply(SandboxEvent.STOPPED)
+    (root / RUN_STATE_FILE).unlink(missing_ok=True)
     return True
 
 
 def down(
-    args: argparse.Namespace, engine: LocalEngine, *, terminate: Terminator = _terminate
+    args: argparse.Namespace,
+    engine: LocalEngine,
+    *,
+    terminate: Terminator = _terminate,
+    proof: tuple[Alive, Listening] = (_alive, _listening),
 ) -> bool:
     """Stop the holding process, the processes ``up`` launched, and the engine; delete the store.
 
@@ -786,7 +850,9 @@ def down(
     if run.state is SandboxState.IDLE and not record:
         print("nothing runs", flush=True)
         return False
-    return _signalled_holder(record) or _stop(run, root, record, engine, terminate)
+    return _signalled_holder(record) or _stop(
+        run, root, record, engine, terminate, proof
+    )
 
 
 def main(argv: Sequence[str] | None, engine: LocalEngine) -> int:

@@ -210,5 +210,13 @@ def test_a_failed_teardown_applies_fail_from_stopping(
     with pytest.raises(OSError, match="cannot stop"):
         sandbox.down(_args(root), engine, terminate=refuse)
     assert _state(root) is S.FAILED
-    assert sandbox.down(_args(root), engine, terminate=lambda pid: None) is True
+    assert (
+        sandbox.down(
+            _args(root),
+            engine,
+            terminate=lambda pid: None,
+            proof=(lambda pid: False, lambda port: False),
+        )
+        is True
+    )
     assert _state(root) is S.IDLE
