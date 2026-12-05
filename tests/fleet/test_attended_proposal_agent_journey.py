@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
@@ -39,13 +39,14 @@ from arbora.fleet import shared_multiplexer
 from arbora.fleet.state import FleetState
 from arbora.mcp_server import runtime
 from arbora.mcp_server.composition import install_gateway_application
+from arbora.mcp_server.fleet_composition import LateFleetGateway, session_key
 from arbora.mcp_server.harness_ports import build_host_ports
 from arbora.mcp_server.host_context import compose_host_context
+from arbora.mcp_server.registration import FleetMCPBinding, register_mcp_tools
 from arbora.mcp_server.served_invocation import (
     compose_served_invocation,
-    refused_fleet_effect,
 )
-from arbora.mcp_server.server import _attach_fleet_runtime
+from arbora.mcp_server.server import _attach_fleet_runtime, _bind_served_fleet
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
 from arbora.run_origin import RunOriginRegistry
 from arbora.security import request_identity
@@ -55,7 +56,6 @@ from arbora.security.session import use_session
 from tests._support import FixedEngineHandles
 from tests.browser_control.test_browser_control_service import _setup
 from tests.browser_control.test_browser_proposals import (
-    _registered,
     _request,
     _response,
 )
@@ -64,6 +64,20 @@ from tests.test_served_operation_api import FakePool
 
 #: The served host's ports slot of the running journey.
 _PORTS: Any = None
+#: The served host's own browser state: the service must register on the same
+#: state the composed ``browser_control`` binding dispatches through.
+_BROWSER: Any = None
+
+
+@contextmanager
+def _registered(service: Any) -> Iterator[None]:
+    _BROWSER.register(service)
+    _BROWSER.bind_owner(service)
+    try:
+        yield
+    finally:
+        _BROWSER.unregister(service)
+
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-FLEET-R015")]
 
@@ -99,6 +113,7 @@ async def _served(
     session, client = _session(monkeypatch), EffectClient()
     _isolate_registration(monkeypatch, client)
     host = compose_host_context(FixedEngineHandles(client))
+    late = LateFleetGateway()
     invocation = compose_served_invocation(
         config=RuntimeConfig(),
         keys=JwksCache(RuntimeConfig()),
@@ -106,8 +121,11 @@ async def _served(
         graph=session.graph,
         process_session=lambda: session,
         action_policies=ActionPolicies(),
-        bindings={"browser_control": partial(dispatch_browser_operation, host.browser)},
-        fleet_effect=refused_fleet_effect,
+        bindings={
+            "browser_control": partial(dispatch_browser_operation, host.browser),
+            "fleet_gateway": late,
+        },
+        fleet_effect=late.effect,
     )
     fleet = FleetState()
     install_gateway_application(
@@ -123,8 +141,15 @@ async def _served(
     )
     for middleware in middlewares:
         mcp.add_middleware(middleware)
-    mux = _attach_fleet_runtime(
-        mcp, DeferredFleetCatalogReader(), fleet, host.authority
+    reader = DeferredFleetCatalogReader()
+    mux = _attach_fleet_runtime(mcp, reader, fleet, host.authority)
+    # The resident surface the served process attaches at startup
+    # (ARBORA-OPS-R035.2): the six verbs exist as MCP tools only through it.
+    _bind_served_fleet(invocation, mux, reader)
+    await register_mcp_tools(
+        mcp,
+        mux,
+        FleetMCPBinding(host.caches.tools.projection, late.ops, session_key),
     )
     events: list[Any] = []
     # The served host's record, with the plan decision and the event sink the
@@ -142,8 +167,9 @@ async def _served(
             None,
         )
     )
-    global _PORTS
+    global _PORTS, _BROWSER
     _PORTS = host.runs.ports
+    _BROWSER = host.browser
     try:
         async with mcp._lifespan_manager():
             with use_actor(session.actor), use_session(session):

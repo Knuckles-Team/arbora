@@ -27,9 +27,14 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 from arbora.mcp_server.host_caches import ToolTable
+from arbora.mcp_server.native_knowledge_tools import (
+    KNOWLEDGE_TOOL_NAMES,
+    build_run_toolset,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +46,8 @@ def _runtime() -> Any:
 
 
 def available_tools(tools: ToolTable) -> tuple[str, ...]:
-    return tuple(sorted(tools.keys() | tools.verbs.keys()))
+    names = tools.keys() | tools.verbs.keys() | set(KNOWLEDGE_TOOL_NAMES)
+    return tuple(sorted(names))
 
 
 def build_toolset(
@@ -51,9 +57,28 @@ def build_toolset(
     emit: Callable[[dict[str, Any]], None],
 ) -> Any:
     """One in-process native toolset; ``emit`` receives each served intent call event."""
-    return _runtime().build_native_arbora_toolset(
-        list(tool_names), tools, toolset_id=toolset_id, emit=emit
+    return build_run_toolset(
+        list(tool_names),
+        toolset_id,
+        lambda served: _runtime().build_native_arbora_toolset(
+            served, tools, toolset_id=toolset_id, emit=emit
+        ),
+        lambda run_id: partial(_call_intent, tools, run_id, emit),
     )
+
+
+async def _call_intent(
+    tools: ToolTable,
+    run_id: str,
+    emit: Callable[[dict[str, Any]], None],
+    verb_name: str,
+    kwargs: dict[str, Any],
+) -> Any:
+    """One served intent call for a run, recorded as the run's ``tool_call`` event."""
+    verb = tools.verbs.get(verb_name)
+    if verb is None:
+        raise RuntimeError("requested native Arbora tool is unavailable")
+    return await _runtime()._call_native_intent(verb_name, verb, run_id, kwargs, emit)
 
 
 def keepalive(authority: Any) -> contextlib.AbstractAsyncContextManager[None]:
