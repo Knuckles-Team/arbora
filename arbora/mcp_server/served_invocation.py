@@ -451,12 +451,18 @@ def _with_connector_sources(
     if bindings is None:
         return bindings
     from arbora.api.ops.incident_source import FleetIncidentSource
-    from arbora.mcp_server.connector_desired import ControlPlaneDesiredStatus
+    from arbora.core.settings import mcp_config_path
+    from arbora.mcp_server.connector_desired import (
+        ControlPlaneDesiredStatus,
+        FleetCatalogDesiredSource,
+    )
 
     return {
         "incident_source": FleetIncidentSource(),
         "connector_desired_status": ControlPlaneDesiredStatus(
-            bindings.get("connector_repository")
+            bindings.get(
+                "connector_repository", FleetCatalogDesiredSource(mcp_config_path)
+            )
         ),
         **bindings,
     }

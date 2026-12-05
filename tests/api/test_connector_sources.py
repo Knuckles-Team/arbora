@@ -90,3 +90,22 @@ def test_the_served_composition_binds_both_sources() -> None:
     assert isinstance(bound["incident_source"], incident_source.FleetIncidentSource)
     assert isinstance(bound["connector_desired_status"], ControlPlaneDesiredStatus)
     assert served_invocation._with_connector_sources(None) is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R973")
+def test_the_fleet_catalog_is_the_served_desired_status_source(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog = tmp_path / "mcp_config.json"
+    catalog.write_text(
+        json.dumps({"mcpServers": {"arr": {"command": "x"}, "old": {"disabled": True}}})
+    )
+    monkeypatch.setenv("ARBORA_CONFIG_DIR", str(tmp_path))
+    bound = served_invocation._with_connector_sources({})
+    reader = bound["connector_desired_status"]
+    caller = SimpleNamespace(tenant="t", principal="p")
+    assert reader(caller, "arr") == "enabled"
+    assert reader(caller, "old") == "disabled"
+    assert reader(caller, "unlisted") is None
+    catalog.write_text(json.dumps({"mcpServers": {"arr": {"disabled": True}}}))
+    assert reader(caller, "arr") == "disabled"  # the changed file is re-read
