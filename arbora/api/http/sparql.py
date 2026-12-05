@@ -237,6 +237,44 @@ def _content_type(request: Request) -> str:
     return request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
 
 
+_ABSOLUTE_IRI = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:[^\s<>\"{}|\\^`\x00-\x1f]+$")
+MAX_GRAPH_IRI = 2048
+
+
+def graph_target(params: Any) -> tuple[str | None, str | None]:
+    """``(graph, refusal_code)``: the named graph IRI, or ``None`` for the default graph.
+
+    Exactly one of ``default`` and ``graph`` must be present. The IRI is the value the
+    client percent-encoded once, so a ``#`` or ``%2F`` inside it reaches the engine intact.
+    """
+
+    named = params.getlist("graph")
+    if ("default" in params) == bool(named) or len(named) > 1:
+        return None, "INVALID_ARGUMENT"
+    if not named:
+        return None, None
+    iri = named[0]
+    if len(iri) > MAX_GRAPH_IRI or not _ABSOLUTE_IRI.match(iri):
+        return None, "GRAPH_IRI_INVALID"
+    return iri, None
+
+
+def _graph_read_params(
+    text: str, media: str, graph: str | None
+) -> dict[str, Any] | None:
+    """The engine ``Sparql`` params for a graph read, or ``None`` when the pin lags."""
+    asked: dict[str, Any] = {"query": text, "graph_media_type": media}
+    if graph is not None:
+        asked["graph"] = graph
+    try:
+        for field in asked:
+            if field != "query":
+                require_model_field("MethodSparqlParams", field)
+    except PinLagUnavailable:
+        return None
+    return asked
+
+
 async def protocol_request(request: Request) -> tuple[str, str]:
     """``("query" | "update", text)`` from one SPARQL 1.1 Protocol request."""
 
@@ -350,14 +388,19 @@ def mount_sparql_protocol(
             headers={"Cache-Control": "no-store", "Vary": "Accept"},
         )
 
-    async def read_graph(request: Request, text: str, media: str, op: str) -> Response:
+    async def read_graph(
+        request: Request,
+        text: str,
+        media: str,
+        op: str,
+        graph: str | None = None,
+    ) -> Response:
         """Ask the engine to serialize the graph; it returns the body, arbora parses nothing."""
         digest = services.registry.digest
-        try:
-            require_model_field("MethodSparqlParams", "graph_media_type")
-        except PinLagUnavailable:
+        asked = _graph_read_params(text, media, graph)
+        if asked is None:
             return _code("UNAVAILABLE", op=op, digest=digest)
-        ran = await run(request, QUERY_OP, {"query": text, "graph_media_type": media})
+        ran = await run(request, QUERY_OP, asked)
         if isinstance(ran, Response):
             return ran
         try:
@@ -373,6 +416,23 @@ def mount_sparql_protocol(
             request,
             UPDATE_OP,
             {"event_type": SPARQL_UPDATE_EVENT, "query": text},
+            write=True,
+        )
+        if isinstance(ran, Response):
+            return ran
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    async def write_graph(
+        request: Request, graph: str | None, mode: str, media: str, body: str
+    ) -> Response:
+        """One graph write; the engine parses, validates and resolves the graph ACL."""
+        event: dict[str, Any] = {"media_type": media, "mode": mode, "body": body}
+        if graph is not None:
+            event["graph"] = graph
+        ran = await run(
+            request,
+            UPDATE_OP,
+            {"event_type": RDF_GRAPH_WRITE_EVENT, "query": json.dumps(event)},
             write=True,
         )
         if isinstance(ran, Response):
@@ -412,18 +472,19 @@ def mount_sparql_protocol(
 
     async def graph_store(request: Request) -> Response:
         digest = services.registry.digest
-        params = request.query_params
-        # The engine addresses one graph per caller session: the default graph.
-        if "default" not in params or "graph" in params:
-            return _code("INVALID_ARGUMENT", op=UPDATE_OP, digest=digest)
+        graph, refused = graph_target(request.query_params)
+        if refused:
+            return _code(refused, op=UPDATE_OP, digest=digest)
         if request.method == "GET":
             try:
                 media = negotiate(request.headers.get("accept"), GRAPH_TYPES)
             except _NotAcceptable:
                 return Response(status_code=406, headers={"Cache-Control": "no-store"})
-            return await read_graph(request, _GRAPH_READ, media, QUERY_OP)
+            return await read_graph(request, _GRAPH_READ, media, QUERY_OP, graph)
         if request.method == "DELETE":
-            return await update(request, "CLEAR DEFAULT")
+            if graph is None:
+                return await update(request, "CLEAR DEFAULT")
+            return await write_graph(request, graph, "delete", "", "")
         content_media = GRAPH_TYPES.get(_content_type(request))
         if content_media is None:
             return Response(status_code=415, headers={"Cache-Control": "no-store"})
@@ -431,22 +492,8 @@ def mount_sparql_protocol(
             body = await _body(request)
         except (_BadRequest, UnicodeDecodeError):
             return _code("INVALID_ARGUMENT", op=UPDATE_OP, digest=digest)
-        # The engine parses and validates; its RDF refusals reach the caller unchanged.
         mode = "replace" if request.method == "PUT" else "merge"
-        ran = await run(
-            request,
-            UPDATE_OP,
-            {
-                "event_type": RDF_GRAPH_WRITE_EVENT,
-                "query": json.dumps(
-                    {"media_type": content_media, "mode": mode, "body": body}
-                ),
-            },
-            write=True,
-        )
-        if isinstance(ran, Response):
-            return ran
-        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        return await write_graph(request, graph, mode, content_media, body)
 
     sparql_endpoint.__name__ = "http_sparql_protocol"
     graph_store.__name__ = "http_sparql_graph_store"

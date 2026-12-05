@@ -181,6 +181,7 @@ ENGINE_ERRORS: Mapping[str, tuple[int, bool]] = MappingProxyType(
         "GOVERNED_NOT_FOUND": (400, False),
         "GOVERNED_SELF_APPROVAL": (400, False),
         "GOVERNED_UNKNOWN_KIND": (400, False),
+        "GRAPH_ACCESS_DENIED": (403, False),
         "GRAPH_NOT_FOUND": (404, False),
         "GUARDRAIL_SCOPE_TOO_LARGE": (413, False),
         "HARNESS_COMPONENT_VERSION_UNKNOWN": (400, False),

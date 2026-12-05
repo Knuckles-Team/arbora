@@ -514,3 +514,103 @@ def test_turtle_put_then_jsonld_get(monkeypatch: pytest.MonkeyPatch) -> None:
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "SCOPE_REQUIRED"
     assert len(engine.calls) == calls, "a refused write makes zero engine calls"
+
+
+# --- the graph store addresses named graphs (ARBORA-OPS-R978.1, R978.2) -----------------------
+
+
+class _TargetEngine:
+    """Records each invoked op so the target of every request can be asserted."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def invoke(
+        self, op: str, params: dict[str, Any], caller: Any, surface: Any, **_: Any
+    ) -> Any:
+        self.calls.append((op, params))
+        return SimpleNamespace(value={"graph_body": "", "operations": 1})
+
+
+def _target_app(engine: _TargetEngine, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    from medulla.generated import models
+
+    monkeypatch.setattr(
+        models.MethodSparqlParams,
+        "model_fields",
+        {
+            **models.MethodSparqlParams.model_fields,
+            "graph_media_type": object(),
+            "graph": object(),
+        },
+    )
+
+    async def authenticate(_request: Any) -> Any:
+        return SimpleNamespace(request_id="req-1", session=None)
+
+    app = FastAPI()
+    sparql_http.mount_sparql_protocol(
+        app,
+        services=SimpleNamespace(registry=SimpleNamespace(digest="digest")),
+        authenticate=authenticate,
+        invoke=engine.invoke,
+        max_result_bytes=1_000_000,
+    )
+    return app
+
+
+NT = {"Content-Type": "application/n-triples"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R978.1")
+def test_graph_parameter_selects_exactly_one_target_and_preserves_the_iri(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = _TargetEngine()
+    app = _target_app(engine, monkeypatch)
+    iri = "http://example.org/g#a%2Fb"
+    encoded = "http%3A%2F%2Fexample.org%2Fg%23a%252Fb"
+
+    put = _go(app, "PUT", f"/sparql/graphs?graph={encoded}", content="x", headers=NT)
+    assert put.status_code == 204
+    event = json.loads(engine.calls[-1][1]["query"])
+    assert event == {
+        "media_type": "application/n-triples",
+        "mode": "replace",
+        "body": "x",
+        "graph": iri,
+    }
+    _go(app, "POST", f"/sparql/graphs?graph={encoded}", content="y", headers=NT)
+    assert json.loads(engine.calls[-1][1]["query"])["mode"] == "merge"
+    _go(app, "DELETE", f"/sparql/graphs?graph={encoded}")
+    deleted = json.loads(engine.calls[-1][1]["query"])
+    assert deleted["mode"] == "delete" and deleted["graph"] == iri
+    _go(app, "GET", f"/sparql/graphs?graph={encoded}")
+    assert engine.calls[-1][1]["graph"] == iri
+    # The default graph carries no graph field.
+    _go(app, "PUT", "/sparql/graphs?default", content="z", headers=NT)
+    assert "graph" not in json.loads(engine.calls[-1][1]["query"])
+    _go(app, "GET", "/sparql/graphs?default")
+    assert "graph" not in engine.calls[-1][1]
+
+    sent = len(engine.calls)
+    for query in ("", "?default&graph=urn%3Aa", "?graph=urn%3Aa&graph=urn%3Ab"):
+        refused = _go(app, "GET", f"/sparql/graphs{query}")
+        assert refused.status_code == 400
+        assert refused.json()["error"]["code"] == "INVALID_ARGUMENT"
+    for bad in ("relative", "urn%3Aa%20b", "x:" + "a" * 2048):
+        refused = _go(app, "GET", f"/sparql/graphs?graph={bad}")
+        assert refused.status_code == 400
+        assert refused.json()["error"]["code"] == "GRAPH_IRI_INVALID"
+    assert len(engine.calls) == sent  # a refused target never reaches the engine
+
+
+@pytest.mark.spec("ARBORA-OPS-R978.2")
+def test_one_handler_serves_default_and_named_graph_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = _target_app(_TargetEngine(), monkeypatch)
+    routes = [r for r in app.routes if getattr(r, "path", "") == "/sparql/graphs"]
+    assert len(routes) == 1
+    assert {"GET", "PUT", "POST", "DELETE"} <= set(routes[0].methods)
+    assert routes[0].endpoint.__name__ == "http_sparql_graph_store"

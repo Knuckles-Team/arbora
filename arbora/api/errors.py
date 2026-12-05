@@ -205,6 +205,8 @@ class ArboraErrorCode(StrEnum):
     MANIFEST_INPUT_MISSING = "MANIFEST_INPUT_MISSING"
     MANIFEST_INVALID = "MANIFEST_INVALID"
     ROLLOUT_FAILED = "ROLLOUT_FAILED"
+    # A graph store target that is not an absolute IRI (ARBORA-OPS-R978.1).
+    GRAPH_IRI_INVALID = "GRAPH_IRI_INVALID"
 
 
 # Wire status and retry posture are part of the closed Arbora vocabulary.
@@ -320,6 +322,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.APPROVAL_NOT_PENDING: 409,
         ArboraErrorCode.APPROVER_NOT_IN_ROLE: 403,
         ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED: 422,
+        ArboraErrorCode.GRAPH_IRI_INVALID: 400,
         ArboraErrorCode.AUTHORITY_UNAVAILABLE: 503,
         ArboraErrorCode.BUDGET_EXHAUSTED: 429,
         ArboraErrorCode.BUS_RECIPIENT_UNKNOWN: 404,
