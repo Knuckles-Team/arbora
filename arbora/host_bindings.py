@@ -327,6 +327,7 @@ def mount_sdk_a2a(
     engine_provider: Callable[[], Any],
     stream_handler: Any = None,
     keys: JwksCache,
+    fork_port: Any = None,
 ) -> Any:
     """Mount the SDK A2A application for the fleet agent behind admission.
 
@@ -341,12 +342,16 @@ def mount_sdk_a2a(
         AmbientA2AAuthenticator,
         caller_session_scope,
     )
+    from arbora.a2a.fork import bind_fork_port
     from arbora.a2a.sdk_app import create_admitted_a2a_app
 
     base = str(read_env("ARBORA_PUBLIC_URL") or "").rstrip("/")
     from arbora.modality.agent_input import MediaNormalizingAgent
 
     storage = _engine_storage(engine_provider)
+    broker = InMemoryBroker()
+    # ARBORA-A2A-R001.3.1: a fork reads this storage and hands its run to this worker.
+    bind_fork_port(fork_port, storage, broker)
     admitted = create_admitted_a2a_app(
         agent=MediaNormalizingAgent(
             fleet_agent(build_toolset),
@@ -360,7 +365,7 @@ def mount_sdk_a2a(
         version=__version__,
         storage=storage,
         list_contexts=storage.list_contexts,
-        broker=InMemoryBroker(),
+        broker=broker,
         description="The Arbora fleet agent over A2A.",
     )
     served = _PrefixedApp(admitted, A2A_PATH)

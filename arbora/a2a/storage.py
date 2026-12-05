@@ -200,9 +200,24 @@ class EngineA2AStorage:
 
     # -- the SDK storage protocol -------------------------------------------------
 
+    async def _next_turn(self, context_id: str) -> int:
+        """The next 1-based turn number of a context, advanced by compare-and-set."""
+        counter = f"{self._root()}/{context_id}/_turns"
+        for _ in range(_CAS_ATTEMPTS):
+            current, version = await self._get(counter)
+            turn = int(current or 0) + 1
+            if await self._cas(counter, turn, version):
+                return turn
+        raise RuntimeError("A2A storage write conflicted")
+
     async def submit_task(self, context_id: str, message: Message) -> Task:
+        return await self.submit_task_as(context_id, message, str(uuid.uuid4()))
+
+    async def submit_task_as(
+        self, context_id: str, message: Message, task_id: str
+    ) -> Task:
+        """Open one turn under a given id, so a retried submission is one task."""
         await self._claim(context_id, create=True)
-        task_id = str(uuid.uuid4())
         message["task_id"] = task_id
         message["context_id"] = context_id
         task: Task = {
@@ -215,6 +230,8 @@ class EngineA2AStorage:
             },
             "history": [message],
         }
+        turn = await self._next_turn(context_id)
+        await self._put(f"{self._root()}/{context_id}/order/{task_id}", turn)
         await self._put(f"{self._root()}/{context_id}/task/{task_id}", task)
         await self._put(f"{self._root()}/_task/{task_id}", context_id)
         await self._touch(context_id, message)
@@ -279,6 +296,34 @@ class EngineA2AStorage:
         await self._claim(context_id, create=True)
         await self._put(f"{self._root()}/{context_id}/context", context)
         await self._touch(context_id)
+
+    # -- the conversation as turns and records (ARBORA-A2A-R001.3.1) ----------------
+
+    async def turns(self, context_id: str) -> list[Task]:
+        """The caller's turns of one context in submission order; foreign is absent."""
+        await self._claim(context_id, create=False)
+        prefix = f"{self._root()}/{context_id}/"
+        found: list[Task] = []
+        order: dict[str, int] = {}
+        cursor: str | None = None
+        while True:
+            rows, cursor = await self._scan(cursor, prefix)
+            for row in rows:
+                key, value = str(row.get("key", "")), _decode(row.get("value"))
+                if key.startswith(prefix + "task/") and isinstance(value, dict):
+                    found.append(value)
+                elif key.startswith(prefix + "order/") and isinstance(value, int):
+                    order[key.rsplit("/", 1)[1]] = value
+            if not cursor:
+                return sorted(found, key=lambda t: (order.get(t["id"], 0), t["id"]))
+
+    async def read_record(self, name: str) -> tuple[Any, int]:
+        """One caller-scoped record and its version; ``(None, 0)`` when absent."""
+        return await self._get(f"{self._root()}/_rec/{name}")
+
+    async def write_record(self, name: str, value: Any, expected: int) -> bool:
+        """Compare-and-set one caller-scoped record at ``expected`` version."""
+        return await self._cas(f"{self._root()}/_rec/{name}", value, expected)
 
     # -- the SDK turn-event log ---------------------------------------------------
 

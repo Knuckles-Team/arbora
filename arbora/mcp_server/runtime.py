@@ -1044,6 +1044,7 @@ def _register_graph_tool_surface(
         engine_provider=host.engine.served,
         stream_handler=rpc_handler,
         keys=host.caches.jwks,
+        fork_port=getattr(invocation, "fork_port", None),
     )
 
 

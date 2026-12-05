@@ -92,4 +92,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T083 ARBORA-A2A-R026 Refuse a model task plan that breaks the plan model with a typed code
 - [ ] T085 ARBORA-A2A-R001.2.1 Durable event cursor and run-event publisher
 - [ ] T087 ARBORA-A2A-R001.2.2.1 A reclaimed run acts as its owner through the delegation claim
-- [ ] T091 ARBORA-A2A-R001.3.1 Fork a conversation from an earlier own user turn
+- [x] T091 ARBORA-A2A-R001.3.1 Fork a conversation from an earlier own user turn

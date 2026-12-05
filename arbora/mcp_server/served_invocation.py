@@ -127,6 +127,26 @@ def _with_ingest_runner(
     return {**bindings, "ingest_runner": runner}
 
 
+def _with_a2a_fork(
+    bindings: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """Bind the conversation fork port (ARBORA-A2A-R001.3.1).
+
+    The port holds the caller's A2A storage and the run worker; both exist only
+    once the A2A application is mounted, which binds them into this port.
+    """
+    if bindings is None or "a2a_fork" in bindings:
+        return bindings
+    from arbora.a2a.fork import ForkRuns
+
+    return {**bindings, "a2a_fork": ForkRuns()}
+
+
+def _fork_port(bindings: Mapping[str, Any] | None) -> Any:
+    """The composed fork port, which the A2A application binds once mounted."""
+    return dict(bindings or {}).get("a2a_fork")
+
+
 def _with_a2a_peer_transport(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
@@ -726,6 +746,7 @@ def compose_served_invocation(
             ),
         }
     bindings = _with_a2a_peer_transport(bindings)
+    bindings = _with_a2a_fork(bindings)
     bindings = _with_finance_read_port(bindings)
     bindings = _with_market_compute_port(bindings)
     bindings = _with_meeting_summarizer(bindings)
@@ -910,6 +931,7 @@ def compose_served_invocation(
         services.hooks.bind(host_hook_invoker(services, hook_caller))
     health_probes: dict[str, Callable[..., Any]] = {}
     invocation = HostedInvocation(
+        fork_port=_fork_port(bindings),
         services=services,
         approval_chain=approval_chain,
         engine_send=gate_send,

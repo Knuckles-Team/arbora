@@ -59,6 +59,9 @@ class HostedInvocation:
     #: The signed code-host delivery admitter, or ``None`` when no source is declared;
     #: the host binds it into its ingress slot.
     signed_ingress: Any = None
+    #: The conversation fork port the A2A application binds its storage and run
+    #: worker into once mounted (ARBORA-A2A-R001.3.1); ``None`` without a fork port.
+    fork_port: Any = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.services, InvokeServices) or not isinstance(
