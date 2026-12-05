@@ -133,6 +133,7 @@ class CapacityAdjustResult(BaseModel):
 async def _read_back(context: Any, cell_id: str) -> dict[str, int]:
     """The cell's capacity and headroom as the engine reports them after the step."""
     from arbora.api.ops.engine_calls import engine_send
+    from arbora.core.capacity_leases import RELEASED_LEASE_STATES
 
     status = await engine_send(
         context,
@@ -154,7 +155,7 @@ async def _read_back(context: Any, cell_id: str) -> dict[str, int]:
     held = sum(
         int(lease["amount"])
         for lease in status.get("leases") or ()
-        if str(lease.get("state")) in {"granted", "running"}
+        if str(lease.get("state")) not in RELEASED_LEASE_STATES
     )
     capacity = int(cells[0]["capacity"])
     return {"capacity": capacity, "headroom": max(capacity - held, 0)}

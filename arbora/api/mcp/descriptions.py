@@ -10,6 +10,7 @@ operation and validates against its schema.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -24,60 +25,64 @@ PREVIEW_SENTENCE = (
 )
 
 #: ``tool -> (opening sentence, example arguments)``.
-INTENT_EXAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
-    "find": (
-        "Find the operations and fleet tools that fit a goal.",
-        {"intent": "list nodes by label"},
-    ),
-    "ask": (
-        "Read data and answers without changing anything.",
-        {
-            "op": "eg.graph.GetNodesByLabel",
-            "params": {"label": "Agent", "limit": 10},
-        },
-    ),
-    "why": (
-        "Explain why access, a decision or a result is the way it is.",
-        {
-            "op": "access.check",
-            "params": {"graph": "main", "agent_id": "agent-1"},
-        },
-    ),
-    "write": (
-        "Create or change a record.",
-        {
-            "op": "assistant.profile.put",
-            "params": {
-                "profile_id": "p1",
-                "name": "Reviewer",
-                "instructions": "Review changes.",
+INTENT_EXAMPLES: Mapping[str, tuple[str, dict[str, Any]]] = MappingProxyType(
+    {
+        "find": (
+            "Find the operations and fleet tools that fit a goal.",
+            {"intent": "list nodes by label"},
+        ),
+        "ask": (
+            "Read data and answers without changing anything.",
+            {
+                "op": "eg.graph.GetNodesByLabel",
+                "params": {"label": "Agent", "limit": 10},
             },
-        },
-    ),
-    "act": (
-        "Run an action, or call a connector tool through fleet.call.",
-        {
-            "op": "fleet.call",
-            "params": {"server": "bank", "tool": "list_accounts", "arguments": {}},
-        },
-    ),
-    "manage": (
-        "Change configuration, access or lifecycle.",
-        {"op": "access.elevation.revoke", "params": {"elevation_id": "e1"}},
-    ),
-}
+        ),
+        "why": (
+            "Explain why access, a decision or a result is the way it is.",
+            {
+                "op": "access.check",
+                "params": {"graph": "main", "agent_id": "agent-1"},
+            },
+        ),
+        "write": (
+            "Create or change a record.",
+            {
+                "op": "assistant.profile.put",
+                "params": {
+                    "profile_id": "p1",
+                    "name": "Reviewer",
+                    "instructions": "Review changes.",
+                },
+            },
+        ),
+        "act": (
+            "Run an action, or call a connector tool through fleet.call.",
+            {
+                "op": "fleet.call",
+                "params": {"server": "bank", "tool": "list_accounts", "arguments": {}},
+            },
+        ),
+        "manage": (
+            "Change configuration, access or lifecycle.",
+            {"op": "access.elevation.revoke", "params": {"elevation_id": "e1"}},
+        ),
+    }
+)
 _PREVIEWED = frozenset({"write", "act", "manage"})
 
-LAUNCHER_EXAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
-    "graph_task_progress_app": (
-        "Open the live progress view of a durable job.",
-        {"job_id": "orch-1"},
-    ),
-    "graph_trace_waterfall_app": (
-        "Open the span-by-span time and cost view of one trace.",
-        {"trace_id": "t1"},
-    ),
-}
+LAUNCHER_EXAMPLES: Mapping[str, tuple[str, dict[str, Any]]] = MappingProxyType(
+    {
+        "graph_task_progress_app": (
+            "Open the live progress view of a durable job.",
+            {"job_id": "orch-1"},
+        ),
+        "graph_trace_waterfall_app": (
+            "Open the span-by-span time and cost view of one trace.",
+            {"trace_id": "t1"},
+        ),
+    }
+)
 
 
 def _call(tool: str, arguments: dict[str, Any]) -> str:

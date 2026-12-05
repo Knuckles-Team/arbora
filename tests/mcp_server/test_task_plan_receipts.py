@@ -518,7 +518,10 @@ def test_no_request_path_can_install_the_process_session(fixture: Any) -> None:
 
     import arbora
 
-    assert set(fixture.bindings) == {"task_plan_schema_pins"}
+    assert set(fixture.bindings) == {
+        "catalog_rank_schema_pins",
+        "task_plan_schema_pins",
+    }
     assert not any(callable(value) for value in fixture.bindings.values())
     package = Path(arbora.__file__).parent
     readers = sorted(
@@ -531,11 +534,11 @@ def test_no_request_path_can_install_the_process_session(fixture: Any) -> None:
             for node in ast.walk(ast.parse(path.read_text()))
         )
     )
-    assert readers == ["mcp_server/server.py"]
+    assert readers == ["mcp_server/host_start.py"]
     publishers = sorted(
         str(path.relative_to(package))
         for path in package.rglob("*.py")
         if "_task_plan_schema_publisher(" in path.read_text()
         or ".publish_for(" in path.read_text()
     )
-    assert publishers == ["api/task_plan_schema.py", "mcp_server/served_invocation.py"]
+    assert publishers == ["api/task_plan_schema.py", "mcp_server/served_schema.py"]

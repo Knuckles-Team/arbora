@@ -185,13 +185,14 @@ Redactor = Callable[[Any], tuple[Any, int]]
 def _secret_valued(key: Any, child: Any) -> bool:
     """A secret-named key holding a value that can be a secret.
 
-    A number or a flag is a count, never a credential: ``input_tokens`` is a
-    usage figure, so only a non-empty non-numeric value under a secret-named key
-    is masked.
+    A number, a flag or a list of names is not a credential: ``input_tokens`` is
+    a usage figure and ``stored_secrets`` names what was stored. Only a non-empty
+    string under a secret-named key is masked; nested values are screened by key
+    and by pattern as the redactor descends.
     """
     if not (isinstance(key, str) and _SECRET_KEY.search(key)):
         return False
-    return child not in (None, "") and not isinstance(child, (int, float))
+    return isinstance(child, str) and child != ""
 
 
 def default_output_redactor(value: Any) -> tuple[Any, int]:

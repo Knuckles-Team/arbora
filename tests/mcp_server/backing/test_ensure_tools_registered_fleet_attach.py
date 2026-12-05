@@ -42,6 +42,7 @@ def test_attach_headless_fleet_loader_calls_attach_fleet_loader_with_composed_ar
         catalog_reader=ANY,
         fleet=fleet,
         authority_scope=ANY,
+        signer=authority.signer,
     )
     scope = mock_attach.call_args.kwargs["authority_scope"]
     assert scope.func is runtime.verified_tool_session_scope
@@ -82,8 +83,10 @@ def test_attach_headless_fleet_loader_records_the_exact_failure_cause(
     reason = mcp._fleet_mux_unavailable_reason
     assert "RuntimeError" in reason
     assert "no mcp_config.json found" not in reason
-    assert "no mcp_config.json found" in caplog.text
-    assert "RuntimeError" in caplog.text
+    # The process-wide log-privacy boundary replaces the message with a digest
+    # handle, so the operator log names the class and a stable reference.
+    assert "no mcp_config.json found" not in caplog.text
+    assert "RuntimeError: <redacted:" in caplog.text
 
 
 def _assert_headless_build_attaches(caches: HostCaches) -> None:

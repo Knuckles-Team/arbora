@@ -18,6 +18,7 @@ import pytest
 from arbora.api.ops import deploy
 from arbora.api.ops.registry_factory import get_registry
 from tests.api._loopback_engine import loopback  # noqa: F401
+from tests.test_served_operation_api import served  # noqa: F401
 
 MATRIX = json.loads((Path(__file__).parent / "parity_matrix.json").read_text())
 

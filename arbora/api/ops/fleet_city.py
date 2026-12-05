@@ -194,7 +194,9 @@ CLASSES_QUERY = (
     f"{{ ?pack <{_CORE}providesCapability> ?iri . BIND('capability' AS ?kind) }} "
     "} ORDER BY ?server ?kind ?iri"
 )
-_KINDS = {"class": "classes", "closure": "closure", "capability": "capabilities"}
+_KINDS = MappingProxyType(
+    {"class": "classes", "closure": "closure", "capability": "capabilities"}
+)
 _PAGE = 100
 
 

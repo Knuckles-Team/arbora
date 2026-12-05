@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -549,19 +550,23 @@ def _shaped_rows(
     return [_shaped(model, row, keys) for row in rows]
 
 
-_DRIFT_KEYS = {
-    "drift_id": "drift_id",
-    "source_id": "source_id",
-    "class": "class",
-    "state": "state",
-    "opened_at_ms": "opened_at_ms",
-}
-_QUARANTINE_KEYS = {
-    "record_id": "record_id",
-    "source_id": "source_id",
-    "reason_code": "reason_code",
-    "at_ms": "at_ms",
-}
+_DRIFT_KEYS = MappingProxyType(
+    {
+        "drift_id": "drift_id",
+        "source_id": "source_id",
+        "class": "class",
+        "state": "state",
+        "opened_at_ms": "opened_at_ms",
+    }
+)
+_QUARANTINE_KEYS = MappingProxyType(
+    {
+        "record_id": "record_id",
+        "source_id": "source_id",
+        "reason_code": "reason_code",
+        "at_ms": "at_ms",
+    }
+)
 
 
 async def list_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:

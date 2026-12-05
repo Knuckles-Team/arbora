@@ -9,6 +9,7 @@ module that owns them. A graph the caller cannot list is indistinguishable from 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field, ValidationError
@@ -88,12 +89,14 @@ def _text(value: Any) -> str:
 
 
 #: Lifecycle and provisioning steps by engine materialization phase: two steps, catalog then data.
-_PHASES: Mapping[str, tuple[Lifecycle, int | None]] = {
-    "complete": ("active", None),
-    "failed": ("suspended", None),
-    "catalog_only": ("provisioning", 0),
-    "partial": ("provisioning", 1),
-}
+_PHASES: Mapping[str, tuple[Lifecycle, int | None]] = MappingProxyType(
+    {
+        "complete": ("active", None),
+        "failed": ("suspended", None),
+        "catalog_only": ("provisioning", 0),
+        "partial": ("provisioning", 1),
+    }
+)
 
 
 def _graph(listing: Mapping[str, Any]) -> TenantGraph:

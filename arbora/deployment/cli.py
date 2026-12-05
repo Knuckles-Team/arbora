@@ -111,7 +111,9 @@ def _inventory_call(
     return dict(result) if isinstance(result, dict) else {}
 
 
-_INVENTORY_EXIT = {"ENDPOINT_TRANSITION_ILLEGAL": 2, "ROUTING_RULE_BROKEN": 3}
+_INVENTORY_EXIT = MappingProxyType(
+    {"ENDPOINT_TRANSITION_ILLEGAL": 2, "ROUTING_RULE_BROKEN": 3}
+)
 
 
 def _inventory_refusal(exc: Exception) -> int:

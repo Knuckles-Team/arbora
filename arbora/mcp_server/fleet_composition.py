@@ -97,6 +97,14 @@ class LateFleetGateway:
         with _caller_session(caller):
             return await self._bound().status(caller, **params)
 
+    async def servers(self, caller: Any, **params: Any) -> Any:
+        with _caller_session(caller):
+            return await self._bound().servers(caller, **params)
+
+    async def tools(self, caller: Any, **params: Any) -> Any:
+        with _caller_session(caller):
+            return await self._bound().tools(caller, **params)
+
     async def load(self, caller: Any, **params: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().load(caller, **params)

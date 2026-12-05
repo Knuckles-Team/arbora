@@ -24,6 +24,7 @@ from arbora.mcp_server.composition import (
 )
 from arbora.mcp_server.host_caches import ToolTable, build_host_caches
 from arbora.mcp_server.server import _register_semantic_content
+from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
 from arbora.observability.state import Telemetry
 from arbora.security.process_authority import ProcessAuthority
 
@@ -124,14 +125,17 @@ def test_webui_co_service_uses_arbora_host(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert started[0][0] == "overstory"
     assert started[0][1].func.__module__ == "arbora.webui_host.webui_co_service"
-    assert started[0][1].keywords == {
+    keywords = dict(started[0][1].keywords)
+    delegation = keywords.pop("mcp_delegation")
+    assert keywords == {
         "action_policies": policies,
         "engine": engine,
-        "tools": tools,
+        "verbs": tools.verbs,
         "browser": browser,
         "telemetry": telemetry,
         "host_context": host,
     }
+    assert set(delegation) == set(webui_mcp_delegation_helpers(tools))
 
 
 # spec: ARBORA-HOST-R011
@@ -318,6 +322,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     )
     assert sorted(str(r.uri) for r in mcp.resources) == [
         f"ontology://{own.name}/state_machines.ttl",
+        f"seed://{own.name}/seed.ttl",
         f"shapes://{own.name}/runtime.shapes.ttl",
     ]
     assert mcp.live == ["connector://resources"]

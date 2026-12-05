@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from arbora.core.environment import read_reference
@@ -11,21 +12,23 @@ from arbora.evals.client import Action
 from arbora.evals.profile import Profile
 from arbora.evals.score import Call
 
-_TOOL_SPEC: dict[str, Any] = {
-    "type": "function",
-    "function": {
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "op": {"type": "string"},
-                "intent": {"type": "string"},
-                "params": {"type": "object"},
-                "plan_ref": {"type": "string"},
-                "execute": {"type": "boolean"},
-            },
-        }
-    },
-}
+_TOOL_SPEC: Mapping[str, Any] = MappingProxyType(
+    {
+        "type": "function",
+        "function": {
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "op": {"type": "string"},
+                    "intent": {"type": "string"},
+                    "params": {"type": "object"},
+                    "plan_ref": {"type": "string"},
+                    "execute": {"type": "boolean"},
+                },
+            }
+        },
+    }
+)
 
 
 class ChatCompletionsModel:

@@ -10,7 +10,6 @@ gets the same example as any other.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -398,21 +397,12 @@ def _valid(
     return params
 
 
-_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
-
-
 def minimal_example(op: Any) -> dict[str, Any]:
-    """``{tool, arguments: {op, params}}``, copyable and valid against the schema.
-
-    The result is computed once for each operation; callers get an independent copy.
-    """
-    key = (str(op.id), id(op.params))
-    if key not in _CACHE:
-        _CACHE[key] = {
-            "tool": op.verb.value,
-            "arguments": {"op": str(op.id), "params": example_params(op)},
-        }
-    return json.loads(json.dumps(_CACHE[key]))
+    """``{tool, arguments: {op, params}}``, copyable and valid against the schema."""
+    return {
+        "tool": op.verb.value,
+        "arguments": {"op": str(op.id), "params": example_params(op)},
+    }
 
 
 def execute_example(example: Mapping[str, Any]) -> dict[str, Any] | None:

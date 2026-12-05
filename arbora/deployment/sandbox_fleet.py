@@ -63,7 +63,7 @@ class SandboxFleetProfile:
     entries: tuple[FixtureEntry, ...] = field(default=())
 
 
-_ENTRY_FIELDS = {"role", "server", "profile", "port"}
+_ENTRY_FIELDS = frozenset({"role", "server", "profile", "port"})
 
 
 def _entry_is_valid(raw: Mapping[str, Any]) -> bool:

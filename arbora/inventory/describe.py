@@ -14,6 +14,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 NONE_RECORDED = "None recorded."
@@ -41,17 +42,19 @@ MACHINE_FACTS_QUERY = (
 _GIB = 1073741824
 
 #: The part group each core class prints under.
-_GROUP_OF_CLASS = {
-    "CentralProcessor": "processors",
-    "MemoryModule": "memory_modules",
-    "StorageDevice": "storage_devices",
-    "NetworkInterface": "network_interfaces",
-    "NetworkBond": "network_bonds",
-    "Accelerator": "accelerators",
-    "ManagementController": "controllers",
-    "ProbeSnapshot": "observers",
-    "MachineLifecycleTransitionRecord": "transitions",
-}
+_GROUP_OF_CLASS = MappingProxyType(
+    {
+        "CentralProcessor": "processors",
+        "MemoryModule": "memory_modules",
+        "StorageDevice": "storage_devices",
+        "NetworkInterface": "network_interfaces",
+        "NetworkBond": "network_bonds",
+        "Accelerator": "accelerators",
+        "ManagementController": "controllers",
+        "ProbeSnapshot": "observers",
+        "MachineLifecycleTransitionRecord": "transitions",
+    }
+)
 
 _LIST_PROPERTIES = frozenset(
     {"machineAddress", "machineRole", "machineGroup", "bondMember"}

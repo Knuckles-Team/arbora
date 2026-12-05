@@ -5,16 +5,21 @@ import json
 import logging
 from typing import Any
 
-from arbora.client.browser_boundary import (
-    LOCAL_BROWSER_PATH,
-    LocalBrowserBoundary,
-    issue_local_browser_boundary,
-)
+from arbora.client.browser_boundary import LOCAL_BROWSER_PATH, LocalBrowserBoundary
 from arbora.local_browser_channel import LocalBrowserChannelOwner
 from arbora.security import anonymous
 from arbora.security.session import use_session
 
 logger = logging.getLogger(__name__)
+
+
+class _OwnedBoundary(LocalBrowserBoundary):
+    """The one boundary the owner issues; the public class cannot be built."""
+
+    __slots__ = ()
+
+    def __init__(self, handler: Any) -> None:
+        self._handler = handler
 
 
 def local_browser_boundary(owner: LocalBrowserChannelOwner) -> LocalBrowserBoundary:
@@ -39,7 +44,7 @@ def local_browser_boundary(owner: LocalBrowserChannelOwner) -> LocalBrowserBound
         async with asyncio.timeout(1):
             await send({"type": "websocket.close", "code": 4403})
 
-    return issue_local_browser_boundary(handler)
+    return _OwnedBoundary(handler)
 
 
 async def _serve(owner: Any, scope: Any, receive: Any, send: Any) -> None:
