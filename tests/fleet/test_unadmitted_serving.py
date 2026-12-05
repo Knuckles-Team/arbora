@@ -36,7 +36,9 @@ def _info(*names, error=None):
     return info
 
 
-async def test_probed_server_without_a_pack_is_served_under_caller_credentials() -> None:
+async def test_probed_server_without_a_pack_is_served_under_caller_credentials() -> (
+    None
+):
     source = _source({"keycloak-mcp": _info("list_realms", "delete_realm")})
     items = await source()
     tools = {i.name: i for i in items if i.kind == "tool"}
