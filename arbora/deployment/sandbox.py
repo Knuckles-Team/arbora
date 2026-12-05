@@ -325,6 +325,7 @@ async def _fixture_mode_of(entry: FixtureEntry) -> bool:
     """Whether the connector answers in fixture mode: ``fixture_mode`` of its reply meta."""
     from fastmcp import Client
 
+    # release-gate: a read of a running loopback fixture connector; it launches nothing
     async with Client(f"http://{LOOPBACK}:{entry.port}/mcp") as client:
         reply = await client.call_tool("describe_role", {})
     return bool((reply.meta or {}).get("fixture_mode") is True)
