@@ -12,10 +12,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError, field_validator, model_validator
 
+from arbora.api.domain.finance import read_models
+from arbora.api.domain.finance.fleet_read_port import ReadRequest
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.finance import _authority  # noqa: PLC2701
 from arbora.api.registry import OpSpec
 
 ReceiptKind = Literal["alert_delivery", "schedule_run", "dca_proposal"]
@@ -77,8 +80,128 @@ async def handle_receipts_list(
     return {"items": [_item(row) for row in rows]}
 
 
+LedgerStatus = Literal["settled", "refused", "failed"]
+LEDGER_OP = "payments.ledger.list"
+
+
+class LedgerListParams(Params):
+    limit: int = Field(default=50, ge=1, le=100)
+    cursor: str | None = None
+    status: LedgerStatus | None = None
+    created_at_from: str | None = Field(
+        default=None, pattern=read_models.INSTANT_PATTERN
+    )
+
+    @field_validator("cursor")
+    @classmethod
+    def _bounded_cursor(cls, value: str | None) -> str | None:
+        if (
+            value is not None
+            and not 1 <= len(value.encode()) <= read_models.MAX_CURSOR_BYTES
+        ):
+            raise ValueError("cursor outside 1 to 512 bytes")
+        return value
+
+
+class LedgerEntry(Params):
+    entry_id: str = Field(pattern=read_models.ID_PATTERN)
+    direction: Literal["credit", "debit"]
+    amount: read_models.Decimal
+    currency: read_models.Currency
+    status: LedgerStatus
+    refusal_code: str | None = Field(max_length=64)
+    at_ms: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _refusal_code_follows_status(self) -> LedgerEntry:
+        if (self.status == "settled") != (self.refusal_code is None):
+            raise ValueError("refusal_code is set exactly when status is not settled")
+        return self
+
+
+class LedgerListResult(Params):
+    entries: list[LedgerEntry]
+    next_cursor: str | None
+
+
+def _ledger_entries(answer: Any, limit: int) -> list[LedgerEntry]:
+    """The provider rows as closed entries in the fixed sort; anything else is unavailable."""
+    rows = answer.get("entries") if isinstance(answer, Mapping) else None
+    if not isinstance(rows, list) or len(rows) > limit:
+        raise unavailable("provider result malformed")
+    fields = set(LedgerEntry.model_fields)
+    try:
+        entries = [
+            LedgerEntry.model_validate({k: v for k, v in row.items() if k in fields})
+            for row in rows
+        ]
+    except (ValidationError, AttributeError):
+        raise unavailable("provider result malformed") from None
+    return sorted(entries, key=lambda entry: (-entry.at_ms, entry.entry_id))
+
+
+def _ledger_request(
+    params: Mapping[str, Any], tenant: str, account: str
+) -> tuple[ReadRequest, Mapping[str, Any]]:
+    filters = {
+        key: params[key] for key in ("status", "created_at_from") if params.get(key)
+    }
+    position = snapshot = None
+    if params.get("cursor") is not None:
+        position, snapshot = read_models.decode_cursor(
+            params["cursor"],
+            op=LEDGER_OP,
+            tenant=tenant,
+            account=account,
+            filters=filters,
+        )
+    request = ReadRequest(
+        tenant=tenant,
+        account=account,
+        limit=params["limit"],
+        position=position,
+        snapshot=snapshot,
+        filters=filters,
+    )
+    return request, filters
+
+
+async def handle_payments_ledger_list(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """The caller's payment ledger as the exchange connector reports it; read only."""
+    port, tenant, account = await _authority(context)
+    request, filters = _ledger_request(params, tenant, account)
+    answer = await port.list_ledger(context, request)
+    entries = _ledger_entries(answer, params["limit"])
+    onward = answer.get("next_cursor")
+    cursor = None
+    if isinstance(onward, str):
+        cursor = read_models.encode_cursor(
+            op=LEDGER_OP,
+            tenant=tenant,
+            account=account,
+            filters=filters,
+            position=onward,
+            snapshot=str(answer.get("snapshot") or ""),
+        )
+    return {
+        "entries": [entry.model_dump(mode="json") for entry in entries],
+        "next_cursor": cursor,
+    }
+
+
 def operations() -> tuple[OpSpec, ...]:
     return (
+        build_read_op(
+            op_id=LEDGER_OP,
+            summary="List the payment ledger entries of my account, read only",
+            examples=("show my payment ledger",),
+            params=LedgerListParams,
+            result=LedgerListResult,
+            handler="arbora.api.ops.finance_receipts.handle_payments_ledger_list",
+            scope="finance:read",
+        ),
         build_read_op(
             op_id="finance.receipts.list",
             summary="List DCA, alert and schedule delivery receipts with their state",
@@ -94,6 +217,9 @@ def operations() -> tuple[OpSpec, ...]:
 specs = operations
 
 __all__ = [
+    "LedgerListParams",
+    "LedgerListResult",
+    "handle_payments_ledger_list",
     "ReceiptsListParams",
     "ReceiptsListResult",
     "handle_receipts_list",

@@ -31,6 +31,7 @@ TOOLS: Mapping[str, str] = MappingProxyType(
         "list_orders": "emerald_exchange_list_orders",
         "search_orders": "emerald_exchange_search_orders",
         "get_order": "emerald_exchange_get_order",
+        "list_ledger": "emerald_exchange_list_ledger",
     }
 )
 
@@ -76,6 +77,9 @@ class FinanceReadPort(Protocol):
     async def search_orders(self, context: Any, request: ReadRequest) -> Answer: ...
 
     async def get_order(self, context: Any, request: ReadRequest) -> Answer: ...
+
+    async def list_ledger(self, context: Any, request: ReadRequest) -> Answer:
+        """The account's payment ledger page (ARBORA-DATA-MARKET-R009.8)."""
 
 
 def _arguments(request: ReadRequest) -> dict[str, Any]:
@@ -136,6 +140,7 @@ class FleetFinanceReadPort:
             "list_orders",
             "search_orders",
             "get_order",
+            "list_ledger",
         ],
         request: ReadRequest,
     ) -> Answer:
@@ -167,6 +172,9 @@ class FleetFinanceReadPort:
 
     async def get_order(self, context: Any, request: ReadRequest) -> Answer:
         return await self._read(context, "get_order", request)
+
+    async def list_ledger(self, context: Any, request: ReadRequest) -> Answer:
+        return await self._read(context, "list_ledger", request)
 
 
 __all__ = ["FinanceReadPort", "FleetFinanceReadPort", "ReadRequest"]

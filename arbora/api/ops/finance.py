@@ -123,7 +123,7 @@ class _OrderFilters(Params):
 
 
 class MarketsListParams(_PageParams, _MarketFilters):
-    pass
+    class_key: str | None = Field(default=None, pattern=read_models.CLASS_KEY_PATTERN)
 
 
 class MarketsSearchParams(_SearchParams, _PageParams, _MarketFilters):
@@ -217,6 +217,7 @@ _READS: Mapping[str, Any] = MappingProxyType(
         "market": (
             (
                 "event_id",
+                "class_key",
                 "status",
                 "starts_at_from",
                 "starts_at_to",

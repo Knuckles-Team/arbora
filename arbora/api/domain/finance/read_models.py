@@ -37,6 +37,9 @@ Decimal = Annotated[str, Field(pattern=DECIMAL_PATTERN, max_length=64)]
 Currency = Annotated[str, Field(pattern=CURRENCY_PATTERN)]
 Unit = Annotated[str, Field(pattern=UNIT_PATTERN)]
 ResourceId = Annotated[str, Field(pattern=ID_PATTERN)]
+#: What a market trades, as the provider names it (ARBORA-DATA-MARKET-R009.9).
+CLASS_KEY_PATTERN = r"^[a-z0-9_-]{1,64}$"
+ClassKey = Annotated[str, Field(pattern=CLASS_KEY_PATTERN)]
 
 
 class _Closed(BaseModel):
@@ -81,6 +84,7 @@ class Outcome(_Closed):
 class MarketItem(_Item):
     market_id: ResourceId
     event_id: ResourceId | None
+    class_key: ClassKey | None
     question: str = Field(max_length=2048)
     status: str = Field(min_length=1, max_length=32)
     starts_at: Instant | None
@@ -197,12 +201,19 @@ def _item(kind: str, raw: Any) -> dict[str, Any]:
         body[key] = _keep(
             Freshness if key == "freshness" else Provenance, body.get(key)
         )
-    if kind == "market" and isinstance(body.get("outcomes"), list):
-        body["outcomes"] = [_keep(Outcome, row) for row in body["outcomes"]]
+    if kind == "market":
+        _market_parts(body)
     try:
         return model.model_validate(body).model_dump(mode="json")
     except ValidationError:
         raise _malformed() from None
+
+
+def _market_parts(body: dict[str, Any]) -> None:
+    """The nested outcome rows, and the provider class key (absent is an explicit null)."""
+    body.setdefault("class_key", None)
+    if isinstance(body.get("outcomes"), list):
+        body["outcomes"] = [_keep(Outcome, row) for row in body["outcomes"]]
 
 
 def project_market(answer: Any) -> dict[str, Any]:
