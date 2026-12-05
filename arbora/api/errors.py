@@ -211,6 +211,14 @@ class ArboraErrorCode(StrEnum):
     ROLLOUT_FAILED = "ROLLOUT_FAILED"
     # A graph store target that is not an absolute IRI (ARBORA-OPS-R978.1).
     GRAPH_IRI_INVALID = "GRAPH_IRI_INVALID"
+    DESKTOP_GRANT_MISSING = "DESKTOP_GRANT_MISSING"
+    DESKTOP_GRANT_CROSS_TENANT = "DESKTOP_GRANT_CROSS_TENANT"
+    DESKTOP_GRANT_REVOKED = "DESKTOP_GRANT_REVOKED"
+    FORK_PREFIX_UNSUPPORTED = "FORK_PREFIX_UNSUPPORTED"
+    FORK_SOURCE_NOT_OWN_USER_TURN = "FORK_SOURCE_NOT_OWN_USER_TURN"
+    CONFLICT = "CONFLICT"
+    LISTING_NOT_FOUND = "LISTING_NOT_FOUND"
+    CAPACITY_UNAVAILABLE = "CAPACITY_UNAVAILABLE"
 
 
 # Wire status and retry posture are part of the closed Arbora vocabulary.
@@ -327,6 +335,14 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.APPROVER_NOT_IN_ROLE: 403,
         ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED: 422,
         ArboraErrorCode.GRAPH_IRI_INVALID: 400,
+        ArboraErrorCode.DESKTOP_GRANT_MISSING: 404,
+        ArboraErrorCode.DESKTOP_GRANT_CROSS_TENANT: 404,
+        ArboraErrorCode.DESKTOP_GRANT_REVOKED: 409,
+        ArboraErrorCode.FORK_PREFIX_UNSUPPORTED: 422,
+        ArboraErrorCode.FORK_SOURCE_NOT_OWN_USER_TURN: 422,
+        ArboraErrorCode.CONFLICT: 409,
+        ArboraErrorCode.LISTING_NOT_FOUND: 404,
+        ArboraErrorCode.CAPACITY_UNAVAILABLE: 503,
         ArboraErrorCode.AUTHORITY_UNAVAILABLE: 503,
         ArboraErrorCode.BUDGET_EXHAUSTED: 429,
         ArboraErrorCode.BUS_RECIPIENT_UNKNOWN: 404,
@@ -1073,6 +1089,15 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.WRITE_BACK_REPLAY_UNAVAILABLE: -32050,
         ArboraErrorCode.WRITE_BACK_REPLAY_UNRESOLVED: -32009,
         ArboraErrorCode.WRITE_BACK_UNKNOWN_FIELD: -32602,
+        ArboraErrorCode.GRAPH_IRI_INVALID: -32602,
+        ArboraErrorCode.DESKTOP_GRANT_MISSING: -32002,
+        ArboraErrorCode.DESKTOP_GRANT_CROSS_TENANT: -32002,
+        ArboraErrorCode.DESKTOP_GRANT_REVOKED: -32009,
+        ArboraErrorCode.FORK_PREFIX_UNSUPPORTED: -32602,
+        ArboraErrorCode.FORK_SOURCE_NOT_OWN_USER_TURN: -32602,
+        ArboraErrorCode.CONFLICT: -32009,
+        ArboraErrorCode.LISTING_NOT_FOUND: -32002,
+        ArboraErrorCode.CAPACITY_UNAVAILABLE: -32050,
     }
 )
 
