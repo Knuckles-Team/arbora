@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from arbora.api.ops._common import Params
 from arbora.core.settings import RuntimeConfig
@@ -41,6 +41,19 @@ class MemoryFilesList(Params):
 
 class MemoryFilesSave(Params):
     """Submit new content, or resolve a retained conflict."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {
+                    "doc_id": "notes/example",
+                    "content": "example",
+                    "content_digest": hashlib.sha256(b"example").hexdigest(),
+                }
+            ]
+        },
+    )
 
     action: Literal["submit", "resolve"] = "submit"
     doc_id: str = Field(min_length=1, max_length=512)

@@ -357,7 +357,7 @@ def test_missing_scope_refuses_before_reader(op_id: str, missing: str):
         invoke(op_id, dict(PARAMS[op_id]), supplied, Surface.HTTP, services=services)
     )
     assert result.code == "SCOPE_REQUIRED"
-    assert result.details == {"missing_scopes": [missing]}
+    assert result.details["missing_scopes"] == [missing]
     assert reader.calls == [] and client.claims is None
 
 

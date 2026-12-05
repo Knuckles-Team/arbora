@@ -591,6 +591,44 @@ def _engine_details(details: Mapping[str, Any]) -> dict[str, Any]:
     return public
 
 
+_FIX_CODES = frozenset(
+    {
+        ArboraErrorCode.INVALID_ARGUMENT,
+        ArboraErrorCode.SCOPE_REQUIRED,
+        ArboraErrorCode.PLAN_MISMATCH,
+    }
+)
+_PLAN_CODES = frozenset(
+    {ArboraErrorCode.CONFIRMATION_REQUIRED, ArboraErrorCode.STEP_UP_REQUIRED}
+)
+
+
+def _expiry(details: Mapping[str, Any]) -> dict[str, int]:
+    """The plan's expiry, when it is a positive millisecond count."""
+    expires = details.get("expires_at_ms")
+    ok = isinstance(expires, int) and not isinstance(expires, bool) and expires > 0
+    return {"expires_at_ms": expires} if ok and isinstance(expires, int) else {}
+
+
+def _projected_details(
+    code: ArboraErrorCode, details: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The public details of a refusal, plus what lets the caller correct it.
+
+    A refusal fixed by changing the call carries the fix (ARBORA-FLEET-R092.2:
+    schema names and placeholders, never an input value); a preview carries the
+    plan's expiry (ARBORA-FLEET-R092.4).
+    """
+    projected = _public_details(code, details)
+    if code in _FIX_CODES:
+        from arbora.api.invoke.refusal_fix import project_fix
+
+        projected.update(project_fix(details))
+    if code in _PLAN_CODES and projected:
+        projected.update(_expiry(details))
+    return projected
+
+
 def _public_details(
     code: ArboraErrorCode, details: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -760,7 +798,7 @@ def _classify_arbora_refusal(
         "arbora",
         _ARBORA_STATUS[error.code],
         error.code in _RETRYABLE,
-        _public_details(error.code, error.details),
+        _projected_details(error.code, error.details),
     )
 
 
@@ -809,7 +847,7 @@ def _classify_arbora_code(
         "arbora",
         _ARBORA_STATUS[parsed],
         parsed in _RETRYABLE,
-        _public_details(parsed, details),
+        _projected_details(parsed, details),
     )
 
 

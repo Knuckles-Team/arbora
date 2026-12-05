@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from arbora.api.mcp.examples import execute_example, fleet_example, minimal_example
+
 FleetSearch = Callable[..., Awaitable[Sequence[Mapping[str, Any]]]]
 FleetCatalog = Callable[..., Awaitable[Mapping[str, Any]]]
 
@@ -76,6 +78,7 @@ def _schema(model: Any) -> dict[str, Any]:
 def describe_op(op: Any) -> dict[str, Any]:
     """Expose a complete typed descriptor from a visible registry entry."""
 
+    example = minimal_example(op)
     return {
         "kind": "op",
         "op": op.id,
@@ -89,6 +92,18 @@ def describe_op(op: Any) -> dict[str, Any]:
         "confirm": op.confirm.value,
         "stability": op.stability.value,
         "examples": list(op.examples),
+        "example": example,
+        "example_execute": execute_example(example),
+    }
+
+
+def _fleet_examples(server: Any, tool: Any) -> dict[str, Any]:
+    """The copyable call for one fleet tool, and its resubmit form."""
+    named = isinstance(server, str) and isinstance(tool, str)
+    example = fleet_example(server, tool) if named else None
+    return {
+        "example": example,
+        "example_execute": execute_example(example) if example else None,
     }
 
 
@@ -101,6 +116,7 @@ def _fleet_descriptor(item: Mapping[str, Any]) -> dict[str, Any]:
         "verb": "act",
         "op": "fleet.call",
         "authorized": True,
+        **_fleet_examples(item.get("server"), item.get("tool")),
     }
 
 

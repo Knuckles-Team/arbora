@@ -200,6 +200,13 @@ class EgPlanStore:
             raise ValueError("sealed plan arguments are invalid")
         return params
 
+    def expiry_ms(self, gate: GateResolution | None = None) -> int:
+        """When a plan issued now ends: the gate's own window, else the default."""
+        lifetime = PLAN_TTL_MS
+        if gate is not None and gate.source == "engine":
+            lifetime = gate.expires_in_ms
+        return self._clock_ms() + lifetime
+
     async def issue(
         self,
         binding: PlanBinding,

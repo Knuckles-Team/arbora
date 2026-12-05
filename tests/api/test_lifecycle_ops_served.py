@@ -213,7 +213,7 @@ async def test_defect_to_deployment_trace(monkeypatch: pytest.MonkeyPatch) -> No
     caller: Any = SimpleNamespace(effective_scopes=frozenset({"kg:read"}))
     refused = require_scopes(_OPS["defect.transition"], caller)
     assert refused is not None and refused.code == "SCOPE_REQUIRED"
-    assert refused.details == {"missing_scopes": ["lifecycle:write"]}
+    assert refused.details["missing_scopes"] == ["lifecycle:write"]
     assert require_scopes(_OPS["lifecycle.trace"], caller) is None
 
 

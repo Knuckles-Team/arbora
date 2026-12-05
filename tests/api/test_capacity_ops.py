@@ -158,7 +158,7 @@ def test_denied_set_mode_leaves_throttle_state_unchanged() -> None:
 
     assert isinstance(result, OpError)
     assert result.code == "SCOPE_REQUIRED"
-    assert result.details == {"missing_scopes": ["capacity:admin"]}
+    assert result.details["missing_scopes"] == ["capacity:admin"]
     assert runtime.calls == []
     denied_partition = Partition(
         tenant="tenant:one", policy_revision="revision:one", **_PARTITION_PARAMS

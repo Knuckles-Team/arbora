@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.steps import surface_caller_admitted
+from arbora.api.mcp.descriptions import DESCRIPTIONS, instructions
 from arbora.api.mcp.discovery import (
     FleetCatalog,
     FleetSearch,
@@ -195,6 +196,42 @@ def _missing_required_preview(
     )
 
 
+def _no_match(
+    projection: MCPProjection,
+    caller: Any,
+    verb: str,
+    resolution: Any,
+    described: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """The ranked candidates of an unclear intent, else the unknown-op refusal."""
+    if getattr(resolution, "ambiguous", False):
+        return _ranked_candidates(projection, resolution, described)
+    return _refusal("UNKNOWN_OP", projection, caller, verb)
+
+
+def _ranked_candidates(
+    projection: MCPProjection, resolution: Any, described: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The ranked candidates of an unclear intent, each with its example; nothing runs."""
+
+    by_op = {item["op"]: item for item in described}
+    ranked = [
+        {
+            "op": op,
+            "score": round(score, 3),
+            "summary": by_op[op]["summary"],
+            "example": by_op[op].get("example"),
+        }
+        for op, score in resolution.scored
+        if op in by_op
+    ]
+    return _envelope(
+        {"resolved": False, "candidates": ranked},
+        projection.registry,
+        meta={"why": resolution.why, "alternatives": list(resolution.alternatives)},
+    )
+
+
 async def _resolve_op(
     verb: str,
     projection: MCPProjection,
@@ -235,12 +272,40 @@ async def _resolve_op(
     )
     resolved_op = resolution.op
     if not resolved_op:
-        return "", arguments, None, _refusal("UNKNOWN_OP", projection, caller, verb)
+        return (
+            "",
+            arguments,
+            None,
+            _no_match(projection, caller, verb, resolution, candidates),
+        )
     resolved_arguments = resolution.params
     if not resolution.missing_required:
         return resolved_op, resolved_arguments, resolution, None
     preview = _missing_required_preview(projection, resolved_op, resolution)
     return resolved_op, resolved_arguments, resolution, preview
+
+
+def _plan_meta(
+    projection: MCPProjection,
+    op: str,
+    arguments: Mapping[str, Any],
+    details: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The plan a preview issued, with the exact call that resubmits it (ARBORA-FLEET-R092.4)."""
+
+    plan = dict(details)
+    plan_ref, selected = plan.get("plan_ref"), projection.registry.get(op)
+    if isinstance(plan_ref, str) and selected is not None:
+        plan["resubmit"] = {
+            "tool": selected.verb.value,
+            "arguments": {
+                "op": op,
+                "params": dict(arguments),
+                "plan_ref": plan_ref,
+                "execute": True,
+            },
+        }
+    return plan
 
 
 async def invoke_and_render(
@@ -288,7 +353,7 @@ async def invoke_and_render(
             "fallback": bool(getattr(resolution, "fallback", False)),
         }
     if outcome.code != "OK":
-        meta["plan"] = dict(outcome.details)
+        meta["plan"] = _plan_meta(projection, op, arguments, outcome.details)
     return _envelope(outcome.value, projection.registry, meta=meta)
 
 
@@ -459,7 +524,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
 
     return FunctionTool(
         name=name,
-        description=f"Arbora {name} intent over the authorized operation registry",
+        description=DESCRIPTIONS[name],
         parameters=dict(PARAMETERS),
         fn=_call,
     )
@@ -509,8 +574,4 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
 def mcp_instructions(projection: MCPProjection) -> str:
     """Advertise the schema refresh key and stable intent surface at initialize."""
 
-    return (
-        "Arbora exposes find, ask, why, write, act, manage and four fleet tools. "
-        "Use find or arbora://registry for operation schemas. "
-        f"registry_digest={projection.registry.digest}"
-    )
+    return instructions(projection.registry.digest)

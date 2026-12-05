@@ -44,6 +44,7 @@ from arbora.api.invoke.pipeline_services import (
 from arbora.api.invoke.plan import bind_plan
 from arbora.api.invoke.privacy import mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
+from arbora.api.invoke.refusal_fix import names_the_fix
 from arbora.api.invoke.screening import (
     ContentOrigin,
     ContentScreenVerdict,
@@ -1121,6 +1122,7 @@ def _observed(inner: Any) -> Any:
     return invoke
 
 
+@names_the_fix
 @_observed
 async def invoke(
     op_id: str,

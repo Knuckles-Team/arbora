@@ -65,6 +65,11 @@ _DELEGATE_OP = "fleet.call"
 _PLAIN_QUESTION_COVERAGE = 0.5
 _CACHE_LIMIT = 256
 _MIN_EVIDENCE = 0.05
+#: How far the best candidate must score above the next to resolve alone
+#: (knob ``intent_margin``, ARBORA-FLEET-R092.3).
+INTENT_MARGIN = 0.25
+#: The most candidates an ambiguous intent returns.
+MAX_CANDIDATES = 5
 #: The clamp of ``top_k``, applied after the port's order (ARBORA-FLEET-R083.2).
 _TOP_K_CLAMP = 20
 _RANK_QUESTION = "catalog.operation_rank"
@@ -148,18 +153,27 @@ class Resolution:
     alternatives: tuple[str, ...]
     why: str
     fallback: bool = False
+    #: Set when no candidate led by the margin: ``scored`` then holds the ranked
+    #: ``(op, score)`` pairs, at most five, and nothing runs (ARBORA-FLEET-R092.3).
+    ambiguous: bool = False
+    scored: tuple[tuple[str, float], ...] = ()
 
 
 class IntentResolver:
     """Bounded router: the ranking port orders, the scope-partitioned cache bounds."""
 
     def __init__(
-        self, *, cache_limit: int = _CACHE_LIMIT, ranking: RankingPort = FLOOR_ONLY
+        self,
+        *,
+        cache_limit: int = _CACHE_LIMIT,
+        ranking: RankingPort = FLOOR_ONLY,
+        intent_margin: float = INTENT_MARGIN,
     ) -> None:
         if cache_limit < 1:
             raise ValueError("cache_limit must be positive")
         self._secret = secrets.token_bytes(32)
         self._cache_limit = cache_limit
+        self._margin = intent_margin
         self._cache: OrderedDict[
             tuple[str, ...], tuple[tuple[Candidate, ...], Ranked]
         ] = OrderedDict()
@@ -356,13 +370,25 @@ class IntentResolver:
                     )
             else:
                 winner = runnable
+        return self._settle(verb, winner, ranked, supplied)
+
+    def _settle(
+        self,
+        verb: str,
+        winner: Candidate,
+        ranked: Sequence[Candidate],
+        supplied: dict[str, Any],
+    ) -> Resolution:
+        """The winner's resolution, or the ranked candidates when none leads."""
+        unclear = _unclear(winner, ranked, self._margin)
+        if unclear is not None:
+            return unclear
         selected = winner.descriptor
-        missing = _missing_required(selected.params_schema, supplied)
         return Resolution(
             op=selected.id,
             params=supplied,
             preview=verb not in _READ_VERBS,
-            missing_required=missing,
+            missing_required=_missing_required(selected.params_schema, supplied),
             alternatives=tuple(
                 candidate.descriptor.id
                 for candidate in ranked
@@ -390,6 +416,30 @@ class IntentResolver:
         return self.resolve(
             verb, intent, descriptors, scope_ref=scope_ref, params=params
         )
+
+
+def _unclear(
+    winner: Candidate, ranked: Sequence[Candidate], margin: float
+) -> Resolution | None:
+    """The ranked candidates when none leads by ``margin``, else ``None``."""
+    rivals = [
+        c
+        for c in ranked
+        if c.descriptor.id != winner.descriptor.id and c.score >= _MIN_EVIDENCE
+    ]
+    if not rivals or winner.score - max(c.score for c in rivals) >= margin:
+        return None
+    top = [winner, *rivals][:MAX_CANDIDATES]
+    return Resolution(
+        None,
+        {},
+        False,
+        (),
+        tuple(c.descriptor.id for c in top),
+        "Several operations match; name one or add detail",
+        ambiguous=True,
+        scored=tuple((c.descriptor.id, c.score) for c in top),
+    )
 
 
 def _coerce(item: Descriptor | Mapping[str, Any]) -> Descriptor:
@@ -424,6 +474,19 @@ async def _port_outcome_async(
     return Ranked(ranking.rank(_RANK_QUESTION, intent, candidates), "medulla")
 
 
+def _evidenced(
+    item: Descriptor, wanted: frozenset[str], engine_first: bool
+) -> Candidate:
+    """One candidate scored by the share of the request's routing terms it names.
+
+    A candidate that covers more of the request leads one that covers a part
+    (ARBORA-FLEET-R092.3); the engine's first choice is fully evidenced.
+    """
+    shared = wanted & (set(_WORDS.findall(item.id.lower())) | set(_tokens(_text(item))))
+    coverage = len(shared) / len(wanted) if wanted else 0.0
+    return Candidate(item, 1.0 if engine_first else coverage, tuple(sorted(shared)))
+
+
 def _candidates_in_order(
     pool: Sequence[Descriptor], ordered: Ranked, intent: str, limit: int
 ) -> tuple[Candidate, ...]:
@@ -434,14 +497,10 @@ def _candidates_in_order(
     """
     wanted = frozenset(_tokens(intent))
     by_id = {item.id: item for item in pool}
-    out: list[Candidate] = []
-    for index, op_id in enumerate(i for i in ordered.order if i in by_id):
-        item = by_id[op_id]
-        shared = wanted & (
-            set(_WORDS.findall(item.id.lower())) | set(_tokens(_text(item)))
-        )
-        evidenced = bool(shared) or (ordered.source == "medulla" and index == 0)
-        out.append(Candidate(item, 1.0 if evidenced else 0.0, tuple(sorted(shared))))
+    out = [
+        _evidenced(by_id[op_id], wanted, ordered.source == "medulla" and index == 0)
+        for index, op_id in enumerate(i for i in ordered.order if i in by_id)
+    ]
     return tuple(out[:limit])
 
 

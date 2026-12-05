@@ -141,6 +141,12 @@ async def _effect_plan(
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
 
 
+def _expiry(services: InvokeServices, gate: Any) -> dict[str, int]:
+    """``expires_at_ms`` of the plan just issued, when the store can state it."""
+    expiry = getattr(services.plans, "expiry_ms", None)
+    return {"expires_at_ms": expiry(gate)} if callable(expiry) else {}
+
+
 async def _issue_plan(
     op: Any,
     binding: PlanBinding,
@@ -156,7 +162,12 @@ async def _issue_plan(
         return unavailable
     if not isinstance(reference, str) or not reference:
         return unavailable
-    details = {"plan_ref": reference, "op": op.id, "effect": op.effect.value}
+    details: dict[str, Any] = {
+        "plan_ref": reference,
+        "op": op.id,
+        "effect": op.effect.value,
+    }
+    details.update(_expiry(services, gate))
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"
         return OpResult(code="STEP_UP_REQUIRED", details=details)

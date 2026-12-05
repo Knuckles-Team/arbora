@@ -561,12 +561,12 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T292 [US1] ARBORA-FLEET-R091 A multiplexer child connection is an explicit state machine. Size: M, 1 PR, 3 hours.
 - [ ] T293 [US1] ARBORA-FLEET-R091.1 The child transport circuit breaker is an explicit state machine. Size: S, 1 PR, 2 hours.
 - [x] T282 [US1] ARBORA-FLEET-R085.2 The sandbox fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.
-- [ ] T294 [US1] ARBORA-FLEET-R092 Every ecosystem capability runs correctly on the first try from a small model (rollup). Size: S, 1 PR, 2 hours.
-- [ ] T295 [US1] ARBORA-FLEET-R092.1 The find tool returns a ready-to-copy minimal example call for every operation. Size: S, 1 PR, 2 hours.
-- [ ] T296 [US1] ARBORA-FLEET-R092.2 A refusal names the exact fix: the expected shape, the missing param and the valid values. Size: S, 1 PR, 2 hours.
-- [ ] T297 [US1] ARBORA-FLEET-R092.3 A natural-language `intent` resolves to one operation, or returns ranked candidates with examples. Size: S, 1 PR, 2 hours.
-- [ ] T298 [US1] ARBORA-FLEET-R092.4 A preview result states the exact resubmit call. Size: S, 1 PR, 2 hours.
-- [ ] T299 [US1] ARBORA-FLEET-R092.5 Tool descriptions are length-bounded and example-led. Size: S, 1 PR, 2 hours.
+- [x] T294 [US1] ARBORA-FLEET-R092 Every ecosystem capability runs correctly on the first try from a small model (rollup). Size: S, 1 PR, 2 hours.
+- [x] T295 [US1] ARBORA-FLEET-R092.1 The find tool returns a ready-to-copy minimal example call for every operation. Size: S, 1 PR, 2 hours.
+- [x] T296 [US1] ARBORA-FLEET-R092.2 A refusal names the exact fix: the expected shape, the missing param and the valid values. Size: S, 1 PR, 2 hours.
+- [x] T297 [US1] ARBORA-FLEET-R092.3 A natural-language `intent` resolves to one operation, or returns ranked candidates with examples. Size: S, 1 PR, 2 hours.
+- [x] T298 [US1] ARBORA-FLEET-R092.4 A preview result states the exact resubmit call. Size: S, 1 PR, 2 hours.
+- [x] T299 [US1] ARBORA-FLEET-R092.5 Tool descriptions are length-bounded and example-led. Size: S, 1 PR, 2 hours.
 - [x] T300 [US1] ARBORA-FLEET-R092.6 A dedicated tool is added only when the measured failure rate demands it. Size: S, 1 PR, 2 hours.
 - [ ] T301 [US1] ARBORA-FLEET-R093 The first-try task suite covers every registered operation family (rollup). Size: S, 1 PR, 2 hours.
 - [x] T302 [US1] ARBORA-FLEET-R093.1 Task format: prompt, machine-checkable outcome and call budget. Size: S, 1 PR, 2 hours.
