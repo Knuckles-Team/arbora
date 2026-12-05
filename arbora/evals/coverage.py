@@ -10,9 +10,6 @@ list needs at least one task.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from pathlib import Path
-
-import yaml
 
 from arbora.evals.tasks import AREAS, Suite
 
@@ -25,7 +22,12 @@ class EvalCoverageIncomplete(ValueError):
     def __init__(self, families: list[str], areas: list[str]) -> None:
         self.families, self.areas = families, areas
         super().__init__(
-            f"{EVAL_COVERAGE_INCOMPLETE}: uncovered families {families}; uncovered areas {areas}"
+            f"{EVAL_COVERAGE_INCOMPLETE}: uncovered families {families}; uncovered areas {areas}. "
+            "Cover each by adding a task to a file under evals/mcp-first-try/tasks/, shaped as "
+            "`- {id: <family-with-dashes>, area: <one of the ten areas>, family: <family>, "
+            "prompt: <plain words that do not name the operation>, expect: {kind: op_call, "
+            "op: <operation id>, params_match: {}}, budget: 3}`. "
+            "There is no exemption list."
         )
 
 
@@ -44,26 +46,9 @@ def registry_families(registry: Iterable[object]) -> set[str]:
     }
 
 
-def load_exemptions(path: Path) -> dict[str, str]:
-    """``family -> owner row`` of the closed exemption file; a bare entry is refused."""
-    if not path.exists():
-        return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    exempt: dict[str, str] = {}
-    for entry in raw.get("exempt", ()):
-        if not (entry.get("family") and entry.get("reason") and entry.get("owner")):
-            raise ValueError(
-                f"exemption {entry!r} needs a family, a reason and an owner row"
-            )
-        exempt[str(entry["family"])] = str(entry["owner"])
-    return exempt
-
-
-def check_coverage(
-    families: Iterable[str], suite: Suite, exempt: Iterable[str] = ()
-) -> None:
+def check_coverage(families: Iterable[str], suite: Suite) -> None:
     """A pure diff of registry families against suite families; refuse naming the gaps."""
-    covered = {task.family for task in suite.tasks} | set(exempt)
+    covered = {task.family for task in suite.tasks}
     missing = sorted(set(families) - covered)
     missing_areas = sorted(set(AREAS) - {task.area for task in suite.tasks})
     if missing or missing_areas:

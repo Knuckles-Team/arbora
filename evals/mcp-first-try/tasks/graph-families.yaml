@@ -1,0 +1,635 @@
+tasks:
+- id: catalog-assets
+  area: graph
+  family: catalog.assets
+  prompt: 'Browse catalog assets by kind with kind counts. For example: browse the catalog by asset kind.'
+  expect:
+    kind: op_call
+    op: catalog.assets.browse
+    params_match: {}
+  budget: 3
+- id: catalog-trust-flag
+  area: graph
+  family: catalog.trust_flag
+  prompt: 'Flag an asset as endorsed, warned or deprecated, with a reason. For example: deprecate this
+    table.'
+  expect:
+    kind: op_call
+    op: catalog.trust_flag.set
+    params_match: {}
+  budget: 4
+- id: catalog-usage
+  area: graph
+  family: catalog.usage
+  prompt: 'Read which principals query an asset and how often. For example: who uses this table.'
+  expect:
+    kind: op_call
+    op: catalog.usage
+    params_match: {}
+  budget: 3
+- id: code-context
+  area: graph
+  family: code.context
+  prompt: 'Read code navigation context. For example: read code navigation context.'
+  expect:
+    kind: op_call
+    op: code.context.read
+    params_match: {}
+  budget: 3
+- id: curation-proposals
+  area: graph
+  family: curation.proposals
+  prompt: 'List description proposals and change requests awaiting review. For example: list the open
+    curation proposals.'
+  expect:
+    kind: op_call
+    op: curation.proposals.list
+    params_match: {}
+  budget: 3
+- id: dca-plans
+  area: graph
+  family: dca.plans
+  prompt: 'Pause or resume a recurring DCA plan. For example: pause my DCA plan.'
+  expect:
+    kind: op_call
+    op: dca.plans.pause
+    params_match: {}
+  budget: 4
+- id: eg-cluster
+  area: graph
+  family: eg.cluster
+  prompt: 'Ask the engine to do this on its cluster service: branch diff.'
+  expect:
+    kind: op_call
+    op: eg.cluster.BranchDiff
+    params_match: {}
+  budget: 3
+- id: eg-compute
+  area: graph
+  family: eg.compute
+  prompt: 'Ask the engine to do this on its compute service: architecture view.'
+  expect:
+    kind: op_call
+    op: eg.compute.ArchitectureView
+    params_match: {}
+  budget: 3
+- id: eg-coordination
+  area: graph
+  family: eg.coordination
+  prompt: 'Ask the engine to do this on its coordination service: capacity status.'
+  expect:
+    kind: op_call
+    op: eg.coordination.CapacityStatus
+    params_match: {}
+  budget: 3
+- id: eg-finance
+  area: graph
+  family: eg.finance
+  prompt: 'Ask the engine to do this on its finance service: finance account project.'
+  expect:
+    kind: op_call
+    op: eg.finance.FinanceAccountProject
+    params_match: {}
+  budget: 3
+- id: eg-ingestion
+  area: graph
+  family: eg.ingestion
+  prompt: 'Ask the engine to do this on its ingestion service: data prep declaration read.'
+  expect:
+    kind: op_call
+    op: eg.ingestion.DataPrepDeclarationRead
+    params_match: {}
+  budget: 3
+- id: eg-messaging
+  area: graph
+  family: eg.messaging
+  prompt: 'Ask the engine to do this on its messaging service: cdc read.'
+  expect:
+    kind: op_call
+    op: eg.messaging.CdcRead
+    params_match: {}
+  budget: 3
+- id: eg-query
+  area: graph
+  family: eg.query
+  prompt: 'Ask the engine to do this on its query service: catalog usage.'
+  expect:
+    kind: op_call
+    op: eg.query.CatalogUsage
+    params_match: {}
+  budget: 3
+- id: eg-reasoning
+  area: graph
+  family: eg.reasoning
+  prompt: 'Ask the engine to do this on its reasoning service: argument map evaluate.'
+  expect:
+    kind: op_call
+    op: eg.reasoning.ArgumentMapEvaluate
+    params_match: {}
+  budget: 3
+- id: eg-security
+  area: graph
+  family: eg.security
+  prompt: 'Ask the engine to do this on its security service: check access.'
+  expect:
+    kind: op_call
+    op: eg.security.CheckAccess
+    params_match: {}
+  budget: 3
+- id: eg-storage
+  area: graph
+  family: eg.storage
+  prompt: 'Ask the engine to do this on its storage service: agent assemble.'
+  expect:
+    kind: op_call
+    op: eg.storage.AgentAssemble
+    params_match: {}
+  budget: 3
+- id: eg-transactions
+  area: graph
+  family: eg.transactions
+  prompt: 'Ask the engine to do this on its transactions service: apply change envelope.'
+  expect:
+    kind: op_call
+    op: eg.transactions.ApplyChangeEnvelope
+    params_match: {}
+  budget: 4
+- id: entity-approve-link
+  area: graph
+  family: entity.approve_link
+  prompt: 'Approve a proposed link between two application records. For example: approve this entity link.'
+  expect:
+    kind: op_call
+    op: entity.approve_link
+    params_match: {}
+  budget: 4
+- id: graph-changes
+  area: graph
+  family: graph.changes
+  prompt: 'Read committed graph change events behind a cursor. For example: follow graph changes.'
+  expect:
+    kind: op_call
+    op: graph.changes.subscribe
+    params_match: {}
+  budget: 3
+- id: graph-limits
+  area: graph
+  family: graph.limits
+  prompt: 'Show the owner''s live graph latency and layout limits. For example: show the live graph limits.'
+  expect:
+    kind: op_call
+    op: graph.limits.read
+    params_match: {}
+  budget: 3
+- id: graph-nodes
+  area: graph
+  family: graph.nodes
+  prompt: 'List the nodes of a label with the connector each came from. For example: list the graph nodes
+    of this label.'
+  expect:
+    kind: op_call
+    op: graph.nodes.list
+    params_match: {}
+  budget: 3
+- id: graph-selection
+  area: graph
+  family: graph.selection
+  prompt: 'Resolve a viewport selection token to its subjects. For example: resolve this selection.'
+  expect:
+    kind: op_call
+    op: graph.selection.resolve
+    params_match: {}
+  budget: 3
+- id: graph-snapshot
+  area: graph
+  family: graph.snapshot
+  prompt: 'Recover graph state from an engine snapshot when a change cursor expired. For example: recover
+    the graph after a gap.'
+  expect:
+    kind: op_call
+    op: graph.snapshot.recover
+    params_match: {}
+  budget: 3
+- id: graph-stats
+  area: graph
+  family: graph.stats
+  prompt: 'Count the graph nodes by the connector each came from. For example: how many graph nodes came
+    from each connector.'
+  expect:
+    kind: op_call
+    op: graph.stats.read
+    params_match: {}
+  budget: 3
+- id: graph-viewport
+  area: graph
+  family: graph.viewport
+  prompt: 'Bin one viewport of a large source for a scatter or line view. For example: bin this viewport.'
+  expect:
+    kind: op_call
+    op: graph.viewport.bins
+    params_match: {}
+  budget: 3
+- id: knowledge-curation
+  area: graph
+  family: knowledge.curation
+  prompt: 'Read the status of one curation proposal. For example: what happened to this curation proposal.'
+  expect:
+    kind: op_call
+    op: knowledge.curation.status
+    params_match: {}
+  budget: 3
+- id: knowledge-flag
+  area: graph
+  family: knowledge.flag
+  prompt: 'List knowledge flags, newest first. For example: list the open knowledge flags.'
+  expect:
+    kind: op_call
+    op: knowledge.flag.list
+    params_match: {}
+  budget: 3
+- id: memory-delete
+  area: graph
+  family: memory.delete
+  prompt: 'Forget one of the caller''s memory entries. For example: forget this memory.'
+  expect:
+    kind: op_call
+    op: memory.delete
+    params_match: {}
+  budget: 4
+- id: memory-files
+  area: graph
+  family: memory.files
+  prompt: 'List memory file heads under a prefix. For example: list my memory files.'
+  expect:
+    kind: op_call
+    op: memory.files.list
+    params_match: {}
+  budget: 3
+- id: memory-list
+  area: graph
+  family: memory.list
+  prompt: 'List the caller''s memory entries in one namespace. For example: list my memories.'
+  expect:
+    kind: op_call
+    op: memory.list
+    params_match: {}
+  budget: 3
+- id: memory-read
+  area: graph
+  family: memory.read
+  prompt: 'Read one of the caller''s memory entries with its version. For example: read this memory key.'
+  expect:
+    kind: op_call
+    op: memory.read
+    params_match: {}
+  budget: 3
+- id: memory-write
+  area: graph
+  family: memory.write
+  prompt: 'Remember one entry for the caller, optionally compare-and-set. For example: remember this for
+    later.'
+  expect:
+    kind: op_call
+    op: memory.write
+    params_match: {}
+  budget: 4
+- id: ontology-actions
+  area: graph
+  family: ontology.actions
+  prompt: 'List the actions that can be applied. For example: which actions can I apply.'
+  expect:
+    kind: op_call
+    op: ontology.actions.list
+    params_match: {}
+  budget: 3
+- id: ontology-derive
+  area: graph
+  family: ontology.derive
+  prompt: 'Preview a derived property. For example: preview this derived property.'
+  expect:
+    kind: op_call
+    op: ontology.derive
+    params_match: {}
+  budget: 3
+- id: ontology-document
+  area: graph
+  family: ontology.document
+  prompt: 'Chunk and embed one document node. For example: process this document.'
+  expect:
+    kind: op_call
+    op: ontology.document.process
+    params_match: {}
+  budget: 4
+- id: ontology-functions
+  area: graph
+  family: ontology.functions
+  prompt: 'Invoke a named compute function. For example: invoke this function.'
+  expect:
+    kind: op_call
+    op: ontology.functions.invoke
+    params_match: {}
+  budget: 3
+- id: ontology-inspect
+  area: graph
+  family: ontology.inspect
+  prompt: 'Inspect ontology documents or the graph''s composed schema. For example: inspect this ontology.'
+  expect:
+    kind: op_call
+    op: ontology.inspect
+    params_match: {}
+  budget: 3
+- id: ontology-interfaces
+  area: graph
+  family: ontology.interfaces
+  prompt: 'List the ontology interfaces. For example: which ontology interfaces exist.'
+  expect:
+    kind: op_call
+    op: ontology.interfaces.list
+    params_match: {}
+  budget: 3
+- id: ontology-object-sets
+  area: graph
+  family: ontology.object_sets
+  prompt: 'List the saved object sets. For example: list my object sets.'
+  expect:
+    kind: op_call
+    op: ontology.object_sets.list
+    params_match: {}
+  budget: 3
+- id: ontology-object-views
+  area: graph
+  family: ontology.object_views
+  prompt: 'Read the layout of an object type. For example: show the object view layout.'
+  expect:
+    kind: op_call
+    op: ontology.object_views.get
+    params_match: {}
+  budget: 3
+- id: ontology-objects
+  area: graph
+  family: ontology.objects
+  prompt: 'Read one object and its linked objects. For example: show this object.'
+  expect:
+    kind: op_call
+    op: ontology.objects.get
+    params_match: {}
+  budget: 3
+- id: ontology-schema
+  area: graph
+  family: ontology.schema
+  prompt: 'Page the classes and properties the graph''s schema declares. For example: list the ontology
+    classes.'
+  expect:
+    kind: op_call
+    op: ontology.schema.classes
+    params_match: {}
+  budget: 3
+- id: ontology-validate
+  area: graph
+  family: ontology.validate
+  prompt: 'Validate graph data against SHACL shapes. For example: validate the graph against its shapes.'
+  expect:
+    kind: op_call
+    op: ontology.validate
+    params_match: {}
+  budget: 3
+- id: query-cross-source-report
+  area: graph
+  family: query.cross_source_report
+  prompt: 'Report the supply-chain impact across sources. For example: which sources does this advisory
+    reach.'
+  expect:
+    kind: op_call
+    op: query.cross_source_report
+    params_match: {}
+  budget: 3
+- id: query-nl
+  area: graph
+  family: query.nl
+  prompt: 'Query the caller''s graph with the engine natural-language planner. For example: explain why
+    this deployment failed.'
+  expect:
+    kind: op_call
+    op: query.nl
+    params_match: {}
+  budget: 3
+- id: query-projections
+  area: graph
+  family: query.projections
+  prompt: 'List the schema projections the caller''s verified scopes cover. For example: which tables
+    can I query.'
+  expect:
+    kind: op_call
+    op: query.projections
+    params_match: {}
+  budget: 3
+- id: query-sparql
+  area: graph
+  family: query.sparql
+  prompt: 'Evaluate a SPARQL SELECT over the caller''s graph. For example: run a SPARQL query.'
+  expect:
+    kind: op_call
+    op: query.sparql
+    params_match: {}
+  budget: 3
+- id: query-sql
+  area: graph
+  family: query.sql
+  prompt: 'Run a parameterised SQL query over the caller''s graph. For example: run a SQL query.'
+  expect:
+    kind: op_call
+    op: query.sql
+    params_match: {}
+  budget: 3
+- id: query-uql
+  area: graph
+  family: query.uql
+  prompt: 'Execute a deterministic UQL query. For example: execute a UQL query.'
+  expect:
+    kind: op_call
+    op: query.uql
+    params_match: {}
+  budget: 3
+- id: query-workspace
+  area: graph
+  family: query.workspace
+  prompt: 'List the stored queries of the shared query workspace. For example: list the workspace queries.'
+  expect:
+    kind: op_call
+    op: query.workspace.list
+    params_match: {}
+  budget: 3
+- id: retrieval-context
+  area: graph
+  family: retrieval.context
+  prompt: 'Search authorized documents and return context spans. For example: search my documents with
+    context.'
+  expect:
+    kind: op_call
+    op: retrieval.context.search
+    params_match: {}
+  budget: 3
+- id: retrieval-documents
+  area: graph
+  family: retrieval.documents
+  prompt: 'List source documents with their table-of-contents digests. For example: list these documents.'
+  expect:
+    kind: op_call
+    op: retrieval.documents.list
+    params_match: {}
+  budget: 3
+- id: retrieval-evaluation
+  area: graph
+  family: retrieval.evaluation
+  prompt: 'Compare retrieval algorithms on one labeled query set. For example: compare these retrieval
+    algorithms.'
+  expect:
+    kind: op_call
+    op: retrieval.evaluation.compare
+    params_match: {}
+  budget: 3
+- id: retrieval-feedback
+  area: graph
+  family: retrieval.feedback
+  prompt: 'Record feedback on one retrieved document. For example: this document was useful.'
+  expect:
+    kind: op_call
+    op: retrieval.feedback
+    params_match: {}
+  budget: 4
+- id: retrieval-freshness
+  area: graph
+  family: retrieval.freshness
+  prompt: 'Report freshness of the caller''s retrieval sources. For example: how fresh are my retrieval
+    sources.'
+  expect:
+    kind: op_call
+    op: retrieval.freshness
+    params_match: {}
+  budget: 3
+- id: retrieval-search
+  area: graph
+  family: retrieval.search
+  prompt: 'Retrieve passages for a query within a context budget. For example: find passages about this
+    topic.'
+  expect:
+    kind: op_call
+    op: retrieval.search
+    params_match: {}
+  budget: 3
+- id: retrieval-space
+  area: graph
+  family: retrieval.space
+  prompt: 'Build a bounded interaction space from a multi-query search. For example: build a retrieval
+    space for these questions.'
+  expect:
+    kind: op_call
+    op: retrieval.space
+    params_match: {}
+  budget: 3
+- id: retrieval-span
+  area: graph
+  family: retrieval.span
+  prompt: 'Read a line span of one document revision. For example: read these lines of the document.'
+  expect:
+    kind: op_call
+    op: retrieval.span.read
+    params_match: {}
+  budget: 3
+- id: source-blame
+  area: graph
+  family: source.blame
+  prompt: 'Do the task this capability exists for: Attribute one file to its last-touch revision on one
+    ref.'
+  expect:
+    kind: op_call
+    op: source.blame
+    params_match: {}
+  budget: 3
+- id: source-blob
+  area: graph
+  family: source.blob
+  prompt: 'Do the task this capability exists for: Read one file of one repository ref.'
+  expect:
+    kind: op_call
+    op: source.blob
+    params_match: {}
+  budget: 3
+- id: source-commit
+  area: graph
+  family: source.commit
+  prompt: 'Submit one changeset to one branch of one repository. For example: commit these file changes
+    to the branch.'
+  expect:
+    kind: op_call
+    op: source.commit
+    params_match: {}
+  budget: 4
+- id: source-diff
+  area: graph
+  family: source.diff
+  prompt: 'List the paths that differ between two refs of one repository. For example: what changed between
+    main and this branch.'
+  expect:
+    kind: op_call
+    op: source.diff
+    params_match: {}
+  budget: 3
+- id: source-edit-symbol
+  area: graph
+  family: source.edit_symbol
+  prompt: 'Edit one symbol of one branch through the graph-native edit contract. For example: replace
+    the body of this function.'
+  expect:
+    kind: op_call
+    op: source.edit_symbol
+    params_match: {}
+  budget: 4
+- id: source-git
+  area: graph
+  family: source.git
+  prompt: 'List the refs of one repository for the git smart-HTTP bridge. For example: list the git refs
+    of this repository.'
+  expect:
+    kind: op_call
+    op: source.git.refs
+    params_match: {}
+  budget: 3
+- id: source-history
+  area: graph
+  family: source.history
+  prompt: 'Do the task this capability exists for: List the refs of one repository that carry one path.'
+  expect:
+    kind: op_call
+    op: source.history
+    params_match: {}
+  budget: 3
+- id: source-land
+  area: graph
+  family: source.land
+  prompt: 'Run the fast gates on a submitted changeset and record the verdicts. For example: land this
+    changeset once the fast gates pass.'
+  expect:
+    kind: op_call
+    op: source.land
+    params_match: {}
+  budget: 4
+- id: source-revert
+  area: graph
+  family: source.revert
+  prompt: 'Revert one landed changeset through the engine decision path. For example: revert this landed
+    changeset.'
+  expect:
+    kind: op_call
+    op: source.revert
+    params_match: {}
+  budget: 4
+- id: source-tree
+  area: graph
+  family: source.tree
+  prompt: 'List one directory of one repository ref. For example: list the files under src on main.'
+  expect:
+    kind: op_call
+    op: source.tree
+    params_match: {}
+  budget: 3

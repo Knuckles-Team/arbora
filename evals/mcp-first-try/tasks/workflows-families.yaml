@@ -1,0 +1,166 @@
+tasks:
+- id: events-get
+  area: workflows
+  family: events.get
+  prompt: 'Read one event by id. For example: show this event.'
+  expect:
+    kind: op_call
+    op: events.get
+    params_match: {}
+  budget: 3
+- id: events-list
+  area: workflows
+  family: events.list
+  prompt: 'List events. For example: list the upcoming events.'
+  expect:
+    kind: op_call
+    op: events.list
+    params_match: {}
+  budget: 3
+- id: events-search
+  area: workflows
+  family: events.search
+  prompt: 'Search events by text. For example: search events for a phrase.'
+  expect:
+    kind: op_call
+    op: events.search
+    params_match: {}
+  budget: 3
+- id: loops-pause
+  area: workflows
+  family: loops.pause
+  prompt: 'Pause one loop and report its continuation. For example: pause this loop.'
+  expect:
+    kind: op_call
+    op: loops.pause
+    params_match: {}
+  budget: 4
+- id: loops-run
+  area: workflows
+  family: loops.run
+  prompt: 'Run one loop and report its continuation. For example: run this loop.'
+  expect:
+    kind: op_call
+    op: loops.run
+    params_match: {}
+  budget: 4
+- id: loops-status
+  area: workflows
+  family: loops.status
+  prompt: 'Report the continuation of one loop. For example: what is this loop''s status.'
+  expect:
+    kind: op_call
+    op: loops.status
+    params_match: {}
+  budget: 3
+- id: process-approval
+  area: workflows
+  family: process.approval
+  prompt: 'Approve or reject one pending approval step of a process run. For example: approve this process
+    step.'
+  expect:
+    kind: op_call
+    op: process.approval.decide
+    params_match: {}
+  budget: 4
+- id: process-approvals
+  area: workflows
+  family: process.approvals
+  prompt: 'List the pending and decided approvals of one process run. For example: which approvals are
+    pending for this run.'
+  expect:
+    kind: op_call
+    op: process.approvals.list
+    params_match: {}
+  budget: 3
+- id: process-plan
+  area: workflows
+  family: process.plan
+  prompt: 'Read the engine''s sealed plan, digest and bindings of one workflow version. For example: plan
+    this process workflow.'
+  expect:
+    kind: op_call
+    op: process.plan
+    params_match: {}
+  budget: 3
+- id: process-run
+  area: workflows
+  family: process.run
+  prompt: 'Run one stored process workflow as a governed agent run. For example: run this process workflow.'
+  expect:
+    kind: op_call
+    op: process.run
+    params_match: {}
+  budget: 4
+- id: schedules-create
+  area: workflows
+  family: schedules.create
+  prompt: 'Create one owned schedule. For example: schedule this task.'
+  expect:
+    kind: op_call
+    op: schedules.create
+    params_match: {}
+  budget: 4
+- id: schedules-delete
+  area: workflows
+  family: schedules.delete
+  prompt: 'Delete one owned schedule. For example: delete this schedule.'
+  expect:
+    kind: op_call
+    op: schedules.delete
+    params_match: {}
+  budget: 4
+- id: schedules-pause
+  area: workflows
+  family: schedules.pause
+  prompt: 'Pause one owned schedule. For example: pause this schedule.'
+  expect:
+    kind: op_call
+    op: schedules.pause
+    params_match: {}
+  budget: 4
+- id: schedules-resume
+  area: workflows
+  family: schedules.resume
+  prompt: 'Resume one owned schedule. For example: resume this schedule.'
+  expect:
+    kind: op_call
+    op: schedules.resume
+    params_match: {}
+  budget: 4
+- id: schedules-runs
+  area: workflows
+  family: schedules.runs
+  prompt: 'Show the tick history of one schedule. For example: what did this schedule do.'
+  expect:
+    kind: op_call
+    op: schedules.runs
+    params_match: {}
+  budget: 3
+- id: schedules-update
+  area: workflows
+  family: schedules.update
+  prompt: 'Change one owned schedule. For example: change this schedule.'
+  expect:
+    kind: op_call
+    op: schedules.update
+    params_match: {}
+  budget: 4
+- id: workflows-create
+  area: workflows
+  family: workflows.create
+  prompt: 'Create a workflow. For example: create a workflow.'
+  expect:
+    kind: op_call
+    op: workflows.create
+    params_match: {}
+  budget: 4
+- id: workflows-list
+  area: workflows
+  family: workflows.list
+  prompt: 'List workflows. For example: list workflows.'
+  expect:
+    kind: op_call
+    op: workflows.list
+    params_match: {}
+  budget: 3

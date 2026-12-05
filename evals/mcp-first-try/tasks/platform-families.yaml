@@ -1,0 +1,308 @@
+tasks:
+- id: dashboard-access
+  area: platform
+  family: dashboard.access
+  prompt: 'Read the caller''s role on a dashboard and its grants. For example: who can edit this dashboard.'
+  expect:
+    kind: op_call
+    op: dashboard.access.get
+    params_match: {}
+  budget: 3
+- id: dashboard-delete
+  area: platform
+  family: dashboard.delete
+  prompt: 'Delete a dashboard; the engine keeps the body for its retention. For example: delete this dashboard.'
+  expect:
+    kind: op_call
+    op: dashboard.delete
+    params_match: {}
+  budget: 4
+- id: dashboard-get
+  area: platform
+  family: dashboard.get
+  prompt: 'Load one dashboard document with the caller''s role. For example: open this dashboard.'
+  expect:
+    kind: op_call
+    op: dashboard.get
+    params_match: {}
+  budget: 3
+- id: dashboard-list
+  area: platform
+  family: dashboard.list
+  prompt: 'List the dashboards the caller owns or may read. For example: list my dashboards.'
+  expect:
+    kind: op_call
+    op: dashboard.list
+    params_match: {}
+  budget: 3
+- id: dashboard-save
+  area: platform
+  family: dashboard.save
+  prompt: 'Save a dashboard document as a catalog asset. For example: save this dashboard.'
+  expect:
+    kind: op_call
+    op: dashboard.save
+    params_match: {}
+  budget: 4
+- id: dashboard-share
+  area: platform
+  family: dashboard.share
+  prompt: 'Grant or revoke view or edit access to a dashboard. For example: share this dashboard with
+    a colleague.'
+  expect:
+    kind: op_call
+    op: dashboard.share
+    params_match: {}
+  budget: 4
+- id: incidents-list
+  area: platform
+  family: incidents.list
+  prompt: 'List the tenant''s incidents with their severity. For example: list open incidents.'
+  expect:
+    kind: op_call
+    op: incidents.list
+    params_match: {}
+  budget: 3
+- id: inventory-endpoints
+  area: platform
+  family: inventory.endpoints
+  prompt: 'Check the service endpoints of the host inventory against the routing rules. For example: check
+    the inventory endpoints.'
+  expect:
+    kind: op_call
+    op: inventory.endpoints.check
+    params_match: {}
+  budget: 3
+- id: kb-articles
+  area: platform
+  family: kb.articles
+  prompt: 'List, read or search knowledge-base articles. For example: find knowledge base articles.'
+  expect:
+    kind: op_call
+    op: kb.articles.read
+    params_match: {}
+  budget: 3
+- id: lifecycle-trace
+  area: platform
+  family: lifecycle.trace
+  prompt: 'Trace the lifecycle records linked to one anchor. For example: trace this requirement to its
+    deployment.'
+  expect:
+    kind: op_call
+    op: lifecycle.trace
+    params_match: {}
+  budget: 3
+- id: lineage-columns
+  area: platform
+  family: lineage.columns
+  prompt: 'Trace the column lineage impact of one column. For example: what depends on this column.'
+  expect:
+    kind: op_call
+    op: lineage.columns
+    params_match: {}
+  budget: 3
+- id: maintenance-paper-shortfall
+  area: platform
+  family: maintenance.paper_shortfall
+  prompt: 'Run the paper-shortfall maintenance order under an owner authorization. For example: run the
+    paper shortfall maintenance.'
+  expect:
+    kind: op_call
+    op: maintenance.paper_shortfall.run
+    params_match: {}
+  budget: 4
+- id: media-transcribe
+  area: platform
+  family: media.transcribe
+  prompt: 'Transcribe an uploaded audio file through the fleet. For example: transcribe a voice note.'
+  expect:
+    kind: op_call
+    op: media.transcribe
+    params_match: {}
+  budget: 4
+- id: meeting-summarize
+  area: platform
+  family: meeting.summarize
+  prompt: 'Summarize a finalized meeting under an admitted provider. For example: summarize the finalized
+    meeting.'
+  expect:
+    kind: op_call
+    op: meeting.summarize
+    params_match: {}
+  budget: 4
+- id: observer-events
+  area: platform
+  family: observer.events
+  prompt: 'List observer events by kind, paged by sequence. For example: what happened recently.'
+  expect:
+    kind: op_call
+    op: observer.events.list
+    params_match: {}
+  budget: 3
+- id: payments-ledger
+  area: platform
+  family: payments.ledger
+  prompt: 'List the payment ledger entries of my account, read only. For example: show my payment ledger.'
+  expect:
+    kind: op_call
+    op: payments.ledger.list
+    params_match: {}
+  budget: 3
+- id: profile-run
+  area: platform
+  family: profile.run
+  prompt: 'Profile one dataset. For example: profile this dataset.'
+  expect:
+    kind: op_call
+    op: profile.run
+    params_match: {}
+  budget: 4
+- id: program-optimize
+  area: platform
+  family: program.optimize
+  prompt: 'Optimize one program against a corpus. For example: optimize this program.'
+  expect:
+    kind: op_call
+    op: program.optimize
+    params_match: {}
+  budget: 4
+- id: release-record
+  area: platform
+  family: release.record
+  prompt: 'Record a published release. For example: record this release.'
+  expect:
+    kind: op_call
+    op: release.record
+    params_match: {}
+  budget: 4
+- id: report-supply-chain-impact
+  area: platform
+  family: report.supply_chain_impact
+  prompt: 'Report which services a supplier or vulnerability impacts. For example: which services does
+    this vulnerability impact.'
+  expect:
+    kind: op_call
+    op: report.supply_chain_impact
+    params_match: {}
+  budget: 3
+- id: research-web
+  area: platform
+  family: research.web
+  prompt: 'Search the web, fetch and ingest the best pages, and return cited documents. For example: research
+    kubernetes pod disruption budgets on the web.'
+  expect:
+    kind: op_call
+    op: research.web
+    params_match: {}
+  budget: 4
+- id: review-changeset
+  area: platform
+  family: review.changeset
+  prompt: 'Review a changeset and return the sealed decision digest. For example: review this changeset.'
+  expect:
+    kind: op_call
+    op: review.changeset
+    params_match: {}
+  budget: 3
+- id: rlm-run
+  area: platform
+  family: rlm.run
+  prompt: 'Execute governed RLM run. For example: run with RLM.'
+  expect:
+    kind: op_call
+    op: rlm.run
+    params_match: {}
+  budget: 4
+- id: schedule-tasks
+  area: platform
+  family: schedule.tasks
+  prompt: 'Read the schedule calendar and logs. For example: read the schedule calendar and logs.'
+  expect:
+    kind: op_call
+    op: schedule.tasks.read
+    params_match: {}
+  budget: 3
+- id: schema-context
+  area: platform
+  family: schema.context
+  prompt: 'Explain a source table: definition, joins, ontology class, owner or impact. For example: what
+    does this table mean and what depends on it.'
+  expect:
+    kind: op_call
+    op: schema.context
+    params_match: {}
+  budget: 3
+- id: sdd-documents
+  area: platform
+  family: sdd.documents
+  prompt: 'Read specification documents from the specification repository. For example: read the constitution.'
+  expect:
+    kind: op_call
+    op: sdd.documents.read
+    params_match: {}
+  budget: 3
+- id: serving-technique
+  area: platform
+  family: serving.technique
+  prompt: 'Activate a serving technique the benchmark receipts support. For example: activate this serving
+    technique.'
+  expect:
+    kind: op_call
+    op: serving.technique.activate
+    params_match: {}
+  budget: 4
+- id: specialists-install
+  area: platform
+  family: specialists.install
+  prompt: 'Install a specialist package generation and register its catalog nodes. For example: install
+    a specialist package.'
+  expect:
+    kind: op_call
+    op: specialists.install
+    params_match: {}
+  budget: 4
+- id: swarm-topology
+  area: platform
+  family: swarm.topology
+  prompt: 'Show this tenant''s current swarm topology. For example: show the current swarm topology.'
+  expect:
+    kind: op_call
+    op: swarm.topology.read
+    params_match: {}
+  budget: 3
+- id: telemetry-read
+  area: platform
+  family: telemetry.read
+  prompt: 'Show this tenant''s telemetry snapshot. For example: show telemetry for this tenant.'
+  expect:
+    kind: op_call
+    op: telemetry.read
+    params_match: {}
+  budget: 3
+- id: wallet-operate
+  area: platform
+  family: wallet.operate
+  prompt: 'Run one confirmed wallet operation. For example: run one confirmed wallet operation.'
+  expect:
+    kind: op_call
+    op: wallet.operate
+    params_match: {}
+  budget: 4
+- id: webhook-memory
+  area: platform
+  family: webhook.memory
+  prompt: 'List the tenant''s memory webhook subscriptions. For example: list my memory webhooks.'
+  expect:
+    kind: op_call
+    op: webhook.memory.list
+    params_match: {}
+  budget: 3
+- id: workspace-files
+  area: platform
+  family: workspace.files
+  prompt: 'Read one workspace file. For example: read a workspace file.'
+  expect:
+    kind: op_call
+    op: workspace.files.read
+    params_match: {}
+  budget: 3

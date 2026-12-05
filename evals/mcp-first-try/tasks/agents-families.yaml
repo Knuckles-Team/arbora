@@ -1,0 +1,479 @@
+tasks:
+- id: a2a-federation
+  area: agents
+  family: a2a.federation
+  prompt: 'Forward a topic message group to a registered A2A peer hub. For example: forward this topic
+    to a peer hub.'
+  expect:
+    kind: op_call
+    op: a2a.federation.forward
+    params_match: {}
+  budget: 4
+- id: a2a-media
+  area: agents
+  family: a2a.media
+  prompt: 'Upload an image and get a reference to send with an A2A message. For example: upload an image
+    for a message.'
+  expect:
+    kind: op_call
+    op: a2a.media.upload
+    params_match: {}
+  budget: 4
+- id: a2a-peer
+  area: agents
+  family: a2a.peer
+  prompt: 'List the outbound A2A peers of this tenant in name order. For example: list A2A peers.'
+  expect:
+    kind: op_call
+    op: a2a.peer.list
+    params_match: {}
+  budget: 3
+- id: a2a-team
+  area: agents
+  family: a2a.team
+  prompt: 'Read a team, its members and its task statuses. For example: show the team working this task.'
+  expect:
+    kind: op_call
+    op: a2a.team.get
+    params_match: {}
+  budget: 3
+- id: agent-knowledge-scope
+  area: agents
+  family: agent.knowledge_scope
+  prompt: 'Set the knowledge sources one agent may retrieve from. For example: limit this agent to these
+    sources.'
+  expect:
+    kind: op_call
+    op: agent.knowledge_scope.set
+    params_match: {}
+  budget: 4
+- id: agents-certify
+  area: agents
+  family: agents.certify
+  prompt: 'Run one certification-mode run of a local skill and store its attestation. For example: certify
+    this skill.'
+  expect:
+    kind: op_call
+    op: agents.certify
+    params_match: {}
+  budget: 4
+- id: agents-goals
+  area: agents
+  family: agents.goals
+  prompt: 'List the goals the caller may see. For example: which goals exist.'
+  expect:
+    kind: op_call
+    op: agents.goals.list
+    params_match: {}
+  budget: 3
+- id: agents-library
+  area: agents
+  family: agents.library
+  prompt: 'List the tenant Agent Library. For example: list the agent library.'
+  expect:
+    kind: op_call
+    op: agents.library.list
+    params_match: {}
+  budget: 3
+- id: agents-plan-run
+  area: agents
+  family: agents.plan_run
+  prompt: 'Run an engine-decided task plan of dependent agent tasks. For example: plan and run agents
+    that triage the latest incidents and cross-check related issues.'
+  expect:
+    kind: op_call
+    op: agents.plan_run
+    params_match: {}
+  budget: 4
+- id: agents-tasks
+  area: agents
+  family: agents.tasks
+  prompt: 'List owned agent tasks. For example: list my agent tasks.'
+  expect:
+    kind: op_call
+    op: agents.tasks.list
+    params_match: {}
+  budget: 3
+- id: apps-admit
+  area: agents
+  family: apps.admit
+  prompt: 'Admit one application source: plan, approve, probe, admit or roll back. For example: admit
+    this application source.'
+  expect:
+    kind: op_call
+    op: apps.admit
+    params_match: {}
+  budget: 4
+- id: apps-retire-connector
+  area: agents
+  family: apps.retire_connector
+  prompt: 'Retire the prior connector of an admitted application source. For example: retire the old connector
+    for this admitted source.'
+  expect:
+    kind: op_call
+    op: apps.retire_connector
+    params_match: {}
+  budget: 4
+- id: assistant-document-set
+  area: agents
+  family: assistant.document_set
+  prompt: 'Read one document set. For example: read one document set.'
+  expect:
+    kind: op_call
+    op: assistant.document_set.get
+    params_match: {}
+  budget: 3
+- id: assistant-profile
+  area: agents
+  family: assistant.profile
+  prompt: 'Read one assistant profile. For example: read one assistant profile.'
+  expect:
+    kind: op_call
+    op: assistant.profile.get
+    params_match: {}
+  budget: 3
+- id: commands-autocomplete
+  area: agents
+  family: commands.autocomplete
+  prompt: 'Complete a command from the served operations. For example: complete a command from the served
+    operations.'
+  expect:
+    kind: op_call
+    op: commands.autocomplete
+    params_match: {}
+  budget: 3
+- id: commands-execute
+  area: agents
+  family: commands.execute
+  prompt: 'Execute a command that is a served operation. For example: execute a command that is a served
+    operation.'
+  expect:
+    kind: op_call
+    op: commands.execute
+    params_match: {}
+  budget: 4
+- id: participant-ask
+  area: agents
+  family: participant.ask
+  prompt: 'Ask what one participant''s memory holds. For example: what do we know about this person.'
+  expect:
+    kind: op_call
+    op: participant.ask
+    params_match: {}
+  budget: 3
+- id: participant-card
+  area: agents
+  family: participant.card
+  prompt: 'Read one participant''s memory card. For example: show this person''s card.'
+  expect:
+    kind: op_call
+    op: participant.card
+    params_match: {}
+  budget: 3
+- id: participant-derivation
+  area: agents
+  family: participant.derivation
+  prompt: 'Show the pending memory derivation backlog. For example: how far behind is memory derivation.'
+  expect:
+    kind: op_call
+    op: participant.derivation.status
+    params_match: {}
+  budget: 3
+- id: participant-get
+  area: agents
+  family: participant.get
+  prompt: 'Read one participant. For example: show this participant.'
+  expect:
+    kind: op_call
+    op: participant.get
+    params_match: {}
+  budget: 3
+- id: participant-list
+  area: agents
+  family: participant.list
+  prompt: 'List the workspace''s participants. For example: list the participants.'
+  expect:
+    kind: op_call
+    op: participant.list
+    params_match: {}
+  budget: 3
+- id: participant-member
+  area: agents
+  family: participant.member
+  prompt: 'Add a participant to a session. For example: add this participant to the session.'
+  expect:
+    kind: op_call
+    op: participant.member.add
+    params_match: {}
+  budget: 4
+- id: participant-observation
+  area: agents
+  family: participant.observation
+  prompt: 'Set who a participant observes in a session. For example: let this participant observe others.'
+  expect:
+    kind: op_call
+    op: participant.observation.set
+    params_match: {}
+  budget: 4
+- id: participant-put
+  area: agents
+  family: participant.put
+  prompt: 'Create or replace one participant. For example: add a person to the workspace.'
+  expect:
+    kind: op_call
+    op: participant.put
+    params_match: {}
+  budget: 4
+- id: participant-scope
+  area: agents
+  family: participant.scope
+  prompt: 'Put one memory scope. For example: create a shared memory scope.'
+  expect:
+    kind: op_call
+    op: participant.scope.put
+    params_match: {}
+  budget: 4
+- id: participant-turn
+  area: agents
+  family: participant.turn
+  prompt: 'Append one conversation turn to participant memory. For example: remember what was just said.'
+  expect:
+    kind: op_call
+    op: participant.turn.append
+    params_match: {}
+  budget: 4
+- id: prompts-active
+  area: agents
+  family: prompts.active
+  prompt: 'Read the active instructions of one agent. For example: show the active instructions of this
+    agent.'
+  expect:
+    kind: op_call
+    op: prompts.active.get
+    params_match: {}
+  budget: 3
+- id: prompts-create
+  area: agents
+  family: prompts.create
+  prompt: 'Create a prompt at version 1. For example: save a new prompt.'
+  expect:
+    kind: op_call
+    op: prompts.create
+    params_match: {}
+  budget: 4
+- id: prompts-diff
+  area: agents
+  family: prompts.diff
+  prompt: 'Diff two versions of one prompt. For example: diff prompt versions.'
+  expect:
+    kind: op_call
+    op: prompts.diff
+    params_match: {}
+  budget: 3
+- id: prompts-get
+  area: agents
+  family: prompts.get
+  prompt: 'Read one prompt and its current body. For example: show this prompt.'
+  expect:
+    kind: op_call
+    op: prompts.get
+    params_match: {}
+  budget: 3
+- id: prompts-list
+  area: agents
+  family: prompts.list
+  prompt: 'List the caller''s prompts. For example: list my prompts.'
+  expect:
+    kind: op_call
+    op: prompts.list
+    params_match: {}
+  budget: 3
+- id: prompts-rollback
+  area: agents
+  family: prompts.rollback
+  prompt: 'Append a version copying an older one. For example: roll back this prompt.'
+  expect:
+    kind: op_call
+    op: prompts.rollback
+    params_match: {}
+  budget: 4
+- id: prompts-update
+  area: agents
+  family: prompts.update
+  prompt: 'Append a new prompt version. For example: edit this prompt.'
+  expect:
+    kind: op_call
+    op: prompts.update
+    params_match: {}
+  budget: 4
+- id: prompts-versions
+  area: agents
+  family: prompts.versions
+  prompt: 'List one prompt''s versions. For example: prompt history.'
+  expect:
+    kind: op_call
+    op: prompts.versions
+    params_match: {}
+  budget: 3
+- id: runs-current-plan
+  area: agents
+  family: runs.current_plan
+  prompt: 'Read the current plan of one run. For example: what is the current plan of this run.'
+  expect:
+    kind: op_call
+    op: runs.current_plan
+    params_match: {}
+  budget: 3
+- id: runs-events
+  area: agents
+  family: runs.events
+  prompt: 'Replay public events of an owned run. For example: Replay public events of an owned run.'
+  expect:
+    kind: op_call
+    op: runs.events
+    params_match: {}
+  budget: 3
+- id: runs-execution-graph
+  area: agents
+  family: runs.execution_graph
+  prompt: 'Read a bounded execution graph of an owned run, with declared nested runs. For example: show
+    the declared steps and evidenced lifecycle of this run.'
+  expect:
+    kind: op_call
+    op: runs.execution_graph
+    params_match: {}
+  budget: 3
+- id: runs-get
+  area: agents
+  family: runs.get
+  prompt: 'Read an owned durable run. For example: Read an owned durable run.'
+  expect:
+    kind: op_call
+    op: runs.get
+    params_match: {}
+  budget: 3
+- id: runs-metrics
+  area: agents
+  family: runs.metrics
+  prompt: 'Read engine aggregates over run traces. For example: what did runs cost last week, grouped
+    by agent.'
+  expect:
+    kind: op_call
+    op: runs.metrics
+    params_match: {}
+  budget: 3
+- id: runs-node
+  area: agents
+  family: runs.node
+  prompt: 'Read one permitted node of an owned run with its capabilities. For example: show this node
+    of the run and what I may do with it.'
+  expect:
+    kind: op_call
+    op: runs.node
+    params_match: {}
+  budget: 3
+- id: skills-ablation
+  area: agents
+  family: skills.ablation
+  prompt: 'Record one skill ablation. For example: record this ablation result.'
+  expect:
+    kind: op_call
+    op: skills.ablation.record
+    params_match: {}
+  budget: 4
+- id: skills-canary
+  area: agents
+  family: skills.canary
+  prompt: 'Ask the engine for a canary verdict: ramp, hold or rollback. For example: should this skill
+    canary ramp.'
+  expect:
+    kind: op_call
+    op: skills.canary.decide
+    params_match: {}
+  budget: 3
+- id: skills-eval
+  area: agents
+  family: skills.eval
+  prompt: 'Read a skill''s evaluation report and judge calibration. For example: how did this skill do
+    in evaluation.'
+  expect:
+    kind: op_call
+    op: skills.eval.report
+    params_match: {}
+  budget: 3
+- id: skills-friction
+  area: agents
+  family: skills.friction
+  prompt: 'List friction groups by report count. For example: which skills have the most friction.'
+  expect:
+    kind: op_call
+    op: skills.friction.group
+    params_match: {}
+  budget: 3
+- id: skills-measures
+  area: agents
+  family: skills.measures
+  prompt: 'Read the twelve usage and quality measures of one skill. For example: how is this skill performing.'
+  expect:
+    kind: op_call
+    op: skills.measures.read
+    params_match: {}
+  budget: 3
+- id: skills-peers
+  area: agents
+  family: skills.peers
+  prompt: 'Recommend skills the caller''s cohort uses and the caller does not. For example: which skills
+    do people like me use.'
+  expect:
+    kind: op_call
+    op: skills.peers.recommend
+    params_match: {}
+  budget: 3
+- id: skills-persona
+  area: agents
+  family: skills.persona
+  prompt: 'List the role personas. For example: which personas exist.'
+  expect:
+    kind: op_call
+    op: skills.persona.list
+    params_match: {}
+  budget: 3
+- id: skills-rank
+  area: agents
+  family: skills.rank
+  prompt: 'Rank skills by the engine''s quality score over a window. For example: rank these skills by
+    quality.'
+  expect:
+    kind: op_call
+    op: skills.rank
+    params_match: {}
+  budget: 3
+- id: skills-telemetry
+  area: agents
+  family: skills.telemetry
+  prompt: 'Report skill use as OpenTelemetry logs. For example: report that a skill ran.'
+  expect:
+    kind: op_call
+    op: skills.telemetry.ingest
+    params_match: {}
+  budget: 4
+- id: skills-tier
+  area: agents
+  family: skills.tier
+  prompt: 'Promote a skill to a tier under the caller''s review. For example: promote this skill to the
+    domain tier.'
+  expect:
+    kind: op_call
+    op: skills.tier.promote
+    params_match: {}
+  budget: 4
+- id: skills-traces
+  area: agents
+  family: skills.traces
+  prompt: 'List the run traces of a skill by eval outcome. For example: show the failing traces of this
+    skill.'
+  expect:
+    kind: op_call
+    op: skills.traces.by_eval
+    params_match: {}
+  budget: 3

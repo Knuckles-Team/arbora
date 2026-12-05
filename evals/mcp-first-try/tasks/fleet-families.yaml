@@ -1,0 +1,430 @@
+tasks:
+- id: capacity-adjust
+  area: fleet
+  family: capacity.adjust
+  prompt: 'Actuate a capacity adjustment the engine allowed. For example: apply this capacity adjustment.'
+  expect:
+    kind: op_call
+    op: capacity.adjust.apply
+    params_match: {}
+  budget: 4
+- id: capacity-ingest-shortfall
+  area: fleet
+  family: capacity.ingest_shortfall
+  prompt: 'Show which goals and purges the engine funds for the ingest shortfall. For example: how should
+    the paper ingest shortfall be funded.'
+  expect:
+    kind: op_call
+    op: capacity.ingest_shortfall.get
+    params_match: {}
+  budget: 3
+- id: capacity-lease
+  area: fleet
+  family: capacity.lease
+  prompt: 'Show a build slot lease with its newest transitions. For example: show this build slot lease.'
+  expect:
+    kind: op_call
+    op: capacity.lease.get
+    params_match: {}
+  budget: 3
+- id: capacity-run-adjustment
+  area: fleet
+  family: capacity.run_adjustment
+  prompt: 'Show the engine''s model and width adjustment record of one run. For example: what adjustment
+    did the engine decide for this run.'
+  expect:
+    kind: op_call
+    op: capacity.run_adjustment.get
+    params_match: {}
+  budget: 3
+- id: capacity-throttle
+  area: fleet
+  family: capacity.throttle
+  prompt: 'Show the latest applied capacity receipt for this partition. For example: show the last capacity
+    change receipt for this child.'
+  expect:
+    kind: op_call
+    op: capacity.throttle.receipt.get
+    params_match: {}
+  budget: 3
+- id: config-layers
+  area: fleet
+  family: config.layers
+  prompt: 'Read the company, team and user configuration layers. For example: what configuration layers
+    apply to me.'
+  expect:
+    kind: op_call
+    op: config.layers.get
+    params_match: {}
+  budget: 3
+- id: deploy-manifest
+  area: fleet
+  family: deploy.manifest
+  prompt: 'Diff a deployment manifest against the live state. For example: what would this deployment
+    manifest change.'
+  expect:
+    kind: op_call
+    op: deploy.manifest.plan
+    params_match: {}
+  budget: 3
+- id: deploy-ontology
+  area: fleet
+  family: deploy.ontology
+  prompt: 'Import the approved ontology once and read back its served digest. For example: import the
+    deployment ontology.'
+  expect:
+    kind: op_call
+    op: deploy.ontology.import
+    params_match: {}
+  budget: 4
+- id: deploy-placement
+  area: fleet
+  family: deploy.placement
+  prompt: 'Ask the engine where a workload runs and what steps deploy it. For example: where should this
+    workload run.'
+  expect:
+    kind: op_call
+    op: deploy.placement.plan
+    params_match: {}
+  budget: 3
+- id: deploy-promotions
+  area: fleet
+  family: deploy.promotions
+  prompt: 'Read the deploy record of one promotion. For example: show the deploy record for this promotion.'
+  expect:
+    kind: op_call
+    op: deploy.promotions.record
+    params_match: {}
+  budget: 3
+- id: deployment-record
+  area: fleet
+  family: deployment.record
+  prompt: 'Record a deployment of a release. For example: record this deployment.'
+  expect:
+    kind: op_call
+    op: deployment.record
+    params_match: {}
+  budget: 4
+- id: domain-pack
+  area: fleet
+  family: domain.pack
+  prompt: 'Read a domain pack''s classes, enumerations and shapes verdict. For example: read the legal
+    domain pack.'
+  expect:
+    kind: op_call
+    op: domain.pack
+    params_match: {}
+  budget: 3
+- id: ecosystem-widgets
+  area: fleet
+  family: ecosystem.widgets
+  prompt: 'Read one ecosystem widget as rows. For example: read the services widget.'
+  expect:
+    kind: op_call
+    op: ecosystem.widgets.read
+    params_match: {}
+  budget: 3
+- id: federation-sources
+  area: fleet
+  family: federation.sources
+  prompt: 'Read the columns of a registered foreign source. For example: show the columns of this federated
+    source.'
+  expect:
+    kind: op_call
+    op: federation.sources.columns
+    params_match: {}
+  budget: 3
+- id: fleet-acceptance
+  area: fleet
+  family: fleet.acceptance
+  prompt: 'Run the four fleet acceptance checks for each connector. For example: run the fleet acceptance
+    checks.'
+  expect:
+    kind: op_call
+    op: fleet.acceptance.check
+    params_match: {}
+  budget: 3
+- id: fleet-catalog
+  area: fleet
+  family: fleet.catalog
+  prompt: 'Show each replica''s catalog generation and convergence state. For example: which catalog generation
+    does each replica serve.'
+  expect:
+    kind: op_call
+    op: fleet.catalog.convergence
+    params_match: {}
+  budget: 3
+- id: fleet-connections
+  area: fleet
+  family: fleet.connections
+  prompt: 'Show each running connector''s connection state, without credentials. For example: which connectors
+    are connected.'
+  expect:
+    kind: op_call
+    op: fleet.connections.state
+    params_match: {}
+  budget: 3
+- id: fleet-deploy-watch
+  area: fleet
+  family: fleet.deploy_watch
+  prompt: 'Evaluate a deploy-watch probe sequence''s success/failed/unobserved verdict. For example: did
+    the deploy watch for this service pass.'
+  expect:
+    kind: op_call
+    op: fleet.deploy_watch.evaluate
+    params_match: {}
+  budget: 3
+- id: fleet-packs
+  area: fleet
+  family: fleet.packs
+  prompt: 'Show one connector''s durable pack status in the engine. For example: show the connector pack
+    status of gitlab-mcp.'
+  expect:
+    kind: op_call
+    op: fleet.packs.status
+    params_match: {}
+  budget: 3
+- id: fleet-pins
+  area: fleet
+  family: fleet.pins
+  prompt: 'List every pin in the caller''s tenant with its suspended state. For example: list the pinned
+    fleet tools in this tenant.'
+  expect:
+    kind: op_call
+    op: fleet.pins.list
+    params_match: {}
+  budget: 3
+- id: fleet-prompts
+  area: fleet
+  family: fleet.prompts
+  prompt: 'Render one connector prompt (prompts/get relay). For example: get this connector prompt.'
+  expect:
+    kind: op_call
+    op: fleet.prompts.get
+    params_match: {}
+  budget: 3
+- id: fleet-reconcile
+  area: fleet
+  family: fleet.reconcile
+  prompt: 'Reconcile one durable scale intent through the fenced reconciler. For example: reconcile this
+    scale intent.'
+  expect:
+    kind: op_call
+    op: fleet.reconcile.run
+    params_match: {}
+  budget: 4
+- id: fleet-resources
+  area: fleet
+  family: fleet.resources
+  prompt: 'Read one connector resource, such as a skill:// or ontology:// URI (resources/read relay).
+    For example: read this connector ontology resource.'
+  expect:
+    kind: op_call
+    op: fleet.resources.read
+    params_match: {}
+  budget: 3
+- id: fleet-scale
+  area: fleet
+  family: fleet.scale
+  prompt: 'Evaluate a proposed scale intent against the scaling authority. For example: would this scale
+    intent be admitted.'
+  expect:
+    kind: op_call
+    op: fleet.scale.evaluate
+    params_match: {}
+  budget: 3
+- id: fleet-servers
+  area: fleet
+  family: fleet.servers
+  prompt: 'List every configured fleet server with reachability, tool count and pack status. For example:
+    list servers.'
+  expect:
+    kind: op_call
+    op: fleet.servers
+    params_match: {}
+  budget: 3
+- id: fleet-skills
+  area: fleet
+  family: fleet.skills
+  prompt: 'Enable or disable one skill. For example: enable or disable one skill.'
+  expect:
+    kind: op_call
+    op: fleet.skills.toggle
+    params_match: {}
+  budget: 4
+- id: fleet-status
+  area: fleet
+  family: fleet.status
+  prompt: 'Show child fleet health and this session''s loaded items. For example: show my fleet multiplexer
+    status.'
+  expect:
+    kind: op_call
+    op: fleet.status
+    params_match: {}
+  budget: 3
+- id: fleet-tools
+  area: fleet
+  family: fleet.tools
+  prompt: 'List one fleet server''s tools: name, description, verb, schema fingerprint. For example: list
+    tools.'
+  expect:
+    kind: op_call
+    op: fleet.tools
+    params_match: {}
+  budget: 3
+- id: fleet-write-back
+  area: fleet
+  family: fleet.write_back
+  prompt: 'Preview one repository write-back without applying it. For example: preview this repository
+    change.'
+  expect:
+    kind: op_call
+    op: fleet.write_back.preview
+    params_match: {}
+  budget: 3
+- id: harness-components
+  area: fleet
+  family: harness.components
+  prompt: 'List the harness components the caller may read. For example: list harness components.'
+  expect:
+    kind: op_call
+    op: harness.components.list
+    params_match: {}
+  budget: 3
+- id: harness-evolution
+  area: fleet
+  family: harness.evolution
+  prompt: 'Report one task''s harness contrast decision. For example: report the harness evolution for
+    this task.'
+  expect:
+    kind: op_call
+    op: harness.evolution.report
+    params_match: {}
+  budget: 3
+- id: harness-lessons
+  area: fleet
+  family: harness.lessons
+  prompt: 'Retrieve harness lessons for a task class and deficiency. For example: what did we learn about
+    this deficiency.'
+  expect:
+    kind: op_call
+    op: harness.lessons.retrieve
+    params_match: {}
+  budget: 3
+- id: harnesses-discovery
+  area: fleet
+  family: harnesses.discovery
+  prompt: 'Read each harness''s sync job state and indexed session revision. For example: how far has
+    harness discovery got.'
+  expect:
+    kind: op_call
+    op: harnesses.discovery.status
+    params_match: {}
+  budget: 3
+- id: harnesses-manifest
+  area: fleet
+  family: harnesses.manifest
+  prompt: 'List the harnesses the connector sync declares. For example: which harnesses are synced.'
+  expect:
+    kind: op_call
+    op: harnesses.manifest
+    params_match: {}
+  budget: 3
+- id: models-get
+  area: fleet
+  family: models.get
+  prompt: 'Read one model''s editable fields and secret references. For example: show the settings of
+    this model.'
+  expect:
+    kind: op_call
+    op: models.get
+    params_match: {}
+  budget: 3
+- id: models-list
+  area: fleet
+  family: models.list
+  prompt: 'List the model profiles the caller may prefer. For example: which model profiles can I pick.'
+  expect:
+    kind: op_call
+    op: models.list
+    params_match: {}
+  budget: 3
+- id: ops-backup
+  area: fleet
+  family: ops.backup
+  prompt: 'Reserve a durable backup scoped to the caller''s own tenant. For example: back up this tenant
+    now.'
+  expect:
+    kind: op_call
+    op: ops.backup
+    params_match: {}
+  budget: 4
+- id: ops-config
+  area: fleet
+  family: ops.config
+  prompt: 'Read the effective operational config for the caller''s own tenant. For example: show the current
+    operational config.'
+  expect:
+    kind: op_call
+    op: ops.config
+    params_match: {}
+  budget: 3
+- id: ops-doctor
+  area: fleet
+  family: ops.doctor
+  prompt: 'Run operational diagnostics scoped to the caller''s own tenant. For example: run a diagnostic
+    check on this tenant.'
+  expect:
+    kind: op_call
+    op: ops.doctor
+    params_match: {}
+  budget: 3
+- id: ops-hooks
+  area: fleet
+  family: ops.hooks
+  prompt: 'Install the managed memory hook block for the agent surfaces. For example: install the agent
+    hooks.'
+  expect:
+    kind: op_call
+    op: ops.hooks.install
+    params_match: {}
+  budget: 4
+- id: ops-maintenance
+  area: fleet
+  family: ops.maintenance
+  prompt: 'Read the maintenance status. For example: read the maintenance status.'
+  expect:
+    kind: op_call
+    op: ops.maintenance.status
+    params_match: {}
+  budget: 3
+- id: ops-process
+  area: fleet
+  family: ops.process
+  prompt: 'Propose whether a run''s process is a zombie, hung or progressing. For example: is this run''s
+    process stuck.'
+  expect:
+    kind: op_call
+    op: ops.process.propose
+    params_match: {}
+  budget: 3
+- id: ops-restore
+  area: fleet
+  family: ops.restore
+  prompt: 'Restore a durable backup scoped to the caller''s own tenant. For example: restore this tenant
+    from a backup.'
+  expect:
+    kind: op_call
+    op: ops.restore
+    params_match: {}
+  budget: 4
+- id: ops-tenants
+  area: fleet
+  family: ops.tenants
+  prompt: 'List tenants visible under the caller''s own admin authority. For example: list the tenants
+    I can administer.'
+  expect:
+    kind: op_call
+    op: ops.tenants
+    params_match: {}
+  budget: 3

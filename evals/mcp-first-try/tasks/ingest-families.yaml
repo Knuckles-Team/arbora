@@ -1,0 +1,122 @@
+tasks:
+- id: bundle-download
+  area: ingest
+  family: bundle.download
+  prompt: 'Read one chunk of a staged bundle. For example: download this bundle.'
+  expect:
+    kind: op_call
+    op: bundle.download
+    params_match: {}
+  budget: 3
+- id: bundle-export
+  area: ingest
+  family: bundle.export
+  prompt: 'Export graphs as one knowledge bundle held by the engine. For example: export these graphs
+    as a bundle.'
+  expect:
+    kind: op_call
+    op: bundle.export
+    params_match: {}
+  budget: 3
+- id: bundle-import
+  area: ingest
+  family: bundle.import
+  prompt: 'Import a staged knowledge bundle into the caller''s tenant. For example: import this bundle.'
+  expect:
+    kind: op_call
+    op: bundle.import
+    params_match: {}
+  budget: 4
+- id: bundle-upload
+  area: ingest
+  family: bundle.upload
+  prompt: 'Stage one chunk step of an uploaded bundle. For example: upload a bundle.'
+  expect:
+    kind: op_call
+    op: bundle.upload
+    params_match: {}
+  budget: 4
+- id: ingest-drift
+  area: ingest
+  family: ingest.drift
+  prompt: 'Show one drift record. For example: show this drift.'
+  expect:
+    kind: op_call
+    op: ingest.drift.get
+    params_match: {}
+  budget: 3
+- id: ingest-embedding
+  area: ingest
+  family: ingest.embedding
+  prompt: 'Admit an embedding model for this tenant. For example: admit this embedding model.'
+  expect:
+    kind: op_call
+    op: ingest.embedding.admit
+    params_match: {}
+  budget: 4
+- id: ingest-jobs
+  area: ingest
+  family: ingest.jobs
+  prompt: 'Show one durable ingestion job''s current status. For example: show the status of this ingestion
+    job.'
+  expect:
+    kind: op_call
+    op: ingest.jobs.status
+    params_match: {}
+  budget: 3
+- id: ingest-maintenance
+  area: ingest
+  family: ingest.maintenance
+  prompt: 'Measure ingest throughput and apply the engine-admitted maintenance actions. For example: repair
+    the ingest shortfall.'
+  expect:
+    kind: op_call
+    op: ingest.maintenance.run
+    params_match: {}
+  budget: 4
+- id: ingest-packs
+  area: ingest
+  family: ingest.packs
+  prompt: 'List this tenant''s ingestion packs. For example: list my ingestion packs.'
+  expect:
+    kind: op_call
+    op: ingest.packs.list
+    params_match: {}
+  budget: 3
+- id: ingest-quarantine
+  area: ingest
+  family: ingest.quarantine
+  prompt: 'List the records the ingest quarantined, by reason code. For example: list quarantined ingest
+    records.'
+  expect:
+    kind: op_call
+    op: ingest.quarantine.list
+    params_match: {}
+  budget: 3
+- id: ingest-repositories
+  area: ingest
+  family: ingest.repositories
+  prompt: 'Request a durable index of one repository. For example: index this repository now.'
+  expect:
+    kind: op_call
+    op: ingest.repositories.index
+    params_match: {}
+  budget: 4
+- id: ingest-sources
+  area: ingest
+  family: ingest.sources
+  prompt: 'List the source connections. For example: list my source connections.'
+  expect:
+    kind: op_call
+    op: ingest.sources.connections.list
+    params_match: {}
+  budget: 3
+- id: ingest-submissions
+  area: ingest
+  family: ingest.submissions
+  prompt: 'Queue a durable ingest, URL, pack, fact-extract or distill job. For example: ingest this url.'
+  expect:
+    kind: op_call
+    op: ingest.submissions.create
+    params_match: {}
+  budget: 4

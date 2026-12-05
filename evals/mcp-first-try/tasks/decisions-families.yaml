@@ -1,0 +1,180 @@
+tasks:
+- id: approvals-decide
+  area: decisions
+  family: approvals.decide
+  prompt: 'Approve or deny one pending approval item. For example: approve this plan.'
+  expect:
+    kind: op_call
+    op: approvals.decide
+    params_match: {}
+  budget: 4
+- id: approvals-digest
+  area: decisions
+  family: approvals.digest
+  prompt: 'Count pending approval items by gate class. For example: how many approvals are waiting.'
+  expect:
+    kind: op_call
+    op: approvals.digest
+    params_match: {}
+  budget: 3
+- id: approvals-get
+  area: decisions
+  family: approvals.get
+  prompt: 'Show one approval item. For example: show this approval item.'
+  expect:
+    kind: op_call
+    op: approvals.get
+    params_match: {}
+  budget: 3
+- id: approvals-list
+  area: decisions
+  family: approvals.list
+  prompt: 'List pending, decided and expired approval items. For example: what is waiting for my approval.'
+  expect:
+    kind: op_call
+    op: approvals.list
+    params_match: {}
+  budget: 3
+- id: decide-commit
+  area: decisions
+  family: decide.commit
+  prompt: 'Commit an agent decision through the service executor. For example: commit this routing decision.'
+  expect:
+    kind: op_call
+    op: decide.commit
+    params_match: {}
+  budget: 4
+- id: decision-provenance
+  area: decisions
+  family: decision.provenance
+  prompt: 'Read what one decision rested on, at the revision it used. For example: show the provenance
+    of this decision.'
+  expect:
+    kind: op_call
+    op: decision.provenance.get
+    params_match: {}
+  budget: 3
+- id: decision-why-not
+  area: decisions
+  family: decision.why_not
+  prompt: 'Explain why an option was not chosen, within a bounded budget. For example: why was this option
+    not chosen.'
+  expect:
+    kind: op_call
+    op: decision.why_not
+    params_match: {}
+  budget: 3
+- id: evolution-loops
+  area: decisions
+  family: evolution.loops
+  prompt: 'Show one evolution loop''s state and run times. For example: what is this loop doing.'
+  expect:
+    kind: op_call
+    op: evolution.loops.status
+    params_match: {}
+  budget: 3
+- id: evolution-proposals
+  area: decisions
+  family: evolution.proposals
+  prompt: 'List this tenant''s revision proposals. For example: list the evolution proposals.'
+  expect:
+    kind: op_call
+    op: evolution.proposals.list
+    params_match: {}
+  budget: 3
+- id: evolution-schedules
+  area: decisions
+  family: evolution.schedules
+  prompt: 'List this tenant''s loop schedules by next run. For example: list the loop schedules.'
+  expect:
+    kind: op_call
+    op: evolution.schedules.list
+    params_match: {}
+  budget: 3
+- id: policy-bundle
+  area: decisions
+  family: policy.bundle
+  prompt: 'Validate a policy bundle file against the engine without binding it. For example: validate
+    this policy bundle.'
+  expect:
+    kind: op_call
+    op: policy.bundle.validate
+    params_match: {}
+  budget: 3
+- id: policy-create
+  area: decisions
+  family: policy.create
+  prompt: 'Activate a policy from a reviewed repository file. For example: activate a policy from a reviewed
+    repository file.'
+  expect:
+    kind: op_call
+    op: policy.create
+    params_match: {}
+  budget: 4
+- id: policy-read
+  area: decisions
+  family: policy.read
+  prompt: 'Show this tenant''s active policy state. For example: show the active policy state.'
+  expect:
+    kind: op_call
+    op: policy.read
+    params_match: {}
+  budget: 3
+- id: policy-retire
+  area: decisions
+  family: policy.retire
+  prompt: 'Retire the active policy of a repository. For example: retire the active policy of a repository.'
+  expect:
+    kind: op_call
+    op: policy.retire
+    params_match: {}
+  budget: 4
+- id: policy-review
+  area: decisions
+  family: policy.review
+  prompt: 'Approve a reviewed repository policy file and return its receipt. For example: approve this
+    policy review.'
+  expect:
+    kind: op_call
+    op: policy.review.approve
+    params_match: {}
+  budget: 4
+- id: policy-source
+  area: decisions
+  family: policy.source
+  prompt: 'Bind a reviewed policy source file to the active policy. For example: bind this reviewed policy
+    source.'
+  expect:
+    kind: op_call
+    op: policy.source.bind
+    params_match: {}
+  budget: 4
+- id: policy-update
+  area: decisions
+  family: policy.update
+  prompt: 'Replace the active policy from a reviewed file. For example: replace the active policy from
+    a reviewed file.'
+  expect:
+    kind: op_call
+    op: policy.update
+    params_match: {}
+  budget: 4
+- id: spec-query
+  area: decisions
+  family: spec.query
+  prompt: 'Answer a competency question over the spec artifact graph. For example: what is the next unblocked
+    task of this phase.'
+  expect:
+    kind: op_call
+    op: spec.query
+    params_match: {}
+  budget: 3
+- id: spec-status
+  area: decisions
+  family: spec.status
+  prompt: 'Read the computed status of a repository''s spec rows. For example: which spec rows are verified.'
+  expect:
+    kind: op_call
+    op: spec.status
+    params_match: {}
+  budget: 3

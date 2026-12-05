@@ -31,19 +31,17 @@ def _coverage(root: Path) -> int:
     from arbora.evals.coverage import (
         EvalCoverageIncomplete,
         check_coverage,
-        load_exemptions,
         registry_families,
     )
     from arbora.evals.tasks import load_suite
 
     suite = load_suite(root)
-    exempt = load_exemptions(root / "exempt.yaml")
     try:
-        check_coverage(registry_families(get_registry()), suite, exempt)
+        check_coverage(registry_families(get_registry()), suite)
     except EvalCoverageIncomplete as refused:
         print(str(refused), file=sys.stderr)
         return 1
-    print(json.dumps({"tasks": len(suite.tasks), "exempt": len(exempt)}))
+    print(json.dumps({"tasks": len(suite.tasks)}))
     return 0
 
 

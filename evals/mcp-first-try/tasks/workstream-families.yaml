@@ -1,0 +1,360 @@
+tasks:
+- id: browser-act
+  area: workstream
+  family: browser.act
+  prompt: 'Act on the run-bound visual state of the last observation. For example: act on the last observed
+    frame.'
+  expect:
+    kind: op_call
+    op: browser.act
+    params_match: {}
+  budget: 4
+- id: browser-desktop-action
+  area: workstream
+  family: browser.desktop_action
+  prompt: 'Click, type or verify on a granted native desktop target. For example: click the granted desktop
+    button.'
+  expect:
+    kind: op_call
+    op: browser.desktop_action
+    params_match: {}
+  budget: 4
+- id: browser-discover
+  area: workstream
+  family: browser.discover
+  prompt: 'Discover my attended WebUI registrations and bridge availability. For example: find my WebMCP
+    browser tools.'
+  expect:
+    kind: op_call
+    op: browser.discover
+    params_match: {}
+  budget: 3
+- id: browser-observe
+  area: workstream
+  family: browser.observe
+  prompt: 'Record a run-bound observation and read its reusable visual state. For example: observe my
+    browser frame for this run.'
+  expect:
+    kind: op_call
+    op: browser.observe
+    params_match: {}
+  budget: 4
+- id: browser-request-call
+  area: workstream
+  family: browser.request_call
+  prompt: 'Propose an exact browser action for attended human acceptance. For example: ask the attended
+    browser owner to navigate.'
+  expect:
+    kind: op_call
+    op: browser.request_call
+    params_match: {}
+  budget: 4
+- id: bus-dispatch
+  area: workstream
+  family: bus.dispatch
+  prompt: 'Dispatch an objective to an agent as a work item. For example: give that agent this task.'
+  expect:
+    kind: op_call
+    op: bus.dispatch
+    params_match: {}
+  budget: 4
+- id: bus-heartbeat
+  area: workstream
+  family: bus.heartbeat
+  prompt: 'Refresh an agent session''s last-seen time. For example: keep this agent registered.'
+  expect:
+    kind: op_call
+    op: bus.heartbeat
+    params_match: {}
+  budget: 4
+- id: bus-receive
+  area: workstream
+  family: bus.receive
+  prompt: 'Read the messages waiting for an agent session. For example: read this agent''s messages.'
+  expect:
+    kind: op_call
+    op: bus.receive
+    params_match: {}
+  budget: 3
+- id: bus-register
+  area: workstream
+  family: bus.register
+  prompt: 'Register an agent session on the bus roster. For example: register this agent on the bus.'
+  expect:
+    kind: op_call
+    op: bus.register
+    params_match: {}
+  budget: 4
+- id: bus-roster
+  area: workstream
+  family: bus.roster
+  prompt: 'List the agents on the caller''s bus roster. For example: which agents are on the bus.'
+  expect:
+    kind: op_call
+    op: bus.roster
+    params_match: {}
+  budget: 3
+- id: bus-send
+  area: workstream
+  family: bus.send
+  prompt: 'Send a message to an agent on the roster. For example: message that agent.'
+  expect:
+    kind: op_call
+    op: bus.send
+    params_match: {}
+  budget: 4
+- id: chats-create
+  area: workstream
+  family: chats.create
+  prompt: 'Start a chat. For example: start a chat.'
+  expect:
+    kind: op_call
+    op: chats.create
+    params_match: {}
+  budget: 4
+- id: chats-delete
+  area: workstream
+  family: chats.delete
+  prompt: 'Delete one of my chats. For example: delete one of my chats.'
+  expect:
+    kind: op_call
+    op: chats.delete
+    params_match: {}
+  budget: 4
+- id: chats-fork
+  area: workstream
+  family: chats.fork
+  prompt: 'Read the lineage and run of one of my forked conversations. For example: show where this conversation
+    was forked from.'
+  expect:
+    kind: op_call
+    op: chats.fork.get
+    params_match: {}
+  budget: 3
+- id: chats-get
+  area: workstream
+  family: chats.get
+  prompt: 'Read one of my chats. For example: read one of my chats.'
+  expect:
+    kind: op_call
+    op: chats.get
+    params_match: {}
+  budget: 3
+- id: chats-list
+  area: workstream
+  family: chats.list
+  prompt: 'List my chats. For example: list my chats.'
+  expect:
+    kind: op_call
+    op: chats.list
+    params_match: {}
+  budget: 3
+- id: chats-update
+  area: workstream
+  family: chats.update
+  prompt: 'Update one of my chats. For example: update one of my chats.'
+  expect:
+    kind: op_call
+    op: chats.update
+    params_match: {}
+  budget: 4
+- id: development-delivery
+  area: workstream
+  family: development.delivery
+  prompt: 'Read one delivery: stage, mandate, proposals and the open question. For example: what is the
+    state of this delivery.'
+  expect:
+    kind: op_call
+    op: development.delivery.status
+    params_match: {}
+  budget: 3
+- id: development-proposal
+  area: workstream
+  family: development.proposal
+  prompt: 'List a repository''s proposals with kind, target, evidence and state. For example: list the
+    open proposals for this repository.'
+  expect:
+    kind: op_call
+    op: development.proposal.list
+    params_match: {}
+  budget: 3
+- id: development-run
+  area: workstream
+  family: development.run
+  prompt: 'Read one implementation run: state, task lines, evidence digests and gate verdicts. For example:
+    how is this implementation run going.'
+  expect:
+    kind: op_call
+    op: development.run.status
+    params_match: {}
+  budget: 3
+- id: development-scm
+  area: workstream
+  family: development.scm
+  prompt: 'Read the events of followed proposals that no webhook reported. For example: poll the code
+    host for quiet proposals.'
+  expect:
+    kind: op_call
+    op: development.scm.poll
+    params_match: {}
+  budget: 4
+- id: meetings-providers
+  area: workstream
+  family: meetings.providers
+  prompt: 'List the providers that can summarize a meeting. For example: which providers can summarize
+    a meeting.'
+  expect:
+    kind: op_call
+    op: meetings.providers.list
+    params_match: {}
+  budget: 3
+- id: meetings-summary
+  area: workstream
+  family: meetings.summary
+  prompt: 'Read the stored summary of a meeting. For example: show the summary of this meeting.'
+  expect:
+    kind: op_call
+    op: meetings.summary.get
+    params_match: {}
+  budget: 3
+- id: meetings-transcript
+  area: workstream
+  family: meetings.transcript
+  prompt: 'Read ordered transcript events behind a cursor. For example: follow this meeting transcript.'
+  expect:
+    kind: op_call
+    op: meetings.transcript.subscribe
+    params_match: {}
+  budget: 3
+- id: messaging-alert
+  area: workstream
+  family: messaging.alert
+  prompt: 'Deliver a monitoring alert to the operator''s default channel. For example: send this alert
+    to the operator.'
+  expect:
+    kind: op_call
+    op: messaging.alert
+    params_match: {}
+  budget: 4
+- id: messaging-inbox
+  area: workstream
+  family: messaging.inbox
+  prompt: 'Read the messages waiting in the caller''s own session inbox. For example: read my session
+    inbox.'
+  expect:
+    kind: op_call
+    op: messaging.inbox.read
+    params_match: {}
+  budget: 3
+- id: sessions-browse
+  area: workstream
+  family: sessions.browse
+  prompt: 'Browse the caller''s indexed harness sessions, newest first. For example: list my recent harness
+    sessions.'
+  expect:
+    kind: op_call
+    op: sessions.browse
+    params_match: {}
+  budget: 3
+- id: sessions-costs
+  area: workstream
+  family: sessions.costs
+  prompt: 'Read the measured cost of the caller''s indexed harness sessions. For example: what did my
+    harness sessions cost.'
+  expect:
+    kind: op_call
+    op: sessions.costs
+    params_match: {}
+  budget: 3
+- id: sessions-search
+  area: workstream
+  family: sessions.search
+  prompt: 'Search the caller''s harness sessions by harness or session id. For example: find harness sessions
+    matching this text.'
+  expect:
+    kind: op_call
+    op: sessions.search
+    params_match: {}
+  budget: 3
+- id: work-items
+  area: workstream
+  family: work.items
+  prompt: 'Get one owned work item. For example: show this work item.'
+  expect:
+    kind: op_call
+    op: work.items.get
+    params_match: {}
+  budget: 3
+- id: work-offers
+  area: workstream
+  family: work.offers
+  prompt: 'Create an offer against an owned work item. For example: offer to take this work item.'
+  expect:
+    kind: op_call
+    op: work.offers.create
+    params_match: {}
+  budget: 4
+- id: workbench-compatibility
+  area: workstream
+  family: workbench.compatibility
+  prompt: 'Read the remote workbench compatibility manifest. For example: what does my workbench support.'
+  expect:
+    kind: op_call
+    op: workbench.compatibility.get
+    params_match: {}
+  budget: 3
+- id: workbench-extensions
+  area: workstream
+  family: workbench.extensions
+  prompt: 'Admit or refuse one workbench extension version. For example: can my workbench load this extension.'
+  expect:
+    kind: op_call
+    op: workbench.extensions.admit
+    params_match: {}
+  budget: 3
+- id: workstream-checkpoint
+  area: workstream
+  family: workstream.checkpoint
+  prompt: 'Record a handoff checkpoint on the workstream. For example: checkpoint my workstream.'
+  expect:
+    kind: op_call
+    op: workstream.checkpoint
+    params_match: {}
+  budget: 4
+- id: workstream-detach
+  area: workstream
+  family: workstream.detach
+  prompt: 'Detach this harness session from the workstream. For example: detach this session.'
+  expect:
+    kind: op_call
+    op: workstream.detach
+    params_match: {}
+  budget: 4
+- id: workstream-get
+  area: workstream
+  family: workstream.get
+  prompt: 'Show one of my workstreams. For example: show my workstream.'
+  expect:
+    kind: op_call
+    op: workstream.get
+    params_match: {}
+  budget: 3
+- id: workstream-list
+  area: workstream
+  family: workstream.list
+  prompt: 'List my workstreams. For example: list my workstreams.'
+  expect:
+    kind: op_call
+    op: workstream.list
+    params_match: {}
+  budget: 3
+- id: workstream-tools
+  area: workstream
+  family: workstream.tools
+  prompt: 'Record the tools this session loaded on the workstream. For example: remember the tools I loaded
+    for the next session.'
+  expect:
+    kind: op_call
+    op: workstream.tools.record
+    params_match: {}
+  budget: 4

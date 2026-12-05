@@ -1,0 +1,787 @@
+tasks:
+- id: access-check
+  area: records
+  family: access.check
+  prompt: 'Check current graph access. For example: Check current graph access.'
+  expect:
+    kind: op_call
+    op: access.check
+    params_match: {}
+  budget: 3
+- id: access-elevation
+  area: records
+  family: access.elevation
+  prompt: 'List visible elevation requests. For example: List visible elevation requests.'
+  expect:
+    kind: op_call
+    op: access.elevation.list
+    params_match: {}
+  budget: 3
+- id: access-explain-policy
+  area: records
+  family: access.explain_policy
+  prompt: 'Explain RLS policy for a query plan. For example: Explain RLS policy for a query plan.'
+  expect:
+    kind: op_call
+    op: access.explain_policy
+    params_match: {}
+  budget: 3
+- id: access-leases
+  area: records
+  family: access.leases
+  prompt: 'List tenant control leases. For example: List tenant control leases.'
+  expect:
+    kind: op_call
+    op: access.leases.list
+    params_match: {}
+  budget: 3
+- id: access-ownership
+  area: records
+  family: access.ownership
+  prompt: 'Plan graph ownership from the engine''s signals. For example: Plan graph ownership from the
+    engine''s signals.'
+  expect:
+    kind: op_call
+    op: access.ownership.plan
+    params_match: {}
+  budget: 3
+- id: access-share
+  area: records
+  family: access.share
+  prompt: 'Revoke a node''s share. For example: Revoke a node''s share.'
+  expect:
+    kind: op_call
+    op: access.share.revoke
+    params_match: {}
+  budget: 4
+- id: access-request-decide
+  area: records
+  family: access_request.decide
+  prompt: 'Approve or deny a data-product access request as its steward. For example: approve this access
+    request.'
+  expect:
+    kind: op_call
+    op: access_request.decide
+    params_match: {}
+  budget: 4
+- id: artifact-create
+  area: records
+  family: artifact.create
+  prompt: 'Create one live artifact. For example: create an artifact.'
+  expect:
+    kind: op_call
+    op: artifact.create
+    params_match: {}
+  budget: 4
+- id: artifact-get
+  area: records
+  family: artifact.get
+  prompt: 'Read one live artifact. For example: show this artifact.'
+  expect:
+    kind: op_call
+    op: artifact.get
+    params_match: {}
+  budget: 3
+- id: artifact-refresh
+  area: records
+  family: artifact.refresh
+  prompt: 'Refresh one live artifact from its source. For example: refresh this artifact.'
+  expect:
+    kind: op_call
+    op: artifact.refresh
+    params_match: {}
+  budget: 4
+- id: audit-operator
+  area: records
+  family: audit.operator
+  prompt: 'Read one operator-only audit record. For example: read the operator audit record of this request.'
+  expect:
+    kind: op_call
+    op: audit.operator.read
+    params_match: {}
+  budget: 3
+- id: bookmarks-export
+  area: records
+  family: bookmarks.export
+  prompt: 'Export one page of bookmark search hits as CSV or JSON. For example: download these bookmarks
+    as CSV.'
+  expect:
+    kind: op_call
+    op: bookmarks.export
+    params_match: {}
+  budget: 3
+- id: bookmarks-relationships
+  area: records
+  family: bookmarks.relationships
+  prompt: 'List the authorized relations leaving bookmark nodes. For example: show how these bookmarks
+    relate.'
+  expect:
+    kind: op_call
+    op: bookmarks.relationships
+    params_match: {}
+  budget: 3
+- id: bookmarks-search
+  area: records
+  family: bookmarks.search
+  prompt: 'Search the caller''s bookmarks by semantic similarity. For example: find bookmarks like this
+    embedding.'
+  expect:
+    kind: op_call
+    op: bookmarks.search
+    params_match: {}
+  budget: 3
+- id: defect-file
+  area: records
+  family: defect.file
+  prompt: 'File a defect from one observed symptom. For example: file a defect for this failed verdict.'
+  expect:
+    kind: op_call
+    op: defect.file
+    params_match: {}
+  budget: 4
+- id: defect-transition
+  area: records
+  family: defect.transition
+  prompt: 'Move a defect along its status machine. For example: mark this defect fixed.'
+  expect:
+    kind: op_call
+    op: defect.transition
+    params_match: {}
+  budget: 4
+- id: defect-triage
+  area: records
+  family: defect.triage
+  prompt: 'Triage a defect to a culprit and owners. For example: triage this defect.'
+  expect:
+    kind: op_call
+    op: defect.triage
+    params_match: {}
+  budget: 4
+- id: finance-delegation
+  area: records
+  family: finance.delegation
+  prompt: 'Delegate a finance grant to the scheduler for the owner''s schedules. For example: let the
+    scheduler run my finance jobs.'
+  expect:
+    kind: op_call
+    op: finance.delegation.grant
+    params_match: {}
+  budget: 4
+- id: finance-guide
+  area: records
+  family: finance.guide
+  prompt: 'Read the finance guide revision, reviewer and source cards. For example: which revision of
+    the trading guide is in force.'
+  expect:
+    kind: op_call
+    op: finance.guide.get
+    params_match: {}
+  budget: 3
+- id: finance-import
+  area: records
+  family: finance.import
+  prompt: 'Preview a CSV import: mapping and row problems, nothing written. For example: preview this
+    brokerage export.'
+  expect:
+    kind: op_call
+    op: finance.import.preview
+    params_match: {}
+  budget: 3
+- id: finance-receipts
+  area: records
+  family: finance.receipts
+  prompt: 'List DCA, alert and schedule delivery receipts with their state. For example: show the delivery
+    state of my finance alerts.'
+  expect:
+    kind: op_call
+    op: finance.receipts.list
+    params_match: {}
+  budget: 3
+- id: identity-api-keys
+  area: records
+  family: identity.api_keys
+  prompt: 'Revoke an API key. For example: Revoke an API key.'
+  expect:
+    kind: op_call
+    op: identity.api_keys.revoke
+    params_match: {}
+  budget: 4
+- id: identity-audit
+  area: records
+  family: identity.audit
+  prompt: 'List identity audit events. For example: List identity audit events.'
+  expect:
+    kind: op_call
+    op: identity.audit.list
+    params_match: {}
+  budget: 3
+- id: identity-clients
+  area: records
+  family: identity.clients
+  prompt: 'List the caller''s own client sessions. For example: List the caller''s own client sessions.'
+  expect:
+    kind: op_call
+    op: identity.clients.list
+    params_match: {}
+  budget: 3
+- id: identity-groups
+  area: records
+  family: identity.groups
+  prompt: 'List groups. For example: List groups.'
+  expect:
+    kind: op_call
+    op: identity.groups.list
+    params_match: {}
+  budget: 3
+- id: identity-mode
+  area: records
+  family: identity.mode
+  prompt: 'Read the authentication mode. For example: Read the authentication mode.'
+  expect:
+    kind: op_call
+    op: identity.mode.get
+    params_match: {}
+  budget: 3
+- id: identity-mode-transition
+  area: records
+  family: identity.mode_transition
+  prompt: 'Change the authentication mode at an expected epoch. For example: switch the identity mode.'
+  expect:
+    kind: op_call
+    op: identity.mode_transition
+    params_match: {}
+  budget: 4
+- id: identity-policy
+  area: records
+  family: identity.policy
+  prompt: 'Read the identity policy. For example: Read the identity policy.'
+  expect:
+    kind: op_call
+    op: identity.policy.get
+    params_match: {}
+  budget: 3
+- id: identity-providers
+  area: records
+  family: identity.providers
+  prompt: 'List identity providers. For example: List identity providers.'
+  expect:
+    kind: op_call
+    op: identity.providers.list
+    params_match: {}
+  budget: 3
+- id: identity-roles
+  area: records
+  family: identity.roles
+  prompt: 'List roles. For example: List roles.'
+  expect:
+    kind: op_call
+    op: identity.roles.list
+    params_match: {}
+  budget: 3
+- id: identity-self
+  area: records
+  family: identity.self
+  prompt: 'Read the caller''s own identity record. For example: Read the caller''s own identity record.'
+  expect:
+    kind: op_call
+    op: identity.self.get
+    params_match: {}
+  budget: 3
+- id: identity-service-accounts
+  area: records
+  family: identity.service_accounts
+  prompt: 'List service accounts. For example: List service accounts.'
+  expect:
+    kind: op_call
+    op: identity.service_accounts.list
+    params_match: {}
+  budget: 3
+- id: identity-sessions
+  area: records
+  family: identity.sessions
+  prompt: 'List the sessions of a user. For example: List the sessions of a user.'
+  expect:
+    kind: op_call
+    op: identity.sessions.list
+    params_match: {}
+  budget: 3
+- id: identity-users
+  area: records
+  family: identity.users
+  prompt: 'List users, optionally filtered by text. For example: List users, optionally filtered by text.'
+  expect:
+    kind: op_call
+    op: identity.users.list
+    params_match: {}
+  budget: 3
+- id: market-aml-screen
+  area: records
+  family: market.aml_screen
+  prompt: 'Screen an amount in minor units against an AML rule. For example: screen this payment against
+    the AML rule.'
+  expect:
+    kind: op_call
+    op: market.aml_screen
+    params_match: {}
+  budget: 3
+- id: market-backtest-run
+  area: records
+  family: market.backtest_run
+  prompt: 'Run one backtest and return its digest. For example: backtest this strategy draft.'
+  expect:
+    kind: op_call
+    op: market.backtest_run
+    params_match: {}
+  budget: 3
+- id: market-capital-ratios
+  area: records
+  family: market.capital_ratios
+  prompt: 'Compute capital ratios from minor-unit balances. For example: compute the capital ratios of
+    this balance sheet.'
+  expect:
+    kind: op_call
+    op: market.capital_ratios
+    params_match: {}
+  budget: 3
+- id: market-distribution-shift
+  area: records
+  family: market.distribution_shift
+  prompt: 'Test whether a return series has shifted from its reference. For example: has this distribution
+    shifted.'
+  expect:
+    kind: op_call
+    op: market.distribution_shift
+    params_match: {}
+  budget: 3
+- id: market-evaluate
+  area: records
+  family: market.evaluate
+  prompt: 'Evaluate one numeric kernel such as Brier or ADF. For example: compute the Brier score of these
+    forecasts.'
+  expect:
+    kind: op_call
+    op: market.evaluate
+    params_match: {}
+  budget: 3
+- id: market-expected-loss
+  area: records
+  family: market.expected_loss
+  prompt: 'Compute the expected loss of a credit exposure. For example: what is the expected loss of this
+    exposure.'
+  expect:
+    kind: op_call
+    op: market.expected_loss
+    params_match: {}
+  budget: 3
+- id: market-flip-confidence
+  area: records
+  family: market.flip_confidence
+  prompt: 'Score the confidence of a signal flip. For example: how confident is this trend flip.'
+  expect:
+    kind: op_call
+    op: market.flip_confidence
+    params_match: {}
+  budget: 3
+- id: market-forecast
+  area: records
+  family: market.forecast
+  prompt: 'Sample a forecast and store it as a probabilistic record. For example: sample a forecast for
+    these series.'
+  expect:
+    kind: op_call
+    op: market.forecast.sample
+    params_match: {}
+  budget: 4
+- id: market-instrument
+  area: records
+  family: market.instrument
+  prompt: 'Read an instrument''s rates or its point-in-time dividends. For example: show the dividends
+    for this listing.'
+  expect:
+    kind: op_call
+    op: market.instrument.detail
+    params_match: {}
+  budget: 3
+- id: market-order
+  area: records
+  family: market.order
+  prompt: 'Stage an order proposal with the engine. For example: stage an order proposal with the engine.'
+  expect:
+    kind: op_call
+    op: market.order.stage
+    params_match: {}
+  budget: 4
+- id: market-pattern-classify
+  area: records
+  family: market.pattern_classify
+  prompt: 'Classify candlestick patterns in an OHLC window. For example: classify the candlestick patterns
+    in this window.'
+  expect:
+    kind: op_call
+    op: market.pattern_classify
+    params_match: {}
+  budget: 3
+- id: market-performance
+  area: records
+  family: market.performance
+  prompt: 'Read the account performance card against an optional benchmark. For example: how is my portfolio
+    performing this year.'
+  expect:
+    kind: op_call
+    op: market.performance
+    params_match: {}
+  budget: 3
+- id: market-position-size
+  area: records
+  family: market.position_size
+  prompt: 'Size a position with the engine''s sizing rule. For example: how large should this position
+    be.'
+  expect:
+    kind: op_call
+    op: market.position_size
+    params_match: {}
+  budget: 3
+- id: market-positions
+  area: records
+  family: market.positions
+  prompt: 'Read the account''s positions with source, as-of and session. For example: show my positions.'
+  expect:
+    kind: op_call
+    op: market.positions
+    params_match: {}
+  budget: 3
+- id: market-profit-attribution
+  area: records
+  family: market.profit_attribution
+  prompt: 'Attribute portfolio profit across groups. For example: attribute this portfolio''s profit to
+    its groups.'
+  expect:
+    kind: op_call
+    op: market.profit_attribution
+    params_match: {}
+  budget: 3
+- id: market-recommendation
+  area: records
+  family: market.recommendation
+  prompt: 'Read the strategy recommendation for a listing, with evidence or an abstain reason. For example:
+    what does the strategy recommend for this listing.'
+  expect:
+    kind: op_call
+    op: market.recommendation.get
+    params_match: {}
+  budget: 3
+- id: market-settlement-chain
+  area: records
+  family: market.settlement_chain
+  prompt: 'Resolve the settlement chain of a payment. For example: resolve the settlement chain for this
+    payment.'
+  expect:
+    kind: op_call
+    op: market.settlement_chain
+    params_match: {}
+  budget: 3
+- id: market-signal-replay
+  area: records
+  family: market.signal_replay
+  prompt: 'Replay a signal over recorded bars. For example: replay this signal over the stored bars.'
+  expect:
+    kind: op_call
+    op: market.signal_replay
+    params_match: {}
+  budget: 3
+- id: market-signal-scan
+  area: records
+  family: market.signal_scan
+  prompt: 'Scan instruments for signal flips. For example: scan these instruments for trend flips.'
+  expect:
+    kind: op_call
+    op: market.signal_scan
+    params_match: {}
+  budget: 3
+- id: market-size
+  area: records
+  family: market.size
+  prompt: 'Size a position from a regime forecast. For example: size this position from the regime forecast.'
+  expect:
+    kind: op_call
+    op: market.size
+    params_match: {}
+  budget: 3
+- id: markets-get
+  area: records
+  family: markets.get
+  prompt: 'Read one market by id. For example: show this market.'
+  expect:
+    kind: op_call
+    op: markets.get
+    params_match: {}
+  budget: 3
+- id: markets-list
+  area: records
+  family: markets.list
+  prompt: 'List markets. For example: list the open markets.'
+  expect:
+    kind: op_call
+    op: markets.list
+    params_match: {}
+  budget: 3
+- id: markets-search
+  area: records
+  family: markets.search
+  prompt: 'Search markets by text. For example: search markets for a phrase.'
+  expect:
+    kind: op_call
+    op: markets.search
+    params_match: {}
+  budget: 3
+- id: orders-change
+  area: records
+  family: orders.change
+  prompt: 'Amend or cancel an open order. For example: amend or cancel an open order.'
+  expect:
+    kind: op_call
+    op: orders.change
+    params_match: {}
+  budget: 4
+- id: orders-get
+  area: records
+  family: orders.get
+  prompt: 'Read one order by id. For example: show this order.'
+  expect:
+    kind: op_call
+    op: orders.get
+    params_match: {}
+  budget: 3
+- id: orders-list
+  area: records
+  family: orders.list
+  prompt: 'List orders. For example: list my orders.'
+  expect:
+    kind: op_call
+    op: orders.list
+    params_match: {}
+  budget: 3
+- id: orders-paper-submit
+  area: records
+  family: orders.paper_submit
+  prompt: 'Submit a paper order for an account the caller owns. For example: paper trade this symbol.'
+  expect:
+    kind: op_call
+    op: orders.paper_submit
+    params_match: {}
+  budget: 4
+- id: orders-search
+  area: records
+  family: orders.search
+  prompt: 'Search orders by text. For example: search my orders for a phrase.'
+  expect:
+    kind: op_call
+    op: orders.search
+    params_match: {}
+  budget: 3
+- id: positions-change
+  area: records
+  family: positions.change
+  prompt: 'Change a position to a target quantity. For example: change a position to a target quantity.'
+  expect:
+    kind: op_call
+    op: positions.change
+    params_match: {}
+  budget: 4
+- id: positions-list
+  area: records
+  family: positions.list
+  prompt: 'List the open positions of an account the caller owns. For example: show my open positions.'
+  expect:
+    kind: op_call
+    op: positions.list
+    params_match: {}
+  budget: 3
+- id: preferences-get
+  area: records
+  family: preferences.get
+  prompt: 'Read the caller''s saved preferences with their version. For example: show my preferences.'
+  expect:
+    kind: op_call
+    op: preferences.get
+    params_match: {}
+  budget: 3
+- id: preferences-set
+  area: records
+  family: preferences.set
+  prompt: 'Save the caller''s preferences, optionally compare-and-set. For example: save my preferences.'
+  expect:
+    kind: op_call
+    op: preferences.set
+    params_match: {}
+  budget: 4
+- id: quality-evaluate
+  area: records
+  family: quality.evaluate
+  prompt: 'Evaluate the quality rules of one target. For example: evaluate quality for this table.'
+  expect:
+    kind: op_call
+    op: quality.evaluate
+    params_match: {}
+  budget: 4
+- id: quality-rule
+  area: records
+  family: quality.rule
+  prompt: 'Put one data quality rule on a target. For example: require this column to be complete.'
+  expect:
+    kind: op_call
+    op: quality.rule.put
+    params_match: {}
+  budget: 4
+- id: quality-scores
+  area: records
+  family: quality.scores
+  prompt: 'Read the quality scores and incidents of one target. For example: show the quality scores for
+    this table.'
+  expect:
+    kind: op_call
+    op: quality.scores
+    params_match: {}
+  budget: 3
+- id: resources-list
+  area: records
+  family: resources.list
+  prompt: 'List resources. For example: list resources.'
+  expect:
+    kind: op_call
+    op: resources.list
+    params_match: {}
+  budget: 3
+- id: resources-spawn
+  area: records
+  family: resources.spawn
+  prompt: 'Spawn a resource. For example: spawn a resource.'
+  expect:
+    kind: op_call
+    op: resources.spawn
+    params_match: {}
+  budget: 4
+- id: revision-promote
+  area: records
+  family: revision.promote
+  prompt: 'Promote a challenger revision to champion under an approved plan. For example: promote this
+    revision.'
+  expect:
+    kind: op_call
+    op: revision.promote
+    params_match: {}
+  budget: 4
+- id: revision-rollback
+  area: records
+  family: revision.rollback
+  prompt: 'Roll a champion back to its parent revision under an approved plan. For example: roll this
+    revision back.'
+  expect:
+    kind: op_call
+    op: revision.rollback
+    params_match: {}
+  budget: 4
+- id: roles-instances
+  area: records
+  family: roles.instances
+  prompt: 'Bind a role template to the tenant profile. For example: bind a role template to the tenant
+    profile.'
+  expect:
+    kind: op_call
+    op: roles.instances.create
+    params_match: {}
+  budget: 4
+- id: roles-templates
+  area: records
+  family: roles.templates
+  prompt: 'Read one role template. For example: read one role template.'
+  expect:
+    kind: op_call
+    op: roles.templates.get
+    params_match: {}
+  budget: 3
+- id: security-evaluate
+  area: records
+  family: security.evaluate
+  prompt: 'Evaluate authorized targets with engine-selected security probes. For example: run a security
+    evaluation against this target.'
+  expect:
+    kind: op_call
+    op: security.evaluate
+    params_match: {}
+  budget: 3
+- id: security-posture
+  area: records
+  family: security.posture
+  prompt: 'Show this tenant''s current security posture. For example: show the current security posture.'
+  expect:
+    kind: op_call
+    op: security.posture.read
+    params_match: {}
+  budget: 3
+- id: usage-index
+  area: records
+  family: usage.index
+  prompt: 'Measure cost, tokens, latency or score over the run traces. For example: what did runs cost
+    by technique last week.'
+  expect:
+    kind: op_call
+    op: usage.index.query
+    params_match: {}
+  budget: 3
+- id: usage-limits
+  area: records
+  family: usage.limits
+  prompt: 'Show the owner''s measured usage query limit. For example: show the usage query limit.'
+  expect:
+    kind: op_call
+    op: usage.limits.read
+    params_match: {}
+  budget: 3
+- id: usage-read
+  area: records
+  family: usage.read
+  prompt: 'Show engine-sourced usage for this tenant or one session. For example: show usage for this
+    tenant.'
+  expect:
+    kind: op_call
+    op: usage.read
+    params_match: {}
+  budget: 3
+- id: wire-access-grant
+  area: records
+  family: wire_access.grant
+  prompt: 'Grant an outside identity a wire login under one engine principal. For example: give this client
+    a SQL login.'
+  expect:
+    kind: op_call
+    op: wire_access.grant
+    params_match: {}
+  budget: 4
+- id: wire-access-revoke
+  area: records
+  family: wire_access.revoke
+  prompt: 'Revoke an outside identity''s wire login. For example: revoke this client''s SQL login.'
+  expect:
+    kind: op_call
+    op: wire_access.revoke
+    params_match: {}
+  budget: 4
+- id: write-back-proposal
+  area: records
+  family: write_back.proposal
+  prompt: 'Approve one queued write-back proposal. For example: approve this write-back proposal.'
+  expect:
+    kind: op_call
+    op: write_back.proposal.approve
+    params_match: {}
+  budget: 4
+- id: write-back-proposals
+  area: records
+  family: write_back.proposals
+  prompt: 'List the queued write-back proposals. For example: list queued write-back proposals.'
+  expect:
+    kind: op_call
+    op: write_back.proposals.list
+    params_match: {}
+  budget: 3
