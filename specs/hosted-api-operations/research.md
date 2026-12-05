@@ -88,3 +88,12 @@ Decisions and rejected options.
 
 - Finding: `PARAMS_INVALID` is not an arbora error code. The closed set of `ArboraErrorCode` has `INVALID_ARGUMENT` for every parameter validation failure, and the invoke pipeline already answers a param model that fails validation with it before the handler runs.
 - Decision: supplying both or neither of `query_embedding` and `query_text` refuses `INVALID_ARGUMENT`. The row text now says so; the exactly-one rule and every other behavior are unchanged.
+
+## R970 and R978: engine names verified against the engine source
+
+`graph.stats.read` first named an engine method `NodeCountBySource` that did not exist. The engine
+has `NodeCount` and `EdgeCount` and neither takes a source filter, so the statistics need a new
+engine method; it is specified by MEDULLA-FEDERATED-QUERY-R755 and R970 now depends on it. The
+review arm of `evolution.proposals.decide` is the engine method `DecisionLogReview`, not
+`DecisionLogOpReview`. The `graph` field of `Method::Sparql` and of the graph write event is
+specified by MEDULLA-FEDERATED-QUERY-R740.5 and is not yet in the released engine.
