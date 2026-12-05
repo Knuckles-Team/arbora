@@ -170,7 +170,7 @@ The attach context holds the last checkpoint, the open run IDs of `development.r
 
 | Need | Reused part |
 |---|---|
-| Publication receipt check | `gate_mcp_resource_publication` in `arbora/fleet/mcp_resource_reconciliation.py` |
+| Publication receipt check | `gate_mcp_resource_publication` in `arbora/api/domain/fleet/mcp_resource_reconciliation.py` |
 | Native client and scopes | `arbora/identity/client_contract.py` (`ARBORA-IDENTITY-R030.4`) |
 | Turn write and masking | `participant.turn.append` path (`ARBORA-OPS-R897.4`) and `ARBORA-OPS-R844.1` |
 | Served HTTP client | `arbora/client/http.py` |
