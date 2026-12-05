@@ -23,6 +23,7 @@ from arbora.api.ops._common import (
     build_write_op,
     read_op_models,
 )
+from arbora.api.ops.engine_calls import decode, engine_send
 from arbora.api.registry import Confirm, OpSpec, Verb
 
 #: The edit-layer write replays under the engine's world-view edit-layer version
@@ -167,6 +168,78 @@ async def handle_city_rules(
     return _envelope(await port.rules(tenant=context.caller.tenant, context=context))
 
 
+CityClassesParams = read_op_models("CityClasses")[0]
+
+
+class CityClassesResult(Params):
+    connectors: list[dict[str, Any]]
+
+
+_CORE = "https://knuckles-team.github.io/ontology/core#"
+_INFRA = "https://knuckles-team.github.io/ontology/infrastructure#"
+_PACK = "https://knuckles-team.github.io/ontology/connector-pack#"
+_RDFS = "http://www.w3.org/2000/01/rdf-schema#"
+
+#: The one fixed request that reads every imported pack's classes, the ancestors of
+#: those classes in the core and infrastructure namespaces, and the capabilities
+#: the pack provides. Arbora holds no class list and no connector name list.
+CLASSES_QUERY = (
+    "SELECT ?server ?kind ?iri WHERE { "
+    f"?pack a <{_PACK}Connector> ; <{_RDFS}label> ?server . "
+    f"{{ ?pack <{_PACK}declaresClass> ?iri . BIND('class' AS ?kind) }} UNION "
+    f"{{ ?pack <{_PACK}declaresClass> ?own . "
+    f"?own <{_RDFS}subClassOf>+ ?iri . "
+    f"FILTER(STRSTARTS(STR(?iri), '{_CORE}') || STRSTARTS(STR(?iri), '{_INFRA}')) "
+    "BIND('closure' AS ?kind) } UNION "
+    f"{{ ?pack <{_CORE}providesCapability> ?iri . BIND('capability' AS ?kind) }} "
+    "} ORDER BY ?server ?kind ?iri"
+)
+_KINDS = {"class": "classes", "closure": "closure", "capability": "capabilities"}
+_PAGE = 100
+
+
+async def _tool_counts(gateway: Any, context: Any) -> dict[str, int]:
+    """Every connector's tool count, read through the bound fleet gateway."""
+    counts: dict[str, int] = {}
+    cursor: str | None = None
+    while True:
+        page = await gateway.servers(context.caller, cursor=cursor, limit=_PAGE)
+        for row in page.get("servers", ()):
+            counts[str(row["name"])] = int(row.get("tool_count", 0))
+        cursor = page.get("next_cursor")
+        if cursor is None:
+            return counts
+
+
+async def handle_city_classes(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Serve each connector's classes, their closure and capabilities, and tool count."""
+    CityClassesParams.model_validate(dict(params))
+    gateway = context.services.get("fleet_gateway")
+    if gateway is None:
+        raise OperationRefused("UNAVAILABLE", {"reason": "fleet catalog unbound"})
+    answer = decode(await engine_send(context, "Sparql", {"query": CLASSES_QUERY}))
+    rows = answer.get("rows", ()) if isinstance(answer, Mapping) else answer or ()
+    counts = await _tool_counts(gateway, context)
+    found: dict[str, dict[str, set[str]]] = {}
+    for row in rows:
+        server, kind = str(row["server"]), _KINDS.get(str(row["kind"]))
+        if kind is not None:
+            entry = found.setdefault(server, {k: set() for k in _KINDS.values()})
+            entry[kind].add(str(row["iri"]))
+    return {
+        "connectors": [
+            {
+                "server": server,
+                **{kind: sorted(found[server][kind]) for kind in _KINDS.values()},
+                "tool_count": counts.get(server, 0),
+            }
+            for server in sorted(found)
+        ]
+    }
+
+
 def operations() -> tuple[OpSpec, ...]:
     h = "arbora.api.ops.fleet_city.handle_"
     return (
@@ -206,6 +279,15 @@ def operations() -> tuple[OpSpec, ...]:
             params=CityRulesParams,
             result=CityRulesResult,
             handler=h + "city_rules",
+            scope="fleet:read",
+        ),
+        build_read_op(
+            op_id="fleet.city.classes",
+            summary="Read each connector's classes, class closure and capabilities",
+            examples=("which classes does each connector declare",),
+            params=CityClassesParams,
+            result=CityClassesResult,
+            handler=h + "city_classes",
             scope="fleet:read",
         ),
         build_read_op(
