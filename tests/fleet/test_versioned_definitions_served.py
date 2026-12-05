@@ -108,7 +108,10 @@ class _Stack:
             capture=capture,
             definition_admission=self.admission,
         )
-        self.onboarding.events = self.events  # type: ignore[attr-defined]
+        # FleetOnboarding is a frozen slots dataclass; its generated __setattr__ is
+        # not callable on a subclass instance before Python 3.14, so bind the
+        # subclass's own attribute directly.
+        object.__setattr__(self.onboarding, "events", self.events)
         monkeypatch.setattr(
             "arbora.fleet.onboarding._remember_declaration", lambda *a: None
         )

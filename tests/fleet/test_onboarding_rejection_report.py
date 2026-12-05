@@ -92,7 +92,9 @@ async def test_an_undecodable_rejection_still_names_every_violation(
             session,
             client=engine,
             commons=engine,
-            pack=SimpleNamespace(connector="demo-mcp"),
+            pack=SimpleNamespace(
+                connector="demo-mcp", archive=SimpleNamespace(entries=())
+            ),
             action_policies=sp.ActionPolicies(),
             pack_import_authority=lambda *_a, **_k: None,
             bind_graph=lambda _g: contextlib.nullcontext(),

@@ -98,7 +98,17 @@ def test_publish_once_per_tenant_then_find_ranks_through_the_engine(
     assert dependency["component_id"] == "decide.schema.catalog.operation_rank"
 
     engine = LoopbackEngine(order=lambda ids: list(reversed(ids)))
-    host: Any = SimpleNamespace(fleet=SimpleNamespace(ranking=HostRanking()))
+    probes: dict[str, Any] = {}
+    host: Any = SimpleNamespace(
+        fleet=SimpleNamespace(ranking=HostRanking()),
+        observability=SimpleNamespace(
+            health=SimpleNamespace(
+                probes=SimpleNamespace(
+                    bind=lambda name, probe: probes.update({name: probe})
+                )
+            )
+        ),
+    )
     bind_ranking(
         host,
         SimpleNamespace(
@@ -109,6 +119,7 @@ def test_publish_once_per_tenant_then_find_ranks_through_the_engine(
             ranking_feature_schema=lambda t, q: rank_pin(pins, t, q),
         ),
     )
+    assert "ranking" in probes
     assert host.fleet.ranking.status().source == "medulla"
     assert _find(host.fleet.ranking)["result"]["ranking"] == "medulla"
 

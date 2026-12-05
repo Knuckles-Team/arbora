@@ -7,7 +7,11 @@ from typing import Any
 
 import pytest
 
-from arbora.api.domain.fleet.catalog_reader import CatalogGeneration, GenerationStatus
+from arbora.api.domain.fleet.catalog_reader import (
+    CatalogGeneration,
+    GenerationStatus,
+    ReplicaState,
+)
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.fleet import (
     ConvergenceResult,
@@ -39,7 +43,7 @@ def context(gateway: Gateway | None, tenant: str = "tenant-a") -> SimpleNamespac
 def status(tenant: str = "tenant-a", state: str = "converged") -> GenerationStatus:
     return GenerationStatus(
         replica="a",
-        state=state,  # type: ignore[arg-type]
+        state=ReplicaState(state),
         reason="catalog_generation_behind" if state == "degraded" else None,
         active=CatalogGeneration(tenant, 7, DIGEST),
         engine_generation=7,

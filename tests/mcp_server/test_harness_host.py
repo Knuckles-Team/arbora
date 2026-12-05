@@ -121,7 +121,7 @@ def test_the_record_binds_remote_toolsets_and_tool_clients(monkeypatch, tmp_path
     config = tmp_path / "mcp_config.json"
     assert ports.load_config_toolsets(config) == []
     assert loaded == [config]
-    assert ports.tool_client is client_toolsets.open_tool_client
+    assert ports.tool_client.func is client_toolsets.open_tool_client
 
 
 @pytest.mark.spec("ARBORA-HOST-R001.2")

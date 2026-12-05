@@ -178,8 +178,14 @@ def _onboard(monkeypatch, engine: _Engine, catalog: VirtualCatalog) -> Any:
     async def changed(self, endpoint, pack):
         return False
 
+    async def applied(self, connector):
+        # The projection read is its own pass step; these tests hold the source
+        # approval step, whose engine outage is the one under test.
+        return "applied", ""
+
     monkeypatch.setattr(semantic_provisioning, "import_attested_pack", fake_import)
     monkeypatch.setattr(FleetOnboarding, "pack_unchanged", changed)
+    monkeypatch.setattr(FleetOnboarding, "projection_state", applied)
     session = service_session("t", "g")
     onboarding = FleetOnboarding(
         engine=engine,

@@ -29,7 +29,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from arbora.fleet import child_transport as _mod_child_transport
-from arbora.fleet import multiplexer as mod
 from arbora.fleet.discovery_authority import (
     OAuthGrantBinding,
     TenantLocalDiscoveryBinding,
@@ -355,7 +354,7 @@ def remote_transport(monkeypatch):
         return _streams_cm(("r", "w"))
 
     monkeypatch.setattr(_mod_child_transport, "streamable_http_client", _client)
-    monkeypatch.setattr(mod, "ClientSession", _FakeSessionCM)
+    monkeypatch.setattr(_mod_child_transport, "ClientSession", _FakeSessionCM)
     return recorded_clients
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import partial
 from typing import Any
 
@@ -34,13 +36,26 @@ from arbora.security.operation_result import OpError, OpResult
 from arbora.security.session import use_session
 from tests.browser_control.test_browser_control_service import _setup
 from tests.browser_control.test_browser_proposals import (
-    _registered,
     _request,
     _response,
 )
 from tests.test_served_operation_api import FakeClient, FakePool
 
 _ORIGINS = RunOriginRegistry()
+#: One browser state: the service registers on the same state the composed
+#: ``browser_control`` binding dispatches through.
+_BROWSER = BrowserState()
+
+
+@contextmanager
+def _registered(service: Any) -> Iterator[None]:
+    _BROWSER.register(service)
+    _BROWSER.bind_owner(service)
+    try:
+        yield
+    finally:
+        _BROWSER.unregister(service)
+
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-FLEET-R015")]
 
@@ -163,9 +178,7 @@ def _composed_authority(
         graph=session.graph,
         process_session=lambda: session,
         action_policies=ActionPolicies(),
-        bindings={
-            "browser_control": partial(dispatch_browser_operation, BrowserState())
-        },
+        bindings={"browser_control": partial(dispatch_browser_operation, _BROWSER)},
         fleet_effect=refused_fleet_effect,
     )
     return session, client, invocation.services
