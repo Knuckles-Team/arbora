@@ -675,9 +675,21 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R985` | Test: `tests/api/test_design_ops.py::test_agents_are_path_discovered_with_admitted_sequence_and_artifacts_are_caller_scoped` (planned) |
 | `ARBORA-OPS-R986` | Test: `tests/api/test_code_explanations_ops.py::test_explanation_and_notes_forward_engine_reads_and_refuse_stale_revisions` (planned) |
 | `ARBORA-OPS-R987` | Test: `tests/api/test_code_intelligence_ops.py::test_code_methods_are_read_only_and_found_by_intent` (new) |
+| `ARBORA-OPS-R988` | Satisfied only when every child is satisfied. Root journey: `tests/api/test_document_intelligence_ops.py::test_document_questions_are_answered_through_the_door` (planned). |
+| `ARBORA-OPS-R988.1` | Test: `tests/api/test_ontology_portable_ops.py::test_import_converts_then_admits_and_export_returns_the_loss_report` (planned). |
+| `ARBORA-OPS-R988.2` | Test: `tests/api/test_document_intelligence_ops.py::test_modelling_methods_are_listed_and_pass_codes_through` (planned). |
+| `ARBORA-OPS-R988.3` | Test: `tests/api/test_document_intelligence_ops.py::test_why_resolves_a_fact_to_explain_fact_with_source_spans` (planned). |
+| `ARBORA-OPS-R988.4` | Test: `tests/api/test_document_intelligence_ops.py::test_drain_control_and_link_revocation_preview_first_and_pass_refusals_through` (planned). |
+| `ARBORA-OPS-R988.6` | Test: `tests/api/test_document_intelligence_ops.py::test_document_questions_are_answered_through_the_door` (planned). |
 
 ## Failure modes
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
 | `ARBORA-OPS-R987` | n/a: typed-input | n/a: generated-registry | n/a: read-only | n/a: read-only | n/a: read-only | n/a: read-only | ARBORA-OPS-R987 | n/a: generated-registry |
+| `ARBORA-OPS-R988` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988 | n/a: generated-registry |
+| `ARBORA-OPS-R988.1` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.1 | n/a: generated-registry |
+| `ARBORA-OPS-R988.2` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.2 | n/a: generated-registry |
+| `ARBORA-OPS-R988.3` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.3 | n/a: generated-registry |
+| `ARBORA-OPS-R988.4` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.4 | n/a: generated-registry |
+| `ARBORA-OPS-R988.6` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.6 | n/a: generated-registry |

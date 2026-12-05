@@ -609,3 +609,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T795 [US1] ARBORA-OPS-R985 Serve design agent discovery and artifact reads
 - [ ] T796 [US1] ARBORA-OPS-R986 Serve code explanation reads
 - [ ] T797 [US1] ARBORA-OPS-R987 Every code-intelligence engine method is served read-only and listed by `find`.
+- [ ] T798 [US1] ARBORA-OPS-R988 Document intelligence operations are served through the door (rollup).
+- [ ] T799 [US1] ARBORA-OPS-R988.1 Wiring: the portable ontology import and export operations call the SDK codec and then the engine.
+- [ ] T800 [US1] ARBORA-OPS-R988.2 Wiring: the ontology modelling methods are listed and served unchanged.
+- [ ] T801 [US1] ARBORA-OPS-R988.3 Wiring: the `why` intent resolves a fact question to `ExplainFact`.
+- [ ] T802 [US1] ARBORA-OPS-R988.4 Wiring: the drain controls and the entity-link revocation are listed with the verb the engine policy gives.
+- [ ] T803 [US1] ARBORA-OPS-R988.6 Hot-path proof: the document competency questions are answered through the door.
