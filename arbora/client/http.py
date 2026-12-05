@@ -27,6 +27,10 @@ class OperationError(Exception):
         super().__init__(code)
 
 
+def _with_bearer(headers: Mapping[str, str] | None, token: str) -> dict[str, str]:
+    return {**(headers or {}), "Authorization": f"Bearer {token}"}
+
+
 class HttpTransport(Transport):
     """POST one operation's params to a served Arbora REST gateway."""
 
@@ -47,14 +51,20 @@ class HttpTransport(Transport):
         self._timeout_s = timeout_s
         self._transport = transport
 
-    async def invoke(self, op_id: str, params: Mapping[str, Any]) -> Mapping[str, Any]:
+    async def invoke(
+        self,
+        op_id: str,
+        params: Mapping[str, Any],
+        headers: Mapping[str, str] | None = None,
+    ) -> Mapping[str, Any]:
+        """POST one operation; ``headers`` carry an idempotency key or a plan reference."""
         async with httpx.AsyncClient(
             timeout=self._timeout_s, transport=self._transport
         ) as client:
             response = await client.post(
                 f"{self._base_url}/api/v1/ops/{op_id}",
                 json=dict(params),
-                headers={"Authorization": f"Bearer {self._token}"},
+                headers=_with_bearer(headers, self._token),
             )
         try:
             payload = response.json()

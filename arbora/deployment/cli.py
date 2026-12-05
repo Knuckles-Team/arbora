@@ -92,6 +92,77 @@ def _run_deploy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _inventory_call(
+    op_id: str, params: dict[str, object], headers: dict[str, str] | None = None
+) -> dict[str, object]:
+    """One call to the served door; a refusal raises ``OperationError``."""
+    import asyncio
+
+    from arbora.client.http import HttpTransport
+    from arbora.client.invoke import invoke
+
+    transport = HttpTransport(read_env("ARBORA_URL", ""), read_env("ARBORA_TOKEN", ""))
+    if headers:
+        response = asyncio.run(transport.invoke(op_id, params, headers=headers))
+    else:
+        response = asyncio.run(invoke(transport, op_id, params))
+    result = response.get("result", {})
+    return dict(result) if isinstance(result, dict) else {}
+
+
+_INVENTORY_EXIT = {"ENDPOINT_TRANSITION_ILLEGAL": 2, "ROUTING_RULE_BROKEN": 3}
+
+
+def _inventory_refusal(exc: Exception) -> int:
+    code = str(getattr(exc, "code", "UNAVAILABLE"))
+    print(json.dumps({"status": "refused", "code": code}))
+    return _INVENTORY_EXIT.get(code, 1)
+
+
+def _run_inventory(args: argparse.Namespace) -> int:
+    """``inventory check`` and ``inventory transition``: the served operations, nothing more."""
+    import uuid
+
+    from arbora.client.http import OperationError
+
+    try:
+        if args.inventory_command == "check":
+            print(
+                json.dumps(_inventory_call("inventory.endpoints.check", {}), indent=2)
+            )
+            return 0
+        target = {"host": args.host, "service": args.service, "event": args.event}
+        shown = _inventory_call("inventory.endpoints.check", target)
+        print(json.dumps(shown.get("preview"), indent=2))
+        if (
+            not args.yes
+            and input("Apply this transition? [y/N] ").strip().lower() != "y"
+        ):
+            print(json.dumps({"status": "cancelled"}))
+            return 1
+        params = {
+            **target,
+            "inventory_digest": (shown.get("preview") or {})["inventory_digest"],
+        }
+        key = {"Idempotency-Key": f"inventory-{uuid.uuid4().hex}"}
+        try:
+            _inventory_call("inventory.endpoints.transition", params, key)
+        except OperationError as planned:
+            if planned.code != "CONFIRMATION_REQUIRED":
+                raise
+            plan = planned.details.get("details", {}).get("plan_ref", "")
+            done = _inventory_call(
+                "inventory.endpoints.transition",
+                params,
+                {**key, "Arbora-Plan-Ref": plan},
+            )
+            print(json.dumps(done, indent=2))
+            return 0
+        return 1
+    except (OperationError, ValueError) as exc:
+        return _inventory_refusal(exc)
+
+
 def _run_onboard(args: argparse.Namespace) -> int:
     """Record one deploy or reuse choice per declared component (ARBORA-DEPLOY-R013.2)."""
     from pathlib import Path
@@ -220,6 +291,7 @@ _COMMAND_HANDLERS: Mapping[str, Callable[[argparse.Namespace], int]] = MappingPr
         "engine-admission": _run_engine_admission,
         "release-plan": _run_release_plan,
         "deploy": _run_deploy,
+        "inventory": _run_inventory,
         "generate": _run_generate,
         "doctor": _run_doctor,
         "reference": _run_reference,
@@ -349,6 +421,19 @@ def main(argv: list[str] | None = None) -> int:
         "request", help="JSON file with the deploy.placement.plan parameters."
     )
     deploy.add_argument("--url", help="Served Arbora base URL (default: ARBORA_URL).")
+
+    inventory = sub.add_parser(
+        "inventory", help="Check or move the service endpoints of the host inventory."
+    )
+    inventory_sub = inventory.add_subparsers(dest="inventory_command", required=True)
+    inventory_sub.add_parser("check", help="Print the endpoint entries and violations.")
+    move = inventory_sub.add_parser(
+        "transition", help="Move one endpoint along its lifecycle."
+    )
+    move.add_argument("host")
+    move.add_argument("service")
+    move.add_argument("event")
+    move.add_argument("--yes", action="store_true", help="Apply without asking.")
 
     args = parser.parse_args(argv)
     if args.command == "render":

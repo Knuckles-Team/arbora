@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from arbora.core.service_endpoints import violation_count
 from arbora.deployment.doctor_support import PROBE_FAULTS, _result
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,11 @@ def _media_endpoint_count(cfg: Any) -> int:
     )
 
 
+def _routing_violation_count(path: str | None) -> int:
+    """The inventory's routing-rule violations; zero when it cannot be read."""
+    return violation_count(path) or 0
+
+
 def _check_runtime_integrations() -> dict[str, Any]:
     """Validate optional fleet, inventory, and media configuration offline.
 
@@ -76,6 +82,7 @@ def _check_runtime_integrations() -> dict[str, Any]:
             )
         fleet_template_configured = bool(cfg.fleet_mcp_url_template)
         media_endpoint_count = _media_endpoint_count(cfg)
+        routing_violations = _routing_violation_count(cfg.infra_inventory_path)
     except PROBE_FAULTS as exc:  # doctor must remain defensive
         return _result(
             "runtime_integrations",
@@ -94,6 +101,7 @@ def _check_runtime_integrations() -> dict[str, Any]:
         inventory_format_ready=inventory_format_ready,
         fleet_template_configured=fleet_template_configured,
         media_endpoint_count=media_endpoint_count,
+        routing_violations=routing_violations,
     )
 
 
@@ -104,6 +112,7 @@ def _runtime_integrations_result(
     inventory_format_ready: bool,
     fleet_template_configured: bool,
     media_endpoint_count: int,
+    routing_violations: int = 0,
 ) -> dict[str, Any]:
     """Turn the resolved runtime-integration readiness flags into one verdict."""
     inventory_ready = inventory_file_ready and inventory_format_ready
@@ -130,6 +139,7 @@ def _runtime_integrations_result(
         "fleet_template_configured": fleet_template_configured,
         "media_endpoint_configured_count": media_endpoint_count,
         "media_endpoint_slot_count": 9,
+        "inventory_routing_violations": routing_violations,
         "network_probed": False,
         "redacted": True,
     }

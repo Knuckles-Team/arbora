@@ -2873,3 +2873,130 @@ arbora:ChildBreakerMachine_half_open-recover-closed a owl:Class ;
     :fromState arbora:ChildBreakerHalfOpen ;
     :toState arbora:ChildBreakerClosed ;
     :firedBy arbora:ChildBreakerMachine_Event_recover .
+
+# ---------------------------------------------------------------------------
+# Service endpoint lifecycle in the host inventory (ARBORA-DEPLOY-R604.2).
+# Python: EndpointState, EndpointEvent, ENDPOINT_EDGES in arbora/core/service_endpoints.py.
+# ---------------------------------------------------------------------------
+
+arbora:ServiceEndpointMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Service endpoint lifecycle" ;
+    rdfs:comment "One service endpoint entry of the host inventory moves planned, deploying, serving, draining and retired; the entry state is the only persisted field." ;
+    :initialState arbora:EndpointPlanned ;
+    :hasState arbora:EndpointPlanned ,
+        arbora:EndpointDeploying ,
+        arbora:EndpointServing ,
+        arbora:EndpointDraining ,
+        arbora:EndpointRetired .
+
+arbora:EndpointState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Service endpoint state" .
+
+arbora:EndpointTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:EndpointState, :TerminalState ;
+    rdfs:label "Service endpoint terminal state" .
+
+arbora:EndpointTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Service endpoint transition" .
+
+arbora:EndpointEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Service endpoint event" .
+
+arbora:EndpointTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Service endpoint transition refused" ;
+    rdfs:comment "IllegalEndpointTransition, code ENDPOINT_TRANSITION_ILLEGAL, fields machine (service_endpoint), from_state and event. The state does not change." .
+
+arbora:EndpointPlanned a owl:Class ;
+    rdfs:subClassOf arbora:EndpointState ;
+    :storedForm "planned" .
+
+arbora:EndpointDeploying a owl:Class ;
+    rdfs:subClassOf arbora:EndpointState ;
+    :storedForm "deploying" .
+
+arbora:EndpointServing a owl:Class ;
+    rdfs:subClassOf arbora:EndpointState ;
+    :storedForm "serving" .
+
+arbora:EndpointDraining a owl:Class ;
+    rdfs:subClassOf arbora:EndpointState ;
+    :storedForm "draining" .
+
+arbora:EndpointRetired a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTerminalState ;
+    :storedForm "retired" .
+
+arbora:ServiceEndpointMachine_Event_deploy a owl:Class ;
+    rdfs:subClassOf arbora:EndpointEvent ;
+    :storedForm "deploy" .
+
+arbora:ServiceEndpointMachine_Event_abandon a owl:Class ;
+    rdfs:subClassOf arbora:EndpointEvent ;
+    :storedForm "abandon" .
+
+arbora:ServiceEndpointMachine_Event_verify a owl:Class ;
+    rdfs:subClassOf arbora:EndpointEvent ;
+    :storedForm "verify" .
+
+arbora:ServiceEndpointMachine_Event_fail a owl:Class ;
+    rdfs:subClassOf arbora:EndpointEvent ;
+    :storedForm "fail" .
+
+arbora:ServiceEndpointMachine_Event_drain a owl:Class ;
+    rdfs:subClassOf arbora:EndpointEvent ;
+    :storedForm "drain" .
+
+arbora:ServiceEndpointMachine_Event_resume a owl:Class ;
+    rdfs:subClassOf arbora:EndpointEvent ;
+    :storedForm "resume" .
+
+arbora:ServiceEndpointMachine_Event_retire a owl:Class ;
+    rdfs:subClassOf arbora:EndpointEvent ;
+    :storedForm "retire" .
+
+arbora:ServiceEndpointMachine_E01 a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTransition ;
+    :fromState arbora:EndpointPlanned ;
+    :toState arbora:EndpointDeploying ;
+    :firedBy arbora:ServiceEndpointMachine_Event_deploy .
+
+arbora:ServiceEndpointMachine_E02 a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTransition ;
+    :fromState arbora:EndpointPlanned ;
+    :toState arbora:EndpointRetired ;
+    :firedBy arbora:ServiceEndpointMachine_Event_abandon .
+
+arbora:ServiceEndpointMachine_E03 a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTransition ;
+    :fromState arbora:EndpointDeploying ;
+    :toState arbora:EndpointServing ;
+    :firedBy arbora:ServiceEndpointMachine_Event_verify .
+
+arbora:ServiceEndpointMachine_E04 a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTransition ;
+    :fromState arbora:EndpointDeploying ;
+    :toState arbora:EndpointPlanned ;
+    :firedBy arbora:ServiceEndpointMachine_Event_fail .
+
+arbora:ServiceEndpointMachine_E05 a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTransition ;
+    :fromState arbora:EndpointServing ;
+    :toState arbora:EndpointDraining ;
+    :firedBy arbora:ServiceEndpointMachine_Event_drain .
+
+arbora:ServiceEndpointMachine_E06 a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTransition ;
+    :fromState arbora:EndpointDraining ;
+    :toState arbora:EndpointServing ;
+    :firedBy arbora:ServiceEndpointMachine_Event_resume .
+
+arbora:ServiceEndpointMachine_E07 a owl:Class ;
+    rdfs:subClassOf arbora:EndpointTransition ;
+    :fromState arbora:EndpointDraining ;
+    :toState arbora:EndpointRetired ;
+    :firedBy arbora:ServiceEndpointMachine_Event_retire .

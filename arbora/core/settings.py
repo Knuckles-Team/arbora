@@ -18,7 +18,14 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
 from scion_sdk.config import csv_values
 
 from arbora.core.environment import (
@@ -1104,6 +1111,17 @@ class ArboraConfig(BaseModel):
         if field is None or not isinstance(value, str):
             return value
         return _structured_text(field.annotation, value)
+
+    @model_validator(mode="after")
+    def _resolve_embedding_role_refs(self) -> ArboraConfig:
+        """Replace ``inventory://<kind>/<role>`` base URLs with the serving endpoint (ARBORA-DEPLOY-R604.5)."""
+        from arbora.core.service_endpoints import resolve_model_role_refs
+
+        if isinstance(self.embedding_models, list):
+            self.embedding_models = resolve_model_role_refs(
+                self.embedding_models, self.infra_inventory_path
+            )
+        return self
 
     def __init__(self, **values: Any) -> None:
         if not values:
