@@ -108,6 +108,7 @@ class McpDoor:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
         from fastmcp import Client
 
+        # release-gate: this is arbora's own sandbox door, not a launched fleet release
         async with Client(self.url) as client:
             result = await client.call_tool(tool, dict(arguments), raise_on_error=False)
         data = (

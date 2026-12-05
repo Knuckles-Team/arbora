@@ -13,6 +13,8 @@ from arbora.fleet_tool_call import (
     run_coroutine,
 )
 
+_ACTOR = SimpleNamespace(actor_id="person-1", tenant_id="acme")
+
 
 class _Client:
     def __init__(self, fail: bool = False) -> None:
@@ -43,7 +45,13 @@ def test_arguments_and_decode(style: str, expected: dict) -> None:
     client = _Client()
     result = run_coroutine(
         call_fleet_tool(
-            tool="t", action="list", params={"a": 1}, params_style=style, client=client
+            tool="t",
+            server="s",
+            actor=_ACTOR,
+            action="list",
+            params={"a": 1},
+            params_style=style,
+            client=client,
         )
     )
     assert result == {"ok": 1}
@@ -53,7 +61,13 @@ def test_arguments_and_decode(style: str, expected: dict) -> None:
 def test_failure_is_typed_and_hides_arguments() -> None:
     with pytest.raises(FleetToolCallError) as info:
         run_coroutine(
-            call_fleet_tool(tool="t", params={"secret": "v"}, client=_Client(True))
+            call_fleet_tool(
+                tool="t",
+                server="s",
+                actor=_ACTOR,
+                params={"secret": "v"},
+                client=_Client(True),
+            )
         )
     assert "v" not in str(info.value).replace("fleet", "")
 
@@ -63,4 +77,4 @@ def test_unconfigured_server_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path) 
     config.write_text('{"mcpServers": {}}')
     monkeypatch.setenv("MCP_CONFIG", str(config))
     with pytest.raises(FleetToolCallError):
-        run_coroutine(call_fleet_tool(tool="t", server="missing"))
+        run_coroutine(call_fleet_tool(tool="t", server="missing", actor=_ACTOR))

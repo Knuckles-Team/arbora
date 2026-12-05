@@ -552,6 +552,36 @@ class ChildTransport:
             emit=getattr(self._fleet, "actor_audit", lambda _event: None),
         )
 
+    @staticmethod
+    def _with_forward(
+        headers: dict[str, str] | None, cfg: dict
+    ) -> dict[str, str] | None:
+        forward = ChildTransport._forward_credential_headers(cfg)
+        return {**(headers or {}), **forward} if forward else headers
+
+    @staticmethod
+    def _forward_credential_headers(cfg: dict) -> dict[str, str]:
+        """The bearer bound to this child's audience, for a child that opts in.
+
+        A child declaring ``forward_credential: true`` receives a short-lived
+        credential whose audience is its own server name; a call with no
+        verified actor refuses before any connection (ARBORA-IDENTITY-R032.2).
+        """
+        from types import SimpleNamespace
+
+        from arbora.security.actor_context import current_actor
+        from arbora.security.forward_credential import (
+            attach_forward_credential,
+            mint_forward_credential,
+        )
+
+        if cfg.get("forward_credential") is not True:
+            return {}
+        credential = mint_forward_credential(current_actor(), str(cfg.get("name", "")))
+        carrier = SimpleNamespace(transport=SimpleNamespace(headers={}))
+        attach_forward_credential(carrier, credential)
+        return dict(carrier.transport.headers)
+
     async def _reused_credential_headers(self, cfg: dict, url: str) -> dict[str, str]:
         """The one production caller of scoped credential reuse (ARBORA-IDENTITY-R023.2).
 
@@ -593,6 +623,7 @@ class ChildTransport:
         actor_headers = await self._resolve_actor_exchange_bearer(cfg)
         if actor_headers is not None:
             headers = {**(headers or {}), **actor_headers}
+        headers = self._with_forward(headers, cfg)
         oauth_grant = await asyncio.to_thread(self._fleet.oauth_brokers.grant, cfg, url)
         if oauth_grant is not None:
             oauth_bearer_headers, discovery_binding = oauth_grant
@@ -1044,7 +1075,7 @@ class ChildTransport:
 
         if is_remote:
             read_stream, write_stream = await self._open_remote_child_session_streams(
-                cfg, url, explicit_transport, stack
+                {"name": server_name, **cfg}, url, explicit_transport, stack
             )
         else:
             read_stream, write_stream = await self._open_local_child_session_streams(

@@ -568,6 +568,22 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_FORWARD_CREDENTIAL_MODE",
+        "string",
+        "signed_assertion",
+        "ARBORA-IDENTITY-R032",
+        ("arbora.security.forward_credential",),
+        False,
+    ),
+    (
+        "ARBORA_FORWARD_CREDENTIAL_TTL_SECONDS",
+        "int",
+        60,
+        "ARBORA-IDENTITY-R032",
+        ("arbora.security.forward_credential",),
+        False,
+    ),
+    (
         "ARBORA_TENANT_RULES",
         "string",
         None,

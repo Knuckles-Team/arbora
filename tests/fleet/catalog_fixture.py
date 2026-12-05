@@ -67,13 +67,48 @@ def attach_multiplexer_from_fixture(host: Any, path: Path) -> MCPMultiplexer:
     )
 
 
-async def bind_governed_forwarder_fixture(mux: MCPMultiplexer, result: Any) -> Any:
+def _items(servers: tuple[str, ...]) -> tuple[Any, ...]:
+    """One read-only synthetic tool per fixture server."""
+    from arbora.fleet.catalog_items import CatalogItem
+
+    return tuple(
+        CatalogItem(
+            f"fleet:tool:{name}/tool",
+            "tool",
+            "tool",
+            server=name,
+            schema={"type": "object"},
+            annotations={"readOnlyHint": True},
+        )
+        for name in servers
+    )
+
+
+def _delegation(child_calls: bool, mux: MCPMultiplexer, stub: Any) -> Any:
+    """The real multiplexer delegation when children are called, else ``stub``."""
+    from arbora.fleet.gateway_ops import oauth_delegated_call_for_mux
+
+    return {True: oauth_delegated_call_for_mux(mux), False: stub}[child_calls]
+
+
+async def bind_governed_forwarder_fixture(
+    mux: MCPMultiplexer,
+    result: Any,
+    *,
+    servers: tuple[str, ...] = ("synthetic",),
+    child_calls: bool = False,
+    session: Any = "fixture:session",
+) -> Any:
     """Bind real invoke/gateway code to explicit synthetic read authorities.
 
     Only child transport, audit, identity refresh and durable-owner ports are
     fixture doubles. No production authority is supplied by this helper.
+    ``child_calls`` routes the gateway's delegated call through the real
+    multiplexer child transport (one tool per ``servers`` entry) instead of
+    answering from ``result``; ``session`` is the caller's verified session.
     """
     from contextlib import asynccontextmanager
+    from operator import attrgetter
     from types import SimpleNamespace
 
     from fastmcp import FastMCP
@@ -85,9 +120,12 @@ async def bind_governed_forwarder_fixture(mux: MCPMultiplexer, result: Any) -> A
     from arbora.api.ops.fleet import handle_fleet_call, operations
     from arbora.api.policy import PolicyGate
     from arbora.api.registry import Registry, Surface
-    from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
+    from arbora.fleet.catalog_items import FleetCatalog
     from arbora.fleet.fleet_loader import make_governed_tool_mount
-    from arbora.fleet.gateway_ops import FleetGateway, tool_for_multiplexer_ops
+    from arbora.fleet.gateway_ops import (
+        FleetGateway,
+        tool_for_multiplexer_ops,
+    )
     from arbora.fleet.multiplexer_ops import MultiplexerOps
     from arbora.fleet.session_loads import SessionLoads
     from arbora.mcp_server.registration import (
@@ -114,17 +152,10 @@ async def bind_governed_forwarder_fixture(mux: MCPMultiplexer, result: Any) -> A
         credential_kind="session",
         policy_revision="fixture:v1",
         request_id="fixture:request",
-        session="fixture:session",
+        session=session,
     )
     state = SimpleNamespace(caller=caller, result=result, dispatches=[], child_calls=[])
-    item = CatalogItem(
-        "fleet:tool:synthetic/tool",
-        "tool",
-        "tool",
-        server="synthetic",
-        schema={"type": "object"},
-        annotations={"readOnlyHint": True},
-    )
+    items = _items(servers)
     mcp = FastMCP("governed-fixture")
     registry = Registry(operations())
     policy = PolicyGate(mode="none")
@@ -133,15 +164,15 @@ async def bind_governed_forwarder_fixture(mux: MCPMultiplexer, result: Any) -> A
         return True
 
     async def source():
-        return (item,)
+        return items
 
     async def bound_invoke(op, params, current, surface):
         return await invoke(
             op, params, current, Surface(surface), services=state.services
         )
 
-    def native_name(_item):
-        return "synthetic__tool"
+    def native_name(item):
+        return f"{item.server}__tool"
 
     ops = MultiplexerOps(
         catalog=FleetCatalog([source], allowed),
@@ -153,10 +184,10 @@ async def bind_governed_forwarder_fixture(mux: MCPMultiplexer, result: Any) -> A
         invoke=bound_invoke,
         health=lambda: {},
         native_name=native_name,
-        session_key_for=lambda current: current.session,
+        session_key_for=lambda _current: "fixture:session",
     )
 
-    async def delegated(server, tool, arguments, current):
+    async def stub_delegated(server, tool, arguments, current):
         assert current.principal == caller.principal
         state.child_calls.append((server, tool, arguments))
         if state.result.is_error:
@@ -166,7 +197,7 @@ async def bind_governed_forwarder_fixture(mux: MCPMultiplexer, result: Any) -> A
     gateway = FleetGateway(
         tool_for=tool_for_multiplexer_ops(ops),
         policy_check=allowed,
-        delegated_call=delegated,
+        delegated_call=_delegation(child_calls, mux, stub_delegated),
         catalog_ops=ops,
         confirming_tools=ConfirmingTools(),
     )
@@ -228,7 +259,7 @@ async def bind_governed_forwarder_fixture(mux: MCPMultiplexer, result: Any) -> A
         invoke=invoke,
         windows=SubsystemWindows(),
     )
-    state.binding = FleetMCPBinding(projection, ops, lambda current: current.session)
+    state.binding = FleetMCPBinding(projection, ops, lambda _current: "fixture:session")
     await register_mcp_tools(mcp, mux, state.binding)
-    await ops.load(caller, items=[item.id])
+    await ops.load(caller, items=list(map(attrgetter("id"), items)))
     return state

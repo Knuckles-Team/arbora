@@ -344,10 +344,10 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T180 [US1] ARBORA-IDENTITY-R031.1 One registrar port with a realm admin adapter and a dynamic registration adapter
 - [x] T181 [US1] ARBORA-IDENTITY-R031.2 The supervisor and the provisioner build the registrar through one factory
 - [x] T182 [US1] ARBORA-IDENTITY-R031.3 Prove convergence through either registrar
-- [ ] T183 [US1] ARBORA-IDENTITY-R032 A forwarded fleet call carries an audience-scoped credential (rollup)
-- [ ] T184 [US1] ARBORA-IDENTITY-R032.1 Mint one audience-bound credential per forwarded call
-- [ ] T185 [US1] ARBORA-IDENTITY-R032.2 Every fleet call path attaches the forward credential
-- [ ] T186 [US1] ARBORA-IDENTITY-R032.3 Prove forwarding is audience-scoped end to end
+- [x] T183 [US1] ARBORA-IDENTITY-R032 A forwarded fleet call carries an audience-scoped credential (rollup)
+- [x] T184 [US1] ARBORA-IDENTITY-R032.1 Mint one audience-bound credential per forwarded call
+- [x] T185 [US1] ARBORA-IDENTITY-R032.2 Every fleet call path attaches the forward credential
+- [x] T186 [US1] ARBORA-IDENTITY-R032.3 Prove forwarding is audience-scoped end to end
 - [x] T187 [US1] ARBORA-IDENTITY-R033 Tenant resolution from IdP claims is configured (rollup)
 - [x] T188 [US1] ARBORA-IDENTITY-R033.1 Ordered tenant rules replace the fixed claim key list
 - [x] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
