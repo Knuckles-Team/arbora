@@ -18,14 +18,29 @@ OP = metrics.operations()[0]
 QUERY: dict[str, Any] = {"technique": "rerank", "arm": "a", "config_digest": "c" * 8}
 
 
+EVIDENCE: dict[str, Any] = {
+    "accounting_version": 1,
+    "observation_interval": {"start_ms": 0, "end_ms": 10},
+    "index_watermark_ms": None,
+    "source_coverage": {"expected_runs": 3, "recorded_runs": 3},
+    "next_cursor": None,
+}
+
+
 def _answer(params: Any) -> dict[str, Any]:
     query = params["request"]["query"]
     if query == "score":  # no solved run reports a score
-        return {"query": query, "groups": [], "abstained": "NO_MEASUREMENTS"}
+        return {
+            "query": query,
+            "groups": [],
+            "abstained": "NO_MEASUREMENTS",
+            **EVIDENCE,
+        }
     value = {"latency": 120.0, "cost": 0.25}[query]
     return {
         "query": query,
         "groups": [{"key": "all", "value": value, "trace_count": 3}],
+        **EVIDENCE,
     }
 
 
@@ -77,6 +92,7 @@ async def test_projection_forwards_caller_scope_and_keeps_abstention(
         "query": "score",
         "groups": [],
         "abstained": "NO_MEASUREMENTS",
+        **EVIDENCE,
     }
     assert [s[0] for s in client.sent] == ["RunMetrics"] * 3
     for _method, sent, graph, _key in client.sent:

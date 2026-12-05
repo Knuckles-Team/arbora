@@ -99,6 +99,7 @@ from tests.api._meeting_fakes import (  # noqa: E402
     provider,
 )
 
+SEAL = "5" * 64
 OPS = {op.id: op for op in meetings.operations()}
 ALLOWED = {"allowed": True, "policy_revision": "p1", "admission_id": "a1"}
 
@@ -113,23 +114,28 @@ def segment(sequence: int, **changes: Any) -> dict[str, Any]:
     }
 
 
+def _without(answer: dict[str, Any], omit: tuple[str, ...]) -> dict[str, Any]:
+    return {k: v for k, v in answer.items() if k not in omit}
+
+
 def transcript_engine(monkeypatch, events, *, last=None, digest=None):
     """The built ``MeetingTranscriptRead`` as a structural engine double."""
     engine = EngineDouble(monkeypatch)
-    state = {"events": events, "last": last, "digest": digest}
+    state = {"events": events, "last": last, "digest": digest, "context": 0, "omit": ()}
 
     def read(params):
         asked = params["request"]
         rows = [e for e in state["events"] if e["sequence"] > asked["after_seq"]]
         newest = max((e["sequence"] for e in state["events"]), default=0)
-        return {
+        answer = {
             "meeting_id": asked["meeting_id"],
             "events": rows[: asked["limit"]],
             "last_sequence": state["last"] if state["last"] is not None else newest,
             "transcript_revision": newest,
-            "context_revision": 0,
+            "context_revision": state["context"],
             "finalization_digest": state["digest"],
         }
+        return _without(answer, state["omit"])
 
     engine.serve("MeetingTranscriptRead", read, sender=SENDERS)
     engine.install(meetings)
@@ -170,7 +176,7 @@ async def test_corrections_gaps_and_finalization_are_ordered(monkeypatch) -> Non
     state["events"] = [segment(1, **seal), segment(3)]
     assert [e["sequence"] for e in (await subscribe())["events"]] == []
     state["events"] = [segment(n) for n in (1, 2, 3, 4)] + [segment(5, **seal)]
-    state["digest"] = "seal"
+    state["digest"] = SEAL
     done = await subscribe(cursor=3)
     assert [e["sequence"] for e in done["events"]] == [4, 5]
     assert done["gap"] is None and done["finalized"] is True
@@ -386,7 +392,7 @@ def test_ordered_corrections_finalization_and_provider_routes(monkeypatch) -> No
 
     def finish():
         state["events"] += [segment(3, op="finalize", finalization_digest="seal")]
-        state["digest"] = "seal"
+        state["digest"] = SEAL
 
     app, polls = stream_app(monkeypatch, OPS, [correct, finish])
     with TestClient(app).websocket_connect("/ws/meetings/m1/transcript") as socket:
@@ -428,3 +434,30 @@ def test_stream_reports_a_gap_and_closes_on_refusals(monkeypatch) -> None:
         with pytest.raises(WebSocketDisconnect) as closed:
             socket.receive_json()
         assert closed.value.code == 4401
+
+
+@pytest.mark.spec("ARBORA-OPS-R980")
+async def test_transcript_page_carries_transcript_and_context_revisions(
+    monkeypatch,
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    _, state = transcript_engine(monkeypatch, [segment(1), segment(2)])
+    page = await subscribe()
+    assert page["transcript_revision"] == 2 and page["context_revision"] == 0
+    assert page["finalization_digest"] is None
+    # The revisions and the seal digest are copied from the engine answer, not computed.
+    state["context"], state["digest"] = 7, SEAL
+    sealed = await subscribe()
+    assert (sealed["transcript_revision"], sealed["context_revision"]) == (2, 7)
+    assert sealed["finalization_digest"] == SEAL
+    # An answer without either revision, or with a malformed digest, refuses.
+    for omit in (("transcript_revision",), ("context_revision",)):
+        state["omit"] = omit
+        with pytest.raises(OperationRefused) as unavailable:
+            await subscribe()
+        assert unavailable.value.code == "UNAVAILABLE"
+    state["omit"], state["digest"] = (), "SEAL"
+    with pytest.raises(OperationRefused) as malformed:
+        await subscribe()
+    assert malformed.value.code == "UNAVAILABLE"

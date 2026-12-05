@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, Literal
@@ -408,9 +409,30 @@ def transcript_events(
     return sorted(events, key=lambda e: e.sequence), last
 
 
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def sealed_revisions(answer: Mapping[str, Any]) -> dict[str, Any]:
+    """The engine's revisions and seal digest, copied unchanged (ARBORA-OPS-R980).
+
+    Either revision missing or malformed, or a digest that is not 64 lowercase hex characters,
+    refuses ``UNAVAILABLE``; nothing is defaulted.
+    """
+    digest = answer.get("finalization_digest")
+    revisions = {
+        key: answer.get(key) for key in ("transcript_revision", "context_revision")
+    }
+    if any(type(value) is not int or value < 0 for value in revisions.values()):
+        raise unavailable("the engine transcript carries no sealed revisions")
+    if digest is not None and not (isinstance(digest, str) and _HEX64.match(digest)):
+        raise unavailable("the engine transcript seal digest is invalid")
+    return {**revisions, "finalization_digest": digest}
+
+
 def transcript_page(answer: Any, request: TranscriptSubscribeParams) -> dict[str, Any]:
     """Order by sequence; withhold past a gap; ``finalized`` only when contiguous."""
     events, last = transcript_events(answer, request)
+    sealed = sealed_revisions(answer)
     delivered, missing = _contiguous(events, request.cursor)
     complete = missing is None and bool(answer.get("finalization_digest"))
     delivered = [e for e in delivered if complete or e.finalization_digest is None]
@@ -421,6 +443,7 @@ def transcript_page(answer: Any, request: TranscriptSubscribeParams) -> dict[str
         "events": [e.model_dump(mode="json") for e in delivered],
         "gap": None if missing is None else {"after": cursor, "missing": missing},
         "finalized": complete and cursor == last,
+        **sealed,
     }
 
 

@@ -10,12 +10,19 @@ one it reads the tenant's engine usage ledger rollup for a time window
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
@@ -209,6 +216,9 @@ class UsageIndexQuery(_common.Params):
     technique: str | None = _FILTER
     arm: str | None = _FILTER
     config_digest: str | None = _FILTER
+    #: One page of groups, ordered by key (ARBORA-OPS-R982).
+    limit: int = Field(default=100, ge=1, le=500)
+    cursor: str | None = Field(default=None, min_length=1, max_length=512)
 
     @model_validator(mode="after")
     def _window_is_a_nonempty_pair(self) -> UsageIndexQuery:
@@ -243,9 +253,10 @@ def run_metrics_request(context: Any, params: Mapping[str, Any]) -> dict[str, An
             "start_ms": params["window_start_ms"],
             "end_ms": params["window_end_ms"],
         }
-    for name in ("technique", "arm", "config_digest"):
+    for name in ("technique", "arm", "config_digest", "cursor"):
         if params.get(name) is not None:
             request[name] = params[name]
+    request["limit"] = params.get("limit", 100)
     return request
 
 
@@ -261,13 +272,46 @@ async def run_metrics_answer(context: Any, params: Mapping[str, Any]) -> dict[st
     answer = await engine_send(
         context, INDEX_METHOD, {"request": run_metrics_request(context, params)}
     )
+    if not _valid_metrics_answer(answer):
+        raise unavailable("engine result malformed")
+    return dict(answer)
+
+
+class _Interval(_common.Params):
+    start_ms: int = Field(ge=0, strict=True)
+    end_ms: int = Field(ge=0, strict=True)
+
+
+class _Coverage(_common.Params):
+    expected_runs: int = Field(ge=0, strict=True)
+    recorded_runs: int = Field(ge=0, strict=True)
+
+
+class _AccountingEvidence(_common.Params):
+    """The evidence every answer carries (ARBORA-OPS-R982); a missing field is malformed."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    accounting_version: int = Field(ge=1, strict=True)
+    observation_interval: _Interval
+    index_watermark_ms: int | None = Field(strict=True)
+    source_coverage: _Coverage
+    next_cursor: str | None
+
+
+def _valid_metrics_answer(answer: Any) -> bool:
+    """The groups, abstention and accounting evidence of one engine page."""
     if (
         not isinstance(answer, Mapping)
         or not isinstance(answer.get("groups"), list)
         or not isinstance(answer.get("abstained"), (str, type(None)))
     ):
-        raise unavailable("engine result malformed")
-    return dict(answer)
+        return False
+    try:
+        _AccountingEvidence.model_validate(dict(answer))
+    except ValidationError:
+        return False
+    return True
 
 
 async def handle_usage_index_query(
@@ -277,8 +321,60 @@ async def handle_usage_index_query(
     return {"value": await run_metrics_answer(context, params)}
 
 
+#: The engine method that publishes the usage query limit (MEDULLA-ORCH-VOCAB-R820.3).
+USAGE_LIMITS_METHOD = "UsageLiveLimits"
+
+
+class UsageLimitsParams(_common.Params):
+    pass
+
+
+class UsageLiveLimits(_common.Params):
+    """The owner's measured usage query limit; nothing here is defaulted."""
+
+    profile_revision: int = Field(gt=0, strict=True)
+    contract_revision: str = Field(min_length=1, max_length=128)
+    workload: str = Field(min_length=1, max_length=512)
+    dataset_rows: int = Field(gt=0, strict=True)
+    query_p95_ms: float = Field(gt=0)
+    unit: str = Field(min_length=1, max_length=64)
+    measurement_boundary: str = Field(min_length=1, max_length=512)
+
+    @field_validator("query_p95_ms", mode="before")
+    @classmethod
+    def _finite_number(cls, value: Any) -> float:
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError("limit must be a finite number")
+        return float(value)
+
+
+class UsageLimitsResult(_common.Params):
+    value: UsageLiveLimits
+
+
+async def handle_usage_limits_read(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Forward the engine's usage query limit after one shape check, or refuse."""
+    answer = await engine_send(context, USAGE_LIMITS_METHOD, {})
+    try:
+        limits = UsageLiveLimits.model_validate(answer)
+    except ValidationError:
+        raise unavailable("engine usage limits are missing or invalid") from None
+    return {"value": limits.model_dump(mode="json")}
+
+
 def operations() -> tuple[OpSpec, ...]:
     return (
+        _common.build_tenant_read_op(
+            op_id="usage.limits.read",
+            summary="Show the owner's measured usage query limit",
+            examples=("show the usage query limit",),
+            params=UsageLimitsParams,
+            result=UsageLimitsResult,
+            handler="arbora.api.ops.usage.handle_usage_limits_read",
+            scope="usage:read",
+        ),
         _common.build_tenant_read_op(
             op_id="usage.index.query",
             summary="Measure cost, tokens, latency or score over the run traces",
@@ -306,6 +402,8 @@ __all__ = [
     "UsageIndexProjection",
     "UsageIndexQuery",
     "handle_usage_index_query",
+    "handle_usage_limits_read",
+    "UsageLiveLimits",
     "run_metrics_answer",
     "run_metrics_request",
     "SessionUsageView",
