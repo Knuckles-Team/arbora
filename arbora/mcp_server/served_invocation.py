@@ -142,6 +142,21 @@ def _with_a2a_fork(
     return {**bindings, "a2a_fork": ForkRuns()}
 
 
+def _with_workstream_tools(
+    bindings: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """Bind the workstream tool set holder (ARBORA-HARNESS-PLUGINS-R017).
+
+    ``workstream.attach`` and the multiplexer share it; the fleet composition
+    binds the multiplexer end once the gateway exists.
+    """
+    if bindings is None or "workstream_tool_loader" in bindings:
+        return bindings
+    from arbora.fleet.workstream_tools import WorkstreamTools
+
+    return {**bindings, "workstream_tool_loader": WorkstreamTools()}
+
+
 def _fork_port(bindings: Mapping[str, Any] | None) -> Any:
     """The composed fork port, which the A2A application binds once mounted."""
     return dict(bindings or {}).get("a2a_fork")
@@ -747,6 +762,7 @@ def compose_served_invocation(
         }
     bindings = _with_a2a_peer_transport(bindings)
     bindings = _with_a2a_fork(bindings)
+    bindings = _with_workstream_tools(bindings)
     bindings = _with_finance_read_port(bindings)
     bindings = _with_market_compute_port(bindings)
     bindings = _with_meeting_summarizer(bindings)

@@ -182,6 +182,12 @@ async def _owned_workstream(context: Any, key: str) -> dict[str, Any]:
 class ToolLoader(Protocol):
     """The door's dynamic loader: the current state of one connector tool for a caller."""
 
+    def note_attached(self, caller: Any, harness_session_id: str) -> None:
+        """Remember which harness session the caller attached, for recording."""
+
+    def forget(self, caller: Any, harness_session_id: str) -> None:
+        """Forget it when the session detaches."""
+
     async def resolve(
         self, context: Any, server: str, tool: str
     ) -> Mapping[str, str] | None:
@@ -196,6 +202,15 @@ def _merge_tools(
     kept = [t for t in held if (t["server"], t["tool"]) not in fresh]
     added = [{**t, "loaded_at_ms": now} for t in new]
     return [*kept, *added][-MAX_TOOLS:]
+
+
+def _tool_loader(context: Any, method: str, harness_session_id: str) -> None:
+    """Tell the composed tool-set holder, when there is one, about this session."""
+    loader: ToolLoader | None = getattr(context, "services", {}).get(
+        "workstream_tool_loader"
+    )
+    if loader is not None:
+        getattr(loader, method)(context.caller, harness_session_id)
 
 
 async def _restored_tools(
@@ -260,6 +275,7 @@ async def handle_attach(
     existing = await _node(context, session)
     if existing is not None and existing.get("principal") != principal:
         raise _not_found()
+    _tool_loader(context, "note_attached", params["harness_session_id"])
     state = AttachmentState(existing.get("state", "detached")) if existing else None
     now = clock_ms()
     workstream = await _node(context, key)
@@ -460,6 +476,7 @@ async def handle_detach(
     session = await _node(context, node_id)
     if session is None or session.get("principal") != principal:
         raise _not_found()
+    _tool_loader(context, "forget", params["harness_session_id"])
     if AttachmentState(session.get("state", "detached")) is AttachmentState.DETACHED:
         return {"value": {"status": "detached"}}
     transition(AttachmentState.ATTACHED, AttachmentEvent.DETACH)

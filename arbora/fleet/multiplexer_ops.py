@@ -294,7 +294,27 @@ class MultiplexerOps:
             or await self._callable_item(item, caller) is not True
         ):
             raise PermissionError("fleet call denied by policy")
+        # A call is a use of the tool: the attached workstream keeps it (R017.1).
+        await self._record_loaded_tools(caller, [item])
         return item
+
+    async def tool_status(self, caller: Any, server: str, tool: str) -> dict[str, str]:
+        """One tool as the caller may load it now: ``ok`` with its digest, ``gone`` or ``denied``."""
+        await self._prime((server,))
+        item = await self._tool_item(server, tool)
+        if item is None and self._refresh is not None:
+            await self._refresh((server,))
+            item = await self._tool_item(server, tool)
+        if item is None:
+            return {"status": "gone"}
+        scopes = getattr(caller, "effective_scopes", frozenset())
+        if not item.required_scopes <= scopes or not await self._loadable(item, caller):
+            return {"status": "denied"}
+        return {
+            "status": "ok",
+            "item": item.id,
+            "schema_digest": "sha256:" + _schema_digest(item),
+        }
 
     async def _tool_item(self, server: str, tool: str) -> CatalogItem | None:
         item = await self.catalog._raw_get(f"fleet:tool:{server}/{tool}")

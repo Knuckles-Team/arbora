@@ -257,6 +257,7 @@ def compose_multiplexer_ops(
     coverage_endpoints: CoverageEndpoints | None = None,
     unadmitted_servers: UnadmittedServers | None = None,
     tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
+    tool_recorder: Callable[[Any, list[dict[str, str]]], Awaitable[None]] | None = None,
 ) -> MultiplexerOps:
     """Build one operation service without claiming the MCP cutover is wired.
 
@@ -327,4 +328,5 @@ def compose_multiplexer_ops(
         pack_rejections=pack_rejections,
         served_unadmitted=lambda: source.unadmitted_served,
         tool_ranker=tool_ranker,
+        tool_recorder=tool_recorder,
     )

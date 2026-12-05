@@ -26,6 +26,12 @@ class Loader:
     def __init__(self, current: Mapping[tuple[str, str], Any]) -> None:
         self.current = dict(current)
 
+    def note_attached(self, _caller: Any, _session: str) -> None:
+        return None
+
+    def forget(self, _caller: Any, _session: str) -> None:
+        return None
+
     async def resolve(self, _context: Any, server: str, name: str) -> Any:
         return self.current.get((server, name))
 
@@ -218,3 +224,73 @@ async def test_a_multiplexer_load_hands_its_tools_to_the_recorder() -> None:
     # Only the tool is handed over, with a sha256 digest of its schema.
     assert [(t["server"], t["tool"]) for t in seen[0]] == [("s", "read")]
     assert seen[0][0]["schema_digest"].startswith("sha256:")
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R017.3")
+async def test_a_served_session_records_a_tool_and_a_later_attach_restores_it(
+    graph: Graph,
+) -> None:
+    """The real invoke pipeline, multiplexer and holder: attach, call a tool, attach again."""
+    from dataclasses import replace
+
+    from arbora.api.invoke import invoke
+    from arbora.api.ops.fleet import operations as fleet_operations
+    from arbora.api.registry import Registry, Surface
+    from arbora.fleet.workstream_tools import WorkstreamTools
+    from arbora.mcp_server.fleet_composition import session_key
+    from tests.fleet._pin_harness import caller_for, harness
+
+    state = await harness()
+    holder = WorkstreamTools()
+    holder.bind(state.ops, _bound_invoke(state), session_key)
+    state.ops._tool_recorder = holder.record
+    registry = Registry([*fleet_operations(), *ws.operations()])
+
+    async def dispatch(op: Any, params: Any, context: Any) -> Any:
+        handler = getattr(ws, op.binding.handler.rpartition(".")[2])
+        return await handler(context, params, op)
+
+    runtime = state.services.runtime
+    runtime.bindings = {**runtime.bindings, "workstream_tool_loader": holder}
+    runtime.dispatch = dispatch
+    services = replace(state.services, registry=registry)
+    state.services_ws = services
+    alice = caller_for(
+        ("mcp:discover", "mcp:delegate", "data:read", "workstream:write")
+    )
+
+    async def write(op: str, params: dict[str, Any], key: str) -> Any:
+        result = await invoke(
+            op, params, alice, Surface.MCP, services=services, idempotency_key=key
+        )
+        assert result.code == "OK", result
+        return result.value
+
+    first = await write("workstream.attach", ATTACH, "k-1")
+    assert first["value"]["tools"] == []
+    # Calling a tool through the gateway records it on the attached workstream.
+    await state.ops.admitted_tool(alice, "s", "read")
+    held = next(n for n in graph.nodes.values() if n.get("tool_set"))["tool_set"]
+    assert [(t["server"], t["tool"]) for t in held] == [("s", "read")]
+    # A later session of the same workstream, in another harness, restores it.
+    second = await write(
+        "workstream.attach",
+        {**ATTACH, "harness": "opencode", "harness_session_id": "oc-9"},
+        "k-2",
+    )
+    assert [(t["server"], t["tool"]) for t in second["value"]["tools"]] == [
+        ("s", "read")
+    ]
+    assert second["value"]["dropped"] == []
+    assert "fleet:tool:s/read" in state.ops.sessions.loaded(session_key(alice))
+
+
+def _bound_invoke(state: Any) -> Any:
+    async def bound(op: str, params: Any, caller: Any, surface: Any, **kw: Any) -> Any:
+        from arbora.api.invoke import invoke
+
+        return await invoke(
+            op, params, caller, surface, services=state.services_ws, **kw
+        )
+
+    return bound

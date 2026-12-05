@@ -235,6 +235,14 @@ def tool_ranker_for(
     )
 
 
+def _workstream_tools(services: Any) -> Any:
+    """The composed tool-set holder, or an unattached one when the host binds none."""
+    from arbora.fleet.workstream_tools import WorkstreamTools
+
+    bindings = getattr(services.runtime, "bindings", {})
+    return bindings.get("workstream_tool_loader") or WorkstreamTools()
+
+
 def bind_fleet_gateway(
     late: LateFleetGateway,
     *,
@@ -273,6 +281,7 @@ def bind_fleet_gateway(
     async def bound_invoke(op: str, params: Any, caller: Any, surface: Any) -> Any:
         return await invoke(op, params, caller, surface, services=services)
 
+    tools = _workstream_tools(services)
     ops = compose_multiplexer_ops(
         reader=reader,
         mux=mux,
@@ -287,7 +296,10 @@ def bind_fleet_gateway(
         session_key_for=session_key,
         pin_store=_pin_store(services),
         tool_ranker=tool_ranker_for(engine_send, feature_schema, principal),
+        tool_recorder=tools.record,
     )
+    # ARBORA-HARNESS-PLUGINS-R017: loads are recorded on, and restored from, the workstream.
+    tools.bind(ops, bound_invoke, session_key)
 
     async def policy_check(server: str, tool: str, caller: Any) -> bool:
         item = await ops.admitted_tool(caller, server, tool)
