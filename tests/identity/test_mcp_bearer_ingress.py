@@ -32,7 +32,7 @@ def test_mcp_tool_call_verifies_the_bearer_first(
     claims = {"sub": "person:ada", "tenant_id": "tenant:one", "scope": "kg:read"}
     monkeypatch.setattr(ActorContextMiddleware, "_claims", lambda self, context: claims)
 
-    def _engine_refuses(c: Any) -> None:
+    def _engine_refuses(c: Any, config: Any = None) -> None:
         order.append("engine")
         raise RuntimeError("authority")
 

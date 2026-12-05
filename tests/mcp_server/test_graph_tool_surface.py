@@ -30,12 +30,12 @@ def test_surface_serves_intent_contract_and_registers_host_operations(
     monkeypatch.setattr(
         browser_mcp,
         "register_browser_control_tools",
-        lambda target, tools: calls.append(("browser", target, None)),
+        lambda target, tools, browser=None: calls.append(("browser", target, None)),
     )
     monkeypatch.setattr(
         a2a_mcp,
         "register_a2a_tools",
-        lambda mcp, *, service, tool_table, tools=None: calls.append(
+        lambda mcp, *, service, tool_table, tools=None, **_: calls.append(
             ("a2a", mcp, tools)
         ),
     )

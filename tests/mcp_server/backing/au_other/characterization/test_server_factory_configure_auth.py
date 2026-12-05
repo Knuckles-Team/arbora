@@ -248,7 +248,7 @@ def test_unknown_auth_type_refuses():
 def test_jwt_oidc_discovery_fills_missing_jwks_uri(monkeypatch):
     monkeypatch.setattr(
         "arbora.security.oidc_discovery.jwks_uri_for",
-        lambda issuer: f"{issuer}/jwks",
+        lambda issuer, config=None: f"{issuer}/jwks",
     )
     args = _base_args(
         auth_type="jwt",
