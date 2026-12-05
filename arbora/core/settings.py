@@ -172,6 +172,11 @@ class ArboraConfig(BaseModel):
         alias="BOOKMARKS_MAX_EXPORT_ROWS",
         description="Most rows one bookmark export may carry (ARBORA-OPS-R066.3). A request above it is refused LOAD_CAP_EXCEEDED before any engine read.",
     )
+    design_executables: list[str] = Field(
+        default_factory=lambda: [],
+        alias="DESIGN_EXECUTABLES",
+        description="Names of design agent executables the host looks for on its own PATH (ARBORA-OPS-R985). Empty by default, so none is discovered; the browser never probes.",
+    )
     git_bridge_max_pack_bytes: int = Field(
         default=2_147_483_648,
         ge=1_048_576,
