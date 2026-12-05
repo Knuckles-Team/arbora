@@ -1,0 +1,377 @@
+[
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#Machine",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "alpha",
+  "p": "https://knuckles-team.github.io/ontology/core#machineName",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "uuid",
+  "p": "https://knuckles-team.github.io/ontology/core#identityTier",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "active",
+  "p": "https://knuckles-team.github.io/ontology/core#machineLifecycleState",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "compute",
+  "p": "https://knuckles-team.github.io/ontology/core#machineRole",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "build",
+  "p": "https://knuckles-team.github.io/ontology/core#machineRole",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "rack-1",
+  "p": "https://knuckles-team.github.io/ontology/core#machineGroup",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "192.0.2.12",
+  "p": "https://knuckles-team.github.io/ontology/core#machineAddress",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "192.0.2.11",
+  "p": "https://knuckles-team.github.io/ontology/core#machineAddress",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "198.51.100.11",
+  "p": "https://knuckles-team.github.io/ontology/core#managementAddress",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "Debian 13",
+  "p": "https://knuckles-team.github.io/ontology/core#operatingSystem",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "x86_64",
+  "p": "https://knuckles-team.github.io/ontology/core#architecture",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": 137438953472,
+  "p": "https://knuckles-team.github.io/ontology/core#memoryTotalBytes",
+  "s": "urn:machine:uuid:00000000000000000000000000000001"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#CentralProcessor",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:cpu1"
+ },
+ {
+  "o": 1,
+  "p": "https://knuckles-team.github.io/ontology/core#socketIndex",
+  "s": "urn:machine-part:cpu1"
+ },
+ {
+  "o": "Xeon E5-2680",
+  "p": "https://knuckles-team.github.io/ontology/core#model",
+  "s": "urn:machine-part:cpu1"
+ },
+ {
+  "o": 8,
+  "p": "https://knuckles-team.github.io/ontology/core#coreCount",
+  "s": "urn:machine-part:cpu1"
+ },
+ {
+  "o": 16,
+  "p": "https://knuckles-team.github.io/ontology/core#threadCount",
+  "s": "urn:machine-part:cpu1"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#CentralProcessor",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:cpu0"
+ },
+ {
+  "o": 0,
+  "p": "https://knuckles-team.github.io/ontology/core#socketIndex",
+  "s": "urn:machine-part:cpu0"
+ },
+ {
+  "o": "Xeon E5-2680",
+  "p": "https://knuckles-team.github.io/ontology/core#model",
+  "s": "urn:machine-part:cpu0"
+ },
+ {
+  "o": 8,
+  "p": "https://knuckles-team.github.io/ontology/core#coreCount",
+  "s": "urn:machine-part:cpu0"
+ },
+ {
+  "o": 16,
+  "p": "https://knuckles-team.github.io/ontology/core#threadCount",
+  "s": "urn:machine-part:cpu0"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#MemoryModule",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:mem1"
+ },
+ {
+  "o": "DIMM_B1",
+  "p": "https://knuckles-team.github.io/ontology/core#componentSlot",
+  "s": "urn:machine-part:mem1"
+ },
+ {
+  "o": 34359738368,
+  "p": "https://knuckles-team.github.io/ontology/core#capacityBytes",
+  "s": "urn:machine-part:mem1"
+ },
+ {
+  "o": "M2",
+  "p": "https://knuckles-team.github.io/ontology/core#serialNumber",
+  "s": "urn:machine-part:mem1"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#MemoryModule",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:mem0"
+ },
+ {
+  "o": "DIMM_A1",
+  "p": "https://knuckles-team.github.io/ontology/core#componentSlot",
+  "s": "urn:machine-part:mem0"
+ },
+ {
+  "o": 34359738368,
+  "p": "https://knuckles-team.github.io/ontology/core#capacityBytes",
+  "s": "urn:machine-part:mem0"
+ },
+ {
+  "o": "M1",
+  "p": "https://knuckles-team.github.io/ontology/core#serialNumber",
+  "s": "urn:machine-part:mem0"
+ },
+ {
+  "o": "DDR3",
+  "p": "https://knuckles-team.github.io/ontology/core#model",
+  "s": "urn:machine-part:mem0"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#StorageDevice",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:sd0"
+ },
+ {
+  "o": "sda",
+  "p": "https://knuckles-team.github.io/ontology/core#deviceName",
+  "s": "urn:machine-part:sd0"
+ },
+ {
+  "o": "Samsung 860",
+  "p": "https://knuckles-team.github.io/ontology/core#model",
+  "s": "urn:machine-part:sd0"
+ },
+ {
+  "o": 500107862016,
+  "p": "https://knuckles-team.github.io/ontology/core#capacityBytes",
+  "s": "urn:machine-part:sd0"
+ },
+ {
+  "o": "ssd",
+  "p": "https://knuckles-team.github.io/ontology/core#storageMedium",
+  "s": "urn:machine-part:sd0"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#NetworkInterface",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:nic1"
+ },
+ {
+  "o": "eno2",
+  "p": "https://knuckles-team.github.io/ontology/core#interfaceName",
+  "s": "urn:machine-part:nic1"
+ },
+ {
+  "o": "aa:bb:cc:00:00:02",
+  "p": "https://knuckles-team.github.io/ontology/core#macAddress",
+  "s": "urn:machine-part:nic1"
+ },
+ {
+  "o": 1000,
+  "p": "https://knuckles-team.github.io/ontology/core#speedMegabits",
+  "s": "urn:machine-part:nic1"
+ },
+ {
+  "o": "up",
+  "p": "https://knuckles-team.github.io/ontology/core#linkState",
+  "s": "urn:machine-part:nic1"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#NetworkInterface",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:nic0"
+ },
+ {
+  "o": "eno1",
+  "p": "https://knuckles-team.github.io/ontology/core#interfaceName",
+  "s": "urn:machine-part:nic0"
+ },
+ {
+  "o": "aa:bb:cc:00:00:01",
+  "p": "https://knuckles-team.github.io/ontology/core#macAddress",
+  "s": "urn:machine-part:nic0"
+ },
+ {
+  "o": 1000,
+  "p": "https://knuckles-team.github.io/ontology/core#speedMegabits",
+  "s": "urn:machine-part:nic0"
+ },
+ {
+  "o": "up",
+  "p": "https://knuckles-team.github.io/ontology/core#linkState",
+  "s": "urn:machine-part:nic0"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#NetworkBond",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:bond0"
+ },
+ {
+  "o": "bond0",
+  "p": "https://knuckles-team.github.io/ontology/core#bondName",
+  "s": "urn:machine-part:bond0"
+ },
+ {
+  "o": "802.3ad",
+  "p": "https://knuckles-team.github.io/ontology/core#bondMode",
+  "s": "urn:machine-part:bond0"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#ManagementController",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:bmc"
+ },
+ {
+  "o": "aa:bb:cc:00:01:01",
+  "p": "https://knuckles-team.github.io/ontology/core#controllerId",
+  "s": "urn:machine-part:bmc"
+ },
+ {
+  "o": "198.51.100.11",
+  "p": "https://knuckles-team.github.io/ontology/core#managementAddress",
+  "s": "urn:machine-part:bmc"
+ },
+ {
+  "o": "2.65",
+  "p": "https://knuckles-team.github.io/ontology/core#firmwareVersion",
+  "s": "urn:machine-part:bmc"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#ProbeSnapshot",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:pr1"
+ },
+ {
+  "o": "management",
+  "p": "https://knuckles-team.github.io/ontology/core#probeKind",
+  "s": "urn:machine-part:pr1"
+ },
+ {
+  "o": "fan-manager-mcp",
+  "p": "https://knuckles-team.github.io/ontology/core#connector",
+  "s": "urn:machine-part:pr1"
+ },
+ {
+  "o": "fan_manager_ipmi_inventory",
+  "p": "https://knuckles-team.github.io/ontology/core#tool",
+  "s": "urn:machine-part:pr1"
+ },
+ {
+  "o": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "p": "https://knuckles-team.github.io/ontology/core#probeDigest",
+  "s": "urn:machine-part:pr1"
+ },
+ {
+  "o": "2026-12-01T00:00:00.000Z",
+  "p": "https://knuckles-team.github.io/ontology/core#observedAt",
+  "s": "urn:machine-part:pr1"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#ProbeSnapshot",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:pr0"
+ },
+ {
+  "o": "system",
+  "p": "https://knuckles-team.github.io/ontology/core#probeKind",
+  "s": "urn:machine-part:pr0"
+ },
+ {
+  "o": "tunnel-manager-mcp",
+  "p": "https://knuckles-team.github.io/ontology/core#connector",
+  "s": "urn:machine-part:pr0"
+ },
+ {
+  "o": "tm_system_get_hardware",
+  "p": "https://knuckles-team.github.io/ontology/core#tool",
+  "s": "urn:machine-part:pr0"
+ },
+ {
+  "o": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "p": "https://knuckles-team.github.io/ontology/core#probeDigest",
+  "s": "urn:machine-part:pr0"
+ },
+ {
+  "o": "2026-12-01T00:00:00.000Z",
+  "p": "https://knuckles-team.github.io/ontology/core#observedAt",
+  "s": "urn:machine-part:pr0"
+ },
+ {
+  "o": "https://knuckles-team.github.io/ontology/core#MachineLifecycleTransitionRecord",
+  "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "s": "urn:machine-part:tr0"
+ },
+ {
+  "o": "commissioned",
+  "p": "https://knuckles-team.github.io/ontology/core#previousState",
+  "s": "urn:machine-part:tr0"
+ },
+ {
+  "o": "active",
+  "p": "https://knuckles-team.github.io/ontology/core#nextState",
+  "s": "urn:machine-part:tr0"
+ },
+ {
+  "o": "H01",
+  "p": "https://knuckles-team.github.io/ontology/core#appliedEdgeId",
+  "s": "urn:machine-part:tr0"
+ },
+ {
+  "o": "Ready",
+  "p": "https://knuckles-team.github.io/ontology/core#firedByEvent",
+  "s": "urn:machine-part:tr0"
+ },
+ {
+  "o": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "p": "https://knuckles-team.github.io/ontology/core#evidenceDigest",
+  "s": "urn:machine-part:tr0"
+ },
+ {
+  "o": "2026-12-01T00:00:00.000Z",
+  "p": "https://knuckles-team.github.io/ontology/core#observedAt",
+  "s": "urn:machine-part:tr0"
+ },
+ {
+  "o": "urn:machine-part:nic0",
+  "p": "https://knuckles-team.github.io/ontology/core#bondMember",
+  "s": "urn:machine-part:bond0"
+ },
+ {
+  "o": "urn:machine-part:nic1",
+  "p": "https://knuckles-team.github.io/ontology/core#bondMember",
+  "s": "urn:machine-part:bond0"
+ }
+]

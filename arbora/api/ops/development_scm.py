@@ -131,7 +131,7 @@ async def admit_actor(
 async def _call_connector(
     context: Any, server: str, tool: str, arguments: dict[str, Any]
 ) -> Any:
-    from arbora.api.ops.research import FleetCaller
+    from arbora.api.ops._common import FleetCaller
 
     return await FleetCaller(context).call(server, tool, arguments)
 
