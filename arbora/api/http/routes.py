@@ -208,9 +208,9 @@ def make_endpoint(
                     )
                 else:
                     caller = await authenticate(request)
-            except HTTPAuthenticationError:
+            except HTTPAuthenticationError as refusal:
                 return error_response(
-                    "UNAUTHENTICATED", digest=services.registry.digest, op=op.id
+                    refusal.code, digest=services.registry.digest, op=op.id
                 )
             except IdentityUnavailable:
                 return error_response(

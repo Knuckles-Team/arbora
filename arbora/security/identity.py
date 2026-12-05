@@ -36,13 +36,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from .tenant_rules import tenant_for
+
 # Claim keys, grouped by the concept they carry. Read ALL of them (union) so a
 # token from any provider resolves — never branch on provider.
 _SUBJECT_KEYS = ("sub", "client_id", "azp")
 _ROLE_KEYS = ("roles", "role")  # generic / Okta custom "roles" claim
 _SCOPE_KEYS = ("scope", "scp")  # OAuth2 scopes → capabilities
 _GROUP_KEYS = ("groups", "group")  # Okta default + Keycloak group-membership mapper
-_TENANT_KEYS = ("tenant_id", "tenant", "org_id", "tid", "org")
 
 
 def _as_str_list(value: Any) -> list[str]:
@@ -169,7 +170,7 @@ def normalize_identity(claims: Mapping[str, Any]) -> NormalizedIdentity:
     for key in _GROUP_KEYS:
         groups.extend(_normalize_group_name(g) for g in _as_str_list(claims.get(key)))
 
-    tenant = next((str(claims[k]) for k in _TENANT_KEYS if claims.get(k)), "")
+    tenant = tenant_for(claims)
     email = claims.get("email")
 
     return NormalizedIdentity(

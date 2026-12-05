@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from arbora.core.environment import read_env
+from arbora.security.tenant_rules import configured_rules
 
 ISSUER_ENV = "ARBORA_IDENTITY_ISSUER"
 TENANT_ENV = "ARBORA_IDENTITY_TENANT"
@@ -40,7 +41,11 @@ def _text(name: str) -> str | None:
 
 
 def identity_deployment() -> IdentityDeployment:
-    """Read the three names afresh; nothing is cached."""
+    """Read the three names afresh; nothing is cached.
+
+    An invalid ``ARBORA_TENANT_RULES`` refuses here, at start (ARBORA-IDENTITY-R033.1).
+    """
+    configured_rules()
     return IdentityDeployment(
         issuer=_text(ISSUER_ENV),
         tenant=_text(TENANT_ENV),

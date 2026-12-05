@@ -72,6 +72,32 @@ arbora identity reconcile
 
 It prints one JSON line with `state`, `code`, `items` and `changed`. It exits `0` when the contract has converged, `1` when it is degraded, and `2` when `ARBORA_IDENTITY_CLIENT_CONTRACT` is not set. Do not keep a separate provisioning script with its own copy of the client definition.
 
+## External identity provider
+
+A provider that carries the tenant in a group name, a namespaced claim or a path claim
+needs one setting: `ARBORA_TENANT_RULES`, a JSON list tried in order. Each rule has a
+`kind` and a `value`.
+
+| kind | value | tenant |
+|------|-------|--------|
+| `claim` | a claim name, or a JSON pointer such as `/https:~1~1idp.example~1ns/tenant` | the claim's value |
+| `group_prefix` | a prefix such as `tenant:` | the first matching group, prefix removed |
+| `group_regex` | a pattern with exactly one capture group | the capture of the first matching group |
+
+```json
+[{"kind":"group_prefix","value":"tenant:"},{"kind":"claim","value":"org"}]
+```
+
+Left unset, the tenant is read from `tenant_id`, `tenant`, `org_id`, `tid` or `org`, the
+first present winning, and a caller with none has an empty tenant. A configured list is
+strict. A tenant is 1 to 128 characters of `A-Z a-z 0-9 . _ : -`. Refusals are HTTP 403:
+
+- `TENANT_UNRESOLVED`: no rule yielded a tenant.
+- `TENANT_AMBIGUOUS`: two rules yielded different tenants.
+- `TENANT_INVALID`: the value is outside the allowed characters or length.
+- `TENANT_RULE_INVALID`: the configured list is not valid (unknown kind, bad pattern,
+  not a JSON list). It is refused at start.
+
 ## Browser acceptance
 
 A qualifying probe exercises the actual sign-in form or IdP redirect, then requests `/auth/session` with the resulting browser cookie. It asserts the expected principal and server-resolved role. The local path also completes MFA for the test administrator. The external path starts at `/auth/oidc/{idp_id}/login`, follows the IdP authorization-code redirect, and verifies the callback sets `__Host-arbora_session`. A successful discovery document or Keycloak token endpoint is preparatory evidence only.

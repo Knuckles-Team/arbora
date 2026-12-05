@@ -544,6 +544,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_TENANT_RULES",
+        "string",
+        None,
+        "ARBORA-IDENTITY-R033",
+        ("arbora.security.tenant_rules",),
+        False,
+    ),
+    (
         "ARBORA_TENANT",
         "string",
         "",

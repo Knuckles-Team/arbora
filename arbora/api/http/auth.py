@@ -25,6 +25,8 @@ class HTTPAuthenticationError(PermissionError):
     """A request has no verified HTTP identity or a valid CSRF proof."""
 
     status_code: int
+    #: The wire code of the refusal; a tenant refusal names its own.
+    code: str = "UNAUTHENTICATED"
 
 
 class AmbientHTTPAuthenticator:
@@ -158,8 +160,10 @@ async def verified_bearer_session_for_request(
         actor = await _verify_bearer_headers(keys, headers)
         _require_request_snapshot(request, scope, headers)
         return _mint_verified_session(actor, keys.config)
-    except PermissionError:
-        raise HTTPAuthenticationError("Verified request session required") from None
+    except PermissionError as exc:
+        refusal = HTTPAuthenticationError("Verified request session required")
+        refusal.code = getattr(exc, "code", HTTPAuthenticationError.code)
+        raise refusal from None
 
 
 async def _verify_bearer_headers(

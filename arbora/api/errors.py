@@ -185,6 +185,10 @@ class ArboraErrorCode(StrEnum):
         "TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION"
     )
     TENANT_DENIED = "TENANT_DENIED"
+    TENANT_UNRESOLVED = "TENANT_UNRESOLVED"
+    TENANT_AMBIGUOUS = "TENANT_AMBIGUOUS"
+    TENANT_INVALID = "TENANT_INVALID"
+    TENANT_RULE_INVALID = "TENANT_RULE_INVALID"
     TRUST_BUNDLE_MISSING = "TRUST_BUNDLE_MISSING"
     TRUST_VERIFY_FAILED = "TRUST_VERIFY_FAILED"
     UPGRADE_REQUIRED = "UPGRADE_REQUIRED"
@@ -353,6 +357,10 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.TASK_PLAN_INVALID: 400,
         ArboraErrorCode.TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION: 409,
         ArboraErrorCode.TENANT_DENIED: 403,
+        ArboraErrorCode.TENANT_UNRESOLVED: 403,
+        ArboraErrorCode.TENANT_AMBIGUOUS: 403,
+        ArboraErrorCode.TENANT_INVALID: 403,
+        ArboraErrorCode.TENANT_RULE_INVALID: 500,
         ArboraErrorCode.TRUST_BUNDLE_MISSING: 503,
         ArboraErrorCode.TRUST_VERIFY_FAILED: 403,
         ArboraErrorCode.UPGRADE_REQUIRED: 426,
@@ -974,6 +982,10 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.TASK_PLAN_INVALID: -32602,
         ArboraErrorCode.TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION: -32009,
         ArboraErrorCode.TENANT_DENIED: -32003,
+        ArboraErrorCode.TENANT_UNRESOLVED: -32003,
+        ArboraErrorCode.TENANT_AMBIGUOUS: -32003,
+        ArboraErrorCode.TENANT_INVALID: -32003,
+        ArboraErrorCode.TENANT_RULE_INVALID: -32003,
         ArboraErrorCode.TRUST_BUNDLE_MISSING: -32050,
         ArboraErrorCode.TRUST_VERIFY_FAILED: -32003,
         ArboraErrorCode.UPGRADE_REQUIRED: -32009,

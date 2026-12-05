@@ -348,7 +348,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T184 [US1] ARBORA-IDENTITY-R032.1 Mint one audience-bound credential per forwarded call
 - [ ] T185 [US1] ARBORA-IDENTITY-R032.2 Every fleet call path attaches the forward credential
 - [ ] T186 [US1] ARBORA-IDENTITY-R032.3 Prove forwarding is audience-scoped end to end
-- [ ] T187 [US1] ARBORA-IDENTITY-R033 Tenant resolution from IdP claims is configured (rollup)
-- [ ] T188 [US1] ARBORA-IDENTITY-R033.1 Ordered tenant rules replace the fixed claim key list
-- [ ] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
-- [ ] T190 [US1] ARBORA-IDENTITY-R033.3 Prove a group-derived tenant reaches the engine actor
+- [x] T187 [US1] ARBORA-IDENTITY-R033 Tenant resolution from IdP claims is configured (rollup)
+- [x] T188 [US1] ARBORA-IDENTITY-R033.1 Ordered tenant rules replace the fixed claim key list
+- [x] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
+- [x] T190 [US1] ARBORA-IDENTITY-R033.3 Prove a group-derived tenant reaches the engine actor
