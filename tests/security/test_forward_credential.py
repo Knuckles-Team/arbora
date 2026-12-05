@@ -8,6 +8,7 @@ import pytest
 from joserfc import jwt
 from joserfc.errors import JoseError
 
+from arbora.core.settings import RuntimeConfig
 from arbora.security.forward_credential import (
     ForwardRefused,
     attach_forward_credential,
@@ -133,7 +134,11 @@ def test_token_exchange_mode_uses_the_declared_endpoint_and_client(
     )
     try:
         credential = mint_forward_credential(
-            ACTOR, "server-a", "token_exchange", now=NOW
+            ACTOR,
+            "server-a",
+            "token_exchange",
+            config=RuntimeConfig(),
+            now=NOW,
         )
     finally:
         delegated_auth.reset_delegated_identity(tokens)
@@ -160,7 +165,9 @@ def test_token_exchange_without_declared_settings_refuses(
     ):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(ForwardRefused) as refused:
-        mint_forward_credential(ACTOR, "server-a", "token_exchange", now=NOW)
+        mint_forward_credential(
+            ACTOR, "server-a", "token_exchange", config=RuntimeConfig(), now=NOW
+        )
     assert refused.value.code == "FORWARD_EXCHANGE_REFUSED"
 
 

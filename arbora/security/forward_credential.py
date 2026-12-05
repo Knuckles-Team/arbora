@@ -98,17 +98,16 @@ def _signed(actor: Any, audience: str, ttl: int, key: Any, now: int) -> str:
     return jwt.encode(header, claims, key)
 
 
-def settings_exchange(audience: str) -> str:
+def settings_exchange(audience: str, config: Any) -> str:
     """Exchange the caller's token for one bound to ``audience`` (RFC 8693).
 
     The endpoint and client are the declared settings; the exchange itself is
     ``exchange_token_for_agent``. A missing setting or caller token raises.
+    ``config`` is the host's own view, handed in by host composition.
     """
-    from arbora.core.settings import RuntimeConfig
     from arbora.security.client_credentials import exchange_client_settings
     from arbora.security.delegated_auth import exchange_token_for_agent
 
-    config = RuntimeConfig()
     declared = exchange_client_settings(config)
     if not all(declared.values()):
         raise RuntimeError("the token exchange endpoint or client is not declared")
@@ -117,9 +116,21 @@ def settings_exchange(audience: str) -> str:
     )
 
 
-def _exchanged(exchange: Callable[[str], str] | None, audience: str) -> str:
+def _exchange_call(
+    exchange: Callable[[str], str] | None, audience: str, config: Any
+) -> str:
+    if exchange is not None:
+        return exchange(audience)
+    if config is None:
+        raise RuntimeError("no host configuration to exchange under")
+    return settings_exchange(audience, config)
+
+
+def _exchanged(
+    exchange: Callable[[str], str] | None, audience: str, config: Any
+) -> str:
     try:
-        token = (exchange or settings_exchange)(audience)
+        token = _exchange_call(exchange, audience, config)
     except (ValueError, RuntimeError, PermissionError) as exc:
         raise ForwardRefused("FORWARD_EXCHANGE_REFUSED") from exc
     if not isinstance(token, str) or not token:
@@ -133,6 +144,7 @@ def mint_forward_credential(
     mode: str | None = None,
     *,
     exchange: Callable[[str], str] | None = None,
+    config: Any = None,
     key: Any = None,
     now: int | None = None,
 ) -> ForwardCredential:
@@ -147,7 +159,7 @@ def mint_forward_credential(
     issued = int(time.time()) if now is None else now
     ttl = forward_ttl_seconds()
     if chosen == "token_exchange":
-        token = _exchanged(exchange, audience)
+        token = _exchanged(exchange, audience, config)
     else:
         token = _signed(actor, audience, ttl, key or process_signing_key(), issued)
     return ForwardCredential(token, audience, issued + ttl, chosen)

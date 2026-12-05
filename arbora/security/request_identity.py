@@ -81,6 +81,7 @@ from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import FORWARD_JWKS_PATH
 from arbora.security.key_cache import JwksCache
 from arbora.security.signed_ingress import SignedIngressSlot
+from arbora.security.tenant_rules import tenant_for
 
 from .actor_context import (
     ActorContext,
@@ -348,7 +349,7 @@ class VerifiedLocalBearer:
         ):
             raise PermissionError("Verified local bearer issuer or audience drifted")
         _bounded_authority_text(self.claims.get("sub"), field_name="subject")
-        _bounded_authority_text(self.claims.get("tenant_id"), field_name="tenant")
+        _bounded_authority_text(tenant_for(self.claims), field_name="tenant")
         _bounded_authority_text(self.claims.get("scope"), field_name="scope")
         _bounded_authority_text(self.claims.get("jti"), field_name="token identifier")
         if self.claims.get("principal_kind") not in _LOCAL_BEARER_PRINCIPAL_KINDS:

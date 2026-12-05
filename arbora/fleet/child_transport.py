@@ -552,15 +552,16 @@ class ChildTransport:
             emit=getattr(self._fleet, "actor_audit", lambda _event: None),
         )
 
-    @staticmethod
     def _with_forward(
-        headers: dict[str, str] | None, cfg: dict
+        self, headers: dict[str, str] | None, cfg: dict
     ) -> dict[str, str] | None:
-        forward = ChildTransport._forward_credential_headers(cfg)
+        forward = self._forward_credential_headers(cfg, self._fleet.config)
         return {**(headers or {}), **forward} if forward else headers
 
     @staticmethod
-    def _forward_credential_headers(cfg: dict) -> dict[str, str]:
+    def _forward_credential_headers(
+        cfg: dict, config: _typing.Any = None
+    ) -> dict[str, str]:
         """The bearer bound to this child's audience, for a child that opts in.
 
         A child declaring ``forward_credential: true`` receives a short-lived
@@ -578,7 +579,7 @@ class ChildTransport:
         if cfg.get("forward_credential") is not True:
             return {}
         credential = mint_forward_credential(
-            current_actor_or_none(), str(cfg.get("name", ""))
+            current_actor_or_none(), str(cfg.get("name", "")), config=config
         )
         carrier = SimpleNamespace(transport=SimpleNamespace(headers={}))
         attach_forward_credential(carrier, credential)

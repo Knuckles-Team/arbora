@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[2] / "arbora"
 ADMISSION = ("security", "api/http", "mcp_server", "identity", "gateway")
 #: A read of an IdP tenant claim by name off a claims mapping.
 DIRECT = re.compile(r"claims\.get\(\s*[\"'](tenant_id|tenant|org_id|tid|org)[\"']")
-#: The one deliberate reader: the locally issued token names its own tenant claim.
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R033.2")
@@ -25,10 +24,7 @@ def test_no_admission_path_reads_a_tenant_claim_directly() -> None:
             for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
                 if DIRECT.search(line):
                     found.append(f"{relative}:{number}")
-    # The locally issued bearer validates its own tenant claim by contract.
-    assert found == ["security/request_identity.py:348"], found
-    text = (ROOT / "security/request_identity.py").read_text("utf-8").splitlines()
-    assert "VerifiedLocalBearer" in "\n".join(text[300:340])
+    assert found == [], found
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R033.2")
