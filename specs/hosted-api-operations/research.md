@@ -70,6 +70,7 @@ Decisions and rejected options.
 - A bespoke operation per code question. Rejected: the intent tools already reach every engine method, and per-question operations multiply.
 
 - ARBORA-OPS-R007.3 named `arbora/api/mcp/intent_tools.py`, a module that does not exist. The served intent tools are built in `arbora/api/mcp/verbs.py`, so the caller chain names that file only.
+- ARBORA-OPS-R915.2 named the heartbeat handler `handle_city_presence_heartbeat`. The served handler is `handle_city_heartbeat`, which R915.1 already registered, so the caller chain names that function.
 
 ## Review
 
