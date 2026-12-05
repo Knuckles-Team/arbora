@@ -16,7 +16,7 @@ import difflib
 import functools
 import json
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from arbora.api.mcp.examples import ExampleUnavailable, minimal_example, params_model
 
@@ -130,20 +130,26 @@ def project_fix(details: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _fixed(outcome: Any, op: Any, params: Any) -> Any:
-    """``outcome`` with the fix merged into its details when it names one."""
-    if op is None or getattr(outcome, "code", None) not in FIX_CODES:
-        return outcome
-    if not dataclasses.is_dataclass(outcome) or hasattr(outcome, "value"):
-        return outcome
-    return dataclasses.replace(
-        outcome, details={**outcome.details, **fix_details(op, params)}
+def _carries_details(outcome: Any) -> bool:
+    """A refusal record (not a class, not a success value) that names a fixable code."""
+    if getattr(outcome, "code", None) not in FIX_CODES:
+        return False
+    return (
+        dataclasses.is_dataclass(outcome)
+        and not isinstance(outcome, type)
+        and not hasattr(outcome, "value")
     )
 
 
-def names_the_fix(
-    invoke: Callable[..., Awaitable[Any]],
-) -> Callable[..., Awaitable[Any]]:
+def _fixed(outcome: Any, op: Any, params: Any) -> Any:
+    """``outcome`` with the fix merged into its details when it names one."""
+    if op is None or not _carries_details(outcome):
+        return outcome
+    details = {**getattr(outcome, "details", {}), **fix_details(op, params)}
+    return dataclasses.replace(outcome, details=details)
+
+
+def names_the_fix[Invoke: Callable[..., Awaitable[Any]]](invoke: Invoke) -> Invoke:
     """Wrap the invocation boundary so a correctable refusal carries its fix."""
 
     @functools.wraps(invoke)
@@ -153,7 +159,7 @@ def names_the_fix(
         op = services.registry.get(op_id) if services is not None else None
         return _fixed(outcome, op, params)
 
-    return wrapped
+    return cast(Invoke, wrapped)
 
 
 __all__ = [

@@ -66,7 +66,9 @@ class RlmParams(Params):
     request: dict[str, Any]
 
 
-_TASK_STATE = MappingProxyType(
+TaskState = Literal["queued", "pending_approval", "active", "done", "failed"]
+
+_TASK_STATE: Mapping[str, TaskState] = MappingProxyType(
     {
         "submitted": "queued",
         "input-required": "pending_approval",
@@ -84,7 +86,7 @@ class TaskRecord(Params):
 
     task_id: str = Field(min_length=1, max_length=80)
     agent_id: str | None = Field(default=None, min_length=1, max_length=256)
-    state: Literal["queued", "pending_approval", "active", "done", "failed"]
+    state: TaskState
     step: int = Field(ge=0, strict=True)
     updated_at_ms: int | None = Field(default=None, ge=0, strict=True)
     error_code: str | None = Field(default=None, min_length=1, max_length=128)

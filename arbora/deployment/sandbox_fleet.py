@@ -12,6 +12,7 @@ for each role of the city coverage manifest. ``server`` is ``fixture-<role>`` an
 """
 
 import json
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -89,8 +90,8 @@ def _entry(raw: Any, position: int) -> FixtureEntry:
 
 
 def _repeats(values: Iterable[Any]) -> list[Any]:
-    seen: set[Any] = set()
-    return sorted({v for v in values if v in seen or seen.add(v)})
+    counts = Counter(values)
+    return sorted(value for value, count in counts.items() if count > 1)
 
 
 def _check_unique(entries: tuple[FixtureEntry, ...]) -> None:

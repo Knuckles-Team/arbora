@@ -36,14 +36,12 @@ from arbora.core.service_endpoints import (
     write_endpoint_state,
 )
 
-_NAME = {"min_length": 1, "max_length": 256}
-
 
 class EndpointCheckParams(Params):
     """With all three of host, service and event, the reply previews that transition."""
 
-    host: str | None = Field(default=None, **_NAME)
-    service: str | None = Field(default=None, **_NAME)
+    host: str | None = Field(default=None, min_length=1, max_length=256)
+    service: str | None = Field(default=None, min_length=1, max_length=256)
     event: EndpointEvent | None = None
 
     @model_validator(mode="after")
@@ -62,8 +60,8 @@ class EndpointCheckResult(Params):
 
 
 class EndpointTransitionParams(Params):
-    host: str = Field(**_NAME)
-    service: str = Field(**_NAME)
+    host: str = Field(min_length=1, max_length=256)
+    service: str = Field(min_length=1, max_length=256)
     event: EndpointEvent
     inventory_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
 

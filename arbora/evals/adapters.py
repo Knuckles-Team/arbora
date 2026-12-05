@@ -11,7 +11,7 @@ from arbora.evals.client import Action
 from arbora.evals.profile import Profile
 from arbora.evals.score import Call
 
-_TOOL_SPEC = {
+_TOOL_SPEC: dict[str, Any] = {
     "type": "function",
     "function": {
         "parameters": {

@@ -307,7 +307,7 @@ class MultiplexerOps:
             item = await self._tool_item(server, tool)
         if item is None:
             return {"status": "gone"}
-        scopes = getattr(caller, "effective_scopes", frozenset())
+        scopes: frozenset[str] = getattr(caller, "effective_scopes", frozenset())
         if not item.required_scopes <= scopes or not await self._loadable(item, caller):
             return {"status": "denied"}
         return {

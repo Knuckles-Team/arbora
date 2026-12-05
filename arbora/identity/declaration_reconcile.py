@@ -590,6 +590,14 @@ def openbao_sink_factory(decl: Declaration) -> SecretSink | None:
     return publish
 
 
+def _realm_admin(factory: AdminFactory, decl: Declaration) -> RealmAdmin:
+    """A declaration drives the realm admin REST; another registrar cannot run it."""
+    admin = factory(decl.contract_config())
+    if not isinstance(admin, RealmAdmin):
+        raise ContractFailure("registrar_without_realm_admin")
+    return admin
+
+
 def reconcile_file(
     path: str,
     *,
@@ -601,7 +609,7 @@ def reconcile_file(
     decl = load_declaration(path)
     factory = admin_factory or _declared_admin_factory(decl)
     try:
-        admin = factory(decl.contract_config())
+        admin = _realm_admin(factory, decl)
         sink = sink_factory(decl) if mode == "apply" else None
     except ContractFailure as failure:
         return DeclaredOutcome(DeclaredState.DEGRADED, (), failure.items, failure.code)

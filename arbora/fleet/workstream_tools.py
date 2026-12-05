@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 #: Attached sessions kept at once; the least recently attached is forgotten first.
 CAPACITY = 4096
 
-Invoke = Callable[[str, Any, Any, Any], Awaitable[Any]]
+Invoke = Callable[..., Awaitable[Any]]
 SessionKey = Callable[[Any], str | None]
 
 
@@ -77,7 +77,7 @@ class WorkstreamTools:
             Surface.MCP,
             idempotency_key="tools:" + secrets.token_hex(8),
         )
-        self._seen.update((key, *_identity(t)) for t in fresh)
+        self._seen.update((str(key), *_identity(t)) for t in fresh)
 
     async def resolve(
         self, context: Any, server: str, tool: str

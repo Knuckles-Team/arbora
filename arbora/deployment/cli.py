@@ -14,6 +14,7 @@ import json
 import sys
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
+from typing import cast
 
 from arbora.api.domain.deployment.genesis_environments import (
     EnvironmentProfileError,
@@ -140,10 +141,8 @@ def _run_inventory(args: argparse.Namespace) -> int:
         ):
             print(json.dumps({"status": "cancelled"}))
             return 1
-        params = {
-            **target,
-            "inventory_digest": (shown.get("preview") or {})["inventory_digest"],
-        }
+        preview = cast("Mapping[str, str]", shown.get("preview") or {})
+        params = {**target, "inventory_digest": preview["inventory_digest"]}
         key = {"Idempotency-Key": f"inventory-{uuid.uuid4().hex}"}
         try:
             _inventory_call("inventory.endpoints.transition", params, key)

@@ -10,6 +10,7 @@ list needs at least one task.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
 from arbora.evals.tasks import AREAS, Suite
 
@@ -35,7 +36,7 @@ def family_of(op_id: str) -> str:
     return ".".join(op_id.split(".")[:2])
 
 
-def registry_families(registry: Iterable[object]) -> set[str]:
+def registry_families(registry: Iterable[Any]) -> set[str]:
     """Families with at least one MCP-surface operation."""
     from arbora.api.registry import Surface
 
