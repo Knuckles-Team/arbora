@@ -56,11 +56,11 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T050 [US4] ARBORA-HARNESS-PLUGINS-R014 A role persona selects the installed skill set
 - [x] T051 [US4] ARBORA-HARNESS-PLUGINS-R015 A skill bundle never carries its own connector file
 - [ ] T052 [US5] ARBORA-HARNESS-PLUGINS-R016 With no remote door, the bundle runs a local door over stdio (rollup)
-- [ ] T053 [US5] ARBORA-HARNESS-PLUGINS-R016.1 Model: the door kind is chosen once, local by default
-- [ ] T054 [US5] ARBORA-HARNESS-PLUGINS-R016.2 Render: each profile writes the local door in its own MCP shape
+- [x] T053 [US5] ARBORA-HARNESS-PLUGINS-R016.1 Model: the door kind is chosen once, local by default
+- [x] T054 [US5] ARBORA-HARNESS-PLUGINS-R016.2 Render: each profile writes the local door in its own MCP shape
 - [ ] T055 [US5] ARBORA-HARNESS-PLUGINS-R016.3 Engine: the local door runs the packaged local engine and admits only the local operator
-- [ ] T056 [US5] ARBORA-HARNESS-PLUGINS-R016.4 Command: connectors join the local door as stdio children
-- [ ] T057 [US5] ARBORA-HARNESS-PLUGINS-R016.5 Recipe: every bundle carries the full connector recipe
+- [x] T056 [US5] ARBORA-HARNESS-PLUGINS-R016.4 Command: connectors join the local door as stdio children
+- [x] T057 [US5] ARBORA-HARNESS-PLUGINS-R016.5 Recipe: every bundle carries the full connector recipe
 - [ ] T058 [US5] ARBORA-HARNESS-PLUGINS-R016.6 Hot-path proof: a bundle with no endpoint reaches a local connector
 - [ ] T059 [US5] ARBORA-HARNESS-PLUGINS-R017 A session's tool set persists across sessions and connectors (rollup)
 - [ ] T060 [US5] ARBORA-HARNESS-PLUGINS-R017.1 Record: the door records each loaded tool on the workstream

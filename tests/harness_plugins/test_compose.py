@@ -10,6 +10,8 @@ from arbora.core.harness_profiles import NATIVE_CLIENT_ID, Lifecycle, profile
 from arbora.harness_plugins.compose import (
     DOOR_SKILLS,
     AgentDef,
+    LocalDoor,
+    RemoteDoor,
     SkillMissing,
     compose_bundle,
 )
@@ -64,3 +66,27 @@ def test_mcp_entry_names_native_client_and_profile_callback(skill_root: Path) ->
         assert spec.door.callback == profile(harness).callback
         assert spec.door.callback_port == profile(harness).callback_port
         assert not any("token" in repr(v).lower() for v in vars(spec.door).values())
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.1")
+def test_no_endpoint_selects_the_local_stdio_door(skill_root: Path) -> None:
+    for harness in ("claude-code", "opencode", "codex", "grok"):
+        spec = compose_bundle(profile(harness), skill_roots=[skill_root])
+        assert spec.door == LocalDoor("arbora", ("--transport", "stdio"))
+    layer_only = compose_bundle(
+        profile("claude-code"), door_url=ENDPOINT, skill_roots=[skill_root]
+    )
+    assert isinstance(layer_only.door, RemoteDoor)
+    assert layer_only.door.url == ENDPOINT + "/mcp"
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.1")
+def test_endpoint_flag_beats_the_layer_key(skill_root: Path) -> None:
+    spec = compose_bundle(
+        profile("claude-code"),
+        base_url=ENDPOINT,
+        door_url="https://layer.example.test",
+        skill_roots=[skill_root],
+    )
+    assert isinstance(spec.door, RemoteDoor)
+    assert spec.door.url == ENDPOINT + "/mcp"

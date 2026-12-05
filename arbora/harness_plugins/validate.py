@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from arbora.core.harness_profiles import NATIVE_CLIENT_ID, HookKind, profile
-from arbora.harness_plugins.compose import HOSTED_FILES, SERVER_NAME
+from arbora.harness_plugins.compose import HOSTED_FILES, SERVER_NAME, LocalDoor
 
 
 def _json(path: Path) -> dict:
@@ -39,6 +39,31 @@ def _check_hooks(root: Path, kind: HookKind) -> list[str]:
     return problems
 
 
+def _is_local_entry(entry: dict, harness: str) -> bool:
+    """Whether ``entry`` is the local stdio door of the profile (R016.2)."""
+    door = LocalDoor()
+    if harness == "opencode":
+        return entry.get("type") == "local" and entry.get("command") == [
+            door.command,
+            *door.args,
+        ]
+    return entry.get("command") == door.command and entry.get("args") == list(door.args)
+
+
+def _door_problems(entry: dict, harness: str) -> list[str]:
+    """What is wrong with the one door entry: a local door names no client, a remote one does."""
+    if "Authorization" in json.dumps(entry) or "headers" in entry:
+        return ["door entry carries a header"]
+    if _is_local_entry(entry, harness):
+        if {"url", "oauth", "clientId"} & set(entry):
+            return ["local door entry names a URL or a client"]
+        return []
+    oauth = entry.get("oauth", {})
+    if oauth.get("clientId") != NATIVE_CLIENT_ID:
+        return ["door entry does not name the native client"]
+    return []
+
+
 def validate_tree(harness: str, root: Path) -> list[str]:
     """Every structural problem of the tree; empty means valid."""
     prof = profile(harness)
@@ -57,9 +82,11 @@ def validate_tree(harness: str, root: Path) -> list[str]:
         problems.append("no skills")
     if harness == "opencode":
         bundle = _json(root / "bundle.json")
+        entry = bundle["door"]["entry"]
+        problems += _door_problems(entry, harness)
         if (
-            bundle["door"]["clientId"] != NATIVE_CLIENT_ID
-            or bundle["door"]["redirectUri"] != prof.callback
+            not _is_local_entry(entry, harness)
+            and entry.get("oauth", {}).get("redirectUri") != prof.callback
         ):
             problems.append("door does not name the native client and callback")
         if sorted(bundle["skills"]) != skills:
@@ -68,10 +95,7 @@ def validate_tree(harness: str, root: Path) -> list[str]:
             problems.append("missing server.ts")
         return problems
     server = _json(root / ".mcp.json")["mcpServers"].get(SERVER_NAME, {})
-    if server.get("oauth", {}).get("clientId") != NATIVE_CLIENT_ID:
-        problems.append("door entry does not name the native client")
-    if "Authorization" in json.dumps(server) or "headers" in server:
-        problems.append("door entry carries a header")
+    problems += _door_problems(server, harness)
     problems += _check_hooks(root, prof.hook_kind)
     return problems
 

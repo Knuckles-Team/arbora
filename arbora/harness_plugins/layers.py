@@ -42,7 +42,7 @@ POLICY_KEYS: Mapping[str, type] = MappingProxyType(
         "max_tools": int,
     }
 )
-_KEYS = frozenset({*LIST_KEYS, "policy"})
+_KEYS = frozenset({*LIST_KEYS, "policy", "door"})
 BUNDLE_FILE = "bundle.toml"
 LOCAL_FILE = "bundle.local.toml"
 
@@ -101,6 +101,30 @@ def _policy(layer: Layer, held: dict[str, bool | int]) -> None:
         if key in held and _loosens(key, held[key], setting):
             raise LayerRefused("LAYER_LOOSENS_POLICY", f"{layer.name}.policy.{key}")
         held[key] = setting
+
+
+def door_url(layers: Sequence[Layer]) -> str | None:
+    """The ``door.url`` of the latest layer that names one (ARBORA-HARNESS-PLUGINS-R016.1).
+
+    A remote door is chosen by this key or by ``--endpoint``; with neither, the
+    bundle runs the local stdio door. A malformed ``door`` table refuses the layer.
+    """
+    order = {name: i for i, name in enumerate(ORDER)}
+    found: str | None = None
+    for layer in sorted(layers, key=lambda layer: order.get(layer.name, len(order))):
+        table = layer.settings.get("door")
+        if table is None:
+            continue
+        url = table.get("url") if isinstance(table, Mapping) else None
+        if (
+            not isinstance(table, Mapping)
+            or set(table) - {"url"}
+            or not isinstance(url, str)
+            or not url.startswith(("http://", "https://"))
+        ):
+            raise LayerRefused("LAYER_MALFORMED", f"{layer.name}.door")
+        found = url.rstrip("/")
+    return found
 
 
 def resolve(
@@ -188,6 +212,7 @@ __all__ = [
     "POLICY_KEYS",
     "Layer",
     "LayerRefused",
+    "door_url",
     "file_layers",
     "resolve",
     "served_layers",

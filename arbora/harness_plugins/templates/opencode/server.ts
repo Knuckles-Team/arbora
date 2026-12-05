@@ -15,7 +15,7 @@ import { spawn } from "node:child_process"
 
 type Bundle = {
   harness: string
-  door: { name: string; url: string; clientId: string; redirectUri: string }
+  door: { name: string; entry: Record<string, unknown> }
   skills: string[]
   commands: { name: string; description: string; template: string }[]
   hooks: Record<string, string>
@@ -81,11 +81,7 @@ export default Plugin.define({
   id: "arbora",
   async setup(ctx: any) {
     ctx.mcp.transform((editor: any) => {
-      editor.set(bundle.door.name, {
-        type: "remote",
-        url: bundle.door.url,
-        oauth: { clientId: bundle.door.clientId, redirectUri: bundle.door.redirectUri },
-      })
+      editor.set(bundle.door.name, bundle.door.entry)
     })
     ctx.skill.transform((editor: any) => {
       for (const name of bundle.skills) {

@@ -30,11 +30,25 @@ class SkillMissing(LookupError):
 
 
 @dataclass(frozen=True)
-class DoorEntry:
+class RemoteDoor:
+    """The streamable HTTP door of R008: a URL and the profile's native client."""
+
     url: str
     client_id: str
     callback: str
     callback_port: int | None
+
+
+@dataclass(frozen=True)
+class LocalDoor:
+    """The stdio door: the arbora console script over stdio (ARBORA-HARNESS-PLUGINS-R016.1)."""
+
+    command: str = "arbora"
+    args: tuple[str, ...] = ("--transport", "stdio")
+
+
+#: The door kind of one bundle, chosen once by :func:`compose_bundle`.
+Door = LocalDoor | RemoteDoor
 
 
 @dataclass(frozen=True)
@@ -69,7 +83,7 @@ class HookIntent:
 @dataclass(frozen=True)
 class BundleSpec:
     profile_id: str
-    door: DoorEntry
+    door: Door
     skills: tuple[SkillRef, ...]
     agents: tuple[AgentDef, ...]
     commands: tuple[CommandDef, ...]
@@ -114,9 +128,9 @@ COMMANDS: tuple[CommandDef, ...] = (
 )
 
 
-def door_entry(profile: HarnessProfile, base_url: str) -> DoorEntry:
-    """The door MCP entry: the profile's client and its fixed callback."""
-    return DoorEntry(
+def remote_door(profile: HarnessProfile, base_url: str) -> RemoteDoor:
+    """The remote door: the profile's client and its fixed callback."""
+    return RemoteDoor(
         url=base_url.rstrip("/") + MCP_PATH,
         client_id=profile.client_id,
         callback=profile.callback,
@@ -149,10 +163,19 @@ def find_skills(names: Iterable[str], roots: Sequence[Path]) -> tuple[SkillRef, 
     return tuple(sorted(found, key=lambda s: s.name))
 
 
+def choose_door(
+    profile: HarnessProfile, *, endpoint: str | None, layer_url: str | None
+) -> Door:
+    """The one door of a bundle: ``--endpoint``, then the ``door.url`` layer key, then local."""
+    url = endpoint or layer_url
+    return remote_door(profile, url) if url else LocalDoor()
+
+
 def compose_bundle(
     profile: HarnessProfile,
     *,
-    base_url: str,
+    base_url: str | None = None,
+    door_url: str | None = None,
     skills: Sequence[str] = (),
     agents: Sequence[AgentDef] = (),
     skill_roots: Sequence[Path] | None = None,
@@ -162,6 +185,9 @@ def compose_bundle(
 ) -> BundleSpec:
     """The frozen bundle for ``profile``; :class:`SkillMissing` names a gap.
 
+    ``base_url`` is the ``--endpoint`` and ``door_url`` the resolved ``door.url``
+    layer key; with neither the door is the local stdio door (R016.1).
+
     With a ``persona`` the skill set is the door skills plus exactly the
     ``persona_skills`` the engine returned (its always-on skills first); the
     declared list is not used (ARBORA-HARNESS-PLUGINS-R014).
@@ -170,7 +196,7 @@ def compose_bundle(
     wanted = persona_skills if persona is not None else skills
     return BundleSpec(
         profile_id=profile.id,
-        door=door_entry(profile, base_url),
+        door=choose_door(profile, endpoint=base_url, layer_url=door_url),
         persona=persona,
         load_set_digest=load_set_digest,
         skills=find_skills((*DOOR_SKILLS, *wanted), roots),
@@ -188,11 +214,14 @@ __all__ = [
     "AgentDef",
     "BundleSpec",
     "CommandDef",
-    "DoorEntry",
+    "Door",
     "HookIntent",
+    "LocalDoor",
+    "RemoteDoor",
     "SkillMissing",
     "SkillRef",
+    "choose_door",
     "compose_bundle",
-    "door_entry",
     "find_skills",
+    "remote_door",
 ]

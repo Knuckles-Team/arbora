@@ -79,3 +79,45 @@ def test_bundle_holds_no_secret_and_no_escaping_path(
             ),
             tmp_path / "l",
         )
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.2")
+def test_local_door_entry_per_profile_has_no_url_or_oauth(
+    skill_root: Path, tmp_path: Path
+) -> None:
+    import json
+
+    from arbora.harness_plugins.compose import LocalDoor
+    from arbora.harness_plugins.render import door_entry
+
+    stdio = {"command": "arbora", "args": ["--transport", "stdio"]}
+    for harness in ("claude-code", "codex", "grok"):
+        assert door_entry(LocalDoor(), profile(harness)) == stdio
+    opencode = {
+        "type": "local",
+        "command": ["arbora", "--transport", "stdio"],
+        "enabled": True,
+    }
+    assert door_entry(LocalDoor(), profile("opencode")) == opencode
+    for prof in PROFILES:
+        if prof.id == "hosted":
+            with pytest.raises(TreeRefused):
+                render(
+                    compose_bundle(prof, skill_roots=[skill_root]), tmp_path / "hosted"
+                )
+            continue
+        tree = tmp_path / prof.id
+        render(compose_bundle(prof, skill_roots=[skill_root]), tree)
+        written = json.loads(
+            (
+                tree / ("bundle.json" if prof.id == "opencode" else ".mcp.json")
+            ).read_text()
+        )
+        entry = (
+            written["door"]["entry"]
+            if prof.id == "opencode"
+            else written["mcpServers"]["arbora"]
+        )
+        assert entry == (opencode if prof.id == "opencode" else stdio)
+        text = json.dumps(entry)
+        assert "url" not in text and "oauth" not in text and "clientId" not in text

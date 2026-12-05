@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from arbora.core.environment import read_env
 from arbora.core.harness_profiles import (
@@ -40,6 +41,7 @@ from arbora.harness_plugins.compose import (
 from arbora.harness_plugins.layers import (
     Layer,
     LayerRefused,
+    door_url,
     file_layers,
     resolve,
     served_layers,
@@ -53,6 +55,7 @@ class BundleRefusal(StrEnum):
     SKILL_UNKNOWN = "SKILL_UNKNOWN"
     DUPLICATE_DOOR = "DUPLICATE_DOOR"
     TREE_REFUSED = "TREE_REFUSED"
+    CONNECTOR_UNKNOWN = "CONNECTOR_UNKNOWN"
     LAYER_REMOVES_ENTRY = "LAYER_REMOVES_ENTRY"
     LAYER_LOOSENS_POLICY = "LAYER_LOOSENS_POLICY"
     LAYER_MALFORMED = "LAYER_MALFORMED"
@@ -83,6 +86,29 @@ def _endpoint(arg: str | None, config: inst.PluginsConfig) -> str:
     if not value.startswith(("http://", "https://")):
         raise Refused(BundleRefusal.ENDPOINT_UNSET)
     return value.rstrip("/")
+
+
+def _configured_endpoint(arg: str | None, config: inst.PluginsConfig) -> str | None:
+    """The remote door endpoint of ``--endpoint`` or the plugin config, or ``None``.
+
+    With none, the bundle runs the local stdio door (ARBORA-HARNESS-PLUGINS-R016.1).
+    """
+    value = arg or config.endpoint or ""
+    if not value:
+        return None
+    return _endpoint(value, config)
+
+
+def _endpoint_or_empty(config: inst.PluginsConfig) -> str:
+    """The configured remote door endpoint, or empty for the local door."""
+    return _configured_endpoint(None, config) or ""
+
+
+def _require_hosted_endpoint(endpoint: str | None) -> None:
+    """A hosted bundle needs a remote door and the hosted client."""
+    if endpoint is None:
+        raise Refused(BundleRefusal.ENDPOINT_UNSET)
+    _require_hosted_client()
 
 
 def _require_hosted_client() -> None:
@@ -163,26 +189,69 @@ def _persona_set(
     return skills, digest
 
 
-def _layers(prof: HarnessProfile, endpoint: str) -> list[Layer]:
-    """The six-layer inputs: served company and team, then the client's files."""
+def _file_layer_set() -> list[Layer]:
     from arbora.core.settings import config_dir
-    from arbora.harness_plugins.door import DoorRefused, call
 
     try:
-        layers = file_layers(Path.cwd(), config_dir())
+        return file_layers(Path.cwd(), config_dir())
     except LayerRefused as exc:
         raise Refused(BundleRefusal.LAYER_MALFORMED, exc.detail) from exc
-    token = _door_token(prof)
-    if token is None:
-        return layers
+
+
+def _served_layer_set(prof: HarnessProfile, endpoint: str | None) -> list[Layer]:
+    """The served company, team and user layers; none without a remote door or sign-in."""
+    from arbora.harness_plugins.door import DoorRefused, call
+
+    token = _door_token(prof) if endpoint else None
+    if endpoint is None or token is None:
+        return []
     try:
-        served = served_layers(call(endpoint, "config.layers.get", {}, token))
+        return served_layers(call(endpoint, "config.layers.get", {}, token))
     except DoorRefused as exc:
         raise Refused(BundleRefusal.LAYERS_UNAVAILABLE, exc.code) from exc
+
+
+def _layers(prof: HarnessProfile, endpoint: str | None) -> list[Layer]:
+    """The six-layer inputs: served company and team, then the client's files."""
+    served = _served_layer_set(prof, endpoint)
     # The served user layer applies with the user's own files.
     before = [layer for layer in served if layer.name != "user"]
     after = [layer for layer in served if layer.name == "user"]
-    return [*before, *layers, *after]
+    return [*before, *_file_layer_set(), *after]
+
+
+def _persona_inputs(
+    args: argparse.Namespace, prof: HarnessProfile, endpoint: str | None
+) -> tuple[str | None, list[str], str | None]:
+    """The persona, its skills and its load-set digest; a persona needs a remote door."""
+    persona = getattr(args, "persona", None)
+    if not persona:
+        return None, [], None
+    if endpoint is None:
+        raise Refused(
+            BundleRefusal.ENDPOINT_UNSET, "a persona is read from a remote door"
+        )
+    skills, digest = _persona_set(persona, prof, endpoint)
+    return persona, skills, digest
+
+
+def _place(spec: Any, prof: HarnessProfile, out: str | None) -> tuple[str, Path]:
+    """Render ``spec`` into staging, then into its cache or ``--out`` target."""
+    staging = Path(tempfile.mkdtemp(prefix="arbora-plugin-"))
+    try:
+        digest = render(spec, staging / "tree")
+    except TreeRefused as exc:
+        if exc.code == BundleRefusal.HOSTED_ENDPOINT_UNREACHABLE.value:
+            raise Refused(BundleRefusal.HOSTED_ENDPOINT_UNREACHABLE, exc.path) from exc
+        raise Refused(BundleRefusal.TREE_REFUSED, str(exc)) from exc
+    target = Path(out) if out else _cache_root() / prof.id / digest
+    if not (target / (prof.manifest or HOSTED_FILES[0])).is_file() or out:
+        if target.exists():
+            shutil.rmtree(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        (staging / "tree").rename(target)
+    shutil.rmtree(staging, ignore_errors=True)
+    return digest, target.resolve()
 
 
 def build(
@@ -193,18 +262,17 @@ def build(
         prof = profile(harness)
     except KeyError as exc:
         raise Refused(BundleRefusal.HARNESS_UNKNOWN, harness) from exc
-    endpoint = _endpoint(getattr(args, "endpoint", None), config)
+    endpoint = _configured_endpoint(getattr(args, "endpoint", None), config)
     if prof.id == "hosted":
-        _require_hosted_client()
-    persona = getattr(args, "persona", None)
-    persona_skills, load_set_digest = (
-        _persona_set(persona, prof, endpoint) if persona else ([], None)
-    )
+        _require_hosted_endpoint(endpoint)
+    persona, persona_skills, load_set_digest = _persona_inputs(args, prof, endpoint)
     roots = _skill_roots(args)
     try:
+        layers = _layers(prof, endpoint)
         spec = compose_bundle(
             prof,
             base_url=endpoint,
+            door_url=door_url(layers),
             skills=[*config.skills, *(getattr(args, "skill", None) or [])],
             agents=_agents(inst.config_path()),
             skill_roots=roots,
@@ -213,7 +281,7 @@ def build(
             load_set_digest=load_set_digest,
         )
         spec = resolve(
-            _layers(prof, endpoint),
+            layers,
             spec,
             installed_skill_roots() if roots is None else roots,
         )
@@ -221,22 +289,7 @@ def build(
         raise Refused(BundleRefusal.SKILL_UNKNOWN, str(exc)) from exc
     except LayerRefused as exc:
         raise Refused(BundleRefusal(exc.code), exc.detail) from exc
-    out = getattr(args, "out", None)
-    staging = Path(tempfile.mkdtemp(prefix="arbora-plugin-"))
-    try:
-        digest = render(spec, staging / "tree")
-    except TreeRefused as exc:
-        if exc.code == BundleRefusal.HOSTED_ENDPOINT_UNREACHABLE.value:
-            raise Refused(BundleRefusal.HOSTED_ENDPOINT_UNREACHABLE, exc.path) from exc
-        raise Refused(BundleRefusal.TREE_REFUSED, str(exc)) from exc
-    target = Path(out) if out else _cache_root() / harness / digest
-    if not (target / (prof.manifest or HOSTED_FILES[0])).is_file() or out:
-        if target.exists():
-            shutil.rmtree(target)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        (staging / "tree").rename(target)
-    shutil.rmtree(staging, ignore_errors=True)
-    return digest, target.resolve()
+    return _place(spec, prof, getattr(args, "out", None))
 
 
 def bundle_command(args: argparse.Namespace) -> int:
@@ -256,7 +309,7 @@ def install_command(args: argparse.Namespace) -> int:
     prof = profile(args.harness) if args.harness in profile_ids() else None
     if prof is None:
         raise Refused(BundleRefusal.HARNESS_UNKNOWN, args.harness)
-    endpoint = _endpoint(None, config)
+    endpoint = _endpoint_or_empty(config)
     if prof.id == "hosted":
         _refuse_hosted_install(endpoint)
     doors = inst.find_duplicate_doors(prof, _home(), endpoint, [Path.cwd()])
@@ -398,6 +451,29 @@ def statusline_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def connector_command(args: argparse.Namespace) -> int:
+    """``arbora plugin connector add|remove|list``: stdio children of the local door."""
+    from arbora.core.settings import mcp_config_path
+    from arbora.harness_plugins import connectors as conn
+
+    path = mcp_config_path()
+    if args.action != "list" and not args.name:
+        raise Refused(BundleRefusal.CONNECTOR_UNKNOWN, "a connector name is required")
+    try:
+        if args.action == "add":
+            conn.add_child(args.name, path, conn.registered_connectors())
+            print(json.dumps({"connector": args.name, "state": "added"}))
+        elif args.action == "remove":
+            removed = conn.remove_child(args.name, path)
+            state = "removed" if removed else "absent"
+            print(json.dumps({"connector": args.name, "state": state}))
+        else:
+            print(json.dumps(conn.list_children(path), indent=2, sort_keys=True))
+    except conn.ConnectorRefused as exc:
+        raise Refused(BundleRefusal(exc.code), str(exc).split(": ", 1)[-1]) from exc
+    return 0
+
+
 def targets_command(args: argparse.Namespace) -> int:
     """Print the harness target and version matrix (ARBORA-HOST-R008.6)."""
     from arbora.core.harness_profiles import TARGET_MATRIX
@@ -427,6 +503,9 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("--print-path", action="store_true")
             cmd.add_argument("--persona")
     sub.add_parser("targets")
+    connector = sub.add_parser("connector")
+    connector.add_argument("action", choices=("add", "remove", "list"))
+    connector.add_argument("name", nargs="?")
     remove = sub.add_parser("remove")
     remove.add_argument("--harness", required=True)
     login = sub.add_parser("login")
@@ -443,6 +522,7 @@ def parser() -> argparse.ArgumentParser:
 COMMANDS = MappingProxyType(
     {
         "targets": targets_command,
+        "connector": connector_command,
         "bundle": bundle_command,
         "install": install_command,
         "status": status_command,

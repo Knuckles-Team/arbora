@@ -40,6 +40,7 @@ def test_layout_matches_the_profile(skill_root: Path, tmp_path: Path) -> None:
         ".mcp.json",
         "commands/handoff.md",
         "commands/resume.md",
+        "connectors.md",
         "hooks/hooks.json",
         "skills/canopy/SKILL.md",
         "skills/session-handoff/SKILL.md",
