@@ -8,6 +8,10 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from arbora.evals.report import Report
 
 DEFAULT_ROOT = Path("evals") / "mcp-first-try"
 
@@ -18,7 +22,7 @@ def _known_ops() -> set[str]:
     return {str(op.id) for op in get_registry()}
 
 
-def _baseline(path: str | None):  # type: ignore[no-untyped-def]
+def _baseline(path: str | None) -> Report | None:
     from arbora.evals.report import Report
 
     if not path:
@@ -130,5 +134,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return _replay(Path(args.root), Path(args.directory), args.baseline, args.out)
 
 
-if __name__ == "__main__":  # pragma: no cover
+if __name__ == "__main__":
     raise SystemExit(main())

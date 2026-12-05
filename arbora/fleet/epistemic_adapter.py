@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
+from importlib import import_module
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -58,7 +59,7 @@ _KINDS = MappingProxyType(
 GraphBinder = Callable[[str], AbstractContextManager[object]]
 
 
-def _search_filters(request: ComponentSearchRequest) -> dict[str, str]:
+def _search_filters(request: ComponentSearchRequest) -> dict[str, Any]:
     """The server and name filters of a search, once the engine serves them (R073)."""
     wanted = {
         "server_name": request.server_name,
@@ -151,7 +152,7 @@ class GeneratedFleetCatalogPort:
                     kinds=[_KINDS[kind] for kind in request.kinds],
                     limit=request.limit,
                     cursor=request.cursor,
-                    **_search_filters(request),  # type: ignore[arg-type]
+                    **_search_filters(request),
                 ),
                 self._tenant_graph,
             )
@@ -212,22 +213,20 @@ class GeneratedFleetCatalogPort:
         refuses ``UNAVAILABLE`` naming it; nothing fabricates a receipt.
         """
         try:
-            from medulla.generated.connector_pack import (  # type: ignore[attr-defined]
-                McpCatalogReconciliationReceiptRequest,
-            )
+            request_type = import_module(
+                "medulla.generated.connector_pack"
+            ).McpCatalogReconciliationReceiptRequest
             from medulla.generated.storage import (
                 send_connector_pack_catalog_reconciliation_receipt,
             )
-        except ImportError as exc:
+        except (ImportError, AttributeError) as exc:
             raise PinLagUnavailable(
                 "ConnectorPack.catalog_reconciliation_receipt"
             ) from exc
         with self._bind_graph(self._tenant_graph):
             wire = await send_connector_pack_catalog_reconciliation_receipt(
                 self._tenant,
-                McpCatalogReconciliationReceiptRequest(
-                    tenant_id=self._context.tenant_id
-                ),
+                request_type(tenant_id=self._context.tenant_id),
                 self._tenant_graph,
             )
         return receipt_from_engine(wire)

@@ -51,7 +51,6 @@ class BlobImportSource:
             part = await handle_bundle_download(
                 context,
                 {"bundle_ref": artifact, "index": index},
-                None,  # type: ignore[arg-type]
             )
             chunks = int(part["chunks"])
             try:

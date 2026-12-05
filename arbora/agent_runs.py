@@ -20,12 +20,13 @@ budgets, stop rules). It asks its host for every decision through
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import json
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -57,6 +58,7 @@ __all__ = [
     "ignore_event",
     "keep_plan",
     "record_run_event",
+    "native_run_scope",
     "resolve_model",
     "run_config",
 ]
@@ -669,6 +671,28 @@ def failed_run_usage(error: Exception, run_id: str) -> dict[str, int] | None:
         return None
 
 
+@contextlib.asynccontextmanager
+async def _usage_scope(run_id: str | None, session: Any) -> AsyncIterator[None]:
+    """Bind the run's usage to its tenant and principal; flush it at run end.
+
+    A run without an id has no ledger entry to bind, so nothing is recorded.
+    """
+    if run_id is None:
+        yield
+        return
+    from arbora.api.domain.agent_host.usage_ledger import LEDGER, flush_usage
+
+    LEDGER.bind(
+        run_id,
+        tenant=str(getattr(session, "tenant", "") or ""),
+        principal=str(getattr(session, "principal", "") or ""),
+    )
+    try:
+        yield
+    finally:
+        await flush_usage(run_id)
+
+
 class AgentRunPort:
     """``AgentExecutionPort`` over the harness ``AgentRunExecutor``."""
 
@@ -713,20 +737,11 @@ class AgentRunPort:
             ):
                 raise RuntimeError("UPGRADE_REQUIRED: native run stream observer")
             kwargs["stream_observer"] = observer
-        from arbora.api.domain.agent_host.usage_ledger import LEDGER, flush_usage
-
-        LEDGER.bind(
-            request.run_id,  # type: ignore[arg-type]
-            tenant=str(getattr(session, "tenant", "") or ""),
-            principal=str(getattr(session, "principal", "") or ""),
-        )
-        try:
+        async with _usage_scope(request.run_id, session):
             with self._origins.agent_run_origin_scope(
                 session, request.agent_name, request.run_id
             ):
                 result = await self._executor.execute_agent(request, **kwargs)
-        finally:
-            await flush_usage(request.run_id)  # type: ignore[arg-type]
         finished = AgentExecutionResult(
             run_id=result.run_id,
             output=result.output,

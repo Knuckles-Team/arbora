@@ -197,7 +197,7 @@ async def _chunk_bytes(context: Any, cursor: int, index: int) -> bytes:
 
 
 async def handle_bundle_download(
-    context: Any, params: Mapping[str, Any], op: OpSpec
+    context: Any, params: Mapping[str, Any], op: OpSpec | None = None
 ) -> dict[str, Any]:
     """One chunk of a staged bundle. A foreign reference answers exactly like an absent one."""
     try:

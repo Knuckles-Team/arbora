@@ -94,25 +94,38 @@ _STANDARD_RETENTION_TRANSITIONS: Mapping[
 )
 
 
+_MachineIdentity = ConversationIdentity | NotificationIdentity | SupportIdentity
+
+
+def _machine_pair(
+    existing: WebUiEntity, entity: WebUiEntity
+) -> tuple[_MachineIdentity, _MachineIdentity] | None:
+    """Both entities when each is a machine identity, else ``None``."""
+    machine = (ConversationIdentity, NotificationIdentity, SupportIdentity)
+    if isinstance(existing, machine) and isinstance(entity, machine):
+        return existing, entity
+    return None
+
+
 def _refuse_unlisted_state_change(
     existing: WebUiEntity, entity: WebUiEntity, entity_kind: EntityKind
 ) -> None:
     """A replacement may change the state of a machine identity only along a listed edge."""
-    if not isinstance(
-        entity, (ConversationIdentity, NotificationIdentity, SupportIdentity)
-    ):
+    pair = _machine_pair(existing, entity)
+    if pair is None:
         return
-    if existing.state == entity.state:  # type: ignore[union-attr]
+    existing, entity = pair
+    if existing.state == entity.state:
         return
     reachable = {
         target
         for (source, _), target in entity.EDGES.items()
-        if source == existing.state  # type: ignore[union-attr]
+        if source == existing.state
     }
     if entity.state not in reachable:
         raise WebUiTransitionRefused(
             entity_kind,
-            existing.state,  # type: ignore[union-attr]
+            existing.state,
             "replace",
         )
 

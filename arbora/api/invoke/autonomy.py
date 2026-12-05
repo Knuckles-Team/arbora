@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from importlib import import_module
 from typing import Any
 
 from arbora.security.operation_result import OpError
@@ -69,13 +70,13 @@ def autonomy_request(
     class, so the engine requires confirmation by either rule.
     """
     from medulla.decision_client import DeclaredOption, decide_request, declared, param
-    from medulla.generated import models
 
-    body = models.AutonomyRequest(  # type: ignore[attr-defined]
+    models = import_module("medulla.generated.models")
+
+    irreversibility = models.IrreversibilityClass
+    body = models.AutonomyRequest(
         irreversibility=(
-            models.IrreversibilityClass.IRREVERSIBLE  # type: ignore[attr-defined]
-            if irreversible
-            else models.IrreversibilityClass.REVERSIBLE  # type: ignore[attr-defined]
+            irreversibility.IRREVERSIBLE if irreversible else irreversibility.REVERSIBLE
         )
     ).model_dump(mode="json")
     return decide_request(
@@ -97,12 +98,12 @@ def verdict_of(record: Mapping[str, Any]) -> str:
     An abstention (every recorded outcome of the class is self-reported) earns no
     trust, so it reads as ``require_confirmation``. Any other shape raises.
     """
-    from medulla.generated import models
+    models = import_module("medulla.generated.models")
 
     outcome = record.get("outcome")
     if isinstance(outcome, Mapping) and outcome.get("outcome") == "abstained":
         return REQUIRE_CONFIRMATION
-    answer = models.FamilyAnswerAutonomy.model_validate(record["answer"]).value  # type: ignore[attr-defined]
+    answer = models.FamilyAnswerAutonomy.model_validate(record["answer"]).value
     return str(getattr(answer.verdict, "value", answer.verdict))
 
 

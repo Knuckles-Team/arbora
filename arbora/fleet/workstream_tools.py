@@ -9,11 +9,14 @@ attach restore: for each recorded tool it reports the current schema digest, or
 
 from __future__ import annotations
 
+import logging
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.api.registry import Surface
+
+logger = logging.getLogger(__name__)
 
 #: Attached sessions kept at once; the least recently attached is forgotten first.
 CAPACITY = 4096
@@ -90,7 +93,8 @@ class WorkstreamTools:
         self._restoring.add(key)
         try:
             await ops.load_tools(caller, key, [status["item"]])
-        except Exception:  # noqa: BLE001 - a tool that cannot load is dropped, not fatal
+        except Exception:  # a tool that cannot load is dropped, not fatal
+            logger.warning("restoring a workstream tool failed", exc_info=True)
             return {"status": "denied"}
         finally:
             self._restoring.discard(key)

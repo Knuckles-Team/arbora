@@ -1071,7 +1071,7 @@ class MultiplexerOps:
             return
         try:
             await self._tool_recorder(caller, tools)
-        except Exception:  # noqa: BLE001 - recording is best effort
+        except Exception:  # recording is best effort
             logger.warning("workstream tool recording failed", exc_info=True)
 
     async def unload_tools(

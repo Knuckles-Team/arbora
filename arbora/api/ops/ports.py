@@ -10,7 +10,7 @@ construction of a subsystem.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -76,23 +76,24 @@ class NativeRunIdentity(Protocol):
 class WorkItems(Protocol):
     """The durable work item store a plan or research run submits to, claims and commits."""
 
-    TERMINAL_WORK_ITEM_STATUSES: Collection[str]
+    @property
+    def TERMINAL_WORK_ITEM_STATUSES(self) -> Collection[str]: ...
 
-    def submit_work_item_atomic(
-        self, engine: Any, /, **submission: Any
-    ) -> tuple[str, bool]: ...
+    #: The submission, claim and outcome fields are the store's own keyword
+    #: parameters, so these members are open callables.
+    @property
+    def submit_work_item_atomic(self) -> Callable[..., tuple[str, bool]]: ...
 
     def get_work_item(self, engine: Any, item_id: str, /) -> Any: ...
 
-    def claim_specific(
-        self, engine: Any, item_id: str, /, **claim: Any
-    ) -> Mapping[str, Any] | None: ...
+    @property
+    def claim_specific(self) -> Callable[..., Mapping[str, Any] | None]: ...
 
-    def commit_result(
-        self, engine: Any, item_id: str, claim: Any, /, **outcome: Any
-    ) -> str: ...
+    @property
+    def commit_result(self) -> Callable[..., str]: ...
 
-    def native_owner_graph(self, engine: Any, /) -> str | None: ...
+    @property
+    def native_owner_graph(self) -> Callable[..., str | None]: ...
 
 
 class RunSettings(Protocol):
@@ -102,7 +103,8 @@ class RunSettings(Protocol):
 
     def resolve_model(self, model_id: str, /, *, config: Any) -> Any: ...
 
-    def native_run_scope(self, **scope: Any) -> AbstractContextManager[Any]: ...
+    @property
+    def native_run_scope(self) -> Callable[..., AbstractContextManager[Any]]: ...
 
 
 class RunExecutors(Protocol):
@@ -114,9 +116,8 @@ class RunExecutors(Protocol):
 class PlanPublication(Protocol):
     """The publication scope that binds an admitted claim around a plan run."""
 
-    def bind_admitted_claim(
-        self, engine: Any, /, **claim: Any
-    ) -> AbstractContextManager[Any]: ...
+    @property
+    def bind_admitted_claim(self) -> Callable[..., AbstractContextManager[Any]]: ...
 
 
 class CapacityLeases(Protocol):

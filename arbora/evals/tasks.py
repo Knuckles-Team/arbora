@@ -13,7 +13,7 @@ import json
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 TASK_INVALID = "TASK_INVALID"
 
 #: The closed list of capability areas (ARBORA-FLEET-R093.2).
-AREAS: tuple[str, ...] = (
+Area = Literal[
     "graph",
     "records",
     "decisions",
@@ -32,7 +32,8 @@ AREAS: tuple[str, ...] = (
     "workstream",
     "platform",
     "city",
-)
+]
+AREAS: tuple[str, ...] = get_args(Area)
 
 #: A dotted operation id such as ``fleet.city.rules``.
 _OP_ID = re.compile(r"\b[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\b")
@@ -78,7 +79,7 @@ Expect = Annotated[OpCallExpect | PredicateExpect, Field(discriminator="kind")]
 
 class Task(_Model):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,63}$")
-    area: Literal[*AREAS]  # type: ignore[valid-type]
+    area: Area
     family: str = Field(pattern=r"^[a-z0-9_]+\.[a-z0-9_]+$")
     prompt: str = Field(min_length=8, max_length=2000)
     expect: Expect

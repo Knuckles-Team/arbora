@@ -64,7 +64,7 @@ def parse_rules(text: str | None) -> tuple[TenantRule, ...]:
     for row in rows:
         if not isinstance(row, Mapping) or set(row) != {"kind", "value"}:
             raise TenantRefused("TENANT_RULE_INVALID", reason="bad rule")
-        rules.append(TenantRule(row["kind"], row["value"]))  # type: ignore[arg-type]
+        rules.append(TenantRule(**row))
     return tuple(rules)
 
 

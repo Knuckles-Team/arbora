@@ -496,5 +496,6 @@ __all__ = [
     "defer_work_item",
     "get_work_item",
     "heartbeat",
+    "native_owner_graph",
     "submit_work_item_atomic",
 ]
