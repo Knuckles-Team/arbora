@@ -268,7 +268,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "bool",
         "false",
         "ARBORA-DEPLOY-R013",
-        ("arbora.deployment.live_mount_guard",),
+        ("arbora.deployment.live_mount_guard", "arbora.deployment.sandbox"),
         False,
     ),
     (
@@ -720,6 +720,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "PATH",
+        "string",
+        None,
+        "ARBORA-DEPLOY-R019.5",
+        ("arbora.deployment.sandbox",),
+        False,
+    ),
+    (
         "PLANE_URL",
         "string",
         "",
@@ -940,6 +948,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "TMPDIR",
+        "string",
+        None,
+        "ARBORA-DEPLOY-R019.5",
+        ("arbora.deployment.sandbox",),
+        False,
+    ),
+    (
         "TRANSPORT",
         "string",
         "stdio",
@@ -994,6 +1010,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "ARBORA-MESSAGING-R005",
         ("arbora.messaging.backends.twitch", "arbora.messaging.registry"),
         True,
+    ),
+    (
+        "TZ",
+        "string",
+        None,
+        "ARBORA-DEPLOY-R019.5",
+        ("arbora.deployment.sandbox",),
+        False,
     ),
     (
         "UPTIME_KUMA_URL",
@@ -1066,6 +1090,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "ARBORA-IDENTITY-R024",
         ("arbora.security.secrets",),
         True,
+    ),
+    (
+        "VIRTUAL_ENV",
+        "string",
+        None,
+        "ARBORA-DEPLOY-R019.5",
+        ("arbora.deployment.sandbox",),
+        False,
     ),
     (
         "WAYLAND_DISPLAY",

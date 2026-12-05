@@ -164,7 +164,11 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         None,
         "ARBORA-HOST-R010.2",
-        ("arbora.core.settings", "arbora.harness_plugins.cli"),
+        (
+            "arbora.core.settings",
+            "arbora.deployment.sandbox",
+            "arbora.harness_plugins.cli",
+        ),
         False,
     ),
     (
@@ -316,6 +320,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "LANG",
+        "string",
+        None,
+        "ARBORA-DEPLOY-R019.5",
+        ("arbora.deployment.sandbox",),
+        False,
+    ),
+    (
         "LANGFUSE_CAPTURE_CONTENT",
         "string",
         "false",
@@ -417,6 +429,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "",
         "ARBORA-HOST-R007.2.38",
         ("arbora.gateway.config",),
+        False,
+    ),
+    (
+        "LC_ALL",
+        "string",
+        None,
+        "ARBORA-DEPLOY-R019.5",
+        ("arbora.deployment.sandbox",),
         False,
     ),
     (

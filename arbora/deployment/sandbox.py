@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from arbora.core.environment import inherited_environment
+from arbora.core.environment import read_env
 from arbora.deployment.sandbox_fleet import (
     FixtureEntry,
     SandboxFleetProfile,
@@ -93,24 +93,36 @@ class LocalEngine(Protocol):
     def stand_down(self, address: str) -> None: ...
 
 
-#: Names the sandbox never lets a child inherit: the demo flag of the city route, so the
-#: city reads live data (ARBORA-DEPLOY-R019.7).
-SCRUBBED_ENVIRONMENT = ("VITE_CITY_SANDBOX",)
+#: The only ambient names a sandbox child receives: where its executables, home, locale,
+#: temporary files and interpreter live. Every one is declared and read through the
+#: settings accessor; nothing else of this process's environment reaches a child, so no
+#: credential, token or demo flag does (ARBORA-DEPLOY-R019.5, ARBORA-DEPLOY-R019.7).
+CHILD_ENVIRONMENT_ALLOWED = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "TZ",
+    "VIRTUAL_ENV",
+    "PYTHONPATH",
+)
 
 
-def _inherited_without_demo_flag() -> dict[str, str]:
-    """This process's environment, less the names the sandbox never lets a child inherit."""
-    inherited = inherited_environment()
-    for name in SCRUBBED_ENVIRONMENT:
-        inherited.pop(name, None)
-    return inherited
+def child_environment(rendered: Mapping[str, str]) -> dict[str, str]:
+    """The complete environment of a sandbox child: the allow-list, then the profile."""
+    allowed = {name: read_env(name) for name in CHILD_ENVIRONMENT_ALLOWED}
+    return {
+        **{name: str(value) for name, value in allowed.items() if value},
+        **rendered,
+    }
 
 
 def _launch(command: Sequence[str], environment: Mapping[str, str]) -> int:
     """Start ``command`` detached from this terminal, on loopback, and return its PID."""
     process = subprocess.Popen(  # nosec B603 - fixed argv, no shell
         list(command),
-        env={**_inherited_without_demo_flag(), **environment},
+        env=child_environment(environment),
         stdin=subprocess.DEVNULL,
         start_new_session=True,
     )
@@ -292,7 +304,7 @@ def _http_get(url: str) -> tuple[int | None, str]:
 def _run_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int:
     """Run one operator command to its end under the sandbox environment."""
     return subprocess.run(  # nosec B603 - fixed argv, no shell
-        list(command), env={**inherited_environment(), **environment}, check=False
+        list(command), env=child_environment(environment), check=False
     ).returncode
 
 
