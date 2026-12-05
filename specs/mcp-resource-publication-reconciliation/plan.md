@@ -45,6 +45,16 @@ No unknowns remain. The sections below record the earlier research and decisions
 
 The sections below hold the architecture, ownership, data flow and failure modes of this spec.
 
+### Design answers
+
+- **Owner:** the engine owns the reconciliation receipt. Arbora owns the pure gate that reads it, `arbora/api/domain/fleet/mcp_resource_reconciliation.py`.
+- **Cohesion:** the receipt model and the gate live in one module beside the other fleet catalog code of `arbora/api/domain/fleet/`.
+- **Dependency direction:** the catalog publish step calls the gate. The gate imports no publish code and the engine never calls Arbora.
+- **Interface depth:** one function, `gate_mcp_resource_publication`, and two frozen result types. Callers read only the status and the reason.
+- **Special cases:** a missing, a stale and an invalid receipt each give `reingestion-unreconciled` with its own reason, and nothing is published.
+- **State:** the gate holds no state. The receipt arrives as an argument and is never cached.
+- **Environment:** no new setting. The maximum receipt age is an argument of the caller.
+
 ### Existing wiring to reuse
 
 | Existing seam | Role in this design | Change boundary |
