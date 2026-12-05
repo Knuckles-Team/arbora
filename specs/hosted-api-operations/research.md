@@ -107,3 +107,11 @@ graphs exist and how far each is materialized, so the rows now define the arbora
 binds it. The module of a class is the `source_id` of its `GraphSchemaClasses` term, the only owning
 module the engine declares. Lifecycle is derived from materialization alone, since the engine has
 no separate tenant lifecycle record.
+
+## R973 and R977: the sources are bound by the served composition
+
+Both rows read a service no composition bound. The incident records live in a connector, so the
+source reads one named connector tool through `fleet.call` and is configured by two settings; with
+none set it refuses. The desired status lives in the connector control plane, whose repository port
+has no production adapter yet, so the reader is bound over an optional `connector_repository` and
+answers null until one is bound.

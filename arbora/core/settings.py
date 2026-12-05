@@ -177,6 +177,16 @@ class ArboraConfig(BaseModel):
         alias="DESIGN_EXECUTABLES",
         description="Names of design agent executables the host looks for on its own PATH (ARBORA-OPS-R985). Empty by default, so none is discovered; the browser never probes.",
     )
+    incident_source_server: str | None = Field(
+        default=None,
+        alias="INCIDENT_SOURCE_SERVER",
+        description="Connector server whose incident list tool serves incidents.list (ARBORA-OPS-R977). Unset leaves the operation refusing UNAVAILABLE.",
+    )
+    incident_source_tool: str | None = Field(
+        default=None,
+        alias="INCIDENT_SOURCE_TOOL",
+        description="The incident list tool of incident_source_server (ARBORA-OPS-R977).",
+    )
     git_bridge_max_pack_bytes: int = Field(
         default=2_147_483_648,
         ge=1_048_576,

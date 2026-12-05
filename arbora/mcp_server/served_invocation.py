@@ -444,6 +444,24 @@ def _with_tenant_graph_store(
     return {**bindings, "tenant_graph_store": EngineTenantGraphStore()}
 
 
+def _with_connector_sources(
+    bindings: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """Bind the incident source and the desired-status reader (ARBORA-OPS-R973, R977)."""
+    if bindings is None:
+        return bindings
+    from arbora.api.ops.incident_source import FleetIncidentSource
+    from arbora.mcp_server.connector_desired import ControlPlaneDesiredStatus
+
+    return {
+        "incident_source": FleetIncidentSource(),
+        "connector_desired_status": ControlPlaneDesiredStatus(
+            bindings.get("connector_repository")
+        ),
+        **bindings,
+    }
+
+
 def _with_operation_ports(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
@@ -704,6 +722,7 @@ def compose_served_invocation(
     bindings = _with_nl_federation_planner(bindings)
     bindings = _with_projection_reader(bindings)
     bindings = _with_tenant_graph_store(bindings)
+    bindings = _with_connector_sources(bindings)
     bindings = _with_operation_ports(_with_delivery_ports(_with_city_ports(bindings)))
     bindings = _with_provisioning_ports(bindings)
     bindings = _with_operator_audit(bindings)
