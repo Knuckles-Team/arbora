@@ -12,10 +12,11 @@ from arbora.mcp_server.backing.server_auth import _wrap_with_resource_metadata
 
 @pytest.mark.spec("ARBORA-IDENTITY-R030.3")
 def test_unauthenticated_request_points_at_metadata() -> None:
+    from fastmcp.server.auth import StaticTokenVerifier
     from starlette.applications import Starlette
     from starlette.testclient import TestClient
 
-    verifier = object()
+    verifier = StaticTokenVerifier(tokens={})
     args = argparse.Namespace(public_base_url="https://arbora.example.test")
     provider = _wrap_with_resource_metadata(
         verifier, args, ["https://issuer.example.test/realms/arbora"]
