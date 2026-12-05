@@ -295,11 +295,15 @@ def _run_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int
     ).returncode
 
 
+def _node_executable() -> str:
+    return shutil.which("node") or "node"
+
+
 def _city_manifest() -> dict[str, Any]:
     """The coverage manifest ``./mapping/coverage.json`` of the arbora-city package."""
     resolved = subprocess.run(  # nosec B603 - fixed argv, no shell
         [
-            "node",
+            _node_executable(),
             "-p",
             "require.resolve('@knuckles-team/arbora-city/mapping/coverage.json')",
         ],
