@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Mapping
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 
 import msgpack
 from pydantic import Field
@@ -30,6 +30,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
         "workstream.attach": "medulla:AddNode/AddEdge",
         "workstream.checkpoint": "medulla:CompareAndSetNodeFields",
         "workstream.detach": "medulla:CompareAndSetNodeFields",
+        "workstream.tools.record": "medulla:CompareAndSetNodeFields",
     }
 )
 READ_SCOPE = "workstream:read"
@@ -38,6 +39,10 @@ WRITE_SCOPE = "workstream:write"
 CONTEXT_BYTES = 4096
 _NAME = r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$"
 _LAST = "last_checkpoint"
+#: The session tool set of one workstream is bounded; the most recent entries stay.
+MAX_TOOLS = 256
+_TOOL_SET = "tool_set"
+_DIGEST = r"^sha256:[0-9a-f]{64}$"
 
 
 class AttachmentState(StrEnum):
@@ -104,6 +109,17 @@ class CheckpointParams(_common.Params):
     trigger: str = Field(default="manual", pattern=_NAME)
 
 
+class ToolRef(_common.Params):
+    server: str = Field(pattern=_NAME)
+    tool: str = Field(pattern=_NAME)
+    schema_digest: str = Field(pattern=_DIGEST)
+
+
+class RecordToolsParams(_common.Params):
+    harness_session_id: str = Field(pattern=_NAME)
+    tools: list[ToolRef] = Field(min_length=1, max_length=64)
+
+
 class DetachParams(_common.Params):
     harness_session_id: str = Field(pattern=_NAME)
 
@@ -163,6 +179,56 @@ async def _owned_workstream(context: Any, key: str) -> dict[str, Any]:
     return found
 
 
+class ToolLoader(Protocol):
+    """The door's dynamic loader: the current state of one connector tool for a caller."""
+
+    async def resolve(
+        self, context: Any, server: str, tool: str
+    ) -> Mapping[str, str] | None:
+        """``{"status": "ok", "schema_digest": ...}``, ``gone`` or ``denied``; ``None`` is gone."""
+
+
+def _merge_tools(
+    held: list[dict[str, Any]], new: list[Mapping[str, Any]], now: int
+) -> list[dict[str, Any]]:
+    """Add ``new`` as the most recent entries: one per (server, tool), at most 256."""
+    fresh = {(t["server"], t["tool"]) for t in new}
+    kept = [t for t in held if (t["server"], t["tool"]) not in fresh]
+    added = [{**t, "loaded_at_ms": now} for t in new]
+    return [*kept, *added][-MAX_TOOLS:]
+
+
+async def _restored_tools(
+    context: Any, workstream: Mapping[str, Any]
+) -> dict[str, list[dict[str, Any]]]:
+    """The recorded tool set as the caller may load it now (ARBORA-HARNESS-PLUGINS-R017.2).
+
+    A changed schema digest answers the current one; a tool that is gone, or that
+    the principal may no longer load, is dropped and named. Restoring never widens
+    access: with no loader composed nothing is claimed loadable, so every entry is
+    answered as recorded and nothing is preloaded.
+    """
+    held = list(workstream.get(_TOOL_SET) or ())
+    loader: ToolLoader | None = getattr(context, "services", {}).get(
+        "workstream_tool_loader"
+    )
+    if loader is None:
+        return {"tools": held, "dropped": []}
+    tools: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    for entry in held:
+        now = await loader.resolve(context, entry["server"], entry["tool"])
+        status = (now or {}).get("status", "gone")
+        if now is not None and status == "ok":
+            tools.append({**entry, "schema_digest": now["schema_digest"]})
+        else:
+            reason = "denied" if status == "denied" else "gone"
+            dropped.append(
+                {"server": entry["server"], "tool": entry["tool"], "reason": reason}
+            )
+    return {"tools": tools, "dropped": dropped}
+
+
 def _clock_ms() -> int:
     return int(time.time() * 1000)
 
@@ -220,7 +286,12 @@ async def handle_attach(
         and existing.get("workstream") == key
     ):
         return {
-            "value": {"workstream": key, "status": "already_attached", "context": {}}
+            "value": {
+                "workstream": key,
+                "status": "already_attached",
+                "context": {},
+                **await _restored_tools(context, workstream),
+            }
         }
     transition(state or AttachmentState.DETACHED, AttachmentEvent.ATTACH)
     session_props = {
@@ -288,6 +359,7 @@ async def handle_attach(
             "workstream": key,
             "status": "attached",
             "context": _context_of(workstream, others),
+            **await _restored_tools(context, workstream),
         }
     }
 
@@ -329,6 +401,50 @@ async def handle_checkpoint(
         idempotent=True,
     )
     return {"value": {"workstream": key, "status": "checkpointed"}}
+
+
+async def handle_record_tools(
+    context: Any,
+    params: Mapping[str, Any],
+    op: OpSpec,
+    *,
+    clock_ms: Callable[[], int] = _clock_ms,
+) -> dict[str, Any]:
+    """Add the tools a session loaded to its workstream's tool set (R017.1).
+
+    A session that is not attached to a workstream records nothing.
+    """
+    caller = context.caller
+    tenant, principal = str(caller.tenant), str(caller.principal)
+    session = await _node(context, _session_id(tenant, params["harness_session_id"]))
+    attached = (
+        session is not None
+        and session.get("principal") == principal
+        and session.get("state") == AttachmentState.ATTACHED.value
+    )
+    if not attached or session is None:
+        return {"value": {"status": "no_workstream", "recorded": 0}}
+    key = str(session["workstream"])
+    workstream = await _owned_workstream(context, key)
+    now = clock_ms()
+    merged = _merge_tools(
+        list(workstream.get(_TOOL_SET) or ()),
+        [ref if isinstance(ref, dict) else dict(ref) for ref in params["tools"]],
+        now,
+    )
+    await engine_send(
+        context,
+        "CompareAndSetNodeFields",
+        {
+            "node_id": key,
+            "conditions_msgpack": pack(
+                {"last_active_ms": workstream.get("last_active_ms")}
+            ),
+            "updates_msgpack": pack({_TOOL_SET: merged, "last_active_ms": now}),
+        },
+        idempotent=True,
+    )
+    return {"value": {"status": "recorded", "recorded": len(merged)}}
 
 
 async def handle_detach(
@@ -431,6 +547,13 @@ def operations() -> tuple[OpSpec, ...]:
             handle_checkpoint.__name__,
         ),
         (
+            "workstream.tools.record",
+            "Record the tools this session loaded on the workstream",
+            ("remember the tools I loaded for the next session",),
+            RecordToolsParams,
+            handle_record_tools.__name__,
+        ),
+        (
             "workstream.detach",
             "Detach this harness session from the workstream",
             ("detach this session",),
@@ -491,6 +614,7 @@ __all__ = [
     "handle_detach",
     "handle_get",
     "handle_list",
+    "handle_record_tools",
     "operations",
     "specs",
     "transition",

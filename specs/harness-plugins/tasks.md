@@ -63,9 +63,9 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T057 [US5] ARBORA-HARNESS-PLUGINS-R016.5 Recipe: every bundle carries the full connector recipe
 - [ ] T058 [US5] ARBORA-HARNESS-PLUGINS-R016.6 Hot-path proof: a bundle with no endpoint reaches a local connector
 - [ ] T059 [US5] ARBORA-HARNESS-PLUGINS-R017 A session's tool set persists across sessions and connectors (rollup)
-- [ ] T060 [US5] ARBORA-HARNESS-PLUGINS-R017.1 Record: the door records each loaded tool on the workstream
-- [ ] T061 [US5] ARBORA-HARNESS-PLUGINS-R017.2 Restore: attach preloads the recorded set
-- [ ] T062 [US5] ARBORA-HARNESS-PLUGINS-R017.3 Hot-path proof: tools survive a harness switch
+- [x] T060 [US5] ARBORA-HARNESS-PLUGINS-R017.1 Record: the door records each loaded tool on the workstream
+- [x] T061 [US5] ARBORA-HARNESS-PLUGINS-R017.2 Restore: attach preloads the recorded set
+- [x] T062 [US5] ARBORA-HARNESS-PLUGINS-R017.3 Hot-path proof: tools survive a harness switch
 - [ ] T063 [US5] ARBORA-HARNESS-PLUGINS-R018 Each harness plugin is published as one npm package (rollup)
 - [ ] T064 [US5] ARBORA-HARNESS-PLUGINS-R018.1 Package: one package per harness, built from the rendered bundle
 - [ ] T065 [US5] ARBORA-HARNESS-PLUGINS-R018.2 Release: the packages publish with the arbora release

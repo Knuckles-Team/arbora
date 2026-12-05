@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import builtins
+import hashlib
+import json
 import logging
 import re
 import time
@@ -101,6 +103,18 @@ def _default_coverage_endpoints() -> tuple[Any, ...]:
 
 async def _no_prime(_servers: Iterable[str]) -> None:
     return None
+
+
+ToolRecorder = Callable[[Any, list[dict[str, str]]], Awaitable[None]]
+
+
+def _schema_digest(item: CatalogItem) -> str:
+    """The hex digest of one tool's schema: its fingerprint, else a hash of the schema."""
+    fingerprint = (item.schema_fingerprint or "").removeprefix("sha256:")
+    if len(fingerprint) == 64:
+        return fingerprint
+    canonical = json.dumps(dict(item.schema), sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def item_binding(item: CatalogItem) -> tuple[str, ...]:
@@ -221,8 +235,12 @@ class MultiplexerOps:
         pack_rejections: Callable[[], Mapping[str, str]] | None = None,
         served_unadmitted: Callable[[], Iterable[str]] | None = None,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
+        tool_recorder: ToolRecorder | None = None,
     ) -> None:
         self.catalog = catalog
+        #: Called with the caller and the tools one load made visible, so the
+        #: attached workstream keeps them (ARBORA-HARNESS-PLUGINS-R017.1).
+        self._tool_recorder = tool_recorder
         self.tool_ranker = tool_ranker
         self._prime = prime or _no_prime
         self._refresh = refresh
@@ -1009,11 +1027,32 @@ class MultiplexerOps:
         changed = bool(state["evicted"]) or bool(ids)
         sent = await self._notify(session_key) if changed else True
         self.sessions.notification(session_key, sent)
+        await self._record_loaded_tools(caller, resolved)
         return {
             "items": [self._loaded_result(item) for item in resolved],
             **state,
             "notification_sent": sent,
         }
+
+    async def _record_loaded_tools(
+        self, caller: Any, resolved: Sequence[CatalogItem]
+    ) -> None:
+        """Tell the recorder which tools a load made visible; a failure never fails the load."""
+        tools = [
+            {
+                "server": item.server,
+                "tool": item.name,
+                "schema_digest": "sha256:" + _schema_digest(item),
+            }
+            for item in resolved
+            if item.kind == "tool" and item.server
+        ]
+        if not tools or self._tool_recorder is None:
+            return
+        try:
+            await self._tool_recorder(caller, tools)
+        except Exception:  # noqa: BLE001 - recording is best effort
+            logger.warning("workstream tool recording failed", exc_info=True)
 
     async def unload_tools(
         self,

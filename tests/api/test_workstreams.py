@@ -189,8 +189,14 @@ def test_operations_and_scopes_are_registered() -> None:
         "workstream.detach",
         "workstream.get",
         "workstream.list",
+        "workstream.tools.record",
     }
-    for op_id in ("workstream.attach", "workstream.checkpoint", "workstream.detach"):
+    for op_id in (
+        "workstream.attach",
+        "workstream.checkpoint",
+        "workstream.detach",
+        "workstream.tools.record",
+    ):
         assert ops[op_id].verb is Verb.WRITE
         assert ops[op_id].confirm is Confirm.NONE
         assert ops[op_id].scopes == frozenset({"workstream:write"})
