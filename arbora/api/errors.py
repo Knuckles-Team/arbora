@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -665,16 +665,9 @@ def _public_details(
         ArboraErrorCode.STEP_UP_REQUIRED,
     }:
         return _confirmation_details(code, details)
-    if code == ArboraErrorCode.INDETERMINATE:
-        return _indeterminate_details(details)
-    if code == ArboraErrorCode.INVALID_ARGUMENT:
-        return _argument_details(details)
-    if code == ArboraErrorCode.FLEET_GROUP_INVALID:
-        return _group_details(details)
-    if code == ArboraErrorCode.LOAD_CAP_EXCEEDED:
-        return _load_cap_details(details)
-    if code == ArboraErrorCode.UNAVAILABLE:
-        return _coverage_details(details)
+    projector = _DETAIL_PROJECTORS.get(code)
+    if projector is not None:
+        return projector(details)
     key = {ArboraErrorCode.SCOPE_REQUIRED: "missing_scopes"}.get(code)
     if key is None:
         return {}
@@ -684,6 +677,25 @@ def _public_details(
     if any(not isinstance(item, str) or len(item) > 128 for item in values):
         return {}
     return {key: list(values)}
+
+
+_POLICY_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The closed reason a policy refusal names, and the connector it concerns.
+
+    A reason is a snake_case code from the gate that refused (for example
+    ``conformance_evidence_expired``); free text is never reflected.
+    """
+    projected: dict[str, Any] = {}
+    reason = details.get("reason")
+    if isinstance(reason, str) and _POLICY_REASON.fullmatch(reason):
+        projected["reason"] = reason
+        connector = details.get("connector")
+        if isinstance(connector, str) and 0 < len(connector) <= 128:
+            projected["connector"] = connector
+    return projected
 
 
 def _group_details(details: Mapping[str, Any]) -> dict[str, Any]:
@@ -760,6 +772,20 @@ def _indeterminate_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if reference is not None:
         projected["audit_ref"] = reference
     return projected
+
+
+_DETAIL_PROJECTORS: Mapping[
+    ArboraErrorCode, Callable[[Mapping[str, Any]], dict[str, Any]]
+] = MappingProxyType(
+    {
+        ArboraErrorCode.INDETERMINATE: _indeterminate_details,
+        ArboraErrorCode.INVALID_ARGUMENT: _argument_details,
+        ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
+        ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
+        ArboraErrorCode.UNAVAILABLE: _coverage_details,
+        ArboraErrorCode.POLICY_DENIED: _policy_details,
+    }
+)
 
 
 def _audit_reference(value: object) -> str | None:
