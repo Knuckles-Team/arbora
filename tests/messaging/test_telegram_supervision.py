@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 import types
 from collections.abc import AsyncIterator
 from typing import Any
@@ -20,77 +19,52 @@ def _msg_event() -> Any:
     return types.SimpleNamespace(event_type=EventType.MESSAGE)
 
 
-# ── FIX 1 part B: Telegram getUpdates 409 (Conflict) handling ────────────────
+# ── Telegram getUpdates 409 (Conflict) handling ──────────────────────────────
 
 
-@pytest.fixture()
-def fake_telegram(monkeypatch: pytest.MonkeyPatch) -> type[Exception]:
-    """Inject a minimal ``telegram.error`` module so the backend's lazy
-    ``from telegram.error import Conflict`` resolves without python-telegram-bot
-    installed. Returns the fake ``Conflict`` class."""
-    tg = types.ModuleType("telegram")
-    err = types.ModuleType("telegram.error")
-
-    class Conflict(Exception):
-        pass
-
-    vars(err).update(Conflict=Conflict)
-    vars(tg).update(error=err)
-    monkeypatch.setitem(sys.modules, "telegram", tg)
-    monkeypatch.setitem(sys.modules, "telegram.error", err)
-    return Conflict
-
-
-async def test_telegram_conflict_propagates_and_stops_updater_cleanly(
-    fake_telegram: type[Exception], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.spec("ARBORA-MESSAGING-R800.7")
+async def test_telegram_conflict_propagates_and_stops_poller_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """FIX 1 part B: a 409 ``Conflict`` on ``start_polling`` must stop the updater cleanly
-    (no leaked half-open poller) and PROPAGATE to the supervisor — not be swallowed."""
-    from arbora.messaging.backends.telegram import TelegramBackend
+    """A 409 on the first ``getUpdates`` must leave no poller running and
+    PROPAGATE to the supervisor — not be swallowed."""
+    from arbora.messaging.backends.telegram import TelegramBackend, TelegramConflict
     from arbora.messaging.models import MessagingConfig
 
-    conflict_cls = fake_telegram
     monkeypatch.setenv("MESSAGING_WEBHOOK_BASE_URL", "")  # force the polling path
-
-    stop_calls: list[bool] = []
-
-    class _Updater:
-        def __init__(self) -> None:
-            self.running = True
-
-        async def start_polling(self) -> None:
-            raise conflict_cls("terminated by other getUpdates request")
-
-        async def stop(self) -> None:
-            stop_calls.append(True)
-            self.running = False
-
-    class _App:
-        updater = _Updater()
+    calls: list[str] = []
 
     backend = TelegramBackend(
         MessagingConfig(token=synthetic_token("123456789", ":", "SECRETPART"))
     )
     backend._connected = True
-    backend._app = _App()
 
-    with pytest.raises(conflict_cls):
+    async def _call(method: str, payload: Any = None, **_: Any) -> Any:
+        calls.append(method)
+        if method == "getUpdates":
+            raise TelegramConflict("getUpdates: terminated by other request", 409)
+        return True
+
+    monkeypatch.setattr(backend, "_call", _call)
+
+    with pytest.raises(TelegramConflict):
         await backend._start_intake()
 
     assert backend._polling is False  # not left half-open
-    assert stop_calls == [True]  # updater.stop() ran on the way out (clean stop)
+    assert backend._intake_task is None  # no poller task leaked
+    assert calls == ["deleteWebhook", "getUpdates"]
 
 
 async def test_telegram_conflict_reaches_supervisor_and_retries(
-    fake_telegram: type[Exception], monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """FIX 1 end-to-end (mocked): a Telegram ``listen()`` that raises ``Conflict`` once is
     restarted by the supervisor and then serves — proving the 409 no longer permanently
     kills the listener."""
-    from arbora.messaging.backends.telegram import TelegramBackend
+    from arbora.messaging.backends.telegram import TelegramBackend, TelegramConflict
     from arbora.messaging.models import MessagingConfig
 
-    conflict_cls = fake_telegram
+    conflict_cls = TelegramConflict
     monkeypatch.setenv("MESSAGING_LISTEN_BACKOFF_BASE_S", "0.01")
     monkeypatch.setenv("MESSAGING_LISTEN_BACKOFF_MAX_S", "0.02")
 

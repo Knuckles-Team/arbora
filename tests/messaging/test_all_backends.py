@@ -156,6 +156,39 @@ def _teams_transport(calls: list) -> httpx.MockTransport:
     return httpx.MockTransport(answer)
 
 
+def _telegram_transport(calls: list) -> httpx.MockTransport:
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append((str(request.url), (request.content.decode(),), {}))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+
+    return httpx.MockTransport(answer)
+
+
+async def _prepare_teams(
+    monkeypatch: pytest.MonkeyPatch, calls: list, backend: Any
+) -> None:
+    transport = _teams_transport(calls)
+    monkeypatch.setattr(
+        "arbora.messaging.transport.channel_http_client",
+        lambda service, **kw: httpx.AsyncClient(transport=transport),
+    )
+
+
+async def _prepare_telegram(
+    monkeypatch: pytest.MonkeyPatch, calls: list, backend: Any
+) -> None:
+    transport = _telegram_transport(calls)
+    monkeypatch.setattr(
+        "arbora.messaging.transport.channel_http_client",
+        lambda service, **kw: httpx.AsyncClient(transport=transport),
+    )
+    await backend.connect()
+
+
+#: Platforms whose HTTP client the test replaces with a recording transport.
+_PREPARE = {"teams": _prepare_teams, "telegram": _prepare_telegram}
+
+
 @pytest.mark.spec("ARBORA-MESSAGING-R800.1")
 def test_every_platform_is_published_and_discovered() -> None:
     published = {
@@ -226,12 +259,9 @@ async def test_send_reaches_the_faked_platform_api(
     backend._connected = True
     if platform == "email":
         backend._smtplib = _Smtplib(calls)
-    if platform == "teams":
-        transport = _teams_transport(calls)
-        monkeypatch.setattr(
-            "arbora.messaging.transport.channel_http_client",
-            lambda service, **kw: httpx.AsyncClient(transport=transport),
-        )
+    prepare = _PREPARE.get(platform)
+    if prepare is not None:
+        await prepare(monkeypatch, calls, backend)
     if platform == "imessage":
         monkeypatch.setattr(
             asyncio,

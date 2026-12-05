@@ -101,9 +101,6 @@ test = [
     "mypy>=2.4.1",
     "ruff==0.17.5",
     "types-PyYAML>=6.0.12.20261113",
-    # The messaging real-boot test drives the Telegram adapter against a local
-    # Bot API double (tests/test_real_boot_messaging.py).
-    "python-telegram-bot>=22.8",
     # DEV/TEST-ONLY. setuptools is already a `[build-system] requires` floor
     # (>=84.2.1) for this project's own PEP 517 backend — build requirements
     # are installed only into an ephemeral build environment, not the runtime
@@ -125,7 +122,7 @@ overstory = [
 # the same adapter shape and remain to be landed.
 # arbora.security.secrets: the KV v2 secret store backend.
 vault = ["hvac>=2.4.0"]
-messaging-telegram = ["python-telegram-bot>=22.8"]
+messaging-telegram = []
 messaging-mattermost = ["mattermostdriver>=7.3.2"]
 messaging-discord = ["discord.py>=2.7.1"]
 messaging-slack = ["slack-bolt>=1.30.0"]

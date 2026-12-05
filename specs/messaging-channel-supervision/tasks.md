@@ -55,3 +55,4 @@ See [design](plan.md) and [tests](test-spec.md). Generated delivery evidence is 
 - [x] T051 ARBORA-MESSAGING-R800.1003 Intake lease state machine with `Suspect`.
 - [x] T052 ARBORA-MESSAGING-R800.1004 One failed heartbeat does not stop polling; a lost lease re-acquires.
 - [x] T053 ARBORA-MESSAGING-R800.1005 Describe the intake lease machine in the ontology.
+- [x] T054 ARBORA-MESSAGING-R800.7 The Telegram adapter speaks the Bot HTTP API with httpx and has no SDK dependency.

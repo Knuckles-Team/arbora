@@ -38,7 +38,6 @@ def test_arbora_owns_channel_adapter(platform: str, class_name: str) -> None:
     ("platform", "class_name", "sdk_module", "extra"),
     [
         ("mattermost", "MattermostBackend", "mattermostdriver", "messaging-mattermost"),
-        ("telegram", "TelegramBackend", "telegram.ext", "messaging-telegram"),
     ],
 )
 async def test_connect_names_the_extra_when_the_sdk_is_missing(
