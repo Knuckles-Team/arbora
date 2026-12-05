@@ -2442,7 +2442,7 @@ wheels = [
 
 [[package]]
 name = "meristem"
-version = "6.0.0"
+version = "6.0.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "platformdirs" },
@@ -2451,9 +2451,9 @@ dependencies = [
     { name = "pydantic-ai-slim" },
     { name = "pydantic-graph" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/90/b5/c00533e1bde06a31a0166b0dbd52f89b7fcee3ad156e85a11d0617c65a94/meristem-6.0.0.tar.gz", hash = "sha256:ef4506ef2a1c1e37fbeefc33427f3cee831ad38f32a876ad8e060b38f8a0c9fb", size = 305669, upload-time = "2026-11-27T01:20:52.047Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5f/1f/66cf2bd768ef96fc2647629a95cd8a99e98441708d1f4cb0aba3d892e388/meristem-6.0.2.tar.gz", hash = "sha256:9245fd87da87809dab6c60bc6edf271c94277422f83502c1c4c0fe30d72ae1f1", size = 309337, upload-time = "2026-12-03T23:13:51.522Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1b/3a/65266a775aae0d728ddf73cc9408732be556bc13aa2f8c67aeeee6d97d9a/meristem-6.0.0-py3-none-any.whl", hash = "sha256:37442f669ffaead47d629fc8ac81224d5733888684d8d4e5eee40b7fbeda5a78", size = 262267, upload-time = "2026-11-27T01:20:50.969Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/dc/3d2dc316b80605155e40455239f3dcab195fb4a237b560bf9e5115f9e906/meristem-6.0.2-py3-none-any.whl", hash = "sha256:4c2c0ff6c1317dda08818a9c7fc72fef33739a0546a7a49004033efba5a373f0", size = 266089, upload-time = "2026-12-03T23:13:50.438Z" },
 ]
 
 [[package]]
