@@ -15,7 +15,7 @@ would duplicate the daemon's inbound stream.
 
 Install: ``pip install arbora[messaging-mattermost]``
 
-Configuration (sanctioned ``config.setting()`` — set in ``config.json`` or the env)::
+Configuration (sanctioned ``config.declared_value()`` — set in ``config.json`` or the env)::
 
     MATTERMOST_URL=https://mattermost.example.com   # server base URL (scheme + port derived)
     MATTERMOST_TOKEN=<bot-token>                     # a Bot Account personal access token
