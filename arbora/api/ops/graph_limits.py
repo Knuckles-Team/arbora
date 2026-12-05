@@ -178,8 +178,8 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         _common.build_tenant_read_op(
             op_id="graph.stats.read",
-            summary="Count the graph nodes by the connector each came from",
-            examples=("how many graph nodes came from each connector",),
+            summary="Tally the graph nodes per originating connector",
+            examples=("tally the nodes per originating connector",),
             params=GraphStatsParams,
             result=GraphStatsResult,
             handler="arbora.api.ops.graph_limits.handle_graph_stats_read",
