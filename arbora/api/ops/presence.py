@@ -43,6 +43,12 @@ from arbora.api.registry import (
 
 CityKind = Literal["npc", "ai", "human"]
 
+#: The activity a human's avatar reports (ARBORA-OPS-R915.2).
+AvatarActivity = Literal["walking", "driving", "flying", "sailing", "inside"]
+
+#: An opaque city id: bounded, no whitespace, never a physical location.
+TARGET_REF_PATTERN = r"^[A-Za-z0-9:._/-]{1,128}$"
+
 #: One accepted heartbeat update per subject per this many seconds.
 HEARTBEAT_WINDOW_S = 5.0
 
@@ -69,6 +75,12 @@ class CityPresenceEntity(FrozenState):
     observed_at: datetime
     provenance: str
     expires_at: datetime | None = None
+    #: True only for the entity of the verified caller. Arbora computes it
+    #: from the verified subject on every read and stores nothing.
+    self: bool = False
+    #: The subject a human entity belongs to, as the engine read carries it.
+    #: It is the input of ``self`` and is never served.
+    subject: str | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def _expiry_is_human_only(self) -> CityPresenceEntity:
@@ -109,6 +121,8 @@ class CityStatePort(Protocol):
         x: float,
         y: float,
         heading: float,
+        activity_state: AvatarActivity,
+        target_ref: str | None,
         context: ExecutionContext,
     ) -> HeartbeatReceipt: ...
 
@@ -134,6 +148,10 @@ class HeartbeatParams(Params):
     x: float
     y: float
     heading: float
+    #: What the avatar is doing; any other value refuses ``INVALID_ARGUMENT``.
+    activity_state: AvatarActivity = "walking"
+    #: An opaque city id the avatar is heading to or inside, or null.
+    target_ref: str | None = Field(default=None, pattern=TARGET_REF_PATTERN)
 
 
 class PresenceSnapshotParams(Params):
@@ -228,6 +246,8 @@ async def handle_city_heartbeat(
         x=request.x,
         y=request.y,
         heading=request.heading,
+        activity_state=request.activity_state,
+        target_ref=request.target_ref,
         context=context,
     )
     try:
@@ -246,6 +266,23 @@ async def handle_city_heartbeat(
         fence.accepted[key] = receipt
         fence.last[(tenant, subject)] = clock()
     return _heartbeat_result(receipt, context)
+
+
+def _mark_caller(
+    entities: tuple[CityPresenceEntity, ...], caller: Any
+) -> tuple[CityPresenceEntity, ...]:
+    """Set ``self`` on the verified caller's own entity; the sandbox marks none."""
+    from arbora.api.invoke.steps import AnonymousCaller
+
+    subject = getattr(caller, "principal", None)
+    if isinstance(caller, AnonymousCaller) or not subject:
+        return entities
+    return tuple(
+        entity.model_copy(update={"self": True})
+        if entity.kind == "human" and entity.subject == subject
+        else entity
+        for entity in entities
+    )
 
 
 async def handle_city_presence(
@@ -273,6 +310,7 @@ async def handle_city_presence(
         ) from None
     if snapshot.tenant != context.caller.tenant:
         raise OperationRefused("SUBJECT_ACCESS_DENIED", {"subject": snapshot.tenant})
+    entities = _mark_caller(snapshot.entities, context.caller)
     interval = float(context.services["config"].presence_snapshot_interval_s)
     age = (clock() - snapshot.simulated_at).total_seconds()
     value = PresenceSnapshotValue(
@@ -283,7 +321,7 @@ async def handle_city_presence(
         interval_s=interval,
         computed_at=snapshot.simulated_at,
         fresh=age <= interval,
-        entities=snapshot.entities,
+        entities=entities,
     )
     return {"value": value.model_dump(mode="json")}
 

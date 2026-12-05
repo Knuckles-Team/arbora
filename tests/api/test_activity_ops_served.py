@@ -31,7 +31,7 @@ from arbora.observability.state import SubsystemWindows
 from tests.api._support import make_verified_caller
 from tests.api.test_invoke_contract import setup_services
 
-pytestmark = pytest.mark.spec("ARBORA-OPS-R916")
+pytestmark = pytest.mark.spec("ARBORA-OPS-R916", "ARBORA-OPS-R916.1")
 
 caller = make_verified_caller("fleet:read")
 
@@ -266,3 +266,121 @@ def test_activity_serves_run_trace_facts_with_cursor_and_refuses_unrecorded() ->
     )
     assert isinstance(unbound, OpError) and unbound.code == "UNAVAILABLE"
     assert unbound.details == {"reason": "run trace engine unbound"}
+
+
+#: Engine ``tool_call_page`` rows: one step with a tool call, one without.
+TOOL_ROWS = (
+    {
+        "cursor": "c1",
+        "run": "run:one",
+        "step": "step:1",
+        "tool": "web_search",
+        "server": "searxng-mcp",
+        "outcome": "refused",
+        "duration_ms": 41,
+        "sandboxed": True,
+        "observed_at": datetime(2026, 11, 21, 12, 0, 1, tzinfo=UTC),
+    },
+    {
+        "cursor": "c2",
+        "run": "run:one",
+        "step": "step:2",
+        "tool": None,
+        "server": None,
+        "outcome": None,
+        "duration_ms": None,
+        "sandboxed": None,
+        "observed_at": datetime(2026, 11, 21, 12, 0, 2, tzinfo=UTC),
+    },
+)
+
+
+class ToolCallPort:
+    """A port that maps engine ``tool_call_page`` rows through the one mapper."""
+
+    async def steps(
+        self, *, tenant: str, cursor: str | None, limit: int, context: Any
+    ) -> Any:
+        entries = [
+            {
+                "run": row["run"],
+                "step": row["step"],
+                "request_digest": f"digest:req:{row['step']}",
+                "argument_digest": f"digest:arg:{row['step']}",
+                "result_digest": f"digest:res:{row['step']}",
+                "provenance": "trace:one",
+                "observed_at": row["observed_at"],
+                **activity_ops.tool_call_fields(row),
+            }
+            for row in TOOL_ROWS
+        ]
+        return {"tenant": tenant, "entries": entries, "next_cursor": None}
+
+
+def test_activity_entries_carry_tool_server_outcome_and_duration() -> None:
+    """HTTP and MCP serve the tool call; a step with none holds null fields."""
+    services = _services(ToolCallPort())
+    http = asyncio.run(
+        invoke("fleet.city.activity", {}, caller(), Surface.HTTP, services=services)
+    )
+    assert isinstance(http, OpResult) and http.code == "OK", http
+    mcp = asyncio.run(
+        dispatch_verb("ask", _projection(services), op="fleet.city.activity", params={})
+    )
+    assert mcp["ok"] is True, mcp
+    for entries in (http.value["value"]["entries"], mcp["result"]["value"]["entries"]):
+        called, plain = entries
+        assert (called["tool"], called["server"], called["outcome"]) == (
+            "web_search",
+            "searxng-mcp",
+            "refused",
+        )
+        assert called["duration_ms"] == 41 and called["sandboxed"] is True
+        assert plain["run"] == "run:one" and plain["step"] == "step:2"
+        assert all(
+            plain[name] is None
+            for name in ("tool", "server", "outcome", "duration_ms", "sandboxed")
+        )
+        # No argument or result value is ever held, only the digests.
+        assert not {"arguments", "result", "value"} & set(called)
+    assert activity_ops.tool_call_fields({"tool": None, "outcome": "ok"}) == {
+        "tool": None,
+        "server": None,
+        "outcome": None,
+        "duration_ms": None,
+        "sandboxed": None,
+    }
+
+
+def test_an_unknown_outcome_is_not_served() -> None:
+    """The closed outcome set holds: a value outside it makes the page malformed."""
+    row = {**TOOL_ROWS[0], "outcome": "weird"}
+
+    class BadPort:
+        async def steps(self, **kwargs: Any) -> Any:
+            return {
+                "tenant": kwargs["tenant"],
+                "entries": [
+                    {
+                        "run": "r",
+                        "step": "s",
+                        "request_digest": "d",
+                        "argument_digest": "d",
+                        "result_digest": "d",
+                        "provenance": "p",
+                        **activity_ops.tool_call_fields(row),
+                    }
+                ],
+                "next_cursor": None,
+            }
+
+    refused = asyncio.run(
+        invoke(
+            "fleet.city.activity",
+            {},
+            caller(),
+            Surface.HTTP,
+            services=_services(BadPort()),
+        )
+    )
+    assert isinstance(refused, OpError) and refused.code == "UNAVAILABLE"

@@ -562,7 +562,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T748 [US1] ARBORA-OPS-R959.10 Wiring and refusal codes.
 - [ ] T749 [US1] ARBORA-OPS-R959.11 Served operation `inventory.describe`.
 - [ ] T750 [US1] ARBORA-OPS-R959.12 Hot-path proofs: determinism and description.
-- [ ] T751 [US1] ARBORA-OPS-R916.1 Activity entries carry the tool call
+- [x] T751 [US1] ARBORA-OPS-R916.1 Activity entries carry the tool call
 - [ ] T752 [US1] ARBORA-OPS-R959.13 The build writes machine pressure observations
 - [ ] T753 [US1] ARBORA-OPS-R960 Observer events are one served stream (rollup)
 - [ ] T754 [US1] ARBORA-OPS-R960.1 Served operation `events.list`
@@ -579,7 +579,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T765 [US1] ARBORA-OPS-R960.12 Wiring and served proof
 - [ ] T766 [US1] ARBORA-OPS-R961 Served operation `inventory.machines.list`
 - [x] T767 [US1] ARBORA-OPS-R007.3 A caller may require a plan on any write
-- [ ] T768 [US1] ARBORA-OPS-R915.2 The heartbeat carries the avatar's activity, and the snapshot marks the caller
+- [x] T768 [US1] ARBORA-OPS-R915.2 The heartbeat carries the avatar's activity, and the snapshot marks the caller
 - [ ] T769 [US1] ARBORA-OPS-R962 Served operation `evolution.proposals.decide`
 - [ ] T770 [US1] ARBORA-OPS-R963 Machine capacity and site on `inventory.machines.list`
 - [ ] T771 [US1] ARBORA-OPS-R964 Served operation `tenants.graphs.list`

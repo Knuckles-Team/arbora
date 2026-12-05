@@ -31,7 +31,7 @@ from tests.api._engine_double import fresh_config
 from tests.api._support import make_verified_caller
 from tests.api.test_invoke_contract import setup_services
 
-pytestmark = pytest.mark.spec("ARBORA-OPS-R915.1")
+pytestmark = pytest.mark.spec("ARBORA-OPS-R915.1", "ARBORA-OPS-R915.2")
 
 viewer = make_verified_caller("fleet:read")
 writer = make_verified_caller("scene:write")
@@ -63,6 +63,7 @@ class FakeCityState:
         self.positions: dict[str, dict[str, float]] = {}
         self.calls: list[dict[str, Any]] = []
         self.updates = 0
+        self.written: list[dict[str, Any]] = []
         # One durable simulated_at per revision, as the engine advances it.
         self.simulated_at = datetime.now(UTC) - timedelta(seconds=1)
 
@@ -72,6 +73,7 @@ class FakeCityState:
         entities = tuple(
             {
                 "id": f"entity:{subject}",
+                "subject": subject,
                 "kind": "human",
                 "x": self.positions.get(subject, {"x": 0.0, "y": 0.0})["x"],
                 "y": self.positions.get(subject, {"x": 0.0, "y": 0.0})["y"],
@@ -101,6 +103,8 @@ class FakeCityState:
         x: float,
         y: float,
         heading: float,
+        activity_state: str,
+        target_ref: str | None,
         context: Any,
     ) -> Any:
         self.calls.append(
@@ -110,6 +114,9 @@ class FakeCityState:
                 "subject": subject,
                 "expected_revision": expected_revision,
             }
+        )
+        self.written.append(
+            {"subject": subject, "activity_state": activity_state, "target": target_ref}
         )
         if subject not in self.subjects:
             raise _refused("SUBJECT_ACCESS_DENIED", {"subject": subject})
@@ -198,6 +205,14 @@ def _projection(services: Any) -> MCPProjection:
     )
 
 
+def _shared_facts(result: Any) -> list[dict[str, Any]]:
+    """The entities of a served snapshot without the per-viewer ``self`` mark."""
+    return [
+        {k: v for k, v in entity.items() if k != "self"}
+        for entity in result.value["value"]["entities"]
+    ]
+
+
 def test_snapshot_is_revisioned_tenant_scoped_and_heartbeat_is_subject_bound() -> None:
     """HTTP and MCP serve the revisioned snapshot; the heartbeat is subject-bound."""
     # person:three is admitted by the city state but never updated it, so its
@@ -227,7 +242,8 @@ def test_snapshot_is_revisioned_tenant_scoped_and_heartbeat_is_subject_bound() -
     )
     assert isinstance(theirs, OpResult), theirs
     assert theirs.value["value"]["revision"] == first.value["value"]["revision"]
-    assert theirs.value["value"]["entities"] == first.value["value"]["entities"]
+    # Only the ``self`` mark is per viewer (ARBORA-OPS-R915.2).
+    assert _shared_facts(theirs) == _shared_facts(first)
     # Every read is tenant-scoped through the verified caller.
     assert [c["tenant"] for c in port.calls if c["method"] == "snapshot"] == [
         "tenant:one",
@@ -422,3 +438,91 @@ def test_heartbeat_is_served_over_mcp_and_refuses_unbound() -> None:
     )
     assert isinstance(unbound, OpError) and unbound.code == "UNAVAILABLE"
     assert unbound.details == {"reason": "city state engine unbound"}
+
+
+def test_heartbeat_carries_activity_and_snapshot_marks_self() -> None:
+    """The activity reaches the writer; only the caller's entity is ``self``."""
+    port = FakeCityState(subjects=("person:one", "person:two"))
+    services = _services(port)
+    base = {"expected_revision": port.revision, "x": 1.0, "y": 2.0, "heading": 0.5}
+
+    # An unknown activity state refuses before the writer.
+    for bad in ({"activity_state": "teleporting"}, {"target_ref": "has space"}):
+        refused = asyncio.run(
+            invoke(
+                "fleet.city.presence.heartbeat",
+                {**base, **bad},
+                writer(),
+                Surface.HTTP,
+                services=services,
+            )
+        )
+        assert isinstance(refused, OpError) and refused.code == "INVALID_ARGUMENT"
+    assert port.written == []
+
+    moved = asyncio.run(
+        invoke(
+            "fleet.city.presence.heartbeat",
+            {**base, "activity_state": "flying", "target_ref": "building:atlas-1"},
+            writer(),
+            Surface.HTTP,
+            services=services,
+        )
+    )
+    assert isinstance(moved, OpResult) and moved.code == "OK", moved
+    assert port.written == [
+        {
+            "subject": "person:one",
+            "activity_state": "flying",
+            "target": "building:atlas-1",
+        }
+    ]
+
+    # Over MCP, the same fields reach the writer for the caller's own entity.
+    projection = MCPProjection(
+        services.registry,
+        services,
+        IntentResolver(),
+        lambda: writer(principal="person:two"),
+        PolicyGate("none"),
+        invoke,
+        windows=SubsystemWindows(),
+    )
+    result = asyncio.run(
+        dispatch_verb(
+            "write",
+            projection,
+            op="fleet.city.presence.heartbeat",
+            params={
+                **base,
+                "expected_revision": port.revision,
+                "activity_state": "inside",
+                "target_ref": None,
+            },
+        )
+    )
+    assert result["ok"] is True, result
+    assert port.written[-1] == {
+        "subject": "person:two",
+        "activity_state": "inside",
+        "target": None,
+    }
+
+    def marks(caller: Any) -> dict[str, bool]:
+        read = asyncio.run(
+            invoke("fleet.city.presence", {}, caller, Surface.HTTP, services=services)
+        )
+        assert isinstance(read, OpResult), read
+        entities = read.value["value"]["entities"]
+        assert all("subject" not in entity for entity in entities)
+        return {entity["id"]: entity["self"] for entity in entities}
+
+    assert marks(viewer()) == {"entity:person:one": True, "entity:person:two": False}
+    assert marks(viewer(principal="person:two")) == {
+        "entity:person:one": False,
+        "entity:person:two": True,
+    }
+    assert marks(viewer(principal="person:stranger")) == {
+        "entity:person:one": False,
+        "entity:person:two": False,
+    }

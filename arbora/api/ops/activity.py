@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field, ValidationError
 
@@ -28,8 +28,19 @@ from arbora.api.registry import OpSpec
 CURSOR_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
+ToolOutcome = Literal["ok", "refused", "error"]
+
+#: The columns of one ``tool_call_page`` row that the activity entry carries.
+TOOL_CALL_FIELDS = ("tool", "server", "outcome", "duration_ms", "sandboxed")
+
+
 class ActivityStepRecord(FrozenState):
-    """One recorded run-trace step fact: digested, with its provenance."""
+    """One recorded run-trace step fact: digested, with its provenance.
+
+    The five tool fields come from the engine statement ``tool_call_page``
+    (ARBORA-OPS-R916.1). A step with no tool call holds them as null. No
+    argument or result value is ever held.
+    """
 
     run: str
     step: str
@@ -38,6 +49,11 @@ class ActivityStepRecord(FrozenState):
     result_digest: str
     provenance: str
     observed_at: datetime
+    tool: str | None = None
+    server: str | None = None
+    outcome: ToolOutcome | None = None
+    duration_ms: int | None = Field(default=None, ge=0)
+    sandboxed: bool | None = None
 
 
 class ActivityPageState(FrozenState):
@@ -65,6 +81,18 @@ class ActivityPort(Protocol):
         limit: int,
         context: ExecutionContext,
     ) -> ActivityPageState: ...
+
+
+def tool_call_fields(row: Mapping[str, Any]) -> dict[str, Any]:
+    """The tool fields of one ``tool_call_page`` row, null when it has none.
+
+    The port adapter calls this for each engine row it maps into an
+    :class:`ActivityStepRecord`. A row with no ``tool`` holds no tool call, so
+    every tool field is null; no value is invented.
+    """
+    if row.get("tool") is None:
+        return dict.fromkeys(TOOL_CALL_FIELDS)
+    return {name: row.get(name) for name in TOOL_CALL_FIELDS}
 
 
 class ActivityStreamParams(Params):
