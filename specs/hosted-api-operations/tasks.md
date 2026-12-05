@@ -565,7 +565,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T751 [US1] ARBORA-OPS-R916.1 Activity entries carry the tool call
 - [ ] T752 [US1] ARBORA-OPS-R959.13 The build writes machine pressure observations
 - [ ] T753 [US1] ARBORA-OPS-R960 Observer events are one served stream (rollup)
-- [ ] T754 [US1] ARBORA-OPS-R960.1 Served operation `events.list`
+- [ ] T754 [US1] ARBORA-OPS-R960.1 Served operation `observer.events.list`
 - [ ] T755 [US1] ARBORA-OPS-R960.2 One emit path with a bounded queue
 - [ ] T756 [US1] ARBORA-OPS-R960.3 Admission emits admission events
 - [ ] T757 [US1] ARBORA-OPS-R960.4 Release gates emit release_gate events through an explicit machine

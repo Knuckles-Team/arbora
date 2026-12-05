@@ -77,3 +77,9 @@ Decisions and rejected options.
 - Author: the authoring agent of the arbora spec lane
 - Reviewer: an independent read-only review agent in a separate session
 - R-1: the registry and scope claims were checked against the tree. Closed by: ARBORA-OPS-R987
+
+## Observer events: the served operation id (rows R960.1, R960.12, R975, R976)
+
+- Finding: the id `events.list` is already served. The market data projection serves `events.list`, `events.search` and `events.get` as finance reads (`ARBORA-DATA-MARKET-R003.2`, `arbora/api/ops/finance.py`). A second operation with that id makes the registry refuse to load (`duplicate operation id`).
+- Decision: the observer read is `observer.events.list`, in `arbora/api/ops/observer_events.py`. Its params, result, scope (`events:read`) and refusals are unchanged. Every row that named `events.list` for the observer log now names `observer.events.list`.
+- The market `events.*` reads keep their ids; no consumer of those changes.
