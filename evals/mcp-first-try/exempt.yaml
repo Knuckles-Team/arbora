@@ -1077,3 +1077,6 @@ exempt:
   - family: inventory.endpoints
     reason: the family task is authored when the area file is extended
     owner: ARBORA-FLEET-R093.4
+  - family: payments.ledger
+    reason: the family task is authored when the area file is extended
+    owner: ARBORA-FLEET-R093.4
