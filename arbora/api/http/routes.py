@@ -103,6 +103,25 @@ async def _params(request: Request, *, generic: bool) -> dict[str, Any]:
     return data
 
 
+async def _request_params(
+    request: Request, op: Any, *, generic: bool
+) -> tuple[dict[str, Any], bool]:
+    """The operation's params and the request-level ``require_plan`` control.
+
+    The control is a boolean in the body (ARBORA-OPS-R007.3). An operation that
+    declares a parameter of that name keeps it as its own. Any other value
+    raises ``ValueError``, which the caller answers as ``INVALID_ARGUMENT``.
+    """
+    params = await _params(request, generic=generic)
+    fields = getattr(getattr(op, "params", None), "model_fields", {})
+    if "require_plan" not in params or "require_plan" in fields:
+        return params, False
+    value = params.pop("require_plan")
+    if not isinstance(value, bool):
+        raise ValueError("require_plan must be a boolean")
+    return params, value
+
+
 def _invalid_header(value: str | None) -> bool:
     """A present idempotency or plan-ref header must be nonempty and bounded."""
 
@@ -143,7 +162,7 @@ def make_endpoint(
     async def invoke_for_caller(request: Request, caller: Any) -> JSONResponse:
         digest = services.registry.digest
         try:
-            params = await _params(request, generic=generic)
+            params, require_plan = await _request_params(request, op, generic=generic)
         except (ValueError, TypeError):
             return error_response("INVALID_ARGUMENT", digest=digest, op=op.id)
         key = request.headers.get("idempotency-key")
@@ -172,6 +191,7 @@ def make_endpoint(
                 services=services,
                 plan_ref=plan_ref,
                 idempotency_key=key,
+                require_plan=require_plan,
             )
         return response(outcome, op, caller.request_id)
 

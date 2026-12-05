@@ -99,6 +99,7 @@ async def _effect(
     *,
     plan_ref: str | None,
     resolved_from_intent: bool,
+    require_plan: bool = False,
 ) -> OpError | OpResult | None:
     refused = _anonymous_effect(op, params, caller)
     if refused is not None:
@@ -111,6 +112,7 @@ async def _effect(
         services,
         plan_ref=plan_ref,
         resolved_from_intent=resolved_from_intent,
+        require_plan=require_plan,
     )
 
 
@@ -123,8 +125,9 @@ async def _effect_plan(
     *,
     plan_ref: str | None,
     resolved_from_intent: bool,
+    require_plan: bool = False,
 ) -> OpError | OpResult | None:
-    if not _requires_plan(op, resolved_from_intent):
+    if not _plan_gated(op, resolved_from_intent, require_plan):
         return OpError("PLAN_MISMATCH") if plan_ref is not None else None
     binding = bind_plan(op, params, caller, services.registry.digest)
     if plan_ref is None:
@@ -163,6 +166,17 @@ async def _issue_plan(
 def _requires_plan(op: Any, resolved_from_intent: bool) -> bool:
     return op.confirm in _PLAN_GATED_CONFIRMS or (
         op.effect == Effect.WRITE and resolved_from_intent
+    )
+
+
+def _plan_gated(op: Any, resolved_from_intent: bool, require_plan: bool) -> bool:
+    """A plan gates the call by the op's own rule, or because the caller asked.
+
+    The caller's control only adds a gate on a non-read effect; it never
+    lowers the gate an operation already carries (ARBORA-OPS-R007.3).
+    """
+    return _requires_plan(op, resolved_from_intent) or (
+        require_plan and op.effect != Effect.READ
     )
 
 

@@ -29,8 +29,8 @@ from arbora.api.invoke.pipeline_authority import (
     _console_ready,
     _effect,
     _effect_authority_valid,
+    _plan_gated,
     _refresh,
-    _requires_plan,
     _valid_fleet_decision,
     authorize,
     split_envelope,
@@ -271,6 +271,8 @@ class _Call:
     resolved_from_intent: bool
     hook_records: tuple[HookRecord, ...] = ()
     hooks_enabled: bool = True
+    #: The caller asked for a plan on this write (ARBORA-OPS-R007.3).
+    require_plan: bool = False
     #: Digests, policy names and field names the admission gate recorded.
     admission_evidence: Mapping[str, str] = field(default_factory=dict)
     #: The declared envelope fields, separated from the params before hashing.
@@ -278,7 +280,7 @@ class _Call:
 
     @property
     def needs_plan(self) -> bool:
-        return _requires_plan(self.op, self.resolved_from_intent)
+        return _plan_gated(self.op, self.resolved_from_intent, self.require_plan)
 
     @property
     def external_replay(self) -> bool:
@@ -301,6 +303,7 @@ class _Call:
             self.services,
             plan_ref=plan_ref,
             resolved_from_intent=self.resolved_from_intent,
+            require_plan=self.require_plan,
         )
 
 
@@ -418,7 +421,8 @@ async def _resolve(
     return effective_op, refreshed, decision
 
 
-def _request_refusal(call: _Call) -> OpError | None:
+def _reference_refusal(call: _Call) -> OpError | None:
+    """A malformed idempotency key, or a plan reference this call cannot use."""
     if call.idempotency_key is not None and not _valid_key(call.idempotency_key):
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
     plan_ref = call.plan_ref
@@ -426,6 +430,16 @@ def _request_refusal(call: _Call) -> OpError | None:
         not isinstance(plan_ref, str) or not plan_ref or not call.needs_plan
     ):
         return OpError("PLAN_MISMATCH")
+    return None
+
+
+def _request_refusal(call: _Call) -> OpError | None:
+    refused = _reference_refusal(call)
+    if refused is not None:
+        return refused
+    if call.require_plan and call.op.effect == Effect.READ:
+        # A plan has no effect to confirm on a read (ARBORA-OPS-R007.3).
+        return OpError("INVALID_ARGUMENT", {"field": "require_plan"})
     if call.needs_plan and not call.external_replay:
         # OperationIdentity replays only by resubmitting the mutation. It cannot
         # prove whether a consumed confirmation already reached that owner. A
@@ -1006,6 +1020,7 @@ async def invoke(
     idempotency_key: str | None = None,
     resolved_from_intent: bool = False,
     hooks_enabled: bool = True,
+    require_plan: bool = False,
 ) -> OpResult | OpError:
     """One fail-closed validation, authorization, effect and outcome boundary."""
     op = services.registry.get(op_id)
@@ -1046,6 +1061,7 @@ async def invoke(
         resolved_from_intent,
         input_records,
         hooks_enabled,
+        require_plan=require_plan,
         envelope=envelope,
     )
     admitted = await _admission_gate(call)

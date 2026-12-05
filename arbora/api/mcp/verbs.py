@@ -29,6 +29,7 @@ PARAMETERS: Mapping[str, Any] = MappingProxyType(
             "intent": {"type": "string"},
             "params": {"type": "object", "additionalProperties": True},
             "plan_ref": {"type": "string"},
+            "require_plan": {"type": "boolean"},
             "execute": {"type": "boolean"},
             "idempotency_key": {"type": "string"},
         },
@@ -251,6 +252,7 @@ async def invoke_and_render(
     plan_ref: str | None,
     idempotency_key: str | None,
     resolution: Any,
+    require_plan: bool = False,
 ) -> dict[str, Any]:
     """Call the shared invocation chokepoint and project its outcome."""
 
@@ -265,6 +267,7 @@ async def invoke_and_render(
         plan_ref=plan_ref,
         idempotency_key=idempotency_key,
         resolved_from_intent=resolution is not None,
+        require_plan=require_plan,
     )
     if _is_op_error(outcome):
         from arbora.api.errors import to_envelope
@@ -300,6 +303,7 @@ async def _dispatch_resolved_op(
     resolution: Any,
     plan_ref: str | None,
     idempotency_key: str | None,
+    require_plan: bool = False,
 ) -> dict[str, Any]:
     """Validate the resolved op against the verb, then preview or invoke it."""
 
@@ -326,6 +330,7 @@ async def _dispatch_resolved_op(
         plan_ref=plan_ref,
         idempotency_key=idempotency_key,
         resolution=resolution,
+        require_plan=require_plan,
     )
 
 
@@ -339,6 +344,7 @@ async def dispatch_verb(
     plan_ref: str | None = None,
     execute: bool = True,
     idempotency_key: str | None = None,
+    require_plan: bool = False,
 ) -> dict[str, Any]:
     """Route one verb, recorded against its subsystem (ARBORA-FLEET-R065)."""
 
@@ -354,6 +360,7 @@ async def dispatch_verb(
             plan_ref=plan_ref,
             execute=execute,
             idempotency_key=idempotency_key,
+            require_plan=require_plan,
         )
         if isinstance(result, dict) and result.get("ok") is False:
             outcome["ok"] = False
@@ -370,6 +377,7 @@ async def _dispatch_verb(
     plan_ref: str | None = None,
     execute: bool = True,
     idempotency_key: str | None = None,
+    require_plan: bool = False,
 ) -> dict[str, Any]:
     """Route one verb without granting authority through a client hint."""
 
@@ -410,6 +418,7 @@ async def _dispatch_verb(
         resolution=resolution,
         plan_ref=plan_ref,
         idempotency_key=idempotency_key,
+        require_plan=require_plan,
     )
 
 
@@ -429,6 +438,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
         plan_ref: str | None = None,
         execute: bool = True,
         idempotency_key: str | None = None,
+        require_plan: bool = False,
     ) -> ToolResult:
         payload = await dispatch_verb(
             name,
@@ -439,6 +449,7 @@ def make_verb(name: str, projection: MCPProjection) -> Any:
             plan_ref=plan_ref,
             execute=execute,
             idempotency_key=idempotency_key,
+            require_plan=require_plan,
         )
         summary = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return ToolResult(
@@ -471,6 +482,7 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
         plan_ref: str | None = None,
         execute: bool = True,
         idempotency_key: str | None = None,
+        require_plan: bool = False,
     ) -> dict[str, Any]:
         return await dispatch_verb(
             name,
@@ -481,6 +493,7 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
             plan_ref=plan_ref,
             execute=execute,
             idempotency_key=idempotency_key,
+            require_plan=require_plan,
         )
 
     verb.__name__ = name
