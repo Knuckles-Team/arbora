@@ -101,11 +101,10 @@ def test_a_section_that_does_not_match_its_digest_is_refused() -> None:
 @pytest.mark.spec("ARBORA-FLEET-R041.13")
 def test_research_mappings_resolve_from_the_captured_declaration() -> None:
     held = Declarations()
-    _remember_declaration(
-        held, "web-mcp", _pack({"schema_mappings": {"Document": {}, "Chunk": {}}})
-    )
-    _require_declared_mappings(held, "web-mcp")  # both declared
     _remember_declaration(held, "web-mcp", _pack({"schema_mappings": {"Document": {}}}))
+    _require_declared_mappings(held, "web-mcp")  # Document declared
+    # The engine chunks and enriches, so only the Document mapping is required.
+    _remember_declaration(held, "web-mcp", _pack({"schema_mappings": {"Chunk": {}}}))
     with pytest.raises(OperationRefused):
         _require_declared_mappings(held, "web-mcp")
     held.remember("web-mcp", None)
