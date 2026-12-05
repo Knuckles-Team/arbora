@@ -111,3 +111,14 @@ def test_bootstrap_stores_no_readiness_boolean() -> None:
     assert not hasattr(bootstrap, "bundled_skill_readiness")
     source = inspect.getsource(bootstrap)
     assert "skill_readiness" not in source
+
+
+@pytest.mark.spec("ARBORA-FLEET-R081.4")
+def test_a_catalog_holding_a_snapshot_reloads_through_the_epoch_bump() -> None:
+    reloads = {CatalogState.SNAPSHOT, CatalogState.SERVING}
+    for state in (CatalogState.COLD, CatalogState.DEGRADED, *reloads):
+        event = cm.load_event(state)
+        assert event is (
+            CatalogEvent.EPOCH_BUMP if state in reloads else CatalogEvent.LOAD_START
+        )
+        assert cm.transition(state, event) is CatalogState.LOADING

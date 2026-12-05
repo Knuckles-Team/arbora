@@ -20,6 +20,7 @@ __all__ = [
     "IllegalCatalogTransition",
     "autoscaling_ready",
     "convergence_ready",
+    "load_event",
     "transition",
 ]
 
@@ -90,6 +91,13 @@ def transition(
     if target is None:
         raise IllegalCatalogTransition(current, event)
     return target
+
+
+def load_event(current: CatalogState) -> CatalogEvent:
+    """The event that starts a catalog read: a catalog already holding a snapshot
+    reloads through the epoch bump, a cold or degraded one starts a load."""
+    reloading = current in (_S.SNAPSHOT, _S.SERVING)
+    return _E.EPOCH_BUMP if reloading else _E.LOAD_START
 
 
 def autoscaling_ready(state: CatalogState) -> bool:

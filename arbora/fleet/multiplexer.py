@@ -762,7 +762,7 @@ class MCPMultiplexer:
         prefix/discovery state is rebuilt from it.
         """
         reader = self._fleet_catalog_reader
-        self._catalog_event(_catalog_machine.CatalogEvent.LOAD_START)
+        self._catalog_event(_catalog_machine.load_event(self._catalog_state))
         try:
             catalog = await reader.read()
             if self.children or self.sessions:
