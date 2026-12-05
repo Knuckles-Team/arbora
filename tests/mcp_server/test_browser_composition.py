@@ -10,6 +10,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.identity.engine import IdentityUnavailable
 from arbora.mcp_server.browser_composition import configured_browser_boundary
 from arbora.mcp_server.host_caches import ToolTable
+from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
 from arbora.observability.state import Telemetry
 from arbora.security.key_cache import JwksCache
 from arbora.security.process_authority import ProcessAuthority
@@ -85,20 +86,19 @@ def test_supervisor_receives_exact_boundary(monkeypatch):
         session_boundary=boundary,
         settings=RuntimeConfig(),
     )
-    assert calls == [
-        (
-            "fixture-stop",
-            {
-                "action_policies": policies,
-                "engine": engine,
-                "tools": tools,
-                "browser": browser,
-                "telemetry": telemetry,
-                "host_context": host,
-                "session_boundary": boundary,
-            },
-        )
-    ]
+    [(stop, kwargs)] = calls
+    delegation = kwargs.pop("mcp_delegation")
+    assert stop == "fixture-stop"
+    assert kwargs == {
+        "action_policies": policies,
+        "engine": engine,
+        "verbs": tools.verbs,
+        "browser": browser,
+        "telemetry": telemetry,
+        "host_context": host,
+        "session_boundary": boundary,
+    }
+    assert set(delegation) == set(webui_mcp_delegation_helpers(tools))
 
 
 @pytest.mark.parametrize(
@@ -240,7 +240,8 @@ def test_root_builds_ports_once_and_injects_boundary():
         for name, text in sources.items()
         if "build_engine_identity_ports(" in text and name != "identity/composition.py"
     ]
-    assert builders == ["mcp_server/browser_composition.py"]
+    # ``identity_cli.py`` is the one-shot admin CLI: its own process, its own root.
+    assert builders == ["identity_cli.py", "mcp_server/browser_composition.py"]
     constructors = [
         name
         for name, text in sources.items()
