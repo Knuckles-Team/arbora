@@ -433,6 +433,17 @@ def _with_projection_reader(
     return {**bindings, "projection_reader": EngineProjectionReader()}
 
 
+def _with_tenant_graph_store(
+    bindings: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """Bind the engine-backed tenant graph store (ARBORA-OPS-R964)."""
+    if bindings is None or "tenant_graph_store" in bindings:
+        return bindings
+    from arbora.api.ops.tenant_graphs import EngineTenantGraphStore
+
+    return {**bindings, "tenant_graph_store": EngineTenantGraphStore()}
+
+
 def _with_operation_ports(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
@@ -692,6 +703,7 @@ def compose_served_invocation(
     bindings = _with_fleet_source_executor(bindings, pool, graph, process_session)
     bindings = _with_nl_federation_planner(bindings)
     bindings = _with_projection_reader(bindings)
+    bindings = _with_tenant_graph_store(bindings)
     bindings = _with_operation_ports(_with_delivery_ports(_with_city_ports(bindings)))
     bindings = _with_provisioning_ports(bindings)
     bindings = _with_operator_audit(bindings)

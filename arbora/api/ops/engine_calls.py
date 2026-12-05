@@ -65,6 +65,14 @@ async def engine_send(
         return await send_on_client(context.client, method, params, graph, key=key)
 
 
+async def engine_send_on(
+    context: Any, method: str, params: dict[str, Any], graph: str
+) -> Any:
+    """Send one engine read on the named graph as the verified caller."""
+    with client_scope(context.client, claim_values(context.caller.engine_claims)):
+        return await send_on_client(context.client, method, params, graph, key=None)
+
+
 def _require_method(method: str) -> None:
     from medulla.generated import METHOD_IDS
 

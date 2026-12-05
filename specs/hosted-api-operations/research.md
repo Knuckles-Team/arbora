@@ -97,3 +97,13 @@ engine method; it is specified by MEDULLA-FEDERATED-QUERY-R755 and R970 now depe
 review arm of `evolution.proposals.decide` is the engine method `DecisionLogReview`, not
 `DecisionLogOpReview`. The `graph` field of `Method::Sparql` and of the graph write event is
 specified by MEDULLA-FEDERATED-QUERY-R740.5 and is not yet in the released engine.
+
+## R964 and R965: the store port is specified here
+
+`ops_admin_store` was cited by these rows but no arbora row defines a tenant-graph store and no
+implementation is composed. The engine graph catalog (`ListGraphs`) is the one record of which
+graphs exist and how far each is materialized, so the rows now define the arbora-owned port
+`TenantGraphStore` and an in-process implementation over that catalog, and the served composition
+binds it. The module of a class is the `source_id` of its `GraphSchemaClasses` term, the only owning
+module the engine declares. Lifecycle is derived from materialization alone, since the engine has
+no separate tenant lifecycle record.
