@@ -38,6 +38,7 @@ def served_inventory(
     return loopback, path
 
 
+@pytest.mark.spec("ARBORA-DEPLOY-R604")
 @pytest.mark.spec("ARBORA-DEPLOY-R604.7")
 def test_drain_of_the_only_primary_is_refused_and_nothing_is_written(
     served_inventory: tuple[Any, Path],
