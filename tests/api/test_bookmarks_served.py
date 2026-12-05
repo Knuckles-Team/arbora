@@ -210,3 +210,47 @@ async def test_ingest_to_browser_search_relationships_and_export(
     # The download matches the engine snapshot it was read at.
     assert [hit["id"] for hit in exported["value"]["content"]] == ids
     assert exported["value"]["binding"] == found["value"]["binding"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R979")
+@pytest.mark.asyncio
+async def test_text_query_is_forwarded_and_exclusive_with_the_embedding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _engine_serves(monkeypatch)
+    embedder = {"model_id": "m1", "dimension": 8}
+    answer = {"hits": HITS, "binding": {**BINDING, "embedder": embedder}}
+    client = EngineDouble(BookmarkSemanticSearch=answer)
+    ctx = context(client, monkeypatch)
+    text = {k: v for k, v in SEARCH.items() if k != "query_embedding"}
+    text["query_text"] = "recipes for sourdough"
+    found = await bookmarks.handle_bookmarks_search(ctx, text, OPS["bookmarks.search"])
+    request = client.sent[0][1]["request"]
+    assert request["query_text"] == "recipes for sourdough"
+    assert "query_embedding" not in request  # arbora embeds nothing
+    assert found["value"] == answer  # unchanged, with the engine's embedder
+    exported = await bookmarks.handle_bookmarks_export(
+        ctx, {**text, "format": "json"}, OPS["bookmarks.export"]
+    )
+    assert client.sent[1][1]["request"]["query_text"] == "recipes for sourdough"
+    assert exported["value"]["rows"] == 2
+    # Exactly one query: both, neither, and a control character are refused.
+    for bad in (
+        {**SEARCH, "query_text": "x"},
+        {k: v for k, v in SEARCH.items() if k != "query_embedding"},
+        {**text, "query_text": "a\nb"},
+        {**text, "query_text": ""},
+        {**text, "query_text": "x" * 2001},
+    ):
+        with pytest.raises(ValidationError):
+            bookmarks.BookmarkSearchParams(**bad)
+        with pytest.raises(ValidationError):
+            bookmarks.BookmarkExportParams(**{**bad, "format": "json"})
+    # A pin without the method refuses UNAVAILABLE and sends nothing.
+    monkeypatch.undo()
+    cold = EngineDouble(BookmarkSemanticSearch=answer)
+    with pytest.raises(OperationRefused) as refused:
+        await bookmarks.handle_bookmarks_search(
+            context(cold, monkeypatch), text, OPS["bookmarks.search"]
+        )
+    assert refused.value.code == "UNAVAILABLE" and cold.sent == []

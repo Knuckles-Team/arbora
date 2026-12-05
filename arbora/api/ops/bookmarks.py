@@ -19,7 +19,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
@@ -55,8 +55,27 @@ class BookmarkSearchParams(_Limits):
     """A semantic search over named bookmark sources by a caller-supplied embedding."""
 
     schema_version: Literal[1] = 1
-    query_embedding: list[float] = Field(min_length=1, max_length=4096)
+    query_embedding: list[float] | None = Field(
+        default=None, min_length=1, max_length=4096
+    )
+    #: Text the engine embeds with the model of the bookmark index binding (ARBORA-OPS-R979).
+    query_text: str | None = Field(default=None, min_length=1, max_length=2000)
     source_ids: list[str] = Field(min_length=1, max_length=64)
+
+    @field_validator("query_text")
+    @classmethod
+    def _printable(cls, value: str | None) -> str | None:
+        if value is not None and any(
+            ord(ch) < 32 or ord(ch) == 127 for ch in value if ch != " "
+        ):
+            raise ValueError("query_text holds no control character")
+        return value
+
+    @model_validator(mode="after")
+    def _one_query(self) -> BookmarkSearchParams:
+        if (self.query_embedding is None) == (self.query_text is None):
+            raise ValueError("exactly one of query_embedding and query_text")
+        return self
 
 
 class BookmarkRelationshipsParams(_Limits):
@@ -96,9 +115,16 @@ async def _read(context: Any, method: str, request: dict[str, Any]) -> dict[str,
     return dict(answer)
 
 
+def _query_of(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The one query the caller supplied; the engine embeds a text query."""
+    if params.get("query_text") is not None:
+        return {"query_text": params["query_text"]}
+    return {"query_embedding": params["query_embedding"]}
+
+
 def _search_request(params: Mapping[str, Any]) -> dict[str, Any]:
     request = {
-        "query_embedding": params["query_embedding"],
+        **_query_of(params),
         "source_ids": params["source_ids"],
         "limit_policy": {
             key: params[key]
