@@ -66,6 +66,17 @@ _RUN_STATUS = MappingProxyType(
 )
 
 
+def _declared_spend(item: dict[str, Any]) -> dict[str, Any]:
+    """The budget and usage the run's WorkItem recorded, passed on without arithmetic."""
+    metadata = item.get("metadata")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    return {
+        key: metadata[meta]
+        for key, meta in (("budget", "run_budget"), ("usage", "run_usage"))
+        if isinstance(metadata.get(meta), dict)
+    }
+
+
 class NativeRunReader:
     """Stateless host adapter; EG owns events and WorkItems, AU their ordering."""
 
@@ -126,6 +137,7 @@ class NativeRunReader:
             "status": status,
             "task_plan": {"availability": "unavailable"},
             "public_summary": {"availability": "unavailable"},
+            **_declared_spend(item),
         }
 
     async def events(

@@ -38,6 +38,30 @@ _STATE_MAP: Mapping[str, A2ATaskState] = MappingProxyType(
 )
 
 
+#: The failure code of a terminal WorkItem that carries none of its own.
+_STATUS_ERROR = MappingProxyType(
+    {"failed": "FAILED", "dead_letter": "DEAD_LETTER", "cancelled": "CANCELLED"}
+)
+
+
+def _task_record_facts(
+    item: dict[str, Any], metadata: dict[str, Any]
+) -> dict[str, Any]:
+    """The step count, update time and failure code of one task (ARBORA-OPS-R967)."""
+    from arbora.a2a.event_log import EVENT_SEQ_KEY, FAILURE_KEY
+
+    seq = metadata.get(EVENT_SEQ_KEY)
+    updated = item.get("updated_at_ms")
+    marker = metadata.get(FAILURE_KEY)
+    status = str(item.get("status") or "")
+    code = marker if isinstance(marker, str) and marker else _STATUS_ERROR.get(status)
+    return {
+        "step": seq if type(seq) is int and seq >= 0 else 0,
+        "updatedAtMs": updated if type(updated) is int and updated >= 0 else None,
+        "errorCode": code,
+    }
+
+
 class _ReplyUnavailable(RuntimeError):
     def __init__(self, reason: Any) -> None:
         super().__init__("durable A2A reply is unavailable")
@@ -149,6 +173,7 @@ class TaskProjection:
             "runId": run_id,
             "routing": route if isinstance(route, dict) else {},
             "runTraceRef": canonical_trace_id(run_id),
+            **_task_record_facts(item, metadata),
         }
 
     @staticmethod

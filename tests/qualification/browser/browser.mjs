@@ -237,11 +237,11 @@ async function assertReads(page, expected, identity) {
     await invoke(page, "agents.tasks.list", { limit: 50 }, identity.csrf_token),
   );
   requireCondition(
-    Array.isArray(listed.tasks) &&
-      listed.tasks.some((task) => task.id === expected.task_id),
+    Array.isArray(listed.items) &&
+      listed.items.some((task) => task.task_id === expected.task_id),
   );
   requireCondition(
-    listed.nextCursor === null || typeof listed.nextCursor === "string",
+    listed.next_cursor === null || typeof listed.next_cursor === "string",
   );
   diagnostics.stage("canonical-task-get");
   const task = unwrap(
@@ -253,9 +253,10 @@ async function assertReads(page, expected, identity) {
     ),
   );
   requireCondition(
-    task.id === expected.task_id && task.contextId === expected.context_id,
+    task.task_id === expected.task_id &&
+      Number.isInteger(task.step) &&
+      task.step >= 0,
   );
-  requireCondition(task.metadata?.arbora?.runId === expected.run_id);
   diagnostics.stage("canonical-current-plan");
   const read = unwrap(
     await invoke(

@@ -10,6 +10,7 @@ the same ``unavailable`` result, which carries no items.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
@@ -189,6 +190,37 @@ async def handle_runs_current_plan(
     return {"value": read.model_dump(mode="json")}
 
 
+_DECIMAL = re.compile(r"^-?\d+(\.\d+)?$")
+
+
+class RunBudget(Params):
+    """What the run declared it may spend (ARBORA-OPS-R974); null when it declared nothing."""
+
+    tokens: int | None = Field(default=None, ge=0, strict=True)
+    cost: str | None = Field(default=None, pattern=_DECIMAL.pattern)
+
+
+class RunUsage(Params):
+    """What the run has spent, exactly as the trace served it; no value is computed."""
+
+    tokens_used: int | None = Field(default=None, ge=0, strict=True)
+    cost_used: str | None = Field(default=None, pattern=_DECIMAL.pattern)
+
+
+def _declared(model: type[Params], served: Any) -> dict[str, Any]:
+    """The served numbers that are valid; every other field is null, never zero."""
+    served = served if isinstance(served, Mapping) else {}
+    fields: dict[str, Any] = {}
+    for name in model.model_fields:
+        try:
+            fields[name] = model.model_validate({name: served.get(name)}).model_dump()[
+                name
+            ]
+        except ValidationError:
+            fields[name] = None
+    return fields
+
+
 async def handle_runs_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -208,6 +240,8 @@ async def handle_runs_get(
     value["current_plan"] = (
         await read_current_plan(context, request.run_id)
     ).model_dump(mode="json")
+    value["budget"] = _declared(RunBudget, value.get("budget"))
+    value["usage"] = _declared(RunUsage, value.get("usage"))
     return {"value": value}
 
 

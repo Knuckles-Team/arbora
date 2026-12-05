@@ -171,3 +171,46 @@ def test_registry_and_projection_use_sdk_contract() -> None:
     assert op.params is CurrentPlanRequest
     value = CurrentPlanRead(availability="available", snapshot=_snapshot())
     assert project_current_plan(value, run_id="run-one", now=NOW) == value
+
+
+@pytest.mark.spec("ARBORA-OPS-R974")
+async def test_runs_get_carries_budget_and_usage_or_null(op_by_id) -> None:
+    class Trace:
+        def __init__(self, served: dict[str, object]) -> None:
+            self.served = served
+
+        async def get(self, **kwargs: object) -> dict[str, object]:
+            return {"run_id": "run-one", **self.served}
+
+    op = op_by_id(runs.operations(), "runs.get")
+
+    async def read(served: dict[str, object]) -> dict[str, object]:
+        context = tenant_reader_context(
+            reader=Trace(served), service_name="run_trace_reader"
+        )
+        return (await runs.handle_runs_get(context, {"run_id": "run-one"}, op))["value"]
+
+    declared = await read(
+        {
+            "budget": {"tokens": 5000, "cost": "1.50"},
+            "usage": {"tokens_used": 1200, "cost_used": "0.42"},
+        }
+    )
+    assert declared["budget"] == {"tokens": 5000, "cost": "1.50"}
+    assert declared["usage"] == {"tokens_used": 1200, "cost_used": "0.42"}
+    # A declared zero stays zero; a missing value is null, never zero.
+    partial = await read({"budget": {"tokens": 0}, "usage": {"tokens_used": 7}})
+    assert partial["budget"] == {"tokens": 0, "cost": None}
+    assert partial["usage"] == {"tokens_used": 7, "cost_used": None}
+    absent = await read({})
+    assert absent["budget"] == {"tokens": None, "cost": None}
+    assert absent["usage"] == {"tokens_used": None, "cost_used": None}
+    # Malformed numbers and floats are not coerced.
+    bad = await read(
+        {
+            "budget": {"tokens": -1, "cost": 1.5},
+            "usage": {"tokens_used": "9", "cost_used": "abc"},
+        }
+    )
+    assert bad["budget"] == {"tokens": None, "cost": None}
+    assert bad["usage"] == {"tokens_used": None, "cost_used": None}

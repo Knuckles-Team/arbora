@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import AsyncIterator, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -64,6 +64,47 @@ class ContinuationParams(Params):
 
 class RlmParams(Params):
     request: dict[str, Any]
+
+
+_TASK_STATE = MappingProxyType(
+    {
+        "submitted": "queued",
+        "input-required": "pending_approval",
+        "working": "active",
+        "completed": "done",
+        "failed": "failed",
+        "rejected": "failed",
+        "canceled": "failed",
+    }
+)
+
+
+class TaskRecord(Params):
+    """One agent task as list and get both serve it (ARBORA-OPS-R967)."""
+
+    task_id: str = Field(min_length=1, max_length=80)
+    agent_id: str | None = Field(default=None, min_length=1, max_length=256)
+    state: Literal["queued", "pending_approval", "active", "done", "failed"]
+    step: int = Field(ge=0, strict=True)
+    updated_at_ms: int | None = Field(default=None, ge=0, strict=True)
+    error_code: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+def task_record(task: Any) -> dict[str, Any]:
+    """The closed record of one A2A task; ``error_code`` is set only when it failed."""
+    body = task.model_dump(mode="json", by_alias=True)
+    arbora = (body.get("metadata") or {}).get("arbora") or {}
+    routing = arbora.get("routing") or {}
+    state = _TASK_STATE[body["status"]["state"]]
+    record = TaskRecord(
+        task_id=body["id"],
+        agent_id=routing.get("agentName"),
+        state=state,
+        step=arbora.get("step", 0),
+        updated_at_ms=arbora.get("updatedAtMs"),
+        error_code=(arbora.get("errorCode") or "FAILED") if state == "failed" else None,
+    )
+    return record.model_dump(mode="json")
 
 
 class AgentResult(Params):
@@ -307,6 +348,28 @@ async def _attest_run(
     )
 
 
+async def _read_task(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    task = await service.get_task(params["task_id"])
+    if task is None:
+        raise LookupError("A2A task not found")
+    return task_record(task)
+
+
+async def _list_tasks(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    listed = await service.list_tasks(
+        cursor=params.get("cursor"), limit=params["limit"]
+    )
+    return {
+        "items": [task_record(task) for task in listed.tasks],
+        "next_cursor": listed.next_cursor,
+    }
+
+
+_TASK_READS = MappingProxyType(
+    {"agents.tasks.get": _read_task, "agents.tasks.list": _list_tasks}
+)
+
+
 async def handle_agent(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -354,14 +417,8 @@ async def handle_agent(
                 await _audit_run(context, op, params, {}, failed=True)
                 raise
             await _audit_run(context, op, params, result)
-        elif op.id == "agents.tasks.get":
-            result = await service.get_task(params["task_id"])
-            if result is None:
-                raise LookupError("A2A task not found")
-        elif op.id == "agents.tasks.list":
-            result = await service.list_tasks(
-                cursor=params.get("cursor"), limit=params["limit"]
-            )
+        elif op.id in _TASK_READS:
+            return {"value": await _TASK_READS[op.id](service, params)}
         elif op.id in ("agents.tasks.message", "agents.tasks.continue"):
             if not context.idempotency_key:
                 raise ValueError("Idempotency-Key is required")

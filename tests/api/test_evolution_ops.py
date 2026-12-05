@@ -82,6 +82,19 @@ def engine_proposal_row(proposal_id: str, **over: Any) -> dict[str, Any]:
     }
 
 
+def _schedule_row(name: str, next_run_ms: int, **over: Any) -> dict[str, Any]:
+    return {
+        "name": name,
+        "state": "active",
+        "expression": "0 * * * *",
+        "next_run_ms": next_run_ms,
+        "agent_id": None,
+        "budget_seconds": None,
+        "budget_tokens": None,
+        **over,
+    }
+
+
 def _serve(monkeypatch: pytest.MonkeyPatch, *extra: str) -> None:
     from medulla.generated import _runtime
 
@@ -175,9 +188,9 @@ async def test_schedules_list_reaches_runner_with_tenant_and_fails_closed(
 ) -> None:
     _serve(monkeypatch)
     rows = [
-        {"name": "b", "next_run_ms": 20},
-        {"name": "a", "next_run_ms": 20},
-        {"name": "z", "next_run_ms": 10},
+        _schedule_row("b", 20),
+        _schedule_row("a", 20),
+        _schedule_row("z", 10),
     ]
     client = _Client({"AnalyticsJob": {"schedules": rows}})
     context = _context(client, monkeypatch)
@@ -353,3 +366,46 @@ async def test_proposal_row_shapes_are_closed_and_malformed_rows_refuse(
     )
     with pytest.raises(OperationRefused):
         await evolution.handle_proposals_list(absent, {"limit": 10}, op)
+
+
+@pytest.mark.spec("ARBORA-OPS-R966")
+@pytest.mark.asyncio
+async def test_schedules_list_items_carry_agent_state_and_budgets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    rows = [
+        _schedule_row(
+            "nightly",
+            5,
+            agent_id="agent:one",
+            budget_seconds=600,
+            budget_tokens=20_000,
+            expression="@every 1h",
+        ),
+        _schedule_row("loop-only", 6, state="paused"),
+    ]
+    context = _context(_Client({"AnalyticsJob": {"schedules": rows}}), monkeypatch)
+    op = OPS["evolution.schedules.list"]
+    answer = await evolution.handle_schedules_list(context, {"limit": 10}, op)
+    nightly, loop_only = answer["value"]["items"]
+    assert nightly == {
+        "id": "nightly",
+        "name": "nightly",
+        "agent_id": "agent:one",
+        "state": "active",
+        "expression": "@every 1h",
+        "next_run_ms": 5,
+        "budget_seconds": 600,
+        "budget_tokens": 20_000,
+    }
+    assert loop_only["agent_id"] is None and loop_only["state"] == "paused"
+    assert loop_only["budget_seconds"] is None and loop_only["budget_tokens"] is None
+    for bad in ({"state": "running"}, {"budget_tokens": "many"}, {"expression": None}):
+        broken = _context(
+            _Client({"AnalyticsJob": {"schedules": [_schedule_row("x", 1, **bad)]}}),
+            monkeypatch,
+        )
+        with pytest.raises(OperationRefused) as refused:
+            await evolution.handle_schedules_list(broken, {"limit": 10}, op)
+        assert refused.value.code == "UNAVAILABLE"

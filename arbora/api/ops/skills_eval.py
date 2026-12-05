@@ -42,6 +42,15 @@ class EvalCaseAddParams(Params):
 
 class EvalReportParams(Params):
     skill_ref: str = _Ref
+    #: A registered agent: the report is then scoped to the runs of that agent.
+    agent_id: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class AgentScore(Params):
+    """The per-agent answer (ARBORA-OPS-R969): a score from 0 to 1 and the runs behind it."""
+
+    score: float | None = Field(ge=0, le=1)
+    sample_count: int = Field(ge=0, strict=True)
 
 
 class EvalCalibrateParams(Params):
@@ -78,8 +87,39 @@ async def handle_case_add(
 async def handle_report(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    request = {"skill_ref": params["skill_ref"]}
+    return await _report(context, params["skill_ref"], params.get("agent_id"))
+
+
+async def _report(context: Any, skill_ref: str, agent_id: str | None) -> dict[str, Any]:
+    request: dict[str, Any] = {"skill_ref": skill_ref}
+    if agent_id is not None:
+        return await _agent_report(context, request, agent_id)
     return await _eval(context, "skill_eval_report", request, write=False)
+
+
+async def _agent_report(
+    context: Any, request: dict[str, Any], agent_id: str
+) -> dict[str, Any]:
+    """The score of one registered agent; an unknown agent is ``NOT_FOUND``."""
+    from arbora.api.ops.agent_library import current_entry
+
+    await current_entry(context, agent_id)
+    scoped = {**request, "agent_id": agent_id}
+    reply = await _eval(context, "skill_eval_report", scoped, write=False)
+    return {"value": _agent_score(reply["value"])}
+
+
+def _agent_score(answer: Any) -> dict[str, Any]:
+    """The engine's ``{score, sample_count}``, checked and passed through unchanged."""
+    from pydantic import ValidationError
+
+    from arbora.api.ops.engine_calls import unavailable
+
+    try:
+        known = {k: answer[k] for k in AgentScore.model_fields if k in answer}
+        return AgentScore.model_validate(known).model_dump(mode="json")
+    except (ValidationError, TypeError):
+        raise unavailable("the engine agent score is missing or invalid") from None
 
 
 async def handle_calibrate(

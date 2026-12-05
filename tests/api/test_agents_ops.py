@@ -1,0 +1,102 @@
+"""Agent task read records (ARBORA-OPS-R967)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from arbora.api.domain.a2a.models import (
+    A2AListResult,
+    A2ATask,
+    A2ATaskState,
+    A2ATaskStatus,
+)
+from arbora.api.ops import agents
+from tests.a2a.test_operation_bridge import session
+
+_RECORD_KEYS = {"task_id", "agent_id", "state", "step", "updated_at_ms", "error_code"}
+
+
+def _task(
+    index: int, state: A2ATaskState, *, code: str | None = None, step: int = 0
+) -> A2ATask:
+    return A2ATask(
+        id=f"a2a-{index:064x}",
+        context_id=f"a2a-context-{index:064x}",
+        status=A2ATaskStatus(state=state),
+        metadata={
+            "arbora": {
+                "routing": {"agentName": "agent:one"},
+                "step": step,
+                "updatedAtMs": 1_700_000_000_000 + index,
+                "errorCode": code,
+            }
+        },
+    )
+
+
+class _Service:
+    def __init__(self, tasks: list[A2ATask]) -> None:
+        self.tasks = tasks
+
+    async def get_task(self, task_id: str) -> A2ATask | None:
+        return next((t for t in self.tasks if t.id == task_id), None)
+
+    async def list_tasks(self, *, cursor: str | None, limit: int) -> A2AListResult:
+        return A2AListResult(tasks=self.tasks, next_cursor="next")
+
+
+def _context(service: _Service) -> Any:
+    caller = SimpleNamespace(session=session(frozenset({"kg:read"})))
+    return SimpleNamespace(
+        caller=caller, services={"a2a": service}, idempotency_key=None
+    )
+
+
+@pytest.mark.spec("ARBORA-OPS-R967")
+@pytest.mark.asyncio
+async def test_task_list_and_get_share_one_closed_record_with_state_vocabulary() -> (
+    None
+):
+    wire = {
+        A2ATaskState.SUBMITTED: "queued",
+        A2ATaskState.INPUT_REQUIRED: "pending_approval",
+        A2ATaskState.WORKING: "active",
+        A2ATaskState.COMPLETED: "done",
+        A2ATaskState.FAILED: "failed",
+        A2ATaskState.REJECTED: "failed",
+        A2ATaskState.CANCELED: "failed",
+    }
+    tasks = [
+        _task(
+            i,
+            state,
+            step=i,
+            code="BOOM" if wire[state] == "failed" else None,
+        )
+        for i, state in enumerate(wire)
+    ]
+    context = _context(_Service(tasks))
+    ops = {op.id: op for op in agents.operations()}
+    listed = await agents.handle_agent(context, {"limit": 50}, ops["agents.tasks.list"])
+    assert listed["value"]["next_cursor"] == "next"
+    items = listed["value"]["items"]
+    assert [item["state"] for item in items] == list(wire.values())
+    for task, item in zip(tasks, items, strict=True):
+        assert set(item) == _RECORD_KEYS
+        got = await agents.handle_agent(
+            context, {"task_id": task.id}, ops["agents.tasks.get"]
+        )
+        assert got["value"] == item
+        assert item["task_id"] == task.id and item["agent_id"] == "agent:one"
+        assert (item["error_code"] is None) == (item["state"] != "failed")
+    assert items[3]["step"] == 3 and items[0]["updated_at_ms"] == 1_700_000_000_000
+    with pytest.raises(ValidationError):
+        agents.TaskRecord.model_validate({**items[0], "extra": 1})
+    with pytest.raises(ValidationError):
+        agents.TaskRecord.model_validate({**items[0], "state": "working"})
+    with pytest.raises(ValidationError):
+        agents.TaskRecord.model_validate({**items[0], "step": -1})

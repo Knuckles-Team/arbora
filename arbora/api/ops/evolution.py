@@ -193,6 +193,42 @@ def _encode_cursor(item: Mapping[str, Any]) -> str:
     return base64.urlsafe_b64encode(raw).decode()
 
 
+class ScheduleItem(Params):
+    """One schedule as the engine serves it (ARBORA-OPS-R966): eight keys, no others."""
+
+    id: str = Field(min_length=1, max_length=256)
+    name: str = Field(min_length=1, max_length=256)
+    agent_id: str | None = Field(default=None, min_length=1, max_length=256)
+    state: Literal["active", "paused"]
+    expression: str = Field(min_length=1, max_length=1024)
+    next_run_ms: int | None = Field(default=None, ge=0, strict=True)
+    budget_seconds: int | None = Field(default=None, ge=0, strict=True)
+    budget_tokens: int | None = Field(default=None, ge=0, strict=True)
+
+
+def _schedule_item(row: Mapping[str, Any]) -> dict[str, Any]:
+    """One engine schedule row as a closed item; a missing or malformed field is refused."""
+    name = row.get("name", row.get("id"))
+    try:
+        item = ScheduleItem.model_validate(
+            {
+                "id": row.get("id", name),
+                "name": name,
+                "agent_id": row.get("agent_id"),
+                "state": row.get("state"),
+                "expression": row.get("expression"),
+                "next_run_ms": row.get("next_run_ms", row.get("next_run_after_ms")),
+                "budget_seconds": row.get("budget_seconds"),
+                "budget_tokens": row.get("budget_tokens"),
+            }
+        )
+    except ValidationError:
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "unexpected engine answer"}
+        ) from None
+    return item.model_dump(mode="json")
+
+
 async def handle_schedules_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -216,7 +252,7 @@ async def handle_schedules_list(
     more = len(ordered) > len(page)
     return {
         "value": {
-            "items": [dict(row) for row in page],
+            "items": [_schedule_item(row) for row in page],
             "next_cursor": _encode_cursor(page[-1]) if more else None,
         }
     }

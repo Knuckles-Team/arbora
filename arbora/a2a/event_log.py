@@ -27,6 +27,7 @@ from arbora.core.settings import RuntimeConfig
 
 __all__ = [
     "FAILURE_KEY",
+    "PEER_TENANT_KEY",
     "terminal_state",
     "A2AEventFenceLost",
     "A2AEventGap",
@@ -63,6 +64,8 @@ _DEFAULT_BUFFER_EVENTS = 256
 #: engine finishes an item whose reclaim was refused with ``CancelWorkItem``
 #: (``ARBORA-A2A-R001.2.2``), and the run's A2A state is ``failed``.
 FAILURE_KEY = "a2a_failure"
+#: The WorkItem metadata key of the calling peer's tenant, when the admission knew it.
+PEER_TENANT_KEY = "a2a_peer_tenant"
 
 
 def terminal_state(item: Mapping[str, Any]) -> str | None:
@@ -176,7 +179,24 @@ _HANDOFF_STATE = MappingProxyType(
 )
 
 
-def _emit_handoff(item: Mapping[str, Any], record: Mapping[str, Any]) -> None:
+def _handoff_attrs(
+    item: Mapping[str, Any], extra: Mapping[str, Any] | None
+) -> dict[str, str]:
+    """The peer, direction and (when known) peer tenant of a hand-off; never the message."""
+    attrs = {"peer": str(item.get("created_by") or ""), "direction": "in"}
+    stored = item.get("metadata")
+    known = {**(stored if isinstance(stored, Mapping) else {}), **(extra or {})}
+    peer_tenant = known.get(PEER_TENANT_KEY)
+    if isinstance(peer_tenant, str) and peer_tenant:
+        attrs["peer_tenant"] = peer_tenant
+    return attrs
+
+
+def _emit_handoff(
+    item: Mapping[str, Any],
+    record: Mapping[str, Any],
+    extra: Mapping[str, Any] | None = None,
+) -> None:
     """One ``a2a_handoff`` event for a committed task state change; never the message."""
     state = (
         _HANDOFF_STATE.get(str(record.get("state")))
@@ -187,11 +207,12 @@ def _emit_handoff(item: Mapping[str, Any], record: Mapping[str, Any]) -> None:
         return
     from arbora.observer.emit import ObserverKind, emit
 
+    attrs = _handoff_attrs(item, extra)
     emit(
         ObserverKind.A2A_HANDOFF,
         f"urn:arbora:task:{item['work_item_id']}",
         state,
-        attrs={"peer": str(item.get("created_by") or ""), "direction": "in"},
+        attrs=attrs,
         tenant=str(item["tenant"]) if item.get("tenant") else None,
     )
 
@@ -301,7 +322,7 @@ class A2AEventLog:
         )
         if not applied:
             raise A2AEventFenceLost("the event sequence advanced elsewhere")
-        _emit_handoff(item, record)
+        _emit_handoff(item, record, extra)
         self.notify(item_id)
         return sequence
 

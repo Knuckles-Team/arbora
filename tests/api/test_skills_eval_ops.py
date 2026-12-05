@@ -81,3 +81,45 @@ async def test_config_layers_forward_the_read(monkeypatch: pytest.MonkeyPatch) -
     sent = _record(monkeypatch, config_layers, layers)
     reply = await config_layers.handle_config_layers(caller_context(), {}, NO_OP)
     assert reply == {"value": layers} and sent[0][:2] == ("ConfigLayers", {})
+
+
+@pytest.mark.spec("ARBORA-OPS-R969")
+async def test_report_scoped_to_agent_returns_score_and_sample_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.api.ops import agent_library
+
+    known = {"agent_id": "agent:one"}
+
+    async def library(
+        context: Any, method: str, params: dict[str, Any], **_: Any
+    ) -> Any:
+        op = params["op"]
+        return {"entry": known} if op["agent_id"] == "agent:one" else {}
+
+    monkeypatch.setattr(agent_library, "engine_send", library)
+    sent = _record(
+        monkeypatch, skills_eval, {"score": 0.75, "sample_count": 8, "extra": 1}
+    )
+    context = caller_context()
+    answer = await skills_eval.handle_report(
+        context, {"skill_ref": "s", "agent_id": "agent:one"}, NO_OP
+    )
+    assert answer == {"value": {"score": 0.75, "sample_count": 8}}
+    assert sent[0][1]["op"]["request"]["agent_id"] == "agent:one"
+    with pytest.raises(OperationRefused) as unknown:
+        await skills_eval.handle_report(
+            context, {"skill_ref": "s", "agent_id": "agent:none"}, NO_OP
+        )
+    assert unknown.value.code == "NOT_FOUND"
+    _record(monkeypatch, skills_eval, {"score": 2, "sample_count": 1})
+    with pytest.raises(OperationRefused) as bad:
+        await skills_eval.handle_report(
+            context, {"skill_ref": "s", "agent_id": "agent:one"}, NO_OP
+        )
+    assert bad.value.code == "UNAVAILABLE"
+    # Without agent_id the per-skill reply is untouched.
+    _record(monkeypatch, skills_eval, {"skill": "shape"})
+    plain = await skills_eval.handle_report(context, {"skill_ref": "s"}, NO_OP)
+    assert plain == {"value": {"skill": "shape"}}

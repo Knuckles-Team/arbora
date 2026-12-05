@@ -29,7 +29,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.domain.fleet.approval_meta import ApprovalRefused, checked_approval_ref
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
-from arbora.core.fleet_errors import FleetServerNotFound
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -39,6 +38,7 @@ from arbora.api.registry import (
     Surface,
     Verb,
 )
+from arbora.core.fleet_errors import FleetServerNotFound
 
 
 class _Params(BaseModel):
@@ -384,7 +384,7 @@ async def handle_fleet_operation(
     elif op.id == "fleet.resources.read":
         result = await gateway.resources_read(caller, **params)
     elif op.id == "fleet.status":
-        result = await gateway.status(caller, **params)
+        result = _with_desired_status(context, await gateway.status(caller, **params))
         if params.get("require_full_coverage"):
             coverage = result.get("coverage")
             if not isinstance(coverage, Mapping) or coverage.get("ok") is not True:
@@ -402,6 +402,33 @@ async def handle_fleet_operation(
     else:
         raise ValueError("unknown fleet operation")
     return {"value": result}
+
+
+def _with_desired_status(context: Any, status: Any) -> Any:
+    """Add each connector's ``desired_status`` as the control plane reads it (ARBORA-OPS-R973).
+
+    The value is the operator's target (``disabled``, ``enabled`` or ``quarantined``) and is
+    never inferred from the connection state. It is null for a connector the bound reader does
+    not know, and for every connector while no reader is bound.
+    """
+    children = status.get("children") if isinstance(status, Mapping) else None
+    if not isinstance(children, Mapping):
+        return status
+    reader = context.services.get("connector_desired_status")
+    annotated = {
+        name: (
+            {**child, "desired_status": _desired(reader, context.caller, name)}
+            if isinstance(child, Mapping)
+            else child
+        )
+        for name, child in children.items()
+    }
+    return {**status, "children": annotated}
+
+
+def _desired(reader: Any, caller: Any, server: str) -> str | None:
+    value = reader(caller, server) if reader is not None else None
+    return value if value in ("disabled", "enabled", "quarantined") else None
 
 
 #: The fields of one child's health a connection-state row carries. Nothing a

@@ -233,11 +233,7 @@ class CentralACPFactory:
                 services=self.invocation.services,
                 idempotency_key="acp-cancel-" + task_id,
             )
-            value = _task(result)
-            if (
-                value.get("id") != task_id
-                or value.get("status", {}).get("state") != "canceled"
-            ):
+            if not _cancelled(op, _task(result), task_id):
                 raise RuntimeError("Central ACP cancellation unconfirmed")
 
     async def aclose(self) -> None:
@@ -250,6 +246,20 @@ class CentralACPFactory:
             _, pending = await asyncio.wait(tasks, timeout=5)
             if pending:
                 raise RuntimeError("Central ACP shutdown outcome unknown")
+
+
+def _cancelled(op: str, value: dict[str, Any], task_id: str) -> bool:
+    """Whether one answer confirms the cancel: the A2A task, then its read-back record."""
+    if op == "agents.tasks.cancel":
+        return (
+            value.get("id") == task_id
+            and value.get("status", {}).get("state") == "canceled"
+        )
+    return (
+        value.get("task_id") == task_id
+        and value.get("state") == "failed"
+        and value.get("error_code") == "CANCELLED"
+    )
 
 
 def _task(result: Any) -> dict[str, Any]:
