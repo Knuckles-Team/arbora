@@ -57,6 +57,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import HostCaches, ToolTable
 from arbora.observability.state import SubsystemWindows
 from arbora.security.anonymous import session_context
+from arbora.security.forward_credential import FORWARD_JWKS_PATH, public_jwks
 from arbora.security.process_authority import ProcessAuthority
 from arbora.version import __version__
 
@@ -848,6 +849,12 @@ def _build_server(
         from arbora.ecosystem.ard_registry import build_ai_catalog
 
         return JSONResponse(build_ai_catalog())
+
+    @mcp.custom_route(FORWARD_JWKS_PATH, methods=["GET"])
+    async def forward_jwks(request: Request) -> JSONResponse:  # noqa: ARG001
+        # The verification keys of the audience-bound credentials arbora signs
+        # for forwarded fleet calls (ARBORA-IDENTITY-R032.1); public by design.
+        return JSONResponse(public_jwks(), headers={"Cache-Control": "max-age=300"})
 
     import time
 

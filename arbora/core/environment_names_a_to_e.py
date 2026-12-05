@@ -560,14 +560,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         True,
     ),
     (
-        "ARBORA_CLIENT_REGISTRATION_STATE_DIR",
-        "string",
-        "/var/lib/arbora/client-registrations",
-        "ARBORA-IDENTITY-R031",
-        ("arbora.identity.client_registrar",),
-        False,
-    ),
-    (
         "ARBORA_FORWARD_CREDENTIAL_MODE",
         "string",
         "signed_assertion",

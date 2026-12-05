@@ -26,6 +26,7 @@ from arbora.mcp_server.backing.tools.engine_surface_common import (
     _surface_error,
 )
 from arbora.mcp_server.host_caches import ToolTable
+from arbora.security.forward_credential import current_actor_or_none
 from arbora.security.identifiers import CYPHER_IDENTIFIER_RE
 
 logger = logging.getLogger(__name__)
@@ -374,16 +375,6 @@ def _deep_unavailable(action: str, error: str) -> str:
     )
 
 
-def _verified_actor() -> Any:
-    """The verified actor of this request, or ``None`` (the forward then refuses)."""
-    from arbora.security.actor_context import IdentityRequiredError, current_actor
-
-    try:
-        return current_actor()
-    except IdentityRequiredError:
-        return None
-
-
 def _deep_call_delegate(
     action: str, tool_params: dict[str, Any]
 ) -> tuple[Any, str | None]:
@@ -405,7 +396,7 @@ def _deep_call_delegate(
                 tool=_DSM_TOOL_NAME,
                 params=tool_params,
                 params_style="args",
-                actor=_verified_actor(),
+                actor=current_actor_or_none(),
             )
         )
     except Exception as exc:

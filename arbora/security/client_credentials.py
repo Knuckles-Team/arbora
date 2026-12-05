@@ -190,6 +190,21 @@ def _derive_token_url(config: RuntimeConfig) -> str | None:
     return token_endpoint_for(primary_issuer, config)
 
 
+def exchange_client_settings(config: RuntimeConfig) -> dict[str, str | None]:
+    """The declared endpoint and client of an RFC 8693 token exchange.
+
+    The token endpoint, client id and client secret come from the same declared
+    settings as the service identity (``OIDC_TOKEN_URL`` or ``OIDC_ISSUER``,
+    ``OIDC_CLIENT_ID``, ``OIDC_CLIENT_SECRET_REF``); the secret is resolved here,
+    at the request boundary, and never stored.
+    """
+    return {
+        "token_endpoint": _derive_token_url(config),
+        "oidc_client_id": _configured_text("OIDC_CLIENT_ID") or None,
+        "oidc_client_secret": _resolve_runtime_secret("OIDC_CLIENT_SECRET_REF"),
+    }
+
+
 def _invalid_oidc_text_fields(required: dict[str, str]) -> list[str]:
     """Which of the OIDC text fields exceed the length/control-char bounds."""
     return [

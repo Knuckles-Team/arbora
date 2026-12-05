@@ -11,10 +11,12 @@ import pytest
 from arbora.identity import client_contract as cc
 from arbora.identity.client_registrar import (
     DynamicRegistrationAdmin,
-    FileRegistrationStore,
     RegistrarRefused,
+    SecretsRegistrationStore,
     build_registrar,
 )
+from arbora.security.secrets import SecretsClient
+from tests._support import FakeSecretsBackend
 from tests.identity._registration_provider import INITIAL, ISSUER, RegistrationProvider
 from tests.identity.test_client_contract import CONFIG
 
@@ -32,7 +34,8 @@ def test_dynamic_registration_adapter_creates_updates_and_never_logs_the_secret(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     provider = RegistrationProvider()
-    store = FileRegistrationStore(tmp_path)
+    secrets = SecretsClient(backend=FakeSecretsBackend())
+    store = SecretsRegistrationStore(secrets)
     adapter = DynamicRegistrationAdmin(
         f"{ISSUER}/register", INITIAL, store, provider.client()
     )
@@ -42,9 +45,7 @@ def test_dynamic_registration_adapter_creates_updates_and_never_logs_the_secret(
     adapter.create(adapter.representation(HOSTED))
     (found,) = adapter.list_clients(HOSTED.client_id)
     assert found["redirect_uris"] == list(HOSTED.redirect_uris)
-    secret = store.read("hosted-agent.secret")
-    assert secret == {"client_secret": "secret-of-srv-1"}
-    assert (tmp_path / "hosted-agent.secret.json").stat().st_mode & 0o777 == 0o600
+    assert secrets.get("arbora/clients/hosted-agent/secret") == "secret-of-srv-1"
 
     moved = adapter.representation(
         replace(HOSTED, redirect_uris=("https://b.example/cb",))
@@ -70,7 +71,7 @@ def test_unknown_registrar_and_missing_registration_endpoint_refuse(
             realm_admin=lambda: None,
             resolve_secret=lambda ref: "x",  # type: ignore[arg-type, return-value]
         )
-    assert unknown.value.code == "client_registrar_unknown"
+    assert unknown.value.code == "CLIENT_REGISTRAR_UNKNOWN"
 
     monkeypatch.setenv("ARBORA_CLIENT_REGISTRAR", "dynamic_registration")
     monkeypatch.setenv("ARBORA_CLIENT_REGISTRATION_TOKEN_REF", "env://TOKEN")
@@ -79,10 +80,10 @@ def test_unknown_registrar_and_missing_registration_endpoint_refuse(
             CONFIG,
             realm_admin=lambda: None,  # type: ignore[arg-type, return-value]
             resolve_secret=lambda ref: INITIAL,
-            store=FileRegistrationStore(tmp_path),
+            store=SecretsRegistrationStore(SecretsClient(backend=FakeSecretsBackend())),
             http_client=RegistrationProvider(supports_registration=False).client(),
         )
-    assert unsupported.value.code == "client_registration_unsupported"
+    assert unsupported.value.code == "CLIENT_REGISTRATION_UNSUPPORTED"
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R031.2")

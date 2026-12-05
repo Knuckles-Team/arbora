@@ -11,7 +11,6 @@ from arbora.fleet_tool_call import call_fleet_tool
 from arbora.security.actor_context import (
     ActorContext,
     ActorType,
-    IdentityRequiredError,
     reset_actor,
     set_actor,
 )
@@ -51,5 +50,6 @@ def test_every_fleet_call_path_attaches_the_credential_or_refuses() -> None:
     assert not Downstream("alpha").accepts(
         headers["Authorization"].removeprefix("Bearer ")
     )
-    with pytest.raises(IdentityRequiredError):
+    with pytest.raises(ForwardRefused) as missing:
         ChildTransport._forward_credential_headers(cfg)
+    assert missing.value.code == "FORWARD_ACTOR_MISSING"

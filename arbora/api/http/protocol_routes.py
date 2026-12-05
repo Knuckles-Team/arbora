@@ -20,6 +20,11 @@ PROTOCOL_ROUTES = (
     ),
     ProtocolRoute("/.well-known/jwks.json", "arbora.identity", "Public key discovery"),
     ProtocolRoute(
+        "/.well-known/arbora-forward-jwks.json",
+        "arbora.security",
+        "Verification keys of forwarded fleet credentials",
+    ),
+    ProtocolRoute(
         "/.well-known/openid-configuration", "arbora.identity", "OIDC discovery"
     ),
     ProtocolRoute("/auth/{path:path}", "arbora.identity", "Browser auth state machine"),

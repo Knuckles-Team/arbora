@@ -569,15 +569,17 @@ class ChildTransport:
         """
         from types import SimpleNamespace
 
-        from arbora.security.actor_context import current_actor
         from arbora.security.forward_credential import (
             attach_forward_credential,
+            current_actor_or_none,
             mint_forward_credential,
         )
 
         if cfg.get("forward_credential") is not True:
             return {}
-        credential = mint_forward_credential(current_actor(), str(cfg.get("name", "")))
+        credential = mint_forward_credential(
+            current_actor_or_none(), str(cfg.get("name", ""))
+        )
         carrier = SimpleNamespace(transport=SimpleNamespace(headers={}))
         attach_forward_credential(carrier, credential)
         return dict(carrier.transport.headers)

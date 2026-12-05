@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from arbora.identity import client_contract as cc
-from arbora.identity.client_registrar import FileRegistrationStore, build_registrar
+from arbora.identity.client_registrar import SecretsRegistrationStore, build_registrar
+from arbora.security.secrets import SecretsClient
+from tests._support import FakeSecretsBackend
 from tests.identity._registration_provider import INITIAL, RegistrationProvider
 from tests.identity.test_client_contract import CONFIG, FakeRealm, factory
 
@@ -34,7 +36,7 @@ def _assert_registered(provider: RegistrationProvider) -> dict[str, dict]:
     return registered
 
 
-def _dynamic_factory(provider: RegistrationProvider, store: FileRegistrationStore):
+def _dynamic_factory(provider: RegistrationProvider, store: SecretsRegistrationStore):
     def build(config: cc.ContractConfig):
         return build_registrar(
             config,
@@ -55,7 +57,9 @@ def test_declared_clients_converge_through_either_registrar(
     monkeypatch.setenv("ARBORA_CLIENT_REGISTRAR", "dynamic_registration")
     monkeypatch.setenv("ARBORA_CLIENT_REGISTRATION_TOKEN_REF", "env://TOKEN")
     provider = RegistrationProvider()
-    factory_ = _dynamic_factory(provider, FileRegistrationStore(tmp_path))
+    factory_ = _dynamic_factory(
+        provider, SecretsRegistrationStore(SecretsClient(backend=FakeSecretsBackend()))
+    )
 
     supervisor = cc.ClientContractSupervisor(CONFIG, admin_factory=factory_)
     supervisor.reconciler.apply(cc.ContractEvent.RECONCILE_START)

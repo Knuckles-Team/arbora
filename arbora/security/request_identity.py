@@ -78,6 +78,7 @@ from typing import TYPE_CHECKING, Any
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.security.error_surface import carry_errors
+from arbora.security.forward_credential import FORWARD_JWKS_PATH
 from arbora.security.key_cache import JwksCache
 from arbora.security.signed_ingress import SignedIngressSlot
 
@@ -162,9 +163,11 @@ HEALTH_PATHS: frozenset[str] = frozenset(
     }
 )
 
-# Only non-fingerprinting liveness/readiness routes bypass the identity boundary.
-# Remote metrics must authenticate just like any other operational endpoint.
-UNAUTHENTICATED_PATHS: frozenset[str] = HEALTH_PATHS
+# Only non-fingerprinting liveness/readiness routes and the public verification
+# keys of forwarded credentials (ARBORA-IDENTITY-R032.1) bypass the identity
+# boundary. Remote metrics must authenticate just like any other operational
+# endpoint.
+UNAUTHENTICATED_PATHS: frozenset[str] = HEALTH_PATHS | {FORWARD_JWKS_PATH}
 
 # The shared signed inbound webhook route (ARBORA-MESSAGING-R008.1) carries no
 # bearer: the adapter's signature check over the raw body is its only admission.

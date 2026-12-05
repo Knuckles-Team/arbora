@@ -19,6 +19,10 @@ from typing import Any
 from arbora.core.environment import read_env
 
 MODES = ("token_exchange", "signed_assertion")
+#: The served well-known route that publishes the verification keys.
+FORWARD_JWKS_PATH = "/.well-known/arbora-forward-jwks.json"
+#: The acting-party label the identity provider records for an exchange.
+EXCHANGE_LABEL = "agent:fleet-forward"
 MAX_TTL_SECONDS = 60
 ISSUER = "arbora"
 _KEY_LOCK = threading.Lock()
@@ -65,7 +69,11 @@ def process_signing_key() -> Any:
 
     with _KEY_LOCK:
         if not _KEY:
-            _KEY.append(RSAKey.generate_key(2048))
+            _KEY.append(
+                RSAKey.generate_key(
+                    2048, parameters={"use": "sig", "alg": "RS256"}, auto_kid=True
+                )
+            )
         return _KEY[0]
 
 
@@ -86,14 +94,32 @@ def _signed(actor: Any, audience: str, ttl: int, key: Any, now: int) -> str:
         "exp": now + ttl,
         "jti": secrets.token_hex(16),
     }
-    return jwt.encode({"alg": "RS256", "typ": "JWT"}, claims, key)
+    header = {"alg": "RS256", "typ": "JWT", "kid": key.kid}
+    return jwt.encode(header, claims, key)
+
+
+def settings_exchange(audience: str) -> str:
+    """Exchange the caller's token for one bound to ``audience`` (RFC 8693).
+
+    The endpoint and client are the declared settings; the exchange itself is
+    ``exchange_token_for_agent``. A missing setting or caller token raises.
+    """
+    from arbora.core.settings import RuntimeConfig
+    from arbora.security.client_credentials import exchange_client_settings
+    from arbora.security.delegated_auth import exchange_token_for_agent
+
+    config = RuntimeConfig()
+    declared = exchange_client_settings(config)
+    if not all(declared.values()):
+        raise RuntimeError("the token exchange endpoint or client is not declared")
+    return exchange_token_for_agent(
+        EXCHANGE_LABEL, config=declared, audience=audience, settings=config
+    )
 
 
 def _exchanged(exchange: Callable[[str], str] | None, audience: str) -> str:
-    if exchange is None:
-        raise ForwardRefused("FORWARD_EXCHANGE_REFUSED")
     try:
-        token = exchange(audience)
+        token = (exchange or settings_exchange)(audience)
     except (ValueError, RuntimeError, PermissionError) as exc:
         raise ForwardRefused("FORWARD_EXCHANGE_REFUSED") from exc
     if not isinstance(token, str) or not token:
@@ -127,6 +153,16 @@ def mint_forward_credential(
     return ForwardCredential(token, audience, issued + ttl, chosen)
 
 
+def current_actor_or_none() -> Any:
+    """The verified actor of this request, or ``None`` (the forward then refuses)."""
+    from arbora.security.actor_context import IdentityRequiredError, current_actor
+
+    try:
+        return current_actor()
+    except IdentityRequiredError:
+        return None
+
+
 def attach_forward_credential(
     client: Any, credential: ForwardCredential | None
 ) -> bool:
@@ -146,10 +182,13 @@ def attach_forward_credential(
 __all__ = [
     "ForwardCredential",
     "ForwardRefused",
+    "FORWARD_JWKS_PATH",
     "attach_forward_credential",
+    "current_actor_or_none",
     "forward_mode",
     "forward_ttl_seconds",
     "mint_forward_credential",
     "process_signing_key",
     "public_jwks",
+    "settings_exchange",
 ]

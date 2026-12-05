@@ -12,9 +12,7 @@ the only builder of a realm admin path.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Mapping, Sequence
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from arbora.core.environment import read_env
@@ -31,9 +29,9 @@ CONTRACT_FAILURE_CODES = frozenset(
         "admin_unreachable",
         "client_drift",
         "client_missing",
-        "client_registrar_unknown",
-        "client_registration_unsupported",
-        "client_secret_store_unavailable",
+        "CLIENT_REGISTRAR_UNKNOWN",
+        "CLIENT_REGISTRATION_UNSUPPORTED",
+        "CLIENT_SECRET_STORE_FAILED",
         "scope_missing",
     }
 )
@@ -88,42 +86,57 @@ def registrar_mode() -> str:
     """The configured registrar; any other value refuses at start."""
     mode = str(read_env("ARBORA_CLIENT_REGISTRAR") or "realm_admin")
     if mode not in REGISTRAR_MODES:
-        raise RegistrarRefused("client_registrar_unknown", (mode,))
+        raise RegistrarRefused("CLIENT_REGISTRAR_UNKNOWN", (mode,))
     return mode
 
 
 class RegistrationStore(Protocol):
-    """Where the registration records and client secrets are kept."""
+    """Where the registration record and the client secret are kept."""
 
-    def read(self, key: str) -> dict[str, Any] | None: ...
+    def read(self, client_id: str) -> dict[str, Any] | None: ...
 
-    def write(self, key: str, value: Mapping[str, Any]) -> None: ...
+    def write(self, client_id: str, record: Mapping[str, Any]) -> None: ...
 
-
-class FileRegistrationStore:
-    """Private (0600) JSON files under one directory; nothing is ever logged."""
-
-    def __init__(self, directory: Path) -> None:
-        self.directory = directory
-
-    def _path(self, key: str) -> Path:
-        return self.directory / f"{key.replace('/', '_')}.json"
-
-    def read(self, key: str) -> dict[str, Any] | None:
-        path = self._path(key)
-        return json.loads(path.read_text()) if path.exists() else None
-
-    def write(self, key: str, value: Mapping[str, Any]) -> None:
-        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        path = self._path(key)
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w") as handle:
-            json.dump(dict(value), handle)
+    def write_secret(self, client_id: str, secret: str) -> None: ...
 
 
-def default_store() -> FileRegistrationStore:
-    base = read_env("ARBORA_CLIENT_REGISTRATION_STATE_DIR")
-    return FileRegistrationStore(Path(str(base)))
+class SecretsRegistrationStore:
+    """Registration records and client secrets in arbora's secret store.
+
+    The client secret lives at ``arbora/clients/<id>/secret`` (the path of
+    ``client_enrollment.secret_path``) and the registration record, which holds
+    the registration access token, at ``arbora/clients/<id>/registration``.
+    Neither value is ever logged.
+    """
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    @staticmethod
+    def _path(client_id: str, leaf: str) -> str:
+        return f"arbora/clients/{client_id}/{leaf}"
+
+    def read(self, client_id: str) -> dict[str, Any] | None:
+        raw = self._client.get(self._path(client_id, "registration"))
+        return json.loads(raw) if raw else None
+
+    def _put(self, path: str, value: str) -> None:
+        try:
+            self._client.set(path, value)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ContractFailure("CLIENT_SECRET_STORE_FAILED") from exc
+
+    def write(self, client_id: str, record: Mapping[str, Any]) -> None:
+        self._put(self._path(client_id, "registration"), json.dumps(dict(record)))
+
+    def write_secret(self, client_id: str, secret: str) -> None:
+        self._put(self._path(client_id, "secret"), secret)
+
+
+def default_store() -> SecretsRegistrationStore:
+    from arbora.security.secrets import create_secrets_client
+
+    return SecretsRegistrationStore(create_secrets_client())
 
 
 class DynamicRegistrationAdmin:
@@ -193,9 +206,7 @@ class DynamicRegistrationAdmin:
             },
         )
         if issued.get("client_secret"):
-            self._store.write(
-                f"{declared}.secret", {"client_secret": issued["client_secret"]}
-            )
+            self._store.write_secret(declared, issued["client_secret"])
         return {"declared_id": declared}
 
     def update(self, registry_id: str, representation: Mapping[str, Any]) -> None:
@@ -269,7 +280,7 @@ def _registration_endpoint(config: ContractConfig, client: Any) -> str:
         raise ContractFailure("admin_unreachable") from exc
     endpoint = reply.json().get("registration_endpoint") if reply.is_success else None
     if not isinstance(endpoint, str) or not endpoint:
-        raise RegistrarRefused("client_registration_unsupported", (base,))
+        raise RegistrarRefused("CLIENT_REGISTRATION_UNSUPPORTED", (base,))
     return endpoint
 
 
@@ -306,7 +317,7 @@ __all__ = [
     "ClientRegistrar",
     "ContractFailure",
     "DynamicRegistrationAdmin",
-    "FileRegistrationStore",
+    "SecretsRegistrationStore",
     "RegistrarRefused",
     "build_registrar",
     "default_store",
