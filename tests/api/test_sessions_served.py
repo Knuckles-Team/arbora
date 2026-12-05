@@ -185,6 +185,7 @@ class _Runner:
             job_id=job_id,
             tenant=tenant,
             status=self.jobs[job_id],  # type: ignore[arg-type]
+            kind="sync",
         )
 
 

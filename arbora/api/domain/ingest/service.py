@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 
@@ -106,6 +106,11 @@ class IngestPackInventory(BaseModel):
     packs: tuple[IngestPackRecord, ...]
 
 
+IngestJobKind = Literal[
+    "ingest", "ingest_url", "ingest_knowledge_pack", "fact_extract", "distill", "sync"
+]
+
+
 class IngestJobRecord(BaseModel):
     """One durable ingestion job's identity and current state."""
 
@@ -114,6 +119,12 @@ class IngestJobRecord(BaseModel):
     job_id: str
     tenant: str
     status: IngestJobStatus
+    #: The source a sync ran for, or the target a submission names (ARBORA-OPS-R971).
+    source_id: str | None = None
+    kind: IngestJobKind
+    created_at_ms: int | None = Field(default=None, ge=0)
+    #: Null until the job is completed or failed.
+    finished_at_ms: int | None = Field(default=None, ge=0)
     #: The failure cause the job recorded (ARBORA-OPS-R020.6.8).
     reason: str | None = None
     engine_code: str | None = None
@@ -395,13 +406,36 @@ async def list_packs(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return {"value": inventory.model_dump(mode="json")}
 
 
+def job_value(record: IngestJobRecord) -> dict[str, Any]:
+    """The closed job record; times stay present as null, the failure cause only when set."""
+    value: dict[str, Any] = {
+        "job_id": record.job_id,
+        "source_id": record.source_id,
+        "kind": record.kind,
+        "state": record.status,
+        "created_at_ms": record.created_at_ms,
+        "finished_at_ms": record.finished_at_ms,
+    }
+    for cause in ("reason", "engine_code"):
+        if getattr(record, cause) is not None:
+            value[cause] = getattr(record, cause)
+    return value
+
+
+def jobs_value(page: IngestJobInventory) -> dict[str, Any]:
+    return {
+        "jobs": [job_value(job) for job in page.jobs],
+        "next_cursor": page.next_cursor,
+    }
+
+
 async def get_job_status(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Report one durable ingestion job's state through the composed runner."""
     runner = _bound_runner(context)
     record = await runner.get_job_status(
         tenant=context.caller.tenant, job_id=params["job_id"]
     )
-    return {"value": record.model_dump(mode="json", exclude_none=True)}
+    return {"value": job_value(record)}
 
 
 async def submit_ingest(context: Any, params: Mapping[str, Any], op: Any) -> Any:
@@ -429,7 +463,7 @@ async def list_jobs(context: Any, params: Mapping[str, Any], op: Any) -> Any:
         limit=params.get("limit", 50),
         caller=context.caller,
     )
-    return {"value": page.model_dump(mode="json", exclude_none=True)}
+    return {"value": jobs_value(page)}
 
 
 async def cancel_job(context: Any, params: Mapping[str, Any], op: Any) -> Any:
@@ -459,13 +493,85 @@ def _require_key(context: Any) -> str:
     return str(context.idempotency_key)
 
 
+DriftClass = Literal["compatible", "widening", "narrowing", "rename", "breaking"]
+QuarantineReason = Literal[
+    "DOCUMENT_NORMALIZATION_FAILED",
+    "ATOM_PROVENANCE_MISSING",
+    "MAPPING_REVISION_MISMATCH",
+]
+
+
+class DriftRecord(BaseModel):
+    """One drift record as the engine classified it (ARBORA-OPS-R972)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    drift_id: str = Field(min_length=1, max_length=256)
+    source_id: str = Field(min_length=1, max_length=256)
+    drift_class: DriftClass = Field(alias="class")
+    state: Literal["open", "closed"]
+    opened_at_ms: int = Field(ge=0, strict=True)
+
+
+class QuarantineRecord(BaseModel):
+    """One quarantined record: its reason code verbatim, never its payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str = Field(min_length=1, max_length=512)
+    source_id: str = Field(min_length=1, max_length=256)
+    reason_code: QuarantineReason
+    at_ms: int = Field(ge=0, strict=True)
+
+
+def _shaped(
+    model: type[BaseModel], row: Any, keys: Mapping[str, str]
+) -> dict[str, Any]:
+    """One engine row as a closed record; a missing or unknown field is ``UNAVAILABLE``."""
+    from pydantic import ValidationError
+
+    try:
+        if not isinstance(row, Mapping):
+            raise ValueError("a row is a mapping")
+        fields = {name: row[src] for name, src in keys.items() if src in row}
+        return model.model_validate(fields).model_dump(mode="json", by_alias=True)
+    except (ValidationError, ValueError):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "unexpected engine answer"}
+        ) from None
+
+
+def _shaped_rows(
+    model: type[BaseModel], rows: Any, keys: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    if not isinstance(rows, (list, tuple)):
+        raise OperationRefused("UNAVAILABLE", {"reason": "unexpected engine answer"})
+    return [_shaped(model, row, keys) for row in rows]
+
+
+_DRIFT_KEYS = {
+    "drift_id": "drift_id",
+    "source_id": "source_id",
+    "class": "class",
+    "state": "state",
+    "opened_at_ms": "opened_at_ms",
+}
+_QUARANTINE_KEYS = {
+    "record_id": "record_id",
+    "source_id": "source_id",
+    "reason_code": "reason_code",
+    "at_ms": "at_ms",
+}
+
+
 async def list_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """List this tenant's detected source drift through the composed runner."""
     runner = _bound_runner(context)
     found = await runner.list_drift(
         tenant=context.caller.tenant, source_id=params.get("source_id")
     )
-    return {"value": dict(found)}
+    rows = found.get("drift", found.get("items", []))
+    return {"value": {"drift": _shaped_rows(DriftRecord, rows, _DRIFT_KEYS)}}
 
 
 async def get_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
@@ -474,7 +580,30 @@ async def get_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     found = await runner.get_drift(
         tenant=context.caller.tenant, drift_id=params["drift_id"]
     )
-    return {"value": dict(found)}
+    return {"value": _shaped(DriftRecord, found, _DRIFT_KEYS)}
+
+
+async def list_quarantine(context: Any, params: Mapping[str, Any], op: Any) -> Any:
+    """The tenant's quarantined records: reason codes only (ARBORA-OPS-R972)."""
+    runner = _bound_runner(context)
+    reader = getattr(runner, "list_quarantine", None)
+    if reader is None:
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "the runner serves no quarantine read"}
+        )
+    found = await reader(
+        tenant=context.caller.tenant,
+        cursor=params.get("cursor"),
+        limit=params.get("limit", 50),
+    )
+    return {
+        "value": {
+            "items": _shaped_rows(
+                QuarantineRecord, found.get("items", []), _QUARANTINE_KEYS
+            ),
+            "next_cursor": found.get("next_cursor"),
+        }
+    }
 
 
 async def propose_repair(context: Any, params: Mapping[str, Any], op: Any) -> Any:

@@ -32,6 +32,7 @@ from arbora.api.domain.ingest.service import (
     list_drift,
     list_jobs,
     list_packs,
+    list_quarantine,
     list_sources,
     prioritize_job,
     propose_repair,
@@ -59,6 +60,7 @@ __all__ = [
     "approve_repair",
     "get_drift",
     "list_drift",
+    "list_quarantine",
     "propose_repair",
     "reembed",
     "run_maintenance",
@@ -145,8 +147,30 @@ class IngestJobStatusParams(_Params):
     job_id: str = Field(min_length=1, max_length=256)
 
 
+class IngestJobRecordValue(_Params):
+    """One job as ``ingest.jobs.status`` and ``ingest.jobs.list`` serve it (ARBORA-OPS-R971)."""
+
+    job_id: str = Field(min_length=1)
+    source_id: str | None = None
+    kind: Literal[
+        "ingest",
+        "ingest_url",
+        "ingest_knowledge_pack",
+        "fact_extract",
+        "distill",
+        "sync",
+    ]
+    state: Literal["queued", "running", "completed", "failed"]
+    created_at_ms: int | None = Field(default=None, ge=0)
+    #: Null until ``state`` is ``completed`` or ``failed``.
+    finished_at_ms: int | None = Field(default=None, ge=0)
+    #: The failure cause of a failed job (ARBORA-OPS-R020.6.8); absent otherwise.
+    reason: str | None = None
+    engine_code: str | None = None
+
+
 class IngestJobStatusResult(_Params):
-    value: dict[str, str]
+    value: IngestJobRecordValue
 
 
 class IngestSubmitParams(_Params):
@@ -166,8 +190,13 @@ class IngestJobsListParams(_Params):
     limit: int = Field(default=50, ge=1, le=100)
 
 
+class IngestJobsPage(_Params):
+    jobs: list[IngestJobRecordValue]
+    next_cursor: str | None = None
+
+
 class IngestJobsListResult(_Params):
-    value: dict[str, object]
+    value: IngestJobsPage
 
 
 class IngestJobCancelParams(_Params):
@@ -189,6 +218,11 @@ class IngestDriftListParams(_Params):
 
 class IngestDriftRefParams(_Params):
     drift_id: str = Field(min_length=1, max_length=256)
+
+
+class IngestQuarantineListParams(_Params):
+    limit: int = Field(default=50, ge=1, le=100)
+    cursor: str | None = Field(default=None, min_length=1, max_length=512)
 
 
 class IngestRepairApproveParams(_Params):
@@ -246,6 +280,17 @@ def _ingest_op(
 
 def _drift_embedding_operations() -> tuple[OpSpec, ...]:
     return (
+        OpSpec(
+            id="ingest.quarantine.list",
+            verb=Verb.FIND,
+            summary="List the records the ingest quarantined, by reason code",
+            examples=("list quarantined ingest records",),
+            params=IngestQuarantineListParams,
+            result=IngestValueResult,
+            binding=Composite(handler="arbora.api.ops.ingest.list_quarantine"),
+            scopes=frozenset({"kg:read"}),
+            effect=Effect.READ,
+        ),
         _ingest_op(
             "ingest.drift.list",
             "List detected source drift",

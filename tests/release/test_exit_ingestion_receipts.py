@@ -41,7 +41,7 @@ def test_sync_receipt_reads_back_through_ask(
     )
 
     status = _value(_call(app, "ingest.jobs.status", {"job_id": receipt["job_id"]}))
-    assert status["job_id"] == receipt["job_id"] and status["status"] == "completed"
+    assert status["job_id"] == receipt["job_id"] and status["state"] == "completed"
 
     fact = _value(_call(app, "query.uql", {"text": "MATCH (n:Issue) RETURN n"}))
     assert fact["rows"] == [{"id": "fact:issue-1"}]

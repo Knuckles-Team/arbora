@@ -35,6 +35,7 @@ from scion_sdk.manifest.sources import IngestSourceDeclaration
 from arbora.api.domain.ingest.service import (
     IngestJobControlReceipt,
     IngestJobInventory,
+    IngestJobKind,
     IngestJobRecord,
     IngestJobStatus,
     IngestPackInventory,
@@ -224,6 +225,30 @@ class FleetSourceSession:
             expected_effect=Effect.READ,
         )
         return _payload(result)
+
+
+def _job_kind_and_source(item: Mapping[str, Any]) -> tuple[IngestJobKind, str | None]:
+    """A WorkItem's job kind and the source or target it names (ARBORA-OPS-R971)."""
+    metadata = item.get("metadata")
+    metadata = metadata if isinstance(metadata, Mapping) else {}
+    if item.get("kind") == SOURCE_SYNC_KIND:
+        source = metadata.get("source_id")
+        return "sync", str(source) if source else None
+    target = metadata.get("target")
+    kind = str(metadata.get("submission_kind") or "ingest")
+    return cast(IngestJobKind, kind), str(target) if target else None
+
+
+def _job_times(item: Mapping[str, Any], status: str) -> tuple[int | None, int | None]:
+    """Creation time, and finish time only once the job is completed or failed."""
+
+    def millis(value: Any) -> int | None:
+        return value if type(value) is int and value >= 0 else None
+
+    done = status in ("completed", "failed")
+    return millis(item.get("created_at_ms")), (
+        millis(item.get("updated_at_ms")) if done else None
+    )
 
 
 class ConnectorIngestRunner:
@@ -508,16 +533,24 @@ class ConnectorIngestRunner:
     def _job_record(
         tenant: str, job_id: str, item: Mapping[str, Any]
     ) -> IngestJobRecord:
+        """One WorkItem as a job record: its kind, source, state and times (ARBORA-OPS-R971)."""
         mapped: dict[str, IngestJobStatus] = {
             "succeeded": "completed",
             "failed": "failed",
             "leased": "running",
         }
+        status = mapped.get(str(item.get("status")), "queued")
+        kind, source = _job_kind_and_source(item)
+        created, finished = _job_times(item, status)
         reason, engine_code = _parse_error_ref(item.get("error_ref"))
         return IngestJobRecord(
             job_id=job_id,
             tenant=tenant,
-            status=mapped.get(str(item.get("status")), "queued"),
+            status=status,
+            source_id=source,
+            kind=kind,
+            created_at_ms=created,
+            finished_at_ms=finished,
             reason=reason,
             engine_code=engine_code,
         )
@@ -631,16 +664,4 @@ class ConnectorIngestRunner:
             item = await _seam(work_items.get_work_item, control, job_id)
         if item is None:
             raise OperationRefused("NOT_FOUND", {"reason": "job is not known"})
-        mapped: dict[str, IngestJobStatus] = {
-            "succeeded": "completed",
-            "failed": "failed",
-            "leased": "running",
-        }
-        reason, engine_code = _parse_error_ref(item.get("error_ref"))
-        return IngestJobRecord(
-            job_id=job_id,
-            tenant=tenant,
-            status=mapped.get(str(item.get("status")), "queued"),
-            reason=reason,
-            engine_code=engine_code,
-        )
+        return self._job_record(tenant, job_id, item)

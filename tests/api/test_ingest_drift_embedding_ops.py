@@ -21,7 +21,13 @@ class _Runner:
         return {"drift": [], "tenant": tenant}
 
     async def get_drift(self, *, tenant, drift_id):
-        return {"drift_id": drift_id}
+        return {
+            "drift_id": drift_id,
+            "source_id": "srv/stream",
+            "class": "compatible",
+            "state": "open",
+            "opened_at_ms": 1,
+        }
 
     async def propose_repair(self, *, tenant, drift_id, idempotency_key):
         self.events.append(("propose", drift_id))

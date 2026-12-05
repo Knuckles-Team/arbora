@@ -39,7 +39,7 @@ class RecordedRunner:
         self.syncs.append((tenant, source_id, mode, idempotency_key))
         job_id = f"job-{len(self.syncs)}"
         self.jobs[job_id] = IngestJobRecord(
-            job_id=job_id, tenant=tenant, status="completed"
+            job_id=job_id, tenant=tenant, status="completed", kind="sync"
         )
         return IngestSyncReceipt(
             job_id=job_id,
