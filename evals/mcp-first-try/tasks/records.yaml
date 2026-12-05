@@ -1,0 +1,11 @@
+tasks:
+  - id: records-read-finance-record
+    area: records
+    family: eg.graph
+    prompt: Read the finance record I stored under the path ledger/main.
+    expect:
+      kind: op_call
+      op: eg.graph.FinanceRecordGet
+      params_match:
+        path: ledger/main
+    budget: 3

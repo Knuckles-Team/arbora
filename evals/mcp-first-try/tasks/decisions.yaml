@@ -1,0 +1,9 @@
+tasks:
+  - id: decisions-lookup
+    area: decisions
+    family: decision.list
+    prompt: Show me the decisions the engine made recently.
+    expect:
+      kind: op_call
+      op: decision.list
+    budget: 3

@@ -1,0 +1,11 @@
+tasks:
+  - id: fleet-call-fixture-bank
+    area: fleet
+    family: fleet.call
+    prompt: Ask the fixture bank connector for its account summary.
+    expect:
+      kind: op_call
+      op: fleet.call
+      params_match:
+        server: fixture-bank
+    budget: 4

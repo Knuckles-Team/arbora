@@ -1,0 +1,11 @@
+tasks:
+  - id: graph-nodes-by-label
+    area: graph
+    family: eg.graph
+    prompt: List the first few nodes that carry the label Agent in my knowledge graph.
+    expect:
+      kind: op_call
+      op: eg.graph.GetNodesByLabel
+      params_match:
+        label: Agent
+    budget: 3

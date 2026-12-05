@@ -1,0 +1,12 @@
+tasks:
+  - id: platform-set-project-mode
+    area: platform
+    family: project.mode
+    prompt: Switch the repository named demo-repo to review mode, and show me what will change first.
+    expect:
+      kind: op_call
+      op: project.mode.set
+      params_match:
+        repository: demo-repo
+        mode: review
+    budget: 4

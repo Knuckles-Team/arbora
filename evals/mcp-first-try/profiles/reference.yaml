@@ -1,0 +1,8 @@
+name: reference
+model_id: reference-small-moe
+endpoint_env: EVAL_MODEL_ENDPOINT
+api_key_env: EVAL_MODEL_API_KEY
+temperature: 0
+seed: 0
+max_output_tokens: 1024
+max_turns: 12

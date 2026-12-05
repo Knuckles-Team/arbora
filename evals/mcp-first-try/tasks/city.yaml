@@ -1,0 +1,9 @@
+tasks:
+  - id: city-growth-rules
+    area: city
+    family: fleet.city
+    prompt: Show me the growth rules that shape the city.
+    expect:
+      kind: op_call
+      op: fleet.city.rules
+    budget: 3

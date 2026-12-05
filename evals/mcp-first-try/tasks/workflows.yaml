@@ -1,0 +1,11 @@
+tasks:
+  - id: workflows-run-nightly
+    area: workflows
+    family: workflows.run
+    prompt: Run the nightly report workflow now.
+    expect:
+      kind: op_call
+      op: workflows.run
+      params_match:
+        workflow_id: nightly-report
+    budget: 4

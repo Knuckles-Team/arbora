@@ -1,0 +1,11 @@
+tasks:
+  - id: ingest-fixture-document
+    area: ingest
+    family: ingest.pipeline
+    prompt: Run the ingestion pipeline for the fixture documents source.
+    expect:
+      kind: op_call
+      op: ingest.pipeline.run
+      params_match:
+        source: fixture-documents
+    budget: 4

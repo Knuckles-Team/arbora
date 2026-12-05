@@ -1,0 +1,11 @@
+tasks:
+  - id: agents-run-message
+    area: agents
+    family: agents.run
+    prompt: Have an agent summarize what changed in the platform this week.
+    expect:
+      kind: op_call
+      op: agents.run
+      params_match:
+        message: summarize what changed in the platform this week
+    budget: 4

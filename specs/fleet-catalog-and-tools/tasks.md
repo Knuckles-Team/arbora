@@ -567,17 +567,17 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T297 [US1] ARBORA-FLEET-R092.3 A natural-language `intent` resolves to one operation, or returns ranked candidates with examples. Size: S, 1 PR, 2 hours.
 - [ ] T298 [US1] ARBORA-FLEET-R092.4 A preview result states the exact resubmit call. Size: S, 1 PR, 2 hours.
 - [ ] T299 [US1] ARBORA-FLEET-R092.5 Tool descriptions are length-bounded and example-led. Size: S, 1 PR, 2 hours.
-- [ ] T300 [US1] ARBORA-FLEET-R092.6 A dedicated tool is added only when the measured failure rate demands it. Size: S, 1 PR, 2 hours.
+- [x] T300 [US1] ARBORA-FLEET-R092.6 A dedicated tool is added only when the measured failure rate demands it. Size: S, 1 PR, 2 hours.
 - [ ] T301 [US1] ARBORA-FLEET-R093 The first-try task suite covers every registered operation family (rollup). Size: S, 1 PR, 2 hours.
-- [ ] T302 [US1] ARBORA-FLEET-R093.1 Task format: prompt, machine-checkable outcome and call budget. Size: S, 1 PR, 2 hours.
-- [ ] T303 [US1] ARBORA-FLEET-R093.2 A new operation family without a task fails the coverage check. Size: S, 1 PR, 2 hours.
+- [x] T302 [US1] ARBORA-FLEET-R093.1 Task format: prompt, machine-checkable outcome and call budget. Size: S, 1 PR, 2 hours.
+- [x] T303 [US1] ARBORA-FLEET-R093.2 A new operation family without a task fails the coverage check. Size: S, 1 PR, 2 hours.
 - [x] T304 [US1] ARBORA-FLEET-R093.3 Tasks run only against the no-auth sandbox with fixture connectors. Size: S, 1 PR, 2 hours.
-- [ ] T305 [US1] ARBORA-FLEET-R093.4 The seed suite holds one task for each capability area. Size: S, 1 PR, 2 hours.
+- [x] T305 [US1] ARBORA-FLEET-R093.4 The seed suite holds one task for each capability area. Size: S, 1 PR, 2 hours.
 - [ ] T306 [US1] ARBORA-FLEET-R094 The harness runs the suite through an MCP client and scores it (rollup). Size: S, 1 PR, 2 hours.
-- [ ] T307 [US1] ARBORA-FLEET-R094.1 The model is a profile parameter, and the endpoint is never written in the repository. Size: S, 1 PR, 2 hours.
-- [ ] T308 [US1] ARBORA-FLEET-R094.2 Each task scores first-try success, call count and one failure kind. Size: S, 1 PR, 2 hours.
-- [ ] T309 [US1] ARBORA-FLEET-R094.3 A recorded transcript replays to a byte-identical report. Size: S, 1 PR, 2 hours.
-- [ ] T310 [US1] ARBORA-FLEET-R094.4 The report carries the regression comparison and the seam to the release gate. Size: S, 1 PR, 2 hours.
-- [ ] T311 [US1] ARBORA-FLEET-R094.5 The eval run is an explicit state machine in the harness. Size: S, 1 PR, 2 hours.
+- [x] T307 [US1] ARBORA-FLEET-R094.1 The model is a profile parameter, and the endpoint is never written in the repository. Size: S, 1 PR, 2 hours.
+- [x] T308 [US1] ARBORA-FLEET-R094.2 Each task scores first-try success, call count and one failure kind. Size: S, 1 PR, 2 hours.
+- [x] T309 [US1] ARBORA-FLEET-R094.3 A recorded transcript replays to a byte-identical report. Size: S, 1 PR, 2 hours.
+- [x] T310 [US1] ARBORA-FLEET-R094.4 The report carries the regression comparison and the seam to the release gate. Size: S, 1 PR, 2 hours.
+- [x] T311 [US1] ARBORA-FLEET-R094.5 The eval run is an explicit state machine in the harness. Size: S, 1 PR, 2 hours.
 - [ ] T312 [US1] ARBORA-FLEET-R095 Two read-only discovery operations, `fleet.servers` and `fleet.tools`. Size: S, 1 PR, 2 hours.
 - [ ] T313 [US1] ARBORA-FLEET-R096 Serve reachable servers whether or not their pack is admitted. Size: M, 1 PR, 4 hours.

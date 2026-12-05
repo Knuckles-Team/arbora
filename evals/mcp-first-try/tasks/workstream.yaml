@@ -1,0 +1,11 @@
+tasks:
+  - id: workstream-attach-session
+    area: workstream
+    family: workstream.attach
+    prompt: Attach this coding session to the shared workstream for the workspace.
+    expect:
+      kind: op_call
+      op: workstream.attach
+      params_match:
+        harness: claude-code
+    budget: 4
