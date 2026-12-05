@@ -51,7 +51,7 @@ class GateState(StrEnum):
 
 class GateEvent(StrEnum):
     START = "Start"
-    PASS = "Pass"
+    OK = "Pass"
     FAIL = "Fail"
     WAIVE = "Waive"
 
@@ -60,7 +60,7 @@ _G, _GE = GateState, GateEvent
 RELEASE_GATE_EDGES: Mapping[tuple[GateState, GateEvent], GateState] = MappingProxyType(
     {
         (_G.PENDING, _GE.START): _G.RUNNING,
-        (_G.RUNNING, _GE.PASS): _G.PASSED,
+        (_G.RUNNING, _GE.OK): _G.PASSED,
         (_G.RUNNING, _GE.FAIL): _G.FAILED,
         (_G.PENDING, _GE.WAIVE): _G.WAIVED,
         (_G.RUNNING, _GE.WAIVE): _G.WAIVED,

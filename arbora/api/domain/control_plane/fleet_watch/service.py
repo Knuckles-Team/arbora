@@ -66,7 +66,7 @@ def evaluate_deploy_watch(
         service,
         f"urn:arbora:connector:{service}",
         {
-            OUTCOME_SUCCESS: GateEvent.PASS,
+            OUTCOME_SUCCESS: GateEvent.OK,
             OUTCOME_FAILED: GateEvent.FAIL,
             OUTCOME_UNOBSERVED: GateEvent.WAIVE,
         }[verdict.outcome],

@@ -113,7 +113,7 @@ def _read_outcome(called: bool | None) -> tuple[str, str]:
 
 def _gate_event(outcomes: Mapping[str, tuple[str, str]]) -> GateEvent:
     failed = any(result in (FAIL, GAP) for result, _ in outcomes.values())
-    return GateEvent.FAIL if failed else GateEvent.PASS
+    return GateEvent.FAIL if failed else GateEvent.OK
 
 
 def _emit_gate(connector: str, outcome: GateEvent) -> None:
