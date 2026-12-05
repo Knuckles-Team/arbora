@@ -1,6 +1,7 @@
 """Real middleware/route composition; synthetic authority, not native acceptance."""
 
 import asyncio
+import dataclasses
 from types import SimpleNamespace
 
 import pytest
@@ -30,7 +31,7 @@ def test_real_composed_eg_shell_has_one_protected_route_owner(
     from pydantic_ai import Agent
     from pydantic_ai.models.test import TestModel
 
-    from arbora.mcp_server.host_caches import build_host_caches
+    from arbora.mcp_server.host_context import build_host_context
     from arbora.security.request_identity import ActorIdentityMiddleware
     from arbora.webui_host.webui_co_service import compose_web_application
 
@@ -77,9 +78,9 @@ def test_real_composed_eg_shell_has_one_protected_route_owner(
     # Only the application port is inert; register_graph_routes and its real
     # ActorIdentityMiddleware/route registrations are deliberately not patched.
     fixture = GatewayFixture()
-    host = SimpleNamespace(
+    host = dataclasses.replace(
+        build_host_context(),
         gateway=SimpleNamespace(application=lambda: fixture),
-        caches=build_host_caches(RuntimeConfig()),
     )
 
     async def scenario():

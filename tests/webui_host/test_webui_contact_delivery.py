@@ -116,7 +116,7 @@ def test_run_web_ui_builds_the_live_contact_delivery_path(
     _export(
         voice_delegation,
         "webui_voice_delegation_helpers",
-        lambda: {"transcribe_voice": "voice-helper"},
+        lambda *_args: {"transcribe_voice": "voice-helper"},
     )
     monkeypatch.setitem(
         sys.modules,
@@ -234,7 +234,9 @@ def test_run_web_ui_builds_the_live_contact_delivery_path(
     # route tests separately exercise admission and operation ownership.
     boundary = object.__new__(WebUISessionBoundary) if auth_mode == "eg" else None
     policies = ActionPolicies()
-    host_context = object()
+    host_context = types.SimpleNamespace(
+        config=types.SimpleNamespace(webui_auth_mode=auth_mode)
+    )
     # No-auth serves only on loopback; every other mode keeps the public bind.
     listener = "127.0.0.1" if auth_mode == "none" else "0.0.0.0"
     module.run_web_ui(

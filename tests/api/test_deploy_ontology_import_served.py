@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from tests.api._loopback_engine import loopback  # noqa: F401
+from tests.test_served_operation_api import served  # noqa: F401
 
 TTL = "@prefix o: <urn:ont:> . o:A a o:Class ."
 IRI = "urn:ont:deploy"
