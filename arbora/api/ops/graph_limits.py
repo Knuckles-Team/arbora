@@ -60,8 +60,9 @@ async def handle_graph_limits_read(
     return {"value": limits.model_dump(mode="json")}
 
 
-#: The engine's per-source node statistics method (ARBORA-OPS-R970). The pinned engine
-#: does not declare it yet, so ``graph.stats.read`` refuses ``UNAVAILABLE`` until it does.
+#: The engine's per-source node statistics method, specified by
+#: MEDULLA-FEDERATED-QUERY-R755 (ARBORA-OPS-R970). The pinned engine does not declare it yet,
+#: so ``graph.stats.read`` refuses ``UNAVAILABLE`` until that row is released.
 STATS_METHOD = "NodeCountBySource"
 _PROVENANCE_KEYS = ("server", "source", "connector")
 

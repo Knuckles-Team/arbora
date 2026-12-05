@@ -57,7 +57,7 @@ def _serve(loop: Loopback, reviews: Reviews, *, released: bool = True) -> None:
     loop.serve_unreleased(
         evolution,
         {"DecisionLog": reviews.review},
-        *(("DecisionLogOpReview",) if released else ()),
+        *(("DecisionLogReview",) if released else ()),
     )
     loop.serve({}, "loops:control")
 

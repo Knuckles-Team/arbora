@@ -68,6 +68,8 @@ def test_each_graph_store_verb_addresses_one_named_graph(
 ) -> None:
     from medulla.generated import models
 
+    # The released engine wheel does not carry `graph` yet (MEDULLA-FEDERATED-QUERY-R740.5);
+    # declare it here and drop this patch when the pinned wheel does.
     monkeypatch.setattr(
         models.MethodSparqlParams,
         "model_fields",

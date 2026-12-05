@@ -375,7 +375,7 @@ async def handle_proposals_decide(
     from arbora.observer.emit import ObserverKind, emit
     from arbora.observer.proposal_stages import STAGES, proposal_iri
 
-    guard("DecisionLog", models=("DecisionLogOpReview",))
+    guard("DecisionLog", models=("DecisionLogReview",))
     try:
         answer = await engine_send(
             context,

@@ -535,6 +535,8 @@ class _TargetEngine:
 def _target_app(engine: _TargetEngine, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     from medulla.generated import models
 
+    # The released engine wheel does not carry `graph` yet (MEDULLA-FEDERATED-QUERY-R740.5);
+    # declare it here and drop this patch when the pinned wheel does.
     monkeypatch.setattr(
         models.MethodSparqlParams,
         "model_fields",
