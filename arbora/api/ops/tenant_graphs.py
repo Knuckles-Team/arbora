@@ -39,11 +39,14 @@ class Provisioning(Params):
     steps_total: int = Field(ge=1)
 
 
+Lifecycle = Literal["provisioning", "active", "suspended"]
+
+
 class TenantGraph(Params):
     tenant_id: str
     graph_iri: str
     commons: bool
-    lifecycle: Literal["provisioning", "active", "suspended"]
+    lifecycle: Lifecycle
     provisioning: Provisioning | None = None
     objective_state: Literal["within", "degraded", "unknown"] = "unknown"
     host_machine_ids: list[str] = Field(default_factory=list)
@@ -85,7 +88,7 @@ def _text(value: Any) -> str:
 
 
 #: Lifecycle and provisioning steps by engine materialization phase: two steps, catalog then data.
-_PHASES: Mapping[str, tuple[str, int | None]] = {
+_PHASES: Mapping[str, tuple[Lifecycle, int | None]] = {
     "complete": ("active", None),
     "failed": ("suspended", None),
     "catalog_only": ("provisioning", 0),
@@ -103,7 +106,7 @@ def _graph(listing: Mapping[str, Any]) -> TenantGraph:
         tenant_id=name,
         graph_iri=name,
         commons=_text(listing.get("type")) == "Commons",
-        lifecycle=lifecycle,  # type: ignore[arg-type]
+        lifecycle=lifecycle,
         provisioning=(
             Provisioning(steps_done=done, steps_total=2) if done is not None else None
         ),

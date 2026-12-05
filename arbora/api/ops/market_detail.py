@@ -15,6 +15,7 @@ release lacks the op, so the tab refuses ``UNAVAILABLE`` naming it (PIN-LAG).
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Literal
 
 from pydantic import Field
@@ -97,6 +98,10 @@ class ForecastSampleParams(Params):
     source_id: str = Field(min_length=1, max_length=256)
 
 
+#: The engine replays the stored forecast by its record digest.
+NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
+    {"market.forecast.sample": "medulla:SourceIngest"}
+)
 #: The venue tool the forecast provider adapter calls, through the governed fleet call.
 FORECAST_TOOL = "emerald_forecast_sample"
 
@@ -372,6 +377,7 @@ def operations() -> tuple[OpSpec, ...]:
 specs = operations
 
 __all__ = [
+    "NATIVE_IDEMPOTENCY",
     "handle_market_forecast_sample",
     "handle_market_distribution_shift",
     "handle_market_instrument_detail",

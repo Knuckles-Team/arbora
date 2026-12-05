@@ -205,11 +205,11 @@ def _no_match(
 ) -> dict[str, Any]:
     """The ranked candidates of an unclear intent, else the unknown-op refusal."""
     if getattr(resolution, "ambiguous", False):
-        return _ranked_candidates(projection, resolution, described)
+        return _candidate_list(projection, resolution, described)
     return _refusal("UNKNOWN_OP", projection, caller, verb)
 
 
-def _ranked_candidates(
+def _candidate_list(
     projection: MCPProjection, resolution: Any, described: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """The ranked candidates of an unclear intent, each with its example; nothing runs."""
