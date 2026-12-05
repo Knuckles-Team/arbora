@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
 import pytest
 
@@ -18,6 +19,18 @@ from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 
 
+@pytest.fixture
+def bare_harness(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A harness without the ``action_space`` field: it cannot enforce a tool subset."""
+    import meristem.graph.state as state
+
+    @dataclass(frozen=True)
+    class BareHarness:
+        response_format: str = "text"
+
+    monkeypatch.setattr(state, "HarnessConfig", BareHarness)
+
+
 def _message(text: str = "do work") -> A2AMessage:
     return A2AMessage(
         role="user",
@@ -29,7 +42,9 @@ def _message(text: str = "do work") -> A2AMessage:
 @pytest.mark.spec("ARBORA-HOST-R007.2.1")
 @pytest.mark.spec("ARBORA-A2A-R002.1")
 @pytest.mark.asyncio
-async def test_selected_tool_subset_is_refused_before_durable_admission() -> None:
+async def test_selected_tool_subset_is_refused_before_durable_admission(
+    bare_harness: None,
+) -> None:
     authority = WorkItemA2AAuthority(
         lambda: pytest.fail("engine was accessed"),
         origins=RunOriginRegistry(),

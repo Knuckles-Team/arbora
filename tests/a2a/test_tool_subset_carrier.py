@@ -122,12 +122,16 @@ def test_the_native_run_plan_is_planned_with_the_subset_of_its_owner(
         "default_run_plan",
         lambda request, config: Plan(CarryingHarness()),
     )
+    from arbora.mcp_server.harness_ports import shaped_run_plan
+
     request = RunRequest(task="hello", run_id="run", metadata={"session": SESSION})
     with scope(tool_subset=("graph_query",)):
-        plan = agent_runs.decide_run(request, config=RuntimeConfig())
+        plan = agent_runs.decide_run(
+            request, config=RuntimeConfig(), shape_plan=shaped_run_plan
+        )
     assert plan.harness.action_space == {"tool_subset": ["graph_query"]}
     with scope():
-        assert (
-            agent_runs.decide_run(request, config=RuntimeConfig()).harness.action_space
-            is None
+        unrestricted = agent_runs.decide_run(
+            request, config=RuntimeConfig(), shape_plan=shaped_run_plan
         )
+        assert unrestricted.harness.action_space is None
