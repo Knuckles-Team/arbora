@@ -170,10 +170,9 @@ def no_pin_lag(monkeypatch: Any) -> None:
     """Treat the engine ``main`` shapes as served (the structural double speaks them)."""
     from arbora.api.domain.fleet import engine_admission
 
+    monkeypatch.setattr(engine_admission, "guard_certification_read", lambda: None)
     monkeypatch.setattr(
         engine_admission,
         "pin_lag",
-        SimpleNamespace(
-            guard_certification_read=lambda: None, guard_skill_upgrade=lambda: None
-        ),
+        SimpleNamespace(guard_skill_upgrade=lambda: None),
     )
