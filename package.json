@@ -1,0 +1,8 @@
+{
+  "name": "arbora-runtime-requirements",
+  "private": true,
+  "description": "The npm packages the arbora sandbox resolves at run time.",
+  "dependencies": {
+    "@knuckles-team/arbora-city": "0.1.2"
+  }
+}
