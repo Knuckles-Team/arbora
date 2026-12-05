@@ -4,7 +4,7 @@ Check a task only after its linked code and tests land. A checked source task is
 the final release task records served evidence.
 
 - [x] T001 ARBORA-MCP-RESOURCES-R001.1 Define frozen `ReconciliationReceipt` and `PublicationGateResult`, and the pure
-  `gate_mcp_resource_publication()` function in `arbora/fleet/mcp_resource_reconciliation.py`.
+  `gate_mcp_resource_publication()` function in `arbora/api/domain/fleet/mcp_resource_reconciliation.py`.
   Cover `ARBORA-MCP-RESOURCES-R001.1`.
 - [x] T002 ARBORA-MCP-RESOURCES-R001.1 Add `tests/fleet/test_mcp_resource_reconciliation.py` covering missing, stale, digest-
   mismatched, generation-mismatched, partial-family, and wrong-tenant receipts as

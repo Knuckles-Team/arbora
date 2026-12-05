@@ -12,7 +12,7 @@ This spec defines the reconciliation receipt that Arbora needs from medulla befo
 
 Component: Fleet catalog publication
 
-Code: ../../arbora/fleet/mcp_resource_reconciliation.py
+Code: ../../arbora/api/domain/fleet/mcp_resource_reconciliation.py
 
 ## User Scenarios & Testing
 
