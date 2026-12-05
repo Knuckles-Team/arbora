@@ -103,6 +103,14 @@ def hosted_run() -> Any:
     return module
 
 
+def knowledge_tools() -> Any:
+    """The harness's flag and friction tool contract: no public module exports it yet."""
+    try:
+        return import_module("meristem.harness.knowledge_tools")
+    except ImportError:
+        raise PinLagUnavailable("meristem.harness.knowledge_tools") from None
+
+
 def apply_edits(edits: list[Any], root: Any, *, dry_run: bool = False) -> Any:
     """The harness edit engine: no public module exports it yet (gap filed)."""
     try:

@@ -6,7 +6,6 @@ import asyncio
 from typing import Any
 
 import pytest
-from meristem.harness.knowledge_tools import require_knowledge_tools
 
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.harness_host import available_tools
@@ -15,6 +14,7 @@ from arbora.mcp_server.native_knowledge_tools import (
     KNOWLEDGE_TOOL_NAMES,
     knowledge_tool_functions,
 )
+from arbora.pin_lag.meristem import knowledge_tools as _harness_contract
 from arbora.security.process_authority import ProcessAuthority
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R950.1")
@@ -24,7 +24,7 @@ def test_the_served_tool_set_satisfies_the_harness_requirement() -> None:
     tools = ToolTable(ProcessAuthority(config=RuntimeConfig()))
     names = available_tools(tools)
     assert set(KNOWLEDGE_TOOL_NAMES) <= set(names)
-    require_knowledge_tools(names)
+    _harness_contract().require_knowledge_tools(names)
 
 
 def test_each_tool_calls_its_served_operation_through_act() -> None:

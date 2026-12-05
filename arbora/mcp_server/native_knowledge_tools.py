@@ -15,13 +15,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from meristem.harness.knowledge_tools import (
-    FLAG_TOOL,
-    FRICTION_TOOL,
-    build_knowledge_tools,
-)
+from arbora.pin_lag.meristem import knowledge_tools as _harness_contract
 
-KNOWLEDGE_TOOL_NAMES: tuple[str, ...] = (FLAG_TOOL, FRICTION_TOOL)
+KNOWLEDGE_TOOL_NAMES: tuple[str, ...] = (
+    _harness_contract().FLAG_TOOL,
+    _harness_contract().FRICTION_TOOL,
+)
 
 #: One served call: ``(verb name, kwargs) -> envelope`` through the run's identity.
 IntentCall = Callable[[str, dict[str, Any]], Any]
@@ -44,7 +43,9 @@ def knowledge_tool_functions(
         value = result.get("value") if isinstance(result, Mapping) else None
         return value if isinstance(value, Mapping) else {}
 
-    return build_knowledge_tools(call, run_id=run_id, trace_node_id=lambda: run_id)
+    return _harness_contract().build_knowledge_tools(
+        call, run_id=run_id, trace_node_id=lambda: run_id
+    )
 
 
 def _knowledge_names(tool_names: list[str]) -> tuple[str, ...]:
