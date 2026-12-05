@@ -36,7 +36,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime as mcp_runtime
 from arbora.run_origin import RunOriginRegistry
 from tests._support import FixedEngineHandles, run_events
-from tests.a2a._route_support import bind_route_decision
+from tests.a2a._route_support import bind_route_decision, bind_route_to_host
 from tests.a2a._support import streaming_model
 from tests.a2a.test_operation_bridge import session
 from tests.api._support import make_verified_caller
@@ -371,7 +371,7 @@ def test_served_process_runs_an_agent_over_its_http_a2a_route(
     bind_route_decision(monkeypatch)
     from arbora.mcp_server.host_context import compose_host_context
 
-    host = compose_host_context(FixedEngineHandles(engine))
+    host = bind_route_to_host(compose_host_context(FixedEngineHandles(engine)))
     host.runs.ports.bind(
         HostPortsBinding(
             HostPorts(

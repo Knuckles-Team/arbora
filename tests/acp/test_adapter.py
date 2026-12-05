@@ -17,6 +17,8 @@ class Client:
         self.updates = []
         self.updated = asyncio.Event()
         self.reads = []
+        self.writes = []
+        self.permission_requests = []
         self.waiting = asyncio.Event()
         self.read_started = asyncio.Event()
         self.block_reads = False
@@ -26,6 +28,15 @@ class Client:
         self.updated.set()
         if getattr(getattr(update, "content", None), "text", None) == "waiting":
             self.waiting.set()
+
+    async def request_permission(self, options, session_id, tool_call, **kwargs):
+        self.permission_requests.append(tool_call.title)
+        return schema.RequestPermissionResponse(
+            outcome=schema.DeniedOutcome(outcome="cancelled")
+        )
+
+    async def write_text_file(self, content, path, session_id, **kwargs):
+        self.writes.append(path)
 
     async def wait_for_text(self, expected: str) -> None:
         # SDK notification callbacks may finish after the prompt response.
@@ -136,11 +147,11 @@ async def test_real_stdio_refuses_effects_recovery_and_unknown_session(connected
         for u in client.updates
         if u.session_update == "agent_message_chunk"
     )
-    assert "permission_required" in text
-    previews = [u for u in client.updates if u.session_update == "tool_call"]
-    assert previews and previews[-1].status == "failed"
-    assert previews[-1].content[0].type == "diff"
-    assert not client.reads
+    # A write is asked of the client once; a declined answer refuses it and
+    # nothing is written.
+    assert "permission_denied" in text
+    assert client.permission_requests == ["Permission: fs/write_text_file"]
+    assert not client.writes and not client.reads
     with pytest.raises(acp.RequestError):
         await conn.load_session(session_id=session.session_id, cwd=root, mcp_servers=[])
     with pytest.raises(acp.RequestError):

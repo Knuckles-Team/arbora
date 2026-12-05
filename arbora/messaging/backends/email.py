@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import email as email_lib
+import email.policy
 import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -152,13 +153,10 @@ class EmailBackend(MessagingBackend):
             box.logout()
 
     def _event(self, raw: bytes) -> InboundEvent | None:
-        parsed = email_lib.message_from_bytes(raw)
-        body = (
-            parsed.get_body(preferencelist=("plain",))
-            if hasattr(parsed, "get_body")
-            else None
-        )
-        text = body.get_content() if body is not None else ""
+        # The default policy yields an EmailMessage, the only one with get_body.
+        parsed = email_lib.message_from_bytes(raw, policy=email_lib.policy.default)
+        body = parsed.get_body(preferencelist=("plain",))
+        text = body.get_content().strip() if body is not None else ""
         sender = email_lib.utils.parseaddr(parsed.get("From", ""))[1]
         if not text.strip() or not sender:
             return None

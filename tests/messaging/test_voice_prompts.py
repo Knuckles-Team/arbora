@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from arbora.messaging import planner_handler
+from arbora.messaging import planner_handler, sender_identity
 from arbora.messaging.host_ports import bind_host_ports
 from arbora.messaging.media import attachment_media_type, normalize_inbound
 from arbora.messaging.models import (
@@ -15,6 +15,7 @@ from arbora.messaging.models import (
     MediaAttachment,
     MediaType,
     Message,
+    MessagingConfig,
 )
 from arbora.messaging.service import MessagingService
 from arbora.modality import Modality, ModalityNormalizer, ModalityRefused
@@ -27,6 +28,8 @@ pytestmark = pytest.mark.asyncio
 
 
 class _Service:
+    config = MessagingConfig()
+
     def _resolve_engine(self) -> str:
         return "engine"
 
@@ -66,6 +69,13 @@ def _normalizer(fleet: FakeFleet) -> ModalityNormalizer:
 
 async def _handler(monkeypatch, timer):
     monkeypatch.setenv("MESSAGING_ALLOWED_SENDERS", "telegram:7")
+    # A turn runs under the sender's mapped principal, through a token exchange.
+    monkeypatch.setenv("MESSAGING_SENDER_PRINCIPALS", '{"telegram:7": "principal-7"}')
+    monkeypatch.setattr(
+        sender_identity,
+        "_exchange_for_principal",
+        lambda principal, config, delegation: "exchanged-token",
+    )
     monkeypatch.setattr(MessagingService, "instance", lambda _engine=None: _Service())
     return await planner_handler.create_planner_handler(
         clock=timer.clock, sleep=timer.sleep

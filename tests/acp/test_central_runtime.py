@@ -1,11 +1,13 @@
 from functools import partial
 
 from arbora.core.settings import RuntimeConfig
+from arbora.current_plan_publication import publication_scope
 from arbora.run_origin import RunOriginRegistry
 
 """Actual governed ACP path; model and EG/effect owners are controlled test ports."""
 
 import asyncio
+import contextlib
 import hashlib
 import time
 from dataclasses import replace
@@ -16,7 +18,6 @@ import acp
 import httpx
 import pytest
 from meristem import host_ports
-from meristem.harness.knowledge_tools import FLAG_TOOL, FRICTION_TOOL
 from meristem.host_ports import HostPorts
 from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
@@ -95,7 +96,8 @@ async def central(http_server, chain, monkeypatch):
         graph_compute=SimpleNamespace(
             for_graph=lambda graph: SimpleNamespace(
                 async_client=SimpleNamespace(
-                    work_items=SimpleNamespace(get_run=AsyncMock(return_value=None))
+                    work_items=SimpleNamespace(get_run=AsyncMock(return_value=None)),
+                    use_verified_context=lambda context: contextlib.nullcontext(),
                 )
             )
         ),
@@ -188,7 +190,7 @@ async def central(http_server, chain, monkeypatch):
     monkeypatch.setattr(work_items, "cancel_work_item", cancel)
     _, eg = task_plan_runtime._contracts()
 
-    async def publish(client, params, graph):
+    async def publish(client, params, graph, idempotency_key=None):
         assert graph == "owner-graph"
         publication["published"].append(params["request"])
         publication["snapshot"] = params["request"]["snapshot"]
@@ -198,6 +200,16 @@ async def central(http_server, chain, monkeypatch):
         )
 
     eg.send_publish_current_plan = publish
+
+    async def read_plan(client, params, graph):
+        return None
+
+    from medulla.generated import coordination
+
+    monkeypatch.setattr(coordination, "send_get_current_plan", read_plan)
+    monkeypatch.setattr(coordination, "decode_get_current_plan", lambda r: None)
+    monkeypatch.setattr(coordination, "send_publish_current_plan", publish)
+    monkeypatch.setattr(coordination, "decode_publish_current_plan", lambda r: r)
     tools = FunctionToolset()
 
     @tools.tool_plain
@@ -212,7 +224,12 @@ async def central(http_server, chain, monkeypatch):
         return tools
 
     native = host_ports.NativeToolsetProvider(
-        available_tools=lambda: ["find", "act", FLAG_TOOL, FRICTION_TOOL],
+        available_tools=lambda: [
+            "find",
+            "act",
+            "knowledge_flag",
+            "skills_friction_report",
+        ],
         build_toolset=bind_tools,
     )
 
@@ -241,7 +258,14 @@ async def central(http_server, chain, monkeypatch):
     controlled = FunctionModel(model)
     monkeypatch.setattr(agent_runs, "resolve_model", lambda name, config: controlled)
     slot.bind(
-        HostPortsBinding(HostPorts(native=native, models=lambda name: controlled), None)
+        HostPortsBinding(
+            HostPorts(
+                native=native,
+                models=lambda name: controlled,
+                scaffold_publication=publication_scope,
+            ),
+            None,
+        )
     )
     http.headers["authorization"] = "Bearer " + app.state.test_token(
         scope="kg:read kg:write query:decide"

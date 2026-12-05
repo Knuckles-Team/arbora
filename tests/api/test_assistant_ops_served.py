@@ -105,7 +105,13 @@ async def _run_carries_the_profile_reference(monkeypatch: pytest.MonkeyPatch) ->
     context = caller_context()
     context.caller.session = object()
     context.idempotency_key = "key-1"
-    context.services = {"a2a": Service()}
+    context.operation_services = None
+
+    async def definition(_agent: str) -> dict[str, Any]:
+        """The run's definition node: it names no skill, so nothing needs attesting."""
+        return {"skills": []}
+
+    context.services = {"a2a": Service(), "attestation_definition_reader": definition}
     import arbora.security.session as session
 
     monkeypatch.setattr(session, "use_session", lambda _session: nullcontext())
