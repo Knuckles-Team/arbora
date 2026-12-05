@@ -9,6 +9,9 @@ re-reads the file, refuses a changed digest, and writes only ``state`` and
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -17,6 +20,7 @@ from pydantic import Field, model_validator
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
+from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.registry import Confirm, OpSpec
 from arbora.core.service_endpoints import (
     EndpointEntry,
@@ -34,6 +38,14 @@ from arbora.core.service_endpoints import (
     today,
     transition,
     write_endpoint_state,
+)
+from arbora.inventory.describe import (
+    MACHINE_PATTERN,
+    MachineFacts,
+    facts_from_rows,
+    machine_query,
+    render_machine_markdown,
+    term_value,
 )
 
 
@@ -210,9 +222,79 @@ async def handle_endpoint_transition(
     }
 
 
+class InventoryDescribeParams(Params):
+    machine: str = Field(
+        min_length=1, max_length=128, pattern=f"^(?:{MACHINE_PATTERN})$"
+    )
+
+
+class InventoryDescribeResult(Params):
+    machine_iri: str
+    name: str
+    markdown: str
+    facts_digest: str
+
+
+def _facts_digest(rows: list[list[Any]]) -> str:
+    """``sha256:`` over the canonical JSON of the rows read."""
+    canonical = json.dumps(
+        rows, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _rows_of(answer: Any) -> list[Any]:
+    """The ``?s ?p ?o`` rows of a ``Sparql`` answer, or the refusal for a bad one."""
+    rows = answer.get("rows") if isinstance(answer, Mapping) else None
+    if not isinstance(rows, list) or not all(
+        isinstance(row, (list, tuple)) and len(row) == 3 for row in rows
+    ):
+        raise unavailable("engine result malformed")
+    if not rows:
+        raise OperationRefused("MACHINE_NOT_FOUND", {})
+    return rows
+
+
+def _machine_facts(rows: list[Any]) -> MachineFacts:
+    triples = [
+        (str(term_value(s)), str(term_value(p)), term_value(o)) for s, p, o in rows
+    ]
+    try:
+        return facts_from_rows(triples)
+    except ValueError:
+        raise OperationRefused("MACHINE_NOT_FOUND", {}) from None
+
+
+async def handle_inventory_describe(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Describe one machine from graph facts with one fixed read; nothing is written."""
+    machine = params["machine"]
+    if not isinstance(machine, str) or not re.fullmatch(MACHINE_PATTERN, machine):
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "machine"})
+    answer = await engine_send(context, "Sparql", {"query": machine_query(machine)})
+    rows = _rows_of(answer)
+    facts = _machine_facts(rows)
+    return {
+        "machine_iri": facts.iri,
+        "name": str(facts.machine.get("machineName", "")),
+        "markdown": render_machine_markdown(facts),
+        "facts_digest": _facts_digest([list(row) for row in rows]),
+    }
+
+
 def operations() -> tuple[OpSpec, ...]:
     h = "arbora.api.ops.inventory.handle_"
     return (
+        build_read_op(
+            op_id="inventory.describe",
+            summary="Describe one machine from the facts in the graph",
+            examples=("describe the machine alpha",),
+            params=InventoryDescribeParams,
+            result=InventoryDescribeResult,
+            handler=h + "inventory_describe",
+            scope="sparql:read",
+        ),
         build_read_op(
             op_id="inventory.endpoints.check",
             summary="Check the service endpoints of the host inventory against the routing rules",
@@ -239,6 +321,9 @@ specs = operations
 
 __all__ = [
     "EndpointCheckParams",
+    "InventoryDescribeParams",
+    "InventoryDescribeResult",
+    "handle_inventory_describe",
     "EndpointTransitionParams",
     "handle_endpoint_check",
     "handle_endpoint_transition",
