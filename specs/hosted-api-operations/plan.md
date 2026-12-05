@@ -1314,4 +1314,4 @@ Decisions. Arbora forwards RDF bodies as text with their media type, because a p
 - `ARBORA-OPS-R959.13` writes the observations of `MEDULLA-MACHINE-R010`. Contract: `contracts/machine-observations.md`.
 - `ARBORA-OPS-R915.1` and `ARBORA-OPS-R915.2` read and write the city state of `MEDULLA-WORLD-VIEW-R004`. Contract: `contracts/city-state.md`.
 - `ARBORA-OPS-R962` records a review receipt through the revision review write of `MEDULLA-DECISION-ENGINE-R805.15`. Contract: `contracts/evolution-proposal-decide.md`.
-- `MEDULLA-INGEST-WORKER-R002.14`, `R921.7`, `R605.9`, `MEDULLA-UNIFIED-DATA-PLANE-R030.8` and `SCION-CONNECTOR-CONTROL-R936.1` provide the methods and the codec that `ARBORA-OPS-R988.1` to `R988.4` and `R988.6` serve and prove. Contract: `contracts/document-intelligence-ops.md`.
+- The engine methods and the SDK codec are served and proved by `ARBORA-OPS-R988.1` to `R988.4` and `R988.6`. Contract: `contracts/document-intelligence-ops.md`.
