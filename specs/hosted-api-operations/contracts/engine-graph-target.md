@@ -1,6 +1,6 @@
 # Engine named graph target
 
-Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-FEDERATED-QUERY-R740.5` in the medulla repository and `ARBORA-OPS-R978.1` in this repository.
+Seam between `ARBORA-OPS` and Medulla. The graph store protocol addresses one named graph per request; the engine resolves the graph against the caller's graph access.
 
 Provider: medulla MEDULLA-FEDERATED-QUERY-R740.5
 Consumer: arbora ARBORA-OPS-R978.1
@@ -13,7 +13,12 @@ The graph write event object `{media_type, mode, body}` gains the optional strin
 
 Arbora forwards the engine's stable refusal code unchanged, including `GRAPH_ACCESS_DENIED` and `GRAPH_NOT_FOUND`. A pinned engine without the `graph` field makes a named-graph read refuse `UNAVAILABLE`.
 
-## Owner rows
+## Authoritative types
 
-- Medulla: `MEDULLA-FEDERATED-QUERY-R740.5`.
-- Arbora: `ARBORA-OPS-R978.1`.
+- `crates/medulla-protocol-types/src/protocol/method/method_07.rs` in medulla (planned by R740.5).
+- `arbora/api/http/sparql.py`.
+
+## Test vectors
+
+- `tests/api/test_sparql_protocol.py::test_graph_parameter_selects_exactly_one_target_and_preserves_the_iri`.
+- `tests/api/test_sparql_protocol_named_graphs_served.py`.

@@ -1,9 +1,11 @@
 # Engine node count by source and class
 
-Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-FEDERATED-QUERY-R755` and `MEDULLA-FEDERATED-QUERY-R755.1` in the medulla repository and `ARBORA-OPS-R970` and `ARBORA-OPS-R965` in this repository.
+Seam between `ARBORA-OPS` and Medulla. The engine counts the nodes of one graph by the connector that produced them and by class. Arbora serves the per-source totals as graph statistics and groups the per-class totals by owning module.
 
 Provider: medulla MEDULLA-FEDERATED-QUERY-R755
+Provider: medulla MEDULLA-FEDERATED-QUERY-R755.1
 Consumer: arbora ARBORA-OPS-R970
+Consumer: arbora ARBORA-OPS-R965
 
 ## Wire shape
 
@@ -13,7 +15,12 @@ The served method `NodeCountBySource` takes no parameters and is sent on the gra
 
 Arbora forwards the engine's stable refusal code unchanged. A pinned engine that does not declare the method makes the operation refuse `UNAVAILABLE` without sending it.
 
-## Owner rows
+## Authoritative types
 
-- Medulla: `MEDULLA-FEDERATED-QUERY-R755` and `MEDULLA-FEDERATED-QUERY-R755.1`.
-- Arbora: `ARBORA-OPS-R970` and `ARBORA-OPS-R965`.
+- `crates/medulla-protocol-types/src/result_contract/graph.rs` in medulla (planned by R755).
+- `arbora/api/ops/graph_limits.py` and `arbora/api/ops/tenant_graphs.py`.
+
+## Test vectors
+
+- `crates/medulla-server-served-tests/src/split_tests/node_count_by_source_tests.rs` in medulla.
+- `tests/api/test_graph_nodes_ops.py` and `tests/api/test_ops_tenants_graphs.py`.
