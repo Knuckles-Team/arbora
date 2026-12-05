@@ -235,13 +235,19 @@ def _prompt_reader(context: Any) -> Any:
 
 def _decide_call(context: Any) -> Any:
     """The ``RunCall`` of the control-step ``Decide``: the engine answer, checked and wrapped."""
-    from arbora.api.domain.deployment.placement import check_receipt, single_record
+    from arbora.api.domain.deployment.placement import (
+        check_receipt,
+        decide_params,
+        single_record,
+    )
 
     async def call(
         op_id: str, params: Mapping[str, Any], run_ref: str, plan_ref: str | None = None
     ) -> dict[str, Any]:
         try:
-            batch = await engine_send(context, "Decide", dict(params))
+            batch = await engine_send(
+                context, "Decide", decide_params(params["request"])
+            )
             record = single_record(batch)
             check_receipt(record, params["request"], str(context.caller.principal))
         except EngineRefusal as refused:
