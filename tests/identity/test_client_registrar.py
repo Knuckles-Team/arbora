@@ -1,0 +1,96 @@
+"""The registrar port and its RFC 7591 adapter (ARBORA-IDENTITY-R031.1, .2)."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from arbora.identity import client_contract as cc
+from arbora.identity.client_registrar import (
+    DynamicRegistrationAdmin,
+    FileRegistrationStore,
+    RegistrarRefused,
+    build_registrar,
+)
+from tests.identity._registration_provider import INITIAL, ISSUER, RegistrationProvider
+from tests.identity.test_client_contract import CONFIG
+
+HOSTED = cc.ClientSpec(
+    client_id="hosted-agent",
+    name="Hosted agent",
+    redirect_uris=("https://agent.vendor.example/callback",),
+    default_scopes=("mcp-fleet",),
+    public=False,
+)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R031.1")
+def test_dynamic_registration_adapter_creates_updates_and_never_logs_the_secret(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    provider = RegistrationProvider()
+    store = FileRegistrationStore(tmp_path)
+    adapter = DynamicRegistrationAdmin(
+        f"{ISSUER}/register", INITIAL, store, provider.client()
+    )
+    caplog.set_level(logging.DEBUG)
+
+    assert adapter.list_clients(HOSTED.client_id) == []
+    adapter.create(adapter.representation(HOSTED))
+    (found,) = adapter.list_clients(HOSTED.client_id)
+    assert found["redirect_uris"] == list(HOSTED.redirect_uris)
+    secret = store.read("hosted-agent.secret")
+    assert secret == {"client_secret": "secret-of-srv-1"}
+    assert (tmp_path / "hosted-agent.secret.json").stat().st_mode & 0o777 == 0o600
+
+    moved = adapter.representation(
+        replace(HOSTED, redirect_uris=("https://b.example/cb",))
+    )
+    assert adapter.differs(found, moved)
+    adapter.update(adapter.registry_id(found), adapter.merged(found, moved))
+    (after,) = adapter.list_clients(HOSTED.client_id)
+    assert after["redirect_uris"] == ["https://b.example/cb"]
+    assert "secret-of-srv-1" not in caplog.text
+
+    adapter.delete(HOSTED.client_id)
+    assert adapter.list_clients(HOSTED.client_id) == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R031.1")
+def test_unknown_registrar_and_missing_registration_endpoint_refuse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("ARBORA_CLIENT_REGISTRAR", "ldap")
+    with pytest.raises(RegistrarRefused) as unknown:
+        build_registrar(
+            CONFIG,
+            realm_admin=lambda: None,
+            resolve_secret=lambda ref: "x",  # type: ignore[arg-type, return-value]
+        )
+    assert unknown.value.code == "client_registrar_unknown"
+
+    monkeypatch.setenv("ARBORA_CLIENT_REGISTRAR", "dynamic_registration")
+    monkeypatch.setenv("ARBORA_CLIENT_REGISTRATION_TOKEN_REF", "env://TOKEN")
+    with pytest.raises(RegistrarRefused) as unsupported:
+        build_registrar(
+            CONFIG,
+            realm_admin=lambda: None,  # type: ignore[arg-type, return-value]
+            resolve_secret=lambda ref: INITIAL,
+            store=FileRegistrationStore(tmp_path),
+            http_client=RegistrationProvider(supports_registration=False).client(),
+        )
+    assert unsupported.value.code == "client_registration_unsupported"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R031.2")
+def test_only_the_realm_admin_adapter_builds_admin_paths() -> None:
+    root = Path(cc.__file__).resolve().parents[1]
+    spelled = sorted(
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if "/admin/realms" in path.read_text()
+    )
+    assert spelled == ["identity/client_registrar.py"]

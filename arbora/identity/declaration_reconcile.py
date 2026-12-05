@@ -30,6 +30,7 @@ from arbora.identity.client_contract import (
     scope_representation,
 )
 from arbora.identity.client_contract import ScopeSpec as _AudienceScope
+from arbora.identity.client_registrar import realm_admin_base
 from arbora.identity.declaration import (
     ClientDecl,
     Declaration,
@@ -99,7 +100,7 @@ class _Walk:
         self.admin = admin
         self.sink = sink
         self.apply = apply
-        self.base = f"/admin/realms/{decl.realm}"
+        self.base = realm_admin_base(decl.realm)
         self.plan = Plan()
 
     # -- helpers ----------------------------------------------------------- #

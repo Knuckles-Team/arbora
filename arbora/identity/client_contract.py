@@ -32,6 +32,14 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.harness_profiles import native_redirect_uris
+from arbora.identity.client_registrar import (
+    CONTRACT_FAILURE_CODES,
+    ClientRegistrar,
+    ContractFailure,
+    build_registrar,
+    realm_admin_base,
+    registrar_mode,
+)
 from arbora.observability.state import IDENTITY_CONTRACT_KEY, IdentityContract
 from arbora.security.error_surface import carry_errors
 
@@ -70,18 +78,6 @@ RETRY_CAP_SECONDS = 300.0
 JITTER_LOW = 0.5
 JITTER_HIGH = 1.0
 
-#: Closed vocabulary of reconciliation failures (safe for unauthenticated readiness).
-CONTRACT_FAILURE_CODES = frozenset(
-    {
-        "admin_credential_missing",
-        "admin_refused",
-        "admin_too_broad",
-        "admin_unreachable",
-        "client_drift",
-        "client_missing",
-        "scope_missing",
-    }
-)
 #: Realm roles that make an admin credential too broad for the reconciler.
 _BROAD_ADMIN_ROLES = frozenset({"admin", "create-realm"})
 
@@ -133,6 +129,8 @@ class ContractConfig:
     #: The vendor's fixed OAuth callback of a hosted agent; empty writes no
     #: hosted client (ARBORA-HARNESS-PLUGINS-R010.2).
     hosted_redirect_uris: tuple[str, ...] = ()
+    #: Where discovery is read for dynamic registration; empty uses ``admin_url``.
+    issuer_url: str = ""
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any]) -> ContractConfig:
@@ -163,6 +161,7 @@ class ContractConfig:
             audience=str(raw.get("audience") or ""),
             ca_bundle=str(raw.get("ca_bundle") or ""),
             hosted_redirect_uris=tuple(hosted),
+            issuer_url=str(raw.get("issuer_url", "")).rstrip("/"),
         )
 
 
@@ -194,7 +193,9 @@ def configured_contract_config() -> ContractConfig | None:
     mapping = json.loads(raw) if isinstance(raw, str) else raw
     if not isinstance(mapping, Mapping):
         raise ValueError(f"{IDENTITY_CONTRACT_KEY} must be a JSON object")
-    return ContractConfig.from_mapping(mapping)
+    config = ContractConfig.from_mapping(mapping)
+    registrar_mode()  # an unknown registrar refuses at start
+    return config
 
 
 def build_contract(config: ContractConfig) -> ClientContract:
@@ -393,15 +394,6 @@ class ReconcileResult:
     changed: tuple[str, ...] = ()
 
 
-class ContractFailure(Exception):
-    """A pass failure with a closed-vocabulary ``code`` and the affected items."""
-
-    def __init__(self, code: str, items: Sequence[str] = ()) -> None:
-        super().__init__(code)
-        self.code = code if code in CONTRACT_FAILURE_CODES else "client_drift"
-        self.items = tuple(items)
-
-
 class ClientContractReconciler:
     """Holds the machine state; :meth:`apply` is the only writer of ``state``."""
 
@@ -470,9 +462,42 @@ class RealmAdmin:
     def __init__(self, config: ContractConfig, transport: AdminTransport) -> None:
         self.config = config
         self.transport = transport
-        base = f"/admin/realms/{config.realm}"
+        base = realm_admin_base(config.realm)
         self.clients = f"{base}/clients"
         self.scopes = f"{base}/client-scopes"
+        self.scope_admin = self
+
+    # The ClientRegistrar port (ARBORA-IDENTITY-R031.1).
+    def list_clients(self, client_id: str) -> list[dict[str, Any]]:
+        found = self.call("GET", f"{self.clients}?clientId={client_id}") or []
+        return [dict(item) for item in found]
+
+    def create(self, representation: Mapping[str, Any]) -> Any:
+        return self.call("POST", self.clients, dict(representation))
+
+    def update(self, registry_id: str, representation: Mapping[str, Any]) -> None:
+        self.call("PUT", f"{self.clients}/{registry_id}", dict(representation))
+
+    def delete(self, registry_id: str) -> None:
+        self.call("DELETE", f"{self.clients}/{registry_id}")
+
+    def representation(self, spec: ClientSpec) -> dict[str, Any]:
+        return client_representation(spec)
+
+    def differs(self, found: Mapping[str, Any], wanted: Mapping[str, Any]) -> bool:
+        return _client_differs(found, wanted)
+
+    def merged(
+        self, found: Mapping[str, Any], wanted: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        return {
+            **found,
+            **wanted,
+            "attributes": {**(found.get("attributes") or {}), **wanted["attributes"]},
+        }
+
+    def registry_id(self, found: Mapping[str, Any]) -> str:
+        return str(found["id"])
 
     def call(self, method: str, path: str, body: Any = None) -> Any:
         status, payload = self.transport(method, path, body)
@@ -547,28 +572,30 @@ def _token_is_too_broad(token: str) -> bool:
 # --------------------------------------------------------------------------- #
 # One pass
 # --------------------------------------------------------------------------- #
-def reconcile_once(contract: ClientContract, admin: RealmAdmin) -> ReconcileResult:
+def reconcile_once(
+    contract: ClientContract, registrar: ClientRegistrar
+) -> ReconcileResult:
     """Create or update every declared item, then verify; never delete anything."""
     changed: list[str] = []
     try:
-        scope_ids = _ensure_scopes(contract, admin, changed)
+        scope_ids = _ensure_scopes(contract, registrar.scope_admin, changed)
         for spec in contract.clients:
-            _ensure_client(spec, admin, scope_ids, changed)
-        missing = _verify(contract, admin)
+            _ensure_client(spec, registrar, scope_ids, changed)
+        missing = _verify(contract, registrar)
     except ContractFailure as failure:
         return ReconcileResult(False, failure.code, failure.items, tuple(changed))
     if missing:
-        code = (
-            "scope_missing"
-            if any(m.startswith("scope:") for m in missing)
-            else (
-                "client_missing"
-                if any(m.startswith("client:") for m in missing)
-                else "client_drift"
-            )
+        return ReconcileResult(
+            False, _missing_code(missing), tuple(missing), tuple(changed)
         )
-        return ReconcileResult(False, code, tuple(missing), tuple(changed))
     return ReconcileResult(True, None, (), tuple(changed))
+
+
+def _missing_code(missing: Sequence[str]) -> str:
+    for prefix, code in (("scope:", "scope_missing"), ("client:", "client_missing")):
+        if any(m.startswith(prefix) for m in missing):
+            return code
+    return "client_drift"
 
 
 def _scope_ids(admin: RealmAdmin) -> dict[str, str]:
@@ -576,8 +603,10 @@ def _scope_ids(admin: RealmAdmin) -> dict[str, str]:
 
 
 def _ensure_scopes(
-    contract: ClientContract, admin: RealmAdmin, changed: list[str]
+    contract: ClientContract, admin: RealmAdmin | None, changed: list[str]
 ) -> dict[str, str]:
+    if admin is None:
+        return {}
     ids = _scope_ids(admin)
     for spec in contract.scopes:
         if spec.name not in ids:
@@ -585,44 +614,55 @@ def _ensure_scopes(
             changed.append(f"scope:{spec.name}")
             ids = _scope_ids(admin)
         if spec.audience and spec.name in ids:
-            path = f"{admin.scopes}/{ids[spec.name]}/protocol-mappers/models"
-            mappers = admin.call("GET", path) or ()
-            if not any(
-                (m.get("config") or {}).get("included.custom.audience") == spec.audience
-                for m in mappers
-            ):
-                admin.call("POST", path, audience_mapper(spec))
-                changed.append(f"mapper:{spec.name}")
+            _ensure_audience_mapper(admin, spec, ids[spec.name], changed)
     return ids
 
 
-def _find_client(admin: RealmAdmin, client_id: str) -> dict[str, Any] | None:
-    found = admin.call("GET", f"{admin.clients}?clientId={client_id}") or []
+def _ensure_audience_mapper(
+    admin: RealmAdmin, spec: ScopeSpec, scope_id: str, changed: list[str]
+) -> None:
+    path = f"{admin.scopes}/{scope_id}/protocol-mappers/models"
+    mappers = admin.call("GET", path) or ()
+    if not any(
+        (m.get("config") or {}).get("included.custom.audience") == spec.audience
+        for m in mappers
+    ):
+        admin.call("POST", path, audience_mapper(spec))
+        changed.append(f"mapper:{spec.name}")
+
+
+def _find_client(registrar: ClientRegistrar, client_id: str) -> dict[str, Any] | None:
+    found = registrar.list_clients(client_id)
     return dict(found[0]) if found else None
+
+
+def _upsert_client(
+    spec: ClientSpec, registrar: ClientRegistrar, changed: list[str]
+) -> dict[str, Any]:
+    wanted = registrar.representation(spec)
+    found = _find_client(registrar, spec.client_id)
+    if found is None:
+        registrar.create(wanted)
+        changed.append(f"client:{spec.client_id}")
+        found = _find_client(registrar, spec.client_id)
+        if found is None:
+            raise ContractFailure("client_missing", (f"client:{spec.client_id}",))
+    elif registrar.differs(found, wanted):
+        registrar.update(registrar.registry_id(found), registrar.merged(found, wanted))
+        changed.append(f"client:{spec.client_id}")
+    return found
 
 
 def _ensure_client(
     spec: ClientSpec,
-    admin: RealmAdmin,
+    registrar: ClientRegistrar,
     scope_ids: Mapping[str, str],
     changed: list[str],
 ) -> None:
-    wanted = client_representation(spec)
-    found = _find_client(admin, spec.client_id)
-    if found is None:
-        admin.call("POST", admin.clients, wanted)
-        changed.append(f"client:{spec.client_id}")
-        found = _find_client(admin, spec.client_id)
-        if found is None:
-            raise ContractFailure("client_missing", (f"client:{spec.client_id}",))
-    elif _client_differs(found, wanted):
-        merged = {**found, **wanted}
-        merged["attributes"] = {
-            **(found.get("attributes") or {}),
-            **wanted["attributes"],
-        }
-        admin.call("PUT", f"{admin.clients}/{found['id']}", merged)
-        changed.append(f"client:{spec.client_id}")
+    found = _upsert_client(spec, registrar, changed)
+    admin = registrar.scope_admin
+    if admin is None:
+        return
     path = f"{admin.clients}/{found['id']}/default-client-scopes"
     present = {str(s.get("name")) for s in admin.call("GET", path) or ()}
     for name in spec.default_scopes:
@@ -634,17 +674,26 @@ def _ensure_client(
         changed.append(f"default-scope:{spec.client_id}:{name}")
 
 
-def _verify(contract: ClientContract, admin: RealmAdmin) -> list[str]:
+def _verify(contract: ClientContract, registrar: ClientRegistrar) -> list[str]:
+    admin = registrar.scope_admin
     missing: list[str] = []
-    ids = _scope_ids(admin)
-    missing += [f"scope:{s.name}" for s in contract.scopes if s.name not in ids]
+    if admin is not None:
+        ids = _scope_ids(admin)
+        missing += [f"scope:{s.name}" for s in contract.scopes if s.name not in ids]
     for spec in contract.clients:
-        found = _find_client(admin, spec.client_id)
-        if found is None:
-            missing.append(f"client:{spec.client_id}")
-            continue
-        if _client_differs(found, client_representation(spec)):
-            missing.append(f"drift:{spec.client_id}")
+        missing += _verify_client(spec, registrar)
+    return missing
+
+
+def _verify_client(spec: ClientSpec, registrar: ClientRegistrar) -> list[str]:
+    found = _find_client(registrar, spec.client_id)
+    if found is None:
+        return [f"client:{spec.client_id}"]
+    missing: list[str] = []
+    if registrar.differs(found, registrar.representation(spec)):
+        missing.append(f"drift:{spec.client_id}")
+    admin = registrar.scope_admin
+    if admin is not None:
         path = f"{admin.clients}/{found['id']}/default-client-scopes"
         present = {str(s.get("name")) for s in admin.call("GET", path) or ()}
         missing += [
@@ -658,22 +707,35 @@ def _verify(contract: ClientContract, admin: RealmAdmin) -> list[str]:
 # --------------------------------------------------------------------------- #
 # Driving the machine: one pass, and the supervisor
 # --------------------------------------------------------------------------- #
-AdminFactory = Callable[[ContractConfig], RealmAdmin]
+AdminFactory = Callable[[ContractConfig], ClientRegistrar]
 
 
-def default_admin_factory(config: ContractConfig) -> RealmAdmin:
-    """Resolve the admin credential reference and open the admin transport."""
+def _resolve_secret(reference: str) -> str:
     from scion_sdk.credentials.runtime_references import (
         resolve_runtime_secret_reference,
     )
 
+    return str(resolve_runtime_secret_reference(reference) or "")
+
+
+def _realm_admin(config: ContractConfig) -> RealmAdmin:
+    """Resolve the admin credential reference and open the admin transport."""
     try:
-        secret = resolve_runtime_secret_reference(config.admin_client_secret_ref)
+        secret = _resolve_secret(config.admin_client_secret_ref)
     except Exception as exc:
         raise ContractFailure("admin_credential_missing") from exc
     if not secret:
         raise ContractFailure("admin_credential_missing")
     return RealmAdmin(config, http_transport(config, secret))
+
+
+def default_admin_factory(config: ContractConfig) -> ClientRegistrar:
+    """The registrar the configuration names (ARBORA-IDENTITY-R031.2)."""
+    return build_registrar(
+        config,
+        realm_admin=lambda: _realm_admin(config),
+        resolve_secret=_resolve_secret,
+    )
 
 
 def run_pass(

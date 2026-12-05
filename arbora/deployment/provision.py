@@ -45,6 +45,7 @@ from typing import Any
 
 from arbora.core.environment import inherited_environment
 from arbora.core.settings import RuntimeConfig
+from arbora.identity.client_registrar import realm_admin_base
 
 #: The realm roles the process token must carry.
 PROCESS_ROLES = (
@@ -367,7 +368,7 @@ def _keycloak_admin(
                 },
             )["access_token"]
         request = urllib.request.Request(  # noqa: S310
-            f"{base}/admin/realms/{realm}{path}",
+            f"{base}{realm_admin_base(realm)}{path}",
             method=method,
             data=None if body is None else json.dumps(body).encode(),
             headers={
