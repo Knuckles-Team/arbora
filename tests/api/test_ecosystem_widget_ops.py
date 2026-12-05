@@ -127,8 +127,13 @@ async def test_down_connector_gives_degraded_cached_rows(fleet: Fleet) -> None:
     assert other["degraded"] is True and other["rows"] == []
 
 
+def _widget_op() -> Any:
+    (op,) = (o for o in ecosystem.operations() if o.id != "incidents.list")
+    return op
+
+
 def test_the_operation_is_registered_under_the_fleet_read_scope() -> None:
-    (op,) = ecosystem.operations()
+    op = _widget_op()
     assert op.id == "ecosystem.widgets.read" and op.scopes == frozenset({"fleet:read"})
     assert ecosystem.widget_name("paperless-ngx-mcp") == "paperless_ngx_mcp"
 

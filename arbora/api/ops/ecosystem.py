@@ -19,9 +19,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
@@ -256,8 +256,87 @@ def _degraded(context: Any, key: tuple[str, str], widget: str) -> dict[str, Any]
     }
 
 
+class IncidentsListParams(Params):
+    state: Literal["open", "resolved"] | None = None
+    cursor: str | None = Field(default=None, min_length=1, max_length=512)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class IncidentRow(Params):
+    """One incident as the source system holds it (ARBORA-OPS-R977)."""
+
+    incident_id: str = Field(min_length=1, max_length=256)
+    #: The affected connector or component, or null.
+    subject: str | None = Field(default=None, min_length=1, max_length=256)
+    state: Literal["open", "resolved"]
+    severity: Literal["low", "medium", "high"]
+    opened_at_ms: int = Field(ge=0, strict=True)
+
+
+class IncidentsPage(Params):
+    items: list[IncidentRow]
+    next_cursor: str | None = None
+
+
+class IncidentsResult(Params):
+    value: IncidentsPage
+
+
+def _severity(row: Mapping[str, Any], declared: Mapping[str, str]) -> str:
+    """The severity the source connector's declared mapping gives its urgency."""
+    mapped = declared.get(str(row.get("urgency")))
+    if mapped is None:
+        raise OperationRefused("UNAVAILABLE", {"reason": "urgency has no declared map"})
+    return mapped
+
+
+async def handle_incidents_list(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """The tenant's incidents from the bound incident source; none are invented."""
+    source = context.services.get("incident_source")
+    if source is None:
+        raise OperationRefused("UNAVAILABLE", {"reason": "no incident source is bound"})
+    page = await source.read(
+        context,
+        state=params.get("state"),
+        cursor=params.get("cursor"),
+        limit=params.get("limit", 50),
+    )
+    declared = page.get("severity_map") or {}
+    tenant = str(context.caller.tenant)
+    try:
+        items = [
+            IncidentRow.model_validate(
+                {
+                    "incident_id": row.get("incident_id"),
+                    "subject": row.get("subject"),
+                    "state": row.get("state"),
+                    "severity": _severity(row, declared),
+                    "opened_at_ms": row.get("opened_at_ms"),
+                }
+            ).model_dump(mode="json")
+            for row in page.get("items", ())
+            if row.get("tenant", tenant) == tenant
+        ]
+    except (ValidationError, AttributeError):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "unexpected incident source answer"}
+        ) from None
+    return {"value": {"items": items, "next_cursor": page.get("next_cursor")}}
+
+
 def operations() -> tuple[OpSpec, ...]:
     return (
+        build_read_op(
+            op_id="incidents.list",
+            summary="List the tenant's incidents with their severity",
+            examples=("list open incidents",),
+            params=IncidentsListParams,
+            result=IncidentsResult,
+            handler="arbora.api.ops.ecosystem.handle_incidents_list",
+            scope="kg:read",
+        ),
         build_read_op(
             op_id="ecosystem.widgets.read",
             summary="Read one ecosystem widget as rows",

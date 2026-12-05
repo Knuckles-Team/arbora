@@ -54,6 +54,10 @@ async def test_limits_forward_unchanged_and_invalid_values_are_unavailable(
         assert refused.value.code == "UNAVAILABLE"
 
 
+def _limits_op() -> Any:
+    return {op.id: op for op in graph_limits.operations()}["graph.limits.read"]
+
+
 def test_operation_is_registered_read_only() -> None:
-    [op] = graph_limits.operations()
+    op = _limits_op()
     assert op.id == "graph.limits.read"

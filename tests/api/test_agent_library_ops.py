@@ -252,3 +252,67 @@ def test_the_seven_operations_are_registered_with_library_scopes() -> None:
 def test_a_suggestion_kind_does_not_exist() -> None:
     with pytest.raises(ValidationError):
         agent_library.ListParams(kind="suggestion")  # type: ignore[arg-type]
+
+
+@pytest.mark.spec("ARBORA-OPS-R968")
+async def test_entry_carries_pack_id_and_unknown_pack_is_refused(
+    library: FakeLibrary,
+) -> None:
+    from arbora.api.domain.ingest.service import (
+        IngestPackInventory,
+        IngestPackRecord,
+        IngestSourceState,
+    )
+
+    class Runner:
+        async def list_packs(self, *, tenant: str, caller: Any = None) -> Any:
+            return IngestPackInventory(
+                packs=(
+                    IngestPackRecord(
+                        pack_id="arr-mcp",
+                        tenant=tenant,
+                        state=IngestSourceState("active"),
+                    ),
+                )
+            )
+
+    context = _context()
+    context.services = {"ingest_runner": Runner()}
+    bound = await agent_library.handle_agents_library_create(
+        context, {"item": _item("agent:bound"), "pack_id": "arr-mcp"}, _NO_OP
+    )
+    assert bound["value"]["item"]["pack_id"] == "arr-mcp"
+    await agent_library.handle_agents_library_create(
+        context, {"item": _item("agent:free")}, _NO_OP
+    )
+    got = await agent_library.handle_agents_library_get(
+        context, {"id": "agent:bound"}, _NO_OP
+    )
+    assert got["value"]["items"][0]["pack_id"] == "arr-mcp"
+    listed = await agent_library.handle_agents_library_list(
+        context, {"limit": 10}, _NO_OP
+    )
+    assert {i["agent_id"]: i["pack_id"] for i in listed["value"]["items"]} == {
+        "agent:bound": "arr-mcp",
+        "agent:free": None,
+    }
+    # An update can re-bind, and an unknown pack is refused before the engine.
+    sent = len(library.sent)
+    with pytest.raises(OperationRefused) as unknown:
+        await agent_library.handle_agents_library_update(
+            context,
+            {
+                "item": _item("agent:bound"),
+                "expected_revision": 1,
+                "pack_id": "no-such-pack",
+            },
+            _NO_OP,
+        )
+    assert unknown.value.code == "INVALID_ARGUMENT"
+    assert len(library.sent) == sent
+    rebound = await agent_library.handle_agents_library_update(
+        context,
+        {"item": _item("agent:free"), "expected_revision": 1, "pack_id": "arr-mcp"},
+        _NO_OP,
+    )
+    assert rebound["value"]["item"]["pack_id"] == "arr-mcp"

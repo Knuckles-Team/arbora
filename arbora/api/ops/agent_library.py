@@ -50,6 +50,8 @@ class WriteParams(Params):
     item: dict[str, Any]
     kind: Kind = "agent"
     expected_revision: int | None = Field(default=None, ge=0)
+    #: The connector pack the agent is bound to (ARBORA-OPS-R968); it must name a pack.
+    pack_id: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class DeleteParams(Params):
@@ -64,6 +66,55 @@ class SummaryParams(Params):
 
 class A2aParams(Params):
     id: str = _ID
+
+
+def pack_of(entry: Mapping[str, Any]) -> str | None:
+    """The connector pack an entry is bound to: its ``mcp_server`` dependency, else null."""
+    for dependency in entry.get("tools") or ():
+        if isinstance(dependency, Mapping) and dependency.get("kind") == "mcp_server":
+            return str(dependency["component_id"])
+    return None
+
+
+def _with_pack(entry: Mapping[str, Any]) -> dict[str, Any]:
+    return {**entry, "pack_id": pack_of(entry)}
+
+
+async def _require_pack(context: Any, pack_id: str) -> None:
+    """A ``pack_id`` that names no pack of ``ingest.packs.list`` is ``INVALID_ARGUMENT``."""
+    runner = context.services.get("ingest_runner")
+    if runner is None:
+        raise unavailable("the connector packs are not composed")
+    inventory = await runner.list_packs(tenant=_tenant(context), caller=context.caller)
+    if pack_id not in {pack.pack_id for pack in inventory.packs}:
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "pack_id"})
+
+
+def _bound_to(item: Mapping[str, Any], pack_id: str) -> dict[str, Any]:
+    """The item with its one pack binding: an ``mcp_server`` dependency among the tools."""
+    import hashlib
+
+    others = [
+        dependency
+        for dependency in item.get("tools") or ()
+        if not (
+            isinstance(dependency, Mapping) and dependency.get("kind") == "mcp_server"
+        )
+    ]
+    binding = {
+        "component_id": pack_id,
+        "definition_digest": "sha256:" + hashlib.sha256(pack_id.encode()).hexdigest(),
+        "kind": "mcp_server",
+    }
+    return {**item, "tools": [*others, binding]}
+
+
+async def _item_with_pack(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The item to publish: bound to the named pack once that pack is known."""
+    if params.get("pack_id") is None:
+        return params["item"]
+    await _require_pack(context, params["pack_id"])
+    return _bound_to(params["item"], params["pack_id"])
 
 
 def _only_agents(kind: str) -> None:
@@ -110,12 +161,20 @@ async def handle_agents_library_list(
 ) -> dict[str, Any]:
     _only_agents(params.get("kind", "agent"))
     page = await _page(context, params)
-    return {
-        "value": {
-            "items": page.get("entries", []),
-            "next_cursor": page.get("next_cursor"),
-        }
-    }
+    items = await _complete_all(context, page.get("entries", []))
+    return {"value": {"items": items, "next_cursor": page.get("next_cursor")}}
+
+
+async def _complete_all(context: Any, entries: Any) -> list[dict[str, Any]]:
+    return [await _complete(context, entry) for entry in entries]
+
+
+async def _complete(context: Any, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """The entry with its pack; a summary row without tools reads the head entry for it."""
+    if "tools" not in entry and entry.get("agent_id"):
+        head = await _current(context, entry["agent_id"])
+        return {**entry, "pack_id": pack_of(head)}
+    return _with_pack(entry)
 
 
 async def handle_agents_library_get(
@@ -123,7 +182,9 @@ async def handle_agents_library_get(
 ) -> dict[str, Any]:
     _only_agents(params.get("kind", "agent"))
     entry = await _current(context, params["id"])
-    return {"value": {"items": [entry], "revision": entry.get("entry_revision")}}
+    return {
+        "value": {"items": [_with_pack(entry)], "revision": entry.get("entry_revision")}
+    }
 
 
 async def _current(
@@ -172,7 +233,7 @@ async def _write(
     context: Any, params: Mapping[str, Any], *, expect_existing: bool
 ) -> dict[str, Any]:
     _only_agents(params.get("kind", "agent"))
-    draft = _draft(params["item"], context)
+    draft = _draft(await _item_with_pack(context, params), context)
     expected = params.get("expected_revision")
     if expect_existing and expected is None:
         raise OperationRefused("REVISION_CONFLICT")
@@ -183,7 +244,7 @@ async def _write(
     answer = await _library(
         context, {"operation": "publish", "request": request}, write=True
     )
-    entry = answer.get("entry", {})
+    entry = _with_pack(answer.get("entry", {}))
     return {"value": {"item": entry, "revision": entry.get("entry_revision")}}
 
 
