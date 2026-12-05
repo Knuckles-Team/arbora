@@ -182,6 +182,18 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 Redactor = Callable[[Any], tuple[Any, int]]
 
 
+def _secret_valued(key: Any, child: Any) -> bool:
+    """A secret-named key holding a value that can be a secret.
+
+    A number or a flag is a count, never a credential: ``input_tokens`` is a
+    usage figure, so only a non-empty non-numeric value under a secret-named key
+    is masked.
+    """
+    if not (isinstance(key, str) and _SECRET_KEY.search(key)):
+        return False
+    return child not in (None, "") and not isinstance(child, (int, float))
+
+
 def default_output_redactor(value: Any) -> tuple[Any, int]:
     """Mask secrets in a JSON-shaped value; return it with the mask count."""
     if isinstance(value, str):
@@ -195,11 +207,7 @@ def default_output_redactor(value: Any) -> tuple[Any, int]:
         out: dict[Any, Any] = {}
         total = 0
         for key, child in value.items():
-            if (
-                isinstance(key, str)
-                and _SECRET_KEY.search(key)
-                and child not in (None, "")
-            ):
+            if _secret_valued(key, child):
                 out[key] = _REDACTED
                 total += 1
                 continue
