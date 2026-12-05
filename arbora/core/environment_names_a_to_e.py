@@ -554,7 +554,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
     (
         "ARBORA_CLIENT_REGISTRATION_TOKEN_REF",
         "string",
-        "",
+        None,
         "ARBORA-IDENTITY-R031",
         ("arbora.identity.client_registrar",),
         True,
