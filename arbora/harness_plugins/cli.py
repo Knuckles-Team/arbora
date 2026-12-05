@@ -482,6 +482,50 @@ def targets_command(args: argparse.Namespace) -> int:
     return 0
 
 
+PACKAGE_SCOPE = "@knuckles-team"
+PACKAGE_HARNESSES = ("claude-code", "opencode")
+
+
+def package_name(harness: str) -> str:
+    return f"{PACKAGE_SCOPE}/arbora-plugin-{harness}"
+
+
+def package_command(args: argparse.Namespace) -> int:
+    """``arbora plugin package``: an npm package directory holding the rendered tree.
+
+    The tree is rendered with no endpoint (the local door), so the package is the
+    same for every user; ``package.json`` is the one file beside it.
+    """
+    from arbora.version import __version__
+
+    if args.harness not in PACKAGE_HARNESSES:
+        raise Refused(BundleRefusal.HARNESS_UNKNOWN, args.harness)
+    args.endpoint = None
+    args.persona = None
+    digest, tree = build(args.harness, args, inst.PluginsConfig())
+    from arbora.harness_plugins.validate import validate_tree
+
+    problems = validate_tree(args.harness, tree)
+    if problems:
+        raise Refused(BundleRefusal.TREE_REFUSED, "; ".join(problems))
+    path = tree / "package.json"
+    # A harness whose manifest is package.json (opencode) keeps its own fields.
+    manifest = json.loads(path.read_text()) if path.is_file() else {}
+    manifest.pop("private", None)
+    manifest |= {
+        "name": package_name(args.harness),
+        "version": __version__,
+        "description": f"The arbora plugin for {args.harness}.",
+        "license": "MIT",
+        "arbora": {"bundleDigest": digest},
+    }
+    path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    print(json.dumps({"package": manifest["name"], "path": str(tree)}))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(
         prog="arbora plugin",
@@ -503,6 +547,11 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("--print-path", action="store_true")
             cmd.add_argument("--persona")
     sub.add_parser("targets")
+    package = sub.add_parser("package")
+    package.add_argument("--harness", required=True)
+    package.add_argument("--out", required=True)
+    package.add_argument("--skills-root", type=Path, action="append")
+    package.add_argument("--skill", action="append")
     connector = sub.add_parser("connector")
     connector.add_argument("action", choices=("add", "remove", "list"))
     connector.add_argument("name", nargs="?")
@@ -523,6 +572,7 @@ COMMANDS = MappingProxyType(
     {
         "targets": targets_command,
         "connector": connector_command,
+        "package": package_command,
         "bundle": bundle_command,
         "install": install_command,
         "status": status_command,
