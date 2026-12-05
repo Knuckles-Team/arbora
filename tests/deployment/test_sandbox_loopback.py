@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -125,3 +126,92 @@ def test_the_sandbox_reads_no_setting_that_widens_a_bind(
         sandbox_run.SandboxRun.resume(tmp_path).state
         is sandbox_run.SandboxState.RUNNING
     )
+
+
+def _descendants(root: int) -> set[int]:
+    """``root`` and every process below it, read from ``/proc``."""
+    parents: dict[int, int] = {}
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                stat = (entry / "stat").read_text()
+                parents[int(entry.name)] = int(stat.rsplit(")", 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                continue
+    found = {root}
+    grew = True
+    while grew:
+        grew = False
+        for pid, parent in parents.items():
+            if parent in found and pid not in found:
+                found.add(pid)
+                grew = True
+    return found
+
+
+def _socket_inodes(pids: set[int]) -> set[str]:
+    inodes: set[str] = set()
+    for pid in pids:
+        try:
+            for fd in Path(f"/proc/{pid}/fd").iterdir():
+                target = os.readlink(fd)
+                if target.startswith("socket:["):
+                    inodes.add(target[8:-1])
+        except OSError:
+            continue
+    return inodes
+
+
+def _listen_addresses(inodes: set[str]) -> list[str]:
+    """The ``address:port`` of every listening TCP socket held by ``inodes``."""
+    import ipaddress
+
+    found: list[str] = []
+    for table, width in (("tcp", 8), ("tcp6", 32)):
+        for line in Path(f"/proc/net/{table}").read_text().splitlines()[1:]:
+            fields = line.split()
+            if fields[3] != "0A" or fields[9] not in inodes:
+                continue
+            host, port = fields[1].split(":")
+            raw = bytes.fromhex(host)
+            words = [raw[i : i + 4][::-1] for i in range(0, len(raw), 4)]
+            address = ipaddress.ip_address(b"".join(words))
+            found.append(f"{address}:{int(port, 16)}")
+    return found
+
+
+@pytest.mark.real_boot
+@pytest.mark.spec("ARBORA-DEPLOY-R019.5")
+def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None:
+    """Start the real engine and serving process, then list their open sockets.
+
+    The sandbox imports its content as seed parts, so this test runs once the
+    pinned engine release carries ``seed_part``; it is in the real-boot suite
+    for that reason and has no skip.
+    """
+    import ipaddress
+
+    from tests.test_real_boot import _heavy_engine_slot
+
+    args = argparse.Namespace(
+        root=str(tmp_path / "sandbox"),
+        principal="operator",
+        second_tenant_principal=None,
+        port=0,
+        serving_port=0,
+        webui_port=sandbox._free_port(),
+    )
+    engine = CompositionEngine()
+    with _heavy_engine_slot():
+        sandbox.up(args, engine, hold=False)
+        try:
+            listening = _listen_addresses(_socket_inodes(_descendants(os.getpid())))
+        finally:
+            sandbox.down(args, engine)
+    assert listening, "the running sandbox opened no listener"
+    wide = [
+        address
+        for address in listening
+        if not ipaddress.ip_address(address.rsplit(":", 1)[0]).is_loopback
+    ]
+    assert wide == [], wide
