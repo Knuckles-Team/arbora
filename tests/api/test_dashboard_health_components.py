@@ -15,7 +15,7 @@ from arbora.observability.state import build_health_state
 def _entry(component_id: str, state: str, status: str, enabled: bool) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "component_id": component_id,
-        "state": state,
+        "lifecycle_state": state,
         "configuration_status": status,
         "enabled": enabled,
         "last_check_time": datetime(2026, 11, 26, tzinfo=UTC),
@@ -35,8 +35,8 @@ def cfg() -> Any:
 @pytest.mark.spec("ARBORA-MESSAGING-R005.1.1")
 def test_unconfigured_connector_raises_no_alert(cfg: Any) -> None:
     bodies = {
-        "mail": {"components": [_entry("smtp", "not_configured", "disabled", False)]},
-        "chat": {"components": [_entry("relay", "healthy", "initialized", True)]},
+        "mail": {"components": [_entry("smtp", "Unconfigured", "disabled", False)]},
+        "chat": {"components": [_entry("relay", "Ready", "initialized", True)]},
     }
     cfg.health.probes.bind(
         "connector_components", rh.connector_components_probe(lambda s: bodies)
@@ -45,9 +45,7 @@ def test_unconfigured_connector_raises_no_alert(cfg: Any) -> None:
     assert check["status"] == "ok"
     assert check["detail"]["alerts"] == []
 
-    bodies["chat"] = {
-        "components": [_entry("relay", "unavailable", "initialized", True)]
-    }
+    bodies["chat"] = {"components": [_entry("relay", "Degraded", "initialized", True)]}
     check = rh._check_connector_components(cfg)
     assert check["status"] == "degraded"
     assert [a["component"] for a in check["detail"]["alerts"]] == ["relay"]

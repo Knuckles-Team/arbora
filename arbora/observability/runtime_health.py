@@ -280,7 +280,10 @@ def parse_connector_components(body: Mapping[str, Any]) -> list[Any]:
     from scion_sdk.host import ComponentHealthState
 
     entries = body.get("components") or ()
-    return [ComponentHealthState.model_validate(entry) for entry in entries]
+    # A child's body is decoded JSON: its enum and timestamp arrive as strings.
+    return [
+        ComponentHealthState.model_validate(entry, strict=False) for entry in entries
+    ]
 
 
 def connector_components_probe(
@@ -300,13 +303,15 @@ def connector_components_probe(
         states: dict[str, str] = {}
         for connector, body in sorted(read_bodies(session).items()):
             for component in parse_connector_components(body):
-                states[f"{connector}/{component.component_id}"] = component.state
+                states[f"{connector}/{component.component_id}"] = (
+                    component.lifecycle_state.value
+                )
                 if should_alert(component):
                     alerts.append(
                         {
                             "connector": connector,
                             "component": component.component_id,
-                            "state": component.state,
+                            "state": component.lifecycle_state.value,
                             "reason": component.availability_reason or "",
                         }
                     )
@@ -317,7 +322,7 @@ def connector_components_probe(
                 f"{len(alerts)} connector component(s) need attention",
                 detail=detail,
             )
-        if states and all(v == "not_configured" for v in states.values()):
+        if states and all(v == "Unconfigured" for v in states.values()):
             return {**_not_configured("connector_components"), "detail": detail}
         return _ok("connector_components", detail=detail)
 
