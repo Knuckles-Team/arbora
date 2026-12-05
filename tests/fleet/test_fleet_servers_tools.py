@@ -54,6 +54,7 @@ def _served_two(tmp_path):
 async def test_both_ops_are_registered_reads() -> None:
     for op_id in ("fleet.servers", "fleet.tools"):
         spec = REGISTRY.get(op_id)
+        assert spec is not None
         assert spec.effect.value == "read"
 
 

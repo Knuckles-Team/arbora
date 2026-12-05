@@ -69,6 +69,7 @@ def test_decide_previews_checks_digest_and_records_the_review(
     reviews = Reviews()
     _serve(loopback, reviews)
     op = {o.id: o for o in evolution.operations()}["evolution.proposals.decide"]
+    assert op.confirm is not None
     assert (op.verb.value, op.effect.value, op.confirm.value) == (
         "act",
         "write",

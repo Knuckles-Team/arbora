@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from arbora.api.ops import fleet
+from arbora.api.registry import OpSpec
 
 
 class _Gateway:
@@ -30,7 +31,7 @@ def _context(reader: Any) -> Any:
 
 
 async def _status(reader: Any) -> dict[str, Any]:
-    op = SimpleNamespace(id="fleet.status")
+    op = cast(OpSpec, SimpleNamespace(id="fleet.status"))
     answer = await fleet.handle_fleet_operation(_context(reader), {}, op)
     return answer["value"]["children"]
 

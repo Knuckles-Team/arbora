@@ -91,7 +91,7 @@ def test_a_duplicate_role_or_port_and_a_malformed_entry_are_invalid(
         assert refused.value.code == "SANDBOX_FLEET_PROFILE_INVALID"
         assert expected in refused.value.names
 
-    malformed = [
+    malformed: list[dict[str, Any]] = [
         {"role": "bank", "server": "bank", "profile": "bank", "port": 40000},
         {"role": "bank", "server": "fixture-bank", "profile": "other", "port": 40000},
         {"role": "bank", "server": "fixture-bank", "profile": "bank", "port": "40000"},

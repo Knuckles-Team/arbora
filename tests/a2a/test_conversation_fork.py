@@ -8,8 +8,9 @@ starter that records every run it is asked to start.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sized
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -126,7 +127,7 @@ def test_fork_keeps_prefix_binds_lineage_replays_by_key_and_leaves_source_unchan
         ]
         assert texts == [("one", "completed"), ("an edited question", "submitted")]
         assert forked[0]["history"][1]["parts"][0]["text"] == "r1"
-        assert len(await storage.load_context(new)) == 2
+        assert len(cast(Sized, await storage.load_context(str(new)))) == 2
         # A repeat of the key returns the stored result and starts nothing.
         assert await fork.handle_chats_fork(ctx, params, None) == first  # type: ignore[arg-type]
         assert len(port.runs) == 1

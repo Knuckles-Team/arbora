@@ -5,15 +5,19 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from arbora.api.ops import a2a_peers
+from arbora.api.registry import OpSpec
 from arbora.observer import emit as observer
 from arbora.security.session import use_session
 from tests.a2a.test_event_log import ITEM, _claim, _draft, _engine, _log
 from tests.a2a.test_operation_bridge import session
+
+# The peer handlers never read the spec; the served path hands them none.
+_NO_OP = cast(OpSpec, None)
 
 
 def _context(registry: a2a_peers.PeerRegistry) -> Any:
@@ -45,11 +49,13 @@ def test_peer_list_and_handoff_event_carry_peer_tenant(tmp_path: Path) -> None:
             "credential_ref": "openbao:kv/a2a/hub",
             **extra,
         }
-        asyncio.run(a2a_peers.handle_peer_register(context, params, None))
+        asyncio.run(a2a_peers.handle_peer_register(context, params, _NO_OP))
 
     register("known", tenant_id="tenant-b")
     register("unknown")
-    peers = asyncio.run(a2a_peers.handle_peer_list(context, {}, None))["value"]["peers"]
+    peers = asyncio.run(a2a_peers.handle_peer_list(context, {}, _NO_OP))["value"][
+        "peers"
+    ]
     assert {p["name"]: p["tenant_id"] for p in peers} == {
         "known": "tenant-b",
         "unknown": None,

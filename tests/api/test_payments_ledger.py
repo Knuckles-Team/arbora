@@ -72,6 +72,7 @@ def test_ledger_entries_are_closed_and_carry_refusal_code_without_write_path(
     from arbora.api.ops.registry_factory import get_registry  # noqa: PLC0415
 
     spec = get_registry().get("payments.ledger.list")
+    assert spec is not None
     assert spec.effect is Effect.READ and "finance:read" in spec.scopes
 
     page = _value(

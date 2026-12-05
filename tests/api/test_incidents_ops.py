@@ -15,7 +15,8 @@ MAP = {"1": "high", "2": "medium", "3": "low"}
 
 class _Source:
     def __init__(self, rows: list[dict[str, Any]], severity_map: dict[str, str]):
-        self.rows, self.severity_map, self.asked = rows, severity_map, []
+        self.rows, self.severity_map = rows, severity_map
+        self.asked: list[Any] = []
 
     async def read(self, context: Any, **query: Any) -> dict[str, Any]:
         self.asked.append(query)

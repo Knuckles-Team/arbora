@@ -98,6 +98,11 @@ def test_the_sandbox_reads_no_setting_that_widens_a_bind(
         lambda config, attachments: SimpleNamespace(address="127.0.0.1:19210"),
     )
     launched: list[Any] = []
+
+    def launch(command: Sequence[str], environment: Mapping[str, str]) -> int:
+        launched.append(command)
+        return 7
+
     args = argparse.Namespace(
         root=str(tmp_path),
         principal="operator",
@@ -110,7 +115,7 @@ def test_the_sandbox_reads_no_setting_that_widens_a_bind(
         args,
         CompositionEngine(),
         hold=False,
-        launcher=lambda command, environment: launched.append(command) or 7,
+        launcher=launch,
         probes=healthy_probes(),
     )
     assert summary["serving"].startswith("127.0.0.1:")

@@ -13,7 +13,9 @@ from typing import Any
 
 import pytest
 
+from arbora.access.action_policy import ActionPolicies
 from arbora.api.domain.fleet.engine_admission import EngineAdmission
+from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingStepRefused
 from arbora.fleet.onboarding_capture import FleetEndpoint
@@ -103,8 +105,8 @@ class _Stack:
                 )
             ),
             session=SimpleNamespace(graph="g", tenant="tenant-a"),
-            declarations=SimpleNamespace(remember=lambda *a: None),
-            action_policies=SimpleNamespace(),
+            declarations=Declarations(),
+            action_policies=ActionPolicies(),
             capture=capture,
             definition_admission=self.admission,
         )
@@ -148,7 +150,9 @@ async def test_receipt_names_consumed_definition(monkeypatch) -> None:
     assert "DefinitionAdmissionReceipt" in ntriples
     assert '"dec-1"' in ntriples  # the engine decision id
     assert "inputSchema" not in ntriples and "properties" not in ntriples  # no body
-    receipt = stack.admission.generation.definitions["tool:crm-mcp/lookup"]
+    definitions = stack.admission.generation.definitions
+    assert definitions is not None
+    receipt = definitions["tool:crm-mcp/lookup"]
     assert receipt.version == "1.1.0"
 
 

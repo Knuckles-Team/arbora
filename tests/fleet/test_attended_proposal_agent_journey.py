@@ -146,10 +146,12 @@ async def _served(
     # The resident surface the served process attaches at startup
     # (ARBORA-OPS-R035.2): the six verbs exist as MCP tools only through it.
     _bind_served_fleet(invocation, mux, reader)
+    projection = host.caches.tools.projection
+    assert projection is not None
     await register_mcp_tools(
         mcp,
         mux,
-        FleetMCPBinding(host.caches.tools.projection, late.ops, session_key),
+        FleetMCPBinding(projection, late.ops, session_key),
     )
     events: list[Any] = []
     # The served host's record, with the plan decision and the event sink the

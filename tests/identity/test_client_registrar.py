@@ -10,6 +10,7 @@ import pytest
 
 from arbora.identity import client_contract as cc
 from arbora.identity.client_registrar import (
+    ClientRegistrar,
     DynamicRegistrationAdmin,
     RegistrarRefused,
     SecretsRegistrationStore,
@@ -19,6 +20,11 @@ from arbora.security.secrets import SecretsClient
 from tests._support import FakeSecretsBackend
 from tests.identity._registration_provider import INITIAL, ISSUER, RegistrationProvider
 from tests.identity.test_client_contract import CONFIG
+
+
+def _never_asked() -> ClientRegistrar:
+    raise AssertionError("the realm admin is not reached on this path")
+
 
 HOSTED = cc.ClientSpec(
     client_id="hosted-agent",
@@ -68,8 +74,8 @@ def test_unknown_registrar_and_missing_registration_endpoint_refuse(
     with pytest.raises(RegistrarRefused) as unknown:
         build_registrar(
             CONFIG,
-            realm_admin=lambda: None,
-            resolve_secret=lambda ref: "x",  # type: ignore[arg-type, return-value]
+            realm_admin=_never_asked,
+            resolve_secret=lambda ref: "x",
         )
     assert unknown.value.code == "CLIENT_REGISTRAR_UNKNOWN"
 
@@ -78,7 +84,7 @@ def test_unknown_registrar_and_missing_registration_endpoint_refuse(
     with pytest.raises(RegistrarRefused) as unsupported:
         build_registrar(
             CONFIG,
-            realm_admin=lambda: None,  # type: ignore[arg-type, return-value]
+            realm_admin=_never_asked,
             resolve_secret=lambda ref: INITIAL,
             store=SecretsRegistrationStore(SecretsClient(backend=FakeSecretsBackend())),
             http_client=RegistrationProvider(supports_registration=False).client(),

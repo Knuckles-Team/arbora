@@ -13,10 +13,10 @@ from arbora.api.mcp.examples import (
     params_model,
 )
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry import Surface
+from arbora.api.registry import OpSpec, Surface
 
 
-def _mcp_ops() -> list[object]:
+def _mcp_ops() -> list[OpSpec]:
     return [op for op in get_registry() if Surface.MCP in op.surfaces]
 
 

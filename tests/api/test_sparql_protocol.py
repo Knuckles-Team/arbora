@@ -12,11 +12,12 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from starlette.routing import Route
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.http.sparql import RDF_GRAPH_WRITE_EVENT, SPARQL_UPDATE_EVENT
@@ -614,5 +615,6 @@ def test_one_handler_serves_default_and_named_graph_targets(
     app = _target_app(_TargetEngine(), monkeypatch)
     routes = [r for r in app.routes if getattr(r, "path", "") == "/sparql/graphs"]
     assert len(routes) == 1
-    assert {"GET", "PUT", "POST", "DELETE"} <= set(routes[0].methods)
-    assert routes[0].endpoint.__name__ == "http_sparql_graph_store"
+    route = cast(Route, routes[0])
+    assert {"GET", "PUT", "POST", "DELETE"} <= set(cast("set[str]", route.methods))
+    assert route.endpoint.__name__ == "http_sparql_graph_store"

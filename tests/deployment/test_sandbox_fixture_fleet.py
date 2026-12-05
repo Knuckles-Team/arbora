@@ -61,7 +61,12 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
     root = tmp_path / "sandbox"
     launcher = _Recorder()
     ran: list[list[str]] = []
-    probes = healthy_probes(run=lambda command, env: ran.append(list(command)) or 0)
+
+    def record_run(command: Sequence[str], env: Mapping[str, str]) -> int:
+        ran.append(list(command))
+        return 0
+
+    probes = healthy_probes(run=record_run)
 
     summary = sandbox.up(
         _args(root), engine, hold=False, launcher=launcher, probes=probes

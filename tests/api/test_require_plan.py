@@ -5,15 +5,16 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from starlette.requests import Request
 from test_invoke_contract import caller, operation, run, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.api.http.routes import _request_params
 from arbora.api.invoke import OpResult
-from arbora.api.mcp.verbs import PARAMETERS, dispatch_verb
+from arbora.api.mcp.verbs import PARAMETERS, MCPProjection, dispatch_verb
 from arbora.api.registry import Effect, Registry, Surface
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R007.3")
@@ -68,7 +69,7 @@ def test_http_takes_the_control_from_the_body() -> None:
 
     def take(body: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         request = _FakeRequest(body)
-        return asyncio.run(_request_params(request, op, generic=True))
+        return asyncio.run(_request_params(cast(Request, request), op, generic=True))
 
     params, required = take({"subject": "a", "require_plan": True})
     assert required is True and "require_plan" not in params
@@ -115,7 +116,7 @@ def test_mcp_verbs_pass_the_control_through() -> None:
         asyncio.run(
             dispatch_verb(
                 "write",
-                projection,
+                cast(MCPProjection, projection),
                 op="example.write",
                 params={},
                 require_plan=require,

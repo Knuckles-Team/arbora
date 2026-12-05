@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -73,6 +73,7 @@ def test_every_trigger_reaches_the_one_onboard_function(
 import types  # noqa: E402
 
 from arbora.fleet.onboarding import (  # noqa: E402
+    OnboardingReport,
     PackSurfaceCounts,
     ProjectionFailed,
     _onboard_all,
@@ -83,6 +84,14 @@ from tests.fleet.test_connect_contract import (  # noqa: E402
     RecordingOnboarding,
     make_onboarding,
 )
+
+
+def _fake_report() -> OnboardingReport:
+    """The pass report, recording only what the test reads back."""
+    return cast(
+        OnboardingReport,
+        types.SimpleNamespace(failed={}, onboarded=[], renewed=[], surfaces={}),
+    )
 
 
 def _counted_pack(release: bytes = b"m1", prompts: int = 1):
@@ -202,7 +211,7 @@ async def test_orphan_refusal_marks_contract_rejected_and_admits_no_tools(
     assert record["counts"]["contract_state"] == "contract_rejected"
     assert "surface_gap" in record
     # another connector in the same pass is unaffected
-    report = types.SimpleNamespace(failed={}, onboarded=[], renewed=[], surfaces={})
+    report = _fake_report()
     other = FleetEndpoint("other", "http://o/mcp")
     onboarding2, _ = make_onboarding([_counted_pack(), _counted_pack()], monkeypatch)
     monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
@@ -299,7 +308,7 @@ async def test_pass_longer_than_authority_lifetime_renews_between_imports(
         for f in ("engine", "session", "declarations", "action_policies", "capture")
     }
     onboarding = RecordingOnboarding(**fields, authority=authority)
-    report = types.SimpleNamespace(failed={}, onboarded=[], renewed=[], surfaces={})
+    report = _fake_report()
     monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
     other = FleetEndpoint("other", "http://o/mcp")
 

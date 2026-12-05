@@ -87,6 +87,7 @@ def test_desired_status_reads_the_repository_in_the_callers_scope() -> None:
 @pytest.mark.spec("ARBORA-OPS-R973")
 def test_the_served_composition_binds_both_sources() -> None:
     bound = served_invocation._with_connector_sources({"x": 1})
+    assert bound is not None
     assert isinstance(bound["incident_source"], incident_source.FleetIncidentSource)
     assert isinstance(bound["connector_desired_status"], ControlPlaneDesiredStatus)
     assert served_invocation._with_connector_sources(None) is None
@@ -102,6 +103,7 @@ def test_the_fleet_catalog_is_the_served_desired_status_source(
     )
     monkeypatch.setenv("ARBORA_CONFIG_DIR", str(tmp_path))
     bound = served_invocation._with_connector_sources({})
+    assert bound is not None
     reader = bound["connector_desired_status"]
     caller = SimpleNamespace(tenant="t", principal="p")
     assert reader(caller, "arr") == "enabled"

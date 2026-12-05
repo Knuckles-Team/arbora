@@ -36,4 +36,4 @@ def test_market_item_carries_class_key_or_null_and_list_filters_by_it() -> None:
     with pytest.raises(ValueError):
         MarketsListParams(class_key="Bad Key")
     with pytest.raises(ValueError):
-        MarketsSearchParams(query="a", class_key="weather")
+        MarketsSearchParams.model_validate({"query": "a", "class_key": "weather"})

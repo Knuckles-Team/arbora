@@ -61,11 +61,13 @@ def test_mcp_entry_names_native_client_and_profile_callback(skill_root: Path) ->
         spec = compose_bundle(
             profile(harness), base_url=ENDPOINT + "/", skill_roots=[skill_root]
         )
-        assert spec.door.url == ENDPOINT + "/mcp"
-        assert spec.door.client_id == NATIVE_CLIENT_ID
-        assert spec.door.callback == profile(harness).callback
-        assert spec.door.callback_port == profile(harness).callback_port
-        assert not any("token" in repr(v).lower() for v in vars(spec.door).values())
+        door = spec.door
+        assert isinstance(door, RemoteDoor)
+        assert door.url == ENDPOINT + "/mcp"
+        assert door.client_id == NATIVE_CLIENT_ID
+        assert door.callback == profile(harness).callback
+        assert door.callback_port == profile(harness).callback_port
+        assert not any("token" in repr(v).lower() for v in vars(door).values())
 
 
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R016.1")

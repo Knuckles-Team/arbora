@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from starlette.requests import Request
 
 from arbora.api.http.auth import (
     HTTPAuthenticationError,
@@ -60,7 +61,9 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Any:
             }
         )
         return asyncio.run(
-            verified_bearer_session_for_request(JwksCache(RuntimeConfig()), request)
+            verified_bearer_session_for_request(
+                JwksCache(RuntimeConfig()), cast(Request, request)
+            )
         )
 
     return call
@@ -83,4 +86,4 @@ def test_a_group_derived_tenant_reaches_the_engine_actor(served: Any) -> None:
     for refusal in (none.value, ambiguous.value):
         response = error_response(refusal.code, digest="d", op="graph.query")
         assert response.status_code == 403
-        assert json.loads(response.body)["error"]["code"] == refusal.code
+        assert json.loads(bytes(response.body))["error"]["code"] == refusal.code

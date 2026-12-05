@@ -161,6 +161,7 @@ async def test_list_bind_and_unbind_forward_semantic_index_ops_and_read_back(
     await _check_unbind(engine, context)
     for op_id in ("semantic.bindings.bind", "semantic.bindings.unbind"):
         spec = OPS[op_id]
+        assert spec.confirm is not None
         assert spec.scopes == {"memory:write"} and spec.confirm.name == "PLAN"
     assert OPS["semantic.bindings.list"].scopes == {"memory:read"}
     assert set(semantic_bindings.NATIVE_IDEMPOTENCY) == {
