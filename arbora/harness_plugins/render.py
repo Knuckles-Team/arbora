@@ -235,13 +235,16 @@ def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
     OAuth block. A remote door is the streamable HTTP entry of the profile.
     """
     if isinstance(door, LocalDoor):
+        # The harness id tells the stdio door whose stored sign-in it runs as.
+        env = {"ARBORA_PLUGIN_HARNESS": prof.id}
         if prof.id == "opencode":
             return {
                 "type": "local",
                 "command": [door.command, *door.args],
                 "enabled": True,
+                "environment": env,
             }
-        return {"command": door.command, "args": list(door.args)}
+        return {"command": door.command, "args": list(door.args), "env": env}
     if prof.id == "opencode":
         return {
             "type": "remote",

@@ -52,6 +52,45 @@ def _release_readiness_authority(health: HealthState, owner: object) -> None:
         raise RuntimeError("arbora no longer owns the readiness authority")
 
 
+def _plugin_harness() -> str | None:
+    """The harness whose bundle started this stdio door, when one did."""
+    from arbora.core.environment import read_env
+
+    return read_env("ARBORA_PLUGIN_HARNESS") or None
+
+
+def _signed_in_session(harness: str, keys: JwksCache, config: RuntimeConfig) -> Any:
+    """The stdio session of the principal the harness signed in with (R016.3).
+
+    The stored token is validated through the same JWKS path as a served request
+    and the session carries that principal's own roles. Nothing is read from the
+    OS user; no stored sign-in refuses with ``AUTH_REQUIRED``.
+    """
+    from arbora.harness_plugins.login import signed_in_access_token
+    from arbora.security.request_identity import (
+        mint_actor_from_token_sync,
+        mint_graph_session,
+    )
+
+    actor = mint_actor_from_token_sync(signed_in_access_token(harness), keys)
+    return mint_graph_session(actor, config)
+
+
+def _stdio_session(transport: str, keys: JwksCache, config: RuntimeConfig) -> Any:
+    """The stdio door's own session, or ``None`` when the transport has none."""
+    from arbora.security.request_identity import local_process_authority_enabled
+    from arbora.security.system_session import mint_local_process_session
+
+    if transport != "stdio":
+        return None
+    harness = _plugin_harness()
+    if harness is not None:
+        return _signed_in_session(harness, keys, config)
+    if local_process_authority_enabled(config):
+        return mint_local_process_session()
+    return None
+
+
 def _mint_process_session(
     transport: str, keys: JwksCache, config: RuntimeConfig
 ) -> Any:
@@ -68,18 +107,15 @@ def _mint_process_session(
     from arbora.security.anonymous import session as anonymous_session
     from arbora.security.request_identity import (
         acquire_process_identity_token,
-        local_process_authority_enabled,
         mint_actor_from_token_sync,
         mint_graph_session,
     )
-    from arbora.security.system_session import mint_local_process_session
 
     if enabled():
         return anonymous_session()
 
-    if transport == "stdio" and local_process_authority_enabled(config):
-        session = mint_local_process_session()
-    else:
+    session = _stdio_session(transport, keys, config)
+    if session is None:
         token = acquire_process_identity_token(config)
         actor = mint_actor_from_token_sync(token, keys)
         from arbora.security.actor_context import CredentialLease

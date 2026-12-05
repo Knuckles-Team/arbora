@@ -90,13 +90,20 @@ def test_local_door_entry_per_profile_has_no_url_or_oauth(
     from arbora.harness_plugins.compose import LocalDoor
     from arbora.harness_plugins.render import door_entry
 
-    stdio = {"command": "arbora", "args": ["--transport", "stdio"]}
+    def stdio(harness: str) -> dict:
+        return {
+            "command": "arbora",
+            "args": ["--transport", "stdio"],
+            "env": {"ARBORA_PLUGIN_HARNESS": harness},
+        }
+
     for harness in ("claude-code", "codex", "grok"):
-        assert door_entry(LocalDoor(), profile(harness)) == stdio
+        assert door_entry(LocalDoor(), profile(harness)) == stdio(harness)
     opencode = {
         "type": "local",
         "command": ["arbora", "--transport", "stdio"],
         "enabled": True,
+        "environment": {"ARBORA_PLUGIN_HARNESS": "opencode"},
     }
     assert door_entry(LocalDoor(), profile("opencode")) == opencode
     for prof in PROFILES:
@@ -118,6 +125,6 @@ def test_local_door_entry_per_profile_has_no_url_or_oauth(
             if prof.id == "opencode"
             else written["mcpServers"]["arbora"]
         )
-        assert entry == (opencode if prof.id == "opencode" else stdio)
+        assert entry == (opencode if prof.id == "opencode" else stdio(prof.id))
         text = json.dumps(entry)
         assert "url" not in text and "oauth" not in text and "clientId" not in text

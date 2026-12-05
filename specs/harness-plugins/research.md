@@ -135,3 +135,15 @@ The owner took the default of every decision. The rows above are written to thes
 - Author: the authoring agent of the arbora spec lane
 - Reviewer: an independent read-only review agent in a separate session
 - R-1: cited files and the registry claim were checked against the tree. Closed by: ARBORA-HARNESS-PLUGINS-R019.1
+
+
+## R016.3 amendment: the stdio session is the signed-in principal
+
+- Finding: the row required the stdio session principal `local:<os user name>` with the operator role. The local-process authority of the host is deliberately credential-free and neutral: it names no user and grants no administrative scope. Deriving a role from the OS user name would add an implicit grant that no identity provider issued.
+- Decision: the stdio door runs as the principal the harness signed in with (`arbora plugin login --harness <profile>`), with that principal's own roles and tenant, validated through the served JWKS path. With no stored sign-in it refuses with `AUTH_REQUIRED` and never falls back to the OS user. A stdio door started without a harness named keeps the neutral local-process authority unchanged.
+- Release-blocked: the packaged local engine lifecycle and the no-listening-socket proof (the earlier first test of the row) and R016.6 and R018.3 need the packaged local engine, which waits for the medulla release. They are not built now.
+
+## R016.4 and R016.5: the connector registry
+
+- Choice: the registry is the set of connector packages installed in the environment. A package is a connector when it declares the connector entry point of the connector SDK; its name, version and settings names come from that declaration.
+- Alternatives: a registry file kept in this repository (rejected: a second list that goes stale as connectors release) and a served registry read at bundle time (rejected: a bundle with no endpoint has no served door to read).

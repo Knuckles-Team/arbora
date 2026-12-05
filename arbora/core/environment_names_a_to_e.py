@@ -432,6 +432,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_PLUGIN_HARNESS",
+        "string",
+        None,
+        "ARBORA-HARNESS-PLUGINS-R016.3",
+        ("arbora.mcp_server.bootstrap",),
+        False,
+    ),
+    (
         "ARBORA_PLUGIN_SKILL_ROOTS",
         "string",
         None,

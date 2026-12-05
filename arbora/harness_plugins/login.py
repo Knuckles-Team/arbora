@@ -310,8 +310,42 @@ def renew(
     return credential
 
 
+class AuthRequired(PermissionError):
+    """A stdio session has no stored sign-in; it never falls back to the OS user."""
+
+    code = "AUTH_REQUIRED"
+
+    def __init__(self, harness: str) -> None:
+        super().__init__(
+            f"AUTH_REQUIRED: run `arbora plugin login --harness {harness}` to sign in"
+        )
+        self.harness = harness
+
+
+def signed_in_access_token(harness: str, *, store: TokenStore | None = None) -> str:
+    """The access token the harness signed in with, renewed when due.
+
+    The stdio door admits the principal this token names, with that principal's
+    own roles (ARBORA-HARNESS-PLUGINS-R016.3). No stored sign-in, or one that
+    cannot be renewed, refuses with :class:`AuthRequired`.
+    """
+    store = store or TokenStore()
+    credential = store.load(harness)
+    if credential is None or credential.state is not CredentialState.AUTHORIZED:
+        raise AuthRequired(harness)
+    credential = renew(credential, store=store)
+    if (
+        credential.state is not CredentialState.AUTHORIZED
+        or not credential.access_token
+    ):
+        raise AuthRequired(harness)
+    return credential.access_token
+
+
 __all__ = [
     "CREDENTIAL_EDGES",
+    "AuthRequired",
+    "signed_in_access_token",
     "INITIAL",
     "TERMINALS",
     "Credential",
