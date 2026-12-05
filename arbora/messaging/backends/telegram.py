@@ -160,7 +160,7 @@ class TelegramBackend(MessagingBackend):
         self._offset = 0
         self._intake_task: asyncio.Task[None] | None = None
         self._webhook_server: asyncio.AbstractServer | None = None
-        self._webhook_secret = ""
+        self._webhook_secret: str | None = None
 
     @property
     def id(self) -> str:
@@ -579,6 +579,13 @@ class TelegramBackend(MessagingBackend):
             "[CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction] Telegram polling started."
         )
 
+    def _webhook_authorized(self, headers: Mapping[str, str]) -> bool:
+        """Whether the request carries the configured webhook secret."""
+        secret = self._webhook_secret
+        if not secret:
+            return False
+        return hmac.compare_digest(headers.get(WEBHOOK_AUTH_HEADER, ""), secret)
+
     async def _serve_webhook(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -594,9 +601,7 @@ class TelegramBackend(MessagingBackend):
             length = int(headers.get("content-length") or 0)
             if length > WEBHOOK_BODY_LIMIT:
                 status = "413 Payload Too Large"
-            elif not hmac.compare_digest(
-                headers.get(WEBHOOK_AUTH_HEADER, ""), self._webhook_secret
-            ):
+            elif not self._webhook_authorized(headers):
                 status = "403 Forbidden"
             else:
                 update = json.loads(await reader.readexactly(length))
