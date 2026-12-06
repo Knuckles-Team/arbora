@@ -22,6 +22,7 @@ from arbora.inventory.records import (
 )
 from arbora.inventory.refusal import InventoryRefused
 from arbora.inventory.snapshot import InventoryBundle, ProbeRecord
+from arbora.pin_lag.medulla import require_machine_functions
 
 __all__ = ["BuiltMachine", "build_machines", "build_records"]
 
@@ -414,6 +415,7 @@ def _transition_records(
 def build_machines(
     tenant: str, hosts_yaml: str, bundle: InventoryBundle
 ) -> tuple[RecordSet, list[BuiltMachine]]:
+    require_machine_functions()
     hosts = normalized_hosts(hosts_yaml)
     entities: list[RecordEntity] = []
     relationships: list[RecordRelationship] = []

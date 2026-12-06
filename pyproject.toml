@@ -166,6 +166,7 @@ messaging = [
 
 [project.scripts]
 arbora = "arbora.console:main"
+arbora-inventory = "arbora.inventory.cli:main"
 arbora-acp = "arbora.acp.local_runtime:main"
 arbora-identity = "arbora.identity_cli:main"
 arbora-release-canary = "arbora.deployment.release_canary:main"

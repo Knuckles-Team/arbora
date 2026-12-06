@@ -36,6 +36,8 @@ Guards held here (delete each with the re-pin that carries it):
 - ``IdentityOpWireLoginGrant`` and ``IdentityOpWireLoginRevoke`` (R858),
   ``JobKindProgramOptimize`` and ``LearningWriteMovePointer`` (R860): request shapes the
   pinned release lacks, checked by :func:`require_models`.
+- ``MACHINE_FUNCTIONS`` (ARBORA-OPS-R959.2): the machine identity, digest and lifecycle
+  functions the inventory build calls, checked by :func:`require_machine_functions`.
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ __all__ = [
     "AUTONOMY_MODELS",
     "AGENT_RUN_DELEGATION_FIELDS",
     "CLAIM_IDENTITY_FIELDS",
+    "MACHINE_FUNCTIONS",
     "agent_run_delegation_served",
     "require_agent_run_delegation",
     "admission_models",
@@ -63,6 +66,7 @@ __all__ = [
     "question_kind_served",
     "require_methods",
     "require_enum_member",
+    "require_machine_functions",
     "require_model_field",
     "require_models",
     "require_question_kind",
@@ -165,6 +169,38 @@ def require_model_field(model: str, field: str) -> None:
     declared = getattr(getattr(models, model, None), "model_fields", {})
     if field not in declared:
         raise PinLagUnavailable(f"{model}.{field}")
+
+
+#: The machine identity, digest and lifecycle functions of engine ``main`` that
+#: the inventory build calls (ARBORA-OPS-R959.2); the pinned release lacks them all.
+MACHINE_FUNCTIONS: tuple[str, ...] = (
+    "canonical_digest",
+    "normalize_hosts_file",
+    "machine_normalize_key",
+    "machine_iri",
+    "machine_key_ref",
+    "machine_host_entity",
+    "machine_component_ids",
+    "machine_probe_id",
+    "machine_transition_id",
+    "machine_hosts_digest",
+    "machine_lifecycle_derive",
+    "machine_lifecycle_apply",
+    "machine_check_shapes",
+    "machine_canonical_json",
+)
+
+
+def require_machine_functions() -> None:
+    """Return once the pinned engine defines every machine function, else name the first.
+
+    PIN-LAG (ARBORA-OPS-R959.2): the inventory build calls the machine identity,
+    digest and lifecycle functions of engine ``main``. A pinned release without
+    one refuses ``UNAVAILABLE`` naming it, so no build falls back to a local
+    stand-in; delete with the re-pin that carries them.
+    """
+    for name in MACHINE_FUNCTIONS:
+        require_symbol("medulla.engine", name)
 
 
 def operator_audit_missing() -> str | None:
