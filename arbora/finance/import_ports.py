@@ -5,7 +5,10 @@ artifact reference is the engine blob the ``bundle.upload`` chunks staged, read 
 chunk at a time by ``bundle.download``. ``finance_activity_sink`` sends the parsed
 activities to the engine ``SourceIngest`` through the SDK ingest facade, one entity per
 activity whose id is the SDK's file digest plus row identity, so a second send of the same
-file is the same records. Arbora holds neither the bytes nor the activities.
+file is the same records. The send runs under the connector's registered contract: the
+binding names ``contract:finance-import`` and carries the digest of the pack the fleet
+registry shows the engine accepted for it, and an unregistered connector is a typed
+refusal. Arbora holds neither the bytes nor the activities.
 """
 
 from __future__ import annotations
@@ -81,13 +84,36 @@ def activity_record_id(activity: Any) -> str:
     return hashlib.sha256(identity.encode()).hexdigest()
 
 
+def _ingest_contract(context: Any) -> tuple[str, str]:
+    """The registered contract digest and revision the activities commit under.
+
+    The digest is the pack digest the engine accepted for the connector, which
+    fleet onboarding recorded from the engine's own import receipt in the
+    ``fleet_declarations`` registry. A connector with no registered pack is a
+    typed refusal before any submit: the sink never sends an empty or guessed
+    digest (ARBORA-DATA-MARKET-R009.6).
+    """
+    declarations = (getattr(context, "services", None) or {}).get("fleet_declarations")
+    deployed = (
+        declarations.deployed_pack(CONNECTOR) if declarations is not None else None
+    )
+    digest = str(getattr(deployed, "pack_digest", "") or "")
+    if not digest:
+        raise OperationRefused(
+            "UNAVAILABLE",
+            {"reason": "ingest_contract_unregistered", "connector": CONNECTOR},
+        )
+    return digest, str(getattr(deployed, "revision", "") or "")
+
+
 class EngineActivitySink:
     """``finance_activity_sink``: the engine ``SourceIngest`` through the SDK facade."""
 
     async def ingest(self, context: Any, activities: Sequence[Any]) -> int:
-        from scion_sdk.ingest import ChangeSet, Entity, IngestBinding, KnowledgeIngest
+        from scion_sdk.ingest import ChangeSet, ContractSource, Entity, KnowledgeIngest
         from scion_sdk.ingest.transport import MedullaIngestTransport
 
+        digest, revision = _ingest_contract(context)
         entities = tuple(
             Entity(
                 id=activity_record_id(activity),
@@ -98,11 +124,8 @@ class EngineActivitySink:
             for activity in activities
         )
         receipt = await KnowledgeIngest(MedullaIngestTransport(context.client)).submit(
-            IngestBinding(
-                connector=CONNECTOR,
-                stream=ACTIVITY_STREAM,
-                contract_iri="iri:contract:activity",
-                contract_digest="",
+            ContractSource(digest=digest, revision=revision).bind(
+                CONNECTOR, ACTIVITY_STREAM
             ),
             ChangeSet(entities=entities),
         )

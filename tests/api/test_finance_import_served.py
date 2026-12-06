@@ -242,8 +242,10 @@ async def test_composed_source_reads_the_uploaded_blob_and_sink_sends_the_ingest
     import base64
     from datetime import UTC, datetime
 
+    from arbora.api.domain.fleet.conformance import DeployedPack
     from arbora.api.ops import bundle
     from arbora.finance import import_ports as ports
+    from arbora.fleet.declarations import Declarations
 
     chunks = [b"id,when\n1,", b"2026\n"]
 
@@ -278,10 +280,76 @@ async def test_composed_source_reads_the_uploaded_blob_and_sink_sends_the_ingest
             return Receipt()
 
     monkeypatch.setattr("scion_sdk.ingest.KnowledgeIngest", Ingest)
+    declarations = Declarations()
+    declarations.remember_deployed(ports.CONNECTOR, DeployedPack(3, "a" * 64, {}))
     sent = await ports.EngineActivitySink().ingest(
-        SimpleNamespace(client=object()), [Activity()]
+        SimpleNamespace(client=object(), services={"fleet_declarations": declarations}),
+        [Activity()],
     )
     binding, changes = submitted[0]
     assert sent == 1 and binding.stream == ports.ACTIVITY_STREAM
+    # The send runs under the registered contract: the SDK's own IRI shape and
+    # the digest the engine accepted, never an empty digest.
+    assert binding.contract_iri == f"contract:{ports.CONNECTOR}"
+    assert binding.contract_digest == "a" * 64
+    assert binding.contract_revision == "3"
     assert [e.id for e in changes.entities] == [ports.activity_record_id(Activity())]
     assert changes.entities[0].node_type == "AccountActivity"
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-DATA-MARKET-R009.6")
+@pytest.mark.spec("ARBORA-OPS-R067.4")
+async def test_an_unregistered_connector_refuses_typed_and_submits_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No registered contract is a typed refusal, never an empty digest."""
+    from arbora.api.ops import research
+    from arbora.finance import import_ports as ports
+    from arbora.fleet.declarations import Declarations
+
+    submitted: list[Any] = []
+
+    class Ingest:
+        def __init__(self, _transport: Any) -> None:
+            pass
+
+        async def submit(self, binding: Any, changes: Any) -> Any:
+            submitted.append((binding, changes))
+            raise AssertionError("nothing may be submitted")
+
+    monkeypatch.setattr("scion_sdk.ingest.KnowledgeIngest", Ingest)
+    empty = Declarations()
+
+    with pytest.raises(OperationRefused) as sink:
+        await ports.EngineActivitySink().ingest(
+            SimpleNamespace(client=object(), services={"fleet_declarations": empty}),
+            [],
+        )
+    assert sink.value.code == "UNAVAILABLE"
+    assert sink.value.details["reason"] == "ingest_contract_unregistered"
+    assert sink.value.details["connector"] == ports.CONNECTOR
+
+    page = research.WebPage(
+        url="https://a.example/p",
+        canonical_url="https://a.example/p",
+        title="A",
+        text="body",
+        backend="webarchiver",
+        fetched_at="2026-01-01T00:00:00+00:00",
+    )
+    hit = research.SearchHit(
+        url="https://a.example/p",
+        canonical_url="https://a.example/p",
+        title="A",
+        snippet="",
+        engine="bing",
+        rank=1,
+    )
+    doc = research.IngestedDocument(document_id="web:x", page=page, hit=hit)
+    with pytest.raises(OperationRefused) as writer:
+        await research.SourceIngestWriter(object(), empty).commit([doc])
+    assert writer.value.code == "UNAVAILABLE"
+    assert writer.value.details["reason"] == "ingest_contract_unregistered"
+    assert writer.value.details["connector"] == research.WEBARCHIVER_SERVER
+    assert not submitted
