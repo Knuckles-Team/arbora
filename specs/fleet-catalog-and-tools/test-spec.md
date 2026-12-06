@@ -377,6 +377,7 @@ ARBORA-FLEET-R027.7.2 remains planned: qualify the complete original onboarding 
 - `ARBORA-FLEET-R052.4.4`: Future tests cover the acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-FLEET-R052.4.5`: Future tests cover the acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-FLEET-R052.4.6`: Future tests cover the acceptance and refusals in requirements.md. Tests have not run.
+- `ARBORA-FLEET-R052.6`: Future tests cover the acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-FLEET-R053`: Future tests cover the acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-FLEET-R045`: Future tests cover the acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-FLEET-R034.15`: Future tests cover the acceptance and refusals in requirements.md. Tests have not run.
@@ -653,3 +654,4 @@ Each test below is named by its requirement row, has no running implementation y
 | PT-214 | ARBORA-FLEET-R094.5 | `tests/evals/test_run_machine.py::test_every_legal_edge_and_each_illegal_edge_is_refused` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-215 | ARBORA-FLEET-R095 | `tests/fleet/test_fleet_servers_tools.py::test_servers_lists_every_server_with_pack_and_reachability`, `::test_servers_query_filters_name_and_pages`, `::test_tools_pages_name_verb_and_fingerprint` and `::test_tools_of_an_unknown_server_is_not_found` | Servers list with pack status and reachability; tools page with verb and fingerprint. | An unknown or empty server is `NOT_FOUND` with its pack status. |
 | PT-216 | ARBORA-FLEET-R096 | `tests/fleet/test_unadmitted_serving.py::test_probed_server_without_a_pack_is_served_under_caller_credentials`, `::test_unreachable_server_is_not_served`, `::test_rejection_code_is_the_engines_own_or_the_exception_type` | An unadmitted reachable server is served under caller credentials; the rejection code is kept. | An unreachable server is not served. |
+| PT-217 | ARBORA-FLEET-R052.6 | `tests/api/test_research_evidence_served.py::test_report_shape_and_method_absent_refusal` (planned) | The result the row states holds. | Each refusal the row states is returned. |
