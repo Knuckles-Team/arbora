@@ -175,3 +175,21 @@ def _with_city_ports(
 
     port = GraphCityPort()
     return {**{name: port for name in CITY_SERVICES}, **bindings}
+
+
+def _with_world_port(
+    bindings: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """Bind the graph world port to the world-query service (ARBORA-WORLD-R001).
+
+    One port serves the six ``world.*`` reads from the tenant graph through the
+    engine's existing node reads as the verified caller; the engine has no
+    spatial method, so the queries are computed client-side from plain graph
+    facts. A service the host already bound is kept.
+    """
+    if bindings is None:
+        return bindings
+    from arbora.world.world_ports import WORLD_SERVICES, GraphWorldPort
+
+    port = GraphWorldPort()
+    return {**{name: port for name in WORLD_SERVICES}, **bindings}

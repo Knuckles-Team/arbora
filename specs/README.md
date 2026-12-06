@@ -51,6 +51,7 @@ States are `SPECIFIED`, `LANDED`, and `VERIFIED`. The generator sets them. See t
 | [`messaging-channel-supervision/spec.md`](messaging-channel-supervision/spec.md) | `ARBORA-MESSAGING-001` | `MSG-01`–`MSG-06` (defined in [requirements.md](messaging-channel-supervision/requirements.md) as `ARBORA-MESSAGING-R001`–`R006`) |
 | [`portable-deployment/spec.md`](portable-deployment/spec.md) | `ARBORA-DEPLOY-001` | `ARBORA-DEPLOY-R001`–`R015` |
 | [`public-ingress-identity/spec.md`](public-ingress-identity/spec.md) | `ARBORA-INGRESS-001` | `IN-01`–`IN-06` (defined in [requirements.md](public-ingress-identity/requirements.md) as `ARBORA-INGRESS-R001`) |
+| [`world-queries/spec.md`](world-queries/spec.md) | `ARBORA-WORLD-001` | `ARBORA-WORLD-R001`–`R008` (defined in [requirements.md](world-queries/requirements.md)) |
 
 Each directory's `requirements.md` is the authoritative definition of its requirement IDs; each
 `status.json` records their current delivery state and evidence.
