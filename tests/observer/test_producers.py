@@ -14,12 +14,11 @@ from arbora.observer import emit as observer
 
 @pytest.fixture(autouse=True)
 def _fresh_queue() -> None:
-    observer._queue = None
-    observer._dropped.clear()
+    observer.STATE.clear()
 
 
 def _drain() -> list[observer.ObserverEvent]:
-    queue = observer.events()
+    queue = observer.STATE.events()
     return [queue.get_nowait() for _ in range(queue.qsize())]
 
 

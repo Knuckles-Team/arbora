@@ -32,7 +32,9 @@ def test_a_forwarded_credential_validates_against_the_served_jwks() -> None:
     keys = KeySet.import_key_set(served.json())
 
     actor = SimpleNamespace(actor_id="person-1", tenant_id="acme")
-    credential = mint_forward_credential(actor, "server-a", "signed_assertion")
+    credential = mint_forward_credential(
+        actor, "server-a", "signed_assertion", config=host.config
+    )
     decoded = jwt.decode(credential.token, keys)
     registry = jwt.JWTClaimsRegistry(aud={"essential": True, "value": "server-a"})
     registry.validate(decoded.claims)

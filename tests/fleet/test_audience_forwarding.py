@@ -15,7 +15,7 @@ from arbora.security.actor_context import (
     set_actor,
 )
 from arbora.security.forward_credential import ForwardRefused
-from tests.fleet._forward_downstream import Downstream
+from tests.fleet._forward_downstream import CONFIG, Downstream
 
 ACTOR = ActorContext(
     actor_id="person-1",
@@ -29,7 +29,9 @@ ACTOR = ActorContext(
 def test_every_fleet_call_path_attaches_the_credential_or_refuses() -> None:
     server = Downstream("alpha")
     result = asyncio.run(
-        call_fleet_tool(tool="t", server="alpha", actor=ACTOR, client=server)
+        call_fleet_tool(
+            tool="t", server="alpha", actor=ACTOR, client=server, config=CONFIG
+        )
     )
     assert result == {"ok": 1} and server.accepts(server.bearers[0])
 
@@ -43,7 +45,7 @@ def test_every_fleet_call_path_attaches_the_credential_or_refuses() -> None:
     assert ChildTransport._forward_credential_headers({"name": "beta"}) == {}
     token = set_actor(ACTOR)
     try:
-        headers = ChildTransport._forward_credential_headers(cfg)
+        headers = ChildTransport._forward_credential_headers(cfg, CONFIG)
     finally:
         reset_actor(token)
     assert Downstream("beta").accepts(headers["Authorization"].removeprefix("Bearer "))

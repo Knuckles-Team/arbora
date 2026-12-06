@@ -29,7 +29,7 @@ def _context(registry: a2a_peers.PeerRegistry) -> Any:
 
 
 def _drain() -> list[observer.ObserverEvent]:
-    queue = observer.events()
+    queue = observer.STATE.events()
     out: list[observer.ObserverEvent] = []
     while not queue.empty():
         out.append(queue.get_nowait())

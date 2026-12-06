@@ -92,13 +92,13 @@ def children(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     return opened
 
 
-def _audience(authorization: str) -> str:
+def _audience(authorization: str, config: Any) -> str:
     token = authorization.removeprefix("Bearer ")
-    return str(jwt.decode(token, process_signing_key()).claims["aud"])
+    return str(jwt.decode(token, process_signing_key(config)).claims["aud"])
 
 
-def _accepts(authorization: str, server: str) -> bool:
-    return _audience(authorization) == server
+def _accepts(authorization: str, server: str, config: Any) -> bool:
+    return _audience(authorization, config) == server
 
 
 @pytest.mark.asyncio
@@ -158,15 +158,15 @@ async def test_a_forwarded_call_carries_only_its_own_audience(
 
     by_server = {row["url"].split("//")[1].split(".")[0]: row for row in children}
     alpha, beta, plain = (by_server[n] for n in ("alpha", "beta", SERVICE))
-    assert _accepts(alpha["authorization"], "alpha")
-    assert _accepts(beta["authorization"], "beta")
+    assert _accepts(alpha["authorization"], "alpha", mux.fleet.config)
+    assert _accepts(beta["authorization"], "beta", mux.fleet.config)
     assert alpha["authorization"] != beta["authorization"]
     with pytest.raises(AssertionError):  # a replay at the other server is refused
-        assert _accepts(alpha["authorization"], "beta")
+        assert _accepts(alpha["authorization"], "beta", mux.fleet.config)
     # A child that does not forward authenticates as Arbora itself.
     assert plain["authorization"] == "" and plain["auth"] is not None
     # No child ever receives the caller's raw token.
     for row in by_server.values():
         assert CALLER_SENTINEL not in row["authorization"]
     with pytest.raises(JoseError):
-        jwt.decode(CALLER_SENTINEL, process_signing_key())
+        jwt.decode(CALLER_SENTINEL, process_signing_key(mux.fleet.config))

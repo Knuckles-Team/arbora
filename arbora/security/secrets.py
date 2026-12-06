@@ -477,21 +477,33 @@ class VaultBackend(SecretsBackend):
 # ---------------------------------------------------------------------------
 
 
-_read_observers: list[Callable[[str], None]] = []
+class ReadObservers:
+    """The credential-read observers one process reports to, by key never value."""
+
+    def __init__(self) -> None:
+        self._observers: list[Callable[[str], None]] = []
+
+    def register(self, observer: Callable[[str], None]) -> None:
+        """Report each credential read to ``observer`` (once)."""
+        if observer not in self._observers:
+            self._observers.append(observer)
+
+    def notify(self, key: str) -> None:
+        """Report one read key; an audit sink never fails a read."""
+        for observer in tuple(self._observers):
+            try:
+                observer(key)
+            except Exception:  # an audit sink never fails a read
+                logger.warning("credential read observer failed", exc_info=True)
+
+
+#: The process-wide registry the secrets client reports credential reads to.
+READ_OBSERVERS = ReadObservers()
 
 
 def register_read_observer(observer: Callable[[str], None]) -> None:
     """Report each credential read, by key and never by value, to ``observer`` (once)."""
-    if observer not in _read_observers:
-        _read_observers.append(observer)
-
-
-def _audit_read(key: str) -> None:
-    for observer in tuple(_read_observers):
-        try:
-            observer(key)
-        except Exception:  # an audit sink never fails a read
-            logger.warning("credential read observer failed", exc_info=True)
+    READ_OBSERVERS.register(observer)
 
 
 class SecretsClient:
@@ -513,7 +525,7 @@ class SecretsClient:
 
     def get(self, key: str) -> str | None:
         """Retrieve a secret by key."""
-        _audit_read(key)
+        READ_OBSERVERS.notify(key)
         return self._backend.get(key)
 
     def set(self, key: str, value: str, **metadata: Any) -> None:
@@ -586,7 +598,7 @@ class SecretsClient:
             character.isalnum() or character in "_./#@-" for character in target
         ):
             raise ValueError("runtime secret reference is invalid")
-        _audit_read(target)
+        READ_OBSERVERS.notify(target)
         return self._backend.get(target)
 
     def vault_sync(

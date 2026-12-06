@@ -14,9 +14,7 @@ from arbora.observer import emit as observer
 
 @pytest.fixture(autouse=True)
 def _fresh_queue(monkeypatch: pytest.MonkeyPatch) -> None:
-    observer._queue = None
-    observer._dropped.clear()
-    drain_module._failed.clear()
+    observer.STATE.clear()
     import medulla.generated as generated
 
     monkeypatch.setattr(
@@ -29,7 +27,7 @@ async def test_emit_never_blocks_drops_when_full_and_drains_in_order() -> None:
     for number in range(observer.QUEUE_SIZE):
         assert observer.emit("admission", f"urn:arbora:op:{number}", "admitted")
     assert observer.emit("admission", "urn:arbora:op:over", "admitted") is False
-    assert observer.dropped_total("admission") == 1
+    assert observer.STATE.dropped_total("admission") == 1
 
     sent: list[tuple[str, dict[str, Any], str]] = []
 
@@ -38,7 +36,7 @@ async def test_emit_never_blocks_drops_when_full_and_drains_in_order() -> None:
         return {"seq": len(sent)}
 
     task = asyncio.create_task(drain_module.drain(send))
-    while observer.events().qsize():
+    while observer.STATE.events().qsize():
         await asyncio.sleep(0)
     await asyncio.sleep(0)
     task.cancel()
@@ -74,7 +72,7 @@ async def test_a_failed_append_is_counted_and_the_drain_keeps_going() -> None:
     observer.emit("alert", "urn:arbora:alert:bad", "firing")
     observer.emit("alert", "urn:arbora:alert:good", "firing")
     task = asyncio.create_task(drain_module.drain(send))
-    while observer.events().qsize():
+    while observer.STATE.events().qsize():
         await asyncio.sleep(0)
     await asyncio.sleep(0)
     task.cancel()

@@ -3,8 +3,8 @@
 Every producer calls :func:`emit` and nothing else. ``emit`` validates the event against
 the append limits, puts it on a bounded queue of :data:`QUEUE_SIZE` and returns. It never
 blocks and never raises into its caller. A full queue drops the new event and counts it in
-``arbora_observer_dropped_total{kind}``. The drain task of ``ARBORA-OPS-R960.2`` takes events
-from :func:`events` in order and appends each to the engine observer log.
+``arbora_observer_dropped_total{kind}``. The drain task of ``ARBORA-OPS-R960.2`` takes
+events from :data:`STATE` in order and appends each to the engine observer log.
 """
 
 from __future__ import annotations
@@ -61,16 +61,70 @@ class EventRefused(ValueError):
     """The event does not meet the append limits; it is never queued."""
 
 
-_queue: asyncio.Queue[ObserverEvent] | None = None
-_dropped: Counter[str] = Counter()
-#: The loop the drain task runs on; an event emitted from another thread crosses to it.
-_drain_loop: asyncio.AbstractEventLoop | None = None
+class ObserverState:
+    """The bounded queue, its drop and append-failure counts and the drain loop.
+
+    The object owns its state and changes it only through its own methods
+    (ARBORA-OPS-R960.2).
+    """
+
+    def __init__(self) -> None:
+        self._queue: asyncio.Queue[ObserverEvent] | None = None
+        self._dropped: Counter[str] = Counter()
+        self._failed: Counter[str] = Counter()
+        #: The loop the drain task runs on; an event emitted from another
+        #: thread crosses to it.
+        self._drain_loop: asyncio.AbstractEventLoop | None = None
+
+    def bind_loop(self, loop: asyncio.AbstractEventLoop | None) -> None:
+        """Name the loop the drain task runs on, or ``None`` when it stops."""
+        self._drain_loop = loop
+
+    def events(self) -> asyncio.Queue[ObserverEvent]:
+        """The one bounded queue the drain task reads."""
+        if self._queue is None:
+            self._queue = asyncio.Queue(maxsize=QUEUE_SIZE)
+        return self._queue
+
+    def dropped_total(self, kind: str) -> int:
+        """``arbora_observer_dropped_total`` for one kind."""
+        return self._dropped[kind]
+
+    def failed_total(self, kind: str) -> int:
+        """``arbora_observer_append_failed_total`` for one kind."""
+        return self._failed[kind]
+
+    def record_failure(self, kind: str) -> None:
+        """Count one append the engine refused or failed."""
+        self._failed[kind] += 1
+
+    def enqueue(self, event: ObserverEvent) -> bool:
+        """Queue one validated event; an event from another thread crosses to the drain loop."""
+        loop = self._drain_loop
+        if loop is not None and not _on_loop(loop):
+            loop.call_soon_threadsafe(self.put, event)
+            return True
+        return self.put(event)
+
+    def put(self, event: ObserverEvent) -> bool:
+        """Queue an event; a full queue drops it and counts it."""
+        try:
+            self.events().put_nowait(event)
+        except asyncio.QueueFull:
+            self._dropped[event.kind.value] += 1
+            return False
+        return True
+
+    def clear(self) -> None:
+        """A fresh queue, zero counts and no bound drain loop."""
+        self._queue = None
+        self._dropped.clear()
+        self._failed.clear()
+        self._drain_loop = None
 
 
-def bind_loop(loop: asyncio.AbstractEventLoop | None) -> None:
-    """Name the loop the drain task runs on, or ``None`` when it stops."""
-    global _drain_loop
-    _drain_loop = loop
+#: The process-wide state every producer emits to and the one drain task reads.
+STATE = ObserverState()
 
 
 def _text(name: str, value: str, limit: int, *, required: bool) -> str:
@@ -108,19 +162,6 @@ def validate(
     )
 
 
-def events() -> asyncio.Queue[ObserverEvent]:
-    """The one bounded queue the drain task reads."""
-    global _queue
-    if _queue is None:
-        _queue = asyncio.Queue(maxsize=QUEUE_SIZE)
-    return _queue
-
-
-def dropped_total(kind: str) -> int:
-    """``arbora_observer_dropped_total`` for one kind."""
-    return _dropped[kind]
-
-
 def _verified_tenant() -> str:
     from arbora.security.session import current_session
 
@@ -150,18 +191,10 @@ def emit(
         event = validate(
             str(kind), subject, state, refusal, attrs or {}, _tenant_of(tenant)
         )
-        return _enqueue(event)
+        return STATE.enqueue(event)
     except Exception:
         logger.warning("observer event not queued", exc_info=True)
         return False
-
-
-def _enqueue(event: ObserverEvent) -> bool:
-    loop = _drain_loop
-    if loop is not None and not _on_loop(loop):
-        loop.call_soon_threadsafe(_put, event)
-        return True
-    return _put(event)
 
 
 def _on_loop(loop: asyncio.AbstractEventLoop) -> bool:
@@ -169,13 +202,3 @@ def _on_loop(loop: asyncio.AbstractEventLoop) -> bool:
         return asyncio.get_running_loop() is loop
     except RuntimeError:
         return False
-
-
-def _put(event: ObserverEvent) -> bool:
-    """Queue an event; a full queue drops it and counts it."""
-    try:
-        events().put_nowait(event)
-    except asyncio.QueueFull:
-        _dropped[event.kind.value] += 1
-        return False
-    return True

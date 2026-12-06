@@ -10,13 +10,13 @@ caller's own token is never forwarded.
 from __future__ import annotations
 
 import secrets
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from arbora.core.environment import read_env
+from arbora.core.settings import RuntimeConfig
 
 MODES = ("token_exchange", "signed_assertion")
 #: The served well-known route that publishes the verification keys.
@@ -25,8 +25,6 @@ FORWARD_JWKS_PATH = "/.well-known/arbora-forward-jwks.json"
 EXCHANGE_LABEL = "agent:fleet-forward"
 MAX_TTL_SECONDS = 60
 ISSUER = "arbora"
-_KEY_LOCK = threading.Lock()
-_KEY: list[Any] = []
 
 
 class ForwardRefused(PermissionError):
@@ -63,23 +61,23 @@ def forward_ttl_seconds() -> int:
     return max(1, min(configured, MAX_TTL_SECONDS))
 
 
-def process_signing_key() -> Any:
-    """The process's own RSA key, made once; its public half verifies assertions."""
+def _build_signing_key() -> Any:
     from joserfc.jwk import RSAKey
 
-    with _KEY_LOCK:
-        if not _KEY:
-            _KEY.append(
-                RSAKey.generate_key(
-                    2048, parameters={"use": "sig", "alg": "RS256"}, auto_kid=True
-                )
-            )
-        return _KEY[0]
+    return RSAKey.generate_key(
+        2048, parameters={"use": "sig", "alg": "RS256"}, auto_kid=True
+    )
 
 
-def public_jwks() -> dict[str, Any]:
-    """The verification keys of the process-signed assertions."""
-    return {"keys": [process_signing_key().as_dict(is_private=False)]}
+def process_signing_key(config: RuntimeConfig) -> Any:
+    """The host's own RSA key, made once per host config view; its public half
+    verifies assertions."""
+    return config.owned("forward_signing_key", _build_signing_key)
+
+
+def public_jwks(config: RuntimeConfig) -> dict[str, Any]:
+    """The verification keys of the assertions this host signs."""
+    return {"keys": [process_signing_key(config).as_dict(is_private=False)]}
 
 
 def _signed(actor: Any, audience: str, ttl: int, key: Any, now: int) -> str:
@@ -161,7 +159,9 @@ def mint_forward_credential(
     if chosen == "token_exchange":
         token = _exchanged(exchange, audience, config)
     else:
-        token = _signed(actor, audience, ttl, key or process_signing_key(), issued)
+        token = _signed(
+            actor, audience, ttl, key or process_signing_key(config), issued
+        )
     return ForwardCredential(token, audience, issued + ttl, chosen)
 
 

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet_tool_call import (
     FleetToolCallError,
     call_fleet_tool,
@@ -14,6 +15,8 @@ from arbora.fleet_tool_call import (
 )
 
 _ACTOR = SimpleNamespace(actor_id="person-1", tenant_id="acme")
+#: The host config view that owns the signing key the assertions are made with.
+CONFIG = RuntimeConfig()
 
 
 class _Client:
@@ -48,6 +51,7 @@ def test_arguments_and_decode(style: str, expected: dict) -> None:
             tool="t",
             server="s",
             actor=_ACTOR,
+            config=CONFIG,
             action="list",
             params={"a": 1},
             params_style=style,
@@ -65,6 +69,7 @@ def test_failure_is_typed_and_hides_arguments() -> None:
                 tool="t",
                 server="s",
                 actor=_ACTOR,
+                config=CONFIG,
                 params={"secret": "v"},
                 client=_Client(True),
             )
@@ -77,4 +82,6 @@ def test_unconfigured_server_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path) 
     config.write_text('{"mcpServers": {}}')
     monkeypatch.setenv("MCP_CONFIG", str(config))
     with pytest.raises(FleetToolCallError):
-        run_coroutine(call_fleet_tool(tool="t", server="missing", actor=_ACTOR))
+        run_coroutine(
+            call_fleet_tool(tool="t", server="missing", actor=_ACTOR, config=CONFIG)
+        )

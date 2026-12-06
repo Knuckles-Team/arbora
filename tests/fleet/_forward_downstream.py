@@ -8,9 +8,13 @@ from typing import Any
 
 from joserfc import jwt
 
+from arbora.core.settings import RuntimeConfig
 from arbora.security.forward_credential import process_signing_key
 
 NOW_OFFSET = 0
+
+#: The host config view the test credential is minted and verified under.
+CONFIG = RuntimeConfig()
 
 
 class Downstream:
@@ -36,5 +40,5 @@ class Downstream:
 
     def accepts(self, token: str) -> bool:
         """Audience validation as this server performs it."""
-        claims = jwt.decode(token, process_signing_key()).claims
+        claims = jwt.decode(token, process_signing_key(CONFIG)).claims
         return claims.get("aud") == self.server_id

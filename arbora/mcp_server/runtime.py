@@ -854,7 +854,9 @@ def _build_server(
     async def forward_jwks(request: Request) -> JSONResponse:  # noqa: ARG001
         # The verification keys of the audience-bound credentials arbora signs
         # for forwarded fleet calls (ARBORA-IDENTITY-R032.1); public by design.
-        return JSONResponse(public_jwks(), headers={"Cache-Control": "max-age=300"})
+        return JSONResponse(
+            public_jwks(host.config), headers={"Cache-Control": "max-age=300"}
+        )
 
     import time
 

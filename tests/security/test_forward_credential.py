@@ -21,10 +21,12 @@ from arbora.security.forward_credential import (
 
 ACTOR = SimpleNamespace(actor_id="person-1", tenant_id="acme")
 NOW = 1_800_000_000
+#: The host config view that owns the signing key the assertions are made with.
+CONFIG = RuntimeConfig()
 
 
 def _claims(token: str, audience: str) -> dict:
-    decoded = jwt.decode(token, process_signing_key())
+    decoded = jwt.decode(token, process_signing_key(CONFIG))
     registry = jwt.JWTClaimsRegistry(
         now=lambda: NOW, aud={"essential": True, "value": audience}
     )
@@ -38,7 +40,9 @@ def test_each_mode_binds_the_target_audience_and_expires_within_sixty_seconds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("ARBORA_FORWARD_CREDENTIAL_TTL_SECONDS", "3600")
-    asserted = mint_forward_credential(ACTOR, "server-a", "signed_assertion", now=NOW)
+    asserted = mint_forward_credential(
+        ACTOR, "server-a", "signed_assertion", config=CONFIG, now=NOW
+    )
     claims = _claims(asserted.token, "server-a")
     assert claims["aud"] == "server-a"
     assert (claims["iss"], claims["sub"], claims["tenant"]) == (
@@ -49,7 +53,9 @@ def test_each_mode_binds_the_target_audience_and_expires_within_sixty_seconds(
     assert 0 < claims["exp"] - NOW <= 60 and claims["jti"]
     with pytest.raises(JoseError):
         _claims(asserted.token, "server-b")
-    other = mint_forward_credential(ACTOR, "server-a", "signed_assertion", now=NOW)
+    other = mint_forward_credential(
+        ACTOR, "server-a", "signed_assertion", config=CONFIG, now=NOW
+    )
     assert other.token != asserted.token
 
     seen: list[str] = []
@@ -102,7 +108,9 @@ def test_refusals_never_fall_back_to_the_callers_token(
 
 @pytest.mark.spec("ARBORA-IDENTITY-R032.1")
 def test_attach_sets_the_bearer_on_an_http_transport_only() -> None:
-    credential = mint_forward_credential(ACTOR, "s", "signed_assertion", now=NOW)
+    credential = mint_forward_credential(
+        ACTOR, "s", "signed_assertion", config=CONFIG, now=NOW
+    )
     http = SimpleNamespace(transport=SimpleNamespace(headers={}))
     assert attach_forward_credential(http, credential) is True
     assert http.transport.headers["Authorization"] == f"Bearer {credential.token}"
@@ -174,5 +182,5 @@ def test_token_exchange_without_declared_settings_refuses(
 @pytest.mark.spec("ARBORA-IDENTITY-R032.1")
 def test_no_bound_actor_means_none_and_the_published_keys_verify_assertions() -> None:
     assert current_actor_or_none() is None
-    keys = public_jwks()["keys"]
+    keys = public_jwks(CONFIG)["keys"]
     assert len(keys) == 1 and keys[0]["kid"] and "d" not in keys[0]

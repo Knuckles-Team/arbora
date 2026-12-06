@@ -230,7 +230,7 @@ async def test_each_producer_appears_in_events_list(
     from arbora.observer import drain as drain_module
     from arbora.observer import emit as observer
 
-    observer._queue = None
+    observer.STATE.clear()
     monkeypatch.setattr(
         generated, "METHOD_IDS", frozenset(generated.METHOD_IDS) | {"ObserverAppend"}
     )
@@ -246,7 +246,7 @@ async def test_each_producer_appears_in_events_list(
         return engine.append(params, tenant)
 
     task = asyncio.create_task(drain_module.drain(send))
-    while observer.events().qsize():
+    while observer.STATE.events().qsize():
         await asyncio.sleep(0)
     await asyncio.sleep(0)
     task.cancel()

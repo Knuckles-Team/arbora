@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections import Counter
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -29,12 +28,11 @@ logger = logging.getLogger(__name__)
 APPEND_METHOD = "ObserverAppend"
 #: ``(method, params, tenant)``: one engine send under the service principal.
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
-_failed: Counter[str] = Counter()
 
 
 def append_failed_total(kind: str) -> int:
     """``arbora_observer_append_failed_total`` for one kind."""
-    return _failed[kind]
+    return observer.STATE.failed_total(kind)
 
 
 def append_params(event: observer.ObserverEvent) -> dict[str, Any]:
@@ -54,12 +52,12 @@ async def drain_once(send: Send, event: observer.ObserverEvent) -> bool:
         from medulla.generated import METHOD_IDS
 
         if APPEND_METHOD not in METHOD_IDS:
-            _failed[event.kind.value] += 1
+            observer.STATE.record_failure(event.kind.value)
             logger.debug("the pinned engine does not serve %s", APPEND_METHOD)
             return False
         await send(APPEND_METHOD, append_params(event), event.tenant)
     except Exception:
-        _failed[event.kind.value] += 1
+        observer.STATE.record_failure(event.kind.value)
         logger.warning("observer event not appended", exc_info=True)
         return False
     return True
@@ -67,10 +65,10 @@ async def drain_once(send: Send, event: observer.ObserverEvent) -> bool:
 
 async def drain(send: Send) -> None:
     """Append queued events in order until cancelled."""
-    observer.bind_loop(asyncio.get_running_loop())
-    queue = observer.events()
+    observer.STATE.bind_loop(asyncio.get_running_loop())
+    queue = observer.STATE.events()
     try:
         while True:
             await drain_once(send, await queue.get())
     finally:
-        observer.bind_loop(None)
+        observer.STATE.bind_loop(None)
