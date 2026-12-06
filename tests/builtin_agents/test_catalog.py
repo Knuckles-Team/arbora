@@ -46,7 +46,7 @@ def test_the_catalog_loads_with_unique_valid_definitions() -> None:
         assert spec.requires and set(spec.requires) <= ALLOWED_REQUIRES
         assert spec.triggers and spec.guardrails
         assert spec.evidence
-        assert all("grok-bot.directory" in line for line in spec.evidence)
+        assert all("public directory" in line for line in spec.evidence)
     for template in catalog.forge_templates:
         assert template.source.bot
         assert template.source.rank >= 1

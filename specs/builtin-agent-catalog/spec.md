@@ -2,7 +2,7 @@
 
 Owner: arbora. Cross-repo IDs: none (every part is arbora-owned).
 Public provenance: use-case evidence from the public community directory
-<https://grok-bot.directory> (2,396 listed bots, snapshot 2026-12-06); the directory
+(2,396 listed bots, snapshot 2026-12-06); the directory
 publishes each bot's rank, category, description and install count.
 
 ## Delivery mapping

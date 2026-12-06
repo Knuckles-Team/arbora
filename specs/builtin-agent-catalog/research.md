@@ -56,7 +56,7 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
   registrar adds no new telemetry surface.
 - security-privacy: `ARBORA-BUILTIN-R005` — the read is scope-gated by
   `agent:library-read`; no catalog entry carries private data, the evidence
-  strings are public install counts from grok-bot.directory.
+  strings are public install counts from the community directory snapshot.
 - performance: n/a: 17 small JSON records validated once at import; no hot
   path grows and the served read adds no engine round trip.
 - deploy: `ARBORA-BUILTIN-R001` — `catalog.json` ships inside the wheel through

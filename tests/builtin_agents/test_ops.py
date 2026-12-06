@@ -39,7 +39,7 @@ async def test_the_handler_returns_agents_and_templates_by_tier() -> None:
     assert {record["tier"] for record in value["agents"]} == {1, 2}
     for record in value["agents"]:
         assert record["requires"] and record["guardrails"] and record["evidence"]
-        assert all("grok-bot.directory" in line for line in record["evidence"])
+        assert all("public directory" in line for line in record["evidence"])
     for template in value["forge_templates"]:
         assert template["tier"] == 3
         assert template["source"]["bot"]

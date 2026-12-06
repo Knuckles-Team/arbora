@@ -4,7 +4,7 @@ Tier-1 and tier-2 agents are registered per tenant as ``AgentLibrary`` records
 through the served library operations by the host's registrar
 (:class:`arbora.api.domain.agent_host.builtin_agent.BuiltinAgentRegistrar`,
 ARBORA-BUILTIN-R002); tier-3 forge templates are starting material for the
-forge agent, seeded from the public community directory (grok-bot.directory).
+forge agent, seeded from the public community directory.
 The catalog data is package data and fails closed: a malformed record raises
 :class:`CatalogError` at import rather than serve a broken agent. This package
 stays data-only: it imports nothing else of arbora, so the ``api`` unit can

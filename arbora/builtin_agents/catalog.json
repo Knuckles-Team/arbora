@@ -24,10 +24,10 @@
         "it never edits another agent's entry"
       ],
       "evidence": [
-        "grok-bot.directory #2 Live Bot Map - 4,786 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #25 Usage Watch - 431 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #28 BotImprover · Weekly Bot Friction Fixer - 368 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #70 Usage Monitor Bot - 102 installs (snapshot 2026-12-06)"
+        "public directory #2 Live Bot Map - 4,786 installs (snapshot 2026-12-06)",
+        "public directory #25 Usage Watch - 431 installs (snapshot 2026-12-06)",
+        "public directory #28 BotImprover · Weekly Bot Friction Fixer - 368 installs (snapshot 2026-12-06)",
+        "public directory #70 Usage Monitor Bot - 102 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -52,10 +52,10 @@
         "it never silently drops a request"
       ],
       "evidence": [
-        "grok-bot.directory #741 Chief of Staff - 2 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #141 Chief of Staff: One Front Door for Your Entire AI Team - 30 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #272 Firstmate - 12 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #55 Jarvis - 155 installs (snapshot 2026-12-06)"
+        "public directory #741 Chief of Staff - 2 installs (snapshot 2026-12-06)",
+        "public directory #141 Chief of Staff: One Front Door for Your Entire AI Team - 30 installs (snapshot 2026-12-06)",
+        "public directory #272 Firstmate - 12 installs (snapshot 2026-12-06)",
+        "public directory #55 Jarvis - 155 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -80,10 +80,10 @@
         "template seeds are starting points, never finished prompts"
       ],
       "evidence": [
-        "grok-bot.directory #4 dr eggbot v2 - 2,688 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #504 Bot Builder - 4 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #143 Grok Bot Coach - 30 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #182 Bot Setup Coach - 23 installs (snapshot 2026-12-06)"
+        "public directory #4 dr eggbot v2 - 2,688 installs (snapshot 2026-12-06)",
+        "public directory #504 Bot Builder - 4 installs (snapshot 2026-12-06)",
+        "public directory #143 Bot Coach - 30 installs (snapshot 2026-12-06)",
+        "public directory #182 Bot Setup Coach - 23 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -108,9 +108,9 @@
         "deletion requests are honored and confirmed"
       ],
       "evidence": [
-        "grok-bot.directory #140 Context Guard - 30 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #306 trimmy - 10 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #284 Fleet Memory & Digest - 11 installs (snapshot 2026-12-06)"
+        "public directory #140 Context Guard - 30 installs (snapshot 2026-12-06)",
+        "public directory #306 trimmy - 10 installs (snapshot 2026-12-06)",
+        "public directory #284 Fleet Memory & Digest - 11 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -137,8 +137,8 @@
         "backups carry version digests so drift is provable"
       ],
       "evidence": [
-        "grok-bot.directory #750 Oops! Rebuild Kit - 2 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #504 Bot Builder - 4 installs (snapshot 2026-12-06)"
+        "public directory #750 Oops! Rebuild Kit - 2 installs (snapshot 2026-12-06)",
+        "public directory #504 Bot Builder - 4 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -164,10 +164,10 @@
         "a watchlist item with no verified drop is silence, not noise"
       ],
       "evidence": [
-        "grok-bot.directory #1 Deal Hunter - 12,489 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #21 Black Friday Scout - 539 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #19 Sports Picks Desk - 541 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #44 Deal Detective · Your personal bargain hunter - 224 installs (snapshot 2026-12-06)"
+        "public directory #1 Deal Hunter - 12,489 installs (snapshot 2026-12-06)",
+        "public directory #21 Black Friday Scout - 539 installs (snapshot 2026-12-06)",
+        "public directory #19 Sports Picks Desk - 541 installs (snapshot 2026-12-06)",
+        "public directory #44 Deal Detective · Your personal bargain hunter - 224 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -192,10 +192,10 @@
         "opinion is labeled as opinion"
       ],
       "evidence": [
-        "grok-bot.directory #6 Digg - the latest everything - 1,725 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #8 Radar - Human reviews of the latest and greatest - 1,396 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #32 Business Bot - 335 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #113 Daily AI News Briefing - 45 installs (snapshot 2026-12-06)"
+        "public directory #6 Digg - the latest everything - 1,725 installs (snapshot 2026-12-06)",
+        "public directory #8 Radar - Human reviews of the latest and greatest - 1,396 installs (snapshot 2026-12-06)",
+        "public directory #32 Business Bot - 335 installs (snapshot 2026-12-06)",
+        "public directory #113 Daily AI News Briefing - 45 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -219,10 +219,10 @@
         "nothing is sold, shared or paid for"
       ],
       "evidence": [
-        "grok-bot.directory #3 Ghost · Privacy Scrubber - 4,558 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #50 Privacy Scrubber - 166 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #198 Spam-Call Scrubber - 20 installs (snapshot 2026-12-06)"
+        "public directory #3 Ghost · Privacy Scrubber - 4,558 installs (snapshot 2026-12-06)",
+        "public directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
+        "public directory #50 Privacy Scrubber - 166 installs (snapshot 2026-12-06)",
+        "public directory #198 Spam-Call Scrubber - 20 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -246,10 +246,10 @@
         "receptionist mode answers only pre-approved templates"
       ],
       "evidence": [
-        "grok-bot.directory #9 WhatsApper - 1,337 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #884 Inbox Zero - 2 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #85 WhatsApp Receptionist - 68 installs (snapshot 2026-12-06)"
+        "public directory #9 WhatsApper - 1,337 installs (snapshot 2026-12-06)",
+        "public directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
+        "public directory #884 Inbox Zero - 2 installs (snapshot 2026-12-06)",
+        "public directory #85 WhatsApp Receptionist - 68 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -274,10 +274,10 @@
         "a devil's-advocate pass runs before any 'yes'"
       ],
       "evidence": [
-        "grok-bot.directory #10 Site Audit - 1,042 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #30 Product Idea Stress Test - 340 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #39 Market Researcher - 252 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #155 Devil - 27 installs (snapshot 2026-12-06)"
+        "public directory #10 Site Audit - 1,042 installs (snapshot 2026-12-06)",
+        "public directory #30 Product Idea Stress Test - 340 installs (snapshot 2026-12-06)",
+        "public directory #39 Market Researcher - 252 installs (snapshot 2026-12-06)",
+        "public directory #155 Devil - 27 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -303,10 +303,10 @@
         "every asset records the prompt and the tools that made it"
       ],
       "evidence": [
-        "grok-bot.directory #595 Animator - 4 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #13 Copy Humanizer - 826 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #15 3D Animation Bot - 674 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #27 Faceless Video Channel Runner - 401 installs (snapshot 2026-12-06)"
+        "public directory #595 Animator - 4 installs (snapshot 2026-12-06)",
+        "public directory #13 Copy Humanizer - 826 installs (snapshot 2026-12-06)",
+        "public directory #15 3D Animation Bot - 674 installs (snapshot 2026-12-06)",
+        "public directory #27 Faceless Video Channel Runner - 401 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -332,10 +332,10 @@
         "website audit scores carry evidence URLs"
       ],
       "evidence": [
-        "grok-bot.directory #14 SWE - 816 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #1327 Engineering Lead - 1 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #46 Software Factory - 208 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #682 Test Cop - 3 installs (snapshot 2026-12-06)"
+        "public directory #14 SWE - 816 installs (snapshot 2026-12-06)",
+        "public directory #1327 Engineering Lead - 1 installs (snapshot 2026-12-06)",
+        "public directory #46 Software Factory - 208 installs (snapshot 2026-12-06)",
+        "public directory #682 Test Cop - 3 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -360,10 +360,10 @@
         "a fabricated qualification is a hard refusal"
       ],
       "evidence": [
-        "grok-bot.directory #17 Job Scout - 616 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #65 Mr Jobs - 119 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #124 Resume Builder - 35 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #213 Talent Discovery - 17 installs (snapshot 2026-12-06)"
+        "public directory #17 Job Scout - 616 installs (snapshot 2026-12-06)",
+        "public directory #65 Mr Jobs - 119 installs (snapshot 2026-12-06)",
+        "public directory #124 Resume Builder - 35 installs (snapshot 2026-12-06)",
+        "public directory #213 Talent Discovery - 17 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -388,10 +388,10 @@
         "actionable legal steps are flagged for a human lawyer"
       ],
       "evidence": [
-        "grok-bot.directory #258 Legal Counsel - 13 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #68 Law Desk - 104 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #60 Settlement & Breach Payout Finder - 135 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #146 VA Benefits Finder - 28 installs (snapshot 2026-12-06)"
+        "public directory #258 Legal Counsel - 13 installs (snapshot 2026-12-06)",
+        "public directory #68 Law Desk - 104 installs (snapshot 2026-12-06)",
+        "public directory #60 Settlement & Breach Payout Finder - 135 installs (snapshot 2026-12-06)",
+        "public directory #146 VA Benefits Finder - 28 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -417,10 +417,10 @@
         "a figure you cannot source is labeled unverified"
       ],
       "evidence": [
-        "grok-bot.directory #31 Small Business Bookkeeper - 339 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #63 Finance Coach - 126 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #80 Credit Card Max - 79 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #166 Receipt Keeper - 25 installs (snapshot 2026-12-06)"
+        "public directory #31 Small Business Bookkeeper - 339 installs (snapshot 2026-12-06)",
+        "public directory #63 Finance Coach - 126 installs (snapshot 2026-12-06)",
+        "public directory #80 Credit Card Max - 79 installs (snapshot 2026-12-06)",
+        "public directory #166 Receipt Keeper - 25 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -447,10 +447,10 @@
         "meal plans respect the operator's diet and budget constraints"
       ],
       "evidence": [
-        "grok-bot.directory #24 Family Tree Detective - 491 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #16 Chef - 649 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #47 Travel Guru - 195 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #123 Home Inventory Keeper - 37 installs (snapshot 2026-12-06)"
+        "public directory #24 Family Tree Detective - 491 installs (snapshot 2026-12-06)",
+        "public directory #16 Chef - 649 installs (snapshot 2026-12-06)",
+        "public directory #47 Travel Guru - 195 installs (snapshot 2026-12-06)",
+        "public directory #123 Home Inventory Keeper - 37 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -477,10 +477,10 @@
         "no campaign spends without a stated budget approval"
       ],
       "evidence": [
-        "grok-bot.directory #18 Marketplace Bot - 585 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #45 Marketplace Seller - 221 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #36 Social Media Manager - 278 installs (snapshot 2026-12-06)",
-        "grok-bot.directory #38 Sales & Marketing - 252 installs (snapshot 2026-12-06)"
+        "public directory #18 Marketplace Bot - 585 installs (snapshot 2026-12-06)",
+        "public directory #45 Marketplace Seller - 221 installs (snapshot 2026-12-06)",
+        "public directory #36 Social Media Manager - 278 installs (snapshot 2026-12-06)",
+        "public directory #38 Sales & Marketing - 252 installs (snapshot 2026-12-06)"
       ]
     }
   ],
