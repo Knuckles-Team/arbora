@@ -65,6 +65,8 @@ ARCHIVEBOX_SERVER = "archivebox-mcp"
 #: is bound to the fleet connector that fetched it. The Document and Chunk
 #: record types resolve against the ``connector://resources`` declaration that
 #: connector served and Arbora's fleet onboarding captured (ARBORA-FLEET-R041.13).
+#: Each submit runs under that connector's registered contract:
+#: ``contract:<connector>`` plus the pack digest the engine accepted (ARBORA-OPS-R067.4).
 PAGE_STREAM = "web_page"
 #: The engine work item kind one ``research.web`` call runs under (R067.2).
 WORK_ITEM_KIND = "research_web"
@@ -406,8 +408,8 @@ class SourceIngestWriter:
     async def commit(self, documents: Sequence[IngestedDocument]) -> dict[str, Any]:
         from scion_sdk.ingest import (
             ChangeSet,
+            ContractSource,
             Document,
-            IngestBinding,
             KnowledgeIngest,
         )
         from scion_sdk.ingest.transport import (
@@ -420,19 +422,40 @@ class SourceIngestWriter:
             batch = [doc for doc in documents if doc.page.backend == backend]
             connector = BACKEND_SERVERS[backend]
             _require_declared_mappings(self.declarations, connector)
+            digest, revision = _resolve_ingest_contract(self.declarations, connector)
             records = [_page_document(Document, doc) for doc in batch]
             receipt = await ingest.submit(
-                IngestBinding(
-                    connector=connector,
-                    stream=PAGE_STREAM,
-                    contract_iri="iri:contract:knowledge",
-                    contract_digest="",
+                ContractSource(digest=digest, revision=revision).bind(
+                    connector, PAGE_STREAM
                 ),
                 ChangeSet(documents=tuple(records)),
             )
             affected += receipt.affected_count
             relationships += receipt.relationship_count
         return {"affected": affected, "relationships": relationships}
+
+
+def _resolve_ingest_contract(declarations: Any, connector: str) -> tuple[str, str]:
+    """The registered contract digest and revision the pages commit under.
+
+    Research pages are not imports: each backend's pages commit under the
+    contract arbora's own research ingest runs under, which is the registered
+    contract of the connector that fetched them. The digest is the pack digest
+    the engine accepted for the connector, recorded by fleet onboarding from
+    the engine's own import receipt in the ``fleet_declarations`` registry. A
+    connector with no registered pack is a typed refusal before any submit;
+    nothing commits under an empty or guessed digest (ARBORA-OPS-R067.4).
+    """
+    deployed = (
+        declarations.deployed_pack(connector) if declarations is not None else None
+    )
+    digest = str(getattr(deployed, "pack_digest", "") or "")
+    if not digest:
+        raise OperationRefused(
+            "UNAVAILABLE",
+            {"reason": "ingest_contract_unregistered", "connector": connector},
+        )
+    return digest, str(getattr(deployed, "revision", "") or "")
 
 
 def _require_declared_mappings(declarations: Any, connector: str) -> None:
