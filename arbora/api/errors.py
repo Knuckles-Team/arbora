@@ -164,6 +164,11 @@ class ArboraErrorCode(StrEnum):
     LOCAL_MODEL_UNAVAILABLE = "LOCAL_MODEL_UNAVAILABLE"
     MAPPING_NOT_FOUND = "MAPPING_NOT_FOUND"
     MAPPING_UNDECLARED = "MAPPING_UNDECLARED"
+    # The SDK portable-ontology interchange codec's own verdicts (ARBORA-OPS-R988.1);
+    # the codec is the only converter, so each verdict is a closed wire refusal.
+    ONTOLOGY_CODEC_INVALID = "ONTOLOGY_CODEC_INVALID"
+    ONTOLOGY_CODEC_LOSSY = "ONTOLOGY_CODEC_LOSSY"
+    ONTOLOGY_CODEC_UNSUPPORTED = "ONTOLOGY_CODEC_UNSUPPORTED"
     ONTOLOGY_DRIFT = "ONTOLOGY_DRIFT"
     ONTOLOGY_DUPLICATE = "ONTOLOGY_DUPLICATE"
     PATH_ESCAPE = "PATH_ESCAPE"
@@ -364,6 +369,9 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.LOCAL_MODEL_UNAVAILABLE: 503,
         ArboraErrorCode.MAPPING_NOT_FOUND: 404,
         ArboraErrorCode.MAPPING_UNDECLARED: 422,
+        ArboraErrorCode.ONTOLOGY_CODEC_INVALID: 422,
+        ArboraErrorCode.ONTOLOGY_CODEC_LOSSY: 422,
+        ArboraErrorCode.ONTOLOGY_CODEC_UNSUPPORTED: 422,
         ArboraErrorCode.ONTOLOGY_DRIFT: 409,
         ArboraErrorCode.ONTOLOGY_DUPLICATE: 409,
         ArboraErrorCode.PATH_ESCAPE: 400,
@@ -1057,6 +1065,9 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.LOCAL_MODEL_UNAVAILABLE: -32050,
         ArboraErrorCode.MAPPING_NOT_FOUND: -32002,
         ArboraErrorCode.MAPPING_UNDECLARED: -32602,
+        ArboraErrorCode.ONTOLOGY_CODEC_INVALID: -32602,
+        ArboraErrorCode.ONTOLOGY_CODEC_LOSSY: -32602,
+        ArboraErrorCode.ONTOLOGY_CODEC_UNSUPPORTED: -32602,
         ArboraErrorCode.ONTOLOGY_DRIFT: -32009,
         ArboraErrorCode.ONTOLOGY_DUPLICATE: -32009,
         ArboraErrorCode.PATH_ESCAPE: -32602,
