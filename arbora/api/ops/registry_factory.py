@@ -143,6 +143,7 @@ def get_registry() -> Registry:
         workbench,
         workspace_files,
         workstreams,
+        world,
         write_back,
     )
 
@@ -269,6 +270,7 @@ def get_registry() -> Registry:
         workbench,
         workspace_files,
         workstreams,
+        world,
     ):
         for op in module.operations():
             if isinstance(op.binding, Composite):
