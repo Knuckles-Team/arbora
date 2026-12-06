@@ -14,7 +14,8 @@ import datetime as _dt
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
@@ -54,6 +55,8 @@ from arbora.core.service_endpoints import (
 )
 from arbora.inventory.build import build_machines, normalized_hosts
 from arbora.inventory.describe import (
+    CORE_NAMESPACE,
+    MACHINE_IRI_PATTERN,
     MACHINE_PATTERN,
     MachineFacts,
     facts_from_rows,
@@ -457,6 +460,295 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 
 
+# -------------------------------------------------------- inventory.machines.list
+
+#: The one fixed read: a page of canonical machines by IRI, each machine's own
+#: triples, its parts and its observation records. ``{cursor}`` pages after a
+#: validated IRI; ``{limit}`` is a validated integer, never a spliced string.
+MACHINES_QUERY = (
+    f"PREFIX core: <{CORE_NAMESPACE}>\n"
+    "SELECT ?m ?s ?p ?o WHERE {{\n"
+    "  {{ SELECT ?m WHERE {{ ?m a core:Machine . ?m core:identityTier ?tier . {cursor}"
+    "ORDER BY ?m LIMIT {limit} }} }}\n"
+    "  {{ {{ BIND(?m AS ?s) ?s ?p ?o }}\n"
+    "    UNION {{ ?m ?owns ?s . ?s ?p ?o .\n"
+    "      VALUES ?owns {{ core:hasProcessor core:hasMemoryModule core:hasStorageDevice"
+    " core:hasNetworkInterface core:hasNetworkBond core:hasAccelerator"
+    " core:hasManagementController }} }}\n"
+    "    UNION {{ ?s core:observesMachine ?m . ?s ?p ?o }} }}\n"
+    "}}\n"
+    "ORDER BY ?m"
+)
+
+#: The class of each owned part, as the result's part kind.
+_PART_KIND: Mapping[str, str] = {
+    "CentralProcessor": "processor",
+    "MemoryModule": "memory",
+    "StorageDevice": "storage",
+    "NetworkInterface": "nic",
+    "NetworkBond": "bond",
+    "Accelerator": "accelerator",
+    "ManagementController": "management",
+}
+
+_OBSERVED_AT = "observedAt"
+
+
+def _one_float(values: Sequence[Any]) -> float | None:
+    """The one numeric value, or None when the record names none."""
+    return None if not values else float(values[0])
+
+
+def _many_ints(values: Sequence[Any]) -> list[int] | None:
+    """Every value as an integer, or None when the record names none."""
+    return [int(value) for value in values] if values else None
+
+
+#: Each observation property, its result key and how its values cast.
+_OBSERVATION_METRICS: dict[str, tuple[str, Callable[[Sequence[Any]], Any]]] = {
+    "diskUsedFraction": ("disk_used_fraction", _one_float),
+    "fanRpm": ("fan_rpm", _many_ints),
+    "temperatureC": ("temperature_c", _one_float),
+    "load1m": ("load_1m", _one_float),
+}
+
+
+def machines_query(after: str | None, limit: int) -> str:
+    """``MACHINES_QUERY`` for one page, after a validated machine IRI when given."""
+    cursor = f"FILTER(?m > <{after}>) " if after else ""
+    return MACHINES_QUERY.format(cursor=cursor, limit=limit)
+
+
+class MachinesListParams(Params):
+    """One page of machines by IRI; ``after`` is the last IRI of the previous page."""
+
+    limit: int = Field(default=200, ge=1, le=500)
+    after: str | None = None
+
+
+class MachinePart(Params):
+    kind: str
+    model: str | None = None
+
+
+class MachineObservations(Params):
+    disk_used_fraction: float | None = None
+    fan_rpm: list[int] | None = None
+    temperature_c: float | None = None
+    load_1m: float | None = None
+    observed_at: str | None = None
+
+
+class MachineCapacity(Params):
+    cpu_cores: int | None = None
+    memory_bytes: int | None = None
+    accelerators: int | None = None
+
+
+class MachineListRow(Params):
+    id: str
+    name: str
+    lifecycle: str
+    parts: list[MachinePart]
+    observations: MachineObservations | None = None
+    capacity: MachineCapacity
+    site: str | None = None
+
+
+class MachinesListResult(Params):
+    machines: list[MachineListRow]
+    next: str | None = None
+
+
+def _property(term: Any) -> str:
+    """The local name of a predicate or class IRI; any other value as text."""
+    text = str(term)
+    for separator in ("#", "/", ":"):
+        if separator in text:
+            text = text.rsplit(separator, 1)[1]
+    return text
+
+
+def _first(values: Sequence[Any] | None) -> Any:
+    """The one value of a single-valued property, or None."""
+    return values[0] if values else None
+
+
+def _fold(
+    rows: Sequence[Any],
+) -> tuple[dict[str, dict[str, list[Any]]], dict[str, str], dict[str, set[str]]]:
+    """Each subject's values and class, and the subjects each machine owns.
+
+    A row's ``?m`` is the machine the row was reached from; any other
+    subject is that machine's part or observation record, so one machine's
+    parts and records never leak into another's row on the same page.
+    """
+    by_subject: dict[str, dict[str, list[Any]]] = defaultdict(lambda: defaultdict(list))
+    types: dict[str, str] = {}
+    owned: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        machine_id, subject, predicate, obj = (term_value(term) for term in row)
+        subject, machine_id = str(subject), str(machine_id)
+        if subject != machine_id:
+            owned[machine_id].add(subject)
+        name = _property(predicate)
+        if name == "type":
+            types[subject] = _property(obj)
+        else:
+            by_subject[subject][name].append(obj)
+    return by_subject, types, owned
+
+
+def _model_of(
+    subject: str, by_subject: Mapping[str, Mapping[str, list[Any]]]
+) -> str | None:
+    """A part's model, or None when its record names none."""
+    model = _first(by_subject.get(subject, {}).get("model"))
+    return None if model is None else str(model)
+
+
+def _part_rows(
+    machine_id: str,
+    by_subject: Mapping[str, Mapping[str, list[Any]]],
+    types: Mapping[str, str],
+    owned: Mapping[str, set[str]],
+) -> list[dict[str, Any]]:
+    """The machine's parts: the subjects it owns that are typed a part class."""
+    parts: list[dict[str, Any]] = []
+    for subject in sorted(owned.get(machine_id, ())):
+        kind = _PART_KIND.get(types.get(subject, ""))
+        if kind is None:
+            continue
+        parts.append({"kind": kind, "model": _model_of(subject, by_subject)})
+    return sorted(parts, key=lambda part: (part["kind"], part["model"] or ""))
+
+
+def _observed_by(
+    by_subject: Mapping[str, Mapping[str, list[Any]]],
+    machine_id: str,
+    owned: Mapping[str, set[str]],
+) -> dict[str, Mapping[str, list[Any]]]:
+    """The machine's own observation records: subjects it owns that observe it."""
+    return {
+        subject: by_subject[subject]
+        for subject in sorted(owned.get(machine_id, ()))
+        if subject in by_subject and "observesMachine" in by_subject[subject]
+    }
+
+
+def _newest_time(observed: Mapping[str, Mapping[str, list[Any]]]) -> str:
+    """The newest ``observedAt`` among the records; "" when none names one."""
+    return max(
+        (
+            str(_first(properties.get(_OBSERVED_AT)) or "")
+            for properties in observed.values()
+        ),
+        default="",
+    )
+
+
+def _metrics_at(
+    observed: Mapping[str, Mapping[str, list[Any]]], newest: str
+) -> dict[str, list[Any]]:
+    """Every metric value the records at ``newest`` name."""
+    metrics: dict[str, list[Any]] = defaultdict(list)
+    for properties in observed.values():
+        if str(_first(properties.get(_OBSERVED_AT)) or "") == newest:
+            for name, values in properties.items():
+                if name in _OBSERVATION_METRICS:
+                    metrics[name].extend(values)
+    return metrics
+
+
+def _observation_rows(
+    machine_id: str,
+    by_subject: Mapping[str, Mapping[str, list[Any]]],
+    owned: Mapping[str, set[str]],
+) -> dict[str, Any] | None:
+    """The newest observation: metrics merged from the records at the one time."""
+    observed = _observed_by(by_subject, machine_id, owned)
+    if not observed:
+        return None
+    newest = _newest_time(observed)
+    metrics = _metrics_at(observed, newest)
+    reply: dict[str, Any] = {key: None for key, _ in _OBSERVATION_METRICS.values()}
+    reply["observed_at"] = newest
+    for name, (key, cast) in _OBSERVATION_METRICS.items():
+        if metrics.get(name):
+            reply[key] = cast(metrics[name])
+    return reply
+
+
+def _int_or_none(value: Any) -> int | None:
+    """A stored count as an integer, or None when the record holds no value."""
+    return None if value is None or value == "" else int(value)
+
+
+def _site(groups: Sequence[Any]) -> str | None:
+    """The machine's site: the first group it names — the ontology names no site."""
+    return min((str(group) for group in groups), default=None)
+
+
+def _machine_row(
+    machine_id: str,
+    by_subject: Mapping[str, Mapping[str, list[Any]]],
+    types: Mapping[str, str],
+    owned: Mapping[str, set[str]],
+) -> dict[str, Any]:
+    """One machine's row: identity, lifecycle, parts, capacity, site, observations."""
+    own = by_subject.get(machine_id, {})
+    parts = _part_rows(machine_id, by_subject, types, owned)
+    name = _first(own.get("machineName"))
+    lifecycle = _first(own.get("machineLifecycleState"))
+    return {
+        "id": machine_id,
+        "name": str(name or ""),
+        "lifecycle": str(lifecycle or "commissioned"),
+        "parts": parts,
+        "observations": _observation_rows(machine_id, by_subject, owned),
+        "capacity": {
+            "cpu_cores": _int_or_none(_first(own.get("coreCount"))),
+            "memory_bytes": _int_or_none(_first(own.get("memoryTotalBytes"))),
+            "accelerators": sum(1 for part in parts if part["kind"] == "accelerator")
+            or None,
+        },
+        "site": _site(own.get("machineGroup", [])),
+    }
+
+
+def _list_rows(answer: Any) -> list[Any]:
+    """The ``?m ?s ?p ?o`` rows of a ``Sparql`` answer; an empty page stays empty."""
+    rows = answer.get("rows") if isinstance(answer, Mapping) else None
+    if not isinstance(rows, list) or not all(
+        isinstance(row, (list, tuple)) and len(row) == 4 for row in rows
+    ):
+        raise unavailable("engine result malformed")
+    return rows
+
+
+async def handle_inventory_machines_list(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Page the canonical machines by IRI; nothing is written."""
+    model = MachinesListParams.model_validate(dict(params))
+    after = model.after
+    if after is not None and not re.fullmatch(MACHINE_IRI_PATTERN, after):
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "after"})
+    answer = await engine_send(
+        context, "Sparql", {"query": machines_query(after, model.limit)}
+    )
+    rows = _list_rows(answer)
+    by_subject, types, owned = _fold(rows)
+    machines = [
+        _machine_row(machine_id, by_subject, types, owned)
+        for machine_id in dict.fromkeys(str(term_value(row[0])) for row in rows)
+    ]
+    return {
+        "machines": machines,
+        "next": machines[-1]["id"] if len(machines) >= model.limit else None,
+    }
+
+
 def operations() -> tuple[OpSpec, ...]:
     h = "arbora.api.ops.inventory.handle_"
     return (
@@ -467,6 +759,15 @@ def operations() -> tuple[OpSpec, ...]:
             params=InventoryDescribeParams,
             result=InventoryDescribeResult,
             handler=h + "inventory_describe",
+            scope="sparql:read",
+        ),
+        build_read_op(
+            op_id="inventory.machines.list",
+            summary="Page the canonical machines with lifecycle, parts, capacity, site and newest observations",
+            examples=("list the machines with their capacity",),
+            params=MachinesListParams,
+            result=MachinesListResult,
+            handler=h + "machines_list",
             scope="sparql:read",
         ),
         OpSpec(
@@ -514,9 +815,12 @@ __all__ = [
     "InventoryBuildResult",
     "InventoryDescribeParams",
     "InventoryDescribeResult",
+    "MachinesListParams",
+    "MachinesListResult",
     "NATIVE_IDEMPOTENCY",
     "handle_inventory_build",
     "handle_inventory_describe",
+    "handle_inventory_machines_list",
     "EndpointTransitionParams",
     "handle_endpoint_check",
     "handle_endpoint_transition",

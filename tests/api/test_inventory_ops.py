@@ -1,4 +1,4 @@
-"""Served inventory operations (ARBORA-OPS-R959.6, R959.10, R959.11)."""
+"""Served inventory operations (ARBORA-OPS-R959.6, R959.10, R959.11, R961, R963)."""
 
 from __future__ import annotations
 
@@ -624,3 +624,186 @@ def test_registry_lists_both_operations_with_their_scopes() -> None:
         "INGEST_REFUSED",
     ):
         assert ArboraErrorCode(code)
+
+
+# ------------------------------------------------------ inventory.machines.list
+
+MACHINE_LIST = next(
+    o for o in inventory.operations() if o.id == "inventory.machines.list"
+)
+RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+ALPHA_IRI = IRIS["alpha"]
+BETA_IRI = IRIS["beta"]
+CPU_PART = "urn:part:cpu:alpha"
+ACC_PART = "urn:part:accel:alpha"
+NIC_PART = "urn:part:nic:alpha"
+OBS_NEW = "urn:obs:alpha-new"
+OBS_OLD = "urn:obs:alpha-old"
+
+
+def _mrow(machine: str, subject: str, predicate: str, obj: Any) -> list[str]:
+    """One ``?m ?s ?p ?o`` row as the engine's result terms."""
+    return [
+        _term(machine),
+        _term(subject),
+        _term(predicate, predicate=True),
+        _term(obj),
+    ]
+
+
+ALPHA_ROWS = [
+    _mrow(ALPHA_IRI, ALPHA_IRI, RDF_TYPE, CORE + "Machine"),
+    _mrow(ALPHA_IRI, ALPHA_IRI, CORE + "machineName", "alpha"),
+    _mrow(ALPHA_IRI, ALPHA_IRI, CORE + "machineLifecycleState", "active"),
+    _mrow(ALPHA_IRI, CPU_PART, RDF_TYPE, CORE + "CentralProcessor"),
+    _mrow(ALPHA_IRI, CPU_PART, CORE + "model", "EPYC 9004"),
+    _mrow(ALPHA_IRI, ACC_PART, RDF_TYPE, CORE + "Accelerator"),
+    _mrow(ALPHA_IRI, ACC_PART, CORE + "model", "MI300X"),
+    _mrow(ALPHA_IRI, NIC_PART, RDF_TYPE, CORE + "NetworkInterface"),
+    _mrow(ALPHA_IRI, OBS_NEW, CORE + "observesMachine", ALPHA_IRI),
+    _mrow(ALPHA_IRI, OBS_NEW, CORE + "observedAt", "2026-12-03T10:00:00Z"),
+    _mrow(ALPHA_IRI, OBS_NEW, CORE + "diskUsedFraction", 0.25),
+    _mrow(ALPHA_IRI, OBS_NEW, CORE + "fanRpm", 4200),
+    _mrow(ALPHA_IRI, OBS_NEW, CORE + "fanRpm", 4300),
+    _mrow(ALPHA_IRI, OBS_NEW, CORE + "temperatureC", 55),
+    _mrow(ALPHA_IRI, OBS_OLD, CORE + "observesMachine", ALPHA_IRI),
+    _mrow(ALPHA_IRI, OBS_OLD, CORE + "observedAt", "2026-12-01T09:00:00Z"),
+    _mrow(ALPHA_IRI, OBS_OLD, CORE + "load1m", 0.5),
+]
+
+BETA_ROWS = [
+    _mrow(BETA_IRI, BETA_IRI, RDF_TYPE, CORE + "Machine"),
+    _mrow(BETA_IRI, BETA_IRI, CORE + "machineName", "beta"),
+]
+
+
+def _machines_answer(params: dict[str, Any]) -> dict[str, Any]:
+    """The first page carries both machines; the cursor page carries beta alone."""
+    rows = BETA_ROWS if "FILTER" in params["query"] else ALPHA_ROWS + BETA_ROWS
+    return {"vars": ["m", "s", "p", "o"], "rows": rows, "proofs": []}
+
+
+@pytest.mark.spec("ARBORA-OPS-R961")
+@pytest.mark.asyncio
+async def test_machines_list_pages_by_iri_with_lifecycle_parts_and_newest_observation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _sparql_serves(monkeypatch)
+    assert MACHINE_LIST.verb.name == "ASK" and MACHINE_LIST.effect.name == "READ"
+    assert MACHINE_LIST.scopes == {"sparql:read"}
+    assert {o.id for o in get_registry()} >= {
+        "inventory.describe",
+        "inventory.machines.list",
+    }
+
+    client = EngineDouble(Sparql=_machines_answer)
+    ctx = context(client, monkeypatch)
+    first = await inventory.handle_inventory_machines_list(
+        ctx, {"limit": 500}, MACHINE_LIST
+    )
+    method, sent, graph, _ = client.sent[0]
+    assert method == "Sparql" and graph == "tenant-content"
+    assert sent["query"] == inventory.machines_query(None, 500)
+    assert "ORDER BY ?m" in sent["query"] and "FILTER" not in sent["query"]
+    assert [m["id"] for m in first["machines"]] == [ALPHA_IRI, BETA_IRI]
+    alpha, beta = first["machines"]
+    assert alpha["name"] == "alpha" and alpha["lifecycle"] == "active"
+    # The parts of one machine never leak into the other's row on the page.
+    assert alpha["parts"] == [
+        {"kind": "accelerator", "model": "MI300X"},
+        {"kind": "nic", "model": None},
+        {"kind": "processor", "model": "EPYC 9004"},
+    ]
+    assert beta["parts"] == []
+    # The newest observation wins; metrics merge only from records at that time.
+    assert alpha["observations"] == {
+        "disk_used_fraction": 0.25,
+        "fan_rpm": [4200, 4300],
+        "temperature_c": 55.0,
+        "load_1m": None,
+        "observed_at": "2026-12-03T10:00:00Z",
+    }
+    assert beta["observations"] is None
+    assert first["next"] is None
+
+    second = await inventory.handle_inventory_machines_list(
+        ctx, {"limit": 500, "after": ALPHA_IRI}, MACHINE_LIST
+    )
+    query = client.sent[1][1]["query"]
+    assert query == inventory.machines_query(ALPHA_IRI, 500)
+    assert f"FILTER(?m > <{ALPHA_IRI}>)" in query
+    assert [m["id"] for m in second["machines"]] == [BETA_IRI]
+    assert second["machines"][0]["lifecycle"] == "commissioned"
+    assert second["next"] is None
+
+    # A full page points at the last machine; a short page ends the walk.
+    full = EngineDouble(Sparql=_machines_answer)
+    page = await inventory.handle_inventory_machines_list(
+        context(full, monkeypatch), {"limit": 1}, MACHINE_LIST
+    )
+    assert page["next"] == BETA_IRI
+
+    before = len(client.sent)
+    for bad in ("alpha", "urn:machine:uuid:" + "g" * 32, ALPHA_IRI + '"> } UNION {'):
+        with pytest.raises(OperationRefused) as refused:
+            await inventory.handle_inventory_machines_list(
+                ctx, {"after": bad}, MACHINE_LIST
+            )
+        assert refused.value.code == "INVALID_ARGUMENT"
+        assert refused.value.details == {"field": "after"}
+    assert len(client.sent) == before  # no refused cursor reached the engine
+
+    empty = EngineDouble(
+        Sparql={"vars": ["m", "s", "p", "o"], "rows": [], "proofs": []}
+    )
+    answer = await inventory.handle_inventory_machines_list(
+        context(empty, monkeypatch), {}, MACHINE_LIST
+    )
+    assert answer == {"machines": [], "next": None}  # an empty page stays empty
+    malformed = EngineDouble(Sparql={"vars": [], "rows": [["a", "b", "c"]]})
+    with pytest.raises(OperationRefused) as unavailable:
+        await inventory.handle_inventory_machines_list(
+            context(malformed, monkeypatch), {}, MACHINE_LIST
+        )
+    assert unavailable.value.code == "UNAVAILABLE"
+
+
+@pytest.mark.spec("ARBORA-OPS-R963")
+@pytest.mark.asyncio
+async def test_machines_list_carries_capacity_and_site_or_null(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _sparql_serves(monkeypatch)
+    rows = [
+        _mrow(ALPHA_IRI, ALPHA_IRI, RDF_TYPE, CORE + "Machine"),
+        _mrow(ALPHA_IRI, ALPHA_IRI, CORE + "machineName", "alpha"),
+        _mrow(ALPHA_IRI, ALPHA_IRI, CORE + "coreCount", 96),
+        _mrow(ALPHA_IRI, ALPHA_IRI, CORE + "memoryTotalBytes", 32985348835328),
+        _mrow(ALPHA_IRI, ALPHA_IRI, CORE + "machineGroup", "rack-b"),
+        _mrow(ALPHA_IRI, ALPHA_IRI, CORE + "machineGroup", "rack-a"),
+        _mrow(ALPHA_IRI, ACC_PART, RDF_TYPE, CORE + "Accelerator"),
+        _mrow(BETA_IRI, BETA_IRI, RDF_TYPE, CORE + "Machine"),
+        _mrow(BETA_IRI, BETA_IRI, CORE + "machineName", "beta"),
+    ]
+    client = EngineDouble(
+        Sparql={"vars": ["m", "s", "p", "o"], "rows": rows, "proofs": []}
+    )
+    answer = await inventory.handle_inventory_machines_list(
+        context(client, monkeypatch), {}, MACHINE_LIST
+    )
+    # Capacity and site ride the one fixed query; the handler does no arithmetic.
+    assert len(client.sent) == 1
+    assert client.sent[0][1]["query"] == inventory.machines_query(None, 200)
+    alpha, beta = answer["machines"]
+    assert alpha["capacity"] == {
+        "cpu_cores": 96,
+        "memory_bytes": 32985348835328,
+        "accelerators": 1,
+    }
+    assert alpha["site"] == "rack-a"  # the ontology names no site: the first group
+    assert beta["capacity"] == {
+        "cpu_cores": None,
+        "memory_bytes": None,
+        "accelerators": None,
+    }
+    assert beta["site"] is None
