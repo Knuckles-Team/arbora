@@ -331,7 +331,7 @@ packages = ["arbora"]
 # tests/architecture/test_unit_layers.py runs.
 [[tool.pipelines_hooks.coupling.layers]]
 name = "foundation"
-units = ["architecture", "content", "core", "pin_lag", "semantic_content", "skills", "unique_records", "version"]
+units = ["architecture", "builtin_agents", "content", "core", "pin_lag", "semantic_content", "skills", "unique_records", "version"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "security"

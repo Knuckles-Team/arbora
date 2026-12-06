@@ -132,6 +132,16 @@ tasks:
     op: assistant.profile.get
     params_match: {}
   budget: 3
+- id: builtin-agents
+  area: agents
+  family: builtin.agents
+  prompt: 'List the agents and the starter templates the host ships built in. For example: list the built-in
+    agents.'
+  expect:
+    kind: op_call
+    op: builtin.agents.list
+    params_match: {}
+  budget: 3
 - id: commands-autocomplete
   area: agents
   family: commands.autocomplete

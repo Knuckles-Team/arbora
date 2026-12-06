@@ -207,6 +207,7 @@ def _served_invocation(
             raise ValueError("task planning requires graph service endpoints")
         return None, None
     from arbora.a2a.source_grant import EngineSourceGrants
+    from arbora.api.domain.agent_host.builtin_agent import BuiltinAgentRegistrar
     from arbora.api.domain.agent_host.default_agent import (
         DefaultAgentDefinition,
         DefaultAgentRegistrar,
@@ -238,6 +239,7 @@ def _served_invocation(
         action_policies=host.policy.action_policies,
         bindings={
             "a2a": host.runs.a2a,
+            "builtin_agents": BuiltinAgentRegistrar(),
             "default_agent": DefaultAgentRegistrar(
                 DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME)
             ),
