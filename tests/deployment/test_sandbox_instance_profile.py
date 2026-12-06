@@ -13,13 +13,7 @@ import yaml
 from arbora.api.domain.deployment import genesis_environments as genesis
 from arbora.deployment.sandbox_fleet import load_sandbox_profile
 
-SAMPLE = (
-    Path(__file__).resolve().parents[2]
-    / "deploy"
-    / "environments"
-    / "samples"
-    / "sandbox.yaml"
-)
+SAMPLE = genesis.BUILTIN_ENVIRONMENTS_DIR / "samples" / "sandbox.yaml"
 
 
 def _raw() -> dict[str, Any]:
