@@ -437,12 +437,19 @@ def _rejection(result: Any, connector: str) -> SemanticProvisioningError | None:
 
 
 def seed_part_entries(pack: Any) -> tuple[Any, ...]:
-    """The pack's seed entries: ``seed://`` URIs or the engine ``seed_part`` kind."""
+    """The pack's seed entries: the engine ``seed_part`` kind (MEDULLA-TYPED-PACKS-R104.3).
+
+    The kind is the engine's own discriminator: ``SeedPart`` entries carry the
+    ``seed://identity``, ``seed://catalog`` and ``seed://references`` URIs, while a
+    ``resource`` entry whose URI merely starts with ``seed://`` is the connector's
+    seed graph resource (R068.1), which every pinned release imports as a plain
+    resource. Only the ``seed_part`` kind trips the pin-lag guard, so an ordinary
+    connector seed resource never blocks provisioning on a release without it.
+    """
     return tuple(
         entry
         for entry in pack.archive.entries
-        if str(getattr(entry, "uri", "") or "").startswith(SEED_URI_PREFIX)
-        or str(getattr(getattr(entry, "kind", ""), "value", getattr(entry, "kind", "")))
+        if str(getattr(getattr(entry, "kind", ""), "value", getattr(entry, "kind", "")))
         == "seed_part"
     )
 
