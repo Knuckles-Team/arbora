@@ -85,7 +85,9 @@ def _codec_call(call: Any, *args: Any) -> Any:
     """One codec entry point; the codec's own verdicts pass through unchanged."""
     try:
         return call(*args)
-    except Exception as exc:  # noqa: BLE001 - the codec's verdicts are its own
+    except Exception as exc:
+        # The codec's verdicts are its own: anything the codec raises carrying a
+        # codec verdict code passes through; every other exception re-raises.
         code = getattr(exc, "code", None)
         if code in _CODEC_CODES:
             raise OperationRefused(code, {"code": code}) from exc
