@@ -29,12 +29,20 @@ logger = logging.getLogger(__name__)
 APPEND_METHOD = "ObserverAppend"
 #: ``(method, params, tenant)``: one engine send under the service principal.
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
-_failed: Counter[str] = Counter()
+_failed: Counter[str] | None = None
+
+
+def _fail_counter() -> Counter[str]:
+    """The failure counter, created on first failure so import leaves no mutable state."""
+    global _failed
+    if _failed is None:
+        _failed = Counter()
+    return _failed
 
 
 def append_failed_total(kind: str) -> int:
     """``arbora_observer_append_failed_total`` for one kind."""
-    return _failed[kind]
+    return 0 if _failed is None else _failed[kind]
 
 
 def append_params(event: observer.ObserverEvent) -> dict[str, Any]:
@@ -54,12 +62,12 @@ async def drain_once(send: Send, event: observer.ObserverEvent) -> bool:
         from medulla.generated import METHOD_IDS
 
         if APPEND_METHOD not in METHOD_IDS:
-            _failed[event.kind.value] += 1
+            _fail_counter()[event.kind.value] += 1
             logger.debug("the pinned engine does not serve %s", APPEND_METHOD)
             return False
         await send(APPEND_METHOD, append_params(event), event.tenant)
     except Exception:
-        _failed[event.kind.value] += 1
+        _fail_counter()[event.kind.value] += 1
         logger.warning("observer event not appended", exc_info=True)
         return False
     return True

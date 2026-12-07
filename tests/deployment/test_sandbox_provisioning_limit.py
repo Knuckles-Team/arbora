@@ -11,6 +11,7 @@ import pytest
 from arbora.deployment import sandbox
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
+from tests.deployment._sandbox_support import healthy_probes
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.3")
@@ -37,9 +38,17 @@ def test_repeat_up_on_a_fresh_store_is_not_rate_limited(
     )
 
     # Three ups inside one hour: each gets its own empty store, so the
-    # per-target count starts at zero and no refusal can arise.
+    # per-target count starts at zero and no refusal can arise. The stack
+    # probes answer from the committed city manifest fixture, as every other
+    # sandbox test does; the limit under test is store-scoped, not the manifest.
     for _ in range(3):
-        sandbox.up(args, CompositionEngine(), hold=False, launcher=lambda *_: 0)
+        sandbox.up(
+            args,
+            CompositionEngine(),
+            hold=False,
+            launcher=lambda *_: 0,
+            probes=healthy_probes(),
+        )
         assert (
             sandbox.down(args, CompositionEngine(), terminate=lambda pid: None) is True
         )
