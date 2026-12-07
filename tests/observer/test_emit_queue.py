@@ -12,7 +12,7 @@ from arbora.observer import emit as observer
 @pytest.fixture(autouse=True)
 def _fresh_queue() -> None:
     observer._queue = None
-    observer._dropped.clear()
+    observer._dropped = None
 
 
 @pytest.mark.spec("ARBORA-OPS-R960.11")
