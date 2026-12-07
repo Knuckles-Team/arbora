@@ -582,3 +582,5 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T312 [US1] ARBORA-FLEET-R095 Two read-only discovery operations, `fleet.servers` and `fleet.tools`. Size: S, 1 PR, 2 hours.
 - [ ] T313 [US1] ARBORA-FLEET-R096 Serve reachable servers whether or not their pack is admitted. Size: M, 1 PR, 4 hours.
 - [ ] T314 ARBORA-FLEET-R052.6 Deliver the requirement in requirements.md.
+- [ ] T315 [US1] ARBORA-FLEET-R097 The fleet-catalog writer citation names a module that exists. Size: S, 1 PR, 2 hours.
+- [ ] T316 [US1] ARBORA-FLEET-R098 Skill graphs become a catalog kind. Size: M, 2 PRs, 8 hours.
