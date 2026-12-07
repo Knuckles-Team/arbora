@@ -1,4 +1,4 @@
-# ARBORA-WORLD-001 — Implementation tasks
+# ARBORA-WORLD — Implementation tasks
 
 Governing spec: [spec.md](spec.md). Design: [plan.md](plan.md). Rows: [requirements.md](requirements.md).
 

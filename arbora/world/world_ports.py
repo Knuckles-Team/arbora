@@ -13,7 +13,7 @@ is the graph itself, and every read is bounded.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
@@ -84,6 +84,11 @@ LABEL_LIMIT = 512
 #: The service name the world handlers read from ``context.services``.
 WORLD_SERVICES: tuple[str, ...] = ("world_queries",)
 
+#: The one label the world model never reads: people are not a query type
+#: of the world model (``MEDULLA-GEOSPATIAL-R001``), so a ``Person``-labeled
+#: node is refused on every path, including the by-id batch read.
+PERSON_LABEL = "Person"
+
 #: The greatest radius the nearby read serves: two thirds of the great circle.
 MAX_RADIUS_KM = 20000.0
 
@@ -95,9 +100,10 @@ def _pack_row(row: tuple[str, Mapping[str, Any]]) -> tuple[str, dict[str, Any]]:
 
 async def _by_label(context: Any, label: str) -> list[tuple[str, dict[str, Any]]]:
     request: dict[str, Any] = {"label": label, "limit": LABEL_LIMIT}
-    return [_pack_row(row) for row in node_rows(
-        await engine_send(context, "GetNodesByLabel", request)
-    )]
+    return [
+        _pack_row(row)
+        for row in node_rows(await engine_send(context, "GetNodesByLabel", request))
+    ]
 
 
 async def _positioned(context: Any) -> dict[str, list[tuple[str, dict[str, Any]]]]:
@@ -120,7 +126,9 @@ def _check_box(west: float, south: float, east: float, north: float) -> None:
     if west > east:
         raise OperationRefused(
             "INVALID_ARGUMENT",
-            {"reason": "west exceeds east (antimeridian-crossing boxes are not served)"},
+            {
+                "reason": "west exceeds east (antimeridian-crossing boxes are not served)"
+            },
         )
 
 
@@ -180,6 +188,27 @@ def _class_of(properties: Mapping[str, Any]) -> str | None:
     return str(declared) if isinstance(declared, str) else None
 
 
+def _refuse_person(properties: Mapping[str, Any]) -> None:
+    """The ethics boundary on the by-id path: a ``Person``-labeled node is unknown.
+
+    Every label-scoped read is confined to the world model's own labels, but
+    the batch read by node id can be pointed at any node in the tenant graph.
+    The labels the returned blob carries are therefore inspected, and a
+    ``Person``-labeled node is refused as an unknown entity — the port never
+    reads a ``Person``-label node (``ARBORA-WORLD-R001``), and a refusal that
+    named the label would leak the node's existence.
+    """
+    labels = properties.get("labels")
+    named: set[str] = (
+        {str(label) for label in labels} if isinstance(labels, (list, tuple)) else set()
+    )
+    declared = properties.get("class")
+    if isinstance(declared, str):
+        named.add(declared)
+    if PERSON_LABEL in named:
+        raise OperationRefused("NOT_FOUND", {"reason": "unknown entity"})
+
+
 class GraphWorldPort:
     """Serve each world read from the tenant graph as the bound caller."""
 
@@ -237,9 +266,7 @@ class GraphWorldPort:
                 point = queries.coordinate_of(properties)
                 if point is None:
                     continue
-                distance = queries.haversine_km(
-                    latitude, longitude, point[0], point[1]
-                )
+                distance = queries.haversine_km(latitude, longitude, point[0], point[1])
                 if distance <= radius_km:
                     item = queries.item_of(node_id, label, properties)
                     item["distance_km"] = distance
@@ -265,8 +292,7 @@ class GraphWorldPort:
         ]
         fixes.sort(key=queries.fix_order)
         items = [
-            queries.item_of(node_id, "Fix", properties)
-            for node_id, properties in fixes
+            queries.item_of(node_id, "Fix", properties) for node_id, properties in fixes
         ]
         moments = [
             moment
@@ -329,18 +355,17 @@ class GraphWorldPort:
             "version": 1,
             "layers": queries.rollup_of(rows),
             "classes_total": len(GEOSPATIAL_CLASSES),
-            "generated_at": queries.iso_of(datetime.now(timezone.utc)),
+            "generated_at": queries.iso_of(datetime.now(UTC)),
         }
 
     async def resolve(self, *, tenant: str, entity: str, context: Any) -> Any:
         # Identity path one: the entity as a node id.
         rows = node_rows(
-            await engine_send(
-                context, "GetNodePropertiesBatch", {"node_ids": [entity]}
-            )
+            await engine_send(context, "GetNodePropertiesBatch", {"node_ids": [entity]})
         )
         if rows:
             node_id, properties = _pack_row(rows[0])
+            _refuse_person(properties)
             return {
                 "version": 1,
                 "entity": entity,

@@ -93,7 +93,10 @@ def test_bbox_serves_the_box_envelope_and_dedupes(
     )
     outside = ("fix:out:1", {"geoLatitude": 48.85, "geoLongitude": 2.35})
     # A geocoding stream lands a Place's coordinates as latitude/longitude.
-    place = ("place:berlin", {"latitude": "52.52", "longitude": "13.405", "name": "Berlin"})
+    place = (
+        "place:berlin",
+        {"latitude": "52.52", "longitude": "13.405", "name": "Berlin"},
+    )
     _patch(monkeypatch, {"Fix": [inside, outside], "Place": [inside, place]})
     envelope = asyncio.run(
         GraphWorldPort().bbox(
@@ -211,12 +214,13 @@ def test_track_serves_the_fix_record(monkeypatch: pytest.MonkeyPatch) -> None:
         {"registeredMark": "D-ABCD", "observedAt": 1733443260, "fixSequence": 2},
     )
     untimed = ("D-ABCD:untimed", {"registration": "D-ABCD"})
-    unrelated = ("N999:1733443260", {"registeredMark": "N999", "observedAt": 1733443260})
+    unrelated = (
+        "N999:1733443260",
+        {"registeredMark": "N999", "observedAt": 1733443260},
+    )
     _patch(monkeypatch, {"Fix": [unrelated, second, first, untimed]})
     envelope = asyncio.run(
-        GraphWorldPort().track(
-            tenant="tenant:one", asset="D-ABCD", context=_Context()
-        )
+        GraphWorldPort().track(tenant="tenant:one", asset="D-ABCD", context=_Context())
     )
     assert envelope["asset"] == "D-ABCD"
     assert envelope["count"] == 3
@@ -240,13 +244,31 @@ def test_track_serves_the_fix_record(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.spec("ARBORA-WORLD-R005")
 def test_timeline_serves_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
-    quake = ("earthquake:one", {"eventMagnitude": 4.2, "occurredAt": "2024-12-06T00:01:00Z"})
+    # The mapping contract gives an event its occurredAt as a Place link,
+    # never a time: an event whose only time-shaped property is occurredAt
+    # reads untimed and stays off the timeline.
+    quake = (
+        "earthquake:one",
+        {
+            "eventMagnitude": 4.2,
+            "occurredAt": "https://knuckles-team.github.io/ontology/core#Place",
+        },
+    )
+    # An event that carries a real time property (validFrom) is served.
+    wildfire = (
+        "wildfire:one",
+        {"eventMagnitude": 3.1, "validFrom": "2024-12-06T00:00:30+00:00"},
+    )
     fix_in = ("fix:in", {"observedAt": 1733443250})
     fix_out = ("fix:out", {"observedAt": 1733443400})
     untimed = ("fix:untimed", {"geoLatitude": 1.0, "geoLongitude": 2.0})
     _patch(
         monkeypatch,
-        {"EarthquakeEvent": [quake], "Fix": [fix_in, fix_out, untimed]},
+        {
+            "EarthquakeEvent": [quake],
+            "WildfireEvent": [wildfire],
+            "Fix": [fix_in, fix_out, untimed],
+        },
     )
     envelope = asyncio.run(
         GraphWorldPort().timeline(
@@ -261,8 +283,9 @@ def test_timeline_serves_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
         "start": "2024-12-06T00:00:00+00:00",
         "end": "2024-12-06T00:01:40+00:00",
     }
-    # Ordered by time then id; the window's facts only.
-    assert [item["id"] for item in envelope["items"]] == ["fix:in", "earthquake:one"]
+    # Ordered by time then id; the window's timed facts only — the event
+    # whose occurredAt is a place reads untimed and is never served as timed.
+    assert [item["id"] for item in envelope["items"]] == ["wildfire:one", "fix:in"]
     assert envelope["total"] == 2
     assert envelope["truncated"] is False
     # An unparseable bound or an inverted window refuses before any read.
@@ -346,17 +369,52 @@ def test_resolve_finds_by_id_then_by_mark(
         "node": "fix:D-ABCD:1733443200",
         "source": "graph",
     }
-    # Identity path two: the mark scan when the id reads as nothing.
+    # Identity path two: the mark scan when the id reads as nothing. Path
+    # one still probes the entity as an id first; the scan itself is label
+    # reads only — the city port's method set, nothing new.
     calls.clear()
     found = asyncio.run(
         port.resolve(tenant="tenant:one", entity="D-ABCD", context=_Context())
     )
     assert found["node"]["id"] == "D-ABCD:1"
     assert found["node"]["class"] == "Aircraft"
-    assert calls and all(method == "GetNodesByLabel" for method, _ in calls)
+    assert calls[0][0] == "GetNodePropertiesBatch"
+    assert all(method == "GetNodesByLabel" for method, _ in calls[1:])
     # Neither identity path answers: NOT_FOUND, never an empty node.
     with pytest.raises(OperationRefused) as refused:
         asyncio.run(
             port.resolve(tenant="tenant:one", entity="GHOST", context=_Context())
         )
     assert refused.value.details["reason"] == "unknown entity"
+
+
+@pytest.mark.spec("ARBORA-WORLD-R007")
+def test_resolve_refuses_a_person_labeled_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch(
+        monkeypatch,
+        {},
+        properties={
+            "person:one": {"labels": ["Person"], "name": "a neighbour"},
+            "person:two": {"class": "Person"},
+            "fix:D-ABCD:1": {"labels": ["Fix"], "observedAt": 1733443200},
+        },
+    )
+    port = GraphWorldPort()
+    # The by-id batch read can be pointed at any node: a Person-labeled
+    # node — however it carries the label — is refused as an unknown
+    # entity, never served and never named (the port never reads a
+    # Person-label node).
+    for entity in ("person:one", "person:two"):
+        with pytest.raises(OperationRefused) as refused:
+            asyncio.run(
+                port.resolve(tenant="tenant:one", entity=entity, context=_Context())
+            )
+        assert refused.value.details["reason"] == "unknown entity"
+    # A world-model node on the same path is still served.
+    found = asyncio.run(
+        port.resolve(tenant="tenant:one", entity="fix:D-ABCD:1", context=_Context())
+    )
+    assert found["found"] is True
+    assert found["node"]["class"] == "Fix"

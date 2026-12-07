@@ -730,7 +730,9 @@ def compose_served_invocation(
     bindings = _with_projection_reader(bindings)
     bindings = _with_tenant_graph_store(bindings)
     bindings = _with_connector_sources(bindings)
-    bindings = _with_operation_ports(_with_delivery_ports(_with_city_ports(_with_world_port(bindings))))
+    bindings = _with_operation_ports(
+        _with_delivery_ports(_with_city_ports(_with_world_port(bindings)))
+    )
     bindings = _with_provisioning_ports(bindings)
     bindings = _with_operator_audit(bindings)
     bindings = _with_federation_sources(bindings)

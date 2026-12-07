@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -25,7 +25,9 @@ def test_bbox_keeps_only_points_in_the_box() -> None:
 def test_haversine_distance_matches_the_great_circle() -> None:
     # One degree of latitude on the mean-Earth sphere: R * pi/180.
     expected = queries.EARTH_RADIUS_KM * math.pi / 180
-    assert queries.haversine_km(0.0, 0.0, 1.0, 0.0) == pytest.approx(expected, abs=0.001)
+    assert queries.haversine_km(0.0, 0.0, 1.0, 0.0) == pytest.approx(
+        expected, abs=0.001
+    )
     # The same degree is longer at the equator than at 60 degrees north.
     assert queries.haversine_km(0.0, 0.0, 0.0, 1.0) > queries.haversine_km(
         60.0, 0.0, 60.0, 1.0
@@ -53,15 +55,24 @@ def test_track_orders_fixes_by_observed_time() -> None:
 
 @pytest.mark.spec("ARBORA-WORLD-R005")
 def test_time_of_reads_epoch_and_iso() -> None:
-    epoch = datetime.fromtimestamp(1733443200, tz=timezone.utc)
+    epoch = datetime.fromtimestamp(1733443200, tz=UTC)
     assert queries.time_of({"observedAt": 1733443200}) == epoch
     assert queries.time_of({"observedAt": "1733443200"}) == epoch
     assert queries.time_of({"observedAt": "2024-12-06T00:00:00Z"}) == epoch
     assert queries.time_of({"observedAt": "2024-12-06T00:00:00+00:00"}) == epoch
-    # Precedence: observedAt reads before occurredAt.
+    # Precedence: observedAt reads first; occurredAt is the place link of
+    # the mapping contract, never a time key.
     assert (
-        queries.time_of({"observedAt": 1733443200, "occurredAt": "not-a-time"}) == epoch
+        queries.time_of(
+            {
+                "observedAt": 1733443200,
+                "occurredAt": "https://knuckles-team.github.io/ontology/core#Place",
+            }
+        )
+        == epoch
     )
+    # An occurredAt that looks like a time still never reads as one.
+    assert queries.time_of({"occurredAt": "2024-12-06T00:00:00Z"}) is None
     # An unreadable time reads as none, never a guess.
     assert queries.time_of({"observedAt": "yesterday"}) is None
     assert queries.time_of({}) is None
@@ -70,13 +81,13 @@ def test_time_of_reads_epoch_and_iso() -> None:
 
 @pytest.mark.spec("ARBORA-WORLD-R005")
 def test_timeline_sorts_and_windows() -> None:
-    start = datetime(2024, 12, 6, 0, 0, tzinfo=timezone.utc)
-    end = datetime(2024, 12, 6, 1, 0, tzinfo=timezone.utc)
+    start = datetime(2024, 12, 6, 0, 0, tzinfo=UTC)
+    end = datetime(2024, 12, 6, 1, 0, tzinfo=UTC)
     rows = [
-        ("e:later", datetime(2024, 12, 6, 0, 50, tzinfo=timezone.utc)),
-        ("e:earlier", datetime(2024, 12, 6, 0, 10, tzinfo=timezone.utc)),
+        ("e:later", datetime(2024, 12, 6, 0, 50, tzinfo=UTC)),
+        ("e:earlier", datetime(2024, 12, 6, 0, 10, tzinfo=UTC)),
         ("e:edge", end),
-        ("e:outside", datetime(2024, 12, 6, 2, 0, tzinfo=timezone.utc)),
+        ("e:outside", datetime(2024, 12, 6, 2, 0, tzinfo=UTC)),
     ]
     kept = [pair for pair in rows if queries.in_window(pair[1], start, end)]
     ordered = sorted(kept, key=lambda pair: (pair[1], pair[0]))
@@ -124,6 +135,8 @@ def test_unreported_estimates_never_claim_observed() -> None:
         == "observed"
     )
     # A fact whose coordinates do not read serves no point.
-    pointless = queries.item_of("p1", "Place", {"name": "Nowhere", "geoLatitude": "abc"})
+    pointless = queries.item_of(
+        "p1", "Place", {"name": "Nowhere", "geoLatitude": "abc"}
+    )
     assert pointless["geoLatitude"] is None
     assert pointless["geoLongitude"] is None

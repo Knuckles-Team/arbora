@@ -56,7 +56,9 @@ class WorldQueryPort(Protocol):
         context: Any,
     ) -> Mapping[str, Any]: ...
 
-    async def track(self, *, tenant: str, asset: str, context: Any) -> Mapping[str, Any]: ...
+    async def track(
+        self, *, tenant: str, asset: str, context: Any
+    ) -> Mapping[str, Any]: ...
 
     async def timeline(
         self, *, tenant: str, start: Any, end: Any, limit: int, context: Any
@@ -129,7 +131,9 @@ def _envelope(value: Any) -> dict[str, Any]:
     return {"value": dict(value)}
 
 
-async def handle_world_bbox(context: Any, params: Mapping[str, Any], op: OpSpec) -> dict[str, Any]:
+async def handle_world_bbox(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
     """Serve the positioned facts inside the closed box."""
     model = WorldBboxParams.model_validate(dict(params))
     port = _port(context)
@@ -146,7 +150,9 @@ async def handle_world_bbox(context: Any, params: Mapping[str, Any], op: OpSpec)
     )
 
 
-async def handle_world_nearby(context: Any, params: Mapping[str, Any], op: OpSpec) -> dict[str, Any]:
+async def handle_world_nearby(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
     """Serve the positioned facts within the great-circle radius."""
     model = WorldNearbyParams.model_validate(dict(params))
     port = _port(context)
@@ -162,7 +168,9 @@ async def handle_world_nearby(context: Any, params: Mapping[str, Any], op: OpSpe
     )
 
 
-async def handle_world_track(context: Any, params: Mapping[str, Any], op: OpSpec) -> dict[str, Any]:
+async def handle_world_track(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
     """Serve one asset's fix record; an asset with no fixes is the empty record."""
     model = WorldTrackParams.model_validate(dict(params))
     port = _port(context)
@@ -173,7 +181,9 @@ async def handle_world_track(context: Any, params: Mapping[str, Any], op: OpSpec
     )
 
 
-async def handle_world_timeline(context: Any, params: Mapping[str, Any], op: OpSpec) -> dict[str, Any]:
+async def handle_world_timeline(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
     """Serve the timed facts inside the closed window."""
     model = WorldTimelineParams.model_validate(dict(params))
     port = _port(context)
@@ -188,14 +198,18 @@ async def handle_world_timeline(context: Any, params: Mapping[str, Any], op: OpS
     )
 
 
-async def handle_world_layers_rollup(context: Any, params: Mapping[str, Any], op: OpSpec) -> dict[str, Any]:
+async def handle_world_layers_rollup(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
     """Serve the geospatial class census — the native ontology rollup."""
     WorldLayersRollupParams.model_validate(dict(params))
     port = _port(context)
     return _envelope(await port.layers(tenant=context.caller.tenant, context=context))
 
 
-async def handle_world_entity_resolve(context: Any, params: Mapping[str, Any], op: OpSpec) -> dict[str, Any]:
+async def handle_world_entity_resolve(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
     """Serve one entity by node id or mark; an unknown entity is refused."""
     model = WorldEntityResolveParams.model_validate(dict(params))
     port = _port(context)

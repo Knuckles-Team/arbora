@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 #: Mean Earth radius in km (IUGG) — the haversine sphere.
@@ -27,8 +27,11 @@ UNREPORTED = "unreported"
 _LATITUDE_KEYS = ("geoLatitude", "latitude")
 _LONGITUDE_KEYS = ("geoLongitude", "longitude")
 
-#: Property names a fact's time reads, in precedence order.
-_TIME_KEYS = ("observedAt", "occurredAt", "eventTime", "validFrom")
+#: Property names a fact's time reads, in precedence order. ``occurredAt``
+#: is not one of them: the geospatial mapping contract links an event to the
+#: place where it happened through ``occurredAt`` (its range is a ``Place``),
+#: so a place IRI under that name never reads as a time.
+_TIME_KEYS = ("observedAt", "eventTime", "validFrom")
 
 #: Property names an asset's mark reads — the deterministic fix identity of
 #: ``SCION-SOURCE-INGEST-R018`` is ``registration:reported-time``, so the mark
@@ -82,7 +85,9 @@ def coordinate_of(properties: Mapping[str, Any]) -> tuple[float, float] | None:
     return (lat, lon)
 
 
-def in_bbox(point: tuple[float, float], west: float, south: float, east: float, north: float) -> bool:
+def in_bbox(
+    point: tuple[float, float], west: float, south: float, east: float, north: float
+) -> bool:
     """Closed-box membership of one ``(lat, lon)`` point; the edges are in."""
     lat, lon = point
     return west <= lon <= east and south <= lat <= north
@@ -99,7 +104,7 @@ def parse_time(value: Any) -> datetime | None:
         return None
     if isinstance(value, (int, float)):
         try:
-            return datetime.fromtimestamp(float(value), tz=timezone.utc)
+            return datetime.fromtimestamp(float(value), tz=UTC)
         except (OverflowError, OSError, ValueError):
             return None
     if isinstance(value, str):
@@ -107,7 +112,7 @@ def parse_time(value: Any) -> datetime | None:
         if not text:
             return None
         try:
-            return datetime.fromtimestamp(float(text), tz=timezone.utc)
+            return datetime.fromtimestamp(float(text), tz=UTC)
         except ValueError:
             pass
         except (OverflowError, OSError):
@@ -116,7 +121,7 @@ def parse_time(value: Any) -> datetime | None:
             parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
         except ValueError:
             return None
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     return None
 
 
@@ -174,7 +179,7 @@ def sequence_of(properties: Mapping[str, Any]) -> int:
         return 0
 
 
-_EPOCH_MIN = datetime.min.replace(tzinfo=timezone.utc)
+_EPOCH_MIN = datetime.min.replace(tzinfo=UTC)
 
 
 def fix_order(pair: tuple[str, Mapping[str, Any]]) -> tuple[Any, ...]:
@@ -220,7 +225,9 @@ def item_of(node_id: str, label: str, properties: Mapping[str, Any]) -> dict[str
     }
 
 
-def rollup_of(rows_by_class: Mapping[str, list[tuple[str, Mapping[str, Any]]]]) -> list[dict[str, Any]]:
+def rollup_of(
+    rows_by_class: Mapping[str, list[tuple[str, Mapping[str, Any]]]],
+) -> list[dict[str, Any]]:
     """The census: one layer per geospatial class, counted honestly.
 
     Every class the port read appears, even at zero; ``latest_observed_at`` is

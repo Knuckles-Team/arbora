@@ -1,4 +1,4 @@
-# ARBORA-WORLD-001 — Requirements quality checklist
+# ARBORA-WORLD — Requirements quality checklist
 
 Filled before landing from the checklist template.
 

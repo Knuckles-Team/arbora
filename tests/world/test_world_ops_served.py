@@ -148,7 +148,9 @@ class _ClaimsClient:
 class FakeWorldPort:
     """A recorded ``WorldQueryPort`` double: the envelopes, no logic."""
 
-    def __init__(self, *, refusals: dict[str, tuple[str, dict[str, Any]]] | None = None) -> None:
+    def __init__(
+        self, *, refusals: dict[str, tuple[str, dict[str, Any]]] | None = None
+    ) -> None:
         self.refusals = refusals or {}
         self.calls: list[str] = []
 

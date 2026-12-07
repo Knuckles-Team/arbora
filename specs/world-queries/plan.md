@@ -1,10 +1,10 @@
-# ARBORA-WORLD-001 — Implementation plan
+# ARBORA-WORLD — Implementation plan
 
 Governing spec: [spec.md](spec.md). Rows: [requirements.md](requirements.md).
 
 ## Summary
 
-This plan states how `arbora` delivers the rows of `ARBORA-WORLD-001`. The live caller is the served invocation: the HTTP invoke pipeline and the MCP `ask` verb, both through the one registry. The owner is the `arbora` package: one ops module, one world package (pure queries + graph port), one host binding. The rows reuse the engine's existing node reads and the `ARBORA-FLEET-R084` served-read pattern, and add no second authority.
+This plan states how `arbora` delivers the rows of `ARBORA-WORLD`. The live caller is the served invocation: the HTTP invoke pipeline and the MCP `ask` verb, both through the one registry. The owner is the `arbora` package: one ops module, one world package (pure queries + graph port), one host binding. The rows reuse the engine's existing node reads and the `ARBORA-FLEET-R084` served-read pattern, and add no second authority.
 
 ## Technical Context
 
@@ -39,7 +39,7 @@ This plan states how `arbora` delivers the rows of `ARBORA-WORLD-001`. The live 
 
 ## Phase 0: Research
 
-No unknowns. The served-read pattern was read from `ARBORA-FLEET-R084` (`arbora/api/ops/fleet_city.py`, `arbora/fleet/city_ports.py`, `tests/fleet/test_city_layout_served.py`); the graph read shape (`engine_send` + `node_rows`) and the host binding shape (`_with_city_ports`) are the city family's. The vocabulary the envelopes speak was read from medulla's `geospatial-v1.ttl` (the twenty classes, the datatype properties, `estimateKind`) and from the two landed connector declarations (the fix identity `registration:reported-time`; the earthquake's `occurredAt` as a certification-time edge).
+No unknowns. The served-read pattern was read from `ARBORA-FLEET-R084` (`arbora/api/ops/fleet_city.py`, `arbora/fleet/city_ports.py`, `tests/fleet/test_city_layout_served.py`); the graph read shape (`engine_send` + `node_rows`) and the host binding shape (`_with_city_ports`) are the city family's. The vocabulary the envelopes speak was read from medulla's `geospatial-v1.ttl` (the twenty classes, the datatype properties, `estimateKind`) and from the two landed connector declarations (the fix identity `registration:reported-time`; the earthquake's `occurredAt` as the mapping contract's place link — a `Place` reference, never a time the timeline reads).
 
 ## Phase 1: Design
 

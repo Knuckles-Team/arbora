@@ -1,4 +1,4 @@
-# ARBORA-WORLD-001 — Test specification
+# ARBORA-WORLD — Test specification
 
 Governing spec: [spec.md](spec.md).
 
@@ -22,10 +22,11 @@ Governing spec: [spec.md](spec.md).
 | T-016 | `ARBORA-WORLD-R007` | `tests/world/test_world_port_graph.py::test_resolve_finds_by_id_then_by_mark` | A direct node-id hit wins; otherwise the mark scan answers; the found node carries its provenance. |
 | T-017 | `ARBORA-WORLD-R008` | `tests/world/test_world_queries.py::test_unreported_estimates_never_claim_observed` | A fact whose `estimateKind` does not read is served `unreported`. |
 | T-018 | `ARBORA-WORLD-R008` | `tests/world/test_world_ops_served.py::test_every_envelope_echoes_its_query_and_version` | Every envelope carries `version: 1` and echoes its query. |
+| T-019 | `ARBORA-WORLD-R007` | `tests/world/test_world_port_graph.py::test_resolve_refuses_a_person_labeled_node` | A `Person`-labeled node the by-id path reaches refuses `NOT_FOUND` and never names the label; a world-model node on the same path is served. |
 
 ## Negative and boundary cases
 
-Each proving test above includes the refusal or boundary case its row names: inverted box, out-of-range coordinates, zero radius, unparseable window, unknown entity, empty answers served as answers. An engine read failure surfaces as the SDK typed error, never as an empty envelope.
+Each proving test above includes the refusal or boundary case its row names: inverted box, out-of-range coordinates, zero radius, a window bound that does not parse, unknown entity, empty answers served as answers. An engine read failure surfaces as the SDK typed error, never as an empty envelope.
 
 ## Quality and release proof
 
