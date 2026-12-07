@@ -358,7 +358,7 @@ def test_drain_control_and_link_revocation_preview_first_and_pass_refusals_throu
     ):
         client = RecordingClient()
         client.error = EngineResponseError(code, "the engine refused")
-        op = SimpleNamespace(
+        stub_op = SimpleNamespace(
             id=(
                 "eg.query.RevokeEntityLink"
                 if method == "RevokeEntityLink"
@@ -367,7 +367,7 @@ def test_drain_control_and_link_revocation_preview_first_and_pass_refusals_throu
             binding=EgMethod(service=method, op=method),
         )
         with pytest.raises(EngineRefusal) as refused:
-            asyncio.run(runtime.dispatch(op, params, context(client)))
+            asyncio.run(runtime.dispatch(stub_op, params, context(client)))
         assert refused.value.code == code
         assert len(client.sent) == 1
         assert client.sent[0][0] == method
@@ -693,8 +693,13 @@ def _journey_registry(tmp_path: Path) -> Registry:
     return Registry((*portable.operations(), *ops), catalog=document)
 
 
-def _door_invoke(registry: Registry, client: WireClient) -> Any:
-    """The engine leg of the door: the real runtime over the recording engine."""
+def _door_invoke(registry: Registry, client: Any) -> Any:
+    """The engine leg of the door: the real runtime over the recording engine.
+
+    The client is the journey's engine double, which records every send and
+    answers per method; the context helper only holds it, so the double's
+    duck-typed surface is what the door needs.
+    """
     runtime = object.__new__(BoundOperationRuntime)
     runtime._eg_dispatch = dispatch_eg_method
 
@@ -715,7 +720,7 @@ def _assert_children_satisfied() -> None:
     """The rollup: every child row keeps its bound test with its own mark."""
     from tests.api import test_ontology_portable_ops as portable_ops
 
-    children = (
+    children: tuple[tuple[Any, str], ...] = (
         (
             portable_ops.test_import_converts_then_admits_and_export_returns_the_loss_report,
             "ARBORA-OPS-R988.1",
