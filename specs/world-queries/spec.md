@@ -2,15 +2,56 @@
 
 Owner: arbora. Cross-repo IDs: `MEDULLA-GEOSPATIAL-R001`–`R005` (the vocabulary and mapping contract the served envelopes speak), `ARBORA-FLEET-R084` (the served-spatial-read pattern this family follows), `SCION-SOURCE-INGEST-R018` (the live-feed convention that lands the facts this family reads).
 
-## Purpose and user stories
+## Purpose
 
-As an agent behind the one door, I want to query the world model — places, fixes, tracks, events — through served operations with admission, auth and the fleet's tenant isolation, so that every geospatial fact any admitted connector lands is queryable as one world instead of per-connector feeds.
+Query the world model — places, fixes, tracks, events — through served operations with admission, auth and the fleet's tenant isolation, so that every geospatial fact any admitted connector lands is queryable as one world instead of per-connector feeds.
+
+## User Scenarios & Testing
+
+### User Story 1 - Query the world as one world (Priority: P1)
+
+As an agent behind the one door, I want to query the world model through served operations with admission, auth and the fleet's tenant isolation, so that every geospatial fact any admitted connector lands is queryable as one world instead of per-connector feeds.
+
+**Acceptance Scenarios**:
+
+1. **Given** the geospatial world model holds positioned facts inside a closed box, **When** a caller asks `world.bbox` through the one door, **Then** the served envelope keeps exactly those facts, ordered by id, each carrying its estimate kind.
+2. **Given** the graph holds one asset's fixes, **When** a caller asks `world.track` with the asset's mark, **Then** the served record orders the fixes by reported time, and an asset with no fixes is served as the empty record, never as a refusal.
+3. **Given** the served process did not compose the world port, **When** any `world.*` operation is invoked over HTTP or MCP, **Then** the call fails closed with typed `UNAVAILABLE` and reads nothing.
+
+### User Story 2 - Every surface renders from one stable envelope (Priority: P1)
 
 As a renderer author, I want one stable envelope per operation, served once, so that every surface — browser, terminal, desktop, city embed — answers from the same shapes and renderer parity is a tested contract, not a hope.
 
+**Acceptance Scenarios**:
+
+1. **Given** the graph holds facts across the twenty `geospatial-v1` classes, **When** a caller asks `world.layers.rollup`, **Then** the census counts every class with its estimate kinds, and unreported facts never count as observed.
+2. **Given** any served envelope, **When** a surface reads it, **Then** the envelope echoes its query and names `version: 1`, so renderer parity is a tested contract.
+
+### User Story 3 - An answer never claims more than the graph holds (Priority: P2)
+
 As a steward of honesty, I want every served item to carry its estimate kind, its source and its observation time, and every refusal to be typed, so that an answer never claims more than the graph holds.
 
+**Acceptance Scenarios**:
+
+1. **Given** a fact whose `estimateKind` does not read, **When** any `world.*` operation serves it, **Then** the item carries `unreported`, never `observed`.
+2. **Given** an event whose only time-shaped property is `occurredAt` — the mapping contract's place link, **When** `world.timeline` reads the graph, **Then** the event is not on the timeline, because `occurredAt` never reads as a time.
+
+### User Story 4 - The world model holds places, never people (Priority: P1)
+
 As an ethics steward, I want the world model's line enforced at the served surface: places, assets, events and infrastructure — never people.
+
+**Acceptance Scenarios**:
+
+1. **Given** a node labeled `Person` in the tenant graph, **When** `world.entity.resolve` reaches it through the by-id path, **Then** the call refuses `NOT_FOUND` as an unknown entity and never names the label.
+2. **Given** any `world.*` read, **When** the port reads the graph, **Then** it reads only the world model's own labels: people are not a query type of the world model.
+
+### Edge Cases
+
+- An antimeridian-crossing box is refused, not silently split: west exceeding east is `INVALID_ARGUMENT`, a named limitation of this landing.
+- An empty box answer and an asset with no fixes are the empty answer, never a refusal; an unknown entity is the family's one `NOT_FOUND` case.
+- A fact that does not read — no coordinates, no time, no estimate kind — is served as what it is: absent fields, `unreported` — never as more than the graph holds.
+- The by-id batch read can be pointed at any tenant node; the `Person` guard inspects the returned blob's labels and class declaration and refuses as an unknown entity, so a refusal never leaks the label.
+- An engine read failure surfaces as the SDK typed error, never as an empty envelope.
 
 ## Why a new spec
 
@@ -36,6 +77,14 @@ Non-goals: the geospatial vocabulary and its shapes (medulla, `MEDULLA-GEOSPATIA
 ## Open questions
 
 None. Antimeridian-crossing boxes are a named limitation of this landing (an inverted box is refused); the rollup counts the twenty classes `geospatial-v1` declares and nothing else.
+
+## Assumptions
+
+- The engine serves no spatial method: positioned facts are plain graph facts and the queries are computed client-side (the `ARBORA-FLEET-R084` precedent); when a native spatial index lands in the engine, the port's reads are the seam it replaces.
+- The geospatial vocabulary and shapes are medulla-owned (`MEDULLA-GEOSPATIAL-R001`, `MEDULLA-GEOSPATIAL-R002`); the live-feed convention is scion-sdk-owned (`SCION-SOURCE-INGEST-R018`); this spec owns the served reads only.
+- The rollup censuses the twenty classes `geospatial-v1` declares and nothing else; which connectors are on stays `fleet.catalog`'s answer, never duplicated here.
+- The Phase 5 renderers (`CITY-`, `OVERSTORY-`, `TUIG-`, `AXIL-` tracks) consume these envelopes; their rows land with the Phase 5 specs, and both globe tracks answer from these shapes (locked D1).
+- Ages are derived at read time, never stored; arbora stores nothing and holds no second registry.
 
 ## Delivery mapping
 
