@@ -65,7 +65,7 @@ class Caller:
     delegated: bool = False
     authenticated: bool = True
     effective_scopes: frozenset[str] = frozenset(
-        {"mcp:discover", "source:read", "ontology:propose"}
+        {"mcp:discover", "source:read", "ontology:propose", "kg:read"}
     )
     policy_revision: str = "rev-one"
     request_id: str = "request-one"
@@ -210,3 +210,138 @@ def test_modelling_methods_are_listed_and_pass_codes_through(
     _assert_a_waiting_method_never_reaches_the_engine()
     _assert_codes_pass_through(monkeypatch)
     _assert_pinned_lists_none()
+
+
+#: The engine's ``ExplainFact`` wire answer: asserted, entailed or linked,
+#: with its confidence, proof tree and the source spans at every leaf.
+EXPLANATION: dict[str, Any] = {
+    "status": "asserted",
+    "confidence": 1.0,
+    "proof": {"kind": "fact", "triple": ["cust-9", "customer_of", "acme"]},
+    "spans": [
+        {
+            "term": "cust-9",
+            "source_span": {"file": "doc:1", "start": 12, "end": 18},
+        }
+    ],
+}
+TRIPLE = {"subject": "cust-9", "predicate": "customer_of", "object": "acme"}
+FACT_QUESTION = "why is cust-9 a customer of acme"
+
+
+def _explain_fact_registry(tmp_path: Path) -> Registry:
+    """The registry once the pinned wheel carries ``ExplainFact``."""
+    document = catalog(
+        (method_row("ExplainFact", "kg:read", domain="ingestion"),),
+        (scope_row("kg:read", "domain"),),
+    )
+    exclusions = tmp_path / "explain-exclusions.yaml"
+    exclusions.write_text("exclusions: []\n")
+    ops = load_eg_bindings(catalog=document, exclusions_path=exclusions)
+    assert [op.id for op in ops] == ["eg.ingestion.ExplainFact"]
+    op = ops[0]
+    assert op.verb is Verb.ASK and op.effect is Effect.READ
+    assert op.scopes == frozenset({"kg:read"})
+    return Registry(ops, catalog=document)
+
+
+def _why_projection(registry: Registry, invoke: Any) -> Any:
+    from arbora.api.mcp.verbs import MCPProjection
+    from arbora.core.settings import RuntimeConfig
+    from arbora.observability.state import SubsystemWindows
+
+    return MCPProjection(
+        registry,
+        SimpleNamespace(config=RuntimeConfig()),
+        IntentResolver(),
+        Caller,
+        PolicyGate("none"),
+        invoke,
+        windows=SubsystemWindows(),
+    )
+
+
+@pytest.mark.spec("ARBORA-OPS-R988.3")
+def test_why_resolves_a_fact_to_explain_fact_with_source_spans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.api.mcp.discovery import describe_op
+    from arbora.api.mcp.verbs import dispatch_verb
+    from arbora.api.registry import Surface
+
+    registry = _explain_fact_registry(tmp_path)
+
+    # The intent mapping: a ``why`` fact question resolves to the generated
+    # read, and the read verb reaches it despite the verb difference.
+    resolution = IntentResolver().resolve(
+        "why",
+        FACT_QUESTION,
+        [describe_op(registry["eg.ingestion.ExplainFact"])],
+        scope_ref="scope-1",
+        params=dict(TRIPLE),
+    )
+    assert resolution.op == "eg.ingestion.ExplainFact"
+    assert resolution.preview is False
+
+    received: dict[str, Any] = {}
+
+    async def invoke(op: str, arguments: Any, caller: Any, surface: Any, **kwargs: Any):
+        received.update(op=op, arguments=dict(arguments), surface=surface, **kwargs)
+        return SimpleNamespace(value=EXPLANATION, code="OK", details={})
+
+    projection = _why_projection(registry, invoke)
+    answer = asyncio.run(
+        dispatch_verb(
+            "why",
+            projection,
+            intent=FACT_QUESTION,
+            params=dict(TRIPLE),
+        )
+    )
+    assert received["op"] == "eg.ingestion.ExplainFact"
+    assert received["arguments"] == TRIPLE
+    assert received["surface"] is Surface.MCP
+    assert received["resolved_from_intent"] is True
+    # The answer is the engine explanation, unchanged: status, confidence,
+    # proof tree and the source spans at every leaf.
+    assert answer["result"] == EXPLANATION
+    assert answer["meta"]["resolved_op"] == "eg.ingestion.ExplainFact"
+
+    # The engine pass-through: the call reaches the engine under the caller's
+    # verified claims, and an absent or other-tenant fact arrives as the
+    # engine's own ``FACT_NOT_FOUND``, unchanged.
+    import medulla.generated as generated
+    import medulla.generated._runtime as runtime_ids
+
+    carried = frozenset(generated.METHOD_IDS) | {"ExplainFact"}
+    monkeypatch.setattr(generated, "METHOD_IDS", carried)
+    monkeypatch.setattr(runtime_ids, "METHOD_IDS", carried)
+    runtime = object.__new__(BoundOperationRuntime)
+    runtime._eg_dispatch = dispatch_eg_method
+    op = SimpleNamespace(
+        id="eg.ingestion.ExplainFact",
+        binding=EgMethod(service="ExplainFact", op="ExplainFact"),
+    )
+    client = RecordingClient()
+    assert asyncio.run(runtime.dispatch(op, dict(TRIPLE), context(client))) == 47
+    assert client.sent[0][0] == "ExplainFact"
+    assert client.sent[0][1] == TRIPLE
+    client.error = EngineResponseError("FACT_NOT_FOUND", "no such fact in this tenant")
+    with pytest.raises(EngineRefusal) as refused:
+        asyncio.run(runtime.dispatch(op, dict(TRIPLE), context(client)))
+    assert refused.value.code == "FACT_NOT_FOUND"
+
+    # Fail-closed while the wheel lacks the method: the pinned registry holds
+    # no ``eg.ingestion.ExplainFact``, so no ``why`` intent resolves to it.
+    from arbora.api.ops.registry_factory import get_registry
+
+    pinned = get_registry()
+    assert pinned.get("eg.ingestion.ExplainFact") is None
+    without = IntentResolver().resolve(
+        "why",
+        FACT_QUESTION,
+        [describe_op(pinned["access.check"])],
+        scope_ref="scope-1",
+        params=dict(TRIPLE),
+    )
+    assert without.op != "eg.ingestion.ExplainFact"

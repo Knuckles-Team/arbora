@@ -56,6 +56,10 @@ _EXECUTE_TASK_QUESTION = re.compile(
     r"^\W*how can i execute task\s+(\S+)", re.IGNORECASE
 )
 _EXECUTION_ANSWER_OP = re.compile(r"^eg\.[a-z_]+\.AgentExecutionAnswer$")
+#: ARBORA-OPS-R988.3: a question about one fact is the engine's
+#: ``ExplainFact`` -- asserted, entailed or linked, with its confidence, proof
+#: tree and the source spans at every leaf. Arbora composes none of it.
+_EXPLAIN_FACT_OP = re.compile(r"^eg\.[a-z_]+\.ExplainFact$")
 #: A delegation names the fleet, not an operation word: ``act`` with an intent
 #: that opens with the verb ``delegate`` reaches ``fleet.call`` (ARBORA-FLEET-R052.4.6).
 _DELEGATION = re.compile(r"^\W*delegate\b")
@@ -317,22 +321,9 @@ class IntentResolver:
                 ids,
                 "Discovery results; no operation executed",
             )
-        if verb == "act" and _DELEGATION.search(intent.lower()):
-            delegated = _delegate_route(supplied, descriptors)
-            if delegated is not None:
-                return delegated
-        if verb == "ask" and _AGENT_LIBRARY_QUESTION.search(intent.lower()):
-            library = _agent_library_route(supplied, descriptors)
-            if library is not None:
-                return library
-        if verb == "ask":
-            execution = _execution_answer_route(intent, supplied, descriptors)
-            if execution is not None:
-                return execution
-        if verb == "ask" and graph_question and "text" not in supplied:
-            routed = _graph_question_route(intent, supplied, descriptors)
-            if routed is not None:
-                return routed
+        routed = _routed_resolution(verb, intent, supplied, descriptors, graph_question)
+        if routed is not None:
+            return routed
         if verb == "ask" and not supplied and _nl_visible(descriptors):
             answering = _plain_question_answers(ranked, intent)
             if not answering:
@@ -717,6 +708,31 @@ def _execution_answer_route(
     return None
 
 
+def _fact_question_route(
+    params: Mapping[str, Any],
+    descriptors: Sequence[Descriptor | Mapping[str, Any]],
+) -> Resolution | None:
+    """Route a ``why`` question about one fact to the engine's ``ExplainFact``.
+
+    Only the authorized generated read the caller can see qualifies, so scope
+    and policy filtering already happened. A plain question cannot fill the
+    fact's required fields, so they come back as ``missing_required``; the
+    engine answers with its proof tree and source spans, or with its own
+    ``FACT_NOT_FOUND``.
+    """
+    for item in (_coerce(entry) for entry in descriptors):
+        if item.verb == "ask" and _EXPLAIN_FACT_OP.match(item.id):
+            return Resolution(
+                item.id,
+                params,
+                False,
+                _missing_required(item.params_schema, params),
+                (),
+                "Fact question: the engine's ExplainFact with its proof tree and source spans",
+            )
+    return None
+
+
 def _graph_question_route(
     intent: str,
     params: Mapping[str, Any],
@@ -739,6 +755,57 @@ def _graph_question_route(
         tuple(i.id for i in visible if i.id == "query.uql"),
         "Catalog, lineage or virtual-graph question: answered by the engine planner over its ontology",
     )
+
+
+def _act_route(
+    intent: str,
+    supplied: Mapping[str, Any],
+    descriptors: Sequence[Descriptor | Mapping[str, Any]],
+) -> Resolution | None:
+    """The delegation intent of ``act`` (ARBORA-FLEET-R052.4.6)."""
+    if _DELEGATION.search(intent.lower()):
+        return _delegate_route(supplied, descriptors)
+    return None
+
+
+def _ask_route(
+    intent: str,
+    supplied: Mapping[str, Any],
+    descriptors: Sequence[Descriptor | Mapping[str, Any]],
+    graph_question: bool,
+) -> Resolution | None:
+    """The dedicated routes of ``ask``, in their settled order."""
+    text = intent.lower()
+    if _AGENT_LIBRARY_QUESTION.search(text):
+        library = _agent_library_route(supplied, descriptors)
+        if library is not None:
+            return library
+    execution = _execution_answer_route(intent, supplied, descriptors)
+    if execution is not None:
+        return execution
+    if graph_question and "text" not in supplied:
+        return _graph_question_route(intent, supplied, descriptors)
+    return None
+
+
+def _routed_resolution(
+    verb: str,
+    intent: str,
+    supplied: Mapping[str, Any],
+    descriptors: Sequence[Descriptor | Mapping[str, Any]],
+    graph_question: bool,
+) -> Resolution | None:
+    """The intent's dedicated route, settled before ranking (or ``None``)."""
+    if verb == "act":
+        return _act_route(intent, supplied, descriptors)
+    if verb == "ask":
+        return _ask_route(intent, supplied, descriptors, graph_question)
+    if verb == "why":
+        # ARBORA-OPS-R988.3: a fact question resolves to the engine's
+        # explanation read before ranking; with the method absent (the pinned
+        # wheel) the route never fires and ``why`` behaves as before.
+        return _fact_question_route(supplied, descriptors)
+    return None
 
 
 def _ask_fallback(
