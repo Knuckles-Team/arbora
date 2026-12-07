@@ -15,8 +15,8 @@ from arbora.observer import emit as observer
 @pytest.fixture(autouse=True)
 def _fresh_queue(monkeypatch: pytest.MonkeyPatch) -> None:
     observer._queue = None
-    observer._dropped.clear()
-    drain_module._failed.clear()
+    observer._dropped = None
+    drain_module._failed = None
     import medulla.generated as generated
 
     monkeypatch.setattr(

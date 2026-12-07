@@ -62,7 +62,7 @@ class EventRefused(ValueError):
 
 
 _queue: asyncio.Queue[ObserverEvent] | None = None
-_dropped: Counter[str] = Counter()
+_dropped: Counter[str] | None = None
 #: The loop the drain task runs on; an event emitted from another thread crosses to it.
 _drain_loop: asyncio.AbstractEventLoop | None = None
 
@@ -116,9 +116,17 @@ def events() -> asyncio.Queue[ObserverEvent]:
     return _queue
 
 
+def _drop_counter() -> Counter[str]:
+    """The drop counter, created on first drop so import leaves no mutable state."""
+    global _dropped
+    if _dropped is None:
+        _dropped = Counter()
+    return _dropped
+
+
 def dropped_total(kind: str) -> int:
     """``arbora_observer_dropped_total`` for one kind."""
-    return _dropped[kind]
+    return 0 if _dropped is None else _dropped[kind]
 
 
 def _verified_tenant() -> str:
@@ -176,6 +184,6 @@ def _put(event: ObserverEvent) -> bool:
     try:
         events().put_nowait(event)
     except asyncio.QueueFull:
-        _dropped[event.kind.value] += 1
+        _drop_counter()[event.kind.value] += 1
         return False
     return True
