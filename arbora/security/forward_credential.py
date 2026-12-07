@@ -10,7 +10,6 @@ caller's own token is never forwarded.
 from __future__ import annotations
 
 import secrets
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,8 +24,21 @@ FORWARD_JWKS_PATH = "/.well-known/arbora-forward-jwks.json"
 EXCHANGE_LABEL = "agent:fleet-forward"
 MAX_TTL_SECONDS = 60
 ISSUER = "arbora"
-_KEY_LOCK = threading.Lock()
-_KEY: list[Any] = []
+
+
+def _build_signing_key() -> Any:
+    """One process-wide RSA signing key, built once at import (no lock, no race)."""
+    from joserfc.jwk import RSAKey
+
+    return RSAKey.generate_key(
+        2048, parameters={"use": "sig", "alg": "RS256"}, auto_kid=True
+    )
+
+
+#: Built at import so the first credential pays no keygen and import leaves no
+#: lock-guarded mutable state behind (ARBORA-HOST-R039.13). An RSAKey is immutable
+#: for the process's life, so this is not run-time state.
+_KEY: Any = _build_signing_key()
 
 
 class ForwardRefused(PermissionError):
@@ -65,16 +77,7 @@ def forward_ttl_seconds() -> int:
 
 def process_signing_key() -> Any:
     """The process's own RSA key, made once; its public half verifies assertions."""
-    from joserfc.jwk import RSAKey
-
-    with _KEY_LOCK:
-        if not _KEY:
-            _KEY.append(
-                RSAKey.generate_key(
-                    2048, parameters={"use": "sig", "alg": "RS256"}, auto_kid=True
-                )
-            )
-        return _KEY[0]
+    return _KEY
 
 
 def public_jwks() -> dict[str, Any]:

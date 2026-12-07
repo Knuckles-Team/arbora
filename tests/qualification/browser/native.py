@@ -47,8 +47,8 @@ def require_installed() -> dict[str, str]:
     for package, module, expected in (
         ("arbora", "arbora", None),
         ("medulla", "medulla", "3.3.5"),
-        ("meristem", "meristem", "6.0.0"),
-        ("scion-sdk", "scion_sdk", "0.13.2"),
+        ("meristem", "meristem", "6.0.2"),
+        ("scion-sdk", "scion_sdk", "0.15.1"),
         ("overstory", "overstory", None),
     ):
         loaded = importlib.import_module(module)
