@@ -477,17 +477,18 @@ class VaultBackend(SecretsBackend):
 # ---------------------------------------------------------------------------
 
 
-_read_observers: list[Callable[[str], None]] = []
+_read_observers: tuple[Callable[[str], None], ...] = ()
 
 
 def register_read_observer(observer: Callable[[str], None]) -> None:
     """Report each credential read, by key and never by value, to ``observer`` (once)."""
+    global _read_observers
     if observer not in _read_observers:
-        _read_observers.append(observer)
+        _read_observers = (*_read_observers, observer)
 
 
 def _audit_read(key: str) -> None:
-    for observer in tuple(_read_observers):
+    for observer in _read_observers:
         try:
             observer(key)
         except Exception:  # an audit sink never fails a read
