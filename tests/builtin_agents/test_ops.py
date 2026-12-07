@@ -2,19 +2,34 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from arbora.api.invoke.steps import require_scopes, validate_params
+from arbora.api.invoke.steps import VerifiedCaller, require_scopes, validate_params
 from arbora.api.ops import builtin_agents
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Effect
+from arbora.security.operation_result import OpError
 from tests.api.test_agent_library_ops import _context
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R005")
 
 _OP = builtin_agents.operations()[0]
+
+
+def _caller(scopes: frozenset[str]) -> VerifiedCaller:
+    """One verified service caller carrying exactly ``scopes``."""
+    return VerifiedCaller(
+        principal="svc-builtin-test",
+        tenant="tenant:one",
+        effective_scopes=scopes,
+        engine_claims={},
+        principal_kind="service",
+        authenticated=True,
+        delegated=False,
+        credential_kind="bearer",
+        policy_revision="p1",
+        request_id="request:builtin-agents",
+    )
 
 
 @pytest.mark.spec("ARBORA-BUILTIN-R005")
@@ -65,24 +80,25 @@ async def test_the_handler_returns_agents_and_templates_by_tier() -> None:
 def test_a_caller_without_the_read_scope_is_refused_before_the_handler() -> None:
     # The pipeline runs require_scopes in its authority step before any
     # effect, so an unscoped caller never reaches the handler body.
-    unscoped = SimpleNamespace(effective_scopes=frozenset())
-    refusal = require_scopes(_OP, unscoped)
+    refusal = require_scopes(_OP, _caller(frozenset()))
     assert refusal is not None
     assert refusal.code == "SCOPE_REQUIRED"
     assert refusal.details == {"missing_scopes": ["agent:library-read"]}
 
-    scoped = SimpleNamespace(effective_scopes=frozenset({"agent:library-read"}))
-    assert require_scopes(_OP, scoped) is None
+    assert require_scopes(_OP, _caller(frozenset({builtin_agents.READ_SCOPE}))) is None
 
 
 @pytest.mark.spec("ARBORA-BUILTIN-R005")
 def test_an_out_of_range_tier_is_refused() -> None:
     for tier in (0, 4):
         outcome = validate_params(_OP, {"tier": tier}, None)
+        assert isinstance(outcome, OpError)
         assert outcome.code == "INVALID_ARGUMENT"
-        assert outcome.details["fields"] == ["tier"]
+        assert outcome.details == {"fields": ["tier"]}
     # No filter and a valid tier validate through the params model.
     default = validate_params(_OP, {}, None)
+    assert isinstance(default, builtin_agents.ListParams)
     assert default.tier is None
     valid = validate_params(_OP, {"tier": 2}, None)
+    assert isinstance(valid, builtin_agents.ListParams)
     assert valid.tier == 2
