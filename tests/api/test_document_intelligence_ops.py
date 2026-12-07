@@ -261,6 +261,154 @@ def _why_projection(registry: Registry, invoke: Any) -> Any:
     )
 
 
+@pytest.mark.spec("ARBORA-OPS-R988.4")
+def test_drain_control_and_link_revocation_preview_first_and_pass_refusals_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.api.invoke.pipeline_authority import _plan_gated
+
+    # The engine's served shape: the drain controls beside each other under
+    # their task scope, and the revocation beside its approval sibling.
+    document = catalog(
+        (
+            method_row(
+                "StartSourceDrain",
+                "task:enqueue",
+                domain="coordination",
+                mutates=True,
+                replay_class="OperationIdentity",
+            ),
+            method_row("SourceDrainStatus", "task:enqueue", domain="coordination"),
+            method_row(
+                "SourceDrainControl",
+                "task:enqueue",
+                domain="coordination",
+                mutates=True,
+                replay_class="OperationIdentity",
+            ),
+            method_row(
+                "RevokeEntityLink",
+                "graph:write",
+                domain="query",
+                mutates=True,
+                replay_class="OperationIdentity",
+            ),
+        ),
+        (
+            scope_row("task:enqueue", "domain"),
+            scope_row("graph:write", "domain"),
+        ),
+    )
+    exclusions = tmp_path / "drain-exclusions.yaml"
+    exclusions.write_text("exclusions: []\n")
+    ops = load_eg_bindings(catalog=document, exclusions_path=exclusions)
+    by_id = {op.id: op for op in ops}
+    assert by_id["eg.coordination.SourceDrainStatus"].verb is Verb.ASK
+    assert by_id["eg.coordination.SourceDrainStatus"].effect is Effect.READ
+    # A method that changes state is not ``ask``, and preview-first applies:
+    # an intent-resolved write is plan-gated before it runs.
+    for op_id in (
+        "eg.coordination.StartSourceDrain",
+        "eg.coordination.SourceDrainControl",
+        "eg.query.RevokeEntityLink",
+    ):
+        op = by_id[op_id]
+        assert op.verb is Verb.WRITE and op.effect is Effect.WRITE
+        assert op.idempotency is Idempotency.KEY_REQUIRED
+        assert _plan_gated(op, True, False) is True
+
+    # The refusals pass through unchanged: a refused transition leaves the
+    # drain unchanged (one send, the engine's own code, no retry).
+    import medulla.generated as generated
+    import medulla.generated._runtime as runtime_ids
+
+    carried = frozenset(generated.METHOD_IDS) | {
+        "StartSourceDrain",
+        "SourceDrainStatus",
+        "SourceDrainControl",
+        "RevokeEntityLink",
+    }
+    monkeypatch.setattr(generated, "METHOD_IDS", carried)
+    monkeypatch.setattr(runtime_ids, "METHOD_IDS", carried)
+    runtime = object.__new__(BoundOperationRuntime)
+    runtime._eg_dispatch = dispatch_eg_method
+    for method, params, code in (
+        (
+            "SourceDrainControl",
+            {"drain_id": "drain:1", "action": "pause"},
+            "DRAIN_UNKNOWN",
+        ),
+        (
+            "SourceDrainControl",
+            {"drain_id": "drain:1", "action": "cancel"},
+            "TRANSITION_REFUSED",
+        ),
+        (
+            "RevokeEntityLink",
+            {
+                "left": {"application": "a", "entity_id": "1"},
+                "right": {"application": "b", "entity_id": "2"},
+                "reason": "wrong pair",
+            },
+            "LINK_NOT_FOUND",
+        ),
+        (
+            "SourceDrainControl",
+            {"drain_id": "", "action": "resume"},
+            "INVALID_ARGUMENT",
+        ),
+    ):
+        client = RecordingClient()
+        client.error = EngineResponseError(code, "the engine refused")
+        op = SimpleNamespace(
+            id=(
+                "eg.query.RevokeEntityLink"
+                if method == "RevokeEntityLink"
+                else f"eg.coordination.{method}"
+            ),
+            binding=EgMethod(service=method, op=method),
+        )
+        with pytest.raises(EngineRefusal) as refused:
+            asyncio.run(runtime.dispatch(op, params, context(client)))
+        assert refused.value.code == code
+        assert len(client.sent) == 1
+        assert client.sent[0][0] == method
+    assert all(
+        code in ENGINE_ERRORS
+        for code in (
+            "DRAIN_UNKNOWN",
+            "TRANSITION_REFUSED",
+            "LINK_NOT_FOUND",
+            "INVALID_ARGUMENT",
+        )
+    )
+
+    # The pinned registry lists none of the four while the wheel lacks them,
+    # and arbora adds no per-question operation of its own.
+    from arbora.api.ops.registry_factory import get_registry
+
+    pinned = get_registry()
+    assert all(
+        pinned.get(op_id) is None
+        for op_id in (
+            "eg.coordination.StartSourceDrain",
+            "eg.coordination.SourceDrainStatus",
+            "eg.coordination.SourceDrainControl",
+            "eg.query.RevokeEntityLink",
+        )
+    )
+    assert not any(
+        op.id.rsplit(".", 1)[1]
+        in (
+            "StartSourceDrain",
+            "SourceDrainStatus",
+            "SourceDrainControl",
+            "RevokeEntityLink",
+        )
+        for op in pinned
+    )
+
+
 @pytest.mark.spec("ARBORA-OPS-R988.3")
 def test_why_resolves_a_fact_to_explain_fact_with_source_spans(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
