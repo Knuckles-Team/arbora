@@ -39,6 +39,7 @@ States are `SPECIFIED`, `LANDED`, and `VERIFIED`. The generator sets them. See t
 |---|---|---|
 | [`a2a/spec.md`](a2a/spec.md) | `ARBORA-A2A` | `ARBORA-A2A-R001`–`R021` (defined in [requirements.md](a2a/requirements.md)) |
 | [`adaptive-capacity/spec.md`](adaptive-capacity/spec.md) | `ARBORA-CAPACITY-001` | `ARBORA-CAPACITY-R001`–`R002` |
+| [`catalog-projection/spec.md`](catalog-projection/spec.md) | `ARBORA-CATALOG-PROJECTION` | `ARBORA-CATALOG-PROJECTION-R001`–`R007` (defined in [requirements.md](catalog-projection/requirements.md)) |
 | [`conversational-acp-gateway/spec.md`](conversational-acp-gateway/spec.md) | `ARBORA-ACP-001` | `ARBORA-ACP-R001` |
 | [`data-and-market-projections/spec.md`](data-and-market-projections/spec.md) | `ARBORA-DATA-MARKET-001` | `ARBORA-DATA-MARKET-R001`–`R006` |
 | [`dependency-ordered-release/spec.md`](dependency-ordered-release/spec.md) | `ARBORA-RELEASE-001` | `RL-01`–`RL-07` (defined in [requirements.md](dependency-ordered-release/requirements.md) as `ARBORA-RELEASE-R001`–`R003`) |
@@ -81,6 +82,7 @@ bootstrap skill, together with the [SDD full lifecycle](https://github.com/Knuck
 - [`ARBORA-ACCEPTANCE`](acceptance-evidence-freeze/spec.md) — evidence acceptance freeze
 - [`ARBORA-CAPACITY`](adaptive-capacity/spec.md) — Adaptive capacity control
 - [`ARBORA-ACP`](conversational-acp-gateway/spec.md) — Conversational ACP gateway session projection and policy
+- [`ARBORA-CATALOG-PROJECTION`](catalog-projection/spec.md) — Shell-native catalog projection: live namespace listing, ranked search, and a cross-platform tools CLI over served operations
 - [`ARBORA-DATA-MARKET`](data-and-market-projections/spec.md) — Schema context, source admission, and finance projection
 - [`ARBORA-RELEASE`](dependency-ordered-release/spec.md) — Dependency-ordered, digest-pinned GraphOS rollout
 - [`ARBORA-FLEET`](fleet-catalog-and-tools/spec.md) — Fleet catalog, intent tools, and policy safe reload
