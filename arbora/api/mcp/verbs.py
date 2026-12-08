@@ -18,6 +18,7 @@ from arbora.api.mcp.discovery import (
     find_visible,
     visible_ops,
 )
+from arbora.api.mcp.resolve import _READ_VERBS
 from arbora.api.registry import Invoke
 from arbora.observability.state import SubsystemWindows
 
@@ -232,6 +233,28 @@ def _candidate_list(
     )
 
 
+async def _visible_for(
+    verb: str, projection: MCPProjection, caller: Any
+) -> tuple[Any, ...]:
+    """The visible op set for one verb.
+
+    ARBORA-OPS-R988.3: a question about one fact resolves to the engine's
+    ``ExplainFact`` read, which the verb filter would hide from ``why``; the
+    read ops join the visible set. The resolver's pool still ranks only ``why``
+    ops, so nothing else about ``why`` changes.
+    """
+    visible = await visible_ops(
+        projection.registry, caller, projection.policy_gate, verb=verb
+    )
+    if verb != "why":
+        return visible
+    asking = await visible_ops(
+        projection.registry, caller, projection.policy_gate, verb="ask"
+    )
+    seen = {item.id for item in visible}
+    return (*visible, *(item for item in asking if item.id not in seen))
+
+
 async def _resolve_op(
     verb: str,
     projection: MCPProjection,
@@ -256,9 +279,7 @@ async def _resolve_op(
             _refusal("INVALID_ARGUMENT", projection, caller, verb),
         )
     try:
-        visible = await visible_ops(
-            projection.registry, caller, projection.policy_gate, verb=verb
-        )
+        visible = await _visible_for(verb, projection, caller)
     except PolicyUnavailable:
         return (
             "",
@@ -357,6 +378,22 @@ async def invoke_and_render(
     return _envelope(outcome.value, projection.registry, meta=meta)
 
 
+def _verb_matches(verb: str, selected: Any, resolution: Any) -> bool:
+    """Whether the resolved op may run under the verb.
+
+    ARBORA-OPS-R988.3: an intent-resolved read verb reaches a read op (``why``
+    resolves a fact question to the engine's ``ask`` explanation). A direct
+    call keeps the strict verb check.
+    """
+    if selected.verb.value == verb:
+        return True
+    return (
+        resolution is not None
+        and selected.verb.value in _READ_VERBS
+        and verb in _READ_VERBS
+    )
+
+
 async def _dispatch_resolved_op(
     verb: str,
     projection: MCPProjection,
@@ -375,7 +412,7 @@ async def _dispatch_resolved_op(
     selected = projection.registry.get(op)
     if selected is None:
         return _refusal("UNKNOWN_OP", projection, caller, op)
-    if selected.verb.value != verb:
+    if not _verb_matches(verb, selected, resolution):
         return _refusal("VERB_MISMATCH", projection, caller, op)
     if not execute:
         return _envelope(

@@ -298,3 +298,71 @@ def test_canonical_url_drops_tracking_and_fragments() -> None:
         research.canonical_url("HTTPS://Ex.org/a/?b=1&utm_medium=z#f")
         == "https://ex.org/a?b=1"
     )
+
+
+@pytest.mark.spec("ARBORA-OPS-R067.4")
+async def test_the_writer_commits_pages_under_the_registered_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each backend's pages commit under that connector's registered contract."""
+    from arbora.api.domain.fleet.conformance import DeployedPack
+    from arbora.fleet.declarations import Declarations
+
+    submitted: list[Any] = []
+
+    class Receipt:
+        affected_count = 1
+        relationship_count = 0
+
+    class Ingest:
+        def __init__(self, _transport: Any) -> None:
+            pass
+
+        async def submit(self, binding: Any, changes: Any) -> Receipt:
+            submitted.append((binding, changes))
+            return Receipt()
+
+    monkeypatch.setattr("scion_sdk.ingest.KnowledgeIngest", Ingest)
+    declarations = Declarations()
+    declarations.remember_deployed(
+        research.WEBARCHIVER_SERVER, DeployedPack(7, "a" * 64, {})
+    )
+    declarations.remember_deployed(
+        research.ARCHIVEBOX_SERVER, DeployedPack(9, "b" * 64, {})
+    )
+    writer = research.SourceIngestWriter(object(), declarations)
+
+    def page_doc(backend: str) -> research.IngestedDocument:
+        url = f"https://{backend}.example/p"
+        page = research.WebPage(
+            url=url,
+            canonical_url=url,
+            title="A",
+            text="body",
+            backend=backend,
+            fetched_at="2026-01-01T00:00:00+00:00",
+        )
+        hit = research.SearchHit(
+            url=url, canonical_url=url, title="A", snippet="", engine="bing", rank=1
+        )
+        return research.IngestedDocument(
+            document_id=f"web:{backend}", page=page, hit=hit
+        )
+
+    receipt = await writer.commit([page_doc("webarchiver"), page_doc("archivebox")])
+    assert receipt == {"affected": 2, "relationships": 0}
+    by_connector = {binding.connector: binding for binding, _ in submitted}
+    assert set(by_connector) == {
+        research.WEBARCHIVER_SERVER,
+        research.ARCHIVEBOX_SERVER,
+    }
+    web = by_connector[research.WEBARCHIVER_SERVER]
+    assert web.stream == research.PAGE_STREAM
+    assert web.contract_iri == f"contract:{research.WEBARCHIVER_SERVER}"
+    assert web.contract_digest == "a" * 64
+    assert web.contract_revision == "7"
+    box = by_connector[research.ARCHIVEBOX_SERVER]
+    assert box.contract_iri == f"contract:{research.ARCHIVEBOX_SERVER}"
+    assert box.contract_digest == "b" * 64
+    assert box.contract_revision == "9"
+    assert all(changes.documents for _, changes in submitted)

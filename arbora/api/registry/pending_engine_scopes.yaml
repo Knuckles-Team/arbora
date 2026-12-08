@@ -10,6 +10,7 @@ pending_engine_scopes:
   - knowledge:approve
   - knowledge:curate
   - knowledge:flag
+  - ontology:propose
   - participant:read
   - participant:write
   - process:approve
