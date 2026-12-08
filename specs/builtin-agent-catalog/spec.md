@@ -8,6 +8,7 @@ publishes each bot's rank, category, description and install count.
 ## Delivery mapping
 
 Component: Built-in agent catalog
+Part: arbora.host — Host Composition
 
 Depends-on: `ARBORA-HOST-R008.1001` (default fleet agent registration),
 `ARBORA-OPS-R912` (agent library and prompt-library operations),
