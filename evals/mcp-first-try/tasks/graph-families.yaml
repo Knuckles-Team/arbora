@@ -374,6 +374,16 @@ tasks:
     op: ontology.objects.get
     params_match: {}
   budget: 3
+- id: ontology-portable
+  area: graph
+  family: ontology.portable
+  prompt: 'Send one schema source''s stored documents back in the interchange form. For example: send this
+    schema source out in the portable form.'
+  expect:
+    kind: op_call
+    op: ontology.portable.export
+    params_match: {}
+  budget: 3
 - id: ontology-schema
   area: graph
   family: ontology.schema

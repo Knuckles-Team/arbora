@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.ops import workstreams as ws
 from tests.api._served_support import (
     TENANT,
     TENANT_TWO,
@@ -143,3 +144,86 @@ def _run(awaitable: Any) -> Any:
     except StopIteration as done:
         return done.value
     raise AssertionError("the in-memory graph suspended")
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R019")
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R019.3")
+def test_first_attach_after_index_holds_the_code_line_and_a_repeat_does_not(
+    two_tenant_served: TwoTenants,  # noqa: F811
+) -> None:
+    graph = Graph()
+    #: The tenants whose fixture repository is indexed.
+    indexed: set[str] = set()
+
+    def engine(method: str) -> Any:
+        async def send(params: dict[str, Any], _principal: str) -> Any:
+            return await graph.send(None, method, params)
+
+        return lambda params, principal: _run(send(params, principal))
+
+    def index_repository(params: dict[str, Any], principal: str) -> Any:
+        indexed.add(TENANT)
+        return None
+
+    def code_navigation(params: dict[str, Any], principal: str) -> Any:
+        assert params == {"action": "nav", "limit": 1}
+        # The engine answers per the verified caller's own tenant scope.
+        claims = getattr(two_tenant_served.client, "verified_claims", None)
+        tenant = claims.get("tenant") if isinstance(claims, dict) else None
+        if tenant not in indexed:
+            return {"items": []}
+        return {
+            "items": [
+                {
+                    "symbol": "handle_attach",
+                    "path": "arbora/api/ops/workstreams.py",
+                    "line": 264,
+                    "kind": "function",
+                }
+            ]
+        }
+
+    handlers = {
+        method: engine(method)
+        for method in (
+            "GetNodePropertiesBatch",
+            "AddNode",
+            "AddEdge",
+            "CompareAndSetNodeFields",
+            "GetPredecessors",
+            "GetNodesByLabel",
+        )
+    }
+    handlers["IndexRepository"] = index_repository
+    handlers["CodeNavigation"] = code_navigation
+    two_tenant_served.route(handlers)
+
+    # The fixture repository is indexed for the first tenant only.
+    handlers["IndexRepository"](
+        {"repository": "fixture-repo"}, two_tenant_served.actors[TENANT].actor_id
+    )
+
+    one = two_tenant_served.mcp(TENANT)
+    attach = {
+        "harness": "claude-code",
+        "harness_session_id": "cc-1",
+        "workspace_root": ROOT,
+    }
+    first = one("write", "workstream.attach", attach, idempotency_key="k-code-first")
+    assert first["ok"] is True, json.dumps(first)[:1500]
+    context = first["result"]["value"]["context"]
+    assert context["code_graph"] == ws.CODE_GRAPH_LINE
+    for name in ("eg.query.CodeContext", "eg.query.CodeNavigation", "query.uql"):
+        assert name in context["code_graph"]
+
+    repeat = one("write", "workstream.attach", attach, idempotency_key="k-code-repeat")
+    assert repeat["ok"] is True, json.dumps(repeat)[:1500]
+    assert repeat["result"]["value"]["status"] == "already_attached"
+    assert repeat["result"]["value"]["context"] == {}
+
+    # A second tenant with no index gets no line.
+    two = two_tenant_served.mcp(TENANT_TWO)
+    foreign = two("write", "workstream.attach", attach, idempotency_key="k-code-two")
+    assert foreign["ok"] is True, json.dumps(foreign)[:1500]
+    assert foreign["result"]["value"]["status"] == "attached"
+    assert "code_graph" not in foreign["result"]["value"]["context"]

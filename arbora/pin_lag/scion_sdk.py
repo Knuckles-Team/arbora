@@ -20,9 +20,11 @@ from arbora.pin_lag.unavailable import PinLagUnavailable
 __all__ = [
     "CSV_PREVIEW_SYMBOL",
     "FORECAST_SYMBOLS",
+    "INTERCHANGE_SYMBOL",
     "SCM_LISTING_SYMBOL",
     "require_csv_preview",
     "require_forecast",
+    "require_interchange",
     "require_scm_event_listing",
 ]
 
@@ -80,4 +82,30 @@ def require_forecast() -> ModuleType:
     for name in FORECAST_SYMBOLS:
         if not hasattr(module, name):
             raise PinLagUnavailable(f"scion_sdk.finance.forecast.{name}")
+    return module
+
+
+INTERCHANGE_SYMBOL = "scion_sdk.ontology.interchange"
+
+#: The codec entry points of the portable ontology interchange (R936.1):
+#: ``from_portable`` converts the portable JSON or YAML document to OWL Turtle
+#: and ``to_portable`` converts it back, each with the loss report.
+INTERCHANGE_CALLS = ("from_portable", "to_portable")
+
+
+def require_interchange() -> ModuleType:
+    """The SDK portable ontology codec (``SCION-CONNECTOR-CONTROL-R936.1``), or refuse.
+
+    The pinned SDK release lacks ``scion_sdk.ontology.interchange``; every
+    Arbora use of the codec goes through this guard, so an operation refuses
+    ``UNAVAILABLE`` naming the module or the missing entry point until the SDK
+    re-pin carries it, and nothing falls back to a local stand-in.
+    """
+    try:
+        module = importlib.import_module(INTERCHANGE_SYMBOL)
+    except ImportError:
+        raise PinLagUnavailable(INTERCHANGE_SYMBOL) from None
+    for name in INTERCHANGE_CALLS:
+        if not callable(getattr(module, name, None)):
+            raise PinLagUnavailable(f"{INTERCHANGE_SYMBOL}.{name}")
     return module
