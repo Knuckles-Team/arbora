@@ -77,7 +77,12 @@ def test_fresh_store_accepts_all_arbora_content(tmp_path: Path) -> None:
                 [
                     sys.executable,
                     "-m",
-                    "arbora.deployment.production_ops",
+                    # The dispatch entry point: production_ops.main needs a host, so
+                    # the one-shot CLI (which owns the ProcessHost and the __main__
+                    # guard) is the module that runs as a command. Running
+                    # arbora.deployment.production_ops as -m imports it and exits 0
+                    # with no report (120c2ad76 moved the entry point here).
+                    "arbora.mcp_server.production_ops_cli",
                     "provision-semantic-content",
                     "--served-url",
                     "http://127.0.0.1:18765/mcp",
