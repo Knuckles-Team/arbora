@@ -88,4 +88,5 @@ None. Antimeridian-crossing boxes are a named limitation of this landing (an inv
 
 ## Delivery mapping
 
+Part: arbora.world.queries — Served world queries
 Component: arbora served operations, world-query family. Surfaces: HTTP invoke pipeline and MCP `ask` verb through the one registry.
