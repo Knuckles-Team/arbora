@@ -50,6 +50,7 @@ States are `SPECIFIED`, `LANDED`, and `VERIFIED`. The generator sets them. See t
 | [`identity-access/spec.md`](identity-access/spec.md) | `ARBORA-IDENTITY-001` | `IA-01`–`IA-16` (defined in [requirements.md](identity-access/requirements.md) as `ARBORA-IDENTITY-R001`–`R024`) |
 | [`messaging-channel-supervision/spec.md`](messaging-channel-supervision/spec.md) | `ARBORA-MESSAGING-001` | `MSG-01`–`MSG-06` (defined in [requirements.md](messaging-channel-supervision/requirements.md) as `ARBORA-MESSAGING-R001`–`R006`) |
 | [`portable-deployment/spec.md`](portable-deployment/spec.md) | `ARBORA-DEPLOY-001` | `ARBORA-DEPLOY-R001`–`R015` |
+| [`programmatic-tool-execution/spec.md`](programmatic-tool-execution/spec.md) | `ARBORA-PTE` | `ARBORA-PTE-R001`–`R006` (defined in [requirements.md](programmatic-tool-execution/requirements.md)) |
 | [`public-ingress-identity/spec.md`](public-ingress-identity/spec.md) | `ARBORA-INGRESS-001` | `IN-01`–`IN-06` (defined in [requirements.md](public-ingress-identity/requirements.md) as `ARBORA-INGRESS-R001`) |
 
 Each directory's `requirements.md` is the authoritative definition of its requirement IDs; each
@@ -87,6 +88,7 @@ bootstrap skill, together with the [SDD full lifecycle](https://github.com/Knuck
 - [`ARBORA-HARNESS-PLUGINS`](harness-plugins/spec.md) — Coding harness plugins generated from the registry
 - [`ARBORA-HOST`](host-composition-boundary/spec.md) — GraphOS host composition and ownership boundary
 - [`ARBORA-OPS`](hosted-api-operations/spec.md) — Hosted API and intent operations
+- [`ARBORA-PTE`](programmatic-tool-execution/spec.md) — Programmatic tool execution: one operation runs caller program text over the caller's admitted tools
 - [`ARBORA-IDENTITY`](identity-access/spec.md) — ACCESS — identity, authorization, and access operations
 - [`ARBORA-MCP-RESOURCES`](mcp-resource-publication-reconciliation/spec.md) — MCP resource/template publication reconciliation
 - [`ARBORA-MESSAGING`](messaging-channel-supervision/spec.md) — Messaging channel supervision lifecycle
