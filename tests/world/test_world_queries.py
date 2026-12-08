@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 
@@ -43,7 +45,7 @@ def test_haversine_distance_matches_the_great_circle() -> None:
 def test_track_orders_fixes_by_observed_time() -> None:
     early = ("fix:b:1", {"observedAt": 1733443200, "fixSequence": 2})
     late = ("fix:a:1", {"observedAt": 1733443260, "fixSequence": 1})
-    untimed = ("fix:c:1", {})
+    untimed: tuple[str, dict[str, int]] = ("fix:c:1", {})
     ordered = sorted([late, untimed, early], key=queries.fix_order)
     # The observed time is primary; an untimed fix sorts last, by id.
     assert [node_id for node_id, _ in ordered] == ["fix:b:1", "fix:a:1", "fix:c:1"]
@@ -97,7 +99,7 @@ def test_timeline_sorts_and_windows() -> None:
 
 @pytest.mark.spec("ARBORA-WORLD-R006")
 def test_rollup_counts_every_class_and_estimates() -> None:
-    rows = {
+    rows: dict[str, list[tuple[str, Mapping[str, Any]]]] = {
         "Fix": [
             ("f1", {"estimateKind": "observed", "observedAt": 1733443200}),
             ("f2", {}),

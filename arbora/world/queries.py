@@ -12,7 +12,7 @@ as more than the graph holds (ARBORA-WORLD-R008).
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -226,7 +226,7 @@ def item_of(node_id: str, label: str, properties: Mapping[str, Any]) -> dict[str
 
 
 def rollup_of(
-    rows_by_class: Mapping[str, list[tuple[str, Mapping[str, Any]]]],
+    rows_by_class: Mapping[str, Sequence[tuple[str, Mapping[str, Any]]]],
 ) -> list[dict[str, Any]]:
     """The census: one layer per geospatial class, counted honestly.
 

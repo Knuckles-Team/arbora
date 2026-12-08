@@ -108,7 +108,7 @@ ENVELOPES = {
     "world.entity.resolve": RESOLVE_ENVELOPE,
 }
 
-PARAMS = {
+PARAMS: dict[str, dict[str, Any]] = {
     "world.bbox": {"west": 13.0, "south": 52.0, "east": 14.0, "north": 53.0},
     "world.nearby": {"latitude": 52.52, "longitude": 13.405, "radius_km": 50.0},
     "world.track": {"asset": "D-ABCD"},
