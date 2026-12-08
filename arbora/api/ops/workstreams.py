@@ -9,6 +9,7 @@ never the workspace root.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
 from collections.abc import Callable, Mapping
@@ -19,6 +20,7 @@ from typing import Any, Protocol
 import msgpack
 from pydantic import Field
 
+from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.engine_calls import decode, engine_send
@@ -37,6 +39,15 @@ READ_SCOPE = "workstream:read"
 WRITE_SCOPE = "workstream:write"
 #: The attach context is bounded so a hook can inject it directly.
 CONTEXT_BYTES = 4096
+#: The code-graph probe waits at most this long; a slow engine never blocks attach.
+CODE_PROBE_TIMEOUT_MS = 300
+#: The one line the first attach context carries when the caller's scope holds a
+#: code graph (ARBORA-HARNESS-PLUGINS-R019.1): it names the code-intelligence
+#: reads and stays within 160 bytes.
+CODE_GRAPH_LINE = (
+    "Code graph present: eg.query.CodeContext for callers and impact, "
+    "eg.query.CodeNavigation for definitions, query.uql for search and paths."
+)
 _NAME = r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$"
 _LAST = "last_checkpoint"
 #: The session tool set of one workstream is bounded; the most recent entries stay.
@@ -248,17 +259,51 @@ def _clock_ms() -> int:
     return int(time.time() * 1000)
 
 
-def _context_of(workstream: Mapping[str, Any], others: list[str]) -> dict[str, Any]:
+def _code_graph_entry(code_graph: str) -> dict[str, str]:
+    """The code-graph entry of the attach context; present only with a line."""
+    return {"code_graph": code_graph} if code_graph else {}
+
+
+def _context_of(
+    workstream: Mapping[str, Any], others: list[str], code_graph: str = ""
+) -> dict[str, Any]:
     context = {
         _LAST: workstream.get(_LAST, ""),
         "open_run_ids": list(workstream.get("open_run_ids", ())),
         "attached_sessions": others,
     }
+    context.update(_code_graph_entry(code_graph))
     text = repr(context)
     if len(text.encode()) > CONTEXT_BYTES:
         context[_LAST] = str(context[_LAST])[: max(0, CONTEXT_BYTES // 2)]
         context["attached_sessions"] = others[:16]
     return context
+
+
+async def code_graph_line(context: Any) -> str:
+    """The one line the first attach context carries when a code graph exists.
+
+    The probe reads the served ``CodeNavigation`` with one item: a non-empty
+    answer means the caller's scope holds an indexed symbol
+    (ARBORA-HARNESS-PLUGINS-R019.1). A denial, a timeout or an engine without
+    the method makes the probe return no line
+    (ARBORA-HARNESS-PLUGINS-R019.2): the line is no oracle for what exists, and
+    a failed read never blocks the attach. The error goes to the trace, never
+    to the context.
+    """
+    try:
+        payload = await asyncio.wait_for(
+            engine_send(context, "CodeNavigation", {"action": "nav", "limit": 1}),
+            CODE_PROBE_TIMEOUT_MS / 1000,
+        )
+    except (OperationRefused, EngineRefusal, TimeoutError):
+        # An engine refusal, a denial or a timeout: the probe answers no line.
+        return ""
+    answer = decode(payload)
+    items = answer.get("items") if isinstance(answer, Mapping) else None
+    if isinstance(items, (list, tuple)) and items:
+        return CODE_GRAPH_LINE
+    return ""
 
 
 async def handle_attach(
@@ -319,7 +364,11 @@ async def handle_attach(
         "attached_at_ms": now,
         "detached_at_ms": 0,
     }
+    code_graph = ""
     if existing is None:
+        # The first attach of a new harness session learns the code reads;
+        # a failed probe never blocks the attach (ARBORA-HARNESS-PLUGINS-R019.2).
+        code_graph = await code_graph_line(context)
         await engine_send(
             context,
             "AddNode",
@@ -374,7 +423,7 @@ async def handle_attach(
         "value": {
             "workstream": key,
             "status": "attached",
-            "context": _context_of(workstream, others),
+            "context": _context_of(workstream, others, code_graph),
             **await _restored_tools(context, workstream),
         }
     }
@@ -626,6 +675,7 @@ __all__ = [
     "AttachmentState",
     "IllegalAttachTransition",
     "NATIVE_IDEMPOTENCY",
+    "code_graph_line",
     "handle_attach",
     "handle_checkpoint",
     "handle_detach",
