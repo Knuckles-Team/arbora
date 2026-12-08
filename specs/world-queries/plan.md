@@ -103,7 +103,7 @@ None. The constitution check passed.
 
 ## Cross-repo seams
 
-- Binds the medulla vocabulary `crates/medulla-core/ontology/geospatial-v1.ttl` (`MEDULLA-GEOSPATIAL-R001`): the envelopes speak the core namespace's class and property names; arbora declares none of them.
+- Binds the medulla geospatial vocabulary `crates/medulla-core/ontology/geospatial-v1.ttl` for the reads `ARBORA-WORLD-R001` serves: the medulla geospatial-world-model program owns the vocabulary rows and they are in flight. The envelopes speak the core namespace's class and property names; arbora declares none of them. The contracts name a provider row once its owner defines it.
 - Binds the medulla mapping contract `specs/geospatial-world-model/contracts/connector-geospatial-mapping.md`: estimate kinds and provenance ride the evidence spine; arbora serves what the graph holds. The served side is the rollup `ARBORA-WORLD-R006`, which counts the honesty flag, and the envelope `ARBORA-WORLD-R008`, which serves it.
-- Binds the scion-sdk live-feed convention `specs/scion-source-ingest/contracts/geospatial-live-feed.md` (`SCION-SOURCE-INGEST-R018`): the fix identity `registration:reported-time` is the join `world.track` reads.
+- Binds the scion-sdk live-feed convention `specs/scion-source-ingest/contracts/geospatial-live-feed.md` for the fix record `ARBORA-WORLD-R004` serves: the scion-sdk geospatial live-feed program owns the convention row and it is in flight. The fix identity `registration:reported-time` is the join `world.track` reads.
 - Feeds the Phase 5 renderer tracks (`CITY-`, `OVERSTORY-`, `TUIG-`, `AXIL-` rows): these envelopes are the single source of truth both renderers consume (locked D1). The served side is `ARBORA-WORLD-R008`, emitted by the family root `ARBORA-WORLD-R001`.
