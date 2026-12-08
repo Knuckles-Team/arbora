@@ -67,10 +67,18 @@ SCOPES = (
 class FakeAudit:
     """The engine audit ledger: a reservation, then its linked outcome."""
 
-    def __init__(self) -> None:
+    def __init__(self, owner: Any = None) -> None:
         self.entries: list[dict[str, Any]] = []
         self.evidence: list[dict[str, str] | None] = []
         self.reservations: dict[Any, int] = {}
+        #: The client that answers the append, for the tenant it records for.
+        self.owner = owner
+
+    def _graph(self) -> str:
+        """The graph the engine records on: the verified tenant of the call."""
+        claims = getattr(self.owner, "verified_claims", None)
+        tenant = claims.get("tenant") if isinstance(claims, dict) else None
+        return tenant if isinstance(tenant, str) and tenant else "tenant:one"
 
     def _reservation(self, fields: dict[str, Any], seq: int, reserved: bool) -> int:
         """The engine links an outcome to the reservation of its own request id."""
@@ -88,7 +96,7 @@ class FakeAudit:
         reserved = fields["status"] == "reserved"
         reservation = self._reservation(fields, seq, reserved)
         return {
-            "graph": fields["tenant"] if "tenant" in fields else "tenant:one",
+            "graph": fields["tenant"] if "tenant" in fields else self._graph(),
             "seq": seq,
             "reservation_seq": seq if reserved else reservation,
             "outcome_seq": None if reserved else seq,
@@ -103,11 +111,18 @@ class FakeClient(FakeEngine):
     def __init__(self) -> None:
         super().__init__()
         self.sent: list[tuple[str, Any, str | None]] = []
-        self.admin = FakeAudit()
+        #: The claims of the verified context the current append runs under.
+        self.verified_claims: Any = None
+        self.admin = FakeAudit(self)
 
     @contextlib.contextmanager
-    def use_verified_context(self, _claims: Any) -> Iterator[None]:
-        yield
+    def use_verified_context(self, claims: Any) -> Iterator[None]:
+        previous = self.verified_claims
+        self.verified_claims = claims
+        try:
+            yield
+        finally:
+            self.verified_claims = previous
 
     async def _send(
         self, method: str, params: Any, graph: str | None, **_kwargs: Any
