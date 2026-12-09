@@ -66,11 +66,12 @@ def test_the_seam_predicate_refuses_an_unranked_result() -> None:
     _require_engine_ranking({"ranking": {"source": "engine"}, "items": []})
 
     # Known-bad: an unranked result must fail the seam, not pass as ranked.
-    for unranked in (
+    unranked_values: tuple[dict[str, Any], ...] = (
         {"items": [{"name": "widget1"}]},  # no ranking marker at all
         {"ranking": {"source": "local"}, "items": []},  # not the engine's ranking
         {"ranking": None, "items": []},
-    ):
+    )
+    for unranked in unranked_values:
         with pytest.raises(_SearchRefusal) as raised:
             _require_engine_ranking(unranked)
         assert raised.value.code == "UNAVAILABLE"

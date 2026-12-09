@@ -14,11 +14,19 @@ from collections.abc import Mapping
 from typing import Any
 
 from arbora.client._models import registry_digest
-from arbora.client.http import OperationError
+from arbora.client.http import HttpTransport, OperationError
 
 
-class StubTransport:
-    """Record every invoke; answer from ``routes`` or raise ``errors``."""
+class StubTransport(HttpTransport):
+    """Record every invoke; answer from ``routes`` or raise ``errors``.
+
+    The stub IS an :class:`~arbora.client.http.HttpTransport`, so the console
+    seam's ``HttpTransport | None`` parameter takes it with real types and no
+    suppression: it overrides ``invoke`` to answer from the canned table
+    without a network. The base constructor is deliberately not run — the
+    stub overrides the only transport method the client calls, and the inert
+    base state (URL, bearer, httpx transport) is never read.
+    """
 
     def __init__(
         self,
