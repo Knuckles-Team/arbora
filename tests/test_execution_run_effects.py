@@ -1,0 +1,131 @@
+"""ARBORA-PTE-R005: the effect boundary inside programs.
+
+T-011: a program calling a destructive-effect item refuses by item name with
+no effect; a write-effect item lands under the direct-call rules -- the same
+item-annotation classification and the same capacity partition as ``fleet.call``
+-- and a program cannot manufacture a plan confirmation for its internal calls.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from arbora.api.domain.fleet.error_budget import Partition
+from arbora.api.ops import composed_execution
+from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
+from arbora.api.registry import Effect
+from tests._execution_support import (
+    FakeGateway,
+    FakeOutcomeRecorder,
+    FakePartitionLimiter,
+    FakeTool,
+    execution_context,
+)
+
+pytestmark = pytest.mark.spec("ARBORA-PTE-R005")
+
+_OP = composed_execution.operations()[0]
+
+
+async def test_destructive_item_refuses_inside_program() -> None:
+    gateway = FakeGateway(
+        {
+            ("srv", "read_a"): FakeTool(effect=Effect.READ, result={"ok": True}),
+            ("srv", "delete_c"): FakeTool(effect=Effect.DESTRUCTIVE),
+        }
+    )
+    context = execution_context(gateway=gateway)
+    program = (
+        "a = await call_tool('srv/read_a', {})\n"
+        "try:\n"
+        "    await call_tool('srv/delete_c', {})\n"
+        "except Exception as exc:\n"
+        "    return {\n"
+        "        'read': a,\n"
+        "        'code': getattr(exc, 'code', None),\n"
+        "        'detail': getattr(exc, 'detail', None),\n"
+        "    }\n"
+    )
+    params = ProgramRunParams(
+        program=program, tool_names=["srv/read_a", "srv/delete_c"]
+    ).model_dump(mode="json")
+    outcome = await handle_execution_run(context, params, _OP)
+    value = outcome["value"]
+    # The typed refusal names the item; the read still composed.
+    assert value["result"]["code"] == "POLICY_DENIED"
+    assert value["result"]["detail"]["server"] == "srv"
+    assert value["result"]["detail"]["tool"] == "delete_c"
+    assert value["result"]["read"] == {"ok": True}
+    # No effect: the destructive item was never called.
+    assert [(server, tool) for server, tool, _, _ in gateway.calls] == [
+        ("srv", "read_a")
+    ]
+    records = value["tool_calls"]
+    assert records[1]["status"] == "error"
+    assert records[1]["error"] == ""
+    assert records[1]["error_character_count"] > 0
+    assert records[1]["error_digest"]
+
+
+async def test_write_item_lands_under_the_direct_call_rules() -> None:
+    limiter = FakePartitionLimiter()
+    recorder = FakeOutcomeRecorder()
+    gateway = FakeGateway(
+        {("srv", "write_b"): FakeTool(effect=Effect.WRITE, result={"written": True})}
+    )
+    context = execution_context(
+        gateway=gateway,
+        audit_services=None,
+        partition_limiter=limiter,
+        outcome_recorder=recorder,
+    )
+    program = "return await call_tool('srv/write_b', {'text': 'hi'})"
+    params = ProgramRunParams(program=program, tool_names=["srv/write_b"]).model_dump(
+        mode="json"
+    )
+    outcome = await handle_execution_run(context, params, _OP)
+    assert outcome["value"]["result"] == {"written": True}
+    # The call carried the caller's identity and the write classification.
+    _, _, arguments, kwargs = gateway.calls[0]
+    assert arguments == {"text": "hi"}
+    assert kwargs["expected_effect"] is Effect.WRITE
+    # The capacity partition is the direct-call one: tenant/child/class/revision.
+    assert limiter.partitions == [
+        Partition(
+            tenant="tenant-a",
+            child="srv",
+            operation_class="write",
+            policy_revision="rev-1",
+        )
+    ]
+    assert recorder.recorded
+    # A program cannot manufacture a plan confirmation: the bridge carries a
+    # tool name and arguments, never an approval reference.
+    assert "approval_ref" not in kwargs
+
+
+async def test_a_throttled_call_refuses_without_an_effect() -> None:
+    limiter = FakePartitionLimiter(throttle=True)
+    recorder = FakeOutcomeRecorder()
+    gateway = FakeGateway(
+        {("srv", "write_b"): FakeTool(effect=Effect.WRITE, result={"written": True})}
+    )
+    context = execution_context(
+        gateway=gateway,
+        partition_limiter=limiter,
+        outcome_recorder=recorder,
+    )
+    program = (
+        "try:\n"
+        "    await call_tool('srv/write_b', {})\n"
+        "except Exception as exc:\n"
+        "    return getattr(exc, 'code', None)\n"
+        "return 'unreachable'\n"
+    )
+    params = ProgramRunParams(program=program, tool_names=["srv/write_b"]).model_dump(
+        mode="json"
+    )
+    outcome = await handle_execution_run(context, params, _OP)
+    assert outcome["value"]["result"] == "CAPACITY_THROTTLED"
+    assert gateway.calls == []
+    assert recorder.recorded == []
