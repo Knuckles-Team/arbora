@@ -16,6 +16,7 @@ The wheel ships the server only for linux x86_64, so the test skips elsewhere.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import http.server
@@ -23,6 +24,7 @@ import json
 import logging
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -31,7 +33,8 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+import zipfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -71,6 +74,19 @@ TENANT_GRAPH = f"tenant__{TENANT}____commons__"
 BOOT_TIMEOUT_S = 180.0
 CONNECTOR = "boot-echo"
 INGEST_CONNECTOR = "boot-ingest"
+#: The fixture connectors run as installed distributions: the harness builds one
+#: wheel per script (script, module, distribution), unpacks it into the stack's
+#: site directory and starts ``python -m <module>`` with that directory on
+#: ``PYTHONPATH``, so each connector serves the release evidence of the wheel it
+#: runs from at ``connector://release`` (ARBORA-HOST-R037.1). The distributions
+#: are unpublished test fixtures, so the loopback index of ARBORA-HOST-R037.2 —
+#: the one origin admitted beside https — serves their wheels for the recording
+#: the onboarding pass verifies against.
+FIXTURES: tuple[tuple[str, str, str], ...] = (
+    ("_boot_connector.py", "boot_echo_mcp", "boot-echo-mcp"),
+    ("_boot_ingest_connector.py", "boot_ingest_mcp", "boot-ingest-mcp"),
+)
+FIXTURE_WHEEL_VERSION = "0.1.0"
 PROCESS_SUBJECT = "arbora-process"
 #: Graph administration plus the exact capabilities Arbora needs to provision
 #: its own semantic packs and reach the MCP fleet.
@@ -140,6 +156,203 @@ def _free_ports(count: int) -> tuple[int, ...]:
 
 def _free_port() -> int:
     return _free_ports(1)[0]
+
+
+def _build_fixture_wheels(root: Path) -> dict[str, Path]:
+    """One real wheel per fixture script: the module, its metadata and a RECORD.
+
+    The RECORD carries every file's sha256, so the connector SDK computes one
+    content digest for the wheel (the release job's side) and the same one from
+    the installed files (the running connector's side).
+    """
+    directory = root / "wheels"
+    directory.mkdir()
+    wheels: dict[str, Path] = {}
+    for script, module, distribution in FIXTURES:
+        info = f"{module}-{FIXTURE_WHEEL_VERSION}.dist-info"
+        files = {
+            f"{module}.py": Path(__file__).with_name(script).read_bytes(),
+            f"{info}/METADATA": (
+                "Metadata-Version: 2.1\n"
+                f"Name: {distribution}\n"
+                f"Version: {FIXTURE_WHEEL_VERSION}\n"
+            ).encode(),
+            f"{info}/WHEEL": (
+                b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+            ),
+        }
+        record = "".join(
+            f"{name},sha256="
+            f"{base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b'=').decode()},{len(data)}\n"
+            for name, data in files.items()
+        )
+        files[f"{info}/RECORD"] = (record + f"{info}/RECORD,,\n").encode()
+        wheel = directory / f"{distribution}-{FIXTURE_WHEEL_VERSION}-py3-none-any.whl"
+        with zipfile.ZipFile(wheel, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        wheels[distribution] = wheel
+    return wheels
+
+
+def _wheel_digests(wheels: dict[str, Path]) -> dict[str, str]:
+    """The sha256 of each fixture wheel, as the package index publishes it."""
+    return {
+        distribution: hashlib.sha256(path.read_bytes()).hexdigest()
+        for distribution, path in wheels.items()
+    }
+
+
+def _install_fixture_wheels(wheels: dict[str, Path], site: Path) -> None:
+    """Unpack every fixture wheel into the stack's site directory."""
+    for wheel in wheels.values():
+        with zipfile.ZipFile(wheel) as archive:
+            archive.extractall(site)
+
+
+def _fixture_index_handler(
+    wheels: dict[str, Path], digests: dict[str, str], origin: Callable[[], str]
+) -> type[http.server.BaseHTTPRequestHandler]:
+    """The loopback index's request handler, bound to one wheel set.
+
+    Two routes: the PyPI-style version metadata ``PackageIndex`` reads
+    (``/pypi/<distribution>/<version>/json``) and the wheel files it names.
+    Anything else 404s -- these unpublished fixtures get the loopback origin
+    admitted beside https (ARBORA-HOST-R037.2), and nothing else is served.
+    """
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - http.server API
+            found = re.fullmatch(r"/pypi/([^/]+)/([^/]+)/json", self.path)
+            if found is not None:
+                distribution, version = found.groups()
+                if version != FIXTURE_WHEEL_VERSION or distribution not in digests:
+                    self.send_error(404)
+                    return
+                body = json.dumps(
+                    {
+                        "urls": [
+                            {
+                                "packagetype": "bdist_wheel",
+                                "url": f"{origin()}/files/{wheels[distribution].name}",
+                                "digests": {"sha256": digests[distribution]},
+                                "upload_time_iso_8601": "2026-12-08T00:00:00.000000Z",
+                            }
+                        ]
+                    }
+                ).encode()
+            elif self.path.startswith("/files/"):
+                name = self.path.removeprefix("/files/")
+                wheel = next(
+                    (path for path in wheels.values() if path.name == name),
+                    None,
+                )
+                if wheel is None:
+                    self.send_error(404)
+                    return
+                body = wheel.read_bytes()
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: Any) -> None:
+            return
+
+    return Handler
+
+
+class _FixtureIndex:
+    """A loopback package index serving the fixture wheels and their metadata."""
+
+    def __init__(self, wheels: dict[str, Path]) -> None:
+        self._wheels = dict(wheels)
+        self._digests = _wheel_digests(self._wheels)
+        self.server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            _fixture_index_handler(self._wheels, self._digests, lambda: self.origin),
+        )
+
+    @property
+    def origin(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    @property
+    def url(self) -> str:
+        return f"{self.origin}/pypi"
+
+    @contextlib.contextmanager
+    def serving(self) -> Iterator[_FixtureIndex]:
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield self
+        finally:
+            self.server.shutdown()
+            self.server.server_close()
+
+
+async def _record_fixture_releases(
+    socket_path: Path, secret: str, wheels: dict[str, Path], index_url: str
+) -> None:
+    """Record each fixture release through the production recorder and the engine.
+
+    The recorder fetches the wheel from ``index_url``, checks it against the
+    index sha256, computes its content digest with the connector SDK and seals
+    one engine ``Release`` record — the chain of ARBORA-HOST-R037.1 from its
+    own code. The onboarding pass then verifies the connectors' served
+    evidence against these records like every other connector.
+    """
+    from medulla import MedullaClient
+    from scion_sdk.manifest.release_digest import wheel_release_evidence
+
+    from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
+
+    client = await MedullaClient.connect(
+        socket_path=str(socket_path),
+        auth_secret=secret,
+        graph_name=TENANT_GRAPH,
+        verified_context={
+            "principal": PROCESS_SUBJECT,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "agent_id": PROCESS_SUBJECT,
+            "roles": [*ROLES, "lifecycle:write"],
+            "scopes": [*ROLES, "lifecycle:write"],
+            "policy_version": POLICY_VERSION,
+            "delegation": [],
+        },
+    )
+
+    async def send(request: dict[str, Any]) -> Any:
+        # Mirror the production ``FleetOnboarding._send_release``: an engine
+        # refusal is a *recorded* failure (ReleaseRecordRefused -> the
+        # recorder's not_recorded report), never a raised one
+        # (ARBORA-HOST-R037.1). A pinned engine that refuses a release naming
+        # no source commit therefore reports, it does not crash the stack.
+        from medulla import EngineResponseError
+
+        from arbora.api.ops.engine_calls import refusal_code
+        from arbora.fleet.release_record import ReleaseRecordRefused
+
+        try:
+            return await client.record_release(request)
+        except EngineResponseError as exc:
+            raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
+    try:
+        recorder = ReleaseRecorder(PackageIndex(index_url))
+        for distribution, wheel in wheels.items():
+            report = await recorder.record(wheel_release_evidence(wheel), send)
+            assert report["state"] == "recorded", (
+                f"the engine did not record the {distribution} release ({report}); "
+                "ARBORA-HOST-R037.1 names no source commit (an empty "
+                "changeset_head), so the engine must admit a release that names none"
+            )
+    finally:
+        await client.close()
 
 
 class _Issuer:
@@ -520,14 +733,22 @@ def _do_booted_stack(
         policy_path = config_dir / "action_policy.json"
         policy_path.write_text(json.dumps(policy))
         port, connector_port, ingest_port = _free_ports(3)
+        # The fixture connectors run as installed distributions (ARBORA-HOST-R037.1):
+        # their wheels are built from the fixture scripts, unpacked into the stack's
+        # site directory, and each connector starts from that site as its module.
+        site = root / "site"
+        site.mkdir()
+        wheels = _build_fixture_wheels(root)
+        _install_fixture_wheels(wheels, site)
         processes.append(
             subprocess.Popen(
                 [
                     sys.executable,
-                    str(Path(__file__).with_name("_boot_connector.py")),
+                    "-m",
+                    "boot_echo_mcp",
                     str(connector_port),
                 ],
-                env=base_env,
+                env={**base_env, "PYTHONPATH": str(site)},
                 stdout=gos_log,
                 stderr=subprocess.STDOUT,
             )
@@ -536,10 +757,11 @@ def _do_booted_stack(
             subprocess.Popen(
                 [
                     sys.executable,
-                    str(Path(__file__).with_name("_boot_ingest_connector.py")),
+                    "-m",
+                    "boot_ingest_mcp",
                     str(ingest_port),
                 ],
-                env=base_env,
+                env={**base_env, "PYTHONPATH": str(site)},
                 stdout=gos_log,
                 stderr=subprocess.STDOUT,
             )
@@ -625,6 +847,16 @@ def _do_booted_stack(
             what="the connector fixture",
             logs=lambda: gos_log_path.read_text(errors="replace"),
         )
+        # The fixture distributions are unpublished, so their releases are
+        # recorded from the loopback index serving the very wheels the
+        # connectors run from (ARBORA-HOST-R037.1/.2). The onboarding pass
+        # verifies the connectors' served evidence against these engine
+        # records through the production gate, like every other connector.
+        index = _FixtureIndex(wheels)
+        with index.serving():
+            asyncio.run(
+                _record_fixture_releases(socket_path, secret, wheels, index.url)
+            )
         if boot_stage is not None:
             boot_stage("connector_onboarding")
         onboard = subprocess.run(
