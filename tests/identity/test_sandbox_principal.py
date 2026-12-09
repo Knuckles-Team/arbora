@@ -17,7 +17,7 @@ from arbora.identity.sandbox_principal import (
 )
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import healthy_probes
+from tests.deployment._sandbox_support import NOTHING_REMAINS, healthy_probes
 
 
 def _refusal(**kwargs: Any) -> str:
@@ -84,7 +84,12 @@ def test_mint_is_sandbox_only_loopback_only_and_single(
             launcher=lambda *_: 0,
             probes=healthy_probes(),
         )
-    assert sandbox.down(args, CompositionEngine(), terminate=lambda pid: None) is True
+    assert (
+        sandbox.down(
+            args, CompositionEngine(), terminate=lambda pid: None, proof=NOTHING_REMAINS
+        )
+        is True
+    )
     assert not store.exists() and not (tmp_path / sandbox.STATE_FILE).exists()
     assert sandbox.down(args, CompositionEngine(), terminate=lambda pid: None) is False
 
@@ -208,5 +213,10 @@ def test_second_tenant_principal_cannot_read_the_first_tenants_object(
     # down destroys the store, and with it both principals.
     store_dir = started[0].persist_dir
     assert store_dir is not None and store_dir.is_dir()
-    assert sandbox.down(args, CompositionEngine(), terminate=lambda pid: None) is True
+    assert (
+        sandbox.down(
+            args, CompositionEngine(), terminate=lambda pid: None, proof=NOTHING_REMAINS
+        )
+        is True
+    )
     assert not store_dir.exists() and not (tmp_path / sandbox.STATE_FILE).exists()
