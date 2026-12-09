@@ -40,6 +40,19 @@ def _run_before_usage(argv: list[str]) -> None:
         raise SystemExit(lease_run_main(argv[3:]))
 
 
+def _run_tools(argv: list[str]) -> None:
+    """``arbora tools`` joins the console root as its own named part (R001.2).
+
+    The thin client takes the command and its arguments unchanged; the
+    dispatch lives here, called after the static usage/version answers, so
+    the composition root's chain keeps its shape.
+    """
+    if argv[1:2] == ["tools"]:
+        from arbora.client.tools_cli import main as tools_main
+
+        raise SystemExit(tools_main(argv[2:]))
+
+
 def main() -> None:
     """Process composition root: inject concrete browser identity exactly once."""
     import sys
@@ -94,6 +107,7 @@ def main() -> None:
         from arbora.fleet.agent_surface_cli import main as skills_export_main
 
         raise SystemExit(skills_export_main(sys.argv[3:]))
+    _run_tools(sys.argv)
     if sys.argv[1:3] == ["deploy", "render"]:
         from arbora.deployment.cli import main as deployment_main
 
