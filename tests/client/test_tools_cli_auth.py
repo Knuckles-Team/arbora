@@ -14,6 +14,8 @@ credential file path fails — the reader touches only the declared accessor.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from arbora.client import tools_cli
@@ -48,9 +50,9 @@ def test_the_reader_touches_only_the_declared_accessor(
     recorded: list[str] = []
     real_read = environment.read_env
 
-    def recording_read(name: str, *args: object, **kwargs: object) -> object:
+    def recording_read(name: str, *args: Any, **kwargs: Any) -> Any:
         recorded.append(name)
-        return real_read(name, *args, **kwargs)  # type: ignore[arg-type]
+        return real_read(name, *args, **kwargs)
 
     monkeypatch.setattr(environment, "read_env", recording_read)
     tools_cli._identity()
