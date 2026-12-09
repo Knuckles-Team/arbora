@@ -69,7 +69,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [ ] T063 [US5] ARBORA-HARNESS-PLUGINS-R018 Each harness plugin is published as one npm package (rollup)
 - [x] T064 [US5] ARBORA-HARNESS-PLUGINS-R018.1 Package: one package per harness, built from the rendered bundle
 - [x] T065 [US5] ARBORA-HARNESS-PLUGINS-R018.2 Release: the packages publish with the arbora release
-- [ ] T066 [US5] ARBORA-HARNESS-PLUGINS-R018.3 Install proof: each harness loads the published package
+- [ ] T066 [US5] ARBORA-HARNESS-PLUGINS-R018.3 Install proof: each harness installs the published package
 - [ ] T067 [US3] ARBORA-HARNESS-PLUGINS-R019.1 Behavior: the first attach context carries one line that names the code-intelligence reads.
 - [ ] T068 [US3] ARBORA-HARNESS-PLUGINS-R019.2 Refusal: a failed code-graph read never blocks the attach.
 - [ ] T069 [US3] ARBORA-HARNESS-PLUGINS-R019.3 Hot-path proof: a harness session learns the code reads from its first prompt.

@@ -249,7 +249,10 @@ def _place(spec: Any, prof: HarnessProfile, out: str | None) -> tuple[str, Path]
         if target.exists():
             shutil.rmtree(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        (staging / "tree").rename(target)
+        # The staging root may sit on another filesystem than the target (a
+        # tmpfs /tmp, a runner workspace volume): move renames when it can and
+        # copies otherwise, never failing on a cross-device link.
+        shutil.move(staging / "tree", target)
     shutil.rmtree(staging, ignore_errors=True)
     return digest, target.resolve()
 
@@ -490,6 +493,23 @@ def package_name(harness: str) -> str:
     return f"{PACKAGE_SCOPE}/arbora-plugin-{harness}"
 
 
+def package_lock(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The lockfile of a package with no dependencies.
+
+    The pipelines npm workflow installs frozen (``npm ci``), which needs a
+    lockfile; npm never publishes ``package-lock.json``, so the published
+    package still holds only the tree and ``package.json``.
+    """
+    root = {key: manifest[key] for key in ("name", "version", "license")}
+    return {
+        "lockfileVersion": 3,
+        "name": manifest["name"],
+        "packages": {"": root},
+        "requires": True,
+        "version": manifest["version"],
+    }
+
+
 def package_command(args: argparse.Namespace) -> int:
     """``arbora plugin package``: an npm package directory holding the rendered tree.
 
@@ -521,6 +541,10 @@ def package_command(args: argparse.Namespace) -> int:
     }
     path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    (tree / "package-lock.json").write_text(
+        json.dumps(package_lock(manifest), indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
     )
     print(json.dumps({"package": manifest["name"], "path": str(tree)}))
     return 0
