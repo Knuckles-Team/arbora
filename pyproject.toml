@@ -339,7 +339,7 @@ units = ["access", "security"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "services"
-units = ["data_migrations", "ecosystem", "epistemic", "host", "identity", "messaging", "modality", "observability", "observer", "run_origin", "semantic_provisioning"]
+units = ["data_migrations", "ecosystem", "epistemic", "execution", "host", "identity", "messaging", "modality", "observability", "observer", "run_origin", "semantic_provisioning"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "operations"
