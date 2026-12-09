@@ -123,6 +123,7 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "identity.self.mfa.recovery.regenerate",
     "identity.self.mfa.credentials.remove",
     "fleet.call",
+    "execution.run",
     "inventory.endpoints.transition",
     "fleet.write_back.commit",
     "fleet.tools.pin",

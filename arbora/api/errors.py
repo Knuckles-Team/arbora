@@ -42,6 +42,8 @@ class ArboraErrorCode(StrEnum):
     CAPACITY_THROTTLED = "CAPACITY_THROTTLED"
     REVISION_CONFLICT = "REVISION_CONFLICT"
     INTERNAL = "INTERNAL"
+    # A composed run crossed a budget the host pinned (ARBORA-PTE-R004).
+    RESOURCE_LIMIT = "RESOURCE_LIMIT"
     # Surface-side elevation refusals raised before anything reaches the engine
     # (ARBORA-IDENTITY-R001.1).
     ELEVATION_STALE_VIEW = "ELEVATION_STALE_VIEW"
@@ -257,6 +259,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.CAPACITY_THROTTLED: 429,
         ArboraErrorCode.REVISION_CONFLICT: 409,
         ArboraErrorCode.INTERNAL: 500,
+        ArboraErrorCode.RESOURCE_LIMIT: 429,
         ArboraErrorCode.ELEVATION_STALE_VIEW: 409,
         ArboraErrorCode.ELEVATION_APPROVAL_SURFACE: 403,
         ArboraErrorCode.ELEVATION_APPROVER_DELEGATED: 403,
@@ -981,6 +984,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.CAPACITY_THROTTLED: -32029,
         ArboraErrorCode.REVISION_CONFLICT: -32005,
         ArboraErrorCode.INTERNAL: -32603,
+        ArboraErrorCode.RESOURCE_LIMIT: -32029,
         ArboraErrorCode.ELEVATION_STALE_VIEW: -32003,
         ArboraErrorCode.ELEVATION_APPROVAL_SURFACE: -32003,
         ArboraErrorCode.ELEVATION_APPROVER_DELEGATED: -32003,
