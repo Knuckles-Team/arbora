@@ -18,7 +18,7 @@ from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
 from arbora.work_items import TransitionRefused
 from tests.architecture.single_writer import field_writers
-from tests.deployment._sandbox_support import healthy_probes
+from tests.deployment._sandbox_support import NOTHING_REMAINS, healthy_probes
 
 # The edges the row names, written out independently of the table under test.
 LEGAL = [
@@ -148,7 +148,12 @@ def test_up_and_down_walk_idle_starting_running_stopping_idle(
     )
     assert set(seen) == {S.STARTING}
     assert _state(root) is S.RUNNING
-    assert sandbox.down(_args(root), engine, terminate=lambda pid: None) is True
+    assert (
+        sandbox.down(
+            _args(root), engine, terminate=lambda pid: None, proof=NOTHING_REMAINS
+        )
+        is True
+    )
     assert _state(root) is S.IDLE
 
 
@@ -176,7 +181,12 @@ def test_a_failed_start_applies_fail_and_down_recovers_it(
             launcher=lambda *_: 1,
             probes=healthy_probes(),
         )
-    assert sandbox.down(_args(root), engine, terminate=stopped.append) is True
+    assert (
+        sandbox.down(
+            _args(root), engine, terminate=stopped.append, proof=NOTHING_REMAINS
+        )
+        is True
+    )
     assert _state(root) is S.IDLE
     assert not (root / sandbox.STATE_FILE).exists()
 

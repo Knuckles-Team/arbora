@@ -17,7 +17,11 @@ from arbora.deployment.sandbox_fleet import load_sandbox_profile
 from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import city_manifest, healthy_probes
+from tests.deployment._sandbox_support import (
+    NOTHING_REMAINS,
+    city_manifest,
+    healthy_probes,
+)
 
 
 @pytest.fixture
@@ -129,7 +133,12 @@ def test_a_missing_down_or_live_connector_refuses_fleet_incomplete_naming_it(
     assert expected in str(refused.value)
     # The failed start leaves the run Failed, and down removes what was started.
     assert json.loads((root / "sandbox-run.json").read_text()) == {"state": "Failed"}
-    assert sandbox.down(_args(root), engine, terminate=lambda pid: None) is True
+    assert (
+        sandbox.down(
+            _args(root), engine, terminate=lambda pid: None, proof=NOTHING_REMAINS
+        )
+        is True
+    )
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.8")
