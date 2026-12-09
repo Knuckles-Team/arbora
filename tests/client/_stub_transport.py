@@ -10,11 +10,35 @@ test asks for a mismatch.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.client._models import registry_digest
 from arbora.client.http import HttpTransport, OperationError
+from arbora.core import environment
+
+#: The identity-path names of a configured client (R004.2).
+IDENTITY = {"ARBORA_URL": "https://served.example", "ARBORA_TOKEN": "fixture-token"}
+
+
+def identity_reader(
+    values: Mapping[str, str] = IDENTITY,
+) -> Callable[..., Any]:
+    """A reader of the declared environment accessor that answers ``values``.
+
+    The identity names answer from ``values`` (an absent name answers the
+    caller's fallback, as an unset variable does); every other name reads
+    through the real accessor. Tests install it in place of mutating the
+    process environment.
+    """
+    real = environment.read_env
+
+    def read(name: str, *fallback: Any) -> Any:
+        if name in IDENTITY:
+            return values.get(name) or (fallback[0] if fallback else None)
+        return real(name, *fallback)
+
+    return read
 
 
 class StubTransport(HttpTransport):

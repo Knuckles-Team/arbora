@@ -32,6 +32,7 @@ from tests.api._catalog_projection_support import (
     session_caller_for,
     tool_item,
 )
+from tests.client._stub_transport import identity_reader
 
 # spec: ARBORA-CATALOG-PROJECTION-R001
 # spec: ARBORA-CATALOG-PROJECTION-R005
@@ -80,7 +81,7 @@ def _post(
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R001")
 def test_console_and_http_share_one_projection(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The console entry and the served route observe one listing.
 
@@ -100,10 +101,9 @@ def test_console_and_http_share_one_projection(
 
     # The console entry lists the same namespace over the same served app,
     # through the real client transport and its registry-digest check.
-    monkeypatch.setenv("ARBORA_URL", BASE_URL)
-    monkeypatch.setenv("ARBORA_TOKEN", TOKEN)
     transport = HttpTransport(BASE_URL, TOKEN, transport=httpx.ASGITransport(app=app))
-    assert tools_cli.main(["list", "--json"], transport=transport) == 0
+    identity = identity_reader({"ARBORA_URL": BASE_URL, "ARBORA_TOKEN": TOKEN})
+    assert tools_cli.main(["list", "--json"], transport=transport, read=identity) == 0
     console_paths = [
         row["path"]
         for row in json.loads(capsys.readouterr().out)["result"]["value"]["items"]

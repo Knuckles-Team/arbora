@@ -20,7 +20,7 @@ import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import httpx
@@ -174,7 +174,18 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _identity() -> tuple[str, str]:
+#: The reader of one declared environment name: ``read(name, fallback)``.
+EnvReader = Callable[[str, Any], Any]
+
+
+def _read_declared(name: str, fallback: Any) -> Any:
+    """One name through the declared environment accessor, looked up at call time."""
+    from arbora.core import environment
+
+    return environment.read_env(name, fallback)
+
+
+def _identity(read: EnvReader = _read_declared) -> tuple[str, str]:
     """The base URL and bearer from the existing identity path (R004.2).
 
     The bearer comes from client enrollment — ``arbora token`` is its
@@ -183,14 +194,13 @@ def _identity() -> tuple[str, str]:
     No new credential store, no new token type, no secret file of its own:
     the CLI never opens a second credential path. A missing token exits 3
     with the served code ``UNAUTHENTICATED``; the CLI makes no transport
-    call on an auth failure.
+    call on an auth failure. ``read`` is the declared environment accessor
+    unless a caller passes its own reader of the same two names.
     """
-    from arbora.core.environment import read_env
-
-    base_url = str(read_env("ARBORA_URL", "") or "")
+    base_url = str(read("ARBORA_URL", "") or "")
     if not base_url.startswith(("http://", "https://")):
         raise _IdentityRefused("ARBORA_URL_UNCONFIGURED", EXIT_USAGE)
-    token = str(read_env("ARBORA_TOKEN", "") or "")
+    token = str(read("ARBORA_TOKEN", "") or "")
     if not token:
         raise _IdentityRefused("UNAUTHENTICATED", EXIT_AUTH)
     return base_url, token
@@ -449,11 +459,18 @@ async def _dispatch_command(args: argparse.Namespace, transport: HttpTransport) 
     return await _run(args, transport)
 
 
-def main(argv: Sequence[str], *, transport: HttpTransport | None = None) -> int:
+def main(
+    argv: Sequence[str],
+    *,
+    transport: HttpTransport | None = None,
+    read: EnvReader = _read_declared,
+) -> int:
     """The console entry of ``arbora tools`` (joined at ``arbora/console.py``).
 
-    ``transport`` overrides the transport for a test double; the console
-    entry always builds the real :class:`~arbora.client.http.HttpTransport`.
+    ``transport`` overrides the transport for a test double and ``read`` the
+    environment reader of the identity path; the console entry always builds
+    the real :class:`~arbora.client.http.HttpTransport`, bounded by the run's
+    ``--timeout`` (R005) and by the transport default otherwise.
     """
     parser = _parser()
     try:
@@ -461,14 +478,16 @@ def main(argv: Sequence[str], *, transport: HttpTransport | None = None) -> int:
     except SystemExit as exit_:
         return EXIT_OK if exit_.code == 0 else EXIT_USAGE
     try:
-        base_url, token = _identity()
+        base_url, token = _identity(read)
     except _IdentityRefused as refusal:
         print(refusal.code, file=sys.stderr)
         return refusal.exit_code
     opened = (
         transport
         if transport is not None
-        else HttpTransport(base_url, token, timeout_s=TIMEOUT_MAX_S)
+        else HttpTransport(
+            base_url, token, timeout_s=getattr(args, "timeout", TIMEOUT_MAX_S)
+        )
     )
     try:
         return asyncio.run(_dispatch_command(args, opened))
