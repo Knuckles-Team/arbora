@@ -21,7 +21,8 @@ import pytest
 
 from arbora.client import tools_cli
 from arbora.client.http import OperationError
-from tests.client._stub_transport import StubTransport
+from arbora.core import environment
+from tests.client._stub_transport import StubTransport, identity_reader
 
 # spec: ARBORA-CATALOG-PROJECTION-R004
 # spec: ARBORA-CATALOG-PROJECTION-R004.1
@@ -86,8 +87,7 @@ def _run_console(
     stub: StubTransport,
 ) -> tuple[int, str, str]:
     """Drive the real console entry with the stub transport installed."""
-    monkeypatch.setenv("ARBORA_URL", "https://served.example")
-    monkeypatch.setenv("ARBORA_TOKEN", "fixture-token")
+    monkeypatch.setattr(environment, "read_env", identity_reader())
     monkeypatch.setattr(
         tools_cli, "HttpTransport", lambda base_url, token, timeout_s=330.0: stub
     )
@@ -145,8 +145,7 @@ def test_all_four_subcommands_at_the_console_entry(
 def test_exit_codes_and_json_envelopes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("ARBORA_URL", "https://served.example")
-    monkeypatch.setenv("ARBORA_TOKEN", "fixture-token")
+    monkeypatch.setattr(environment, "read_env", identity_reader())
 
     # Exit 0: success.
     ok = StubTransport(_routes())
@@ -169,12 +168,16 @@ def test_exit_codes_and_json_envelopes(
     )
 
     # Exit 3: authentication failure (missing token, zero transport calls).
-    monkeypatch.delenv("ARBORA_TOKEN")
+    monkeypatch.setattr(
+        environment,
+        "read_env",
+        identity_reader({"ARBORA_URL": "https://served.example"}),
+    )
     auth_stub = StubTransport(_routes())
     assert tools_cli.main(["list"], transport=auth_stub) == 3
     assert auth_stub.calls == []
     assert "UNAUTHENTICATED" in capsys.readouterr().err
-    monkeypatch.setenv("ARBORA_TOKEN", "fixture-token")
+    monkeypatch.setattr(environment, "read_env", identity_reader())
 
     # Exit 4: unavailable.
     down = StubTransport(

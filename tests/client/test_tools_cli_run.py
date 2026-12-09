@@ -19,7 +19,8 @@ import pytest
 
 from arbora.client import tools_cli
 from arbora.client.http import OperationError
-from tests.client._stub_transport import StubTransport
+from arbora.core import environment
+from tests.client._stub_transport import StubTransport, identity_reader
 
 # spec: ARBORA-CATALOG-PROJECTION-R005
 
@@ -33,8 +34,7 @@ def _stub(answer: dict[str, object] = RESULT) -> StubTransport:
 
 @pytest.fixture(autouse=True)
 def _configured(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ARBORA_URL", "https://served.example")
-    monkeypatch.setenv("ARBORA_TOKEN", "fixture-token")
+    monkeypatch.setattr(environment, "read_env", identity_reader())
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R005")
@@ -97,6 +97,26 @@ def test_a_non_tool_path_and_a_bad_timeout_are_usage_errors() -> None:
         tools_cli.main(["run", "m/tool/alpha", "--json", "not-json"], transport=stub)
         == 2
     )
+
+
+@pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R005")
+def test_the_run_timeout_bounds_the_built_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``--timeout`` is the client bound of the run; without it, the transport default."""
+    built: list[float] = []
+    stub = _stub()
+
+    def factory(base_url: str, token: str, timeout_s: float = 330.0) -> StubTransport:
+        built.append(timeout_s)
+        return stub
+
+    monkeypatch.setattr(tools_cli, "HttpTransport", factory)
+    run = ["run", "m/tool/alpha", "--json", "{}"]
+    assert tools_cli.main([*run, "--timeout", "7"]) == 0
+    assert tools_cli.main(run) == 0
+    assert tools_cli.main(["list"]) != 2  # a non-run command keeps the default
+    assert built == [7.0, 330.0, 330.0]
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R005")
