@@ -1,8 +1,9 @@
 name: CI
 
 # The fleet fast-PR standard (pipelines reference/ci-standard.md). A pull request
-# runs the diff-scoped `gates` job (Python 3.14, affected tests) and a real wheel
-# `build`; docs and spec-only diffs skip both. The caller aggregate `CI required`
+# runs the diff-scoped `gates` job (hooks), the `tests` job that needs it (Python
+# 3.14, type check and affected tests) and a real wheel `build`; docs and
+# spec-only diffs skip the tests and the build. The caller aggregate `CI required`
 # is the one required status check. A push to main and the nightly schedule call
 # the read-only checks.yml for the full gates, wheel build, install
 # smoke, the Python 3.12 backward leg. This workflow
@@ -90,8 +91,8 @@ jobs:
   gates:
     # Kept as `gates` so the required check keeps reporting until the ruleset
     # requires `CI required`. Hooks only: commit and push stages over the diff.
-    # The locked type check and the tests run in the parallel `tests` job, so
-    # neither carries the other's time.
+    # The locked type check and the tests run in the `tests` job, which needs
+    # this one, so neither carries the other's time.
     name: gates
     needs: [changes, freeze-gate-source]
     # A change to pyproject.toml, uv.lock or a conftest.py makes the scope FULL
@@ -143,11 +144,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}
+          key: pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}
           restore-keys: |
-            pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-
-            pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-
-            pre-commit-${{ runner.os }}-${{ runner.arch }}-
+            pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-
+            pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-
 
       - name: Install pre-commit environments
         id: hook-install
@@ -159,18 +159,23 @@ jobs:
           uvx --from pre-commit==4.6.0 pre-commit gc
           du -sh ~/.cache/pre-commit
 
-      # No full save here: a cache saved by a pull request is visible only to
-      # that pull request's re-runs, and uploading about 1.6 GB from the
-      # self-hosted runners took longer than this job's cap. The main-branch
-      # checks (60-minute cap, nightly and on every merge) seed the shared
-      # cache that every pull request restores.
+      # The cache is pruned (gc) and keyed on the config hash plus the frozen shared-gate
+      # commit, so a save is the current environments only. The `v2` namespace keeps the
+      # unpruned caches of earlier runs from being restored. A pull request saves under its
+      # own key, which its re-runs restore, so the first run does not wait on a main run.
+      - name: Save pre-commit environments
+        if: success() && steps.hook-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}
 
       - name: Save partly installed pre-commit environments
         if: (failure() || cancelled()) && steps.hook-install.outcome != 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
+          key: pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
 
       # The prohibited-identity catalog is operator-owned and never committed;
       # a missing catalog makes the tracked-privacy hook fail closed.
@@ -223,9 +228,10 @@ jobs:
 
   tests:
     # The locked type check, the released-native journeys and the affected-test
-    # subset, in parallel with the hook job.
+    # subset. It needs `gates`: both jobs run on the same self-hosted runner,
+    # and running at once made the engine tests fail on a contended runner.
     name: tests
-    needs: [changes, freeze-gate-source]
+    needs: [changes, freeze-gate-source, gates]
     if: needs.changes.outputs.scope != 'spec'
     # A change to pyproject.toml, uv.lock or a conftest.py makes the scope FULL
     # (the whole suite). The full gates job measured 23m20s on main
