@@ -1,9 +1,11 @@
 """Shared stand-ins for the composed-execution tests (ARBORA-PTE family).
 
 One fake fleet gateway with admitted items, one request context the handler
-accepts, fake audit services and fake capacity ports -- the same direct-handler
-shapes :mod:`tests.api._ops_support` builds for the ops modules, for the six
-execution test modules named by the family's test spec.
+accepts, fake audit services and fake capacity ports. The context's operation
+services are the real invoke pipeline over the production registry: every
+in-program call enters ``fleet.call`` through that pipeline exactly as a direct
+call does, so its confirmation, principal rule, capacity partition and audit
+event are the pipeline's own, not a stand-in's.
 """
 
 from __future__ import annotations
@@ -12,10 +14,16 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 from arbora.api.domain.fleet.throttle_service import CapacityThrottled
+from arbora.api.invoke import InvokeServices, VerifiedCaller
+from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.pipeline_services import FleetCallDecision
+from arbora.api.ops.fleet import handle_fleet_call
+from arbora.api.policy import PolicyGate
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
+from arbora.core.settings import RuntimeConfig
 
 
 @dataclass
@@ -24,6 +32,26 @@ class FakeTool:
 
     effect: Effect = Effect.READ
     result: Any = field(default_factory=lambda: {"value": 1})
+    #: ``None`` takes the rule a real gateway resolves for the effect: a
+    #: destructive item needs a plan, an admin item an undelegated human at
+    #: the console.
+    confirm: Confirm | None = None
+    principals: PrincipalRule | None = None
+
+    def resolved_confirm(self) -> Confirm:
+        if self.confirm is not None:
+            return self.confirm
+        return {Effect.DESTRUCTIVE: Confirm.PLAN, Effect.ADMIN: Confirm.CONSOLE}.get(
+            self.effect, Confirm.NONE
+        )
+
+    def resolved_principals(self) -> PrincipalRule:
+        if self.principals is not None:
+            return self.principals
+        if self.effect is Effect.ADMIN:
+            return PrincipalRule.HUMAN_UNDELEGATED
+        return PrincipalRule.ANY
+
     decision_error: Exception | None = None
     call_error: Exception | None = None
 
@@ -49,13 +77,13 @@ class FakeGateway:
             raise tool.decision_error
         return FleetCallDecision(
             effect=tool.effect,
-            confirm=Confirm.NONE,
-            principals=PrincipalRule.ANY,
+            confirm=tool.resolved_confirm(),
+            principals=tool.resolved_principals(),
             executor=Executor.CALLER,
             required_scopes=frozenset(),
             executor_scopes=frozenset(),
             subject_id=None,
-            credential_mode="caller",
+            credential_mode="delegated",
         )
 
     async def call(
@@ -117,21 +145,126 @@ class FakeOutcomeRecorder:
         self.recorded.append((partition, outcome))
 
 
-def execution_context(
-    *, gateway: FakeGateway, audit_services: Any = None, **services: Any
-) -> SimpleNamespace:
-    """The request context the handler accepts: caller, services, digest."""
-    composed: dict[str, Any] = {"fleet_gateway": gateway}
-    composed.update(services)
-    caller = SimpleNamespace(
-        tenant="tenant-a",
+def execution_caller(
+    *, principal_kind: str = "human", delegated: bool = False
+) -> VerifiedCaller:
+    """The verified caller of every execution test: delegation scope only."""
+    return VerifiedCaller(
         principal="caller-a",
-        session=SimpleNamespace(),
+        tenant="tenant-a",
         effective_scopes=frozenset({"mcp:delegate"}),
+        engine_claims={
+            "principal": "caller-a",
+            "tenant": "tenant-a",
+            "scopes": ["mcp:delegate"],
+            "policy_version": "rev-1",
+            "delegation": delegated,
+        },
+        principal_kind=principal_kind,
+        authenticated=True,
+        delegated=delegated,
+        credential_kind="session",
         policy_revision="rev-1",
+        request_id="request:tenant-a:caller-a",
+        session=SimpleNamespace(),
     )
+
+
+def _registry() -> Any:
+    from arbora.api.ops.registry_factory import get_registry
+
+    return get_registry()
+
+
+def invoke_services(
+    composed: dict[str, Any], audit: FakeAuditServices
+) -> InvokeServices:
+    """The real invoke pipeline whose runtime dispatches ``fleet.call``.
+
+    The runtime binds the same composed services the handler reads, so the
+    fleet call's capacity guard and gateway are the test's own; the audit
+    preflight and write record into ``audit``.
+    """
+
+    async def verify_current(supplied: Any) -> Any:
+        return supplied
+
+    @asynccontextmanager
+    async def as_caller(_supplied: Any):
+        yield object()
+
+    @asynccontextmanager
+    async def as_service(_tenant: str, *, required_scopes: frozenset[str]):
+        yield object()
+
+    async def check_subject_access(_supplied: Any, _subject: Any) -> bool:
+        return True
+
+    async def dispatch(op: Any, params: Any, context: Any) -> Any:
+        if op.id != "fleet.call":
+            raise AssertionError(f"unexpected nested operation {op.id}")
+        return await handle_fleet_call(context, params, op)
+
+    runtime = SimpleNamespace(
+        service_scopes=frozenset(),
+        bindings=composed,
+        verify_current=verify_current,
+        as_caller=as_caller,
+        as_service=as_service,
+        check_subject_access=check_subject_access,
+        dispatch=dispatch,
+    )
+    return InvokeServices(
+        config=RuntimeConfig(),
+        registry=_registry(),
+        runtime=runtime,
+        plans=SimpleNamespace(
+            issue=AsyncMock(return_value="plan:issued"),
+            validate=AsyncMock(),
+            consume=AsyncMock(),
+        ),
+        policy_gate=PolicyGate(mode="none"),
+        schema_validate=lambda _ref, params: params,
+        audit_preflight=audit.audit_preflight,
+        audit_write=audit.audit_write,
+        effects=SimpleNamespace(
+            reserve=AsyncMock(
+                return_value=EffectReservation(
+                    "reservation:one", ReservationState("acquired")
+                )
+            ),
+            complete=AsyncMock(),
+        ),
+        external_effect_operations=frozenset({"fleet.call"}),
+        fleet_effect=composed["fleet_gateway"].effect,
+    )
+
+
+def _given_audit(audit: FakeAuditServices | None) -> FakeAuditServices:
+    """The test's audit recorder, or a fresh one."""
+    return FakeAuditServices() if audit is None else audit
+
+
+def _given_caller(caller: VerifiedCaller | None) -> VerifiedCaller:
+    """The test's caller, or the default delegating human."""
+    return execution_caller() if caller is None else caller
+
+
+def execution_context(
+    *,
+    gateway: FakeGateway,
+    audit_services: FakeAuditServices | None = None,
+    caller: VerifiedCaller | None = None,
+    **services: Any,
+) -> SimpleNamespace:
+    """The request context the handler accepts: caller, services, digest.
+
+    ``operation_services`` is the real pipeline (see :func:`invoke_services`);
+    its audit records into ``audit_services`` (a fresh one when omitted).
+    """
+    composed: dict[str, Any] = {"fleet_gateway": gateway, **services}
     return SimpleNamespace(
-        caller=caller,
+        caller=_given_caller(caller),
         client=SimpleNamespace(),
         owner="principal:caller-a",
         service_identity=False,
@@ -139,6 +272,6 @@ def execution_context(
         idempotency_key="key-1",
         fleet_decision=None,
         registry_digest="sha256:" + "a" * 64,
-        operation_services=audit_services,
+        operation_services=invoke_services(composed, _given_audit(audit_services)),
         surface="",
     )

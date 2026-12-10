@@ -100,8 +100,9 @@ async def test_write_item_lands_under_the_direct_call_rules() -> None:
     ]
     assert recorder.recorded
     # A program cannot manufacture a plan confirmation: the bridge carries a
-    # tool name and arguments, never an approval reference.
-    assert "approval_ref" not in kwargs
+    # tool name and arguments, never an approval reference: the fleet.call
+    # chokepoint forwards the call with no approval (an empty reference).
+    assert kwargs["approval_ref"] == ""
 
 
 async def test_a_throttled_call_refuses_without_an_effect() -> None:

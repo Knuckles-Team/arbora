@@ -29,11 +29,17 @@ async def invoke_registered(
     arguments: Mapping[str, Any],
     *,
     only: Callable[[OpSpec], bool] | None = None,
+    key_suffix: str | None = None,
 ) -> Any:
     """Run one registered operation as the caller; refuse what is not allowed.
 
     ``only`` limits the targets (a function mark, a read effect). A target that
     is absent or filtered out answers ``NOT_FOUND``, the same either way.
+    ``key_suffix`` names one of several nested calls of the same target under
+    one outer request, so each journals under its own idempotency key instead
+    of replaying the first. A result the pipeline did not execute (a plan it
+    issued, a step-up it requires) refuses with its code; it is never returned
+    as the target's value.
     """
     services = getattr(context, "operation_services", None)
     if services is None:
@@ -48,8 +54,15 @@ async def invoke_registered(
         context.caller,
         Surface.HTTP,
         services=services,
-        idempotency_key=f"{outer}:{op_id}" if outer else None,
+        idempotency_key=_nested_key(outer, op_id, key_suffix),
     )
-    if isinstance(result, OpError):
+    if isinstance(result, OpError) or result.code != "OK":
         raise OperationRefused(result.code, dict(result.details))
     return result.value
+
+
+def _nested_key(outer: str | None, op_id: str, suffix: str | None) -> str | None:
+    """The nested call's idempotency key, derived from the outer request's."""
+    if not outer:
+        return None
+    return f"{outer}:{op_id}:{suffix}" if suffix else f"{outer}:{op_id}"

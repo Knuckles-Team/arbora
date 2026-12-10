@@ -11,8 +11,10 @@ The handler computes the admitted tool set at invoke time -- each requested
 name is resolved through the fleet gateway's admission, the same projection
 the catalog operations use (ARBORA-PTE-R002) -- spawns one dedicated worker
 through :mod:`arbora.execution.supervisor`, and governs every in-program call
-exactly as ``fleet.call`` governs a direct call: the same gateway decision, the
-same capacity partition, one privacy-safe record per call (ARBORA-PTE-R003).
+by dispatching it as ``fleet.call`` through the one invoke pipeline -- the same
+gateway decision, confirmation, principal rule, capacity partition and audit
+event a direct call meets -- with one privacy-safe record per call
+(ARBORA-PTE-R003).
 Program text never reaches a transport: the worker bridges admitted tool names
 only and the host resolves each name through the invoke-time admitted table.
 Destructive-effect items refuse inside programs by item name (ARBORA-PTE-R005)
@@ -31,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import FleetCaller, Params
+from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -179,31 +182,6 @@ def _admission_code(exc: PermissionError) -> str:
     return "UNKNOWN_TOOL" if "not admitted" in str(exc) else "POLICY_DENIED"
 
 
-def _capacity_guard(context: Any) -> Any:
-    """The partition limiter as ``fleet.call`` binds it; unbound means unguarded."""
-    from arbora.api.domain.fleet.throttle_service import UNGUARDED, CapacityGuard
-
-    limiter = context.services.get("partition_limiter")
-    recorder = context.services.get("outcome_recorder")
-    if limiter is None or recorder is None:
-        return UNGUARDED
-    return CapacityGuard(
-        limiter, recorder, lambda t: OperationRefused(t.code, t.details)
-    )
-
-
-def _capacity_partition(context: Any, server: str, effect: Effect) -> Any:
-    """Tenant, child, read or write class and policy revision of one call."""
-    from arbora.api.domain.fleet.error_budget import Partition
-
-    return Partition(
-        tenant=str(context.caller.tenant),
-        child=str(server),
-        operation_class="read" if effect == Effect.READ else "write",
-        policy_revision=str(context.caller.policy_revision),
-    )
-
-
 def _record(
     run_id: str,
     name: str,
@@ -243,71 +221,45 @@ async def _governed_call(
     arguments: dict[str, Any],
     sequence: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """One in-program call under the direct-call rules (ARBORA-PTE-R003/R005).
+    """One in-program call through the ``fleet.call`` chokepoint (R003/R005).
 
-    The decision rechecks item authority at call time through the gateway --
-    the identical path ``fleet.call`` takes. A destructive effect refuses here
-    by item name with no effect; a write effect lands under the capacity
-    partition. Either way one record leaves with the response.
+    The call is dispatched as ``fleet.call`` through the one invoke pipeline,
+    as the caller, so every rule a direct call meets applies unchanged: the
+    item's resolved effect, its confirmation (a plan or console step-up a
+    program cannot give, so it refuses), its principal rule, the executor
+    scopes, the capacity partition and the per-call audit event. Before that,
+    a destructive item refuses here by item name with no effect (R005). Either
+    way one privacy-safe record leaves with the response.
     """
-    caller = FleetCaller(context)
     started = time.monotonic()
-    try:
-        decision = await caller.decision(server, tool, arguments)
-    except OperationRefused as exc:
-        return _refusal(exc.code, exc.details), _record(
-            run_id, name, arguments, None, exc.code, sequence, started, status="error"
-        )
-    except PermissionError:
-        return _refusal("POLICY_DENIED", {"server": server, "tool": tool}), _record(
-            run_id,
-            name,
-            arguments,
-            None,
-            "POLICY_DENIED",
-            sequence,
-            started,
-            status="error",
-        )
-    if decision.effect is Effect.DESTRUCTIVE:
-        detail = {
-            "server": server,
-            "tool": tool,
-            "reason": "destructive items are refused inside composed programs",
-        }
-        return _refusal("POLICY_DENIED", detail), _record(
-            run_id,
-            name,
-            arguments,
-            None,
-            "POLICY_DENIED",
-            sequence,
-            started,
-            status="error",
+
+    def refused(code: str, detail: Mapping[str, Any]) -> tuple[Any, Any]:
+        return _refusal(code, detail), _record(
+            run_id, name, arguments, None, code, sequence, started, status="error"
         )
 
-    async def forward() -> Any:
-        return await caller.call(server, tool, arguments)
-
     try:
-        value = await _capacity_guard(context).run(
-            lambda: _capacity_partition(context, server, decision.effect), forward
+        decision = await FleetCaller(context).decision(server, tool, arguments)
+        if decision.effect is Effect.DESTRUCTIVE:
+            return refused(
+                "POLICY_DENIED",
+                {
+                    "server": server,
+                    "tool": tool,
+                    "reason": "destructive items are refused inside composed programs",
+                },
+            )
+        answer = await invoke_registered(
+            context,
+            "fleet.call",
+            {"server": server, "tool": tool, "arguments": arguments},
+            key_suffix=str(sequence),
         )
     except OperationRefused as exc:
-        return _refusal(exc.code, exc.details), _record(
-            run_id, name, arguments, None, exc.code, sequence, started, status="error"
-        )
+        return refused(exc.code, exc.details)
     except PermissionError:
-        return _refusal("POLICY_DENIED", {"server": server, "tool": tool}), _record(
-            run_id,
-            name,
-            arguments,
-            None,
-            "POLICY_DENIED",
-            sequence,
-            started,
-            status="error",
-        )
+        return refused("POLICY_DENIED", {"server": server, "tool": tool})
+    value = answer.get("value") if isinstance(answer, Mapping) else answer
     return {"ok": True, "result": value}, _record(
         run_id, name, arguments, value, None, sequence, started, status="ok"
     )
