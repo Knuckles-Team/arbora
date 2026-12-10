@@ -20,3 +20,9 @@ Each task names exactly one row and lands with its proof. Tasks run producer fir
 - [ ] T015 [US3] ARBORA-PTE-R007 Implement the run door: one door-issued, opaque, revocable run credential, issued after the caller's token is verified, bound to the caller, the run, the admitted set, the write list, the door audience and the wall time, checked on every use and revoked at disposal.
 - [ ] T016 [P] [US3] ARBORA-PTE-R007 Bind the credential test: only the minted credential reaches the gate, as the caller, and nothing does after disposal.
 - [ ] T014 [P] [US1] ARBORA-PTE-R001 Run the repository gate set over the family: the commit and pre-push stages, the public-spec check and the pipelines spec group, with no suppression and no ratchet.
+- [ ] T017 [US3] ARBORA-PTE-R008 Probe the code step sandbox layers once at startup and report execution.run available or UNAVAILABLE in the runtime health check `code_step`.
+- [ ] T018 [P] [US3] ARBORA-PTE-R008 Bind the probe tests: a missing namespace, every layer present and a raising probe.
+- [ ] T019 [US1] ARBORA-PTE-R009 Serve find_tools through the run door as fleet.catalog.search under the caller, never widening the run and counted against the cap.
+- [ ] T020 [P] [US1] ARBORA-PTE-R009 Bind the find tests: callable marking, no widening, the scope refusal and the cap.
+- [ ] T021 [US1] ARBORA-PTE-R010 Build the composition benchmark and its evals subcommand.
+- [ ] T022 [P] [US1] ARBORA-PTE-R010 Bind the benchmark test through the real invoke pipeline.

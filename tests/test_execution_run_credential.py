@@ -20,7 +20,7 @@ import pytest
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
 from arbora.api.registry import Effect
-from arbora.execution.run_door import CREDENTIAL_VARIABLE, DOOR_VARIABLE, RunDoor
+from arbora.execution.run_door import CREDENTIAL_VARIABLE, RunDoor
 from tests._execution_support import (
     FakeAuditServices,
     FakeGateway,
@@ -33,9 +33,8 @@ pytestmark = pytest.mark.spec("ARBORA-PTE-R007")
 _OP = composed_execution.operations()[0]
 
 
-async def _post(address: str, authorization: str | None) -> tuple[int, Any]:
-    host, _, port = address.rpartition(":")
-    reader, writer = await asyncio.open_connection(host, int(port))
+async def _post(door_socket: str, authorization: str | None) -> tuple[int, Any]:
+    reader, writer = await asyncio.open_unix_connection(door_socket)
     body = json.dumps({"tool": "srv/read_a", "arguments": {"q": 1}}).encode()
     head = f"POST /call HTTP/1.1\r\ncontent-length: {len(body)}\r\n"
     if authorization is not None:
@@ -48,7 +47,9 @@ async def _post(address: str, authorization: str | None) -> tuple[int, Any]:
     return status, json.loads(raw.split(b"\r\n\r\n", 1)[1])
 
 
-async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal() -> None:
+async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     now = [100.0]
     reached: list[tuple[str, dict[str, Any]]] = []
 
@@ -58,12 +59,16 @@ async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal() -> N
 
     door = RunDoor(gate, wall_time_ms=2_000, max_calls=8, clock=lambda: now[0])
     variables = await door.open()
-    address, credential = variables[DOOR_VARIABLE], variables[CREDENTIAL_VARIABLE]
+    address, credential = str(door.socket_path), variables[CREDENTIAL_VARIABLE]
+    assert set(variables) == {CREDENTIAL_VARIABLE}
     try:
         assert (await _post(address, None))[0] == 401
         assert (await _post(address, "Bearer wrong-credential"))[0] == 401
         assert (await _post(address, f"Basic {credential}"))[0] == 401
         assert reached == []
+        # A slow sandbox launch past the wall time never expires an unused
+        # credential: its wall time counts from its first use.
+        now[0] += 5.0
         status, answer = await _post(address, f"Bearer {credential}")
         assert (status, answer) == (200, {"ok": True, "result": "governed"})
         assert reached == [("srv/read_a", {"q": 1})]
@@ -81,6 +86,15 @@ async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal() -> N
     # Through the operation: the script holds the credential only in its
     # environment, every call it makes is the caller's, and the credential
     # is dead once the run has been disposed.
+    opened: list[str] = []
+
+    class RecordingDoor(RunDoor):
+        async def open(self) -> dict[str, str]:
+            variables = await super().open()
+            opened.append(str(self.socket_path))
+            return variables
+
+    monkeypatch.setattr(composed_execution, "RunDoor", RecordingDoor)
     gateway = FakeGateway({("srv", "read_a"): FakeTool(effect=Effect.READ)})
     audit = FakeAuditServices()
     context = execution_context(gateway=gateway, audit_services=audit)
@@ -91,7 +105,7 @@ async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal() -> N
         "with open('code_step.py') as script:\n"
         "    in_script = secret in script.read()\n"
         "return {\n"
-        "    'door': os.environ['ARBORA_RUN_DOOR'],\n"
+        "    'door': os.environ['ARBORA_DOOR_SOCKET'],\n"
         "    'credential': secret,\n"
         "    'in_argv': any(secret in arg for arg in sys.argv),\n"
         "    'in_script': in_script,\n"
@@ -112,5 +126,9 @@ async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal() -> N
     assert [(e["principal"], e["tenant"]) for e in fleet_events] == [
         ("caller-a", "tenant-a")
     ]
+    # The script sees the door only at its bind-mounted path; on the host the
+    # run's socket is gone once the run has been disposed.
+    assert seen["door"] == "/run/door.sock"
+    assert len(opened) == 1
     with pytest.raises(OSError):
-        await _post(seen["door"], f"Bearer {seen['credential']}")
+        await _post(opened[0], f"Bearer {seen['credential']}")

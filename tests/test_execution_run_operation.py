@@ -28,7 +28,6 @@ from arbora.api.registry import (
     Effect,
     HttpShape,
     Idempotency,
-    Registry,
     Surface,
     Verb,
 )
@@ -52,11 +51,8 @@ def _allow_all(_op: object, _caller: object) -> bool:
     return True
 
 
-def test_execution_run_is_declared_for_both_surfaces_and_not_yet_served() -> None:
-    # The served registry carries no execution.run until the code step's
-    # network boundary ships (ARBORA-PTE-R006).
-    assert get_registry().get("execution.run") is None
-    registry = Registry((*get_registry(), *operations()))
+def test_execution_run_is_registered_and_listed() -> None:
+    registry = get_registry()
     op = registry.get("execution.run")
     assert op is not None
     assert op.verb is Verb.ACT

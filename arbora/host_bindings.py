@@ -435,9 +435,11 @@ def _fleet_health(gateway: Any, session: Any) -> dict[str, Any]:
 def bind_health_probes(
     health: HealthState, engine_provider: Callable[[], Any], gateway: Any
 ) -> None:
-    """Bind the mandatory readiness probes and the source-provenance probe."""
+    """Bind the mandatory readiness probes, source provenance and the code step."""
     from arbora.deployment.live_mount_guard import source_provenance_probe
+    from arbora.execution.code_step_probe import CodeStepCapability
 
     health.probes.bind("engine", _engine_probe(engine_provider))
     health.probes.bind("source_provenance", source_provenance_probe)
     health.probes.bind("fleet_supervision", _fleet_probe(gateway))
+    health.probes.bind("code_step", CodeStepCapability().check)

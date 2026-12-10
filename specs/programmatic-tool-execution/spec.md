@@ -60,6 +60,9 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **FR-004**: Every run carries a wall-clock timeout, a tool-call count cap, an output-size cap and a memory limit; expiry ends the sandbox, settles in-flight calls and leaves no process. Rows: `ARBORA-PTE-R004`.
 - **FR-005**: A composed program performs no effect the caller could not perform directly: destructive items refuse inside programs and writes follow the direct-call rules. Rows: `ARBORA-PTE-R005`.
 - **FR-006**: Program text runs in a dedicated unprivileged environment with no filesystem, network or credential access beyond host-bridged calls; secrets stay host-side. Rows: `ARBORA-PTE-R006`.
+- **FR-008**: The host reports once, at startup, whether the code step can run, so a host without its sandbox says so in health output rather than failing each call. Rows: `ARBORA-PTE-R008`.
+- **FR-009**: A running program can search the caller's tools through the same door without widening its run. Rows: `ARBORA-PTE-R009`.
+- **FR-010**: An operator can compare one composed run with the same calls made one by one, for tokens and latency. Rows: `ARBORA-PTE-R010`.
 
 ## Success Criteria
 
@@ -69,6 +72,9 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **SC-004**: A run over its wall clock ends, settles every in-flight call and leaves no process; a memory end reports distinctly from a timeout. Rows: `ARBORA-PTE-R004`.
 - **SC-005**: A destructive item called inside a program refuses by item name; a write item follows the direct-call rules and the capacity partition. Rows: `ARBORA-PTE-R005`.
 - **SC-006**: The code step sandbox shows no host file, no network but the run door and no server credential; a missing runtime refuses with the typed code and never degrades silently. Rows: `ARBORA-PTE-R006`.
+- **SC-008**: A host whose code step lacks its own network namespace reports `execution.run` `UNAVAILABLE` in health. Rows: `ARBORA-PTE-R008`.
+- **SC-009**: A program finds only what its caller could find, and finding never widens the run. Rows: `ARBORA-PTE-R009`.
+- **SC-010**: The benchmark reports round trips, tokens and latency for both sides. Rows: `ARBORA-PTE-R010`.
 
 ## Assumptions
 
@@ -109,3 +115,6 @@ Non-goals: durable engine-backed receipts and replay, per-tenant concurrent-run 
 | FR-004 | `ARBORA-PTE-R004` | plan.md Phase 1 | T-004 |  |
 | FR-005 | `ARBORA-PTE-R005` | plan.md Phase 1 | T-005 |  |
 | FR-006 | `ARBORA-PTE-R006` | plan.md Phase 1 | T-006 |  |
+| FR-008 | `ARBORA-PTE-R008` | plan.md Phase 1 | T-008 |  |
+| FR-009 | `ARBORA-PTE-R009` | plan.md Phase 1 | T-009 |  |
+| FR-010 | `ARBORA-PTE-R010` | plan.md Phase 1 | T-010 |  |

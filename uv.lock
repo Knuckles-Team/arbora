@@ -9,7 +9,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "meristem", specifier = ">=6.1.0,<7.0.0" }]
+overrides = [{ name = "meristem", specifier = ">=6.1.2,<7.0.0" }]
 
 [[package]]
 name = "aenum"
@@ -409,7 +409,7 @@ requires-dist = [
     { name = "mattermostdriver", marker = "extra == 'messaging-mattermost'", specifier = ">=7.3.2" },
     { name = "mcp", specifier = ">=2.3.0,<3.0.0" },
     { name = "medulla", specifier = "==3.3.5", index = "https://pypi.org/simple" },
-    { name = "meristem", specifier = ">=6.1.0,<7.0.0" },
+    { name = "meristem", specifier = ">=6.1.2,<7.0.0" },
     { name = "msgpack", specifier = ">=1.2.4" },
     { name = "mypy", marker = "extra == 'test'", specifier = ">=2.4.1" },
     { name = "neonize", marker = "extra == 'messaging-whatsapp'", specifier = ">=0.10.0" },
@@ -2442,7 +2442,7 @@ wheels = [
 
 [[package]]
 name = "meristem"
-version = "6.1.0"
+version = "6.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "platformdirs" },
@@ -2451,9 +2451,9 @@ dependencies = [
     { name = "pydantic-ai-slim" },
     { name = "pydantic-graph" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a1/b5/0d6bed7d5e1ba6904c47e6f7e1b8155d209109345a2eb2d03f1498d2c731/meristem-6.1.0.tar.gz", hash = "sha256:f419c869829bf4d9ccf7353380fccd4125a27106d75286269c3801a22fe33255", size = 316226, upload-time = "2026-12-10T15:22:32.753Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/41/db803d40fb373ceaecd6b8295098658b6c8f1049e998d9a68bbcccf27f2e/meristem-6.1.2.tar.gz", hash = "sha256:f4c4a38c4e87428d27b610f7fe6df5021b96c6c80b1ff3560aff9223827124e6", size = 318438, upload-time = "2026-12-10T16:05:32.887Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/05/00e567515b49d7dd1cdca5e6e44050b39770716b12d7016b1ee5153c881e/meristem-6.1.0-py3-none-any.whl", hash = "sha256:defde4dd4824a051a3045edf0518bf1e53eb10614bc18fe1afdbf51422c0b43f", size = 273013, upload-time = "2026-12-10T15:22:31.411Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/c5/8a3ec2fdc0e227972d3ce0eb1ebbadc288641d1d5b4d7af52edb226d5827/meristem-6.1.2-py3-none-any.whl", hash = "sha256:52e188a022f9759d02b05ca0d7c531614df8c5370b5048379f94a9dda1720f16", size = 275251, upload-time = "2026-12-10T16:05:31.949Z" },
 ]
 
 [[package]]
