@@ -18,7 +18,7 @@ Arbora owns authentication ceremonies, local issuer, session and API composition
 
 ### User Story 1 - Bootstrap safely (Priority: P1)
 
-A fresh tiny install on loopback can act as `usr:bootstrap` via a real signed engine session. A production profile requires local setup unless an explicit exposure acknowledgment is supplied. A network or DNS-rebinding attempt without that acknowledgment fails before a token is minted.
+A fresh tiny install on loopback can act as `usr:bootstrap` via a real signed engine session. A production profile requires local setup: the bind host must be a literal loopback address and every other bind host refuses before a token is minted. A network or DNS-rebinding attempt fails before a token is minted either.
 
 ### User Story 2 - Move between modes without losing ownership (Priority: P1)
 
@@ -39,7 +39,7 @@ A contributor runs contract tests with a local engine fixture and mock IdP/LDAP/
 ### Acceptance scenarios
 
 1. **Given** a fresh install on a loopback bind in `none` mode, **When** a client calls the served MCP or HTTP surface, **Then** the request acts as `usr:bootstrap` through a signed engine session and the unsecured-mode notice is shown.
-2. **Given** a non-loopback bind without the exact exposure acknowledgment, **When** the host starts, **Then** startup refuses before any token is minted.
+2. **Given** a non-loopback bind, **When** the host starts, **Then** startup refuses before any token is minted.
 3. **Given** an administrator who claimed the local administrator account, **When** a mode transition completes, **Then** principal IDs, owned objects, roles and grants are unchanged and prior browser sessions are revoked.
 4. **Given** a console administrator whose MFA is older than the configured age, **When** the administrator calls a mutating `identity.*` operation, **Then** the call refuses with `MFA_STALE` and nothing is written.
 5. **Given** a revoked session, key or group membership, **When** the next request arrives, **Then** access is denied at that check.
@@ -69,7 +69,7 @@ A contributor runs contract tests with a local engine fixture and mock IdP/LDAP/
 |---|---|---|
 | IA-01 | Read durable `auth.mode ∈ {none,local,external}` from the engine singleton. Use configuration only to seed first boot. Mode transitions use an epoch compare-and-swap and typed conflict. | ARBORA-IDENTITY-R003, ARBORA-IDENTITY-R004, ARBORA-IDENTITY-R013 |
 | IA-02 | Resolve one opaque, stable principal ID before minting a short-lived RS256 local-issuer token. `sub` equals that ID. Publish discovery and JWKS; store the signing key through a secret reference; rotate with bounded overlap. Never forward an upstream human token as the engine principal token. | ARBORA-IDENTITY-R003 |
-| IA-03 | In `none`, resolve `usr:bootstrap` through the normal RBAC/scope path, refuse non-loopback binds without an exact explicit acknowledgment, validate Host and same-origin Origin for cookie mutations, and emit an unsecured mode notice in session/status/MCP initialize/doctor. | ARBORA-IDENTITY-R004 |
+| IA-03 | In `none`, resolve `usr:bootstrap` through the normal RBAC/scope path, refuse every non-loopback bind, validate Host and same-origin Origin for cookie mutations, and emit an unsecured mode notice in session/status/MCP initialize/doctor. | ARBORA-IDENTITY-R004 |
 | IA-04 | Implement local registration policy, login/logout, password change and reset, opaque server-side session, CSRF token, session fixation rotation, throttling and uniform public errors. Session revocation takes effect by the next request. | ARBORA-IDENTITY-R005 |
 | IA-05 | Support TOTP with replay guard, WebAuthn with origin/RP binding and signature counter policy, one-use recovery codes, and group-configured MFA enrollment. Enrollment is optional by default; privileged console actions still require fresh MFA. | ARBORA-IDENTITY-R006 |
 | IA-06 | Expose identity operations for self, users, sessions, keys, service accounts, roles, groups, providers, mapping dry-run, policy, mode, issuer and audit. Mutations require exact `identity:admin`, operator-console origin and fresh MFA. `identity:provision` is a separate SCIM-only scope. | ARBORA-IDENTITY-R007, ARBORA-IDENTITY-R018 |
