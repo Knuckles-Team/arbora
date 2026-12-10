@@ -54,11 +54,6 @@ _DETAIL_KINDS = frozenset({"tool", "prompt", "resource", "skill"})
 TIMEOUT_MIN_S = 1.0
 TIMEOUT_MAX_S = 330.0
 
-#: The served page bounds the console mirrors (R007.1).
-LIMIT_MIN = 1
-LIMIT_MAX = 100
-LIMIT_DEFAULT = 50
-
 #: The skill resource URI a projected skill file is read by; the same grammar
 #: the served catalog read answers (``resource_uri`` in the fleet surface).
 _SKILL_SCHEME = "skill://"
@@ -91,17 +86,46 @@ class _SearchRefusal(Exception):
         super().__init__(code)
 
 
+def _served_page_param(field: str, value: Any) -> Any:
+    """``value`` as the served catalog params accept ``field`` (R007.1).
+
+    The console keeps no copy of a page bound: the served
+    ``FleetCatalogParams`` model validates the value, so an out-of-bound
+    ``--limit`` or ``--cursor`` is the usage error the served read would refuse.
+    """
+    from pydantic import ValidationError
+
+    from arbora.api.ops.fleet import FleetCatalogParams
+
+    try:
+        return getattr(FleetCatalogParams.model_validate({field: value}), field)
+    except ValidationError as error:
+        reason = error.errors()[0]["msg"]
+        raise argparse.ArgumentTypeError(f"{field}: {reason}") from None
+
+
 def _limit(text: str) -> int:
     """A page limit within the served bounds (R007.1)."""
     try:
         value = int(text)
     except ValueError:
         raise argparse.ArgumentTypeError("limit must be an integer") from None
-    if not LIMIT_MIN <= value <= LIMIT_MAX:
-        raise argparse.ArgumentTypeError(
-            f"limit must be within {LIMIT_MIN}..{LIMIT_MAX}"
-        )
-    return value
+    limit: int = _served_page_param("limit", value)
+    return limit
+
+
+def _cursor(text: str) -> str:
+    """A page continuation within the served bound (R007.1)."""
+    cursor: str = _served_page_param("cursor", text)
+    return cursor
+
+
+def _default_limit() -> int:
+    """The served default page size."""
+    from arbora.api.ops.fleet import FleetCatalogParams
+
+    default: int = FleetCatalogParams.model_fields["limit"].default
+    return default
 
 
 def _timeout(text: str) -> float:
@@ -134,7 +158,10 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print the served envelope unchanged after the digest check",
     )
-    listing.add_argument("--limit", type=_limit, default=LIMIT_DEFAULT)
+    listing.add_argument("--limit", type=_limit, default=_default_limit())
+    listing.add_argument(
+        "--cursor", type=_cursor, default=None, help="read the page after this one"
+    )
     listing.add_argument("--member")
 
     search = commands.add_parser(
@@ -146,7 +173,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print the served envelope unchanged after the digest check",
     )
-    search.add_argument("--limit", type=_limit, default=LIMIT_DEFAULT)
+    search.add_argument("--limit", type=_limit, default=_default_limit())
 
     describe = commands.add_parser(
         "describe", help="Describe one catalog item by its namespace path"
@@ -317,18 +344,42 @@ def _refusal_exit(refused: OperationError) -> int:
 
 
 async def _list(args: argparse.Namespace, transport: HttpTransport) -> int:
-    params: dict[str, Any] = {"limit": args.limit}
-    if args.member:
-        params["member"] = args.member
-    response = await _invoke(transport, "catalog.projection.list", params)
+    """One page of the served catalog list, projected to namespace paths (R002).
+
+    The listing reads the served ``fleet.catalog.list`` at query time and
+    projects the page's items client-side; there is no projection operation.
+    A page with more items behind it names its continuation on stderr
+    (R007.1): the listing is never silently truncated.
+    """
+    response = await _invoke(transport, "fleet.catalog.list", _list_params(args))
     if args.json:
         _print_envelope(response)
         return EXIT_OK
-    page = _value(response)
-    items = page.get("items", ()) if isinstance(page, Mapping) else ()
-    for entry in items:
-        print(f"{entry['path']}\t{entry['kind']}\t{entry['name']}")
+    _print_page(_value(response))
     return EXIT_OK
+
+
+def _list_params(args: argparse.Namespace) -> dict[str, Any]:
+    """The served ``fleet.catalog.list`` params for one console listing."""
+    params: dict[str, Any] = {"limit": args.limit}
+    if args.cursor is not None:
+        params["cursor"] = args.cursor
+    if args.member:
+        params["servers"] = [args.member]
+    return params
+
+
+def _print_page(page: Any) -> None:
+    """Print one served page as namespace rows, then its continuation (R007.1)."""
+    from arbora.client.catalog_namespace import project_namespace
+
+    if not isinstance(page, Mapping) or not isinstance(page.get("items"), list):
+        raise OperationError("UNAVAILABLE", {"reason": "catalog read answered no page"})
+    for entry in project_namespace(page["items"]):
+        print(f"{entry.path}\t{entry.kind}\t{entry.name}")
+    next_cursor = page.get("next_cursor")
+    if next_cursor:
+        print(f"next_cursor: {next_cursor}", file=sys.stderr)
 
 
 def _search_hit_path(item: Mapping[str, Any]) -> str:
@@ -368,20 +419,43 @@ async def _describe_tool(
     """The served detail read of one tool: its primed catalog item.
 
     A catalog read scoped to the member carries the tool's served input
-    schema and schema fingerprint; the path resolves to that one item.
+    schema and schema fingerprint. The read pages through the member's tools
+    until the name matches or the pages end, so a tool past the first page is
+    never answered ``NOT_FOUND``; a continuation that repeats refuses
+    ``UNAVAILABLE`` rather than looping.
     """
-    response = await _invoke(
-        transport,
-        "fleet.catalog.search",
-        {"servers": [member], "kinds": ["tool"], "browse": True, "limit": LIMIT_MAX},
-    )
-    page = _value(response)
+    params: dict[str, Any] = {"servers": [member], "kinds": ["tool"], "browse": True}
+    seen: set[str] = set()
+    while True:
+        response = await _invoke(transport, "fleet.catalog.search", params)
+        page = _value(response)
+        item = _named_item(page, name)
+        if item is not None:
+            return item, response
+        cursor = _unseen_cursor(page, seen)
+        if cursor is None:
+            return None, response
+        params = {**params, "cursor": cursor}
+
+
+def _named_item(page: Any, name: str) -> Mapping[str, Any] | None:
+    """The item of a served page whose name is ``name``, if the page holds it."""
     items = page.get("items", ()) if isinstance(page, Mapping) else ()
-    item = next(
+    return next(
         (row for row in items if isinstance(row, Mapping) and row.get("name") == name),
         None,
     )
-    return (item, response) if item is not None else (None, response)
+
+
+def _unseen_cursor(page: Any, seen: set[str]) -> str | None:
+    """The page's continuation, or ``None`` at the end; a repeat refuses."""
+    cursor = page.get("next_cursor") if isinstance(page, Mapping) else None
+    if not cursor:
+        return None
+    if cursor in seen:
+        raise OperationError("UNAVAILABLE", {"reason": "catalog cursor repeated"})
+    seen.add(cursor)
+    return str(cursor)
 
 
 async def _describe(args: argparse.Namespace, transport: HttpTransport) -> int:

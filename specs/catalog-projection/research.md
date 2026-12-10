@@ -26,9 +26,9 @@ platform arbora serves?
 
 ## Decision
 
-Option 3, CLI-first. The console surface is the delivery slice; the filesystem
-view is contract-fixed here and implementation-gated behind a reviewed
-amendment (R006, task T014).
+Option 1. The console surface is the delivery: it reads through the registry by
+the existing find and ask operations, with no projection operation of its own.
+Option 2 has no named decision and no row; its open questions stay below.
 
 ## Sub-decisions
 
@@ -44,13 +44,24 @@ amendment (R006, task T014).
 - **Namespace stability.** Paths carry the member, kind, and name; collisions
   resolve by the member. A flat name space was rejected: two members serving one
   raw name would be ambiguous, and ambiguity at invocation time is a safety bug.
-- **Platform sequencing.** The console surface ships on every platform because
-  it is pure Python over HTTPS. The view lands first where its mount mechanism
-  is native (Linux), then per a later amendment; other-platform consumers use
-  the console surface in the meantime.
+- **No projection operation.** A served `catalog.projection.list` was rejected:
+  it was the served catalog list plus a path field, a second listing and a
+  second route over the same reads. The client projects the served items.
+- **Platform coverage.** The console surface ships on every platform because
+  it is pure Python over HTTPS.
 
 ## Open questions
 
-None. The design-gated view slice carries the remaining questions (mount
-lifecycle, cache eviction, extended attributes, packaging); its amendment
-resolves them before code.
+A filesystem view of the same namespace (option 2) is not specified. Before any
+row can specify it, these questions need a named decision:
+
+- Mount lifecycle: who mounts, unmounts and supervises the view, and on which
+  platforms a native mount mechanism exists.
+- Live listings: every directory listing must read the served catalog at query
+  time; whether any cache is allowed, with what bound, TTL and eviction, and how
+  it stays per tenant.
+- Node cap: the bound on entries one view lists, and the typed refusal beyond it.
+- Tool files: how a tool projects as a file (schema as a comment header, content
+  digest equal to the schema fingerprint) and how executing it calls the served
+  invocation operation as its only effect path; every write refuses read-only.
+- Extended attributes and packaging of the view runtime.
