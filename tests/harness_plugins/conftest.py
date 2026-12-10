@@ -2,11 +2,33 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
 
+import arbora
+
 ENDPOINT = "https://door.example.test"
+
+#: The checkout under test. A child interpreter started from another directory
+#: would import whichever arbora its environment installed, which may be another
+#: checkout; the console helpers put this one first on its path.
+SOURCE_ROOT = Path(arbora.__file__).parent.parent
+
+#: The ``arbora`` console script, run by this interpreter.
+CONSOLE = (
+    sys.executable,
+    "-c",
+    "import sys; from arbora.console import main; sys.argv[0] = 'arbora'; main()",
+)
+
+
+def console_env(env: dict[str, str]) -> dict[str, str]:
+    """``env`` for a console child, importing arbora from the checkout under test."""
+    path = [str(SOURCE_ROOT), *filter(None, [env.get("PYTHONPATH")])]
+    return {**env, "PYTHONPATH": os.pathsep.join(path)}
 
 
 def write_skill(root: Path, name: str, body: str = "Use the door.") -> Path:
