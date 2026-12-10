@@ -534,7 +534,7 @@ async def _caller_run_authority_scope(session: Any) -> AsyncIterator[None]:
         return
     policy = run_renewal_policy()
     try:
-        lease = open_run_lease(actor, policy=policy)
+        lease = open_run_lease(actor, policy=policy, session_ref=actor.session_ref)
     except CredentialExpiredError:
         # Already expired: unchanged fail-closed behavior at the next check.
         yield

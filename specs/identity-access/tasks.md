@@ -354,3 +354,5 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
 - [x] T190 [US1] ARBORA-IDENTITY-R033.3 Prove a group-derived tenant reaches the engine actor
 - [ ] T191 [US1] ARBORA-IDENTITY-R030.3.1 Publish protected-resource metadata for the operation API
+- [x] T192 [US1] ARBORA-IDENTITY-R004.1 Remove the exposure-acknowledgment escape; refuse every non-loopback bind with `test_bootstrap_has_no_exposure_acknowledgment_escape`.
+- [x] T193 [US1] ARBORA-IDENTITY-R029.4 Pass the caller's `session_ref` into the run lease at run start with `test_run_lease_carries_the_caller_session_ref`.
