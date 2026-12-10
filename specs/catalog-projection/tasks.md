@@ -16,3 +16,10 @@ Before a pull request, run `uvx pre-commit run --all-files` at both stages. Foll
 - [ ] T011 [US1] ARBORA-CATALOG-PROJECTION-R001 Rollup proof: `tests/api/test_catalog_projection_served.py::test_console_and_http_share_one_projection` (L3) through the real entries.
 - [ ] T012 [US2] ARBORA-CATALOG-PROJECTION-R004 Rollup proof: `tests/client/test_tools_cli.py::test_all_four_subcommands_at_the_console_entry` (L2) against a stub transport.
 - [ ] T013 ARBORA-CATALOG-PROJECTION-R007 Rollup proof: `tests/api/test_catalog_projection_ops.py::test_bounds_refuse_at_the_served_route` (L2).
+- [ ] T014 [P] [US3] ARBORA-CATALOG-PROJECTION-R008.1 View operations layer: `arbora/client/catalog_view.py::CatalogView` with `lookup`, `stat`, `readdir`, `read`, `getxattr`, `listxattr` over an injected served invoke and clock; escaped `<member>/<kind>/<name>` layout; errno refusals and node caps.
+- [ ] T015 [US3] ARBORA-CATALOG-PROJECTION-R008.2 Digest-verified content: resource, skill and prompt reads through the served reads; `sha256` bound per listing window; `EIO` on a mismatch.
+- [ ] T016 [P] [US3] ARBORA-CATALOG-PROJECTION-R008.3 Tools as commands: launcher file; `arbora tools exec` with schema-generated options, `--help` and `--json`; fingerprint check; `fleet.call` only through the shared `_call_tool`.
+- [ ] T017 [US3] ARBORA-CATALOG-PROJECTION-R008.4 Extended attributes: member, kind, effect, digest and schema fingerprint; `effect_of` registry lookup; `ENODATA` for an absent attribute.
+- [ ] T018 [US3] ARBORA-CATALOG-PROJECTION-R008.5 Lazy per-member loading: census-only root, per-member locks, bounded listing window; hanging-member proof.
+- [ ] T019 [US3] ARBORA-CATALOG-PROJECTION-R008.6 Binding and wiring: `arbora/client/catalog_mount.py` adapter, `mount` subcommand with an injected binding, the `fuse` extra over `scion-sdk[fuse]`, relocked.
+- [ ] T020 [US3] ARBORA-CATALOG-PROJECTION-R008 Rollup proof: `tests/client/test_catalog_mount.py::test_the_mount_entry_serves_the_view_over_served_reads` (L2) at the console entry.
