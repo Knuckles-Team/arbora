@@ -17,7 +17,6 @@ import secrets
 import shutil
 import socket
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -28,6 +27,7 @@ import pytest
 
 from arbora.harness_plugins.cli import package_name
 from arbora.version import __version__
+from tests.harness_plugins.conftest import CONSOLE, console_env
 
 # A bound on each harness command, so a wedged CLI fails the test instead of hanging it.
 COMMAND_TIMEOUT_S = 300
@@ -72,18 +72,8 @@ def _pack(harness: str, tmp_path: Path) -> tuple[Path, dict[str, Any]]:
     home.mkdir()
     out = tmp_path / "package" / harness
     _run(
-        [
-            sys.executable,
-            "-c",
-            "import sys; from arbora.console import main; sys.argv[0] = 'arbora'; main()",
-            "plugin",
-            "package",
-            "--harness",
-            harness,
-            "--out",
-            str(out),
-        ],
-        _clean_env(home, ARBORA_PLUGIN_FILE_STORE="1"),
+        [*CONSOLE, "plugin", "package", "--harness", harness, "--out", str(out)],
+        console_env(_clean_env(home, ARBORA_PLUGIN_FILE_STORE="1")),
         tmp_path,
     )
     manifest = json.loads((out / "package.json").read_text())
