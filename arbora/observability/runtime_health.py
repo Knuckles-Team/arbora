@@ -610,6 +610,11 @@ def _check_ranking(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "ranking", mandatory=False)
 
 
+def _check_code_step(cfg: Any) -> dict[str, Any]:
+    """Whether ``execution.run`` can run here (ARBORA-PTE-R008)."""
+    return _bound_probe(cfg.health, "code_step", mandatory=False)
+
+
 def run_bound_probe(health: HealthState, name: str) -> dict[str, Any] | None:
     """One host-bound probe's result, or ``None`` when the host bound none."""
     if health.probes.get(name) is None:
@@ -641,6 +646,7 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("kg_mirrors", _check_kg_mirrors),
     ("embedding_endpoint", _check_embedding_endpoint),
     ("ranking", _check_ranking),
+    ("code_step", _check_code_step),
 )
 
 

@@ -1,17 +1,19 @@
-"""The run door: one run's loopback endpoint and its run-scoped credential.
+"""The run door: one run's Unix socket and its run-scoped credential.
 
-ARBORA-PTE-R007. For each composed run the door mints one credential on
-behalf of the caller: the caller's admitted request is exchanged for an
-opaque run credential, and no caller token ever reaches the script. The
-credential is bound by construction to the one gate the handler built for
-the run: the caller principal and tenant, the admitted tool set (operation
-``fleet.call`` only) and the run's write list. Its audience is this
-listener, which serves that run only. It expires at the run's wall time and
-is revoked at disposal, when the listener closes and the value is dropped.
+ARBORA-PTE-R007. The door issues one credential per run, after the invoke
+pipeline has verified the caller's own token: an opaque random value held
+server-side for the run only, and the caller's token never reaches the
+script. The credential is bound by construction to the one gate the handler
+built for the run: the caller principal and tenant, the run, the admitted
+tool set (operation ``fleet.call`` only) and the run's write list. Its
+audience is this door, a Unix socket in a private directory that serves that
+run only and that the code step bind-mounts into its sandbox, which has no
+network (ARBORA-PTE-R006). It expires at the run's wall time and is revoked
+at disposal, when the socket closes and the value is dropped.
 
-The script reaches the door through two allowlisted variables,
-``ARBORA_RUN_DOOR`` and ``ARBORA_RUN_CREDENTIAL``. The value is never written
-to disk, never placed in argv and never recorded. A request with a missing,
+The script reaches the door at the socket the sandbox names in
+``ARBORA_DOOR_SOCKET`` with the credential in ``ARBORA_RUN_CREDENTIAL``. The
+value is never written to disk, never placed in argv and never recorded. A request with a missing,
 wrong, expired or revoked credential refuses ``UNAUTHENTICATED`` and reaches
 nothing. The door also counts calls and refuses the call past the cap
 ``RESOURCE_LIMIT`` with no effect (ARBORA-PTE-R004).
@@ -24,19 +26,27 @@ import contextlib
 import hmac
 import json
 import secrets
+import shutil
+import tempfile
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Any
 
-#: The script's two variables: where the door is and the run credential.
-DOOR_VARIABLE = "ARBORA_RUN_DOOR"
+#: The script's variable carrying the run credential; the sandbox names the
+#: door socket itself.
 CREDENTIAL_VARIABLE = "ARBORA_RUN_CREDENTIAL"
 
-_HOST = "127.0.0.1"
+_SOCKET_NAME = "door.sock"
 _MAX_HEAD_BYTES = 16_384
 _MAX_BODY_BYTES = 1_048_576
 
 Gate = Callable[[str, dict[str, Any]], Awaitable[Mapping[str, Any]]]
+#: The run's find: a query and a result bound, answered over the caller's
+#: admitted catalog (ARBORA-PTE-R009).
+Finder = Callable[[str, int], Awaitable[Mapping[str, Any]]]
+
+_MAX_FIND_LIMIT = 50
 
 
 class RunDoor:
@@ -46,43 +56,42 @@ class RunDoor:
         self,
         gate: Gate,
         *,
+        finder: Finder | None = None,
         wall_time_ms: int,
         max_calls: int,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._gate = gate
+        self._finder = finder
         self._wall_time_ms = wall_time_ms
         self._max_calls = max_calls
         self._clock = clock
         self._credential: str | None = None
-        self._expires_at = 0.0
+        self._expires_at: float | None = None
         self._server: asyncio.Server | None = None
-        self._port = 0
+        self._directory: Path | None = None
         self._calls = 0
         self._handlers: set[asyncio.Task[None]] = set()
 
     @property
-    def port(self) -> int:
-        """The listener's loopback port, the only one the sandbox may reach."""
-        return self._port
-
-    @property
-    def host(self) -> str:
-        return _HOST
+    def socket_path(self) -> Path:
+        """The run's door socket on the host, the one path the sandbox mounts."""
+        if self._directory is None:
+            raise RuntimeError("the run door is not open")
+        return self._directory / _SOCKET_NAME
 
     async def open(self) -> dict[str, str]:
-        """Mint the credential, start the listener and answer the script's variables."""
+        """Issue the credential, start the socket and answer the script's variable."""
         self._credential = secrets.token_urlsafe(32)
-        self._expires_at = self._clock() + self._wall_time_ms / 1000
-        self._server = await asyncio.start_server(self._serve, _HOST, 0)
-        self._port = int(self._server.sockets[0].getsockname()[1])
-        return {
-            DOOR_VARIABLE: f"{_HOST}:{self._port}",
-            CREDENTIAL_VARIABLE: self._credential,
-        }
+        self._expires_at = None
+        self._directory = Path(tempfile.mkdtemp(prefix="arbora-run-door-"))
+        self._server = await asyncio.start_unix_server(
+            self._serve, path=str(self.socket_path)
+        )
+        return {CREDENTIAL_VARIABLE: self._credential}
 
     async def close(self) -> None:
-        """Revoke the credential, stop listening and settle every in-flight call."""
+        """Revoke the credential, stop serving and settle every in-flight call."""
         self._credential = None
         server, self._server = self._server, None
         if server is not None:
@@ -94,6 +103,12 @@ class RunDoor:
                 await task
         if server is not None:
             await server.wait_closed()
+        self._remove_socket_directory()
+
+    def _remove_socket_directory(self) -> None:
+        directory, self._directory = self._directory, None
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
 
     async def __aenter__(self) -> dict[str, str]:
         return await self.open()
@@ -131,7 +146,7 @@ class RunDoor:
         if len(head) > _MAX_HEAD_BYTES:
             return 431, _refused("INVALID_ARGUMENT")
         request_line, headers = _parse_head(head)
-        if request_line != ("POST", "/call"):
+        if request_line not in {("POST", "/call"), ("POST", "/find")}:
             return 404, _refused("NOT_FOUND")
         if not self._admits(headers.get("authorization", "")):
             return 401, _refused("UNAUTHENTICATED")
@@ -139,25 +154,66 @@ class RunDoor:
         if not 0 < length <= _MAX_BODY_BYTES:
             return 413, _refused("INVALID_ARGUMENT")
         body = json.loads(await reader.readexactly(length))
-        if not isinstance(body, dict) or not isinstance(body.get("tool"), str):
+        if not isinstance(body, dict):
             return 400, _refused("INVALID_ARGUMENT")
-        arguments = body.get("arguments") or {}
-        if not isinstance(arguments, dict):
-            return 400, _refused("INVALID_ARGUMENT")
+        if request_line[1] == "/find":
+            return await self._find(body)
+        return await self._call(body)
+
+    def _counted(self) -> dict[str, Any] | None:
+        """Count one door request; past the cap it refuses with no effect (R004)."""
         self._calls += 1
         if self._calls > self._max_calls:
-            return 200, _refused("RESOURCE_LIMIT", {"max_tool_calls": self._max_calls})
+            return _refused("RESOURCE_LIMIT", {"max_tool_calls": self._max_calls})
+        return None
+
+    async def _call(self, body: Mapping[str, Any]) -> tuple[int, Mapping[str, Any]]:
+        arguments = body.get("arguments") or {}
+        if not isinstance(body.get("tool"), str) or not isinstance(arguments, dict):
+            return 400, _refused("INVALID_ARGUMENT")
+        over = self._counted()
+        if over is not None:
+            return 200, over
         return 200, await self._gate(body["tool"], arguments)
 
+    async def _find(self, body: Mapping[str, Any]) -> tuple[int, Mapping[str, Any]]:
+        query, limit = body.get("query"), body.get("limit", 10)
+        if (
+            not isinstance(query, str)
+            or not query.strip()
+            or isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= _MAX_FIND_LIMIT
+        ):
+            return 400, _refused("INVALID_ARGUMENT")
+        if self._finder is None:
+            return 404, _refused("NOT_FOUND")
+        over = self._counted()
+        if over is not None:
+            return 200, over
+        return 200, await self._finder(query, limit)
+
     def _admits(self, authorization: str) -> bool:
-        """The minted credential, unexpired and unrevoked; nothing else."""
+        """The issued credential, unexpired and unrevoked; nothing else.
+
+        The run's wall time counts from the credential's first use, which is
+        inside the sandbox's own wall clock, so a slow sandbox launch never
+        expires it early; disposal revokes it whatever the clock says.
+        """
         credential = self._credential
         scheme, _, presented = authorization.partition(" ")
         if credential is None or scheme.lower() != "bearer" or not presented:
             return False
-        if self._clock() >= self._expires_at:
+        if not hmac.compare_digest(presented.encode(), credential.encode()):
             return False
-        return hmac.compare_digest(presented.encode(), credential.encode())
+        return self._unexpired()
+
+    def _unexpired(self) -> bool:
+        """Start the wall time at the first use, then hold it to that deadline."""
+        now = self._clock()
+        if self._expires_at is None:
+            self._expires_at = now + self._wall_time_ms / 1000
+        return now < self._expires_at
 
 
 def _refused(code: str, detail: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -187,4 +243,4 @@ async def _respond(
     await writer.drain()
 
 
-__all__ = ["CREDENTIAL_VARIABLE", "DOOR_VARIABLE", "Gate", "RunDoor"]
+__all__ = ["CREDENTIAL_VARIABLE", "Finder", "Gate", "RunDoor"]

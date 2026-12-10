@@ -124,6 +124,16 @@ tasks:
     op: ecosystem.widgets.read
     params_match: {}
   budget: 3
+- id: execution-run
+  area: fleet
+  family: execution.run
+  prompt: 'Run a small program over the tools the caller is admitted to and compose
+    their results. For example: read two readings and return their sum.'
+  expect:
+    kind: op_call
+    op: execution.run
+    params_match: {}
+  budget: 3
 - id: federation-sources
   area: fleet
   family: federation.sources

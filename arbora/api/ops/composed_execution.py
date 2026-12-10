@@ -373,6 +373,51 @@ def _on_call(
     return on_call
 
 
+def _found_tool(row: Mapping[str, Any], admitted: Mapping[str, Any]) -> dict[str, Any]:
+    name = f"{row.get('server')}/{row.get('name')}"
+    return {
+        "tool": name,
+        "description": str(row.get("description") or ""),
+        "callable": name in admitted,
+    }
+
+
+def _on_find(context: Any, admitted: Mapping[str, tuple[str, str]]) -> Any:
+    """The run door's find: ``fleet.catalog.search`` as the caller (R009).
+
+    The search runs through the one invoke pipeline under the caller's own
+    discovery scope, so it sees exactly the catalog the caller could find
+    directly. A match outside the run's tools is reported as not callable;
+    finding a tool never widens the run (R002).
+    """
+    searches = 0
+
+    async def on_find(query: str, limit: int) -> Mapping[str, Any]:
+        nonlocal searches
+        searches += 1
+        try:
+            answer = await invoke_registered(
+                context,
+                "fleet.catalog.search",
+                {"query": query, "kinds": ["tool"], "limit": limit},
+                key_suffix=f"find-{searches}",
+            )
+        except OperationRefused as exc:
+            return _refusal(exc.code, exc.details)
+        except PermissionError:
+            return _refusal("POLICY_DENIED", {"operation": "fleet.catalog.search"})
+        value = answer.get("value") if isinstance(answer, Mapping) else answer
+        rows = value.get("items", []) if isinstance(value, Mapping) else []
+        found = [
+            _found_tool(row, admitted)
+            for row in rows
+            if isinstance(row, Mapping) and row.get("kind", "tool") == "tool"
+        ]
+        return {"ok": True, "result": found}
+
+    return on_find
+
+
 def _error_code(envelope: ProgramEnvelope) -> str:
     """The closed code a program's own failure maps to (ARBORA-PTE-R004)."""
     if envelope.error_type == "ToolCallCapExceeded":
@@ -474,7 +519,11 @@ def _step_envelope(result: Any, budget: Mapping[str, Any]) -> ProgramEnvelope:
 
 
 async def _run_in_code_step(
-    program: str, tool_names: tuple[str, ...], budget: Mapping[str, Any], gate: Any
+    program: str,
+    tool_names: tuple[str, ...],
+    budget: Mapping[str, Any],
+    gate: Any,
+    finder: Any,
 ) -> ProgramEnvelope:
     """Open the run door, hand the script to the code step, close the door (R006/R007).
 
@@ -483,7 +532,10 @@ async def _run_in_code_step(
     """
     run_code_step, program_sandbox = _code_step()
     door = RunDoor(
-        gate, wall_time_ms=budget["timeout_ms"], max_calls=budget["max_tool_calls"]
+        gate,
+        finder=finder,
+        wall_time_ms=budget["timeout_ms"],
+        max_calls=budget["max_tool_calls"],
     )
     environment = await door.open()
     try:
@@ -495,7 +547,7 @@ async def _run_in_code_step(
                 grace_ms=_GRACE_MS,
             ),
             runtime_paths=program_sandbox.python_runtime_paths(),
-            door=program_sandbox.DoorEndpoint(door.host, door.port),
+            door_socket=door.socket_path,
             env=environment,
             probe=program_sandbox.probe_layers,
         )
@@ -547,7 +599,11 @@ async def handle_execution_run(
     gate = _on_call(context, run_id, admitted, records, writes)
     try:
         envelope = await _run_in_code_step(
-            params["program"], tuple(admitted), budget, gate
+            params["program"],
+            tuple(admitted),
+            budget,
+            gate,
+            _on_find(context, admitted),
         )
     except OperationRefused as exc:
         await _audit_run(context, op, params, run_id, trace, failed=True)

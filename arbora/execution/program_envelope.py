@@ -22,10 +22,22 @@ import http.client as _http
 import io as _io
 import json as _json
 import os as _os
+import socket as _socket
 import sys as _sys
 
-_DOOR_HOST, _, _DOOR_PORT = _os.environ["ARBORA_RUN_DOOR"].rpartition(":")
+_DOOR_SOCKET = _os.environ["ARBORA_DOOR_SOCKET"]
 _CREDENTIAL = _os.environ["ARBORA_RUN_CREDENTIAL"]
+
+
+class _DoorConnection(_http.HTTPConnection):
+    """HTTP over the one door socket; the sandbox has no network."""
+
+    def __init__(self):
+        super().__init__("door")
+
+    def connect(self):
+        self.sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+        self.sock.connect(_DOOR_SOCKET)
 
 
 class ToolCallRefused(Exception):
@@ -41,13 +53,13 @@ class ToolCallCapExceeded(ToolCallRefused):
     """The call past the run's tool-call cap; it never left the door."""
 
 
-def _post(name, arguments):
-    body = _json.dumps({"tool": name, "arguments": arguments})
-    connection = _http.HTTPConnection(_DOOR_HOST, int(_DOOR_PORT))
+def _post(path, payload):
+    body = _json.dumps(payload)
+    connection = _DoorConnection()
     try:
         connection.request(
             "POST",
-            "/call",
+            path,
             body,
             {"Authorization": "Bearer " + _CREDENTIAL, "Content-Type": "application/json"},
         )
@@ -56,13 +68,25 @@ def _post(name, arguments):
         connection.close()
 
 
-async def call_tool(name, arguments=None):
-    answer = _post(name, dict(arguments or {}))
+def _answered(answer):
     if answer.get("ok"):
         return answer.get("result")
     code = answer.get("code")
     kind = ToolCallCapExceeded if code == "RESOURCE_LIMIT" else ToolCallRefused
     raise kind(code, answer.get("detail") or {})
+
+
+async def call_tool(name, arguments=None):
+    return _answered(_post("/call", {"tool": name, "arguments": dict(arguments or {})}))
+
+
+async def find_tools(query, limit=10):
+    """Search the caller's admitted catalog through the same door.
+
+    Each match names its tool and whether this run may call it; finding a
+    tool never adds it to the run's tools.
+    """
+    return _answered(_post("/find", {"query": query, "limit": limit}))
 
 
 class _BoundTool:

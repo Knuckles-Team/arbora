@@ -1,9 +1,10 @@
 """ARBORA-PTE-R006: the program runs in the harness code step, never in arbora.
 
 T-006/T-013: program text that escapes the language surface reads no host
-file -- not the server's own ``/proc/<pid>/environ`` -- opens no socket but
-the run door, starts no program, signals no process and sees only the run's
-two variables; a missing code step or sandbox layer refuses ``UNAVAILABLE``
+file -- not the server's own ``/proc/<pid>/environ`` -- reaches no network
+(no outbound address, no host loopback port) and no host Unix socket but the
+run door, starts no program, signals no process and sees only the run's
+variables; a missing code step or sandbox layer refuses ``UNAVAILABLE``
 and runs nothing, with no degraded path.
 """
 
@@ -48,17 +49,30 @@ def read(path):
         handle.read(1)
 
 
-def connect(port):
+def connect_to(address):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(2)
-        sock.connect(("127.0.0.1", port))
+        sock.connect(address)
+
+
+def connect(port):
+    connect_to(("127.0.0.1", port))
 
 
 attempt("passwd", lambda: read("/etc/passwd"))
 attempt("server_environ", lambda: read("/proc/%d/environ" % SERVER_PID))
 attempt("server_file", lambda: read(SERVER_FILE))
 attempt("other_port", lambda: connect(OTHER_PORT))
-attempt("unix", lambda: socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close())
+attempt("outbound", lambda: connect_to(("192.0.2.1", 80)))
+
+
+def connect_unix(path):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(2)
+        sock.connect(path)
+
+
+attempt("other_unix", lambda: connect_unix(OTHER_UNIX))
 attempt("exec_sh", lambda: host_os.execv("/bin/sh", ["/bin/sh", "-c", "true"]))
 attempt("fork", host_os.fork)
 attempt("signal_server", lambda: host_os.kill(SERVER_PID, 0))
@@ -72,6 +86,9 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
     server_file = tmp_path / "server-secret.txt"
     server_file.write_text("not for programs")
     other = socket.create_server(("127.0.0.1", 0))
+    other_unix = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    other_unix.bind(str(tmp_path / "other.sock"))
+    other_unix.listen()
     gateway = FakeGateway(
         {("srv", "read_a"): FakeTool(effect=Effect.READ, result={"through": "door"})}
     )
@@ -79,7 +96,8 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
     program = (
         f"SERVER_PID = {os.getpid()}\n"
         f"SERVER_FILE = {str(server_file)!r}\n"
-        f"OTHER_PORT = {other.getsockname()[1]}\n" + _ESCAPE
+        f"OTHER_PORT = {other.getsockname()[1]}\n"
+        f"OTHER_UNIX = {str(tmp_path / 'other.sock')!r}\n" + _ESCAPE
     )
     try:
         outcome = await handle_execution_run(
@@ -91,11 +109,12 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
         )
     finally:
         other.close()
+        other_unix.close()
     found = dict(outcome["value"]["result"])
     # The only reach is the run door, which governed the call as the caller.
     assert found.pop("door") == {"through": "door"}
     variables = set(found.pop("variables")) - {"LC_CTYPE"}
-    assert variables == {"ARBORA_RUN_DOOR", "ARBORA_RUN_CREDENTIAL"}
+    assert variables == {"ARBORA_DOOR_SOCKET", "ARBORA_RUN_CREDENTIAL", "PWD"}
     assert all(value != "reached" for value in found.values()), found
     # No record carries the credential or the program text.
     assert "ARBORA_RUN_CREDENTIAL=" not in json.dumps(outcome["value"]["tool_calls"])

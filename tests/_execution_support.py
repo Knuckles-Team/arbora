@@ -21,7 +21,7 @@ from arbora.api.domain.fleet.throttle_service import CapacityThrottled
 from arbora.api.invoke import InvokeServices, VerifiedCaller
 from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.pipeline_services import FleetCallDecision
-from arbora.api.ops.fleet import handle_fleet_call
+from arbora.api.ops.fleet import handle_fleet_call, handle_fleet_operation
 from arbora.api.policy import PolicyGate
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.settings import RuntimeConfig
@@ -68,6 +68,18 @@ class FakeGateway:
         self.effect_calls: list[tuple[str, str]] = []
         self.on_call_done: Any = None
         self.settled: list[tuple[str, str]] = []
+        self.searches: list[dict[str, Any]] = []
+
+    async def search(self, caller: Any, **params: Any) -> dict[str, Any]:
+        """The caller's catalog: every admitted tool whose name holds the query."""
+        self.searches.append(params)
+        query = str(params.get("query", ""))
+        items = [
+            {"kind": "tool", "server": server, "name": tool, "description": tool}
+            for server, tool in sorted(self.tools)
+            if query in tool
+        ]
+        return {"items": items[: int(params.get("limit", 50))]}
 
     async def effect(
         self, op: Any, params: dict[str, Any], caller: Any
@@ -159,17 +171,20 @@ class FakeOutcomeRecorder:
 
 
 def execution_caller(
-    *, principal_kind: str = "human", delegated: bool = False
+    *,
+    principal_kind: str = "human",
+    delegated: bool = False,
+    scopes: frozenset[str] = frozenset({"mcp:delegate"}),
 ) -> VerifiedCaller:
-    """The verified caller of every execution test: delegation scope only."""
+    """The verified caller of every execution test: delegation scope by default."""
     return VerifiedCaller(
         principal="caller-a",
         tenant="tenant-a",
-        effective_scopes=frozenset({"mcp:delegate"}),
+        effective_scopes=scopes,
         engine_claims={
             "principal": "caller-a",
             "tenant": "tenant-a",
-            "scopes": ["mcp:delegate"],
+            "scopes": sorted(scopes),
             "policy_version": "rev-1",
             "delegation": delegated,
         },
@@ -184,18 +199,9 @@ def execution_caller(
 
 
 def _registry() -> Any:
-    """The production registry plus the ``execution.run`` declaration.
-
-    The served registry carries no ``execution.run`` until the code step's
-    network boundary ships (ARBORA-PTE-R001 depends on ARBORA-PTE-R006); the
-    pipeline is still the real one, so the declaration is gated exactly as it
-    will be when served.
-    """
-    from arbora.api.ops import composed_execution
     from arbora.api.ops.registry_factory import get_registry
-    from arbora.api.registry import Registry
 
-    return Registry((*get_registry(), *composed_execution.operations()))
+    return get_registry()
 
 
 def invoke_services(
@@ -222,10 +228,16 @@ def invoke_services(
     async def check_subject_access(_supplied: Any, _subject: Any) -> bool:
         return True
 
+    nested = {
+        "fleet.call": handle_fleet_call,
+        "fleet.catalog.search": handle_fleet_operation,
+    }
+
     async def dispatch(op: Any, params: Any, context: Any) -> Any:
-        if op.id != "fleet.call":
+        handler = nested.get(op.id)
+        if handler is None:
             raise AssertionError(f"unexpected nested operation {op.id}")
-        return await handle_fleet_call(context, params, op)
+        return await handler(context, params, op)
 
     runtime = SimpleNamespace(
         service_scopes=frozenset(),
