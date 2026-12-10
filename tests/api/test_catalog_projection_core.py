@@ -1,7 +1,7 @@
 """The projection core merge and collision rules (ARBORA-CATALOG-PROJECTION-R001.1).
 
 L1: the core is a pure merge over the caller-visible served reads. These tests
-drive :func:`~arbora.api.domain.catalog_projection.project_namespace` directly —
+drive :func:`~arbora.client.catalog_namespace.project_namespace` directly —
 no engine, no transport — and prove the three guarantees the row names: a stable
 ``<member>/<kind>/<name>`` path, a total ``(member, kind, name)`` order, and a
 colliding raw name carrying its member so one name never maps to two entries.
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from arbora.api.domain.catalog_projection import (
+from arbora.client.catalog_namespace import (
     ProjectionEntry,
     project_namespace,
 )

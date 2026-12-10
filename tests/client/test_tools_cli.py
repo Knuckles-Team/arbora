@@ -30,30 +30,17 @@ from tests.client._stub_transport import StubTransport, identity_reader
 #: The declared universe: one member ``m`` serving two tools and one resource.
 LIST_PAGE: dict[str, Any] = {
     "items": [
+        {"id": "fleet:tool:m/alpha", "server": "m", "kind": "tool", "name": "alpha"},
+        {"id": "fleet:tool:m/beta", "server": "m", "kind": "tool", "name": "beta"},
         {
-            "path": "m/resource/doc",
-            "member": "m",
+            "id": "fleet:resource:m/doc",
+            "server": "m",
             "kind": "resource",
             "name": "doc",
-            "schema_fingerprint": None,
-        },
-        {
-            "path": "m/tool/alpha",
-            "member": "m",
-            "kind": "tool",
-            "name": "alpha",
-            "schema_fingerprint": None,
-        },
-        {
-            "path": "m/tool/beta",
-            "member": "m",
-            "kind": "tool",
-            "name": "beta",
-            "schema_fingerprint": None,
         },
     ],
     "next_cursor": None,
-    "truncated": False,
+    "servers": [],
 }
 
 SEARCH_PAGE: dict[str, Any] = {
@@ -74,7 +61,7 @@ SEARCH_PAGE: dict[str, Any] = {
 
 def _routes() -> dict[str, Any]:
     return {
-        "catalog.projection.list": LIST_PAGE,
+        "fleet.catalog.list": LIST_PAGE,
         "fleet.catalog.search": SEARCH_PAGE,
         "fleet.call": {"content": [{"type": "text", "text": "done"}]},
     }
@@ -111,7 +98,7 @@ def test_all_four_subcommands_at_the_console_entry(
 
     code, out, _err = _run_console(monkeypatch, capsys, ["tools", "list"], stub)
     assert code == 0
-    assert stub.called("catalog.projection.list")
+    assert stub.called("fleet.catalog.list")
     # Human output: one line per entry — path, kind, name.
     assert "m/resource/doc\tresource\tdoc" in out
     assert "m/tool/alpha\ttool\talpha" in out
@@ -152,9 +139,7 @@ def test_exit_codes_and_json_envelopes(
     assert tools_cli.main(["list"], transport=ok) == 0
 
     # Exit 1: a served refusal prints its typed code.
-    refused = StubTransport(
-        errors={"catalog.projection.list": OperationError("NOT_FOUND")}
-    )
+    refused = StubTransport(errors={"fleet.catalog.list": OperationError("NOT_FOUND")})
     code = tools_cli.main(["list"], transport=refused)
     assert code == 1
     assert json.loads(capsys.readouterr().err)["code"] == "NOT_FOUND"
@@ -180,9 +165,7 @@ def test_exit_codes_and_json_envelopes(
     monkeypatch.setattr(environment, "read_env", identity_reader())
 
     # Exit 4: unavailable.
-    down = StubTransport(
-        errors={"catalog.projection.list": OperationError("UNAVAILABLE")}
-    )
+    down = StubTransport(errors={"fleet.catalog.list": OperationError("UNAVAILABLE")})
     assert tools_cli.main(["list"], transport=down) == 4
 
     # Exit 4: registry-digest mismatch.
@@ -210,3 +193,54 @@ def _digest() -> str:
     from arbora.client._models import registry_digest
 
     return registry_digest()
+
+
+@pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R004.1")
+def test_describe_pages_past_the_first_page_of_tools(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tool on the member's second page is described, never answered NOT_FOUND."""
+    monkeypatch.setattr(environment, "read_env", identity_reader())
+    # Universe: member ``m`` serves 101 tools over two pages; the target is last.
+    first = [
+        {
+            "id": f"fleet:tool:m/t{i:03d}",
+            "server": "m",
+            "kind": "tool",
+            "name": f"t{i:03d}",
+        }
+        for i in range(100)
+    ]
+    target = {
+        "id": "fleet:tool:m/zeta",
+        "server": "m",
+        "kind": "tool",
+        "name": "zeta",
+        "schema_fingerprint": "sha256:zeta",
+        "input_schema": {"type": "object"},
+    }
+
+    def pages(params: dict[str, Any], _headers: Any) -> dict[str, Any]:
+        if params.get("cursor") is None:
+            return {"items": first, "next_cursor": "page-2", "servers": []}
+        assert params["cursor"] == "page-2"
+        return {"items": [target], "next_cursor": None, "servers": []}
+
+    stub = StubTransport({"fleet.catalog.search": pages})
+    assert tools_cli.main(["describe", "m/tool/zeta"], transport=stub) == 0
+    assert "sha256:zeta" in capsys.readouterr().out
+    assert [call[1].get("cursor") for call in stub.calls] == [None, "page-2"]
+
+    # A tool absent from every page is NOT_FOUND only after the pages end.
+    stub = StubTransport({"fleet.catalog.search": pages})
+    assert tools_cli.main(["describe", "m/tool/absent"], transport=stub) == 1
+    assert len(stub.calls) == 2
+    assert "NOT_FOUND" in capsys.readouterr().err
+
+    # Known-bad: a continuation that repeats refuses instead of looping.
+    def looping(params: dict[str, Any], _headers: Any) -> dict[str, Any]:
+        return {"items": first, "next_cursor": "same", "servers": []}
+
+    stub = StubTransport({"fleet.catalog.search": looping})
+    assert tools_cli.main(["describe", "m/tool/zeta"], transport=stub) == 4
+    assert len(stub.calls) == 2
