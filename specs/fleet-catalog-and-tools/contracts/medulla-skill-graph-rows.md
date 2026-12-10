@@ -5,7 +5,7 @@ Consumer: arbora ARBORA-FLEET-R098
 
 ## Wire shape
 
-The `skill_graphs` catalog kind lists skills through the engine's served fleet catalog list operation and keeps the rows whose `skill_type` is `graph`. Each skill row carries `domain` (a string or null) and `tags` (a list of strings, possibly empty), taken from the skill's validated SKILL.md front matter. Arbora pages and shows the rows; it stores no skill and guesses no missing value.
+The `skill_graphs` catalog kind lists skills through the engine's served fleet catalog list operation and keeps the rows whose `skill_type` is `graph`. Each skill row carries `skill_type`, `domain` (a string or null) and `tags` (a list of strings), as `MEDULLA-TYPED-PACKS-R821` specifies. Arbora pages and shows the rows; it stores no skill and guesses no missing value.
 
 ## Refusal codes
 
