@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 from typing import Any
 
+import pytest
+
 from arbora.epistemic import EpistemicClientPool, run_blocking
 from tests.test_epistemic_adapter import Client, context
 
@@ -189,23 +191,45 @@ def test_cleanup_reports_failure_after_closing_remaining_clients() -> None:
     assert all(client.closed and client.reader.done() for client in clients)
 
 
-def test_unscoped_foreign_loop_refuses_without_displacing_live_client() -> None:
-    import pytest
+@pytest.mark.spec("ARBORA-HOST-R001.2.6")
+def test_a_foreign_running_loop_connects_its_own_client_without_displacing_the_owner() -> (
+    None
+):
+    """A second running loop gets its own client; the owner's stays in place.
+
+    The pool used to refuse ``live client belongs to another event loop`` here,
+    which answered every served operation on the second loop with INTERNAL.
+    """
+    clients: list[ReaderClient] = []
 
     async def connect(**kwargs: Any) -> ReaderClient:
-        return ReaderClient(**kwargs)
+        client = ReaderClient(**kwargs)
+        clients.append(client)
+        return client
 
     async def exercise() -> None:
         pool = EpistemicClientPool(connect)
         caller = context("graph:read")
         client = await pool.connected_client(caller, "graph")
+        owner = clients[-1]
+        assert owner is client
 
         def foreign() -> None:
-            with pytest.raises(RuntimeError, match="another event loop"):
-                asyncio.run(pool.connected_client(caller, "graph"))
+            async def use() -> None:
+                mine = await pool.connected_client(caller, "graph")
+                assert mine is clients[-1] and mine is not client
+                assert clients[-1].loop is asyncio.get_running_loop()
+                assert await pool.connected_client(caller, "graph") is mine
+                await mine.close()
+
+            asyncio.run(use())
 
         await asyncio.to_thread(foreign)
         assert await pool.connected_client(caller, "graph") is client
+        assert owner.loop is asyncio.get_running_loop() and not owner.closed
+        assert pool.graph_count == 1
         await pool.close()
+        assert owner.closed
 
     asyncio.run(exercise())
+    assert len(clients) == 2
