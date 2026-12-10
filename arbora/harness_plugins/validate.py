@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 from arbora.core.harness_profiles import NATIVE_CLIENT_ID, HookKind, profile
 from arbora.harness_plugins.compose import HOSTED_FILES, SERVER_NAME, LocalDoor
@@ -51,7 +52,7 @@ def _is_local_entry(entry: dict, harness: str) -> bool:
 
 
 #: opencode names its OAuth fields in snake case (R006.2); the others in camel case.
-_OAUTH_CLIENT_KEY = {"opencode": "client_id"}
+_OAUTH_CLIENT_KEY = MappingProxyType({"opencode": "client_id"})
 
 
 def _door_problems(entry: dict, harness: str) -> list[str]:

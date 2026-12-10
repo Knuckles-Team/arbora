@@ -4,11 +4,12 @@ The projection rows (ARBORA-CATALOG-PROJECTION) drive the served listing, the
 engine-ranked search and the single-tool invocation seam through the real invoke
 pipeline over a synthetic, mutable fleet catalog. This module composes that
 stack: a ``MultiplexerOps`` over a ``FleetCatalog`` fed by an in-memory source,
-a ``FleetGateway`` bound to it, and an ``InvokeServices`` whose registry carries
-both the fleet operations and ``catalog.projection.list``. The runtime dispatch
-routes the projection operation to its handler and the fleet operations to the
-real fleet handlers, so a projection listing and its composed served read enter
-the same pipeline a served request would.
+a ``FleetGateway`` bound to it, and an ``InvokeServices`` over the production
+registry. The runtime dispatch routes the fleet operations to the real fleet
+handlers, and :func:`console_list` drives the real ``arbora tools list`` over
+the served app, so a projection listing enters the same pipeline a served
+request would. There is no projection operation: the console projects the
+served ``fleet.catalog.list`` page.
 
 The catalog universe is part of every test's declared scope: ``state.items`` is
 the mutable universe a test drives, and a test that asserts a listing fails when
@@ -24,7 +25,6 @@ from unittest.mock import AsyncMock
 
 from arbora.api.invoke import InvokeServices, VerifiedCaller, invoke
 from arbora.api.invoke.audit import EffectReservation, ReservationState
-from arbora.api.ops.catalog_projection import handle_catalog_projection_list
 from arbora.api.ops.fleet import (
     handle_fleet_call,
     handle_fleet_operation,
@@ -268,8 +268,6 @@ async def projection_harness(
         state.dispatch_callers.append(
             getattr(getattr(context, "caller", None), "request_id", "")
         )
-        if op.id == "catalog.projection.list":
-            return await handle_catalog_projection_list(context, params, op)
         if not state.reachable and op.id.startswith("fleet.catalog"):
             # The served catalog read itself reports the catalog unreachable,
             # the same typed refusal an unbound fleet catalog answers
@@ -324,13 +322,6 @@ async def projection_harness(
     return state
 
 
-async def listing(state: SimpleNamespace, caller: Any, **params: Any) -> Any:
-    """Drive one ``catalog.projection.list`` through the real pipeline."""
-    return await invoke(
-        "catalog.projection.list", params, caller, Surface.HTTP, services=state.services
-    )
-
-
 async def search(state: SimpleNamespace, caller: Any, **params: Any) -> Any:
     """Drive one ``fleet.catalog.search`` through the real pipeline."""
     return await invoke(
@@ -365,10 +356,9 @@ async def _allow_every(_op: Any, _caller: Any) -> bool:
 def served_app(state: SimpleNamespace, caller: Any | None = None):
     """The real ``/api/v1`` application bound to the harness services.
 
-    The HTTP routes register from the registry's OpSpecs, so ``catalog.projection.list``
-    is served at ``POST /api/v1/ops/catalog.projection.list`` and its declared
-    ``GET /api/v1/catalog/projection`` through the same invoke pipeline a served
-    request would. The caller is the verified person the endpoint authenticates as;
+    The HTTP routes register from the registry's OpSpecs, so ``fleet.catalog.list``
+    is served at ``POST /api/v1/ops/fleet.catalog.list`` through the same invoke
+    pipeline a served request would. The caller is the verified person the endpoint authenticates as;
     it carries no bound session so the endpoint's session scope is a no-op and the
     caller authority flows through the invoke pipeline unchanged.
     """
@@ -391,3 +381,33 @@ def served_app(state: SimpleNamespace, caller: Any | None = None):
     root = FastAPI()
     root.mount("/api/v1", app)
     return root
+
+
+#: The served base URL and the synthetic bearer the console tests use.
+BASE_URL = "http://served"
+TOKEN = "fixture-token"  # sanitizer:ignore - synthetic fixture bearer for the served-app test, never authenticates
+
+
+def console_list(app: Any, *argv: str) -> tuple[int, str, str]:
+    """Run the real ``arbora tools list`` against the served app.
+
+    The console builds no transport of its own here: it is handed the real
+    :class:`~arbora.client.http.HttpTransport` over the app, and the identity
+    path answers through an injected reader, so no process environment is
+    touched. Returns ``(exit code, stdout, stderr)``.
+    """
+    import contextlib
+    import io
+
+    import httpx
+
+    from arbora.client import tools_cli
+    from arbora.client.http import HttpTransport
+    from tests.client._stub_transport import identity_reader
+
+    transport = HttpTransport(BASE_URL, TOKEN, transport=httpx.ASGITransport(app=app))
+    identity = identity_reader({"ARBORA_URL": BASE_URL, "ARBORA_TOKEN": TOKEN})
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = tools_cli.main(["list", *argv], transport=transport, read=identity)
+    return code, out.getvalue(), err.getvalue()

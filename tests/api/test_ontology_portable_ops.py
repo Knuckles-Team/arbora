@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import ontology_portable as portable
@@ -23,7 +24,16 @@ from arbora.pin_lag import scion_sdk as pin
 DOCUMENT = "schema: kinship\nclasses: [Person]\n"
 TTL = "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
 SHAPES = "@prefix sh: <http://www.w3.org/ns/shacl#> ."
-LOSS: list[Any] = [{"construct": "owl:equivalentClass", "kept": False}]
+#: The codec reports loss as a tuple of plain sentences.
+LOSS = ("triple <urn:a> <urn:p> is outside the lossless subset",)
+
+
+class Schema(BaseModel):
+    """Stands in for the codec's frozen ``PortableSchema`` model."""
+
+    classes: tuple[str, ...] = ()
+
+
 COMMITTED = {
     "schema_version": 3,
     "graph": "g1",
@@ -60,17 +70,20 @@ def codec_stub(
 ) -> Any:
     """The SDK interchange shapes arbora calls (SCION-CONNECTOR-CONTROL-R936.1)."""
 
-    def from_portable(document: str) -> Any:
-        assert document == DOCUMENT
+    # The signatures and answer shapes of scion_sdk/ontology/interchange.py:
+    # ``from_portable(document, *, lossless=False) -> TurtleConversion`` and
+    # ``to_portable(turtle, *, lossless=False) -> PortableConversion``.
+    def from_portable(document: str, *, lossless: bool = False) -> Any:
+        assert (document, lossless) == (DOCUMENT, False)
         if import_verdict is not None:
             raise CodecVerdict(import_verdict)
-        return SimpleNamespace(ontology_ttl=TTL, shapes_ttl=SHAPES, loss_report=LOSS)
+        return SimpleNamespace(turtle=TTL, loss_report=LOSS)
 
-    def to_portable(ontology_ttl: str, shapes_ttl: str | None) -> Any:
+    def to_portable(turtle: str, *, lossless: bool = False) -> Any:
         if export_verdict is not None:
             raise CodecVerdict(export_verdict)
-        assert ontology_ttl == TTL and shapes_ttl == SHAPES
-        return SimpleNamespace(schema={"classes": ["Person"]}, loss_report=LOSS)
+        assert turtle == TTL and lossless is False
+        return SimpleNamespace(schema=Schema(classes=("Person",)), loss_report=LOSS)
 
     return SimpleNamespace(from_portable=from_portable, to_portable=to_portable)
 
@@ -113,18 +126,19 @@ async def test_import_converts_then_admits_and_export_returns_the_loss_report(
     assert sent[0][0] == "GraphSchema"
     op = sent[0][1]["op"]
     assert op["op"] == "import_ontology"
-    assert op["ontology_ttl"] == TTL and op["shapes_ttl"] == SHAPES
+    # The portable form carries the ontology only: no shapes document.
+    assert op["ontology_ttl"] == TTL and op["shapes_ttl"] is None
     assert op["content_digest"] == hashlib.sha256(TTL.encode("utf-8")).hexdigest()
     assert op["connector"] == "pack:kinship"
     assert op["ontology_iri"] == "https://example.org/kinship"
     assert op["version"] == "1"
     assert imported["composed_digest"] == COMMITTED["composed_digest"]
-    assert imported["loss_report"] is LOSS
+    assert imported["loss_report"] == list(LOSS)
 
     exported = (await portable.handle_portable_export(context, EXPORT_PARAMS, _EXPORT))[
         "value"
     ]
-    assert exported == {"schema": {"classes": ["Person"]}, "loss_report": LOSS}
+    assert exported == {"schema": {"classes": ["Person"]}, "loss_report": list(LOSS)}
 
 
 @pytest.mark.asyncio

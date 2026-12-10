@@ -26,6 +26,7 @@ from arbora.api.domain.fleet.throttle_service import (
     ThrottleController,
     ThrottleRegistry,
 )
+from arbora.core.capacity_leases import held_amount
 
 #: ``(method, params, tenant) -> engine result``.
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
@@ -59,11 +60,7 @@ class EngineCapacityPort:
         if not cells:
             raise LookupError("the engine reports no capacity cell")
         raw = dict(cells[0])
-        held = sum(
-            int(lease["amount"])
-            for lease in status.get("leases") or ()
-            if str(lease.get("state")) not in {"released", "expired", "reclaimed"}
-        )
+        held = held_amount(status.get("leases"))
         capacity = int(raw["capacity"])
         return CapacityCellView(
             cell_id=str(raw["cell_id"]),

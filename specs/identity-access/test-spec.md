@@ -333,6 +333,7 @@ No fixture or native lease JSON establishes factory or operation authority.
 | T-ARBORA-IDENTITY-R019.9 | ARBORA-IDENTITY-R019.9 | Test: `tests/access/test_approval_leases.py::test_fleet_list_and_grant_use_the_approval_leases` (L2); `tests/access/test_action_policy.py::test_approval_decision_writes_through_the_session`, `::test_approval_decision_refusals` (L2); `tests/access/test_policy_state.py::test_served_approval_decides_only_under_a_verified_session` (L2). The fleet routes and the governance tool list and decide `action.approval` leases and write no graph node. |
 | T-ARBORA-IDENTITY-R651 | ARBORA-IDENTITY-R651 | Test: `tests/api/test_access_ops.py::test_share_grant_and_revoke_reach_engine` (L3) over HTTP and MCP with a loopback medulla engine. |
 | T-ARBORA-IDENTITY-R652 | ARBORA-IDENTITY-R652 | Test: `tests/api/test_access_ops.py::test_ownership_apply_requires_approval` (L3) over HTTP and MCP with a loopback medulla engine. |
+| T-ARBORA-IDENTITY-R653 | ARBORA-IDENTITY-R653 | Test: `tests/security/test_log_traceback_redaction.py` and `tests/mcp_server/backing/test_oauth_log_hygiene.py` (L2) prove a logged traceback and the OAuth log lines carry no token material. |
 
 ## Planned tests
 

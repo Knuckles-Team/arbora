@@ -11,7 +11,7 @@ import pytest
 from arbora.deployment import sandbox
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import healthy_probes
+from tests.deployment._sandbox_support import NOTHING_REMAINS, healthy_probes
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.3")
@@ -50,7 +50,13 @@ def test_repeat_up_on_a_fresh_store_is_not_rate_limited(
             probes=healthy_probes(),
         )
         assert (
-            sandbox.down(args, CompositionEngine(), terminate=lambda pid: None) is True
+            sandbox.down(
+                args,
+                CompositionEngine(),
+                terminate=lambda pid: None,
+                proof=NOTHING_REMAINS,
+            )
+            is True
         )
 
     assert len(set(stores)) == 3
