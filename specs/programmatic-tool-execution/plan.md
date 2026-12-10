@@ -102,4 +102,4 @@ MCP: the `act` verb in `arbora/api/mcp/verbs.py` → the single invoke pipeline 
 
 ## Cross-repo seams
 
-none — this family is arbora-only. The operation calls tools only through arbora's own fleet gateway: no scion-sdk contract change, no pipelines release-bundle change, no meristem run-loop change and no medulla engine dependency. A later durable-receipt slice would name its engine seam here as its own row.
+- `contracts/harness-code-step.md`: arbora `ARBORA-PTE-R006` consumes the harness code step (`MERISTEM-HARNESS-CYCLE-R097`) and its program sandbox (`MERISTEM-HARNESS-CYCLE-R103`). The program runs there, never in arbora; every script call returns through arbora's door.
