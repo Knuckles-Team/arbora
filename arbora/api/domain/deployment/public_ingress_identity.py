@@ -180,8 +180,8 @@ def _validate_tls_secret_ref(tls_secret_ref: Any) -> str:
     if not isinstance(tls_secret_ref, str) or not _SECRET_REF_RE.match(tls_secret_ref):
         raise PublicIngressProfileError(
             "public ingress profile 'tls_secret_ref' must be a reference "
-            "(env://, vault://, secret://, or k8s-secret://<ns>/<name>), got "
-            f"{tls_secret_ref!r}."
+            "(env://, vault://, secret://, or k8s-secret://<ns>/<name>); the "
+            "supplied value is withheld because it may be a secret."
         )
     return tls_secret_ref
 

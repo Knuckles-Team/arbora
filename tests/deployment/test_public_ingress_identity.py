@@ -150,6 +150,34 @@ def test_refusal_never_leaks_secret_value() -> None:
     assert profile.tls_secret_ref == "env://MY_TLS_SECRET_VALUE_12345"
 
 
+@pytest.mark.parametrize(
+    "secret_value",
+    [
+        "s3cr3t-TLS-private-key-material",
+        "plain password with spaces",
+        "env://not a valid reference name",
+    ],
+)
+def test_tls_ref_refusal_names_the_reference_never_the_value(secret_value: str) -> None:
+    mapping = {**_VALID, "tls_secret_ref": secret_value}
+
+    with pytest.raises(PublicIngressProfileError) as caught:
+        public_ingress_profile_from_mapping(mapping)
+
+    error = caught.value
+    assert "tls_secret_ref" in str(error)
+    surfaces = [
+        str(error),
+        repr(error),
+        *(repr(arg) for arg in error.args),
+        repr(vars(error)),
+        repr(error.__cause__),
+        repr(error.__context__),
+    ]
+    for surface in surfaces:
+        assert secret_value not in surface
+
+
 @pytest.mark.spec("ARBORA-INGRESS-R001.2")
 def test_profile_renders_origin_callback_and_proxy() -> None:
     profile = load_environment_profile("dev")

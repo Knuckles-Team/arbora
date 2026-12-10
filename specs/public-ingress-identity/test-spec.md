@@ -17,7 +17,7 @@
 
 | Row | Test | State |
 |---|---|---|
-| `ARBORA-INGRESS-R001.1` | `tests/deployment/test_public_ingress_identity.py::test_valid_mapping_renders_deterministic_redacted_profile` and `tests/deployment/test_public_ingress_identity.py::test_unknown_field_refuses` (T-IN-01, T-IN-02) | Written |
+| `ARBORA-INGRESS-R001.1` | `tests/deployment/test_public_ingress_identity.py::test_valid_mapping_renders_deterministic_redacted_profile` and `tests/deployment/test_public_ingress_identity.py::test_unknown_field_refuses` and `tests/deployment/test_public_ingress_identity.py::test_tls_ref_refusal_names_the_reference_never_the_value` (T-IN-01, T-IN-02) | Written |
 | `ARBORA-INGRESS-R001.2` | `tests/deployment/test_public_ingress_identity.py::test_profile_renders_origin_callback_and_proxy` (T-IN-03, T-IN-04) | Planned |
 | `ARBORA-INGRESS-R001.3` | `tests/deployment/test_public_ingress_identity.py::test_legacy_redirect_is_bounded` (T-IN-07, T-IN-08) | Planned |
 | `ARBORA-INGRESS-R001.4` | `tests/qualification/identity/test_cutover_probe.py::test_cutover_probe_signs_in_on_new_hostname` (T-IN-10) | Planned |
