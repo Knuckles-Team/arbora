@@ -46,6 +46,7 @@ from arbora.mcp_server.served_finance import (
     _with_finance_read_port,
     _with_finance_schedule_host,
     _with_market_compute_port,
+    _with_world_port,
 )
 from arbora.mcp_server.served_schema import (
     _deployment_library_startup,
@@ -729,7 +730,9 @@ def compose_served_invocation(
     bindings = _with_projection_reader(bindings)
     bindings = _with_tenant_graph_store(bindings)
     bindings = _with_connector_sources(bindings)
-    bindings = _with_operation_ports(_with_delivery_ports(_with_city_ports(bindings)))
+    bindings = _with_operation_ports(
+        _with_delivery_ports(_with_city_ports(_with_world_port(bindings)))
+    )
     bindings = _with_provisioning_ports(bindings)
     bindings = _with_operator_audit(bindings)
     bindings = _with_federation_sources(bindings)

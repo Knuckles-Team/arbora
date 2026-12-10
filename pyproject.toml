@@ -331,7 +331,7 @@ packages = ["arbora"]
 # tests/architecture/test_unit_layers.py runs.
 [[tool.pipelines_hooks.coupling.layers]]
 name = "foundation"
-units = ["architecture", "content", "core", "pin_lag", "semantic_content", "skills", "unique_records", "version"]
+units = ["architecture", "builtin_agents", "content", "core", "pin_lag", "semantic_content", "skills", "unique_records", "version"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "security"
@@ -347,7 +347,7 @@ units = ["agent_runs", "api", "client", "current_plan_publication", "inventory",
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "subsystems"
-units = ["a2a", "acp", "agent_host", "browser_control", "certification", "connector_runner", "control_plane", "deployment", "evolution", "finance", "fleet", "fleet_tool_call", "gateway", "harness_plugins", "ingest", "processes"]
+units = ["a2a", "acp", "agent_host", "browser_control", "certification", "connector_runner", "control_plane", "deployment", "evolution", "finance", "fleet", "fleet_tool_call", "gateway", "harness_plugins", "ingest", "processes", "world"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "host"

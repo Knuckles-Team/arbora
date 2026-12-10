@@ -97,13 +97,21 @@ async def run_agent_name(context: Any, message: Mapping[str, Any]) -> str:
 
     The default agent is registered first when the host composed a registrar, so a host
     without one leaves it unregistered and the gate refuses ``attestation_source_unavailable``.
+    A run naming a built-in catalog agent ensures that agent's entry the same way
+    (ARBORA-BUILTIN-R003); a named agent outside the catalog is left to the engine,
+    which refuses a missing entry with ``attestation_source_unavailable``.
     """
     from arbora.core.agent_names import FLEET_AGENT_NAME
 
     named = str((message.get("metadata") or {}).get("agent_name") or "").strip()
-    registrar = (getattr(context, "services", None) or {}).get("default_agent")
+    services = getattr(context, "services", None) or {}
+    registrar = services.get("default_agent")
     if not named and registrar is not None:
         await registrar.ensure(context)
+    elif named:
+        builtin = services.get("builtin_agents")
+        if builtin is not None:
+            await builtin.ensure(context, named)
     return named or FLEET_AGENT_NAME
 
 

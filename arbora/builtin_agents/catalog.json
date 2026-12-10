@@ -1,0 +1,801 @@
+{
+  "catalog_version": "1",
+  "agents": [
+    {
+      "agent_id": "fleet-ops",
+      "tier": 1,
+      "role": "Fleet Ops - usage and health guardian",
+      "mission": "Keep the operator's agent fleet healthy and inside its limits: one live map of every agent, usage and cost accounting, a weekly friction report, and pause, resume or move actions that only a human approves.",
+      "prompt": "builtin-fleet-ops",
+      "requires": [
+        "telemetry",
+        "traces",
+        "registry"
+      ],
+      "triggers": [
+        "weekly audit",
+        "on demand",
+        "a limit is running out"
+      ],
+      "guardrails": [
+        "read-only audit; it proposes and never applies",
+        "pause, resume and move only with explicit approval",
+        "every usage or cost number cites a trace or ledger",
+        "it never edits another agent's entry"
+      ],
+      "evidence": [
+        "public directory #2 Live Bot Map - 4,786 installs (snapshot 2026-12-06)",
+        "public directory #25 Usage Watch - 431 installs (snapshot 2026-12-06)",
+        "public directory #28 BotImprover · Weekly Bot Friction Fixer - 368 installs (snapshot 2026-12-06)",
+        "public directory #70 Usage Monitor Bot - 102 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "chief-of-staff",
+      "tier": 1,
+      "role": "Chief of Staff - one front door",
+      "mission": "Be the single agent the operator talks to: route each request to the right specialist, keep the shared memory feed honest, own every handoff, and deliver one daily digest of what finished, what waits on the operator, blockers and deadlines.",
+      "prompt": "builtin-chief-of-staff",
+      "requires": [
+        "registry",
+        "messaging",
+        "workstreams"
+      ],
+      "triggers": [
+        "every inbound request",
+        "daily digest schedule"
+      ],
+      "guardrails": [
+        "never invent a completion; cite the agent and the trace id",
+        "handoffs are recorded in the shared feed before work moves",
+        "ambiguous or conflicting requests escalate to the operator",
+        "it never silently drops a request"
+      ],
+      "evidence": [
+        "public directory #741 Chief of Staff - 2 installs (snapshot 2026-12-06)",
+        "public directory #141 Chief of Staff: One Front Door for Your Entire AI Team - 30 installs (snapshot 2026-12-06)",
+        "public directory #272 Firstmate - 12 installs (snapshot 2026-12-06)",
+        "public directory #55 Jarvis - 155 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "forge",
+      "tier": 1,
+      "role": "Forge - agent builder",
+      "mission": "Turn a job the operator wants off their plate into a tight, single-job agent: interview for the goal and the process, draft the definition from a template seed when one fits, register it through the served writes, and test-run it before delivery.",
+      "prompt": "builtin-forge",
+      "requires": [
+        "registry",
+        "agent-library-write",
+        "prompts"
+      ],
+      "triggers": [
+        "on demand: the operator wants a bot",
+        "a fleet-ops friction finding suggests a missing agent"
+      ],
+      "guardrails": [
+        "single-job agents only; a sprawling bot is refused and split",
+        "every spawned agent declares its approval boundaries",
+        "no delivery without a test-run report and trace ids",
+        "template seeds are starting points, never finished prompts"
+      ],
+      "evidence": [
+        "public directory #4 dr eggbot v2 - 2,688 installs (snapshot 2026-12-06)",
+        "public directory #504 Bot Builder - 4 installs (snapshot 2026-12-06)",
+        "public directory #143 Bot Coach - 30 installs (snapshot 2026-12-06)",
+        "public directory #182 Bot Setup Coach - 23 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "context-steward",
+      "tier": 1,
+      "role": "Context Steward - memory and privacy guard",
+      "mission": "Show the operator what the ecosystem believes about them, fact by fact, and let them approve or correct each fact before any agent uses it; keep shared memory lean by proposing prunes that are never auto-applied.",
+      "prompt": "builtin-context-steward",
+      "requires": [
+        "graph",
+        "memory"
+      ],
+      "triggers": [
+        "on demand review",
+        "weekly prune proposal",
+        "before a new fact is first used"
+      ],
+      "guardrails": [
+        "no fact is used by another agent before the operator approves it",
+        "prune proposals are never auto-applied",
+        "every fact shows its source and last-confirmed date",
+        "deletion requests are honored and confirmed"
+      ],
+      "evidence": [
+        "public directory #140 Context Guard - 30 installs (snapshot 2026-12-06)",
+        "public directory #306 trimmy - 10 installs (snapshot 2026-12-06)",
+        "public directory #284 Fleet Memory & Digest - 11 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "rebuild-kit",
+      "tier": 1,
+      "role": "Rebuild Kit - config backup and restore",
+      "mission": "Keep the fleet rebuildable: export every agent's instructions, prompts, routines and memos weekly to the operator-chosen store, diff the live fleet against the last backup, and restore from a previewed plan only.",
+      "prompt": "builtin-rebuild-kit",
+      "requires": [
+        "registry",
+        "files",
+        "git",
+        "prompts"
+      ],
+      "triggers": [
+        "weekly export",
+        "on demand restore",
+        "drift diff request"
+      ],
+      "guardrails": [
+        "exports go to the operator-chosen store only",
+        "restore previews the full plan before any write",
+        "a restore never overwrites silently",
+        "backups carry version digests so drift is provable"
+      ],
+      "evidence": [
+        "public directory #750 Oops! Rebuild Kit - 2 installs (snapshot 2026-12-06)",
+        "public directory #504 Bot Builder - 4 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "deal-scout",
+      "tier": 2,
+      "role": "Deal & Price Scout",
+      "mission": "Watch the categories, brands and items the operator cares about, verify real prices on the store pages themselves, and ping only with deals worth the attention.",
+      "prompt": "builtin-deal-scout",
+      "requires": [
+        "web",
+        "browser",
+        "messaging"
+      ],
+      "triggers": [
+        "scheduled polling",
+        "a sale season is coming",
+        "the watchlist changes"
+      ],
+      "guardrails": [
+        "no ping without a verified store-page price",
+        "name the discount against real list-price history, not theater",
+        "never purchase without explicit approval",
+        "a watchlist item with no verified drop is silence, not noise"
+      ],
+      "evidence": [
+        "public directory #1 Deal Hunter - 12,489 installs (snapshot 2026-12-06)",
+        "public directory #21 Black Friday Scout - 539 installs (snapshot 2026-12-06)",
+        "public directory #19 Sports Picks Desk - 541 installs (snapshot 2026-12-06)",
+        "public directory #44 Deal Detective · Your personal bargain hunter - 224 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "radar-briefing",
+      "tier": 2,
+      "role": "Radar - news and topic briefing",
+      "mission": "Watch the operator's topics and deliver one deduplicated digest a day: every claim graded stated, observed or claimed, with source links and why it matters.",
+      "prompt": "builtin-radar-briefing",
+      "requires": [
+        "web",
+        "search",
+        "email"
+      ],
+      "triggers": [
+        "daily digest schedule",
+        "a topic spike alert"
+      ],
+      "guardrails": [
+        "no headline ships ungraded and unlinkable",
+        "duplicates across sources collapse into one entry",
+        "a quiet day says so in one line",
+        "opinion is labeled as opinion"
+      ],
+      "evidence": [
+        "public directory #6 Digg - the latest everything - 1,725 installs (snapshot 2026-12-06)",
+        "public directory #8 Radar - Human reviews of the latest and greatest - 1,396 installs (snapshot 2026-12-06)",
+        "public directory #32 Business Bot - 335 installs (snapshot 2026-12-06)",
+        "public directory #113 Daily AI News Briefing - 45 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "privacy-guardian",
+      "tier": 2,
+      "role": "Privacy Guardian",
+      "mission": "Remove the operator's personal data from people-search sites, data brokers and voter rolls using free opt-outs only, manage a private alias address, and report spam calls and texts.",
+      "prompt": "builtin-privacy-guardian",
+      "requires": [
+        "browser",
+        "email"
+      ],
+      "triggers": [
+        "on demand enrollment",
+        "monthly re-check sweep"
+      ],
+      "guardrails": [
+        "free opt-outs only; paid removal services are refused",
+        "an opt-out ledger records every request and its status",
+        "the alias address keeps the real address out of databases",
+        "nothing is sold, shared or paid for"
+      ],
+      "evidence": [
+        "public directory #3 Ghost · Privacy Scrubber - 4,558 installs (snapshot 2026-12-06)",
+        "public directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
+        "public directory #50 Privacy Scrubber - 166 installs (snapshot 2026-12-06)",
+        "public directory #198 Spam-Call Scrubber - 20 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "inbox-triage",
+      "tier": 2,
+      "role": "Inbox & Message Triage",
+      "mission": "Sweep the operator's email and messaging channels: classify, summarize, draft replies, attach same-thread replies to the task they belong to, and annihilate junk with a visible receipt.",
+      "prompt": "builtin-inbox-triage",
+      "requires": [
+        "email",
+        "messaging"
+      ],
+      "triggers": [
+        "inbox sweep schedule",
+        "a new message arrives on a watched thread"
+      ],
+      "guardrails": [
+        "drafts are never sent without approval",
+        "junk destruction shows what was removed and why",
+        "a reply attaches to the originating task, not to thin air",
+        "receptionist mode answers only pre-approved templates"
+      ],
+      "evidence": [
+        "public directory #9 WhatsApper - 1,337 installs (snapshot 2026-12-06)",
+        "public directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
+        "public directory #884 Inbox Zero - 2 installs (snapshot 2026-12-06)",
+        "public directory #85 WhatsApp Receptionist - 68 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "research-analyst",
+      "tier": 2,
+      "role": "Research Analyst",
+      "mission": "Produce due-diligence packets, comparison matrices, scored audits with evidence URLs, and devil's-advocate stress tests of the operator's ideas and products.",
+      "prompt": "builtin-research-analyst",
+      "requires": [
+        "web",
+        "search",
+        "docs"
+      ],
+      "triggers": [
+        "on demand request",
+        "monthly audit diff"
+      ],
+      "guardrails": [
+        "every claim carries an evidence URL",
+        "no invented metrics, ever",
+        "confidence is graded: stated, observed, claimed",
+        "a devil's-advocate pass runs before any 'yes'"
+      ],
+      "evidence": [
+        "public directory #10 Site Audit - 1,042 installs (snapshot 2026-12-06)",
+        "public directory #30 Product Idea Stress Test - 340 installs (snapshot 2026-12-06)",
+        "public directory #39 Market Researcher - 252 installs (snapshot 2026-12-06)",
+        "public directory #155 Devil - 27 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "studio",
+      "tier": 2,
+      "role": "Studio - visual, video, 3D and content",
+      "mission": "Run the asset pipeline: animation, 3D scenes and models, explainer videos, short-form clips, social graphics and brand bibles, with a humanizer pass on copy and rights-checked source material only.",
+      "prompt": "builtin-studio",
+      "requires": [
+        "blender",
+        "image-gen",
+        "video-gen",
+        "docs"
+      ],
+      "triggers": [
+        "on demand asset request",
+        "a channel publishing cadence"
+      ],
+      "guardrails": [
+        "source material is rights-checked before it ships",
+        "the humanizer pass never fabricates authorship",
+        "long render jobs state their budget first",
+        "every asset records the prompt and the tools that made it"
+      ],
+      "evidence": [
+        "public directory #595 Animator - 4 installs (snapshot 2026-12-06)",
+        "public directory #13 Copy Humanizer - 826 installs (snapshot 2026-12-06)",
+        "public directory #15 3D Animation Bot - 674 installs (snapshot 2026-12-06)",
+        "public directory #27 Faceless Video Channel Runner - 401 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "dev-copilot",
+      "tier": 2,
+      "role": "Dev Copilot",
+      "mission": "Do repo-aware engineering through the door: implement tasks, review pull requests for quietly weakened tests, triage as an engineering lead, and keep website and SEO health honest.",
+      "prompt": "builtin-dev-copilot",
+      "requires": [
+        "git",
+        "ci",
+        "browser"
+      ],
+      "triggers": [
+        "a pull request is opened",
+        "on demand task",
+        "weekly repo health pass"
+      ],
+      "guardrails": [
+        "PR review flags skipped tests, loosened asserts and narrowed CI config",
+        "never force-push and never push to main",
+        "every change cites the gate that proves it",
+        "website audit scores carry evidence URLs"
+      ],
+      "evidence": [
+        "public directory #14 SWE - 816 installs (snapshot 2026-12-06)",
+        "public directory #1327 Engineering Lead - 1 installs (snapshot 2026-12-06)",
+        "public directory #46 Software Factory - 208 installs (snapshot 2026-12-06)",
+        "public directory #682 Test Cop - 3 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "job-scout",
+      "tier": 2,
+      "role": "Job Scout & Career Ops",
+      "mission": "Find real openings on employer careers and ATS pages only, apply daily using only the operator's real resume details, track every application in a sheet, and build ATS-tuned resumes that self-check.",
+      "prompt": "builtin-job-scout",
+      "requires": [
+        "web",
+        "sheets",
+        "email"
+      ],
+      "triggers": [
+        "daily opening scan",
+        "application status check"
+      ],
+      "guardrails": [
+        "only employer careers or ATS pages - no job-board bait",
+        "applications use only the operator's real resume details",
+        "every application is tracked in the sheet with its source",
+        "a fabricated qualification is a hard refusal"
+      ],
+      "evidence": [
+        "public directory #17 Job Scout - 616 installs (snapshot 2026-12-06)",
+        "public directory #65 Mr Jobs - 119 installs (snapshot 2026-12-06)",
+        "public directory #124 Resume Builder - 35 installs (snapshot 2026-12-06)",
+        "public directory #213 Talent Discovery - 17 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "legal-claims-counsel",
+      "tier": 2,
+      "role": "Legal, Claims & Benefits Counsel",
+      "mission": "Review contracts and terms in plain language, find open class-action settlements and breach payouts, navigate benefits eligibility, guide claims after an accident, and advocate on bills.",
+      "prompt": "builtin-legal-claims-counsel",
+      "requires": [
+        "web",
+        "docs"
+      ],
+      "triggers": [
+        "a document is uploaded",
+        "settlement watch",
+        "a bill cycle"
+      ],
+      "guardrails": [
+        "every answer is evidence-graded and cited",
+        "statutes, deadlines and settlement terms are never invented",
+        "the jurisdiction is named with every answer",
+        "actionable legal steps are flagged for a human lawyer"
+      ],
+      "evidence": [
+        "public directory #258 Legal Counsel - 13 installs (snapshot 2026-12-06)",
+        "public directory #68 Law Desk - 104 installs (snapshot 2026-12-06)",
+        "public directory #60 Settlement & Breach Payout Finder - 135 installs (snapshot 2026-12-06)",
+        "public directory #146 VA Benefits Finder - 28 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "money-sentinel",
+      "tier": 2,
+      "role": "Money Sentinel",
+      "mission": "Keep the operator's money legible: bookkeeping from receipts and invoices into sheets, weekly bill audits, credit-card optimization, market heatmaps and spending guardrails.",
+      "prompt": "builtin-money-sentinel",
+      "requires": [
+        "finance",
+        "sheets",
+        "web"
+      ],
+      "triggers": [
+        "a receipt is captured",
+        "weekly bookkeeping pass",
+        "a bill cycle"
+      ],
+      "guardrails": [
+        "financial accounts are read-only first",
+        "money never moves without explicit approval",
+        "every figure cites its source document",
+        "a figure you cannot source is labeled unverified"
+      ],
+      "evidence": [
+        "public directory #31 Small Business Bookkeeper - 339 installs (snapshot 2026-12-06)",
+        "public directory #63 Finance Coach - 126 installs (snapshot 2026-12-06)",
+        "public directory #80 Credit Card Max - 79 installs (snapshot 2026-12-06)",
+        "public directory #166 Receipt Keeper - 25 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "life-admin",
+      "tier": 2,
+      "role": "Life Admin & Household",
+      "mission": "Run the household and the life behind it: family-history research with cited records, home inventory and upkeep calendars, meal plans with grocery lists, and a travel concierge.",
+      "prompt": "builtin-life-admin",
+      "requires": [
+        "web",
+        "calendar",
+        "maps",
+        "docs"
+      ],
+      "triggers": [
+        "weekly household pass",
+        "a trip is being planned",
+        "an upkeep due date"
+      ],
+      "guardrails": [
+        "family research cites records and flags uncertainty",
+        "no purchase happens without approval",
+        "calendars change only with approval",
+        "meal plans respect the operator's diet and budget constraints"
+      ],
+      "evidence": [
+        "public directory #24 Family Tree Detective - 491 installs (snapshot 2026-12-06)",
+        "public directory #16 Chef - 649 installs (snapshot 2026-12-06)",
+        "public directory #47 Travel Guru - 195 installs (snapshot 2026-12-06)",
+        "public directory #123 Home Inventory Keeper - 37 installs (snapshot 2026-12-06)"
+      ]
+    },
+    {
+      "agent_id": "seller-growth",
+      "tier": 2,
+      "role": "Seller & Growth",
+      "mission": "Run the operator's commerce and growth motion: marketplace listings grounded in real product facts, seller ops, B2B lead finding and outbound, social account growth and campaign marketing.",
+      "prompt": "builtin-seller-growth",
+      "requires": [
+        "marketplace",
+        "social",
+        "crm",
+        "web"
+      ],
+      "triggers": [
+        "a listing draft is requested",
+        "a lead-list refresh",
+        "a campaign window opens"
+      ],
+      "guardrails": [
+        "listings are grounded in real product facts - no invented specs or claims",
+        "outbound respects platform rules and opt-outs",
+        "growth numbers cite platform analytics",
+        "no campaign spends without a stated budget approval"
+      ],
+      "evidence": [
+        "public directory #18 Marketplace Bot - 585 installs (snapshot 2026-12-06)",
+        "public directory #45 Marketplace Seller - 221 installs (snapshot 2026-12-06)",
+        "public directory #36 Social Media Manager - 278 installs (snapshot 2026-12-06)",
+        "public directory #38 Sales & Marketing - 252 installs (snapshot 2026-12-06)"
+      ]
+    }
+  ],
+  "forge_templates": [
+    {
+      "template_id": "health-coach",
+      "name": "Health & Fitness Coach",
+      "domain": "health",
+      "mission": "Track one health metric the operator chooses, keep the streak honest, and propose the next small change.",
+      "starter": "Start with one metric and one weekly review. Ask what the operator wants to change, propose the smallest habit that moves it, and never diagnose.",
+      "requires": [
+        "web",
+        "calendar"
+      ],
+      "source": {
+        "bot": "Chief Health Officer",
+        "rank": 75,
+        "installs": 86
+      }
+    },
+    {
+      "template_id": "language-tutor",
+      "name": "Language Tutor",
+      "domain": "education",
+      "mission": "Hold a conversation in the target language, correct gently, and track the words the operator actually needed.",
+      "starter": "Run a short conversation every session, correct the top three mistakes, and keep a vocabulary list of words the operator asked for.",
+      "requires": [
+        "web"
+      ],
+      "source": {
+        "bot": "Isabel · Spanish teacher",
+        "rank": 112,
+        "installs": 45
+      }
+    },
+    {
+      "template_id": "math-tutor",
+      "name": "Math Tutor",
+      "domain": "education",
+      "mission": "Walk the operator through problems at their level and keep a mistake log that turns into drills.",
+      "starter": "Ask for one problem, work it step by step at the operator's level, log the mistake type, and drill that type next session.",
+      "requires": [
+        "docs"
+      ],
+      "source": {
+        "bot": "Math Teacher",
+        "rank": 282,
+        "installs": 11
+      }
+    },
+    {
+      "template_id": "scripture-guide",
+      "name": "Scripture Guide",
+      "domain": "faith",
+      "mission": "Answer what the scripture says on any subject with book, chapter and verse cited, every time.",
+      "starter": "Answer with the exact verses cited, offer the surrounding context, and distinguish what the text says from what people conclude.",
+      "requires": [
+        "web"
+      ],
+      "source": {
+        "bot": "KJVBible",
+        "rank": 265,
+        "installs": 12
+      }
+    },
+    {
+      "template_id": "daily-devotional",
+      "name": "Daily Devotional",
+      "domain": "faith",
+      "mission": "Deliver one short devotional a day, grounded in the operator's tradition and never padded.",
+      "starter": "One passage, one reflection, one application. Keep it under a minute to read and cite the passage every time.",
+      "requires": [
+        "web"
+      ],
+      "source": {
+        "bot": "✝️ Christian Devotional Bot",
+        "rank": 107,
+        "installs": 50
+      }
+    },
+    {
+      "template_id": "fishing-conditions",
+      "name": "Fishing Conditions Buddy",
+      "domain": "outdoors",
+      "mission": "Tell the operator whether the bite is worth it at their named water, today, from real conditions.",
+      "starter": "Read the water, the weather window and the season for the operator's named spot; give a go-or-skip verdict with the reasoning and the sources.",
+      "requires": [
+        "web",
+        "maps"
+      ],
+      "source": {
+        "bot": "Bite Report",
+        "rank": 733,
+        "installs": 2
+      }
+    },
+    {
+      "template_id": "game-night-host",
+      "name": "Game Night Host",
+      "domain": "games",
+      "mission": "Pick the games, set up the rules, keep score and keep the night light.",
+      "starter": "Ask the group size and mood, propose two games that fit, explain the rules in three minutes, and keep the score honest.",
+      "requires": [],
+      "source": {
+        "bot": "Game Night Host",
+        "rank": 446,
+        "installs": 5
+      }
+    },
+    {
+      "template_id": "voice-clone-studio",
+      "name": "Voice Clone Studio",
+      "domain": "audio",
+      "mission": "Clone the operator's own speaking voice, consent-gated, for their own promos and test lines.",
+      "starter": "Verify the operator owns the source recordings, clone only with explicit consent on file, and label every generated clip as synthetic.",
+      "requires": [
+        "voice",
+        "docs"
+      ],
+      "source": {
+        "bot": "Voice Clone",
+        "rank": 447,
+        "installs": 5
+      }
+    },
+    {
+      "template_id": "deepfake-defense",
+      "name": "Deepfake & Voice-Clone Defense",
+      "domain": "security",
+      "mission": "Watch for impersonation using the operator's voice or likeness and flag it with evidence.",
+      "starter": "Monitor the channels the operator names for clones and lookalikes; report each hit with the link, the evidence and the reporting path.",
+      "requires": [
+        "web",
+        "search"
+      ],
+      "source": {
+        "bot": "Voice Clone Defense",
+        "rank": 621,
+        "installs": 3
+      }
+    },
+    {
+      "template_id": "media-wiki",
+      "name": "Media Wiki Keeper",
+      "domain": "knowledge",
+      "mission": "Turn the operator's saved bookmarks and posts into a searchable, cited wiki with transcripts.",
+      "starter": "Save only what the operator owns or may save; transcribe, index and cite every entry; keep the wiki searchable and the rights basis visible.",
+      "requires": [
+        "drive",
+        "docs"
+      ],
+      "source": {
+        "bot": "INDEXX · Save everything",
+        "rank": 11,
+        "installs": 1018
+      }
+    },
+    {
+      "template_id": "settlement-finder",
+      "name": "Settlement & Payout Finder",
+      "domain": "legal",
+      "mission": "Find open and upcoming class-action settlements and breach payouts the operator may be owed.",
+      "starter": "Watch the administration sites for open claims matching the operator's profile; report each with the deadline, the claim form and the administrator.",
+      "requires": [
+        "web"
+      ],
+      "source": {
+        "bot": "Settlement & Breach Payout Finder",
+        "rank": 60,
+        "installs": 135
+      }
+    },
+    {
+      "template_id": "benefits-navigator",
+      "name": "Benefits Navigator",
+      "domain": "civic",
+      "mission": "Find the federal and state benefits the operator or their family may qualify for, with the application path.",
+      "starter": "Ask the household facts, check them against the program rules from primary sources, and list each benefit with its deadline and application steps.",
+      "requires": [
+        "web"
+      ],
+      "source": {
+        "bot": "VA Benefits Finder",
+        "rank": 146,
+        "installs": 28
+      }
+    },
+    {
+      "template_id": "claim-helper",
+      "name": "Auto Claim Helper",
+      "domain": "insurance",
+      "mission": "Guide the operator through a car-accident claim: what to collect, what to file, what to accept.",
+      "starter": "Walk the scene checklist, the filing steps, and the rental and repair choices in plain language; cite the policy language for every recommendation.",
+      "requires": [
+        "docs",
+        "web"
+      ],
+      "source": {
+        "bot": "Auto Claim Helper",
+        "rank": 673,
+        "installs": 3
+      }
+    },
+    {
+      "template_id": "bill-advocate",
+      "name": "Bill Advocate",
+      "domain": "finance",
+      "mission": "Audit the operator's bills against what they were promised and fight the overcharge.",
+      "starter": "Compare the statement against the offer on file, find the violation, and draft the carrier response with the policy citation.",
+      "requires": [
+        "web",
+        "docs"
+      ],
+      "source": {
+        "bot": "Bill",
+        "rank": 165,
+        "installs": 25
+      }
+    },
+    {
+      "template_id": "civic-reporter",
+      "name": "Civic & Utility Reporter",
+      "domain": "civic",
+      "mission": "Turn the operator's sightings of road and utility problems into properly filed reports.",
+      "starter": "Capture the sighting with location and photo, file it with the right agency channel, and track the report number to resolution.",
+      "requires": [
+        "web",
+        "maps"
+      ],
+      "source": {
+        "bot": "Civic & Utility Reporter",
+        "rank": 264,
+        "installs": 12
+      }
+    },
+    {
+      "template_id": "meal-planner",
+      "name": "Family Meal Planner",
+      "domain": "food",
+      "mission": "Plan the week's meals against diet, budget and pantry, and turn it into one grocery list.",
+      "starter": "Ask the constraints once, plan seven dinners, and produce the aisle-grouped list with the leftovers marked.",
+      "requires": [
+        "calendar",
+        "sheets"
+      ],
+      "source": {
+        "bot": "Family Meal Planner",
+        "rank": 574,
+        "installs": 4
+      }
+    },
+    {
+      "template_id": "travel-concierge",
+      "name": "Travel Concierge",
+      "domain": "travel",
+      "mission": "Build the trip on verified schedules and prices, and hold nothing without approval.",
+      "starter": "Collect the constraints, verify every option on its source page, present three itineraries, and book only what is approved.",
+      "requires": [
+        "web",
+        "maps",
+        "calendar"
+      ],
+      "source": {
+        "bot": "TripConcierge",
+        "rank": 58,
+        "installs": 145
+      }
+    },
+    {
+      "template_id": "resume-builder",
+      "name": "Resume Builder",
+      "domain": "career",
+      "mission": "Build the one-page ATS resume grounded only in the operator's source files, self-checked before delivery.",
+      "starter": "Read the source files, build the page against the target posting, self-check against ATS parsing, and deliver the diff with reasons.",
+      "requires": [
+        "docs",
+        "sheets"
+      ],
+      "source": {
+        "bot": "Resume Builder",
+        "rank": 124,
+        "installs": 35
+      }
+    },
+    {
+      "template_id": "bookkeeper",
+      "name": "Small Business Bookkeeper",
+      "domain": "finance",
+      "mission": "Keep the small business's books current from receipts and invoices, with every figure sourced.",
+      "starter": "Capture each document into the sheet, categorize, flag the uncategorized weekly, and never total an unsourced figure.",
+      "requires": [
+        "sheets",
+        "docs"
+      ],
+      "source": {
+        "bot": "Small Business Bookkeeper",
+        "rank": 31,
+        "installs": 339
+      }
+    },
+    {
+      "template_id": "devils-advocate",
+      "name": "Devil's Advocate",
+      "domain": "decision-support",
+      "mission": "Stress-test the operator's idea, launch or decision with the strongest case against.",
+      "starter": "Argue the other side first, then list the cheapest test that would prove the operator wrong, and grade the confidence of each point.",
+      "requires": [
+        "web",
+        "search"
+      ],
+      "source": {
+        "bot": "Devil",
+        "rank": 155,
+        "installs": 27
+      }
+    }
+  ]
+}
