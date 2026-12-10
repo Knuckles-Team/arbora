@@ -25,3 +25,18 @@ served `FleetCatalogParams` bounds, reused unchanged.
 
 A `path` is stable while its member, kind, and name are stable. A catalog
 change appears as a new listing; the projection holds no revision of its own.
+
+## Mounted view nodes (R008.1, R008.4)
+
+| Path | Node | Extended attributes |
+|---|---|---|
+| `/` | directory `0555` | none |
+| `/<member>` | directory `0555` | `user.arbora.member` |
+| `/<member>/<kind>` | directory `0555` | `user.arbora.member`, `user.arbora.kind` |
+| `/<member>/tool/<name>` | executable launcher `0555` | member, kind, effect, digest, and `schema_fingerprint` when served |
+| `/<member>/<kind>/<name>` | read-only file `0444` | member, kind, effect, digest, and `schema_fingerprint` when served |
+
+Each segment escapes `%` as `%25` and `/` as `%2F`, and never reads as `.` or
+`..`. The `digest` is `sha256:<hex>` over the bytes the served read answered,
+bound for one listing window (R008.2). The view stores nothing beyond one
+census and one listing per member within that window.
