@@ -48,16 +48,6 @@ case "$gate" in
     # minutes instead of 14 on a ten-core runner, inside the pull-request cap.
     if [ "$#" -eq 0 ]; then
       set -- -n 6
-      # ARBORA-DEPLOY-R011: a pull-request run never boots a real stack. The
-      # workflow's full-suite branch passes no marker filter and the workflow
-      # file is pinned by the release-workflow source tests, so the hook keys
-      # the pull-request event itself and adds the deselection the pull-request
-      # subset branch already passes explicitly. Main and nightly (non-pull-
-      # request events, and local runs with no GitHub environment) keep the
-      # full suite: CI=true alone cannot tell those contexts apart.
-      if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
-        set -- "$@" -m "not real_boot"
-      fi
     fi
     exec uv run --no-sync python -m pytest "$@"
     ;;
