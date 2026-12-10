@@ -654,26 +654,6 @@ The sandbox principal is minted by the sandbox command only, in a throwaway stor
 - **State.** The principal exists for one sandbox run. `down` deletes it with the store.
 - **Environment.** The sandbox profile alone enables the mint. Production profiles refuse it.
 
-## Phase 2: Task approach
-
-tasks.md carries one numbered task line for each active row. Tasks run producer first. A task marked `[P]` may run in parallel with its neighbours.
-
-## Complexity Tracking
-
-none
-
-## Build contract
-
-Each row names its test. The repository pre-commit and pre-push hooks and the pull request gates apply. No row may use a suppression or a ratchet.
-
-## Production caller chain
-
-Each row names its entry point and caller chain in its own text. This plan adds no separate chain.
-
-## Cross-repo seams
-
-None owned here. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
-
 ### OAuth client contract owned by arbora (ARBORA-IDENTITY-R030.4)
 
 Amendment 2026-11-06: the static native MCP client that coding clients sign in with was provisioned out of band. A cleanup deleted it, and every native sign-in then failed with "client not found". Nothing in arbora noticed or repaired it.
@@ -713,3 +693,25 @@ Amendment 2026-11-06 (delivery of `.1` to `.7`):
 - `/health/ready` reports `reason` whenever the lease state has one, including a `Degraded` lease that is still valid and therefore still `ready`.
 - Process shutdown sends `stop` to the registered lease (`Stopped`). A supervisor restart for the same session leaves the lease as it is.
 - A run lease (`RunCredentialLease`, `ARBORA-IDENTITY-R029`) uses the same machine, but its renew-due point is the moment it is seeded, because the run does not know when the caller's token was issued. Its renewer keeps deciding the timing by policy.
+
+## Phase 2: Task approach
+
+tasks.md carries one numbered task line for each active row. Tasks run producer first. A task marked `[P]` may run in parallel with its neighbours.
+
+## Complexity Tracking
+
+none
+
+## Build contract
+
+Each row names its test. The repository pre-commit and pre-push hooks and the pull request gates apply. No row may use a suppression or a ratchet.
+
+## Production caller chain
+
+Each row names its entry point and caller chain in its own text. This plan adds no separate chain.
+
+## Cross-repo seams
+
+The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+
+- `ARBORA-IDENTITY-R030.3.1` provides the operation API's protected-resource metadata that the phone client reads to find the issuer. Contract: `contracts/protected-resource-metadata.md`.

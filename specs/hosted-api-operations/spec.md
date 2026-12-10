@@ -184,6 +184,8 @@ As an operator, I run a stored process workflow through one served operation. A 
 - **FR-011**: Every prompt entry point must accept audio and other media parts, turn them into text through one modality seam (audio through the fleet's speech-to-text capability), keep the original as an attachment linked to its derived text, and refuse with a typed code when no capability is reachable or a limit is exceeded. Rows: `ARBORA-OPS-R899`.
 - **FR-012**: Agent presence is served on one channel with an explicit snapshot interval and a bounded update rate; durable revisioned snapshots make the same virtual world visible after refresh and to every authorized viewer. Rows: `ARBORA-OPS-R915`, `ARBORA-OPS-R915.1`.
 - **FR-013**: The activity stream is served from run-trace provenance; arbora invents no activity. Rows: `ARBORA-OPS-R916`.
+- **FR-014**: The task operations a client calls answer closed, published types, so client types are generated and never hand-written. Rows: `ARBORA-OPS-R989`, `ARBORA-OPS-R989.1`, `ARBORA-OPS-R989.2`, `ARBORA-OPS-R989.3`.
+- **FR-015**: A person reads one activity feed of their own tasks and elevations and may register devices that a task state change wakes. Rows: `ARBORA-OPS-R990`, `ARBORA-OPS-R990.1`, `ARBORA-OPS-R990.2`, `ARBORA-OPS-R990.3`.
 
 ## Success Criteria
 

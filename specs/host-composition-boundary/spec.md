@@ -64,6 +64,7 @@ ARBORA-HOST-R009.5, R009.6 and R010.7 bind the effective strict web_logs boolean
 - `ARBORA-HOST-R022.1`: Owner scope and complete acceptance are defined in requirements.md.
 - `ARBORA-HOST-R010.8`: Owner scope and complete acceptance are defined in requirements.md.
 - `ARBORA-HOST-R032`: Owner scope and complete acceptance are defined in requirements.md.
+- `ARBORA-HOST-R043`, `ARBORA-HOST-R043.1`: the door hosts the city, markets and evidence pages at its own origin and lists the ones it serves.
 
 ## User Scenarios & Testing
 

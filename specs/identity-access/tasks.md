@@ -352,3 +352,4 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T188 [US1] ARBORA-IDENTITY-R033.1 Ordered tenant rules replace the fixed claim key list
 - [x] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
 - [x] T190 [US1] ARBORA-IDENTITY-R033.3 Prove a group-derived tenant reaches the engine actor
+- [ ] T191 [US1] ARBORA-IDENTITY-R030.3.1 Publish protected-resource metadata for the operation API
