@@ -61,7 +61,7 @@ The sections below hold the architecture, ownership, data flow and failure modes
 |---|---|---|
 | `arbora/fleet/catalog_reader.py` (`FleetCatalogIntegrityError`, `ReadReceipt`, `_verify_receipt`) | Prior art for a typed, fail-closed receipt check against an exact context/provenance match | Pattern only. Not modified or replaced by this spec |
 | `specs/fleet-catalog-and-tools/` (`ARBORA-FLEET-R051`) | Owns the atomic generation-publish state machine this gate will be called from | One pre-swap gate call for four MCP families (`ARBORA-MCP-RESOURCES-R003`). Reload state machine unchanged |
-| medulla `specs/repository-index-and-ingestion` (MEDULLA-REPO-INGEST-R001) | Produces the durable commit and the reconciliation receipt | Consumed by ID only; this repository defines no Medulla-side behavior |
+| medulla `specs/typed-packs-and-catalog` (MEDULLA-TYPED-PACKS-R814.1) | Serves the tenant reconciliation receipt | Consumed by ID only; this repository defines no Medulla-side behavior |
 | `docs/status.md`, `docs/fleet.md` | Existing public description of the `reingestion-unreconciled` refusal | Kept truthful by `ARBORA-MCP-RESOURCES-R004`; not restructured |
 
 This is a contract spec, not a new store: arbora holds no second copy of the four-family set
@@ -71,7 +71,7 @@ and the pure gate function. Everything else is a wiring obligation on an existin
 ### Data model
 
 ```text
-medulla durable commit (MEDULLA-REPO-INGEST-R001)
+medulla receipt read (MEDULLA-TYPED-PACKS-R814.1)
     -> ReconciliationReceipt {tenant_id, catalog_generation, snapshot_digest,
                                acknowledged_families, issued_at_ms}
     -> gate_mcp_resource_publication(receipt, candidate, now, max_age)
@@ -114,4 +114,4 @@ Each row names its entry point and caller chain in its own text. This plan adds 
 
 ## Cross-repo seams
 
-None owned here. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+- The reconciliation receipt: medulla `MEDULLA-TYPED-PACKS-R814.1` provides it and `ARBORA-MCP-RESOURCES-R002` consumes it. Contract: [contracts/medulla-reconciliation-receipt.md](contracts/medulla-reconciliation-receipt.md).
