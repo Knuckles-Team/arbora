@@ -13,7 +13,11 @@ from __future__ import annotations
 import pytest
 
 from arbora.api.ops import composed_execution
-from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
+from arbora.api.ops.composed_execution import (
+    ProgramBudget,
+    ProgramRunParams,
+    handle_execution_run,
+)
 from tests._execution_support import (
     FakeGateway,
     FakeTool,
@@ -86,7 +90,9 @@ async def test_find_without_the_discovery_scope_refuses_and_counts_against_the_c
         "return [first, second]\n"
     )
     params = ProgramRunParams(
-        program=program, tool_names=["srv/read_a"], budget={"max_tool_calls": 1}
+        program=program,
+        tool_names=["srv/read_a"],
+        budget=ProgramBudget(max_tool_calls=1),
     ).model_dump(mode="json")
     outcome = await handle_execution_run(context, params, _OP)
     first, second = outcome["value"]["result"]

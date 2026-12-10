@@ -11,6 +11,7 @@ event are the pipeline's own, not a stand-in's.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from arbora.api.domain.fleet.throttle_service import CapacityThrottled
 from arbora.api.invoke import InvokeServices, VerifiedCaller
 from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.pipeline_services import FleetCallDecision
+from arbora.api.ops.composed_execution import ApprovedWrite
 from arbora.api.ops.fleet import handle_fleet_call, handle_fleet_operation
 from arbora.api.policy import PolicyGate
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
@@ -140,7 +142,7 @@ class FakeAuditServices:
         return "audit-ref-1"
 
     async def audit_write(
-        self, event: dict[str, Any], audit_class: Any, caller: Any
+        self, event: Mapping[str, str], audit_class: Any, caller: Any
     ) -> None:
         self.events.append(dict(event))
 
@@ -311,11 +313,11 @@ def execution_context(
     )
 
 
-def approved(*writes: tuple[str, str, dict[str, Any]]) -> list[dict[str, str]]:
+def approved(*writes: tuple[str, str, dict[str, Any]]) -> list[ApprovedWrite]:
     """The approved write list a confirmed run carries (ARBORA-PTE-R005)."""
     from arbora.core.claims import params_digest
 
     return [
-        {"server": server, "tool": tool, "args_digest": params_digest(arguments)}
+        ApprovedWrite(server=server, tool=tool, args_digest=params_digest(arguments))
         for server, tool, arguments in writes
     ]
