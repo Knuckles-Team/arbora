@@ -14,9 +14,7 @@ from arbora.deployment.sandbox_run import RUN_STATE_FILE, SandboxRun, SandboxSta
 from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import healthy_probes
-
-NOTHING_REMAINS = (lambda pid: False, lambda port: False)
+from tests.deployment._sandbox_support import NOTHING_REMAINS, healthy_probes
 
 
 def _args(root: Path) -> argparse.Namespace:

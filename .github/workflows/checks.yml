@@ -207,7 +207,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          uvx --from pre-commit==4.6.0 pre-commit run --config "$PINNED_PRECOMMIT" ste-staged --all-files
+          uvx --from "git+https://github.com/Knuckles-Team/pipelines@${PIPELINES_REF}" pipelines-hook ste-staged
 
       # External-index availability is a release boundary, not a PR/push
       # boundary. Repository-manager's one readiness primitive checks the
@@ -271,6 +271,16 @@ jobs:
           set -euo pipefail
           uv run --frozen --no-sync python -m pytest tests/agent_host/test_log_sink_terminal.py tests/agent_host/test_log_sink_terminal_lifecycle.py -q -rP --junitxml="$HOST_LOG_RESULTS"
           uv run --frozen --no-sync python -c 'import os, xml.etree.ElementTree as ET; cases = ET.parse(os.environ["HOST_LOG_RESULTS"]).findall(".//testcase"); assert len(cases) == 6 and all(case.find(tag) is None for case in cases for tag in ("skipped", "failure", "error")), "All six released-native host log cases must pass without skips"; print("Six released-native host log cases passed without skips")'
+
+      # The sandbox loopback proof resolves the arbora-city coverage manifest
+      # through node; the package is pinned in the repo's package-lock.json
+      # (the same install the install-smoke job runs beside its proof).
+      - name: Install node and the pinned arbora-city package for the sandbox loopback proof
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: '22'
+      - name: Install the locked npm dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Full test suite (main, nightly, release tag; manual-stage hook)
         run: uvx --from pre-commit==4.6.0 pre-commit run --config "$PINNED_PRECOMMIT" pytest --hook-stage manual --all-files

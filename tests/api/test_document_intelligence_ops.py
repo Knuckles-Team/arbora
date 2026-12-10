@@ -540,7 +540,6 @@ KINSHIP_TTL = (
     "kin:Woman rdfs:subClassOf kin:Person .\n"
     "kin:hasParent a owl:ObjectProperty ; owl:inverseOf kin:hasChild .\n"
 )
-KINSHIP_SHAPES = "@prefix sh: <http://www.w3.org/ns/shacl#> .\n"
 IMPORT_PARAMS = {
     "document": PORTABLE_DOCUMENT,
     "connector": "pack:kinship",
@@ -650,13 +649,9 @@ class WireClient:
 def _kinship_codec() -> Any:
     """The SDK interchange double of the journey (the module is in flight)."""
 
-    def from_portable(document: str) -> Any:
+    def from_portable(document: str, *, lossless: bool = False) -> Any:
         assert document == PORTABLE_DOCUMENT
-        return SimpleNamespace(
-            ontology_ttl=KINSHIP_TTL,
-            shapes_ttl=KINSHIP_SHAPES,
-            loss_report=[],
-        )
+        return SimpleNamespace(turtle=KINSHIP_TTL, loss_report=())
 
     return SimpleNamespace(from_portable=from_portable)
 
@@ -770,7 +765,7 @@ def _import_kinship(projection: Any, client: WireClient) -> dict[str, Any]:
     body = sends[0][1]["op"]
     assert body["op"] == "import_ontology"
     assert body["ontology_ttl"] == KINSHIP_TTL
-    assert body["shapes_ttl"] == KINSHIP_SHAPES
+    assert body["shapes_ttl"] is None
     assert body["connector"] == "pack:kinship"
     assert body["version"] == "1"
     return result

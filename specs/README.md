@@ -40,6 +40,7 @@ States are `SPECIFIED`, `LANDED`, and `VERIFIED`. The generator sets them. See t
 | [`a2a/spec.md`](a2a/spec.md) | `ARBORA-A2A` | `ARBORA-A2A-R001`–`R021` (defined in [requirements.md](a2a/requirements.md)) |
 | [`adaptive-capacity/spec.md`](adaptive-capacity/spec.md) | `ARBORA-CAPACITY-001` | `ARBORA-CAPACITY-R001`–`R002` |
 | [`builtin-agent-catalog/spec.md`](builtin-agent-catalog/spec.md) | `ARBORA-BUILTIN-001` | `ARBORA-BUILTIN-R001`–`R005` |
+| [`catalog-projection/spec.md`](catalog-projection/spec.md) | `ARBORA-CATALOG-PROJECTION` | `ARBORA-CATALOG-PROJECTION-R001`–`R007` (defined in [requirements.md](catalog-projection/requirements.md)) |
 | [`conversational-acp-gateway/spec.md`](conversational-acp-gateway/spec.md) | `ARBORA-ACP-001` | `ARBORA-ACP-R001` |
 | [`data-and-market-projections/spec.md`](data-and-market-projections/spec.md) | `ARBORA-DATA-MARKET-001` | `ARBORA-DATA-MARKET-R001`–`R006` |
 | [`dependency-ordered-release/spec.md`](dependency-ordered-release/spec.md) | `ARBORA-RELEASE-001` | `RL-01`–`RL-07` (defined in [requirements.md](dependency-ordered-release/requirements.md) as `ARBORA-RELEASE-R001`–`R003`) |
@@ -51,6 +52,7 @@ States are `SPECIFIED`, `LANDED`, and `VERIFIED`. The generator sets them. See t
 | [`identity-access/spec.md`](identity-access/spec.md) | `ARBORA-IDENTITY-001` | `IA-01`–`IA-16` (defined in [requirements.md](identity-access/requirements.md) as `ARBORA-IDENTITY-R001`–`R024`) |
 | [`messaging-channel-supervision/spec.md`](messaging-channel-supervision/spec.md) | `ARBORA-MESSAGING-001` | `MSG-01`–`MSG-06` (defined in [requirements.md](messaging-channel-supervision/requirements.md) as `ARBORA-MESSAGING-R001`–`R006`) |
 | [`portable-deployment/spec.md`](portable-deployment/spec.md) | `ARBORA-DEPLOY-001` | `ARBORA-DEPLOY-R001`–`R015` |
+| [`programmatic-tool-execution/spec.md`](programmatic-tool-execution/spec.md) | `ARBORA-PTE` | `ARBORA-PTE-R001`–`R006` (defined in [requirements.md](programmatic-tool-execution/requirements.md)) |
 | [`public-ingress-identity/spec.md`](public-ingress-identity/spec.md) | `ARBORA-INGRESS-001` | `IN-01`–`IN-06` (defined in [requirements.md](public-ingress-identity/requirements.md) as `ARBORA-INGRESS-R001`) |
 
 Each directory's `requirements.md` is the authoritative definition of its requirement IDs; each
@@ -83,12 +85,14 @@ bootstrap skill, together with the [SDD full lifecycle](https://github.com/Knuck
 - [`ARBORA-CAPACITY`](adaptive-capacity/spec.md) — Adaptive capacity control
 - [`ARBORA-BUILTIN`](builtin-agent-catalog/spec.md) — Built-in agent catalog
 - [`ARBORA-ACP`](conversational-acp-gateway/spec.md) — Conversational ACP gateway session projection and policy
+- [`ARBORA-CATALOG-PROJECTION`](catalog-projection/spec.md) — Shell-native catalog projection: live namespace listing, ranked search, and a cross-platform tools CLI over served operations
 - [`ARBORA-DATA-MARKET`](data-and-market-projections/spec.md) — Schema context, source admission, and finance projection
 - [`ARBORA-RELEASE`](dependency-ordered-release/spec.md) — Dependency-ordered, digest-pinned GraphOS rollout
 - [`ARBORA-FLEET`](fleet-catalog-and-tools/spec.md) — Fleet catalog, intent tools, and policy safe reload
 - [`ARBORA-HARNESS-PLUGINS`](harness-plugins/spec.md) — Coding harness plugins generated from the registry
 - [`ARBORA-HOST`](host-composition-boundary/spec.md) — GraphOS host composition and ownership boundary
 - [`ARBORA-OPS`](hosted-api-operations/spec.md) — Hosted API and intent operations
+- [`ARBORA-PTE`](programmatic-tool-execution/spec.md) — Programmatic tool execution: one operation runs caller program text over the caller's admitted tools
 - [`ARBORA-IDENTITY`](identity-access/spec.md) — ACCESS — identity, authorization, and access operations
 - [`ARBORA-MCP-RESOURCES`](mcp-resource-publication-reconciliation/spec.md) — MCP resource/template publication reconciliation
 - [`ARBORA-MESSAGING`](messaging-channel-supervision/spec.md) — Messaging channel supervision lifecycle

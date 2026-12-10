@@ -1,5 +1,7 @@
 # ARBORA-ACCEPTANCE — evidence acceptance freeze
 
+Part: arbora.deploy.evidence — Acceptance evidence
+
 **Owner:** arbora for its own requirement acceptance gate. See [requirements.md](requirements.md) for the definition of every requirement ID and the computed status (`pipelines-hook spec-status`) for its delivery state and evidence. This spec does not change `scripts/check_public_specs.py`'s evidence schema; it freezes the exact subset of that schema a Arbora requirement must carry before a human auditor may move its `acceptance_state` from `NOT_AUDITED` to `ACCEPTED`.
 
 ## User outcome

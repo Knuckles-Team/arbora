@@ -825,7 +825,12 @@ class MultiplexerOps:
         items = sorted(
             result["items"], key=lambda row: rank.get(row.get("id"), len(rank))
         )
-        return {**result, "items": items}
+        # ARBORA-CATALOG-PROJECTION-R003: the result names the engine ranking
+        # that ordered it, so a projection seam can refuse a query search that
+        # carries no engine ranking instead of passing an unranked list off
+        # as ranked. Arbora still computes no ranking: the order is the
+        # engine's, unchanged.
+        return {**result, "items": items, "ranking": {"source": "engine"}}
 
     async def _searched(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """The catalog search, ordered by the engine ranking for a ``query`` search.

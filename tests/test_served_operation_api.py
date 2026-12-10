@@ -188,6 +188,14 @@ def _actor() -> ActorContext:
 
 @pytest.fixture
 def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    client = FakeClient()
+    yield from _served(tmp_path, monkeypatch, client, FakePool(client))
+
+
+def _served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: FakeClient, pool: Any
+) -> Iterator[tuple[Any, FakeClient]]:
+    """Compose the served API over ``pool``; ``client`` answers the host ports."""
     registry = tmp_path / "models.json"
     registry.write_text(json.dumps({"default": "test"}), encoding="utf-8")
     # The host composition root reads its own view from the environment; the
@@ -210,7 +218,6 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         return {"skills": []}
 
     monkeypatch.setattr("arbora.api.ops.agent_library.current_entry", library_entry)
-    client = FakeClient()
     ports = HostPortsSlot()
     ports.bind(
         HostPortsBinding(
@@ -237,7 +244,7 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     invocation = compose_served_invocation(
         config=config,
         keys=JwksCache(config),
-        pool=FakePool(client),
+        pool=pool,
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
@@ -267,18 +274,21 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     )
 
 
-def _call(app: Any, op_id: str, params: dict[str, Any], **headers: str) -> Any:
-    async def call() -> httpx.Response:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://served"
-        ) as http:
-            return await http.post(
-                f"/api/v1/ops/{op_id}",
-                json=params,
-                headers={"Authorization": "Bearer fixture-verified", **headers},
-            )
+async def _post(
+    app: Any, op_id: str, params: dict[str, Any], **headers: str
+) -> httpx.Response:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://served"
+    ) as http:
+        return await http.post(
+            f"/api/v1/ops/{op_id}",
+            json=params,
+            headers={"Authorization": "Bearer fixture-verified", **headers},
+        )
 
-    return asyncio.run(call())
+
+def _call(app: Any, op_id: str, params: dict[str, Any], **headers: str) -> Any:
+    return asyncio.run(_post(app, op_id, params, **headers))
 
 
 def _value(response: httpx.Response) -> Any:
@@ -490,3 +500,108 @@ def test_node_and_batch_writes_mask_secret_bearing_properties() -> None:
     assert _SECRET not in batch["query"]
     assert "REDACTED" in batch["query"]
     assert batch["event_type"] == "upsert"
+
+
+class LoopBoundClient(FakeClient):
+    """A fake engine client bound to the loop that connected it, as the real one is."""
+
+    def __init__(self, **_connect: Any) -> None:
+        super().__init__()
+        self.loop = asyncio.get_running_loop()
+
+    async def _send(
+        self, method: str, params: Any, graph: str | None, **kwargs: Any
+    ) -> Any:
+        assert asyncio.get_running_loop() is self.loop, "driven from a foreign loop"
+        return await super()._send(method, params, graph, **kwargs)
+
+    async def close(self) -> None:
+        assert asyncio.get_running_loop() is self.loop
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.2.6")
+def test_two_running_loops_each_drive_their_own_engine_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A graph-bound served operation answers on two loops that run at once.
+
+    The serving loop keeps running while a second loop serves the same
+    operation. With one client per graph, the second loop was handed the
+    serving loop's client and every graph-bound operation answered INTERNAL
+    (``live client belongs to another event loop``). Each loop now connects
+    and drives its own client.
+    """
+    import threading
+
+    from arbora.epistemic import EpistemicClientPool
+
+    connected: list[LoopBoundClient] = []
+
+    async def connect(**kwargs: Any) -> Any:
+        engine = LoopBoundClient(**kwargs)
+        connected.append(engine)
+        return engine
+
+    pool = EpistemicClientPool(connect)
+    composed = _served(tmp_path, monkeypatch, FakeClient(), pool)
+    app, _host_client = next(composed)
+    params = {"label": "Agent", "after": None, "limit": 100}
+    serving = asyncio.new_event_loop()
+    thread = threading.Thread(target=serving.run_forever, daemon=True)
+    thread.start()
+    try:
+        first = asyncio.run_coroutine_threadsafe(
+            _post(app, "eg.graph.GetNodesByLabel", params), serving
+        ).result()
+        # The serving loop is still running while a second loop serves.
+        assert serving.is_running()
+        second = _call(app, "eg.graph.GetNodesByLabel", params)
+        again = asyncio.run_coroutine_threadsafe(
+            _post(app, "eg.graph.GetNodesByLabel", params), serving
+        ).result()
+    finally:
+        serving.call_soon_threadsafe(serving.stop)
+        thread.join()
+        serving.close()
+        with contextlib.suppress(StopIteration):
+            next(composed)
+    for response in (first, second, again):
+        assert _value(response) == [{"id": "node:one", "labels": ["Agent"]}]
+    # One client per loop: the serving loop reused its own, the second loop
+    # connected its own, and every send ran on the loop that connected it.
+    loops = {engine.loop for engine in connected}
+    assert len(connected) == 2 and len(loops) == 2
+    assert serving in loops
+    assert sum(len(engine.sent) for engine in connected) == 3
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.11")
+def test_a_served_task_list_denied_by_the_engine_answers_access_denied_not_internal(
+    served: Any,
+) -> None:
+    """An engine refusal on the task authority's WorkItem read keeps its code.
+
+    The task authority reads WorkItems through the blocking bridge, so the
+    engine client's own ``EngineResponseError`` reaches the invoke pipeline
+    untyped. The deployed door answered it ``INTERNAL``: a signed-in person
+    listing their tasks saw "Request refused" instead of the engine's denial.
+    """
+    from medulla import EngineResponseError
+
+    app, client = served
+
+    def denied(**_request: Any) -> Any:
+        raise EngineResponseError(
+            "ACCESS_DENIED",
+            "verified principal lacks Read access to graph '__control__'",
+        )
+
+    client.work_items.list = denied
+    response = _call(app, "agents.tasks.list", {"limit": 50})
+
+    assert response.status_code == 403, response.text
+    error = response.json()["error"]
+    assert error["code"] == "ACCESS_DENIED"
+    assert error["source"] == "engine"
+    # The engine's diagnostic detail stays in the server log.
+    assert "__control__" not in response.text

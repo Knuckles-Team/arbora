@@ -230,7 +230,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          uvx --from pre-commit==4.6.0 pre-commit run --config "$PINNED_PRECOMMIT" ste-staged --from-ref "$PRE_COMMIT_FROM_REF" --to-ref HEAD
+          uvx --from "git+https://github.com/Knuckles-Team/pipelines@${PIPELINES_REF}" pipelines-hook ste-staged --base-ref "$PRE_COMMIT_FROM_REF"
 
       - name: Sync test environment
         if: needs.changes.outputs.scope != 'spec'
@@ -268,6 +268,18 @@ jobs:
             cat "$RUNNER_TEMP/pr-test-scope.txt"
             echo "PR_TEST_SCOPE_EOF"
           } >> "$GITHUB_OUTPUT"
+
+      # The sandbox loopback proof resolves the arbora-city coverage manifest
+      # through node; the package is pinned in the repo's package-lock.json
+      # (the same install the install-smoke job runs beside its proof).
+      - name: Install node and the pinned arbora-city package for the sandbox loopback proof
+        if: needs.changes.outputs.scope != 'spec'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: '22'
+      - name: Install the locked npm dependencies
+        if: needs.changes.outputs.scope != 'spec'
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Test suite -- pull request fast subset
         if: needs.changes.outputs.scope != 'spec'

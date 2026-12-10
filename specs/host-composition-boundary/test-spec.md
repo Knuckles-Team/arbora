@@ -310,6 +310,11 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R008.1008` | `tests/deployment/test_guards.py::test_json_reader_rejects_duplicate_keys` | Exists |
 | `ARBORA-HOST-R001.2.5` | `arbora/agent_runs.py::bind_run_ports` | Exists |
 | `ARBORA-HOST-R001.2.5` | `tests/pin_lag/test_host_ports_served.py::test_engine_decision_seam_reaches_the_engine_as_the_run_principal` | Exists |
+| `ARBORA-HOST-R001.2.6` | `arbora/epistemic.py::EpistemicClientPool` | Exists |
+| `ARBORA-HOST-R001.2.6` | `tests/test_served_operation_api.py::test_two_running_loops_each_drive_their_own_engine_client` | Exists |
+| `ARBORA-HOST-R001.2.6` | `tests/test_epistemic_loop_lifecycle.py::test_a_foreign_running_loop_connects_its_own_client_without_displacing_the_owner` | Exists |
+| `ARBORA-HOST-R001.2.7` | `arbora/epistemic.py::run_blocking` | Exists |
+| `ARBORA-HOST-R001.2.7` | `tests/test_epistemic_loop_lifecycle.py::test_a_bridged_engine_error_is_not_chained_onto_the_loop_probe` | Exists |
 | `ARBORA-HOST-R007.3` | `tests/observability/test_gateway_metrics.py::test_no_series_uses_the_retired_prefix` | Planned, not yet written |
 | `ARBORA-HOST-R007.3` | `tests/gateway/test_rate_limit.py::test_rate_limit_counter_renamed` | Planned, not yet written |
 | `ARBORA-HOST-R031.1` | `arbora/api/ops/plans.py::_admit_native_plan_run` | Written |
@@ -361,3 +366,17 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R041.1 | `tests/control_plane/test_migration_state_machines.py::test_plan_legal_edge_succeeds`, `::test_plan_every_illegal_pair_is_refused_and_the_plan_is_unchanged`, `::test_only_the_transition_functions_write_the_migration_state_fields` and `tests/ontology/test_migration_machines_description.py::test_machine_matches_its_ontology_description` (L1). | The named conditions hold. |
 | ARBORA-HOST-R041.2 | `tests/control_plane/test_webui_state_machines.py::test_identity_legal_edge_succeeds`, `::test_identity_every_illegal_pair_is_refused_and_unchanged`, `::test_repository_refuses_a_replacement_along_an_unlisted_edge` and `tests/ontology/test_webui_machines_description.py::test_machine_matches_its_ontology_description` (L1). | The named conditions hold. |
 | ARBORA-HOST-R042 | `tests/mcp_server/test_host_start_order.py::test_background_services_start_after_process_startup_and_share_the_client` and `tests/mcp_server/test_host_start_order.py::test_a_host_with_no_background_service_returns_none` (L1). | The background services start after the process start-up has ended, and one loop holds the engine client at a time. |
+
+## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
+
+| Row | Test |
+|---|---|
+| `ARBORA-HOST-R043` | Test: `tests/webui_host/test_hosted_pages.py::test_door_serves_installed_app_pages_at_its_origin` (planned). A fake web application declares `/apps/city` and `/apps/markets`; both answer `200` from the door origin with the frame-ancestors policy, `/apps/evidence` answers `404` `NOT_FOUND`, and with the extra absent every prefix answers `404`. A planted door route under `/apps/` refuses start. |
+| `ARBORA-HOST-R043.1` | Test: `tests/api/test_hosted_surfaces_ops.py::test_surfaces_list_names_only_served_pages` (planned). The list names `city` and `markets` with door-origin URLs and omits `evidence`; with no public base URL it refuses `UNAVAILABLE`. |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-HOST-R043` | ARBORA-HOST-R043 | ARBORA-HOST-R043 | n/a: static pages | n/a: one response per request | n/a: cacheable reads | n/a: static pages | ARBORA-HOST-R043 | ARBORA-HOST-R043 |
+| `ARBORA-HOST-R043.1` | n/a: the operation takes no params | ARBORA-HOST-R043.1 | n/a: read-only | n/a: read-only | n/a: read-only | n/a: at most three items | ARBORA-HOST-R043.1 | n/a: the list follows the installed build |

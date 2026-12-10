@@ -294,6 +294,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T233 ARBORA-OPS-R009.8 Output hook runs before a response leaves. Deliver as written in requirements.md.
 - [ ] T234 ARBORA-OPS-R009.9 Hooks fail closed and record their decisions. Deliver as written in requirements.md.
 - [ ] T735 [US1] ARBORA-OPS-R009.10 Every write operation names its replay owner. Deliver as written in requirements.md.
+- [ ] T813 [US1] ARBORA-OPS-R009.11 An engine refusal keeps the engine's code on every dispatch path. Deliver as written in requirements.md.
 - [ ] T235 ARBORA-OPS-R024.6 Derivation status read. Deliver as written in requirements.md.
 - [x] T478 ARBORA-OPS-R024.7 Preferences are one versioned engine record per principal.
 - [ ] T236 ARBORA-OPS-R897 Participant memory, scopes, profiles and document sets are served operations (rollup). Deliver as written in requirements.md.
@@ -616,3 +617,11 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T801 [US1] ARBORA-OPS-R988.3 Wiring: the `why` intent resolves a fact question to `ExplainFact`.
 - [ ] T802 [US1] ARBORA-OPS-R988.4 Wiring: the drain controls and the entity-link revocation are listed with the verb the engine policy gives.
 - [ ] T803 [US1] ARBORA-OPS-R988.6 Hot-path proof: the document competency questions are answered through the door.
+- [ ] T805 [US1] ARBORA-OPS-R989 Typed result of `agents.tasks.list`
+- [ ] T806 [US1] ARBORA-OPS-R989.1 Typed result of `agents.tasks.get`
+- [ ] T807 [US1] ARBORA-OPS-R989.2 Typed result of `agents.tasks.cancel`
+- [ ] T808 [US1] ARBORA-OPS-R989.3 Publish the task schemas for generated client types
+- [ ] T809 [US1] ARBORA-OPS-R990 Served operation `activity.feed.list`
+- [ ] T810 [US1] ARBORA-OPS-R990.1 Served operation `activity.push.register`
+- [ ] T811 [US1] ARBORA-OPS-R990.2 Served operation `activity.push.unregister`
+- [ ] T812 [US1] ARBORA-OPS-R990.3 Push wake-up on a task state change

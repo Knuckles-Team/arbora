@@ -3,6 +3,7 @@
 Owner: arbora (`ARBORA`). Sole owner of the bundle, its install lifecycle, its auth handshake and the workstream operations.
 
 Component: Coding harness plugins
+Part: arbora.harness.plugins — Coding harness plugins
 
 Depends-on: ARBORA-IDENTITY-R030.4, ARBORA-OPS-R897.4, ARBORA-OPS-R844.1, ARBORA-DEPLOY-POLICY-R006, [MEDULLA-IDENTITY-R723](https://github.com/Knuckles-Team/medulla/blob/main/specs/engine-identity-and-scope/requirements.md), [US-CONTENT-R007](https://github.com/Knuckles-Team/universal-skills/blob/main/specs/catalog-content/requirements.md)
 

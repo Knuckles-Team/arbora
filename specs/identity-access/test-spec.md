@@ -333,6 +333,7 @@ No fixture or native lease JSON establishes factory or operation authority.
 | T-ARBORA-IDENTITY-R019.9 | ARBORA-IDENTITY-R019.9 | Test: `tests/access/test_approval_leases.py::test_fleet_list_and_grant_use_the_approval_leases` (L2); `tests/access/test_action_policy.py::test_approval_decision_writes_through_the_session`, `::test_approval_decision_refusals` (L2); `tests/access/test_policy_state.py::test_served_approval_decides_only_under_a_verified_session` (L2). The fleet routes and the governance tool list and decide `action.approval` leases and write no graph node. |
 | T-ARBORA-IDENTITY-R651 | ARBORA-IDENTITY-R651 | Test: `tests/api/test_access_ops.py::test_share_grant_and_revoke_reach_engine` (L3) over HTTP and MCP with a loopback medulla engine. |
 | T-ARBORA-IDENTITY-R652 | ARBORA-IDENTITY-R652 | Test: `tests/api/test_access_ops.py::test_ownership_apply_requires_approval` (L3) over HTTP and MCP with a loopback medulla engine. |
+| T-ARBORA-IDENTITY-R653 | ARBORA-IDENTITY-R653 | Test: `tests/security/test_log_traceback_redaction.py` and `tests/mcp_server/backing/test_oauth_log_hygiene.py` (L2) prove a logged traceback and the OAuth log lines carry no token material. |
 
 ## Planned tests
 
@@ -468,3 +469,15 @@ Each test below is named by its requirement row, has no running implementation y
 | PT-125 | ARBORA-IDENTITY-R033.1 | `tests/security/test_tenant_rules.py::test_claim_prefix_and_regex_rules_resolve_in_order_and_refuse_ambiguity` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-126 | ARBORA-IDENTITY-R033.2 | `tests/identity/test_tenant_resolution.py::test_no_admission_path_reads_a_tenant_claim_directly` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-127 | ARBORA-IDENTITY-R033.3 | `tests/identity/test_tenant_resolution_served.py::test_a_group_derived_tenant_reaches_the_engine_actor` | The result the row states holds. | Each refusal the row states is returned. |
+
+## Door resource metadata (ARBORA-IDENTITY-R030.3.1)
+
+| Row | Test |
+|---|---|
+| `ARBORA-IDENTITY-R030.3.1` | Test: `tests/identity/test_protected_resource_metadata.py::test_operation_api_publishes_metadata_and_challenge` (planned). With a public base URL the document names the resource, issuer, scopes and header method, and a tokenless `POST /api/v1/ops/agents.tasks.list` answers `401` with the `resource_metadata` challenge. Without one the route answers `404` `NOT_FOUND` and the challenge is bare `Bearer`. |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-IDENTITY-R030.3.1` | n/a: the route takes no input | ARBORA-IDENTITY-R030.3.1 | n/a: a static document | n/a: one response | n/a: a cacheable read | n/a: one small document | ARBORA-IDENTITY-R030.3.1 | ARBORA-IDENTITY-R030.3.1 |

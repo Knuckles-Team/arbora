@@ -308,6 +308,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T172 ARBORA-IDENTITY-R019.9 Every approval door lists and decides the same control leases: `fleet_approvals` reads `pending_approvals`, `ApprovalDecisions.decide` transitions the lease; the `ActionApproval` node path is deleted.
 - [ ] T146 ARBORA-IDENTITY-R651 Share grant and revoke operations.
 - [ ] T147 ARBORA-IDENTITY-R652 Graph ownership plan and apply operations.
+- [ ] T191 ARBORA-IDENTITY-R653 Tracebacks never carry token material into a log.
 - [ ] T148 ARBORA-IDENTITY-R030 Coding clients and terminal UIs authenticate natively (rollup).
 - [ ] T149 ARBORA-IDENTITY-R030.1 Deliver `arbora clients enroll` creates one machine client.
 - [ ] T150 ARBORA-IDENTITY-R030.2 Deliver `arbora token` prints a fresh bearer token for a header helper.
@@ -352,3 +353,4 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T188 [US1] ARBORA-IDENTITY-R033.1 Ordered tenant rules replace the fixed claim key list
 - [x] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
 - [x] T190 [US1] ARBORA-IDENTITY-R033.3 Prove a group-derived tenant reaches the engine actor
+- [ ] T191 [US1] ARBORA-IDENTITY-R030.3.1 Publish protected-resource metadata for the operation API

@@ -156,6 +156,8 @@
 - [ ] T156 ARBORA-HOST-R001.2.1.1 Shared TaskPlan evaluation admission.
 - [ ] T157 ARBORA-HOST-R001.2.1.2 Durable TaskPlan execution bridge.
 - [ ] T158 ARBORA-HOST-R001.2.5 Arbora binds the engine read and write methods to the decision port.
+- [ ] T205 ARBORA-HOST-R001.2.6 Each event loop owns its own engine clients; no client crosses loops.
+- [ ] T206 ARBORA-HOST-R001.2.7 The blocking bridge never chains an engine error onto its loop probe.
 - [ ] T159 ARBORA-HOST-R007.3 Use the `arbora_` prefix for every gateway metric series.
 - [ ] T160 ARBORA-HOST-R031.1 Run admission reserves engine capacity.
 - [ ] T161 ARBORA-HOST-R034 Specialist package install is transactional per provider root and registers catalog nodes.
@@ -202,3 +204,5 @@
 - [ ] T202 [US1] ARBORA-HOST-R041.1 The migration records are explicit state machines. Size: M, 1 PR, 4 hours.
 - [ ] T203 [US1] ARBORA-HOST-R041.2 The Web UI identity records are explicit state machines. Size: S, 1 PR, 2 hours.
 - [ ] T204 [US1] ARBORA-HOST-R042 One loop owns the engine client at start; background services start after process start-up. Size: S, 1 PR, 2 hours.
+- [ ] T205 [US1] ARBORA-HOST-R043 Host the web app pages at the door origin
+- [ ] T206 [US1] ARBORA-HOST-R043.1 Served operation `surfaces.hosted.list`
