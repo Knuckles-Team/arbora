@@ -822,7 +822,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
         )
         return _unsettled(call, audit_ref, "TIMEOUT")
     except Exception as exc:
-        refused = _grouped_refusal(exc)
+        refused = _settled_refusal(exc)
         if refused is not None:
             return refused
         _logger.warning(
@@ -845,6 +845,36 @@ def _leaves(exc: BaseException) -> list[BaseException]:
 def _cause_classes(exc: BaseException) -> str:
     """Leaf exception classes only: a task-group wrapper hides its cause in str()."""
     return ",".join(dict.fromkeys(type(leaf).__name__ for leaf in _leaves(exc)))
+
+
+def _settled_refusal(exc: BaseException) -> OpError | None:
+    """A refusal that is certain, however the dispatch path raised it."""
+    return _grouped_refusal(exc) or _engine_response_refusal(exc)
+
+
+def _engine_response_refusal(exc: BaseException) -> OpError | None:
+    """An engine refusal raised past the typed engine helpers keeps the engine's code.
+
+    A dispatch path that calls the engine client directly (the WorkItem
+    reads of the task authority run through the blocking bridge) raises the
+    client's own ``EngineResponseError``. The engine refused, so the outcome
+    is certain: it answers with the engine's registered code and its contract
+    status, never ``INTERNAL`` (ARBORA-OPS-R009.11). The engine's diagnostic
+    detail stays in the server log. An unregistered code stays ``INTERNAL``.
+    """
+    from medulla import EngineResponseError
+
+    from arbora.api.engine_errors import ENGINE_ERRORS
+    from arbora.api.ops.engine_calls import refusal_code
+
+    leaves = _leaves(exc)
+    if len(leaves) != 1 or not isinstance(leaves[0], EngineResponseError):
+        return None
+    code = refusal_code(leaves[0].code, leaves[0].detail)
+    if code not in ENGINE_ERRORS:
+        return None
+    _logger.warning("engine refused the dispatch with %s: %s", code, leaves[0].detail)
+    return _typed_refusal(EngineRefusal(code))
 
 
 def _grouped_refusal(exc: BaseException) -> OpError | None:

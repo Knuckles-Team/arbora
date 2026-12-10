@@ -573,3 +573,35 @@ def test_two_running_loops_each_drive_their_own_engine_client(
     assert len(connected) == 2 and len(loops) == 2
     assert serving in loops
     assert sum(len(engine.sent) for engine in connected) == 3
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.11")
+def test_a_served_task_list_denied_by_the_engine_answers_access_denied_not_internal(
+    served: Any,
+) -> None:
+    """An engine refusal on the task authority's WorkItem read keeps its code.
+
+    The task authority reads WorkItems through the blocking bridge, so the
+    engine client's own ``EngineResponseError`` reaches the invoke pipeline
+    untyped. The deployed door answered it ``INTERNAL``: a signed-in person
+    listing their tasks saw "Request refused" instead of the engine's denial.
+    """
+    from medulla import EngineResponseError
+
+    app, client = served
+
+    def denied(**_request: Any) -> Any:
+        raise EngineResponseError(
+            "ACCESS_DENIED",
+            "verified principal lacks Read access to graph '__control__'",
+        )
+
+    client.work_items.list = denied
+    response = _call(app, "agents.tasks.list", {"limit": 50})
+
+    assert response.status_code == 403, response.text
+    error = response.json()["error"]
+    assert error["code"] == "ACCESS_DENIED"
+    assert error["source"] == "engine"
+    # The engine's diagnostic detail stays in the server log.
+    assert "__control__" not in response.text
