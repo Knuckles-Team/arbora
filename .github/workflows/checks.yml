@@ -166,6 +166,13 @@ jobs:
         id: hook-install
         run: uvx --from pre-commit==4.6.0 pre-commit install-hooks --config "$PINNED_PRECOMMIT"
 
+      # Environments of an older pipelines commit are not in any config that still
+      # exists, so gc drops them and the saved cache holds only the current set.
+      - name: Prune unused pre-commit environments
+        run: |
+          uvx --from pre-commit==4.6.0 pre-commit gc
+          du -sh ~/.cache/pre-commit
+
       - name: Save pre-commit environments
         if: success() && steps.hook-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
