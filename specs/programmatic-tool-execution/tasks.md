@@ -17,6 +17,6 @@ Each task names exactly one row and lands with its proof. Tasks run producer fir
 - [ ] T011 [P] [US2] ARBORA-PTE-R005 Bind the effect tests: a destructive item refuses by name with no effect; a write item lands under the direct-call rules.
 - [ ] T012 [US3] ARBORA-PTE-R006 Implement the isolation boundary: hand the program to the harness code step and its disposable sandbox, remove the arbora worker and supervisor, and refuse UNAVAILABLE naming a missing code step or layer.
 - [ ] T013 [P] [US3] ARBORA-PTE-R006 Bind the isolation tests: program text that escapes the language surface reaches no host file, socket but the run door, or server variable.
-- [ ] T015 [US3] ARBORA-PTE-R007 Implement the run door: a loopback listener per run, one opaque run credential bound to the caller, the admitted set and the write list, expiring with the wall time and revoked at disposal.
+- [ ] T015 [US3] ARBORA-PTE-R007 Implement the run door: one door-issued, opaque, revocable run credential, issued after the caller's token is verified, bound to the caller, the run, the admitted set, the write list, the door audience and the wall time, checked on every use and revoked at disposal.
 - [ ] T016 [P] [US3] ARBORA-PTE-R007 Bind the credential test: only the minted credential reaches the gate, as the caller, and nothing does after disposal.
 - [ ] T014 [P] [US1] ARBORA-PTE-R001 Run the repository gate set over the family: the commit and pre-push stages, the public-spec check and the pipelines spec group, with no suppression and no ratchet.

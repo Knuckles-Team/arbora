@@ -184,9 +184,18 @@ def execution_caller(
 
 
 def _registry() -> Any:
-    from arbora.api.ops.registry_factory import get_registry
+    """The production registry plus the ``execution.run`` declaration.
 
-    return get_registry()
+    The served registry carries no ``execution.run`` until the code step's
+    network boundary ships (ARBORA-PTE-R001 depends on ARBORA-PTE-R006); the
+    pipeline is still the real one, so the declaration is gated exactly as it
+    will be when served.
+    """
+    from arbora.api.ops import composed_execution
+    from arbora.api.ops.registry_factory import get_registry
+    from arbora.api.registry import Registry
+
+    return Registry((*get_registry(), *composed_execution.operations()))
 
 
 def invoke_services(
