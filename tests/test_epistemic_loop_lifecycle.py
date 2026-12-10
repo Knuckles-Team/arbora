@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 from typing import Any
 
+import pytest
+
 from arbora.epistemic import EpistemicClientPool, run_blocking
 from tests.test_epistemic_adapter import Client, context
 
@@ -209,3 +211,23 @@ def test_unscoped_foreign_loop_refuses_without_displacing_live_client() -> None:
         await pool.close()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.2.7")
+def test_a_bridged_engine_error_is_not_chained_onto_the_loop_probe() -> None:
+    """ARBORA-HOST-R001.2.7: the log names the engine's error, not the loop probe.
+
+    The bridge ran the request inside the ``except RuntimeError`` of its loop
+    probe, so every engine refusal carried "no running event loop" as its
+    context and read like a loop defect in the deployed door's log.
+    """
+
+    class Refused(RuntimeError):
+        pass
+
+    async def refuse() -> None:
+        raise Refused("ACCESS_DENIED")
+
+    with pytest.raises(Refused) as raised:
+        run_blocking(refuse)
+    assert raised.value.__context__ is None

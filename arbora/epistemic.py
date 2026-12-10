@@ -553,6 +553,15 @@ class TopologyAdapter:
             return await client.health()
 
 
+def _loop_is_running() -> bool:
+    """Whether this thread is inside a running event loop."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 def run_blocking(coroutine_factory: Any) -> Any:
     """Run one EG request to completion from synchronous code.
 
@@ -566,9 +575,9 @@ def run_blocking(coroutine_factory: Any) -> Any:
         async with temporary_client_scope():
             return await coroutine_factory()
 
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
+    if not _loop_is_running():
+        # Outside the probe's except block, so an engine refusal is not chained
+        # onto "no running event loop" (ARBORA-HOST-R001.2.7).
         return asyncio.run(request())
     context = contextvars.copy_context()
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:

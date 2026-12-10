@@ -310,6 +310,8 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R008.1008` | `tests/deployment/test_guards.py::test_json_reader_rejects_duplicate_keys` | Exists |
 | `ARBORA-HOST-R001.2.5` | `arbora/agent_runs.py::bind_run_ports` | Exists |
 | `ARBORA-HOST-R001.2.5` | `tests/pin_lag/test_host_ports_served.py::test_engine_decision_seam_reaches_the_engine_as_the_run_principal` | Exists |
+| `ARBORA-HOST-R001.2.7` | `arbora/epistemic.py::run_blocking` | Exists |
+| `ARBORA-HOST-R001.2.7` | `tests/test_epistemic_loop_lifecycle.py::test_a_bridged_engine_error_is_not_chained_onto_the_loop_probe` | Exists |
 | `ARBORA-HOST-R007.3` | `tests/observability/test_gateway_metrics.py::test_no_series_uses_the_retired_prefix` | Planned, not yet written |
 | `ARBORA-HOST-R007.3` | `tests/gateway/test_rate_limit.py::test_rate_limit_counter_renamed` | Planned, not yet written |
 | `ARBORA-HOST-R031.1` | `arbora/api/ops/plans.py::_admit_native_plan_run` | Written |
