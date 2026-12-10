@@ -468,3 +468,15 @@ Each test below is named by its requirement row, has no running implementation y
 | PT-125 | ARBORA-IDENTITY-R033.1 | `tests/security/test_tenant_rules.py::test_claim_prefix_and_regex_rules_resolve_in_order_and_refuse_ambiguity` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-126 | ARBORA-IDENTITY-R033.2 | `tests/identity/test_tenant_resolution.py::test_no_admission_path_reads_a_tenant_claim_directly` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-127 | ARBORA-IDENTITY-R033.3 | `tests/identity/test_tenant_resolution_served.py::test_a_group_derived_tenant_reaches_the_engine_actor` | The result the row states holds. | Each refusal the row states is returned. |
+
+## Door resource metadata (ARBORA-IDENTITY-R030.3.1)
+
+| Row | Test |
+|---|---|
+| `ARBORA-IDENTITY-R030.3.1` | Test: `tests/identity/test_protected_resource_metadata.py::test_operation_api_publishes_metadata_and_challenge` (planned). With a public base URL the document names the resource, issuer, scopes and header method, and a tokenless `POST /api/v1/ops/agents.tasks.list` answers `401` with the `resource_metadata` challenge. Without one the route answers `404` `NOT_FOUND` and the challenge is bare `Bearer`. |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-IDENTITY-R030.3.1` | n/a: the route takes no input | ARBORA-IDENTITY-R030.3.1 | n/a: a static document | n/a: one response | n/a: a cacheable read | n/a: one small document | ARBORA-IDENTITY-R030.3.1 | ARBORA-IDENTITY-R030.3.1 |

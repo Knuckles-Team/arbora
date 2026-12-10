@@ -1,5 +1,7 @@
 # ARBORA-MESSAGING — Messaging channel supervision lifecycle
 
+Part: arbora — Messaging
+
 ## Contract delivery
 
 Delivery and acceptance evidence are recorded in generated status.json.

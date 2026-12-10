@@ -41,10 +41,19 @@ Decisions and rejected options.
 - Verb entry point: `arbora/api/mcp/verbs.py`, row `ARBORA-OPS-R987`.
 - Existing code read: `ARBORA-OPS-R986`.
 - Engine rows: `MEDULLA-REPO-INGEST-R804.2` and `MEDULLA-FEDERATED-QUERY-R654.8`, bound by `contracts/code-intelligence-reads.md`.
+- Task operations: `arbora/api/ops/agents.py:528` (`agents.tasks.get`), `:538` (`agents.tasks.list`) and `:548` (`agents.tasks.cancel`) answer the open `AgentResult`; the record model is `TaskRecord` (`arbora/api/ops/agents.py:84`, row `ARBORA-OPS-R967`). Rows `ARBORA-OPS-R989` to `ARBORA-OPS-R989.3`.
+- OpenAPI: `arbora/api/http/app.py:229` serves the live document from the registry (`ARBORA-OPS-R025`).
+- Client consumer: the phone app's operation client reads these results tolerantly until types are published (`UNDERSTORY-DOOR-R001.2`), and its Activity tab polls two reads to find changes (`UNDERSTORY-SURFACES-R007`).
+- Activity: the tenant run-trace stream `fleet.city.activity` lives in `arbora/api/ops/activity.py:153` (`ARBORA-OPS-R916`); elevations are read by `arbora/api/ops/access_service.py:95`; the task store is `arbora/a2a/service.py:353`.
+- Per-principal record: `arbora/api/ops/preferences.py:25` keeps one engine KV record per principal (`ARBORA-OPS-R024.7`, `ARBORA-OPS-R847`); rows `ARBORA-OPS-R990.1` and `ARBORA-OPS-R990.2` reuse that pattern.
 
 ## Assumptions
 
 - A-1: The registry lists each engine method from the contract with no arbora code. Status: decided D-1. Decision: `ARBORA-OPS-R987` is a test only and adds no operation.
+- A-2: The phone app needs the task operations typed, not new task operations. Status: resolved-by-fact ARBORA-OPS-R967. Decision: rows `ARBORA-OPS-R989` to `ARBORA-OPS-R989.2` declare closed results for the existing operations and keep the `value` envelope.
+- A-3: Client TypeScript types are generated outside arbora. Status: decided D-2. Decision: arbora publishes closed schemas in its live OpenAPI and commits no type file; scion-sdk generates the types (`contracts/agent-task-types.md`).
+- A-4: The activity feed needs no new store. Status: decided D-3. Decision: `ARBORA-OPS-R990` computes the feed at read time from the task store and the elevation list.
+- A-5: Push subscriptions are records of one principal. Status: decided D-4. Decision: one engine KV record per principal, namespace `push_subscriptions`, as `ARBORA-OPS-R024.7` does for preferences; arbora keeps no copy.
 
 ## Gap sweep
 
@@ -57,6 +66,7 @@ Decisions and rejected options.
 - performance: n/a: the row adds no hot path
 - deploy: n/a: the row adds no service
 - non-goals: n/a: viewers and per-question operations are out of scope
+- Rows `ARBORA-OPS-R989` to `ARBORA-OPS-R990.3`: crud ARBORA-OPS-R990.1; consumers ARBORA-OPS-R989.3; config ARBORA-OPS-R990.3; docs: n/a: the contracts document the seams; observability ARBORA-OPS-R990.3; security-privacy ARBORA-OPS-R990.1; performance ARBORA-OPS-R990; deploy ARBORA-OPS-R990.3; non-goals: n/a: push for elevation changes and approver routing stay out, the feed carries them
 
 ## Contradictions
 
@@ -64,6 +74,10 @@ Decisions and rejected options.
 - cross-repo-index: none found with `pipelines-hook spec-id-index`; the engine rows `MEDULLA-REPO-INGEST-R804.2` and `MEDULLA-FEDERATED-QUERY-R654.8` provide the reads
 - constitution: none found
 - ecosystem-boundaries: none found; arbora serves the reads and adds no policy table
+- same-repo (R990): `ARBORA-OPS-R916` says arbora serves no synthesized feed. C-1 the per-principal feed reads two recorded sources and invents no entry. Resolution: resolved ARBORA-OPS-R990
+- cross-repo-index (R989 to R990.3): none found; the consumer rows are `UNDERSTORY-DOOR-R001.2` and `UNDERSTORY-SURFACES-R007`
+- constitution (R989 to R990.3): none found
+- ecosystem-boundaries (R989 to R990.3): none found; arbora owns the served envelope (D11) and the engine keeps the subscription record
 
 ## Alternatives
 
@@ -71,6 +85,9 @@ Decisions and rejected options.
 
 - ARBORA-OPS-R007.3 named `arbora/api/mcp/intent_tools.py`, a module that does not exist. The served intent tools are built in `arbora/api/mcp/verbs.py`, so the caller chain names that file only.
 - ARBORA-OPS-R915.2 named the heartbeat handler `handle_city_presence_heartbeat`. The served handler is `handle_city_heartbeat`, which R915.1 already registered, so the caller chain names that function.
+- A new `tasks.*` operation family with typed results. Rejected: the existing task operations already serve the record; typing their results breaks no reader.
+- A stored activity log appended on every change. Rejected: both sources are already recorded, so a second log would be a copy.
+- An engine-owned push subscription table. Rejected: the per-principal KV record already serves this shape (`ARBORA-OPS-R024.7`).
 
 ## Review
 

@@ -72,12 +72,17 @@ Focused: `uv run pytest tests/harness_plugins tests/api/ops/test_workstreams.py 
 | T-063 | `ARBORA-HARNESS-PLUGINS-R017.3` | `tests/harness_plugins/test_workstream_tools.py::test_tools_survive_a_switch_from_claude_code_to_opencode` | Hot-path proof: tools survive a harness switch. (planned) |
 | T-064 | `ARBORA-HARNESS-PLUGINS-R018.1` | `tests/harness_plugins/test_package.py::test_package_holds_the_tree_version_and_digest_only` | Package: one package per harness, built from the rendered bundle. |
 | T-065 | `ARBORA-HARNESS-PLUGINS-R018.2` | `tests/harness_plugins/test_release_workflow.py::test_release_builds_and_publishes_both_plugin_packages` | Release: the packages publish with the arbora release. |
-| T-066 | `ARBORA-HARNESS-PLUGINS-R018.3` | `tests/harness_plugins/test_harness_install_served.py::test_claude_code_installs_the_package_and_calls_find` | Install proof: each harness loads the published package. (planned) |
-| T-067 | `ARBORA-HARNESS-PLUGINS-R018.3` | `tests/harness_plugins/test_harness_install_served.py::test_opencode_installs_the_package_and_calls_find` | Install proof: each harness loads the published package. (planned) |
+| T-066 | `ARBORA-HARNESS-PLUGINS-R018.3` | `tests/harness_plugins/test_harness_install_served.py::test_claude_code_installs_the_package_and_reaches_the_door_by_url` | Install proof: each harness installs the published package. |
+| T-067 | `ARBORA-HARNESS-PLUGINS-R018.3` | `tests/harness_plugins/test_harness_install_served.py::test_opencode_installs_the_package_and_reaches_the_door_by_url` | Install proof: each harness installs the published package. |
 | T-068 | `ARBORA-HARNESS-PLUGINS-R019` | `tests/api/ops/test_workstreams_served.py::test_first_attach_after_index_holds_the_code_line_and_a_repeat_does_not` | The attach context tells the agent when a code graph exists (rollup) (planned) |
 | T-069 | `ARBORA-HARNESS-PLUGINS-R019.1` | `tests/api/test_workstreams.py::test_code_graph_line_is_added_only_when_the_index_has_a_symbol` | Behavior: the first attach context carries one line that names the code-intelligence reads (planned) |
 | T-070 | `ARBORA-HARNESS-PLUGINS-R019.2` | `tests/api/test_workstreams.py::test_probe_failure_denial_and_timeout_leave_the_attach_unchanged` | Refusal: a failed code-graph read never blocks the attach (planned) |
 | T-071 | `ARBORA-HARNESS-PLUGINS-R019.3` | `tests/api/ops/test_workstreams_served.py::test_first_attach_after_index_holds_the_code_line_and_a_repeat_does_not` | Hot-path proof: a harness session learns the code reads from its first prompt (planned) |
+| T-072 | `ARBORA-HARNESS-PLUGINS-R020.1` | `tests/harness_plugins/test_render_opencode.py::test_door_url_setting_is_read_at_setup_or_no_door_is_registered` | Model: the package door is the URL setting. |
+| T-073 | `ARBORA-HARNESS-PLUGINS-R020.2` | `tests/harness_plugins/test_harness_install_served.py::test_claude_code_installs_the_package_and_reaches_the_door_by_url` | Hot-path proof: an installed package reaches a door by URL. |
+| T-074 | `ARBORA-HARNESS-PLUGINS-R020.2` | `tests/harness_plugins/test_harness_install_served.py::test_opencode_installs_the_package_and_reaches_the_door_by_url` | Hot-path proof: an installed package reaches a door by URL. |
+| T-075 | `ARBORA-HARNESS-PLUGINS-R020.3` | `tests/harness_plugins/test_package.py::test_package_readme_names_the_door_setting_and_every_local_setting` | Docs: the package README names both modes and every setting. |
+| T-076 | `ARBORA-HARNESS-PLUGINS-R021` | `tests/harness_plugins/test_local_door_served.py::test_first_local_start_generates_and_reuses_the_engine_settings` | Zero-config local start: the first local start writes its own engine settings. (planned) |
 
 ## Failure modes
 
@@ -86,3 +91,7 @@ Focused: `uv run pytest tests/harness_plugins tests/api/ops/test_workstreams.py 
 | `ARBORA-HARNESS-PLUGINS-R019.1` | ARBORA-HARNESS-PLUGINS-R019.1 | ARBORA-HARNESS-PLUGINS-R019.2 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R019.2 | n/a: idempotent-key | ARBORA-HARNESS-PLUGINS-R019.2 | ARBORA-HARNESS-PLUGINS-R019.3 | n/a: additive |
 | `ARBORA-HARNESS-PLUGINS-R019.2` | n/a: no-input | ARBORA-HARNESS-PLUGINS-R019.1 | n/a: single-writer | n/a: all-or-nothing | n/a: idempotent-key | ARBORA-HARNESS-PLUGINS-R019.2 | ARBORA-HARNESS-PLUGINS-R019.3 | n/a: additive |
 | `ARBORA-HARNESS-PLUGINS-R019.3` | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R019.2 | n/a: single-writer | n/a: all-or-nothing | n/a: fixture-only | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R019.3 | n/a: fixture-only |
+| `ARBORA-HARNESS-PLUGINS-R020.1` | ARBORA-HARNESS-PLUGINS-R020.1 | ARBORA-HARNESS-PLUGINS-R020.1 | n/a: single-writer | n/a: all-or-nothing | n/a: idempotent-key | n/a: no-wait | ARBORA-HARNESS-PLUGINS-R020.2 | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R020.2` | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R018.3 | n/a: single-writer | n/a: all-or-nothing | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R020.2 | ARBORA-HARNESS-PLUGINS-R020.2 | n/a: fixture-only |
+| `ARBORA-HARNESS-PLUGINS-R020.3` | n/a: no-input | n/a: no-dependency | n/a: single-writer | n/a: all-or-nothing | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R021` | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | n/a: no-wait | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 |

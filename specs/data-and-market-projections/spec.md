@@ -1,5 +1,7 @@
 # ARBORA-DATA-MARKET — Schema context, source admission, and finance projection
 
+Part: arbora.finance — Finance and Market Projections
+
 ## Outcome and scope
 
 A caller can inspect a relational schema, see source ownership and change impact,

@@ -241,7 +241,6 @@ def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
             return {
                 "type": "local",
                 "command": [door.command, *door.args],
-                "enabled": True,
                 "environment": env,
             }
         return {"command": door.command, "args": list(door.args), "env": env}
@@ -249,7 +248,7 @@ def door_entry(door: Door, prof: HarnessProfile) -> dict[str, Any]:
         return {
             "type": "remote",
             "url": door.url,
-            "oauth": {"clientId": door.client_id, "redirectUri": door.callback},
+            "oauth": {"client_id": door.client_id, "redirect_uri": door.callback},
         }
     if prof.id == "codex":
         return {"type": "http", "url": door.url, "oauth": {"clientId": door.client_id}}

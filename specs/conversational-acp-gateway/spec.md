@@ -1,5 +1,7 @@
 # ARBORA-ACP — Conversational ACP gateway session projection and policy
 
+Part: arbora.acp — ACP Gateway
+
 **Owner:** arbora. **Requirement ID:** ARBORA-ACP-R001 (Arbora session-admission partition).
 
 ## Purpose and user stories

@@ -683,6 +683,19 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R988.4` | Test: `tests/api/test_document_intelligence_ops.py::test_drain_control_and_link_revocation_preview_first_and_pass_refusals_through` (planned). |
 | `ARBORA-OPS-R988.6` | Test: `tests/api/test_document_intelligence_ops.py::test_document_questions_are_answered_through_the_door` (planned). |
 
+## Client task, activity and push rows (R989, R990)
+
+| Row | Test |
+|---|---|
+| `ARBORA-OPS-R989` | Test: `tests/api/test_agent_task_types.py::test_task_list_answers_a_closed_page` (planned). A stub A2A service serves two owned tasks over two pages; the result validates against `TaskListResult` and an unknown field fails. |
+| `ARBORA-OPS-R989.1` | Test: `tests/api/test_agent_task_types.py::test_task_get_answers_one_record_or_not_found` (planned). An absent task and another principal's task both refuse `NOT_FOUND` with equal details. |
+| `ARBORA-OPS-R989.2` | Test: `tests/api/test_agent_task_types.py::test_task_cancel_answers_the_record_and_repeats_unchanged` (planned). The cancel answers `state: failed`, `error_code: CANCELED`; a second cancel answers the same record. |
+| `ARBORA-OPS-R989.3` | Test: `tests/api/test_agent_task_types.py::test_openapi_names_closed_task_schemas` (planned). The served OpenAPI names the six components with `additionalProperties: false` and the three operations reference them. |
+| `ARBORA-OPS-R990` | Test: `tests/api/test_activity_ops.py::test_feed_merges_owned_tasks_and_elevations_after_cursor` (planned). Universe: three owned tasks, one foreign task, two visible elevations; the feed holds five items in key order, the foreign task never appears, and paging with the cursor skips none. |
+| `ARBORA-OPS-R990.1` | Test: `tests/api/test_activity_ops.py::test_push_register_is_idempotent_and_refuses_private_endpoints` (planned). A loopback endpoint refuses `EGRESS_DENIED`; a short `auth` refuses `INVALID_ARGUMENT`; re-registering answers the same id; the eleventh refuses `LOAD_CAP_EXCEEDED`. |
+| `ARBORA-OPS-R990.2` | Test: `tests/api/test_activity_ops.py::test_push_unregister_answers_removed_and_repeats_unchanged` (planned). |
+| `ARBORA-OPS-R990.3` | Test: `tests/activity/test_push_notifier.py::test_state_change_sends_payload_free_push_and_prunes_gone` (planned). A fake push service answers `201` for one subscription and `410` for another; the send has an empty body, the `410` subscription is removed, and unset VAPID settings send nothing. |
+
 ## Failure modes
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
@@ -694,3 +707,11 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R988.3` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.3 | n/a: generated-registry |
 | `ARBORA-OPS-R988.4` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.4 | n/a: generated-registry |
 | `ARBORA-OPS-R988.6` | n/a: typed-input | n/a: generated-registry | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | n/a: engine-owned | ARBORA-OPS-R988.6 | n/a: generated-registry |
+| `ARBORA-OPS-R989` | ARBORA-OPS-R989 | ARBORA-OPS-R989 | n/a: read-only | n/a: read-only | n/a: read-only | n/a: the limit bound is the param model | ARBORA-OPS-R989 | n/a: the value envelope is unchanged |
+| `ARBORA-OPS-R989.1` | ARBORA-OPS-R989.1 | ARBORA-OPS-R989.1 | n/a: read-only | n/a: read-only | n/a: read-only | n/a: one record | ARBORA-OPS-R989.1 | n/a: the value envelope is unchanged |
+| `ARBORA-OPS-R989.2` | ARBORA-OPS-R989.2 | ARBORA-OPS-R989.2 | ARBORA-OPS-R989.2 | n/a: one state write in the task store | ARBORA-OPS-R989.2 | n/a: one record | ARBORA-OPS-R989.2 | ARBORA-OPS-R989.2 |
+| `ARBORA-OPS-R989.3` | n/a: no input | n/a: the registry is in process | n/a: read-only | n/a: read-only | n/a: read-only | n/a: one document | n/a: the document is public | ARBORA-OPS-R989.3 |
+| `ARBORA-OPS-R990` | ARBORA-OPS-R990 | ARBORA-OPS-R990 | n/a: read-only | ARBORA-OPS-R990 | n/a: read-only | ARBORA-OPS-R990 | ARBORA-OPS-R990 | n/a: the feed stores nothing |
+| `ARBORA-OPS-R990.1` | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | n/a: one engine KV write | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | n/a: a new record namespace |
+| `ARBORA-OPS-R990.2` | ARBORA-OPS-R990.2 | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | n/a: one engine KV write | ARBORA-OPS-R990.2 | n/a: one record | ARBORA-OPS-R990.2 | n/a: a new record namespace |
+| `ARBORA-OPS-R990.3` | n/a: no caller input | ARBORA-OPS-R990.3 | n/a: each send is independent | ARBORA-OPS-R990.3 | ARBORA-OPS-R990.3 | ARBORA-OPS-R990.3 | ARBORA-OPS-R990.3 | n/a: sending is off until configured |

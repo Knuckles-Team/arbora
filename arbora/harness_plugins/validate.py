@@ -50,16 +50,21 @@ def _is_local_entry(entry: dict, harness: str) -> bool:
     return entry.get("command") == door.command and entry.get("args") == list(door.args)
 
 
+#: opencode names its OAuth fields in snake case (R006.2); the others in camel case.
+_OAUTH_CLIENT_KEY = {"opencode": "client_id"}
+
+
 def _door_problems(entry: dict, harness: str) -> list[str]:
     """What is wrong with the one door entry: a local door names no client, a remote one does."""
     if "Authorization" in json.dumps(entry) or "headers" in entry:
         return ["door entry carries a header"]
     if _is_local_entry(entry, harness):
-        if {"url", "oauth", "clientId"} & set(entry):
+        if {"url", "oauth", "clientId", "client_id"} & set(entry):
             return ["local door entry names a URL or a client"]
         return []
     oauth = entry.get("oauth", {})
-    if oauth.get("clientId") != NATIVE_CLIENT_ID:
+    client = oauth.get(_OAUTH_CLIENT_KEY.get(harness, "clientId"))
+    if client != NATIVE_CLIENT_ID:
         return ["door entry does not name the native client"]
     return []
 
@@ -86,7 +91,7 @@ def validate_tree(harness: str, root: Path) -> list[str]:
         problems += _door_problems(entry, harness)
         if (
             not _is_local_entry(entry, harness)
-            and entry.get("oauth", {}).get("redirectUri") != prof.callback
+            and entry.get("oauth", {}).get("redirect_uri") != prof.callback
         ):
             problems.append("door does not name the native client and callback")
         if sorted(bundle["skills"]) != skills:

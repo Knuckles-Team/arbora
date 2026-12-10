@@ -1,5 +1,7 @@
 # ARBORA-IDENTITY — ACCESS — identity, authorization, and access operations
 
+Part: arbora.door — Door: Identity and Admission
+
 ## Evidence requirements
 
 An implementation branch does not prove default-branch delivery or completed acceptance.
@@ -81,6 +83,7 @@ A contributor runs contract tests with a local engine fixture and mock IdP/LDAP/
 | IA-14 | Depend on identity ports/DTOs from serving composition; inject implementations into MCP, gateway and web host. No circular import or second issuer/session implementation is allowed. | ARBORA-IDENTITY-R021 |
 | IA-15 | Optional SMTP sends reset, verification and invite messages through a configured adapter. If absent, hide email-only affordances and retain admin-reset/recovery-code paths. | ARBORA-IDENTITY-R016 |
 | IA-16 | Every Arbora engine client, including bootstrap, REST, MCP, A2A, CLI and background service calls, supplies a verified local-issuer or permitted service token before the engine removes its authentication opt-out. A missing, invalid or denied token must never trigger an unsigned retry or compatibility fallback. | ARBORA-IDENTITY-R017 |
+| IA-17 | The operation API publishes RFC 9728 protected-resource metadata and points its `401` challenge at it, so a client discovers the issuer from the door. | ARBORA-IDENTITY-R030.3.1 |
 
 ## Cross-repository contract, fully stated here
 

@@ -1,5 +1,7 @@
 # ARBORA-FLEET — Fleet catalog, intent tools, and policy safe reload
 
+Part: arbora.fleet — Fleet Catalog and Tools
+
 **Spec ID:** ARBORA-FLEET
 
 **Owner:** arbora

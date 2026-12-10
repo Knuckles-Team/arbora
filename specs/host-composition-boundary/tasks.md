@@ -202,3 +202,5 @@
 - [ ] T202 [US1] ARBORA-HOST-R041.1 The migration records are explicit state machines. Size: M, 1 PR, 4 hours.
 - [ ] T203 [US1] ARBORA-HOST-R041.2 The Web UI identity records are explicit state machines. Size: S, 1 PR, 2 hours.
 - [ ] T204 [US1] ARBORA-HOST-R042 One loop owns the engine client at start; background services start after process start-up. Size: S, 1 PR, 2 hours.
+- [ ] T205 [US1] ARBORA-HOST-R043 Host the web app pages at the door origin
+- [ ] T206 [US1] ARBORA-HOST-R043.1 Served operation `surfaces.hosted.list`

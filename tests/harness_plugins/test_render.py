@@ -102,7 +102,6 @@ def test_local_door_entry_per_profile_has_no_url_or_oauth(
     opencode = {
         "type": "local",
         "command": ["arbora", "--transport", "stdio"],
-        "enabled": True,
         "environment": {"ARBORA_PLUGIN_HARNESS": "opencode"},
     }
     assert door_entry(LocalDoor(), profile("opencode")) == opencode
