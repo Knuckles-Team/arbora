@@ -374,19 +374,31 @@ class EpistemicClientPool:
                 )
         self._connect = connect
         self._connect_kwargs = dict(connect_kwargs)
-        self._clients: dict[str, EpistemicClient] = {}
-        # A transport client is bound to the event loop that connected it. The
-        # serving lifecycle runs startup composition and serving on different
-        # loops, so a graph's client is reconnected on a loop it was not
-        # opened on instead of being driven from a foreign loop.
-        self._client_loops: dict[str, asyncio.AbstractEventLoop] = {}
+        # A transport client is bound to the event loop that connected it and
+        # is never driven from another loop. Each loop that uses a graph owns
+        # its own client for it: startup composition, the serving loop and a
+        # worker loop each connect their own, and none is handed to another.
+        self._clients: dict[asyncio.AbstractEventLoop, dict[str, EpistemicClient]] = {}
         self._graph_tenants: dict[str, str] = {}
         self._lock = threading.Lock()
         self._closed = False
 
     @property
     def graph_count(self) -> int:
-        return len(self._clients)
+        """The number of graphs with a long-lived client on any loop."""
+        return len(set().union(*self._clients.values()))
+
+    def _loop_clients(
+        self, loop: asyncio.AbstractEventLoop
+    ) -> dict[str, EpistemicClient]:
+        """The clients ``loop`` owns; a closed loop's clients are dropped.
+
+        Called under the pool lock. A closed loop can never drive its
+        transports again, so its entries are released rather than reused.
+        """
+        for closed in [owner for owner in self._clients if owner.is_closed()]:
+            del self._clients[closed]
+        return self._clients.setdefault(loop, {})
 
     async def _client_for(self, context: ClientContext, graph: str) -> EpistemicClient:
         if context.auth_mode != self._auth_mode:
@@ -394,9 +406,13 @@ class EpistemicClientPool:
         target = _non_empty("graph", graph)
         loop = asyncio.get_running_loop()
         temporary = _temporary_clients.get()
-        clients = self._clients if temporary is None else temporary.setdefault(self, {})
         with self._lock:
-            existing = self._cached_client(context, target, clients, loop)
+            clients = (
+                self._loop_clients(loop)
+                if temporary is None
+                else temporary.setdefault(self, {})
+            )
+            existing = self._cached_client(context, target, clients)
             if existing is not None:
                 return existing
         authority = (
@@ -411,7 +427,7 @@ class EpistemicClientPool:
         refusal: Exception | None = None
         with self._lock:
             try:
-                current = self._cached_client(context, target, clients, loop)
+                current = self._cached_client(context, target, clients)
             except Exception as exc:
                 logging.getLogger(__name__).debug(
                     "re-raised after closing the transport", exc_info=True
@@ -423,8 +439,6 @@ class EpistemicClientPool:
                 else:
                     self._graph_tenants[target] = context.tenant
                     clients[target] = client
-                    if temporary is None:
-                        self._client_loops[target] = loop
         if surplus is not None:
             await surplus.close()
         if refusal is not None:
@@ -436,18 +450,10 @@ class EpistemicClientPool:
         context: ClientContext,
         target: str,
         clients: dict[str, EpistemicClient],
-        loop: asyncio.AbstractEventLoop,
     ) -> EpistemicClient | None:
-        """Resolve an owned client while the pool lock protects admission."""
+        """Resolve the running loop's own client while the pool lock protects admission."""
         self._check_binding(target, context)
-        current = clients.get(target)
-        if current is None:
-            return None
-        if clients is not self._clients or self._client_loops.get(target) is loop:
-            return current
-        if self._client_loops[target].is_running():
-            raise RuntimeError("live client belongs to another event loop")
-        return None
+        return clients.get(target)
 
     def _check_binding(self, target: str, context: ClientContext) -> None:
         if self._closed:
@@ -498,13 +504,8 @@ class EpistemicClientPool:
             if self._closed:
                 return
             self._closed = True
-            clients = tuple(
-                client
-                for graph, client in self._clients.items()
-                if self._client_loops.get(graph) is loop
-            )
+            clients = tuple(self._clients.get(loop, {}).values())
             self._clients.clear()
-            self._client_loops.clear()
             self._graph_tenants.clear()
         for client in clients:
             await client.close()
@@ -553,6 +554,15 @@ class TopologyAdapter:
             return await client.health()
 
 
+def _loop_is_running() -> bool:
+    """Whether this thread is inside a running event loop."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 def run_blocking(coroutine_factory: Any) -> Any:
     """Run one EG request to completion from synchronous code.
 
@@ -566,9 +576,9 @@ def run_blocking(coroutine_factory: Any) -> Any:
         async with temporary_client_scope():
             return await coroutine_factory()
 
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
+    if not _loop_is_running():
+        # Outside the probe's except block, so an engine refusal is not chained
+        # onto "no running event loop" (ARBORA-HOST-R001.2.7).
         return asyncio.run(request())
     context = contextvars.copy_context()
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:

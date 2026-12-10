@@ -5,29 +5,23 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from arbora.core.harness_profiles import profile_ids
 from arbora.harness_plugins.validate import validate_tree
-from tests.harness_plugins.conftest import ENDPOINT, write_skill
+from tests.harness_plugins.conftest import CONSOLE, ENDPOINT, console_env, write_skill
 
 
 def arbora(
     *argv: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import sys; from arbora.console import main; sys.argv[0] = 'arbora'; main()",
-            *argv,
-        ],
+        [*CONSOLE, *argv],
         capture_output=True,
         text=True,
-        env=env or dict(os.environ),
+        env=console_env(env or dict(os.environ)),
         timeout=120,
         check=False,
     )

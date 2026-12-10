@@ -16,6 +16,13 @@ MANIFEST_PATH = (
 )
 
 
+#: The teardown proof of a stack whose launcher started no real process.
+#:
+#: A test that launches through a fake launcher owns no real process or port, so
+#: the host's own listeners (another sandbox, a concurrent suite) never decide it.
+NOTHING_REMAINS = (lambda pid: False, lambda port: False)
+
+
 def city_manifest() -> dict[str, Any]:
     document: dict[str, Any] = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     return document

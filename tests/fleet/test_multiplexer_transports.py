@@ -18,6 +18,8 @@ from arbora.fleet import child_transport as _mod_child_transport
 from arbora.fleet import multiplexer as mod
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 
+pytestmark = pytest.mark.spec("ARBORA-FLEET-R021")
+
 
 @contextlib.asynccontextmanager
 async def _streams_cm(streams):

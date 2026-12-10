@@ -31,6 +31,8 @@ from arbora.mcp_server.backing.oauth_log_hygiene import (
     install_oauth_log_hygiene,
 )
 
+pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R653")
+
 # Synthetic secret-shaped values — never real credentials, but distinctive
 # enough that any substring match in captured log text proves a leak.
 _SECRET_STATE = "state-9f8a7b6c5d4e3f2a1b0c-CSRF"  # sanitizer:ignore - synthetic fixture, not a real credential

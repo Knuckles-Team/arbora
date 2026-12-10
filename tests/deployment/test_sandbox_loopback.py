@@ -203,8 +203,11 @@ def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None
     )
     engine = CompositionEngine()
     with _heavy_engine_slot():
-        sandbox.up(args, engine, hold=False)
+        # A start that fails leaves its run Failed with the fixture fleet
+        # already launched; down stops and cleans a Failed run (R019.10), so
+        # it runs on every path and no listener outlives the test.
         try:
+            sandbox.up(args, engine, hold=False)
             listening = _listen_addresses(_socket_inodes(_descendants(os.getpid())))
         finally:
             sandbox.down(args, engine)

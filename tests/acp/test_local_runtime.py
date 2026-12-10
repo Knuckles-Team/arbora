@@ -122,6 +122,26 @@ async def test_local_identity_renewal_keeps_same_binding(monkeypatch):
         await agent.aclose()
 
 
+#: Imports everything the runtime loads, then announces readiness on stderr and
+#: hands over to the real entry point, so a test measures frame handling and not
+#: a cold import under load.
+_READY_LAUNCHER = (
+    "import sys;"
+    "import meristem.graph, meristem.host_ports;"
+    "import arbora.acp.adapter, arbora.acp.local_history, arbora.acp.session_policy;"
+    "import arbora.security.system_session;"
+    "from arbora.acp import local_runtime;"
+    "sys.stderr.write('READY\\n'); sys.stderr.flush();"
+    "raise SystemExit(local_runtime.main(sys.argv[1:]))"
+)
+
+
+async def _until_ready(stream: asyncio.StreamReader) -> None:
+    """Consume import-time warnings until the launcher's READY line."""
+    while (line := await stream.readline()) != b"READY\n":
+        assert line, "the runtime exited before it was ready"
+
+
 @pytest.mark.parametrize(
     "payload,expected",
     [(b"", 0), (b'{"jsonrpc":"2.0"', 1), (b"private-marker" * 6000 + b"\n", 1)],
@@ -131,8 +151,8 @@ async def test_stdio_eof_truncated_and_oversized_frames_are_bounded(
 ):
     process = await asyncio.create_subprocess_exec(
         sys.executable,
-        "-m",
-        "arbora.acp.local_runtime",
+        "-c",
+        _READY_LAUNCHER,
         "--local",
         "--model",
         "missing:unused",
@@ -143,6 +163,8 @@ async def test_stdio_eof_truncated_and_oversized_frames_are_bounded(
         stderr=asyncio.subprocess.PIPE,
         env=dict(os.environ),
     )
+    # Readiness is not the behaviour under test: wait for it with a hang guard only.
+    await asyncio.wait_for(_until_ready(process.stderr), 120)
     stdout, stderr = await asyncio.wait_for(process.communicate(payload), 10)
     assert process.returncode == expected
     assert stdout == b""

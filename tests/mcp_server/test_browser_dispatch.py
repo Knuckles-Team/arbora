@@ -45,7 +45,7 @@ def context(policy="one", tenant="fixture-tenant"):
     )
 
 
-def test_real_pool_requires_owner_loop_and_fresh_broker_claims(owner_loop):
+def test_real_pool_keeps_the_owner_loop_client_and_fresh_broker_claims(owner_loop):
     current = contextvars.ContextVar("fixture_claims", default=None)
     current.set({"principal": "ambient-other"})
     observed = []
@@ -74,8 +74,14 @@ def test_real_pool_requires_owner_loop_and_fresh_broker_claims(owner_loop):
     ).result()
 
     async def scenario():
-        with pytest.raises(RuntimeError, match="another event loop"):
-            await pool.connected_client(context(), "fixture-graph")
+        # This loop connects its own client; the owner loop's is never handed over.
+        mine = await pool.connected_client(context(), "fixture-graph")
+        owned = await asyncio.wrap_future(
+            asyncio.run_coroutine_threadsafe(
+                pool.connected_client(context(), "fixture-graph"), owner_loop
+            )
+        )
+        assert mine is not owned
         policy = ["one"]
 
         async def client():
