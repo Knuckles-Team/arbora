@@ -57,7 +57,9 @@ async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal(
         reached.append((name, arguments))
         return {"ok": True, "result": "governed"}
 
-    door = RunDoor(gate, wall_time_ms=2_000, max_calls=8, clock=lambda: now[0])
+    door = RunDoor(
+        gate, wall_time_ms=2_000, launch_ms=10_000, max_calls=8, clock=lambda: now[0]
+    )
     variables = await door.open()
     address, credential = str(door.socket_path), variables[CREDENTIAL_VARIABLE]
     assert set(variables) == {CREDENTIAL_VARIABLE}
@@ -132,3 +134,42 @@ async def test_the_run_credential_is_bound_scoped_and_revoked_at_disposal(
     assert len(opened) == 1
     with pytest.raises(OSError):
         await _post(opened[0], f"Bearer {seen['credential']}")
+
+
+async def test_the_run_credential_is_never_valid_past_its_cap_from_issuance() -> None:
+    """Launch bound plus wall time from issuance caps the credential, used or not."""
+    now = [100.0]
+
+    async def gate(name: str, arguments: dict[str, Any]) -> Mapping[str, Any]:
+        return {"ok": True, "result": name}
+
+    door = RunDoor(
+        gate, wall_time_ms=2_000, launch_ms=1_000, max_calls=8, clock=lambda: now[0]
+    )
+    variables = await door.open()
+    address, credential = str(door.socket_path), variables[CREDENTIAL_VARIABLE]
+    try:
+        # First use late in the launch bound: its own wall time would run to
+        # 104.5, but the cap from issuance (100 + 1 + 2) ends it at 103.
+        now[0] = 102.5
+        assert (await _post(address, f"Bearer {credential}"))[0] == 200
+        now[0] = 103.0
+        status, answer = await _post(address, f"Bearer {credential}")
+        assert (status, answer["code"]) == (401, "UNAUTHENTICATED")
+    finally:
+        await door.close()
+
+    unused = RunDoor(
+        gate, wall_time_ms=2_000, launch_ms=1_000, max_calls=8, clock=lambda: now[0]
+    )
+    now[0] = 200.0
+    variables = await unused.open()
+    try:
+        # Never used, never disposed in time: past the cap it reaches nothing.
+        now[0] = 203.0
+        status, answer = await _post(
+            str(unused.socket_path), f"Bearer {variables[CREDENTIAL_VARIABLE]}"
+        )
+        assert (status, answer["code"]) == (401, "UNAUTHENTICATED")
+    finally:
+        await unused.close()
