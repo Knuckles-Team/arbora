@@ -93,7 +93,7 @@ Search first, in this repository and by ID prefix in the others:
 
 Owned behavior: the composed execution operation `execution.run` (verb `act`, effect write, audit event, scope `mcp:delegate`, HTTP `POST /api/v1/execution/run`), its admitted-set resolution, per-call governance, budgets, effect boundary and worker isolation.
 
-Public contracts: the operation parameters and result shape, the closed error members this family uses (`POLICY_DENIED`, `UNKNOWN_TOOL`, `SCOPE_REQUIRED`, `TIMEOUT`, `RATE_LIMITED`, `INTERNAL`), and the per-call audit record shape.
+Public contracts: the operation parameters and result shape, the closed error members this family uses (`POLICY_DENIED`, `UNKNOWN_TOOL`, `SCOPE_REQUIRED`, `TIMEOUT`, `RATE_LIMITED`, `INTERNAL`, `INVALID_ARGUMENT`, `CAPACITY_THROTTLED`, `UNAVAILABLE`), and the per-call audit record shape.
 
 Dependencies: the invoke pipeline, the registry admission projection, the fleet gateway decision path and the existing trace and audit writers. No new store, no new deployment unit and no cross-repository contract in this slice.
 
