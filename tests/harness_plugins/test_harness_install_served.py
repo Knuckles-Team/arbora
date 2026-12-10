@@ -15,6 +15,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import threading
@@ -31,6 +32,9 @@ from tests.harness_plugins.conftest import CONSOLE, console_env
 
 # A bound on each harness command, so a wedged CLI fails the test instead of hanging it.
 COMMAND_TIMEOUT_S = 300
+
+# The grace a spawned harness server gets to exit on a stop signal before its PID takes SIGKILL.
+SERVE_STOP_GRACE_S = 30
 
 
 def _clean_env(home: Path, **extra: str) -> dict[str, str]:
@@ -194,6 +198,17 @@ def _wait(ready: Any, what: str) -> None:
         time.sleep(0.25)
 
 
+def _stop_serve(serve: subprocess.Popen[bytes]) -> None:
+    """Stop the harness server by its PID: a stop signal, SIGKILL when ignored, and the proof it is gone."""
+    serve.terminate()
+    try:
+        serve.wait(SERVE_STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        os.kill(serve.pid, signal.SIGKILL)
+        serve.wait(SERVE_STOP_GRACE_S)
+    assert serve.poll() is not None, f"harness server pid {serve.pid} survived the stop"
+
+
 def _installed(root: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
     found = []
     for path in root.rglob("package.json"):
@@ -322,6 +337,5 @@ def test_opencode_installs_the_package_and_reaches_the_door_by_url(
     try:
         _wait(door_listed, "opencode to connect the arbora door")
     finally:
-        serve.terminate()
-        serve.wait(COMMAND_TIMEOUT_S)
+        _stop_serve(serve)
     assert door["status"] == {"status": "connected"}
