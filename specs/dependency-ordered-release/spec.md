@@ -1,5 +1,7 @@
 # ARBORA-RELEASE — Dependency-ordered, digest-pinned Arbora rollout
 
+Part: arbora.deploy.release — Dependency-ordered release
+
 **Owner:** arbora. **Requirement ID:** ARBORA-RELEASE-R001 (Arbora deployment-consumer partition).
 
 ## Purpose and user stories

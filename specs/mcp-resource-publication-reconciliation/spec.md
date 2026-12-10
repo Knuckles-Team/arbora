@@ -11,6 +11,7 @@ This spec defines the reconciliation receipt that Arbora needs from medulla befo
 ## Delivery mapping
 
 Component: Fleet catalog publication
+Part: arbora.mcp — MCP Server and Multiplexer
 
 Code: ../../arbora/api/domain/fleet/mcp_resource_reconciliation.py
 
