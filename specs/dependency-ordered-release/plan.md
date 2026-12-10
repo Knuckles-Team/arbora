@@ -199,4 +199,4 @@ Release entry: `setup-config release-plan` → `arbora/deployment/cli.py::_run_r
 
 ## Cross-repo seams
 
-None owned here. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+- Dependency-plan runs and continuation history: meristem `MERISTEM-RUN-R001.6`, `R001.6.1`, `R001.6.4`, `R001.6.7` and `R001.9.1` provide them, and `ARBORA-RELEASE-R003.4.1` to `R003.4.13` consume them. Contract: [contracts/meristem-dependency-plan-run.md](contracts/meristem-dependency-plan-run.md).
