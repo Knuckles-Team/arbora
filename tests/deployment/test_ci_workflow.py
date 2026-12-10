@@ -125,12 +125,17 @@ def test_hooks_and_tests_run_as_parallel_jobs_and_the_hook_cache_is_pruned() -> 
     jobs = _ci()["jobs"]
     assert jobs["gates"]["needs"] == jobs["tests"]["needs"]
     assert {"gates", "tests"} <= set(jobs["ci-required"]["needs"])
-    assert jobs["gates"]["timeout-minutes"] <= 40 and jobs["tests"]["timeout-minutes"] <= 40
+    assert (
+        jobs["gates"]["timeout-minutes"] <= 40
+        and jobs["tests"]["timeout-minutes"] <= 40
+    )
 
     def step_names(job: dict[Any, Any]) -> list[str]:
         return [str(step.get("name", "")) for step in job["steps"]]
 
-    assert not any("Test suite" in n or "type check" in n for n in step_names(jobs["gates"]))
+    assert not any(
+        "Test suite" in n or "type check" in n for n in step_names(jobs["gates"])
+    )
     assert not any("pre-commit environments" in n for n in step_names(jobs["tests"]))
     saving = [
         _ci()["jobs"]["gates"],
