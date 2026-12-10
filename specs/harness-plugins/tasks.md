@@ -73,3 +73,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [ ] T067 [US3] ARBORA-HARNESS-PLUGINS-R019.1 Behavior: the first attach context carries one line that names the code-intelligence reads.
 - [ ] T068 [US3] ARBORA-HARNESS-PLUGINS-R019.2 Refusal: a failed code-graph read never blocks the attach.
 - [ ] T069 [US3] ARBORA-HARNESS-PLUGINS-R019.3 Hot-path proof: a harness session learns the code reads from its first prompt.
+- [ ] T070 [US5] ARBORA-HARNESS-PLUGINS-R020 A published plugin package reaches a deployed door by URL (rollup)
+- [ ] T071 [US5] ARBORA-HARNESS-PLUGINS-R020.1 Model: the package door is the URL setting
+- [ ] T072 [US5] ARBORA-HARNESS-PLUGINS-R020.2 Hot-path proof: an installed package reaches a door by URL
+- [ ] T073 [US5] ARBORA-HARNESS-PLUGINS-R020.3 Docs: the package README names both modes and every setting
+- [ ] T074 [US5] ARBORA-HARNESS-PLUGINS-R021 Zero-config local start: the first local start writes its own engine settings

@@ -1,4 +1,4 @@
-"""Install proof: each harness installs the published package (ARBORA-HARNESS-PLUGINS-R018.3).
+"""Install proof and the door by URL (ARBORA-HARNESS-PLUGINS-R018.3, R020.2).
 
 The package of R018.1 is packed with npm and served from a loopback npm
 registry, so the harness installs it exactly as it installs the published
@@ -13,10 +13,13 @@ import hashlib
 import http.server
 import json
 import os
+import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -169,12 +172,58 @@ def opencode_package(tmp_path: Path) -> Iterator[tuple[Registry, dict[str, Any]]
     yield from _served("opencode", tmp_path)
 
 
-@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R018.3")
-def test_claude_code_installs_the_package_and_registers_the_door(
-    claude_code_package: tuple[Registry, dict[str, Any]], tmp_path: Path
+@pytest.fixture
+def door_url() -> Iterator[str]:
+    """A door over streamable HTTP on loopback: arbora's intent surface, no sign-in."""
+    import uvicorn
+
+    from tests.mcp_server._stdio_surface import build
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(
+            uvicorn.Config(build().http_app(), log_level="critical", lifespan="on")
+        )
+        thread = threading.Thread(
+            target=server.run, kwargs={"sockets": [listener]}, daemon=True
+        )
+        thread.start()
+        try:
+            _wait(lambda: server.started, "the loopback door")
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            server.should_exit = True
+            thread.join(COMMAND_TIMEOUT_S)
+
+
+def _wait(ready: Any, what: str) -> None:
+    deadline = time.monotonic() + COMMAND_TIMEOUT_S
+    while not ready():
+        assert time.monotonic() < deadline, f"timed out waiting for {what}"
+        time.sleep(0.25)
+
+
+def _installed(root: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    found = []
+    for path in root.rglob("package.json"):
+        held = json.loads(path.read_text())
+        if held.get("name") == manifest["name"]:
+            found.append(held)
+    return found
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R018.3", "ARBORA-HARNESS-PLUGINS-R020.2")
+def test_claude_code_installs_the_package_and_reaches_the_door_by_url(
+    claude_code_package: tuple[Registry, dict[str, Any]],
+    door_url: str,
+    tmp_path: Path,
 ) -> None:
     registry, manifest = claude_code_package
     home = tmp_path / "claude-home"
+    config = home / ".claude"
+    work = tmp_path / "work"
+    work.mkdir()
     market = tmp_path / "marketplace"
     (market / ".claude-plugin").mkdir(parents=True)
     (market / ".claude-plugin/marketplace.json").write_text(
@@ -197,47 +246,92 @@ def test_claude_code_installs_the_package_and_registers_the_door(
         )
     )
     env = _clean_env(
-        home, CLAUDE_CONFIG_DIR=str(home / ".claude"), npm_config_registry=registry.url
+        home,
+        CLAUDE_CONFIG_DIR=str(config),
+        npm_config_registry=registry.url,
+        ARBORA_DOOR_URL=door_url,
     )
-    _run(["claude", "plugin", "marketplace", "add", str(market)], env, tmp_path)
-    _run(["claude", "plugin", "install", "arbora@arbora-local"], env, tmp_path)
+    _run(["claude", "plugin", "marketplace", "add", str(market)], env, work)
+    _run(["claude", "plugin", "install", "arbora@arbora-local"], env, work)
     # The package came from the registry, by name, then as its tarball.
     assert any(path.endswith(".tgz") for path in registry.requests)
-    # The harness names the package's one door entry: the local stdio door.
-    listing = _run(["claude", "mcp", "list"], env, tmp_path)
+    (installed,) = {
+        held["arbora"]["bundleDigest"] for held in _installed(config, manifest)
+    }
+    assert installed == manifest["arbora"]["bundleDigest"]
+    # The harness checks a server's health only in a folder the user trusts.
+    state = config / ".claude.json"
+    trusted = json.loads(state.read_text())
+    trusted.setdefault("projects", {})[str(work)] = {"hasTrustDialogAccepted": True}
+    state.write_text(json.dumps(trusted))
+    listing = _run(["claude", "mcp", "list"], env, work)
     door = [line for line in listing.splitlines() if line.startswith("plugin:arbora:")]
     assert len(door) == 1, listing
-    assert "arbora --transport stdio" in door[0]
-    installed = [
-        json.loads(path.read_text())
-        for path in (home / ".claude").rglob("package.json")
-        if json.loads(path.read_text()).get("name") == manifest["name"]
-    ]
-    assert installed and all(
-        found["arbora"]["bundleDigest"] == manifest["arbora"]["bundleDigest"]
-        for found in installed
-    )
+    # The URL setting named the door; the harness reached it over HTTP.
+    assert f"{door_url}/mcp (HTTP)" in door[0]
+    assert "Connected" in door[0], door[0]
 
 
-@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R018.3")
-def test_opencode_installs_the_package_into_its_plugin_list(
-    opencode_package: tuple[Registry, dict[str, Any]], tmp_path: Path
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R018.3", "ARBORA-HARNESS-PLUGINS-R020.2")
+def test_opencode_installs_the_package_and_reaches_the_door_by_url(
+    opencode_package: tuple[Registry, dict[str, Any]],
+    door_url: str,
+    tmp_path: Path,
 ) -> None:
     registry, manifest = opencode_package
     home = tmp_path / "opencode-home"
     work = tmp_path / "work"
     work.mkdir()
-    env = _clean_env(home, NPM_CONFIG_REGISTRY=registry.url)
+    password = secrets.token_urlsafe(24)
+    env = _clean_env(
+        home,
+        NPM_CONFIG_REGISTRY=registry.url,
+        ARBORA_DOOR_URL=door_url,
+        OPENCODE_PASSWORD=password,
+    )
     spec = f"{manifest['name']}@{manifest['version']}"
     _run(["opencode", "plugin", "add", spec], env, work)
     assert any(path.endswith(".tgz") for path in registry.requests)
     config = json.loads((home / ".config/opencode/opencode.json").read_text())
     assert spec in config["plugins"]
-    installed = [
-        json.loads(path.read_text())
-        for path in (home / ".cache/opencode").rglob("package.json")
-        if json.loads(path.read_text()).get("name") == manifest["name"]
-    ]
-    assert len(installed) == 1
-    assert installed[0]["arbora"]["bundleDigest"] == manifest["arbora"]["bundleDigest"]
-    assert installed[0]["main"] == "server.ts"
+    (installed,) = _installed(home / ".cache/opencode", manifest)
+    assert installed["arbora"]["bundleDigest"] == manifest["arbora"]["bundleDigest"]
+    assert installed["main"] == "server.ts"
+    # A private server of this home loads the plugin; its MCP list names the door.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server_url = f"http://127.0.0.1:{port}"
+    serve = subprocess.Popen(
+        ["opencode", "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+        env=env,
+        cwd=work,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    door: dict[str, Any] = {}
+
+    def door_listed() -> bool:
+        done = subprocess.run(
+            ["opencode", "api", "GET", "/api/mcp", "--server", server_url],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=work,
+            timeout=COMMAND_TIMEOUT_S,
+            check=False,
+        )
+        if done.returncode != 0:
+            return False
+        for server in json.loads(done.stdout).get("data", []):
+            if server.get("name") == "arbora":
+                door.update(server)
+                return server.get("status", {}).get("status") == "connected"
+        return False
+
+    try:
+        _wait(door_listed, "opencode to connect the arbora door")
+    finally:
+        serve.terminate()
+        serve.wait(COMMAND_TIMEOUT_S)
+    assert door["status"] == {"status": "connected"}

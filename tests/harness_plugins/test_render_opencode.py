@@ -12,25 +12,31 @@ from pathlib import Path
 import pytest
 
 from arbora.core.harness_profiles import profile
-from arbora.harness_plugins.compose import compose_bundle
+from arbora.harness_plugins.compose import (
+    DOOR_URL_PLACEHOLDER,
+    DOOR_URL_SETTING,
+    compose_bundle,
+)
 from arbora.harness_plugins.render import render
 from tests.harness_plugins.conftest import ENDPOINT
 
 LOADER = Path(__file__).parent / "fixtures" / "opencode_loader.mjs"
 
 
-def _tree(skill_root: Path, tmp_path: Path) -> Path:
+def _tree(skill_root: Path, tmp_path: Path, base_url: str = ENDPOINT) -> Path:
     tree = tmp_path / "tree"
     render(
         compose_bundle(
-            profile("opencode"), base_url=ENDPOINT, skill_roots=[skill_root]
+            profile("opencode"), base_url=base_url, skill_roots=[skill_root]
         ),
         tree,
     )
     return tree
 
 
-def _run_loader(tree: Path, tmp_path: Path) -> tuple[dict, list[dict]]:
+def _run_loader(
+    tree: Path, tmp_path: Path, extra_env: dict[str, str]
+) -> tuple[dict, list[dict]]:
     if shutil.which("node") is None:
         pytest.fail("node is required to run the generated opencode module")
     calls = tmp_path / "calls.jsonl"
@@ -45,7 +51,10 @@ def _run_loader(tree: Path, tmp_path: Path) -> tuple[dict, list[dict]]:
     )
     fake.chmod(0o755)
     out = tmp_path / "record.json"
-    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    env = dict(os.environ)
+    env.pop(DOOR_URL_SETTING, None)
+    env["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    env.update(extra_env)
     subprocess.run(
         [
             "node",
@@ -91,29 +100,40 @@ def test_layout_matches_the_profile(skill_root: Path, tmp_path: Path) -> None:
 def test_setup_registers_door_skills_and_commands(
     skill_root: Path, tmp_path: Path
 ) -> None:
-    record, _ = _run_loader(_tree(skill_root, tmp_path), tmp_path)
+    record, _ = _run_loader(_tree(skill_root, tmp_path), tmp_path, {})
     assert record["mcp"] == {
         "arbora": {
             "type": "remote",
             "url": ENDPOINT + "/mcp",
             "oauth": {
-                "clientId": "arbora-native-mcp",
-                "redirectUri": "http://127.0.0.1:19876/mcp/oauth/callback",
+                "client_id": "arbora-native-mcp",
+                "redirect_uri": "http://127.0.0.1:19876/mcp/oauth/callback",
             },
         }
     }
     assert [s["id"] for s in record["skills"]] == ["canopy", "session-handoff"]
     assert all(s["hasContent"] and s["description"] for s in record["skills"])
-    assert [c["name"] for c in record["commands"]] == ["handoff", "resume"]
+    assert record["commands"] == ["handoff", "resume"]
+    # A command prompts the session with its template and the caller's text.
+    (prompt,) = record["prompts"]
+    assert (prompt["sessionID"], prompt["delivery"]) == ("oc-1", "queue")
+    assert "workstream.get" in prompt["text"]
+    assert prompt["text"].endswith("now")
 
 
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R006.3")
 def test_hooks_call_workstream_operations_non_blocking(
     skill_root: Path, tmp_path: Path
 ) -> None:
-    record, calls = _run_loader(_tree(skill_root, tmp_path), tmp_path)
+    record, calls = _run_loader(_tree(skill_root, tmp_path), tmp_path, {})
     assert record["hooks"] == ["context", "compaction"]
-    assert record["events"] == ["session.deleted", "tool.execute.after"]
+    assert record["events"] == [
+        "session.deleted",
+        "session.tool.input.started",
+        "session.tool.called",
+        "session.tool.success",
+        "session.tool.failed",
+    ]
     assert [c["argv"] for c in calls] == [
         ["plugin", "hook", point, "--harness", "opencode"]
         for point in ("first_prompt", "before_compaction", "session_end", "skill_end")
@@ -154,3 +174,25 @@ def test_loader_fixture_runs_the_generated_plugin(
         timeout=60,
     )
     assert json.loads(out.read_text())["system"] == []
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R020.1")
+def test_door_url_setting_is_read_at_setup_or_no_door_is_registered(
+    skill_root: Path, tmp_path: Path
+) -> None:
+    tree = _tree(skill_root, tmp_path, base_url=DOOR_URL_PLACEHOLDER)
+    entry = json.loads((tree / "bundle.json").read_text())["door"]["entry"]
+    assert entry["url"] == "${ARBORA_DOOR_URL}/mcp"
+    set_dir = tmp_path / "set"
+    set_dir.mkdir()
+    record, _ = _run_loader(
+        tree, set_dir, {DOOR_URL_SETTING: "https://door.example.test/"}
+    )
+    assert record["mcp"]["arbora"]["url"] == "https://door.example.test/mcp"
+    assert record["mcp"]["arbora"]["oauth"]["client_id"] == "arbora-native-mcp"
+    unset_dir = tmp_path / "unset"
+    unset_dir.mkdir()
+    record, _ = _run_loader(tree, unset_dir, {})
+    # No door without the setting; the skills and commands still register.
+    assert record["mcp"] == {}
+    assert record["commands"] == ["handoff", "resume"]

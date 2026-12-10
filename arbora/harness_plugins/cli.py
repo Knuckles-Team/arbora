@@ -32,6 +32,7 @@ from arbora.core.harness_profiles import (
 )
 from arbora.harness_plugins import install as inst
 from arbora.harness_plugins.compose import (
+    DOOR_URL_PLACEHOLDER,
     HOSTED_FILES,
     AgentDef,
     SkillMissing,
@@ -257,6 +258,16 @@ def _place(spec: Any, prof: HarnessProfile, out: str | None) -> tuple[str, Path]
     return digest, target.resolve()
 
 
+def _door_base(args: argparse.Namespace, endpoint: str | None) -> str | None:
+    """The door base URL: the URL setting for a published package, else the endpoint.
+
+    A published package names the door URL setting, never a URL
+    (ARBORA-HARNESS-PLUGINS-R020.1); the layers still read the configured
+    endpoint only.
+    """
+    return DOOR_URL_PLACEHOLDER if getattr(args, "door_setting", False) else endpoint
+
+
 def build(
     harness: str, args: argparse.Namespace, config: inst.PluginsConfig
 ) -> tuple[str, Path]:
@@ -274,7 +285,7 @@ def build(
         layers = _layers(prof, endpoint)
         spec = compose_bundle(
             prof,
-            base_url=endpoint,
+            base_url=_door_base(args, endpoint),
             door_url=door_url(layers),
             skills=[*config.skills, *(getattr(args, "skill", None) or [])],
             agents=_agents(inst.config_path()),
@@ -493,6 +504,38 @@ def package_name(harness: str) -> str:
     return f"{PACKAGE_SCOPE}/arbora-plugin-{harness}"
 
 
+#: How each harness installs its package from the registry (ARBORA-HARNESS-PLUGINS-R020.3).
+PACKAGE_INSTALL = {
+    "claude-code": (
+        "Install it through a marketplace that lists the package with an `npm` source, for\n"
+        "example a directory holding `.claude-plugin/marketplace.json`:\n\n"
+        "```json\n"
+        '{{"name": "arbora", "owner": {{"name": "arbora"}}, "plugins": [{{"name": "arbora",\n'
+        ' "source": {{"source": "npm", "package": "{package}"}}}}]}}\n'
+        "```\n\n"
+        "```bash\n"
+        "claude plugin marketplace add ./arbora-marketplace\n"
+        "claude plugin install arbora@arbora\n"
+        "```"
+    ),
+    "opencode": ("```bash\nopencode plugin add {package}\n```"),
+}
+
+
+def package_readme(harness: str) -> str:
+    """The package README: the deployed door first, then the local door's settings."""
+    from importlib import resources
+
+    template = (
+        resources.files("arbora.harness_plugins")
+        .joinpath("templates/package/README.md")
+        .read_text(encoding="utf-8")
+    )
+    name = package_name(harness)
+    install = PACKAGE_INSTALL[harness].format(package=name)
+    return template.format(package=name, harness=harness, install=install)
+
+
 def package_lock(manifest: dict[str, Any]) -> dict[str, Any]:
     """The lockfile of a package with no dependencies.
 
@@ -513,8 +556,9 @@ def package_lock(manifest: dict[str, Any]) -> dict[str, Any]:
 def package_command(args: argparse.Namespace) -> int:
     """``arbora plugin package``: an npm package directory holding the rendered tree.
 
-    The tree is rendered with no endpoint (the local door), so the package is the
-    same for every user; ``package.json`` is the one file beside it.
+    The tree names the door URL setting, never a URL (R020.1), so the package is the
+    same for every user; ``package.json``, ``README.md`` and a dependency-free
+    lockfile sit beside it.
     """
     from arbora.version import __version__
 
@@ -522,6 +566,7 @@ def package_command(args: argparse.Namespace) -> int:
         raise Refused(BundleRefusal.HARNESS_UNKNOWN, args.harness)
     args.endpoint = None
     args.persona = None
+    args.door_setting = True
     digest, tree = build(args.harness, args, inst.PluginsConfig())
     from arbora.harness_plugins.validate import validate_tree
 
@@ -542,6 +587,7 @@ def package_command(args: argparse.Namespace) -> int:
     path.write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+    (tree / "README.md").write_text(package_readme(args.harness), encoding="utf-8")
     (tree / "package-lock.json").write_text(
         json.dumps(package_lock(manifest), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

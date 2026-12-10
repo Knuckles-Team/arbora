@@ -47,6 +47,12 @@ class LocalDoor:
     args: tuple[str, ...] = ("--transport", "stdio")
 
 
+#: The setting that names a deployed door's base URL where the harness starts
+#: (ARBORA-HARNESS-PLUGINS-R020.1). A published package carries the door URL as
+#: this placeholder; the harness reads the setting when it loads the package.
+DOOR_URL_SETTING = "ARBORA_DOOR_URL"
+DOOR_URL_PLACEHOLDER = "${" + DOOR_URL_SETTING + "}"
+
 #: The door kind of one bundle, chosen once by :func:`compose_bundle`.
 Door = LocalDoor | RemoteDoor
 
@@ -216,6 +222,8 @@ __all__ = [
     "CommandDef",
     "Door",
     "HookIntent",
+    "DOOR_URL_PLACEHOLDER",
+    "DOOR_URL_SETTING",
     "LocalDoor",
     "RemoteDoor",
     "SkillMissing",
