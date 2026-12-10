@@ -8,21 +8,31 @@ from arbora.identity.engine import IdentityUnavailable
 from arbora.identity.mfa import MfaEnrollment
 
 
-def test_bootstrap_accepts_loopback() -> None:
-    assert LoopbackBootstrapPrincipal(bind_host="127.0.0.1").bind_host == "127.0.0.1"
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1"])
+def test_bootstrap_accepts_loopback(host: str) -> None:
+    assert LoopbackBootstrapPrincipal(bind_host=host).bind_host == host
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R004.1")
-def test_bootstrap_refuses_non_loopback_without_acknowledgment() -> None:
+@pytest.mark.parametrize(
+    "host", ["10.0.0.5", "0.0.0.0", "::", "192.0.2.7", "localhost", "loopback.example"]
+)
+def test_bootstrap_refuses_non_loopback_without_acknowledgment(host: str) -> None:
     with pytest.raises(IdentityUnavailable):
-        LoopbackBootstrapPrincipal(bind_host="10.0.0.5")
+        LoopbackBootstrapPrincipal(bind_host=host)
 
 
-def test_bootstrap_allows_non_loopback_with_acknowledgment() -> None:
-    principal = LoopbackBootstrapPrincipal(
-        bind_host="10.0.0.5", exposure_acknowledged=True
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+def test_bootstrap_has_no_exposure_acknowledgment_escape() -> None:
+    """A non-loopback bind is refused in every case; no setting admits one."""
+    with pytest.raises(TypeError):
+        LoopbackBootstrapPrincipal(  # the escape no longer exists
+            **{"bind_host": "10.0.0.5", "exposure_acknowledged": True}
+        )
+    assert not hasattr(
+        LoopbackBootstrapPrincipal(bind_host="127.0.0.1"), "exposure_acknowledged"
     )
-    assert principal.exposure_acknowledged is True
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R004.1")

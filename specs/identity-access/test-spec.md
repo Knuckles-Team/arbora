@@ -68,6 +68,7 @@ evidence return. These preserve the earlier cookie and effective-route probes.
 | ARBORA-IDENTITY-R029.2 | `tests/mcp_server/test_caller_run_authority.py` | Revocation, cancellation and the maximum lifetime stop renewal. |
 | ARBORA-IDENTITY-R029.3 | `tests/mcp_server/test_caller_run_authority.py` | Fan-out children inherit the parent's renewal; audit carries no token. |
 | ARBORA-IDENTITY-R029.4 | `tests/security/test_session_reference_claim.py` | Session-backed bearers carry the reference claim without token text. |
+| ARBORA-IDENTITY-R029.4 | `tests/mcp_server/test_caller_run_authority.py` | The run lease opened at run start carries the caller's session reference. |
 | ARBORA-IDENTITY-R029.5 | `tests/api/test_session_revocation_routes.py` | Logout and revocation routes call `revoke_caller` and audit. | (planned: the named files do not exist yet)
 | ARBORA-IDENTITY-R029.6 | `tests/mcp_server/test_caller_run_authority.py` | An engine-revoked session stops renewal; engine failure never renews. |
 
@@ -469,6 +470,8 @@ Each test below is named by its requirement row, has no running implementation y
 | PT-125 | ARBORA-IDENTITY-R033.1 | `tests/security/test_tenant_rules.py::test_claim_prefix_and_regex_rules_resolve_in_order_and_refuse_ambiguity` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-126 | ARBORA-IDENTITY-R033.2 | `tests/identity/test_tenant_resolution.py::test_no_admission_path_reads_a_tenant_claim_directly` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-127 | ARBORA-IDENTITY-R033.3 | `tests/identity/test_tenant_resolution_served.py::test_a_group_derived_tenant_reaches_the_engine_actor` | The result the row states holds. | Each refusal the row states is returned. |
+| PT-128 | ARBORA-IDENTITY-R004.1 | `tests/identity/test_bootstrap_mfa_admin_console_models.py::test_bootstrap_has_no_exposure_acknowledgment_escape` | A literal loopback bind constructs the principal. | A non-loopback bind refuses in every case; no acknowledgment admits it. |
+| PT-129 | ARBORA-IDENTITY-R029.4 | `tests/mcp_server/test_caller_run_authority.py::test_run_lease_carries_the_caller_session_ref` | The run lease carries the caller's session reference. | A caller without a reference opens a lease without one. |
 
 ## Door resource metadata (ARBORA-IDENTITY-R030.3.1)
 

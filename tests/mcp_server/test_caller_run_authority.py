@@ -7,6 +7,7 @@ import contextvars
 import logging
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -140,6 +141,21 @@ def test_run_longer_than_three_ttls_stays_authorized(clock: Clock, scope: Any) -
     assert lease.renewals >= 3
     # The run ended, so its lease is closed at once.
     assert lease.revocation_reason == "run_ended"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R029.4")
+def test_run_lease_carries_the_caller_session_ref(clock: Clock, scope: Any) -> None:
+    caller = replace(_caller(clock), session_ref="sess:ab12")
+    session = _session(clock).with_actor(caller)
+    bare = _session(clock)
+
+    async def lease_of(graph_session: GraphSession) -> RunCredentialLease:
+        with use_session(graph_session):
+            async with scope():
+                return _run_lease()
+
+    assert asyncio.run(lease_of(session)).session_ref == "sess:ab12"
+    assert asyncio.run(lease_of(bare)).session_ref is None
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R029.1")
