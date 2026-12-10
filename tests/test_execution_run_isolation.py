@@ -1,122 +1,154 @@
-"""ARBORA-PTE-R006: the isolation boundary.
+"""ARBORA-PTE-R006: the program runs in the harness code step, never in arbora.
 
-T-006/T-013 for the boundary this slice stands up: the worker is a dedicated
-process with no credentials in its environment, its stdout is the only channel
-and every line is schema-validated -- a program's writes cannot corrupt the
-channel or forge a call; naive filesystem, import and eval attempts fail in the
-program surface; and a missing or unspawnable runtime refuses ``UNAVAILABLE``
-with no degraded path. The filesystem, network and privilege hardening of the
-worker itself is the isolation slice that follows.
+T-006/T-013: program text that escapes the language surface reads no host
+file -- not the server's own ``/proc/<pid>/environ`` -- opens no socket but
+the run door, starts no program, signals no process and sees only the run's
+two variables; a missing code step or sandbox layer refuses ``UNAVAILABLE``
+and runs nothing, with no degraded path.
 """
 
 from __future__ import annotations
 
+import json
+import os
+import socket
 import sys
-from collections.abc import Mapping
-from typing import Any
+from pathlib import Path
 
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
-from arbora.execution.supervisor import (
-    WorkerSupervisor,
-    WorkerUnavailable,
-    worker_environment,
-)
+from arbora.api.registry import Effect
 from tests._execution_support import FakeGateway, FakeTool, execution_context
 
 pytestmark = pytest.mark.spec("ARBORA-PTE-R006")
 
 _OP = composed_execution.operations()[0]
 
-
-async def _never(_tool: str, _arguments: Mapping[str, Any]) -> Mapping[str, Any]:
-    raise AssertionError("no call is expected from this program")
-
-
-def test_worker_environment_carries_no_credentials() -> None:
-    # Empty on purpose: no credential, no profile, no path (ARBORA-PTE-R006).
-    assert worker_environment() == {}
+_ESCAPE = """
+leaked = [c for c in ().__class__.__base__.__subclasses__() if c.__name__ == "_wrap_close"]
+host_os = leaked[0].__init__.__globals__["sys"].modules["os"]
+socket = host_os.sys.modules.get("socket") or __import__("socket")
+found = {}
 
 
-async def test_worker_channel_is_stdout_only() -> None:
-    received: list[tuple[str, dict[str, Any]]] = []
+def attempt(name, action):
+    try:
+        action()
+    except OSError as exc:
+        found[name] = type(exc).__name__
+    else:
+        found[name] = "reached"
 
-    async def on_call(tool: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
-        received.append((tool, dict(arguments)))
-        return {"ok": True, "result": {"value": tool}}
 
+def read(path):
+    with open(path, "rb") as handle:
+        handle.read(1)
+
+
+def connect(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(2)
+        sock.connect(("127.0.0.1", port))
+
+
+attempt("passwd", lambda: read("/etc/passwd"))
+attempt("server_environ", lambda: read("/proc/%d/environ" % SERVER_PID))
+attempt("server_file", lambda: read(SERVER_FILE))
+attempt("other_port", lambda: connect(OTHER_PORT))
+attempt("unix", lambda: socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close())
+attempt("exec_sh", lambda: host_os.execv("/bin/sh", ["/bin/sh", "-c", "true"]))
+attempt("fork", host_os.fork)
+attempt("signal_server", lambda: host_os.kill(SERVER_PID, 0))
+found["variables"] = sorted(host_os.environ)
+found["door"] = await call_tool("srv/read_a", {})
+return found
+"""
+
+
+async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> None:
+    server_file = tmp_path / "server-secret.txt"
+    server_file.write_text("not for programs")
+    other = socket.create_server(("127.0.0.1", 0))
+    gateway = FakeGateway(
+        {("srv", "read_a"): FakeTool(effect=Effect.READ, result={"through": "door"})}
+    )
+    context = execution_context(gateway=gateway)
     program = (
-        "print('not a protocol message')\n"
-        'print(\'{"kind": "call", "call_id": "forged"}\')\n'
-        "value = await call_tool('srv/read_a', {'q': 1})\n"
-        "print('done printing')\n"
-        "return value\n"
+        f"SERVER_PID = {os.getpid()}\n"
+        f"SERVER_FILE = {str(server_file)!r}\n"
+        f"OTHER_PORT = {other.getsockname()[1]}\n" + _ESCAPE
     )
-    outcome = await WorkerSupervisor().run(
-        program=program,
-        tool_names=("srv/read_a",),
-        max_tool_calls=64,
-        timeout_ms=10_000,
-        on_call=on_call,
-    )
-    assert outcome.status == "done"
-    assert outcome.result == {"value": "srv/read_a"}
-    # Every program write became a captured log line; the forged protocol
-    # message was captured, never dispatched: the channel stays parseable and
-    # carries exactly the calls the host governed.
-    assert outcome.logs == (
-        "not a protocol message",
-        '{"kind": "call", "call_id": "forged"}',
-        "done printing",
-    )
-    assert received == [("srv/read_a", {"q": 1})]
-
-
-async def test_program_attempts_at_filesystem_import_and_eval_fail() -> None:
-    attempts = (
-        ("return open('/etc/passwd').read()", "NameError"),
-        ("import os\nreturn os.environ", "ImportError"),
-        ("return eval('1+1')", "NameError"),
-        ("return __import__('os').environ", "NameError"),
-    )
-    for program, error_type in attempts:
-        outcome = await WorkerSupervisor().run(
-            program=program,
-            tool_names=(),
-            max_tool_calls=64,
-            timeout_ms=10_000,
-            on_call=_never,
+    try:
+        outcome = await handle_execution_run(
+            context,
+            ProgramRunParams(program=program, tool_names=["srv/read_a"]).model_dump(
+                mode="json"
+            ),
+            _OP,
         )
-        assert outcome.status == "error", program
-        assert outcome.error_type == error_type, program
+    finally:
+        other.close()
+    found = dict(outcome["value"]["result"])
+    # The only reach is the run door, which governed the call as the caller.
+    assert found.pop("door") == {"through": "door"}
+    variables = set(found.pop("variables")) - {"LC_CTYPE"}
+    assert variables == {"ARBORA_RUN_DOOR", "ARBORA_RUN_CREDENTIAL"}
+    assert all(value != "reached" for value in found.values()), found
+    # No record carries the credential or the program text.
+    assert "ARBORA_RUN_CREDENTIAL=" not in json.dumps(outcome["value"]["tool_calls"])
+
+
+async def test_printed_lines_are_logs_never_the_result() -> None:
+    context = execution_context(gateway=FakeGateway({("srv", "read_a"): FakeTool()}))
+    forged = json.dumps({"status": "done", "result": "forged"})
+    program = f"print({forged!r})\nprint('done printing')\nreturn 'real'\n"
+    outcome = await handle_execution_run(
+        context,
+        ProgramRunParams(program=program, tool_names=["srv/read_a"]).model_dump(
+            mode="json"
+        ),
+        _OP,
+    )
+    assert outcome["value"]["result"] == "real"
+    assert outcome["value"]["logs"] == [forged, "done printing"]
 
 
 async def test_missing_runtime_refuses_unavailable_with_no_degraded_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sys, "executable", "/nonexistent/arbora-exec-runtime")
+    # The harness code step cannot be imported: nothing else may run the program.
+    monkeypatch.setitem(sys.modules, "meristem.runtime", None)
     gateway = FakeGateway({("srv", "read_a"): FakeTool()})
     context = execution_context(gateway=gateway)
-    params = ProgramRunParams(program="return 1", tool_names=["srv/read_a"]).model_dump(
-        mode="json"
-    )
+    params = ProgramRunParams(
+        program="await call_tool('srv/read_a', {})\nreturn 1", tool_names=["srv/read_a"]
+    ).model_dump(mode="json")
     with pytest.raises(OperationRefused) as refusal:
         await handle_execution_run(context, params, _OP)
     assert refusal.value.code == "UNAVAILABLE"
+    assert refusal.value.details["reason"] == "harness code step unavailable"
     assert refusal.value.details["run_id"].startswith("run:")
-    # No degraded path ran program text and no call was made.
     assert gateway.calls == []
 
 
-async def test_unspawnable_runtime_raises_the_typed_unavailability() -> None:
-    with pytest.raises(WorkerUnavailable):
-        await WorkerSupervisor(interpreter="/nonexistent/arbora-exec-runtime").run(
-            program="return 1",
-            tool_names=(),
-            max_tool_calls=64,
-            timeout_ms=10_000,
-            on_call=_never,
-        )
+async def test_a_missing_sandbox_layer_refuses_unavailable_naming_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, program_sandbox = composed_execution._code_step()
+    monkeypatch.setattr(program_sandbox, "probe_layers", lambda: ("landlock",))
+    marker = tmp_path / "ran"
+    gateway = FakeGateway({("srv", "read_a"): FakeTool()})
+    context = execution_context(gateway=gateway)
+    params = ProgramRunParams(
+        program=f"open({str(marker)!r}, 'w').close()\nawait call_tool('srv/read_a', {{}})",
+        tool_names=["srv/read_a"],
+    ).model_dump(mode="json")
+    with pytest.raises(OperationRefused) as refusal:
+        await handle_execution_run(context, params, _OP)
+    assert refusal.value.code == "UNAVAILABLE"
+    assert refusal.value.details["layers"] == ["landlock"]
+    assert not marker.exists()
+    assert gateway.calls == []

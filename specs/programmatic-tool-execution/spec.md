@@ -33,19 +33,19 @@ As an operator, I need every tool call inside a composed program to carry the sa
 
 ### User Story 3 - Bounded and isolated execution (Priority: P2)
 
-As a platform owner, I need each run bounded in time, calls, output size and memory, and isolated from the host. The outcome is that adversarial program text compromises an empty worker, never arbora. The reason is that caller program text is untrusted input like any other served argument.
+As a platform owner, I need each run bounded in time, calls, output size and memory, and isolated from the host. The outcome is that adversarial program text compromises an empty sandbox, never arbora. The reason is that caller program text is untrusted input like any other served argument.
 
 **Acceptance Scenarios**:
 
-1. **Given** a run over its wall-clock budget, **When** the budget expires, **Then** the environment terminates, every in-flight call settles and the worker is reaped; a resource kill reports distinctly from a timeout.
-2. **Given** program text running in the worker, **When** it attempts filesystem, network or credential access, **Then** the attempt fails; secrets reach tools only host-side at call time and never appear to program text.
+1. **Given** a run over its wall-clock budget, **When** the budget expires, **Then** the sandbox ends, every in-flight call settles and no process is left; a resource kill reports distinctly from a timeout.
+2. **Given** program text running in the code step sandbox, **When** it attempts filesystem, network or credential access, **Then** the attempt fails; secrets reach tools only host-side at call time and never appear to program text.
 
 ### Edge Cases
 
 - A requested tool name outside the admitted set refuses with the closed code `UNKNOWN_TOOL`; nothing is silently dropped and nothing is added.
-- A bridged tool call that never settles is settled by the run at chain end, and the worker is reaped in `finally`.
+- A tool call that never settles is settled when the run door closes, and the sandbox is disposed in `finally`.
 - The authorization policy is unavailable at invoke time: the operation refuses and no degraded path runs.
-- The worker runtime is missing or cannot be composed: the operation refuses with the typed code `UNAVAILABLE`.
+- The harness code step or a sandbox layer is missing: the operation refuses with the typed code `UNAVAILABLE`.
 - The registry generation changes between admission and a call: the call rechecks authority at call time and refuses on a mismatch.
 - Program output exceeds the output cap: the host truncates at the cap and records the truncation.
 - A run ends by memory kill: the exit classification reports the kill distinctly from a wall-clock timeout.
@@ -57,7 +57,7 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **FR-001**: One operation runs caller-supplied program text over exactly the caller's admitted tool set and returns the composed result with per-call audit records, captured logs and run identifiers. Rows: `ARBORA-PTE-R001`.
 - **FR-002**: The admitted tool set is the only tool set: admission is computed at invoke time, a requested subset is intersected and never expands, and program text cannot widen the exposed set. Rows: `ARBORA-PTE-R002`.
 - **FR-003**: Every in-program call rechecks item authority at call time through the fleet gateway and records one privacy-safe tool-call record under the run's trace. Rows: `ARBORA-PTE-R003`.
-- **FR-004**: Every run carries a wall-clock timeout, a tool-call count cap, an output-size cap and a memory limit; expiry terminates, settles in-flight calls and reaps the worker. Rows: `ARBORA-PTE-R004`.
+- **FR-004**: Every run carries a wall-clock timeout, a tool-call count cap, an output-size cap and a memory limit; expiry ends the sandbox, settles in-flight calls and leaves no process. Rows: `ARBORA-PTE-R004`.
 - **FR-005**: A composed program performs no effect the caller could not perform directly: destructive items refuse inside programs and writes follow the direct-call rules. Rows: `ARBORA-PTE-R005`.
 - **FR-006**: Program text runs in a dedicated unprivileged environment with no filesystem, network or credential access beyond host-bridged calls; secrets stay host-side. Rows: `ARBORA-PTE-R006`.
 
@@ -66,16 +66,16 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **SC-001**: One composed run of two admitted read tools returns the composed value, logs, per-call records and run identifiers in one response. Rows: `ARBORA-PTE-R001`.
 - **SC-002**: A requested tool outside the admitted set refuses every time with the closed code, and the tool never executes. Rows: `ARBORA-PTE-R002`.
 - **SC-003**: Every in-program call yields exactly one audit record carrying digests, counts and timing; zero records carry program text or argument values. Rows: `ARBORA-PTE-R003`.
-- **SC-004**: A run over its wall clock terminates, settles every in-flight call and reaps its worker; a memory kill reports distinctly from a timeout. Rows: `ARBORA-PTE-R004`.
+- **SC-004**: A run over its wall clock ends, settles every in-flight call and leaves no process; a memory end reports distinctly from a timeout. Rows: `ARBORA-PTE-R004`.
 - **SC-005**: A destructive item called inside a program refuses by item name; a write item follows the direct-call rules and the capacity partition. Rows: `ARBORA-PTE-R005`.
-- **SC-006**: The worker environment shows no filesystem, network or credential access; a missing runtime refuses with the typed code and never degrades silently. Rows: `ARBORA-PTE-R006`.
+- **SC-006**: The code step sandbox shows no host file, no network but the run door and no server credential; a missing runtime refuses with the typed code and never degrades silently. Rows: `ARBORA-PTE-R006`.
 
 ## Assumptions
 
 - The caller presents a verified principal, a tenant binding and the scope `mcp:delegate`; the invoke pipeline owns that check.
 - The admitted tool set comes from the caller's authorization projection, the same one `find` and the fleet catalog operations use.
 - Tool items carry effect annotations (read, write, destructive) owned by the fleet catalog; this family reads them, never redefines them.
-- The first slice runs Python program text in a dedicated worker process; the operation contract is runtime-agnostic, so a later runtime changes the worker, not the contract.
+- The program is Python run by the harness code step; the operation contract is runtime-agnostic, so a later runtime changes the code step, not the contract.
 - Durable per-run receipts and replay are a later decision; this family stays event-audited in the first slice.
 
 ## Why a new spec
@@ -91,13 +91,13 @@ Search first, in this repository and by ID prefix in the others:
 
 ## Scope and interfaces
 
-Owned behavior: the composed execution operation `execution.run` (verb `act`, effect write, audit event, scope `mcp:delegate`, HTTP `POST /api/v1/execution/run`), its admitted-set resolution, per-call governance, budgets, effect boundary and worker isolation.
+Owned behavior: the composed execution operation `execution.run` (verb `act`, effect write, audit event, scope `mcp:delegate`, HTTP `POST /api/v1/execution/run`), its admitted-set resolution, per-call governance, budgets, effect boundary and code step isolation.
 
 Public contracts: the operation parameters and result shape, the closed error members this family uses (`POLICY_DENIED`, `UNKNOWN_TOOL`, `SCOPE_REQUIRED`, `TIMEOUT`, `RATE_LIMITED`, `INTERNAL`), and the per-call audit record shape.
 
 Dependencies: the invoke pipeline, the registry admission projection, the fleet gateway decision path and the existing trace and audit writers. No new store, no new deployment unit and no cross-repository contract in this slice.
 
-Non-goals: durable engine-backed receipts and replay, per-tenant concurrent-run caps, the `execution.cancel` operation, a JavaScript-runtime worker, and a discovery operation over the admitted subset. Each is a later slice, named in `plan.md`.
+Non-goals: durable engine-backed receipts and replay, per-tenant concurrent-run caps, the `execution.cancel` operation, a JavaScript runtime, and a discovery operation over the admitted subset. Each is a later slice, named in `plan.md`.
 
 ## Traceability
 

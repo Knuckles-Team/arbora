@@ -9,56 +9,61 @@ and the effect journal's replay ownership are the pipeline's.
 
 The handler computes the admitted tool set at invoke time -- each requested
 name is resolved through the fleet gateway's admission, the same projection
-the catalog operations use (ARBORA-PTE-R002) -- spawns one dedicated worker
-through :mod:`arbora.execution.supervisor`, and governs every in-program call
-by dispatching it as ``fleet.call`` through the one invoke pipeline -- the same
-gateway decision, confirmation, principal rule, capacity partition and audit
-event a direct call meets -- with one privacy-safe record per call
-(ARBORA-PTE-R003).
-Program text never reaches a transport: the worker bridges admitted tool names
-only and the host resolves each name through the invoke-time admitted table.
-Destructive-effect items refuse inside programs by item name (ARBORA-PTE-R005)
-and a program cannot manufacture a plan confirmation: the bridge carries a tool
-name and arguments, never an approval reference.
+the catalog operations use (ARBORA-PTE-R002). Arbora runs no program text: it
+hands the program to the harness code step, whose disposable sandbox runs it
+(ARBORA-PTE-R006). The script reaches arbora only through the run door with a
+run-scoped credential minted on behalf of the caller (ARBORA-PTE-R007), and
+every call it makes is dispatched as ``fleet.call`` through the one invoke
+pipeline -- the same gateway decision, confirmation, principal rule, capacity
+partition and audit event a direct call meets -- with one privacy-safe record
+per call (ARBORA-PTE-R003).
+Destructive-effect items refuse inside programs by item name. Writes take one
+run-level preview: a dry run records the exact writes and performs none, one
+confirmed plan approves that list, and the confirmed run refuses any write not
+on it (ARBORA-PTE-R005). A program cannot manufacture a confirmation: the door
+carries a tool name and arguments, never an approval reference.
 """
 
 from __future__ import annotations
 
 import time
 import uuid
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.pipeline_authority import issue_bound_plan
 from arbora.api.ops._common import FleetCaller, Params
 from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import (
     AuditClass,
     Composite,
+    Confirm,
     Effect,
     HttpShape,
     Idempotency,
     OpSpec,
     Verb,
 )
-from arbora.execution.supervisor import (
-    WorkerCrashed,
-    WorkerOutcome,
-    WorkerSupervisor,
-    WorkerTimeout,
-    WorkerUnavailable,
+from arbora.core.claims import params_digest
+from arbora.execution.program_envelope import (
+    ProgramEnvelope,
+    read_envelope,
+    script_for,
 )
+from arbora.execution.run_door import RunDoor
 from arbora.observability.trace_ontology import tool_call_properties, trace_id
 
 
 class ProgramBudget(BaseModel):
     """The run's budgets; a caller may lower, never raise, the host ceilings.
 
-    Slice one enforces the wall clock and the tool-call cap; the output and
-    memory budgets are contract-complete and enforced host-side by the next
-    slice (ARBORA-PTE-R004).
+    The wall clock and the memory limit become the code step sandbox's limits;
+    the run door counts calls; output above the cap fails the run
+    (ARBORA-PTE-R004).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -69,6 +74,16 @@ class ProgramBudget(BaseModel):
     memory_mb: int = Field(default=128, ge=16, le=128)
 
 
+class ApprovedWrite(BaseModel):
+    """One write a dry run recorded: the item and its argument digest (R005)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    server: str = Field(min_length=1, max_length=256)
+    tool: str = Field(min_length=1, max_length=256)
+    args_digest: str = Field(min_length=1, max_length=128)
+
+
 class ProgramRunParams(Params):
     """One composed run: program text, the requested tool subset, budgets."""
 
@@ -77,6 +92,9 @@ class ProgramRunParams(Params):
     #: expanding it; each name is ``server/tool`` (ARBORA-PTE-R002).
     tool_names: list[str] = Field(min_length=1, max_length=256)
     budget: ProgramBudget = Field(default_factory=ProgramBudget)
+    #: Absent: the run is the dry run. Present and non-empty: the confirmed
+    #: run, plan-gated by the pipeline, performing only these writes (R005).
+    approved_writes: list[ApprovedWrite] | None = Field(default=None, max_length=64)
 
 
 class ToolCallRecord(BaseModel):
@@ -212,14 +230,68 @@ def _refusal(code: str, detail: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": False, "code": code, "detail": dict(detail)}
 
 
+class _WriteGate:
+    """The run's write rule: a dry run records, a confirmed run checks (R005)."""
+
+    def __init__(self, approved: list[Mapping[str, Any]] | None) -> None:
+        self.dry = approved is None
+        self._remaining = Counter(
+            (item["server"], item["tool"], item["args_digest"])
+            for item in approved or ()
+        )
+        self.recorded: list[dict[str, str]] = []
+
+    def verdict(self, server: str, tool: str, arguments: Mapping[str, Any]) -> str:
+        """``record`` in a dry run; ``run`` for an approved write; else ``deny``."""
+        digest = params_digest(arguments)
+        if self.dry:
+            self.recorded.append(
+                {"server": server, "tool": tool, "args_digest": digest}
+            )
+            return "record"
+        key = (server, tool, digest)
+        if self._remaining[key] <= 0:
+            return "deny"
+        self._remaining[key] -= 1
+        return "run"
+
+
+def _short_answer(
+    effect: Effect,
+    writes: _WriteGate,
+    item: tuple[str, str],
+    arguments: Mapping[str, Any],
+) -> tuple[dict[str, Any], Any, str] | None:
+    """The answer a call gets without reaching the chokepoint, or ``None`` (R005).
+
+    A read goes on. A destructive item refuses by name and is never recorded.
+    Any other effect is a write: a dry run records it and answers without
+    performing it, and a confirmed run lets it go on only if it is on the
+    approved list.
+    """
+    server, tool = item
+    if effect is Effect.READ:
+        return None
+    if effect is Effect.DESTRUCTIVE:
+        reason = "destructive items are refused inside composed programs"
+    else:
+        verdict = writes.verdict(server, tool, arguments)
+        if verdict == "record":
+            return {"ok": True, "result": None, "dry_run": True}, None, "dry_run"
+        if verdict == "run":
+            return None
+        reason = "the write is not on the approved preview list"
+    detail = {"server": server, "tool": tool, "reason": reason}
+    return _refusal("POLICY_DENIED", detail), "POLICY_DENIED", "error"
+
+
 async def _governed_call(
     context: Any,
     run_id: str,
-    name: str,
-    server: str,
-    tool: str,
+    item: tuple[str, str, str],
     arguments: dict[str, Any],
     sequence: int,
+    writes: _WriteGate,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """One in-program call through the ``fleet.call`` chokepoint (R003/R005).
 
@@ -228,27 +300,25 @@ async def _governed_call(
     item's resolved effect, its confirmation (a plan or console step-up a
     program cannot give, so it refuses), its principal rule, the executor
     scopes, the capacity partition and the per-call audit event. Before that,
-    a destructive item refuses here by item name with no effect (R005). Either
-    way one privacy-safe record leaves with the response.
+    a destructive item refuses by item name, a dry run records a write and
+    performs nothing, and a confirmed run refuses a write not on its approved
+    list (R005). Either way one privacy-safe record leaves with the response.
     """
+    name, server, tool = item
     started = time.monotonic()
 
-    def refused(code: str, detail: Mapping[str, Any]) -> tuple[Any, Any]:
-        return _refusal(code, detail), _record(
-            run_id, name, arguments, None, code, sequence, started, status="error"
+    def answered(response: dict[str, Any], result: Any, error: Any, status: str) -> Any:
+        record = _record(
+            run_id, name, arguments, result, error, sequence, started, status=status
         )
+        return response, record
 
     try:
         decision = await FleetCaller(context).decision(server, tool, arguments)
-        if decision.effect is Effect.DESTRUCTIVE:
-            return refused(
-                "POLICY_DENIED",
-                {
-                    "server": server,
-                    "tool": tool,
-                    "reason": "destructive items are refused inside composed programs",
-                },
-            )
+        short = _short_answer(decision.effect, writes, (server, tool), arguments)
+        if short is not None:
+            response, error, status = short
+            return answered(response, None, error, status)
         answer = await invoke_registered(
             context,
             "fleet.call",
@@ -256,13 +326,34 @@ async def _governed_call(
             key_suffix=str(sequence),
         )
     except OperationRefused as exc:
-        return refused(exc.code, exc.details)
+        return answered(_refusal(exc.code, exc.details), None, exc.code, "error")
     except PermissionError:
-        return refused("POLICY_DENIED", {"server": server, "tool": tool})
+        detail = {"server": server, "tool": tool}
+        return answered(
+            _refusal("POLICY_DENIED", detail), None, "POLICY_DENIED", "error"
+        )
     value = answer.get("value") if isinstance(answer, Mapping) else answer
-    return {"ok": True, "result": value}, _record(
-        run_id, name, arguments, value, None, sequence, started, status="ok"
+    return answered({"ok": True, "result": value}, value, None, "ok")
+
+
+async def _admitted_call(
+    context: Any,
+    run_id: str,
+    admitted: Mapping[str, tuple[str, str]],
+    records: list[dict[str, Any]],
+    writes: _WriteGate,
+    name: str,
+    arguments: dict[str, Any],
+) -> Mapping[str, Any]:
+    """Refuse a name outside the admitted set; otherwise govern and record it."""
+    if name not in admitted:
+        return _refusal("UNKNOWN_TOOL", {"tool": name})
+    server, tool = admitted[name]
+    response, record = await _governed_call(
+        context, run_id, (name, server, tool), arguments, len(records) + 1, writes
     )
+    records.append(record)
+    return response
 
 
 def _on_call(
@@ -270,23 +361,21 @@ def _on_call(
     run_id: str,
     admitted: Mapping[str, tuple[str, str]],
     records: list[dict[str, Any]],
+    writes: _WriteGate,
 ) -> Any:
-    """The bridge callback: govern one call, record it, answer the worker."""
+    """The run door's gate: admit a name, govern one call, record it."""
 
     async def on_call(name: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
-        server, tool = admitted[name]
-        response, record = await _governed_call(
-            context, run_id, name, server, tool, dict(arguments), len(records) + 1
+        return await _admitted_call(
+            context, run_id, admitted, records, writes, name, dict(arguments)
         )
-        records.append(record)
-        return response
 
     return on_call
 
 
-def _error_code(outcome: WorkerOutcome) -> str:
-    """The closed code a terminal worker error maps to (ARBORA-PTE-R004)."""
-    if outcome.error_type == "ToolCallCapExceeded":
+def _error_code(envelope: ProgramEnvelope) -> str:
+    """The closed code a program's own failure maps to (ARBORA-PTE-R004)."""
+    if envelope.error_type == "ToolCallCapExceeded":
         return "RESOURCE_LIMIT"
     # A program's own failure is caller-side: the details carry its type.
     return "INVALID_ARGUMENT"
@@ -326,69 +415,164 @@ async def _audit_run(
     await services.audit_write(event, AuditClass.EVENT, caller)
 
 
+#: The sandbox's task cap for one program: the interpreter and a few threads.
+_PROCESS_COUNT = 4
+#: How long disposal waits after terminating the group before it kills it.
+_GRACE_MS = 200
+
+
+def plan_gated_op(op: OpSpec, params: Mapping[str, Any]) -> OpSpec:
+    """A run carrying an approved write list runs only by consuming a plan (R005)."""
+    if params.get("approved_writes"):
+        return op.model_copy(update={"confirm": Confirm.PLAN})
+    return op
+
+
+def _code_step() -> tuple[Any, Any]:
+    """The harness code step and its sandbox module, or ``UNAVAILABLE`` (R006)."""
+    try:
+        from meristem.harness import plan_runtime
+        from meristem.runtime import program_sandbox
+    except ImportError as exc:
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "harness code step unavailable"}
+        ) from exc
+    return plan_runtime.run_code_step, program_sandbox
+
+
+def _sandbox_refusal(exc: Any) -> OperationRefused:
+    """A sandbox refusal before any program text runs (R006)."""
+    if exc.code == "SANDBOX_CAPABILITY_MISSING":
+        return OperationRefused(
+            "UNAVAILABLE",
+            {"reason": "sandbox capability missing", "layers": list(exc.layers)},
+        )
+    return OperationRefused("INTERNAL", {"reason": exc.code})
+
+
+def _step_envelope(result: Any, budget: Mapping[str, Any]) -> ProgramEnvelope:
+    """Read a completed step, or refuse how it ended (R004)."""
+    if result.status == "completed":
+        return read_envelope(result.value)
+    if result.code == "CODE_STEP_RETURN_TOO_LARGE":
+        raise OperationRefused(
+            "RESOURCE_LIMIT",
+            {"field": "output", "max_output_chars": budget["max_output_chars"]},
+        )
+    if result.code == "wall_time_exceeded":
+        raise OperationRefused(
+            "TIMEOUT", {"timeout_ms": budget["timeout_ms"], "sandbox_disposed": True}
+        )
+    if result.code == "memory_exceeded":
+        raise OperationRefused(
+            "RESOURCE_LIMIT", {"field": "memory_mb", "memory_mb": budget["memory_mb"]}
+        )
+    raise OperationRefused(
+        "INTERNAL",
+        {"reason": "the program script ended", "exit_code": result.exit_code},
+    )
+
+
+async def _run_in_code_step(
+    program: str, tool_names: tuple[str, ...], budget: Mapping[str, Any], gate: Any
+) -> ProgramEnvelope:
+    """Open the run door, hand the script to the code step, close the door (R006/R007).
+
+    The door closes -- revoking the run credential -- on every path, after the
+    code step has disposed of its sandbox.
+    """
+    run_code_step, program_sandbox = _code_step()
+    door = RunDoor(
+        gate, wall_time_ms=budget["timeout_ms"], max_calls=budget["max_tool_calls"]
+    )
+    environment = await door.open()
+    try:
+        sandbox = program_sandbox.ProgramSandbox(
+            program_sandbox.SandboxLimits(
+                memory_bytes=budget["memory_mb"] * 1024 * 1024,
+                wall_time_ms=budget["timeout_ms"],
+                process_count=_PROCESS_COUNT,
+                grace_ms=_GRACE_MS,
+            ),
+            runtime_paths=program_sandbox.python_runtime_paths(),
+            door=program_sandbox.DoorEndpoint(door.host, door.port),
+            env=environment,
+            probe=program_sandbox.probe_layers,
+        )
+        try:
+            result = await run_code_step(
+                {"mode": "code", "script": script_for(program, tool_names)},
+                sandbox,
+                return_max_bytes=budget["max_output_chars"],
+            )
+        except program_sandbox.SandboxRefusal as exc:
+            raise _sandbox_refusal(exc) from exc
+    finally:
+        await door.close()
+    return _step_envelope(result, budget)
+
+
+async def _write_preview(
+    context: Any,
+    op: OpSpec,
+    params: Mapping[str, Any],
+    recorded: list[dict[str, str]],
+    identity: Mapping[str, str],
+) -> OperationRefused:
+    """Issue one plan over the run plus its exact write list (R005)."""
+    services = context.operation_services
+    if services is None:
+        return OperationRefused("UNAVAILABLE", {"reason": "plan store unavailable"})
+    confirm = {**params, "approved_writes": recorded}
+    issued = await issue_bound_plan(
+        plan_gated_op(op, confirm), confirm, context.caller, services
+    )
+    details = {**dict(issued.details or {}), "writes": recorded, **identity}
+    if issued.code == "CONFIRMATION_REQUIRED":
+        details["params"] = confirm
+    return OperationRefused(issued.code, details)
+
+
 async def handle_execution_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Refuse before spawn, govern every call, settle and reap every run."""
+    """Refuse before any program runs, govern every call, dispose every run."""
     run_id = _new_run_id()
     trace = trace_id(run_id)
+    identity = {"run_id": run_id, "trace_id": trace}
     admitted = await _admitted_table(context, params["tool_names"])
     budget = params["budget"]
+    writes = _WriteGate(params.get("approved_writes"))
     records: list[dict[str, Any]] = []
+    gate = _on_call(context, run_id, admitted, records, writes)
     try:
-        outcome = await WorkerSupervisor().run(
-            program=params["program"],
-            tool_names=tuple(admitted),
-            max_tool_calls=budget["max_tool_calls"],
-            timeout_ms=budget["timeout_ms"],
-            on_call=_on_call(context, run_id, admitted, records),
+        envelope = await _run_in_code_step(
+            params["program"], tuple(admitted), budget, gate
         )
-    except WorkerTimeout as exc:
+    except OperationRefused as exc:
         await _audit_run(context, op, params, run_id, trace, failed=True)
+        raise OperationRefused(exc.code, {**dict(exc.details), **identity}) from exc
+    failed = envelope.status == "error"
+    await _audit_run(context, op, params, run_id, trace, failed=failed)
+    if writes.recorded:
+        raise await _write_preview(context, op, params, writes.recorded, identity)
+    if failed:
+        field = (
+            "result" if envelope.error_type == "ResultNotSerializable" else "program"
+        )
         raise OperationRefused(
-            "TIMEOUT",
-            {
-                "timeout_ms": exc.timeout_ms,
-                "worker_reaped": True,
-                "run_id": run_id,
-                "trace_id": trace,
-            },
-        ) from exc
-    except WorkerUnavailable as exc:
-        await _audit_run(context, op, params, run_id, trace, failed=True)
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": exc.reason, "run_id": run_id, "trace_id": trace}
-        ) from exc
-    except WorkerCrashed as exc:
-        await _audit_run(context, op, params, run_id, trace, failed=True)
-        raise OperationRefused(
-            "INTERNAL",
-            {
-                "reason": exc.reason,
-                "returncode": exc.returncode,
-                "run_id": run_id,
-                "trace_id": trace,
-            },
-        ) from exc
-    await _audit_run(
-        context, op, params, run_id, trace, failed=outcome.status == "error"
-    )
-    if outcome.status == "error":
-        field = "result" if outcome.error_type == "ResultNotSerializable" else "program"
-        raise OperationRefused(
-            _error_code(outcome),
+            _error_code(envelope),
             {
                 "field": field,
-                "error_type": outcome.error_type,
-                "message": outcome.message,
-                "run_id": run_id,
-                "trace_id": trace,
+                "error_type": envelope.error_type,
+                "message": envelope.message,
+                **identity,
             },
         )
     return {
         "value": {
-            "result": outcome.result,
-            "logs": list(outcome.logs),
+            "result": envelope.result,
+            "logs": list(envelope.logs),
             "tool_calls": records,
             "run_id": run_id,
             "trace_id": trace,
@@ -422,11 +606,13 @@ specs = operations
 
 
 __all__ = [
+    "ApprovedWrite",
     "ProgramBudget",
     "ProgramRunParams",
     "ProgramRunResult",
     "ToolCallRecord",
     "handle_execution_run",
     "operations",
+    "plan_gated_op",
     "specs",
 ]

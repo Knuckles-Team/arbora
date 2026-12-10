@@ -1,10 +1,9 @@
-"""Composed execution: one caller program over exactly the admitted tools.
+"""Composed execution: the door side of one caller program.
 
-The package holds the worker boundary only (ARBORA-PTE-R001 to R006):
-:mod:`arbora.execution.supervisor` owns the host side of the process --
-spawn, budgets, settle and reap -- and :mod:`arbora.execution.worker` is the
-stdlib-only child that runs program text and bridges every tool call back to
-the host. The served operation that rides this boundary lives in
-:mod:`arbora.api.ops.composed_execution`; this package imports no arbora
-module and holds no authority of its own.
+Arbora runs no program text (ARBORA-PTE-R006): the harness code step runs
+the script in its disposable sandbox. This package holds the two door-side
+pieces the served operation in :mod:`arbora.api.ops.composed_execution`
+uses: :mod:`arbora.execution.program_envelope` wraps a program into the one
+script the code step runs, and :mod:`arbora.execution.run_door` is the run's
+loopback endpoint with its run-scoped credential (ARBORA-PTE-R007).
 """

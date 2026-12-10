@@ -11,10 +11,12 @@ Each task names exactly one row and lands with its proof. Tasks run producer fir
 - [ ] T005 [P] [US2] ARBORA-PTE-R002 Bind the admission tests: two admitted tools compose, an outside name refuses UNKNOWN_TOOL and never executes.
 - [ ] T006 [US2] ARBORA-PTE-R003 Implement per-call governance through the fleet gateway decision path, one privacy-safe tool-call record per call under the run trace, and the run-level audit event.
 - [ ] T007 [P] [US2] ARBORA-PTE-R003 Bind the audit privacy tests: digests, counts and timing only; no program text or argument values in any record.
-- [ ] T008 [US3] ARBORA-PTE-R004 Implement the budgets: wall-clock timeout, tool-call count cap, output-size cap and memory limit, host-enforced; expiry terminates, settles in-flight calls and reaps the worker.
+- [ ] T008 [US3] ARBORA-PTE-R004 Implement the budgets: wall-clock timeout, tool-call count cap, output-size cap and memory limit, host-enforced; expiry ends the sandbox, settles in-flight calls and leaves no process.
 - [ ] T009 [P] [US3] ARBORA-PTE-R004 Bind the budget tests: expiry settles and reaps; a memory kill classifies distinctly from a timeout; a never-settling call settles at chain end.
 - [ ] T010 [US2] ARBORA-PTE-R005 Implement the effect boundary: destructive items refuse with a typed refusal naming the item; writes follow the direct-call classification and capacity partitions; plan confirmations cannot be manufactured.
 - [ ] T011 [P] [US2] ARBORA-PTE-R005 Bind the effect tests: a destructive item refuses by name with no effect; a write item lands under the direct-call rules.
-- [ ] T012 [US3] ARBORA-PTE-R006 Implement the isolation boundary: a dedicated unprivileged worker per run, stdout as the only validated channel, host-side secret injection, and a typed UNAVAILABLE refusal when the runtime is missing.
-- [ ] T013 [P] [US3] ARBORA-PTE-R006 Bind the isolation tests: no filesystem, network or credential access from the worker; only the validated stdout channel carries calls.
+- [ ] T012 [US3] ARBORA-PTE-R006 Implement the isolation boundary: hand the program to the harness code step and its disposable sandbox, remove the arbora worker and supervisor, and refuse UNAVAILABLE naming a missing code step or layer.
+- [ ] T013 [P] [US3] ARBORA-PTE-R006 Bind the isolation tests: program text that escapes the language surface reaches no host file, socket but the run door, or server variable.
+- [ ] T015 [US3] ARBORA-PTE-R007 Implement the run door: a loopback listener per run, one opaque run credential bound to the caller, the admitted set and the write list, expiring with the wall time and revoked at disposal.
+- [ ] T016 [P] [US3] ARBORA-PTE-R007 Bind the credential test: only the minted credential reaches the gate, as the caller, and nothing does after disposal.
 - [ ] T014 [P] [US1] ARBORA-PTE-R001 Run the repository gate set over the family: the commit and pre-push stages, the public-spec check and the pipelines spec group, with no suppression and no ratchet.

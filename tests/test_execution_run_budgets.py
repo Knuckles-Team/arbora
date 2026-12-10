@@ -1,18 +1,17 @@
-"""ARBORA-PTE-R004 (slice one): the wall clock and the tool-call cap.
+"""ARBORA-PTE-R004: the budgets become the code step sandbox's limits.
 
-T-004/T-009 for the budgets this slice enforces: a run over its wall clock
-terminates, settles every in-flight call and reaps the worker; a CPU-bound
-program that never yields still dies at the deadline; the call cap is enforced
-host-side and the 65th call never leaves the worker; a caller may lower a
-budget but never raise the host ceiling. The output and memory budgets are
-contract-complete and enforced by the next slice.
+T-004/T-009: a run over its wall clock ends, settles every in-flight call and
+leaves no process, refusing ``TIMEOUT``; a memory end refuses
+``RESOURCE_LIMIT``, distinct from the timeout; the run door refuses the call
+past the cap with no effect; a caller may lower a budget but never raise the
+host ceiling.
 """
 
 from __future__ import annotations
 
-import asyncio
+import os
 import time
-from collections.abc import Mapping
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,12 +24,44 @@ from arbora.api.ops.composed_execution import (
     ProgramRunParams,
     handle_execution_run,
 )
-from arbora.execution.supervisor import WorkerSupervisor, WorkerTimeout
+from arbora.api.registry import Effect
 from tests._execution_support import FakeGateway, FakeTool, execution_context
 
 pytestmark = pytest.mark.spec("ARBORA-PTE-R004")
 
 _OP = composed_execution.operations()[0]
+
+
+def _params(program: str, tools: list[str], **budget: Any) -> dict[str, Any]:
+    return ProgramRunParams(
+        program=program, tool_names=tools, budget=ProgramBudget(**budget)
+    ).model_dump(mode="json")
+
+
+class _SandboxSpy:
+    """Keeps every sandbox the handler builds, to prove disposal afterwards."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.sandboxes: list[Any] = []
+        run_code_step, program_sandbox = composed_execution._code_step()
+
+        def recording(*args: Any, **kwargs: Any) -> Any:
+            sandbox = program_sandbox.ProgramSandbox(*args, **kwargs)
+            self.sandboxes.append(sandbox)
+            return sandbox
+
+        module = SimpleNamespace(**vars(program_sandbox))
+        module.ProgramSandbox = recording
+        monkeypatch.setattr(
+            composed_execution, "_code_step", lambda: (run_code_step, module)
+        )
+
+    def assert_disposed(self) -> None:
+        assert self.sandboxes
+        for sandbox in self.sandboxes:
+            with pytest.raises(ProcessLookupError):
+                os.kill(sandbox.pid, 0)
+            assert not sandbox.workdir.exists()
 
 
 def test_budgets_lower_never_raise() -> None:
@@ -45,67 +76,60 @@ def test_budgets_lower_never_raise() -> None:
         ProgramBudget(memory_mb=256)
 
 
-async def test_wall_clock_expiry_settles_and_reaps() -> None:
-    """A never-settling call settles with the cancelled exchange; the worker dies."""
-    settled = False
-
-    async def hang(_tool: str, _arguments: Mapping[str, Any]) -> Mapping[str, Any]:
-        nonlocal settled
-        try:
-            await asyncio.Event().wait()
-        finally:
-            settled = True
-        raise AssertionError("unreachable: the wait never returns")
-
-    started = time.monotonic()
-    with pytest.raises(WorkerTimeout) as raised:
-        await WorkerSupervisor().run(
-            program="await call_tool('srv/hang', {})",
-            tool_names=("srv/hang",),
-            max_tool_calls=64,
-            timeout_ms=300,
-            on_call=hang,
-        )
-    elapsed = time.monotonic() - started
-    # The in-flight call settled and the process was reaped, not leaked.
-    assert settled
-    assert raised.value.returncode is not None
-    assert raised.value.timeout_ms == 300
-    # Bounded by the deadline plus the grace, not by wall-clock luck.
-    assert elapsed < 5.0
-
-
-async def test_a_cpu_bound_program_is_killed_and_reaped() -> None:
-    async def never(_tool: str, _arguments: Mapping[str, Any]) -> Mapping[str, Any]:
-        raise AssertionError("no call is expected from this program")
-
-    with pytest.raises(WorkerTimeout) as raised:
-        await WorkerSupervisor().run(
-            program="x = 0\nwhile True:\n    x += 1\n",
-            tool_names=(),
-            max_tool_calls=64,
-            timeout_ms=300,
-            on_call=never,
-        )
-    assert raised.value.returncode is not None
-
-
-async def test_expiry_refuses_the_run_with_the_deadline_and_reap_evidence() -> None:
-    gateway = FakeGateway({("srv", "read_a"): FakeTool()})
+async def test_wall_clock_expiry_settles_and_reaps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A never-settling call settles when the run ends; no process is left."""
+    spy = _SandboxSpy(monkeypatch)
+    gateway = FakeGateway({("srv", "hang"): FakeTool(effect=Effect.READ, hang=True)})
     context = execution_context(gateway=gateway)
-    params = ProgramRunParams(
-        program="while True:\n    pass\n",
-        tool_names=["srv/read_a"],
-        budget=ProgramBudget(timeout_ms=300),
-    ).model_dump(mode="json")
     started = time.monotonic()
     with pytest.raises(OperationRefused) as refusal:
-        await handle_execution_run(context, params, _OP)
+        await handle_execution_run(
+            context,
+            _params("await call_tool('srv/hang', {})", ["srv/hang"], timeout_ms=500),
+            _OP,
+        )
     assert refusal.value.code == "TIMEOUT"
-    assert refusal.value.details["timeout_ms"] == 300
-    assert refusal.value.details["worker_reaped"] is True
+    assert refusal.value.details["timeout_ms"] == 500
+    assert refusal.value.details["sandbox_disposed"] is True
     assert refusal.value.details["run_id"].startswith("run:")
+    # The in-flight call settled and the sandbox left nothing behind.
+    assert gateway.settled == [("srv", "hang")]
+    spy.assert_disposed()
+    # Bounded by the deadline plus the grace, not by wall-clock luck.
     assert time.monotonic() - started < 5.0
+
+
+async def test_a_cpu_bound_program_ends_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spy = _SandboxSpy(monkeypatch)
+    context = execution_context(gateway=FakeGateway({("srv", "read_a"): FakeTool()}))
+    with pytest.raises(OperationRefused) as refusal:
+        await handle_execution_run(
+            context,
+            _params("x = 0\nwhile True:\n    x += 1\n", ["srv/read_a"], timeout_ms=300),
+            _OP,
+        )
+    assert refusal.value.code == "TIMEOUT"
+    spy.assert_disposed()
+
+
+async def test_a_memory_end_is_distinct_from_a_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spy = _SandboxSpy(monkeypatch)
+    context = execution_context(gateway=FakeGateway({("srv", "read_a"): FakeTool()}))
+    with pytest.raises(OperationRefused) as refusal:
+        await handle_execution_run(
+            context,
+            _params("blob = bytearray(1024 * 1024 * 1024)\n", ["srv/read_a"]),
+            _OP,
+        )
+    assert refusal.value.code == "RESOURCE_LIMIT"
+    assert refusal.value.details["field"] == "memory_mb"
+    spy.assert_disposed()
 
 
 async def test_the_call_cap_is_enforced_and_the_overflow_never_leaves() -> None:
@@ -118,14 +142,23 @@ async def test_the_call_cap_is_enforced_and_the_overflow_never_leaves() -> None:
         "    i += 1\n"
         "return i\n"
     )
-    params = ProgramRunParams(
-        program=program,
-        tool_names=["srv/read_a"],
-        budget=ProgramBudget(max_tool_calls=64),
-    ).model_dump(mode="json")
     with pytest.raises(OperationRefused) as refusal:
-        await handle_execution_run(context, params, _OP)
+        await handle_execution_run(
+            context, _params(program, ["srv/read_a"], max_tool_calls=64), _OP
+        )
     assert refusal.value.code == "RESOURCE_LIMIT"
     assert refusal.value.details["run_id"].startswith("run:")
-    # Exactly the cap crossed the bridge; the overflow died inside the worker.
+    # Exactly the cap reached the gateway; the door refused the overflow.
     assert len(gateway.calls) == 64
+
+
+async def test_output_past_the_cap_fails_the_run() -> None:
+    context = execution_context(gateway=FakeGateway({("srv", "read_a"): FakeTool()}))
+    with pytest.raises(OperationRefused) as refusal:
+        await handle_execution_run(
+            context,
+            _params("return 'x' * 5000", ["srv/read_a"], max_output_chars=1_000),
+            _OP,
+        )
+    assert refusal.value.code == "RESOURCE_LIMIT"
+    assert refusal.value.details["field"] == "output"
