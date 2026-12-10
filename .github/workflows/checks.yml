@@ -156,29 +156,35 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}
+          key: pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}
           restore-keys: |
-            pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-
-            pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-
-            pre-commit-${{ runner.os }}-${{ runner.arch }}-
+            pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-
+            pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-
 
       - name: Install pre-commit environments
         id: hook-install
         run: uvx --from pre-commit==4.6.0 pre-commit install-hooks --config "$PINNED_PRECOMMIT"
+
+      # Environments of an older pipelines commit are not in any config that still
+      # exists, so gc drops them and the saved cache holds only the current set.
+      - name: Prune unused pre-commit environments
+        run: |
+          uvx --from pre-commit==4.6.0 pre-commit gc
+          du -sh ~/.cache/pre-commit
 
       - name: Save pre-commit environments
         if: success() && steps.hook-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}
+          key: pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}
 
       - name: Save partly installed pre-commit environments
         if: (failure() || cancelled()) && steps.hook-install.outcome != 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
+          key: pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
 
       # The prohibited-identity catalog is operator-owned and never committed;
       # a missing catalog makes the tracked-privacy hook fail closed.
