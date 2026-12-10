@@ -372,6 +372,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | Row | Test |
 |---|---|
 | `ARBORA-HOST-R043` | Test: `tests/webui_host/test_hosted_pages.py::test_door_serves_installed_app_pages_at_its_origin` (planned). A fake web application declares `/apps/city` and `/apps/markets`; both answer `200` from the door origin with the frame-ancestors policy, `/apps/evidence` answers `404` `NOT_FOUND`, and with the extra absent every prefix answers `404`. A planted door route under `/apps/` refuses start. |
+| `ARBORA-HOST-R044` | Test: `tests/test_agent_runs.py::test_a_named_run_plan_is_the_engine_decision` (planned). A fake engine answers a named plan; the run plan carries its instructions and tool names unchanged; an unknown name surfaces RUN_PLAN_UNKNOWN and never the default plan; an unnamed request keeps the default plan. |
 | `ARBORA-HOST-R043.1` | Test: `tests/api/test_hosted_surfaces_ops.py::test_surfaces_list_names_only_served_pages` (planned). The list names `city` and `markets` with door-origin URLs and omits `evidence`; with no public base URL it refuses `UNAVAILABLE`. |
 
 ## Failure modes
@@ -380,3 +381,4 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 |---|---|---|---|---|---|---|---|---|
 | `ARBORA-HOST-R043` | ARBORA-HOST-R043 | ARBORA-HOST-R043 | n/a: static pages | n/a: one response per request | n/a: cacheable reads | n/a: static pages | ARBORA-HOST-R043 | ARBORA-HOST-R043 |
 | `ARBORA-HOST-R043.1` | n/a: the operation takes no params | ARBORA-HOST-R043.1 | n/a: read-only | n/a: read-only | n/a: read-only | n/a: at most three items | ARBORA-HOST-R043.1 | n/a: the list follows the installed build |
+| `ARBORA-HOST-R044` | ARBORA-HOST-R044 (an unknown name refuses RUN_PLAN_UNKNOWN) | ARBORA-HOST-R044 (an unreachable engine fails the named run, never the default plan) | n/a: one decision per run | n/a: the plan is read before the run starts | n/a: a read; the answer names its revision | n/a: the engine client's request bound applies | MEDULLA-DECISION-ENGINE-R903 (the decision is scoped to the caller's tenant) | n/a: an unnamed request keeps the default plan |
