@@ -1,5 +1,7 @@
 # ARBORA-CAPACITY — Adaptive capacity control
 
+Part: arbora.fleet.capacity — Adaptive capacity
+
 **Owner:** arbora. **Requirement IDs:** ARBORA-CAPACITY-R001; Arbora interface ARBORA-CAPACITY-R002. **Spec state:** ready to build. **Delivery state:** source not verified. **Acceptance state:** not accepted.
 
 ## State legend

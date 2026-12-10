@@ -1,5 +1,7 @@
 # ARBORA-HOST — Arbora host composition and ownership boundary
 
+Part: arbora.host — Host Composition
+
 **Owner:** arbora. **Requirement IDs:** ARBORA-HOST-R014, ARBORA-HOST-R015, ARBORA-HOST-R001, ARBORA-HOST-R002, ARBORA-HOST-R003, ARBORA-HOST-R004, ARBORA-HOST-R005, ARBORA-HOST-R006, ARBORA-HOST-R007, ARBORA-HOST-R008, ARBORA-HOST-R009, ARBORA-HOST-R010, ARBORA-HOST-R011, ARBORA-HOST-R012, ARBORA-HOST-R013. **Delivery:** implemented in part; **acceptance:** pending. Existing package extraction is released, while the strict import boundary, retired duplicate hosts, and served parity have not been verified as a set.
 
 ## State legend

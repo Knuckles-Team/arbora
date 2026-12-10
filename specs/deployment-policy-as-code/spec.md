@@ -1,5 +1,7 @@
 # ARBORA-DEPLOY-POLICY — Deployment and Policy as Code, with a Served Agent Surface
 
+Part: arbora.deploy.policy — Deployment policy as code
+
 Owner: arbora (`ARBORA`). Sole owner.
 
 ## User outcome
