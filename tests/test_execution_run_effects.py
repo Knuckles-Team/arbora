@@ -19,6 +19,7 @@ from arbora.api.invoke.pipeline import invoke
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
 from arbora.api.registry import Effect, Surface
+from arbora.core.claims import params_digest
 from arbora.security.operation_result import OpError
 from tests._execution_support import (
     FakeGateway,
@@ -224,9 +225,10 @@ async def test_writes_run_only_from_the_approved_preview_list() -> None:
         idempotency_key="dry-1",
     )
     assert dry.code == "CONFIRMATION_REQUIRED"
-    assert dry.details["writes"] == approved(
-        ("srv", "write_b", {"i": 0}), ("srv", "write_b", {"i": 1})
-    )
+    assert dry.details["writes"] == [
+        {"server": "srv", "tool": "write_b", "args_digest": params_digest({"i": 0})},
+        {"server": "srv", "tool": "write_b", "args_digest": params_digest({"i": 1})},
+    ]
     assert writes_made() == []
     assert len(gateway.calls) == 1
 
