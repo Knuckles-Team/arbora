@@ -18,6 +18,7 @@ from arbora.api.registry import Effect, PrincipalRule
 from tests._execution_support import (
     FakeGateway,
     FakeTool,
+    approved,
     execution_caller,
     execution_context,
 )
@@ -36,8 +37,12 @@ _PROBE = (
 
 
 async def _run(context: object, tool: str) -> object:
+    # The confirmed run: the write is on its approved list (ARBORA-PTE-R005),
+    # so only the chokepoint's own rules stand between it and the gateway.
     params = ProgramRunParams(
-        program=_PROBE.format(tool=tool), tool_names=[f"srv/{tool}"]
+        program=_PROBE.format(tool=tool),
+        tool_names=[f"srv/{tool}"],
+        approved_writes=approved(("srv", tool, {})),
     ).model_dump(mode="json")
     outcome = await handle_execution_run(context, params, _OP)
     return outcome["value"]["result"]
@@ -74,9 +79,13 @@ async def test_each_inner_call_journals_under_its_own_key() -> None:
         "await call_tool('srv/append', {'n': 1})\n"
         "return 'done'\n"
     )
-    params = ProgramRunParams(program=program, tool_names=["srv/append"]).model_dump(
-        mode="json"
-    )
+    params = ProgramRunParams(
+        program=program,
+        tool_names=["srv/append"],
+        approved_writes=approved(
+            ("srv", "append", {"n": 1}), ("srv", "append", {"n": 1})
+        ),
+    ).model_dump(mode="json")
     await handle_execution_run(context, params, _OP)
     assert [args for _, _, args, _ in gateway.calls] == [{"n": 1}, {"n": 1}]
     reserve = context.operation_services.effects.reserve

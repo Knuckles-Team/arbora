@@ -29,17 +29,17 @@ refuses `STEP_UP_REQUIRED` and a human-only item called by a service refuses
 uv run pytest tests/test_execution_run_effects.py
 ```
 
-A destructive item refuses by name with no effect. The write preview
-(`test_writes_run_only_from_the_approved_preview_list`) is planned with its
-slice.
+A destructive item refuses by name with no effect. A dry run lists the exact
+writes under one plan and performs none; the confirmed run performs exactly
+the approved writes and refuses an unlisted one.
 
-## Scenario 4 — the program runs in the harness code step (R004, R006)
+## Scenario 4 — the program runs in the harness code step (R004, R006, R007)
 
 ```bash
-uv run pytest tests/test_execution_run_isolation.py tests/test_execution_run_budgets.py
+uv run pytest tests/test_execution_run_isolation.py tests/test_execution_run_budgets.py tests/test_execution_run_credential.py
 ```
 
-A missing code step or sandbox layer refuses `UNAVAILABLE` and runs nothing.
-The isolation probe (`test_program_text_reaches_no_server_file_or_secret`) is
-planned with the consumer slice that hands the program to the harness code
-step.
+Program text that escapes the language surface reads no host file, opens no
+socket but the run door and sees only the run's two variables. A missing code
+step or sandbox layer refuses `UNAVAILABLE` and runs nothing. Only the run's
+credential reaches the door, and nothing does after disposal.

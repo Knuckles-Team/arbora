@@ -174,6 +174,19 @@ async def _issue_plan(
     return OpResult(code="CONFIRMATION_REQUIRED", details=details)
 
 
+async def issue_bound_plan(
+    op: Any, params: Mapping[str, Any], caller: Any, services: InvokeServices
+) -> OpResult | OpError:
+    """Issue a plan for ``op`` over ``params``, bound exactly as the pipeline binds it.
+
+    A handler that discovers what needs confirming only by running (the
+    composed-execution write preview, ARBORA-PTE-R005) issues its plan here, so
+    the confirming call consumes it through the ordinary plan path.
+    """
+    binding = bind_plan(op, params, caller, services.registry.digest)
+    return await _issue_plan(op, binding, params, services)
+
+
 def _requires_plan(op: Any, resolved_from_intent: bool) -> bool:
     return op.confirm in _PLAN_GATED_CONFIRMS or (
         op.effect == Effect.WRITE and resolved_from_intent

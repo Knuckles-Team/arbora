@@ -3,7 +3,7 @@
 T-002/T-005: admission is computed at invoke time through the gateway's own
 admission (the projection the catalog operations use); a requested subset is
 intersected and never expands it; a name outside the admitted set refuses
-``UNKNOWN_TOOL`` and nothing spawns; program text cannot widen the exposed
+``UNKNOWN_TOOL`` and nothing runs; program text cannot widen the exposed
 set and no registration surface exists inside execution.
 """
 
@@ -16,7 +16,6 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
-from arbora.execution.supervisor import WorkerOutcome
 from tests._execution_support import FakeGateway, FakeTool, execution_context
 
 pytestmark = pytest.mark.spec("ARBORA-PTE-R002")
@@ -24,28 +23,26 @@ pytestmark = pytest.mark.spec("ARBORA-PTE-R002")
 _OP = composed_execution.operations()[0]
 
 
-class _SpySupervisor:
-    """Records every spawn the handler attempts; proves refusal-before-spawn."""
+class _SpyCodeStep:
+    """Records every program the handler hands over; proves refusal-before-run."""
 
-    calls: list[dict[str, Any]] = []
+    calls: list[tuple[Any, ...]] = []
 
-    def __init__(self) -> None:
-        pass
-
-    async def run(self, **kwargs: Any) -> WorkerOutcome:
-        _SpySupervisor.calls.append(kwargs)
-        return WorkerOutcome(status="done", result=None)
+    @staticmethod
+    async def run(*args: Any) -> Any:
+        _SpyCodeStep.calls.append(args)
+        raise AssertionError("no program is expected to run")
 
 
 @pytest.fixture
-def spy_supervisor(monkeypatch: pytest.MonkeyPatch) -> type[_SpySupervisor]:
-    _SpySupervisor.calls = []
-    monkeypatch.setattr(composed_execution, "WorkerSupervisor", _SpySupervisor)
-    return _SpySupervisor
+def spy_supervisor(monkeypatch: pytest.MonkeyPatch) -> type[_SpyCodeStep]:
+    _SpyCodeStep.calls = []
+    monkeypatch.setattr(composed_execution, "_run_in_code_step", _SpyCodeStep.run)
+    return _SpyCodeStep
 
 
 async def test_non_admitted_tool_name_refuses(
-    spy_supervisor: type[_SpySupervisor],
+    spy_supervisor: type[_SpyCodeStep],
 ) -> None:
     gateway = FakeGateway({("srv", "read_a"): FakeTool()})
     context = execution_context(gateway=gateway)
@@ -62,7 +59,7 @@ async def test_non_admitted_tool_name_refuses(
 
 
 async def test_a_malformed_name_is_outside_the_set_and_spawns_nothing(
-    spy_supervisor: type[_SpySupervisor],
+    spy_supervisor: type[_SpyCodeStep],
 ) -> None:
     gateway = FakeGateway({("srv", "read_a"): FakeTool()})
     context = execution_context(gateway=gateway)
@@ -111,7 +108,7 @@ async def test_program_text_cannot_widen_the_exposed_set() -> None:
         mode="json"
     )
     outcome = await handle_execution_run(context, params, _OP)
-    # The unbound name never reaches the gateway; the worker refuses it.
+    # The unbound name never reaches the gateway; the run door refuses it.
     assert outcome["value"]["result"] == "UNKNOWN_TOOL"
     assert gateway.calls == []
     assert gateway.effect_calls == [("srv", "read_a")]

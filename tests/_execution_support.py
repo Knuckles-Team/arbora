@@ -10,6 +10,7 @@ event are the pipeline's own, not a stand-in's.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -54,6 +55,8 @@ class FakeTool:
 
     decision_error: Exception | None = None
     call_error: Exception | None = None
+    #: A call that never answers; it settles only when its run is disposed.
+    hang: bool = False
 
 
 class FakeGateway:
@@ -64,6 +67,7 @@ class FakeGateway:
         self.calls: list[tuple[str, str, dict[str, Any], dict[str, Any]]] = []
         self.effect_calls: list[tuple[str, str]] = []
         self.on_call_done: Any = None
+        self.settled: list[tuple[str, str]] = []
 
     async def effect(
         self, op: Any, params: dict[str, Any], caller: Any
@@ -100,9 +104,18 @@ class FakeGateway:
             raise PermissionError("fleet tool is not admitted")
         if item.call_error is not None:
             raise item.call_error
+        await self._hang_if_asked(item, server, tool)
         if self.on_call_done is not None:
             self.on_call_done(server, tool)
         return item.result
+
+    async def _hang_if_asked(self, item: FakeTool, server: str, tool: str) -> None:
+        if not item.hang:
+            return
+        try:
+            await asyncio.Event().wait()
+        finally:
+            self.settled.append((server, tool))
 
 
 class FakeAuditServices:
@@ -275,3 +288,13 @@ def execution_context(
         operation_services=invoke_services(composed, _given_audit(audit_services)),
         surface="",
     )
+
+
+def approved(*writes: tuple[str, str, dict[str, Any]]) -> list[dict[str, str]]:
+    """The approved write list a confirmed run carries (ARBORA-PTE-R005)."""
+    from arbora.core.claims import params_digest
+
+    return [
+        {"server": server, "tool": tool, "args_digest": params_digest(arguments)}
+        for server, tool, arguments in writes
+    ]
