@@ -54,6 +54,7 @@ States are `SPECIFIED`, `LANDED`, and `VERIFIED`. The generator sets them. See t
 | [`portable-deployment/spec.md`](portable-deployment/spec.md) | `ARBORA-DEPLOY-001` | `ARBORA-DEPLOY-R001`–`R015` |
 | [`programmatic-tool-execution/spec.md`](programmatic-tool-execution/spec.md) | `ARBORA-PTE` | `ARBORA-PTE-R001`–`R006` (defined in [requirements.md](programmatic-tool-execution/requirements.md)) |
 | [`public-ingress-identity/spec.md`](public-ingress-identity/spec.md) | `ARBORA-INGRESS-001` | `IN-01`–`IN-06` (defined in [requirements.md](public-ingress-identity/requirements.md) as `ARBORA-INGRESS-R001`) |
+| [`world-queries/spec.md`](world-queries/spec.md) | `ARBORA-WORLD` | `ARBORA-WORLD-R001`–`R008` (defined in [requirements.md](world-queries/requirements.md)) |
 
 Each directory's `requirements.md` is the authoritative definition of its requirement IDs; each
 `status.json` records their current delivery state and evidence.
