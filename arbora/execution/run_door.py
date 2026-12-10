@@ -58,16 +58,19 @@ class RunDoor:
         *,
         finder: Finder | None = None,
         wall_time_ms: int,
+        launch_ms: int,
         max_calls: int,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._gate = gate
         self._finder = finder
         self._wall_time_ms = wall_time_ms
+        self._launch_ms = launch_ms
         self._max_calls = max_calls
         self._clock = clock
         self._credential: str | None = None
         self._expires_at: float | None = None
+        self._cap_at = 0.0
         self._server: asyncio.Server | None = None
         self._directory: Path | None = None
         self._calls = 0
@@ -84,6 +87,7 @@ class RunDoor:
         """Issue the credential, start the socket and answer the script's variable."""
         self._credential = secrets.token_urlsafe(32)
         self._expires_at = None
+        self._cap_at = self._clock() + (self._launch_ms + self._wall_time_ms) / 1000
         self._directory = Path(tempfile.mkdtemp(prefix="arbora-run-door-"))
         self._server = await asyncio.start_unix_server(
             self._serve, path=str(self.socket_path)
@@ -198,7 +202,8 @@ class RunDoor:
 
         The run's wall time counts from the credential's first use, which is
         inside the sandbox's own wall clock, so a slow sandbox launch never
-        expires it early; disposal revokes it whatever the clock says.
+        expires it early; an absolute cap from issuance bounds it either way,
+        and disposal revokes it whatever the clock says.
         """
         credential = self._credential
         scheme, _, presented = authorization.partition(" ")
@@ -209,11 +214,16 @@ class RunDoor:
         return self._unexpired()
 
     def _unexpired(self) -> bool:
-        """Start the wall time at the first use, then hold it to that deadline."""
+        """The wall time from the first use, never past the cap from issuance.
+
+        The cap is the code step's launch bound plus the run's wall time, so a
+        credential is never valid past it even if it is never used or its
+        disposal is missed.
+        """
         now = self._clock()
         if self._expires_at is None:
             self._expires_at = now + self._wall_time_ms / 1000
-        return now < self._expires_at
+        return now < min(self._expires_at, self._cap_at)
 
 
 def _refused(code: str, detail: Mapping[str, Any] | None = None) -> dict[str, Any]:

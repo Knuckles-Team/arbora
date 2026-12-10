@@ -464,6 +464,9 @@ async def _audit_run(
 _PROCESS_COUNT = 4
 #: How long disposal waits after terminating the group before it kills it.
 _GRACE_MS = 200
+#: The code step's launch bound: the run credential's absolute cap is this
+#: plus the run's wall time from issuance (ARBORA-PTE-R007).
+_LAUNCH_MS = 5_000
 
 
 def plan_gated_op(op: OpSpec, params: Mapping[str, Any]) -> OpSpec:
@@ -535,6 +538,7 @@ async def _run_in_code_step(
         gate,
         finder=finder,
         wall_time_ms=budget["timeout_ms"],
+        launch_ms=_LAUNCH_MS,
         max_calls=budget["max_tool_calls"],
     )
     environment = await door.open()
