@@ -431,13 +431,13 @@ def plan_gated_op(op: OpSpec, params: Mapping[str, Any]) -> OpSpec:
 def _code_step() -> tuple[Any, Any]:
     """The harness code step and its sandbox module, or ``UNAVAILABLE`` (R006)."""
     try:
-        from meristem.harness import plan_runtime
+        from meristem.harness.plan_runtime import run_code_step
         from meristem.runtime import program_sandbox
     except ImportError as exc:
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "harness code step unavailable"}
         ) from exc
-    return plan_runtime.run_code_step, program_sandbox
+    return run_code_step, program_sandbox
 
 
 def _sandbox_refusal(exc: Any) -> OperationRefused:
