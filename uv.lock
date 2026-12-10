@@ -9,7 +9,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "meristem", specifier = ">=6.1.2,<7.0.0" }]
+overrides = [{ name = "meristem", specifier = ">=6.0.0,<7.0.0" }]
 
 [[package]]
 name = "aenum"
@@ -409,7 +409,7 @@ requires-dist = [
     { name = "mattermostdriver", marker = "extra == 'messaging-mattermost'", specifier = ">=7.3.2" },
     { name = "mcp", specifier = ">=2.3.0,<3.0.0" },
     { name = "medulla", specifier = "==3.3.5", index = "https://pypi.org/simple" },
-    { name = "meristem", specifier = ">=6.1.2,<7.0.0" },
+    { name = "meristem", specifier = ">=6.0.0,<7.0.0" },
     { name = "msgpack", specifier = ">=1.2.4" },
     { name = "mypy", marker = "extra == 'test'", specifier = ">=2.4.1" },
     { name = "neonize", marker = "extra == 'messaging-whatsapp'", specifier = ">=0.10.0" },
