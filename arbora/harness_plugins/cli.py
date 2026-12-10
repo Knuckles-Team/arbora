@@ -505,21 +505,23 @@ def package_name(harness: str) -> str:
 
 
 #: How each harness installs its package from the registry (ARBORA-HARNESS-PLUGINS-R020.3).
-PACKAGE_INSTALL = {
-    "claude-code": (
-        "Install it through a marketplace that lists the package with an `npm` source, for\n"
-        "example a directory holding `.claude-plugin/marketplace.json`:\n\n"
-        "```json\n"
-        '{{"name": "arbora", "owner": {{"name": "arbora"}}, "plugins": [{{"name": "arbora",\n'
-        ' "source": {{"source": "npm", "package": "{package}"}}}}]}}\n'
-        "```\n\n"
-        "```bash\n"
-        "claude plugin marketplace add ./arbora-marketplace\n"
-        "claude plugin install arbora@arbora\n"
-        "```"
-    ),
-    "opencode": ("```bash\nopencode plugin add {package}\n```"),
-}
+PACKAGE_INSTALL = MappingProxyType(
+    {
+        "claude-code": (
+            "Install it through a marketplace that lists the package with an `npm` source, for\n"
+            "example a directory holding `.claude-plugin/marketplace.json`:\n\n"
+            "```json\n"
+            '{{"name": "arbora", "owner": {{"name": "arbora"}}, "plugins": [{{"name": "arbora",\n'
+            ' "source": {{"source": "npm", "package": "{package}"}}}}]}}\n'
+            "```\n\n"
+            "```bash\n"
+            "claude plugin marketplace add ./arbora-marketplace\n"
+            "claude plugin install arbora@arbora\n"
+            "```"
+        ),
+        "opencode": ("```bash\nopencode plugin add {package}\n```"),
+    }
+)
 
 
 def package_readme(harness: str) -> str:

@@ -1,31 +1,29 @@
-"""The served namespace listing and its bounds (ARBORA-CATALOG-PROJECTION R001.2/R002/R007/R007.1).
+"""The console listing over the served catalog and its bounds (ARBORA-CATALOG-PROJECTION R001.2/R002/R007/R007.1).
 
-L2: these tests drive ``catalog.projection.list`` through the real invoke
-pipeline over the synthetic fleet catalog of
-:mod:`tests.api._catalog_projection_support`. Each test states the catalog
+L2: these tests run the real ``arbora tools list`` against the served app over
+the synthetic fleet catalog of :mod:`tests.api._catalog_projection_support`.
+The projection has no operation of its own: the console reads the served
+``fleet.catalog.list`` and projects its page. Each test states the catalog
 universe it drives (members, kinds, item counts), and the empty-universe rule
 holds: a test that asserts a listing refuses a vacuous pass, and an empty
-reachable catalog answers a valid empty list only for a discovery-scoped caller
-(R002).
-
-Universe of the listing tests: one member ``m`` serving four tools (R002), or a
-universe at the page cap plus one (R007/R007.1). The registration test asserts
-the served declaration itself.
+reachable catalog answers a valid empty listing only for a discovery-scoped
+caller (R002).
 """
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
 
 import pytest
 
-from arbora.api.registry import Effect, Surface, Verb
 from tests.api._catalog_projection_support import (
-    listing,
+    console_list,
     projection_harness,
     resource_item,
+    served_app,
     tool_item,
 )
+from tests.client._stub_transport import StubTransport, identity_reader
 
 # spec: ARBORA-CATALOG-PROJECTION-R001.2
 # spec: ARBORA-CATALOG-PROJECTION-R002
@@ -33,107 +31,104 @@ from tests.api._catalog_projection_support import (
 # spec: ARBORA-CATALOG-PROJECTION-R007.1
 
 
-def _page(result: Any) -> dict[str, Any]:
-    """The served page value of a successful listing outcome."""
-    assert result.code == "OK", (result.code, getattr(result, "details", None))
-    value = result.value
-    return value["value"] if isinstance(value, dict) and "value" in value else value
+def _paths(out: str) -> list[str]:
+    return [line.split("\t")[0] for line in out.splitlines() if line]
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R001.2")
-async def test_projection_op_is_registered_with_discover_scope() -> None:
-    """The registry carries the op with discover scope; the console reaches the client."""
-    import arbora.client.tools_cli as tools_cli
+def test_the_listing_reads_the_served_catalog_with_no_operation_of_its_own() -> None:
+    """The registry carries no projection op or route; ``list`` reads ``fleet.catalog.list``."""
     from arbora.api.ops.registry_factory import get_registry
+    from arbora.client import tools_cli
 
     registry = get_registry()
-    op = registry.get("catalog.projection.list")
-    assert op is not None, "catalog.projection.list is not registered"
-    assert op.verb is Verb.FIND
-    assert op.effect is Effect.READ
-    assert "mcp:discover" in op.scopes
-    assert Surface.MCP in op.surfaces and Surface.HTTP in op.surfaces
-    assert op.http is not None
-    assert op.http.method == "GET"
-    assert op.http.path == "/api/v1/catalog/projection"
-
-    # The console tools branch dispatches to the client module.
-    assert callable(tools_cli.main)
-
-    # Known-bad: a registration without the discover scope is not this op.
-    bad = op.model_copy(update={"scopes": frozenset()})
-    assert "mcp:discover" not in bad.scopes
+    # Known-bad: a separate projection operation or route is a second listing.
+    assert registry.get("catalog.projection.list") is None
+    assert all(
+        op.http is None or op.http.path != "/api/v1/catalog/projection"
+        for op in registry
+    )
+    stub = StubTransport(
+        {"fleet.catalog.list": {"items": [], "next_cursor": None, "servers": []}}
+    )
+    assert tools_cli.main(["list"], transport=stub, read=identity_reader()) == 0
+    assert [call[0] for call in stub.calls] == ["fleet.catalog.list"]
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R002")
-async def test_listing_is_live_and_bounds_refuse() -> None:
+def test_listing_is_live_and_bounds_refuse() -> None:
     """The listing reads the current catalog; an unreachable catalog refuses."""
     # Universe: one member ``m``, four tools.
     items = [tool_item("m", n) for n in ("a", "b", "c", "d")]
-    state = await projection_harness(items)
+    state = asyncio.run(projection_harness(items))
+    app = served_app(state)
 
-    first = _page(await listing(state, state.caller, limit=50))
-    assert [row["name"] for row in first["items"]] == ["a", "b", "c", "d"]
-    assert all(row["member"] == "m" for row in first["items"])
+    code, first, _ = console_list(app)
+    assert code == 0
+    assert _paths(first) == ["m/tool/a", "m/tool/b", "m/tool/c", "m/tool/d"]
 
     # A catalog change is visible at the next listing: no refresh step.
     state.items.append(tool_item("m", "e"))
-    second = _page(await listing(state, state.caller, limit=50))
-    assert [row["name"] for row in second["items"]] == ["a", "b", "c", "d", "e"]
+    code, second, _ = console_list(app)
+    assert code == 0
+    assert _paths(second) == [*_paths(first), "m/tool/e"]
 
-    # Known-bad: a cached first read served twice would miss the change.
-    assert len(first["items"]) != len(second["items"])
+    # An unreachable catalog refuses UNAVAILABLE (exit 4) and never answers empty.
+    unreachable = asyncio.run(projection_harness(items, reachable=False))
+    code, out, err = console_list(served_app(unreachable))
+    assert code == 4
+    assert out == ""
+    assert "UNAVAILABLE" in err
 
-    # An unreachable catalog refuses UNAVAILABLE and never answers empty.
-    unreachable = await projection_harness(items, reachable=False)
-    refused = await listing(unreachable, unreachable.caller, limit=50)
-    assert refused.code == "UNAVAILABLE"
-
-    # An empty reachable catalog answers a valid empty list (discovery-scoped caller).
-    empty_state = await projection_harness([])
-    empty = _page(await listing(empty_state, empty_state.caller, limit=50))
-    assert empty["items"] == []
-    assert empty["truncated"] is False
+    # An empty reachable catalog lists nothing and succeeds (discovery-scoped caller).
+    empty = asyncio.run(projection_harness([]))
+    code, out, err = console_list(served_app(empty))
+    assert (code, out, err) == (0, "", "")
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R007")
-async def test_bounds_refuse_at_the_served_route() -> None:
-    """At-cap listing succeeds; over-cap refuses; truncation is flagged."""
-    # Universe: a fixture at the page cap (100) plus one (101).
-    at_cap = [tool_item("m", f"tool-{i:03d}") for i in range(100)]
-    state = await projection_harness(at_cap)
+def test_bounds_refuse_at_the_served_route() -> None:
+    """An over-bound limit is a usage error; a fuller catalog names its continuation."""
+    # Universe: one member serving the page limit plus one tool (5 + 1).
+    items = [tool_item("m", f"tool-{i}") for i in range(6)]
+    state = asyncio.run(projection_harness(items))
+    app = served_app(state)
 
-    full = _page(await listing(state, state.caller, limit=100))
-    assert len(full["items"]) == 100
+    # Over the served bound (FleetCatalogParams.limit le=100): usage error, no call.
+    code, out, _ = console_list(app, "--limit", "101")
+    assert (code, out) == (2, "")
+    assert state.dispatches == []
 
-    # Over-cap refuses with a typed refusal, never a silent page.
-    over = await listing(state, state.caller, limit=101)
-    assert over.code == "INVALID_ARGUMENT"
-
-    # Truncation, when present, is flagged: a context budget below the limit.
-    shrunk = _page(
-        await listing(state, state.caller, limit=50, context_budget_tokens=256)
-    )
-    assert shrunk["truncated"] is True
-    assert len(shrunk["items"]) < 50
+    code, out, err = console_list(app, "--limit", "5")
+    assert code == 0
+    assert len(_paths(out)) == 5
+    assert err.startswith("next_cursor: ")
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R007.1")
-async def test_listing_beyond_cap_refuses_not_truncates() -> None:
-    """Known-bad: an over-cap listing fails, it does not shrink into a silent page."""
-    # Universe: one member, a handful of items; the cap is the page limit.
+def test_listing_beyond_cap_refuses_not_truncates() -> None:
+    """Known-bad: a page with more items behind it never ends silently."""
+    # Universe: one member, three tools and one resource.
     items = [tool_item("m", n) for n in ("a", "b", "c")] + [resource_item("m", "doc")]
-    state = await projection_harness(items)
+    state = asyncio.run(projection_harness(items))
+    app = served_app(state)
 
-    # A limit beyond the served bound (1..100) refuses; it never truncates.
-    refused = await listing(state, state.caller, limit=101)
-    assert refused.code == "INVALID_ARGUMENT"
-    assert "limit" in str(getattr(refused, "details", {}))
+    code, page_one, err = console_list(app, "--limit", "2")
+    assert code == 0
+    cursor = err.removeprefix("next_cursor: ").strip()
+    assert cursor, "a page with more items behind it must name its continuation"
 
-    # A zero or negative limit refuses too.
-    below = await listing(state, state.caller, limit=0)
-    assert below.code == "INVALID_ARGUMENT"
+    # The continuation reads the rest; together the pages are the whole universe.
+    code, page_two, err = console_list(app, "--limit", "2", "--cursor", cursor)
+    assert code == 0
+    assert err == ""
+    assert sorted(_paths(page_one) + _paths(page_two)) == [
+        "m/resource/doc",
+        "m/tool/a",
+        "m/tool/b",
+        "m/tool/c",
+    ]
 
-    # A cursor beyond the declared bound refuses.
-    long_cursor = await listing(state, state.caller, limit=50, cursor="x" * 1025)
-    assert long_cursor.code == "INVALID_ARGUMENT"
+    # A zero limit and a cursor beyond the served bound are usage errors.
+    assert console_list(app, "--limit", "0")[0] == 2
+    assert console_list(app, "--cursor", "x" * 1025)[0] == 2

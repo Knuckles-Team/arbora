@@ -20,15 +20,15 @@ import pytest
 
 from arbora.client import tools_cli
 from arbora.client.http import OperationError
-from tests.client._stub_transport import StubTransport
+from arbora.core import environment
+from tests.client._stub_transport import StubTransport, identity_reader
 
 # spec: ARBORA-CATALOG-PROJECTION-R004.2
 
 
 @pytest.fixture
 def configured(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ARBORA_URL", "https://served.example")
-    monkeypatch.setenv("ARBORA_TOKEN", "fixture-token")
+    monkeypatch.setattr(environment, "read_env", identity_reader())
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R004.2")
@@ -45,8 +45,6 @@ def test_the_reader_touches_only_the_declared_accessor(
     configured: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Known-bad: a second credential path fails — only the accessor is read."""
-    import arbora.core.environment as environment
-
     recorded: list[str] = []
     real_read = environment.read_env
 
@@ -68,7 +66,7 @@ def test_the_transport_is_built_from_the_existing_bearer(
 ) -> None:
     # The real HttpTransport is constructed with the bearer from the identity path.
     built: list[tuple[str, str]] = []
-    stub = StubTransport({"catalog.projection.list": {"items": []}})
+    stub = StubTransport({"fleet.catalog.list": {"items": []}})
 
     def factory(base_url: str, token: str, timeout_s: float = 330.0) -> StubTransport:
         built.append((base_url, token))
@@ -83,9 +81,12 @@ def test_the_transport_is_built_from_the_existing_bearer(
 def test_a_missing_token_exits_three_with_zero_transport_calls(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("ARBORA_URL", "https://served.example")
-    monkeypatch.delenv("ARBORA_TOKEN", raising=False)
-    stub = StubTransport({"catalog.projection.list": {"items": []}})
+    monkeypatch.setattr(
+        environment,
+        "read_env",
+        identity_reader({"ARBORA_URL": "https://served.example"}),
+    )
+    stub = StubTransport({"fleet.catalog.list": {"items": []}})
     assert tools_cli.main(["list"], transport=stub) == 3
     # An auth failure makes zero transport calls.
     assert stub.calls == []
@@ -95,5 +96,5 @@ def test_a_missing_token_exits_three_with_zero_transport_calls(
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R004.2")
 def test_served_auth_codes_map_to_exit_three(configured: None) -> None:
     for code in ("UNAUTHENTICATED", "SCOPE_REQUIRED"):
-        stub = StubTransport(errors={"catalog.projection.list": OperationError(code)})
+        stub = StubTransport(errors={"fleet.catalog.list": OperationError(code)})
         assert tools_cli.main(["list"], transport=stub) == 3

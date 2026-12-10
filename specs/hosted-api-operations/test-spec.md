@@ -342,6 +342,7 @@ The failing real-boot assertion remains unchanged until the hosted serving path 
 - `ARBORA-OPS-R009.8`: Test: `tests/api/test_operator_hooks.py::test_output_hook_redacts_and_rejects_and_replay_matches` (served: HTTP and MCP) asserts the replayed response equals the hooked response.
 - `ARBORA-OPS-R009.9`: Test: `tests/api/test_operator_hooks.py::test_timeout_error_and_unknown_decision_reject_with_hook_failed` (served) and `::test_decisions_are_recorded_without_matched_text` (served). Hot-path proof: `tests/api/test_operator_hooks.py::test_two_hooks_through_http_and_mcp` enters through the HTTP route and the MCP tool.
 - `ARBORA-OPS-R009.10`: Test: `tests/architecture/test_replay_owner_coverage.py::test_every_write_operation_declares_a_replay_owner` and `::test_the_check_flags_an_operation_that_loses_its_owner`.
+- `ARBORA-OPS-R009.11`: Test: `tests/test_served_operation_api.py::test_a_served_task_list_denied_by_the_engine_answers_access_denied_not_internal`.
 - `ARBORA-OPS-R024.7`: Test: `tests/api/test_preferences_served.py::test_preferences_round_trip_isolate_principals_and_conflict` (served: HTTP, recording engine).
 - `ARBORA-OPS-R024.6`: Test: `tests/api/test_participant_ops_served.py::test_derivation_status_reaches_the_engine` (served: HTTP and MCP, loopback engine).
 - `ARBORA-OPS-R897`: Satisfied only when every child is satisfied. Root journey: `tests/api/test_participant_ops_served.py::test_participant_memory_journey` (served: HTTP and MCP).
@@ -715,3 +716,4 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R990.1` | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | n/a: one engine KV write | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | n/a: a new record namespace |
 | `ARBORA-OPS-R990.2` | ARBORA-OPS-R990.2 | ARBORA-OPS-R990.1 | ARBORA-OPS-R990.1 | n/a: one engine KV write | ARBORA-OPS-R990.2 | n/a: one record | ARBORA-OPS-R990.2 | n/a: a new record namespace |
 | `ARBORA-OPS-R990.3` | n/a: no caller input | ARBORA-OPS-R990.3 | n/a: each send is independent | ARBORA-OPS-R990.3 | ARBORA-OPS-R990.3 | ARBORA-OPS-R990.3 | ARBORA-OPS-R990.3 | n/a: sending is off until configured |
+| `ARBORA-OPS-R009.11` | n/a: no-input | n/a: engine-refusal-is-the-input | n/a: read-only | ARBORA-OPS-R009.11 | n/a: refusal-is-terminal | n/a: no-new-limit | ARBORA-OPS-R009.11 | n/a: no-wire-change |

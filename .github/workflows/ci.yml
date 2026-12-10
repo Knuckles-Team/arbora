@@ -230,7 +230,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          uvx --from pre-commit==4.6.0 pre-commit run --config "$PINNED_PRECOMMIT" ste-staged --from-ref "$PRE_COMMIT_FROM_REF" --to-ref HEAD
+          uvx --from "git+https://github.com/Knuckles-Team/pipelines@${PIPELINES_REF}" pipelines-hook ste-staged --base-ref "$PRE_COMMIT_FROM_REF"
 
       - name: Sync test environment
         if: needs.changes.outputs.scope != 'spec'

@@ -151,11 +151,9 @@ async def _read_back(context: Any, cell_id: str) -> dict[str, int]:
         from arbora.api.ops.engine_calls import unavailable
 
         raise unavailable("the engine reports no capacity cell for the resource")
-    held = sum(
-        int(lease["amount"])
-        for lease in status.get("leases") or ()
-        if str(lease.get("state")) in {"granted", "running"}
-    )
+    from arbora.core.capacity_leases import held_amount
+
+    held = held_amount(status.get("leases"))
     capacity = int(cells[0]["capacity"])
     return {"capacity": capacity, "headroom": max(capacity - held, 0)}
 

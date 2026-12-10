@@ -14,11 +14,13 @@ The codec's own verdicts (``ONTOLOGY_CODEC_INVALID``,
 codes pass through unchanged, and the codec's loss report is returned exactly
 as the codec produced it.
 
-Calling convention of the SDK codec (the SDK module is in flight, so this is
-the contract arbora codes against and the test doubles honour):
-``from_portable(document)`` answers a conversion carrying ``ontology_ttl``,
-``shapes_ttl`` and ``loss_report``; ``to_portable(ontology_ttl, shapes_ttl)``
-answers a conversion carrying ``schema`` and ``loss_report``.
+Calling convention of the SDK codec (``scion_sdk/ontology/interchange.py``):
+``from_portable(document, *, lossless=False)`` answers a ``TurtleConversion``
+carrying ``turtle`` and ``loss_report``; ``to_portable(turtle, *,
+lossless=False)`` answers a ``PortableConversion`` carrying ``schema`` (a
+``PortableSchema`` model) and ``loss_report``. The portable form carries the
+ontology only: the import admits no shapes document and the export converts
+the stored ontology Turtle.
 """
 
 from __future__ import annotations
@@ -106,9 +108,8 @@ async def handle_portable_import(
         raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
     request = PortableImportParams.model_validate(dict(params))
     converted = _codec_call(codec.from_portable, request.document)
-    ontology_ttl = _codec_field(converted, "ontology_ttl")
-    shapes_ttl = _codec_field(converted, "shapes_ttl")
-    loss_report = _codec_field(converted, "loss_report")
+    ontology_ttl = _codec_field(converted, "turtle")
+    loss_report = list(_codec_field(converted, "loss_report"))
     if not isinstance(ontology_ttl, str) or not ontology_ttl:
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "the codec produced no ontology Turtle"}
@@ -126,7 +127,7 @@ async def handle_portable_import(
                 "expected_prior_revision": request.expected_prior_revision,
                 "ontology_iri": request.ontology_iri,
                 "ontology_ttl": ontology_ttl,
-                "shapes_ttl": shapes_ttl if isinstance(shapes_ttl, str) else None,
+                "shapes_ttl": None,
                 "version": request.version,
             }
         },
@@ -138,6 +139,20 @@ async def handle_portable_import(
             "loss_report": loss_report,
         }
     }
+
+
+def _stored_turtle(documents: Any) -> str:
+    """The stored ontology Turtle of a schema view; UNAVAILABLE when there is none."""
+    if not isinstance(documents, Mapping):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "the engine returned a malformed schema view"}
+        )
+    turtle = documents.get("ontology_ttl")
+    if not isinstance(turtle, str) or not turtle:
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "the engine holds no ontology Turtle"}
+        )
+    return turtle
 
 
 async def handle_portable_export(
@@ -154,19 +169,12 @@ async def handle_portable_export(
     documents = await engine_send(
         context, "GraphSchemaGet", {"source_id": request.source_id}
     )
-    if not isinstance(documents, Mapping):
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": "the engine returned a malformed schema view"}
-        )
-    conversion = _codec_call(
-        codec.to_portable,
-        documents.get("ontology_ttl"),
-        documents.get("shapes_ttl"),
-    )
+    conversion = _codec_call(codec.to_portable, _stored_turtle(documents))
+    schema = _codec_field(conversion, "schema")
     return {
         "value": {
-            "schema": _codec_field(conversion, "schema"),
-            "loss_report": _codec_field(conversion, "loss_report"),
+            "schema": schema.model_dump(mode="json"),
+            "loss_report": list(_codec_field(conversion, "loss_report")),
         }
     }
 
