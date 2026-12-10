@@ -32,6 +32,11 @@ _PROG_MARKER = "PROGTEXT_MARKER"
 _ARG_MARKER = "ARGVAL_MARKER"
 
 
+def _event_identities(audit: FakeAuditServices) -> list[tuple[str, str, str]]:
+    """Each persisted audit event's operation, principal and tenant, in order."""
+    return [(e["op"], e["principal"], e["tenant"]) for e in audit.events]
+
+
 async def test_each_call_records_privacy_safe_digests() -> None:
     gateway = FakeGateway(
         {
@@ -66,9 +71,15 @@ async def test_each_call_records_privacy_safe_digests() -> None:
         assert record["args"] == ""
         assert record["result"] == ""
     assert value["result"] == [{"value": "alpha"}, {"value": "beta"}]
+    # Each inner call is a governed fleet.call: its own audit event persists
+    # through the pipeline, as the caller, then the run-level event closes.
+    assert _event_identities(audit) == [
+        ("fleet.call", "caller-a", "tenant-a"),
+        ("fleet.call", "caller-a", "tenant-a"),
+        ("execution.run", "caller-a", "tenant-a"),
+    ]
     # The run-level event carries identifiers, never program text or values.
-    assert len(audit.events) == 1
-    event = audit.events[0]
+    event = audit.events[-1]
     assert event["run_id"] == value["run_id"]
     assert event["trace_id"] == value["trace_id"]
     assert event["principal"] == "caller-a"
