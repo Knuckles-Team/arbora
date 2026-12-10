@@ -265,7 +265,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     ``arbora-genesis`` skills ship under ``arbora/skills`` (package data
     found by the SDK directory convention), so the SDK
     registers exactly one skills-directory provider rooted there and nothing
-    else: 29 prompts, the runtime shapes resource and the state-machine ontology
+    else: 46 prompts, the runtime shapes resource and the state-machine ontology
     (ARBORA-IDENTITY-R027.6), which also makes the SDK serve the live
     ``connector://resources`` declaration.
     """
@@ -317,7 +317,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
 
     assert (registration.skills, registration.prompts, registration.resources) == (
         15,
-        29,
+        46,
         2,
     )
     assert sorted(str(r.uri) for r in mcp.resources) == [

@@ -206,3 +206,4 @@
 - [ ] T204 [US1] ARBORA-HOST-R042 One loop owns the engine client at start; background services start after process start-up. Size: S, 1 PR, 2 hours.
 - [ ] T205 [US1] ARBORA-HOST-R043 Host the web app pages at the door origin
 - [ ] T206 [US1] ARBORA-HOST-R043.1 Served operation `surfaces.hosted.list`
+- [ ] T207 [US1] ARBORA-HOST-R044 decide_run answers a named run plan from the engine's decision

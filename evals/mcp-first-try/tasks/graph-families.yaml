@@ -661,3 +661,57 @@ tasks:
     op: tenants.graphs.list
     params_match: {}
   budget: 3
+- id: world-bbox
+  area: graph
+  family: world.bbox
+  prompt: 'Find the assets inside a drawn box on the map. For example: what is inside this box.'
+  expect:
+    kind: op_call
+    op: world.bbox
+    params_match: {}
+  budget: 3
+- id: world-nearby
+  area: graph
+  family: world.nearby
+  prompt: 'Find the assets close to a point on the map. For example: what is near this spot.'
+  expect:
+    kind: op_call
+    op: world.nearby
+    params_match: {}
+  budget: 3
+- id: world-track
+  area: graph
+  family: world.track
+  prompt: 'Follow one asset''s recorded movements. For example: where has this asset been.'
+  expect:
+    kind: op_call
+    op: world.track
+    params_match: {}
+  budget: 3
+- id: world-timeline
+  area: graph
+  family: world.timeline
+  prompt: 'List the happenings inside a time window. For example: what happened between these two times.'
+  expect:
+    kind: op_call
+    op: world.timeline
+    params_match: {}
+  budget: 3
+- id: world-layers
+  area: graph
+  family: world.layers
+  prompt: 'Count the recorded kinds one by one. For example: how many of each kind are held.'
+  expect:
+    kind: op_call
+    op: world.layers.rollup
+    params_match: {}
+  budget: 3
+- id: world-entity
+  area: graph
+  family: world.entity
+  prompt: 'Resolve one identity to its record. For example: find this asset or place by its mark.'
+  expect:
+    kind: op_call
+    op: world.entity.resolve
+    params_match: {}
+  budget: 3
