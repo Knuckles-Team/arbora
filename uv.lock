@@ -9,7 +9,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "meristem", specifier = ">=6.0.0,<7.0.0" }]
+overrides = [{ name = "meristem", specifier = ">=6.1.0,<7.0.0" }]
 
 [[package]]
 name = "aenum"
@@ -409,7 +409,7 @@ requires-dist = [
     { name = "mattermostdriver", marker = "extra == 'messaging-mattermost'", specifier = ">=7.3.2" },
     { name = "mcp", specifier = ">=2.3.0,<3.0.0" },
     { name = "medulla", specifier = "==3.3.5", index = "https://pypi.org/simple" },
-    { name = "meristem", specifier = ">=6.0.0,<7.0.0" },
+    { name = "meristem", specifier = ">=6.1.0,<7.0.0" },
     { name = "msgpack", specifier = ">=1.2.4" },
     { name = "mypy", marker = "extra == 'test'", specifier = ">=2.4.1" },
     { name = "neonize", marker = "extra == 'messaging-whatsapp'", specifier = ">=0.10.0" },
@@ -2442,7 +2442,7 @@ wheels = [
 
 [[package]]
 name = "meristem"
-version = "6.0.2"
+version = "6.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "platformdirs" },
@@ -2451,9 +2451,9 @@ dependencies = [
     { name = "pydantic-ai-slim" },
     { name = "pydantic-graph" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5f/1f/66cf2bd768ef96fc2647629a95cd8a99e98441708d1f4cb0aba3d892e388/meristem-6.0.2.tar.gz", hash = "sha256:9245fd87da87809dab6c60bc6edf271c94277422f83502c1c4c0fe30d72ae1f1", size = 309337, upload-time = "2026-12-03T23:13:51.522Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a1/b5/0d6bed7d5e1ba6904c47e6f7e1b8155d209109345a2eb2d03f1498d2c731/meristem-6.1.0.tar.gz", hash = "sha256:f419c869829bf4d9ccf7353380fccd4125a27106d75286269c3801a22fe33255", size = 316226, upload-time = "2026-12-10T15:22:32.753Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c3/dc/3d2dc316b80605155e40455239f3dcab195fb4a237b560bf9e5115f9e906/meristem-6.0.2-py3-none-any.whl", hash = "sha256:4c2c0ff6c1317dda08818a9c7fc72fef33739a0546a7a49004033efba5a373f0", size = 266089, upload-time = "2026-12-03T23:13:50.438Z" },
+    { url = "https://files.pythonhosted.org/packages/30/05/00e567515b49d7dd1cdca5e6e44050b39770716b12d7016b1ee5153c881e/meristem-6.1.0-py3-none-any.whl", hash = "sha256:defde4dd4824a051a3045edf0518bf1e53eb10614bc18fe1afdbf51422c0b43f", size = 273013, upload-time = "2026-12-10T15:22:31.411Z" },
 ]
 
 [[package]]
@@ -3164,11 +3164,11 @@ wheels = [
 
 [[package]]
 name = "platformdirs"
-version = "4.14.7"
+version = "4.14.10"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a6/2c/ec57eede0db493e61443c76ac7b4d24e94a24050afb3d598bf3678487f75/platformdirs-4.14.7.tar.gz", hash = "sha256:5472257c1cf97a14658af52997011c7e59e4aebf3a24950b973c11b579e1b074", size = 75132, upload-time = "2026-11-17T20:03:32.656Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d5/be/01f40680d6981259c43e296bcd52145da40fdeca1899878df8c744165430/platformdirs-4.14.10.tar.gz", hash = "sha256:4c3da89ceb5c706064290a7c1e38bda618f8efeeecb10b738312a35ed6d9e2f0", size = 88600, upload-time = "2026-12-09T02:06:06.528Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f8/46/3737af9f971f3934794103256d7f1ed6200a62be0c7b7ff09ac4cf6b3422/platformdirs-4.14.7-py3-none-any.whl", hash = "sha256:391513b74707c42335fff3ea17eaac657a7ee9ffcadd809634d34ea594d0122c", size = 89658, upload-time = "2026-11-17T20:03:31.16Z" },
+    { url = "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl", hash = "sha256:07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207", size = 94491, upload-time = "2026-12-09T02:06:04.913Z" },
 ]
 
 [[package]]
