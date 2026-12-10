@@ -157,6 +157,7 @@
 - [ ] T157 ARBORA-HOST-R001.2.1.2 Durable TaskPlan execution bridge.
 - [ ] T158 ARBORA-HOST-R001.2.5 Arbora binds the engine read and write methods to the decision port.
 - [ ] T205 ARBORA-HOST-R001.2.6 Each event loop owns its own engine clients; no client crosses loops.
+- [ ] T206 ARBORA-HOST-R001.2.7 The blocking bridge never chains an engine error onto its loop probe.
 - [ ] T159 ARBORA-HOST-R007.3 Use the `arbora_` prefix for every gateway metric series.
 - [ ] T160 ARBORA-HOST-R031.1 Run admission reserves engine capacity.
 - [ ] T161 ARBORA-HOST-R034 Specialist package install is transactional per provider root and registers catalog nodes.

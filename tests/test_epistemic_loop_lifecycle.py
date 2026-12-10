@@ -233,3 +233,23 @@ def test_a_foreign_running_loop_connects_its_own_client_without_displacing_the_o
 
     asyncio.run(exercise())
     assert len(clients) == 2
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.2.7")
+def test_a_bridged_engine_error_is_not_chained_onto_the_loop_probe() -> None:
+    """ARBORA-HOST-R001.2.7: the log names the engine's error, not the loop probe.
+
+    The bridge ran the request inside the ``except RuntimeError`` of its loop
+    probe, so every engine refusal carried "no running event loop" as its
+    context and read like a loop defect in the deployed door's log.
+    """
+
+    class Refused(RuntimeError):
+        pass
+
+    async def refuse() -> None:
+        raise Refused("ACCESS_DENIED")
+
+    with pytest.raises(Refused) as raised:
+        run_blocking(refuse)
+    assert raised.value.__context__ is None
