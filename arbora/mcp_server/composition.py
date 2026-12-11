@@ -335,13 +335,20 @@ def local_engine_config(settings: RuntimeConfig, **overrides: Any) -> LocalEngin
 
 
 def _anonymous_importer_env() -> dict[str, str]:
-    """Bind Arbora's own content pack import to the explicit no-auth principal."""
+    """Bind Arbora's own content pack import to the explicit no-auth principal.
+
+    The provisioned connector set is runtime-determined — one connector per
+    installed content-declaring package (ARBORA-DEPLOY-R018.9 binds
+    connector-pack import to the no-auth principal) — so the binding is the
+    engine's ``*`` fallback, the same form the deployment path uses, rather
+    than a name enumeration that a newly installed package outgrows.
+    """
     import hashlib
 
     from arbora.security.anonymous import PRINCIPAL
 
     digest = hashlib.sha256(PRINCIPAL.encode()).hexdigest()
-    return {"MEDULLA_CONNECTOR_PACK_IMPORTERS": f"arbora=principal:sha256:{digest}"}
+    return {"MEDULLA_CONNECTOR_PACK_IMPORTERS": f"*=principal:sha256:{digest}"}
 
 
 def _persist_dir(config: LocalEngineConfig) -> Path:
