@@ -46,3 +46,15 @@ uv run pytest tests/api/test_catalog_projection_served.py::test_every_projection
 An out-of-bound limit is a usage error; a listing with more items than one page
 names its continuation cursor; every interaction carries its audit or request
 identity.
+
+## Scenario 5 — mount the catalog (R008)
+
+```bash
+uv run pytest tests/client/test_catalog_view.py tests/client/test_tool_entry.py tests/client/test_catalog_mount.py
+```
+
+The view lists the served census and each member lazily; resource and skill
+files read under a digest check; a tool file runs through `fleet.call`; and a
+hanging member blocks only its own directory. On a host with a FUSE runtime,
+`uv sync --extra fuse` installs the binding and `arbora tools mount <dir>`
+serves the same view.
