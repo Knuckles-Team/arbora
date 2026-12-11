@@ -207,3 +207,4 @@
 - [ ] T205 [US1] ARBORA-HOST-R043 Host the web app pages at the door origin
 - [ ] T206 [US1] ARBORA-HOST-R043.1 Served operation `surfaces.hosted.list`
 - [ ] T207 [US1] ARBORA-HOST-R044 decide_run answers a named run plan from the engine's decision
+- [x] T208 ARBORA-HOST-R008.1007.1 One health collection is bounded by the slowest single probe, never their sum. Evidence: `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`.
