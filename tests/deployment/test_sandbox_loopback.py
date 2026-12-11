@@ -16,6 +16,7 @@ from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
 from tests.deployment._sandbox_support import healthy_probes
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
 
 LISTENERS = ("engine", "serving", "webui")
 WIDE = ["0.0.0.0", "::", "10.0.0.5", "192.168.1.9", "localhost", "example.test", ""]
@@ -182,6 +183,7 @@ def _listen_addresses(inodes: set[str]) -> list[str]:
 
 @pytest.mark.real_boot
 @pytest.mark.spec("ARBORA-DEPLOY-R019.5")
+@pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S)
 def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None:
     """Start the real engine and serving process, then list their open sockets.
 
