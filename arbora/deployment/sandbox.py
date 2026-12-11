@@ -61,6 +61,8 @@ SANDBOX_MODE = "sandbox"
 DEFAULT_WEBUI_PORT = 8080
 #: The sandbox-local configuration directory name, inside the sandbox state directory.
 DEFAULT_CONFIG_DIR = Path("config")
+#: The one action policy file the sandbox renders for its own start-up work.
+ACTION_POLICY_FILENAME = "action_policy.json"
 
 
 def _root(override: str | None) -> Path:
@@ -213,6 +215,10 @@ def render_sandbox(
             "ENABLE_WEB_UI": "true",
             "ARBORA_WEBUI_PORT": str(webui_port),
             "GRAPH_SERVICE_ENDPOINTS": f"tcp://{bind_host}:{engine_port}",
+            # ARBORA-DEPLOY-R019.11: the one policy file ``_start`` writes into
+            # the sandbox config directory before any child starts; the action
+            # policy owner reads it in the serving process and in each one-shot.
+            "ACTION_POLICY_PATH": str(config_dir / ACTION_POLICY_FILENAME),
         },
         "listeners": {
             "engine": f"{bind_host}:{engine_port}",
@@ -451,6 +457,58 @@ def _write_mcp_config(config_dir: Path, profile: SandboxFleetProfile) -> None:
     (config_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": servers}))
 
 
+def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
+    """The policy the sandbox renders for its own start-up work (ARBORA-DEPLOY-R019.11).
+
+    Built from the shipped default policy with exactly three additions: an
+    auto-notify ``connector_pack_import`` rule per declared fixture connector,
+    each carrying the declared fleet size as its rule-level blast-radius target
+    cap so the closed set fits one window, and the two digest-bound start-up
+    publications the serving process runs under the process authority. Every
+    shipped rule, the shipped rate limit, the shipped blast-radius caps of every
+    other kind and the approval-required default tier are kept, so any other
+    kind or target keeps the shipped hold for human approval.
+    """
+    from arbora.access.action_policy import (
+        DEFAULT_POLICY,
+        PACK_IMPORT_KIND,
+        TIER_AUTO_NOTIFY,
+    )
+    from arbora.api.task_plan_schema import COMPONENT_ID, PURPOSE_ID
+    from arbora.deployment.assembly_library import PURPOSE_ID as LIBRARY_PURPOSE_ID
+
+    fleet_size = len(profile.entries)
+    return {
+        **DEFAULT_POLICY,
+        "rules": [
+            *(
+                {
+                    "kind": PACK_IMPORT_KIND,
+                    "target": entry.server,
+                    "tier": TIER_AUTO_NOTIFY,
+                    "blast_radius": {"max_targets": fleet_size, "window_s": 3600},
+                }
+                for entry in profile.entries
+            ),
+            {
+                "kind": PURPOSE_ID,
+                "target": COMPONENT_ID,
+                "tier": TIER_AUTO_NOTIFY,
+            },
+            {"kind": LIBRARY_PURPOSE_ID, "target": "*", "tier": TIER_AUTO_NOTIFY},
+            *DEFAULT_POLICY["rules"],
+        ],
+    }
+
+
+def _write_action_policy(config_dir: Path, profile: SandboxFleetProfile) -> Path:
+    """Write the one policy file (ARBORA-DEPLOY-R019.11) and return its path."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+    path = config_dir / ACTION_POLICY_FILENAME
+    path.write_text(json.dumps(_sandbox_policy(profile)))
+    return path
+
+
 def start_fixture_fleet(
     profile: SandboxFleetProfile,
     config_dir: Path,
@@ -650,6 +708,8 @@ def _start(
         webui_port=ports["webui"],
         config_dir=root / DEFAULT_CONFIG_DIR,
     )
+    # ARBORA-DEPLOY-R019.11: the one policy file exists before any child starts.
+    _write_action_policy(root / DEFAULT_CONFIG_DIR, profile)
     endpoint = engine.ensure(ports["engine"], store, ("--auth-mode", "none"))
     record["address"] = endpoint.address
     _record(state, record)
