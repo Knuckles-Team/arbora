@@ -39,8 +39,20 @@ MAX_BODY_BYTES = 1_048_576
 MAX_KEY_LENGTH = 256
 
 
+def _www_authenticate(resource_metadata: str | None) -> str:
+    """The RFC 6750 challenge; with a document it names the metadata URL."""
+    if not resource_metadata:
+        return "Bearer"
+    return f'Bearer resource_metadata="{resource_metadata}"'
+
+
 def error_response(
-    code: str, *, digest: str, op: str, request_id: str = ""
+    code: str,
+    *,
+    digest: str,
+    op: str,
+    request_id: str = "",
+    resource_metadata: str | None = None,
 ) -> JSONResponse:
     from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 
@@ -53,7 +65,9 @@ def error_response(
     headers = {"Cache-Control": "no-store"}
     if status == 401:
         # RFC 6750 section 3: a 401 names the scheme, as the MCP endpoint does.
-        headers["WWW-Authenticate"] = "Bearer"
+        # With a public base URL configured the challenge also names the RFC
+        # 9728 document of the operation API (ARBORA-IDENTITY-R030.3.1).
+        headers["WWW-Authenticate"] = _www_authenticate(resource_metadata)
     return JSONResponse(envelope, status_code=status, headers=headers)
 
 
@@ -151,6 +165,7 @@ def make_endpoint(
     is_console_request: Callable[[Request, Any], bool] | None = None,
     operation_authority: Any = None,
     derive_key: Callable[[dict[str, Any]], str] | None = None,
+    resource_metadata: str | None = None,
 ) -> Callable[[Request], Awaitable[JSONResponse]]:
     """Return the single handler used by every registered HTTP operation.
 
@@ -179,7 +194,12 @@ def make_endpoint(
             try:
                 await operation_authority.before_invocation(request, caller)
             except HTTPAuthenticationError:
-                return error_response("UNAUTHENTICATED", digest=digest, op=op.id)
+                return error_response(
+                    "UNAUTHENTICATED",
+                    digest=digest,
+                    op=op.id,
+                    resource_metadata=resource_metadata,
+                )
             except IdentityUnavailable:
                 return error_response("UNAVAILABLE", digest=digest, op=op.id)
         with caller_session_scope(caller):
@@ -210,7 +230,10 @@ def make_endpoint(
                     caller = await authenticate(request)
             except HTTPAuthenticationError as refusal:
                 return error_response(
-                    refusal.code, digest=services.registry.digest, op=op.id
+                    refusal.code,
+                    digest=services.registry.digest,
+                    op=op.id,
+                    resource_metadata=resource_metadata,
                 )
             except IdentityUnavailable:
                 return error_response(
