@@ -21,6 +21,8 @@ NONE_RECORDED = "None recorded."
 CORE_NAMESPACE = "https://knuckles-team.github.io/ontology/core#"
 _HOST_PATTERN = r"^[a-z0-9][a-z0-9-]{0,62}$"
 _IRI_PATTERN = r"^urn:machine:(uuid|serial|bmc|host):[0-9a-f]{32}$"
+#: The machine IRI shape, public for the ``after`` cursor of ``inventory.machines.list``.
+MACHINE_IRI_PATTERN = _IRI_PATTERN
 #: A validated host name or machine IRI; anything else is refused before a query.
 MACHINE_PATTERN = f"(?:{_HOST_PATTERN[1:-1]})|(?:{_IRI_PATTERN[1:-1]})"
 

@@ -1,0 +1,191 @@
+{
+  "management": {
+    "controller": {
+      "address": "10.0.1.2",
+      "firmware_version": "1.2",
+      "id": "aa:bb:cc:dd:ee:09",
+      "model": null
+    },
+    "power": "on",
+    "reachable": true,
+    "schema": "inventory-probe-management/v1",
+    "sensors": {
+      "fans": [
+        {
+          "rpm": 4200
+        },
+        {
+          "rpm": 4300
+        }
+      ],
+      "temperatures": [
+        {
+          "celsius": 41
+        },
+        {
+          "celsius": 55
+        }
+      ]
+    },
+    "thermal_critical": false
+  },
+  "membership": {
+    "configured": true,
+    "nodes": [
+      {
+        "addresses": [
+          "10.0.0.1"
+        ],
+        "availability": "active",
+        "disk_pressure": false,
+        "memory_pressure": false,
+        "name": "alpha",
+        "ready": true,
+        "system_uuid": "123e4567-e89b-12d3-a456-426614174000",
+        "workload_count": 3
+      }
+    ],
+    "orchestrator": "kubernetes",
+    "schema": "inventory-probe-membership/v1"
+  },
+  "systems": {
+    "alpha": {
+      "accelerators": [],
+      "load1m": 0.5,
+      "memory_modules": [
+        {
+          "model": null,
+          "serial": null,
+          "size_bytes": 17179869184,
+          "slot": "A1"
+        }
+      ],
+      "memory_total_bytes": 17179869184,
+      "network_bonds": [
+        {
+          "members": [
+            "eth0",
+            "eth1"
+          ],
+          "mode": "802.3ad",
+          "name": "bond0"
+        }
+      ],
+      "network_interfaces": [
+        {
+          "link": "up",
+          "mac": "aa:bb:cc:dd:ee:01",
+          "name": "eth0",
+          "speed_megabits": 1000
+        },
+        {
+          "link": "up",
+          "mac": "aa:bb:cc:dd:ee:02",
+          "name": "eth1",
+          "speed_megabits": 1000
+        }
+      ],
+      "os": {
+        "architecture": "x86_64",
+        "kernel": "6.8",
+        "name": "Linux",
+        "version": "6"
+      },
+      "processors": [
+        {
+          "cores": 8,
+          "model": "X",
+          "socket": 0,
+          "threads": 16
+        }
+      ],
+      "reachable": true,
+      "schema": "inventory-probe-system/v1",
+      "storage_devices": [
+        {
+          "medium": "ssd",
+          "model": null,
+          "name": "sda",
+          "serial": "S1",
+          "size_bytes": 1000,
+          "used_bytes": 250
+        }
+      ],
+      "system": {
+        "manufacturer": "Acme",
+        "model": "R1",
+        "serial": null,
+        "uuid": "123e4567-e89b-12d3-a456-426614174000"
+      }
+    },
+    "beta": {
+      "accelerators": [],
+      "load1m": 0.5,
+      "memory_modules": [
+        {
+          "model": null,
+          "serial": null,
+          "size_bytes": 17179869184,
+          "slot": "A1"
+        }
+      ],
+      "memory_total_bytes": 17179869184,
+      "network_bonds": [
+        {
+          "members": [
+            "eth0",
+            "eth1"
+          ],
+          "mode": "802.3ad",
+          "name": "bond0"
+        }
+      ],
+      "network_interfaces": [
+        {
+          "link": "up",
+          "mac": "aa:bb:cc:dd:ee:01",
+          "name": "eth0",
+          "speed_megabits": 1000
+        },
+        {
+          "link": "up",
+          "mac": "aa:bb:cc:dd:ee:02",
+          "name": "eth1",
+          "speed_megabits": 1000
+        }
+      ],
+      "os": {
+        "architecture": "x86_64",
+        "kernel": "6.8",
+        "name": "Linux",
+        "version": "6"
+      },
+      "processors": [
+        {
+          "cores": 8,
+          "model": "X",
+          "socket": 0,
+          "threads": 16
+        }
+      ],
+      "reachable": true,
+      "schema": "inventory-probe-system/v1",
+      "storage_devices": [
+        {
+          "medium": "ssd",
+          "model": null,
+          "name": "sda",
+          "serial": "S1",
+          "size_bytes": 1000,
+          "used_bytes": 250
+        }
+      ],
+      "system": {
+        "manufacturer": "Acme",
+        "model": "R1",
+        "serial": null,
+        "uuid": "223e4567-e89b-12d3-a456-426614174000"
+      }
+    }
+  }
+}

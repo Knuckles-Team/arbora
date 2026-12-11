@@ -668,7 +668,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R959.11` | Test: `tests/api/test_inventory_ops.py::test_describe_sends_one_validated_query_and_renders`, `::test_describe_refuses_unknown_machine_and_bad_values`. (planned, L2) |
 | `ARBORA-OPS-R959.12` | Test: `tests/gateway/test_inventory_hot_path.py::test_served_build_twice_from_one_snapshot_writes_identical_records` and `::test_served_describe_matches_the_golden_file`. (planned, L2) |
 | `ARBORA-OPS-R916.1` | Test: `tests/api/test_activity_ops_served.py::test_activity_entries_carry_tool_server_outcome_and_duration` (L3). (planned) |
-| `ARBORA-OPS-R959.13` | Test: `tests/inventory/test_observations.py::test_bundle_maps_disk_load_fans_and_temperature_and_omits_missing_fields` (L1). (planned) |
+| `ARBORA-OPS-R959.13` | Test: `tests/inventory/test_observations.py::test_bundle_maps_disk_load_fans_and_temperature_and_omits_missing_fields` (L1). and `::test_two_observations_at_different_times_both_persist`. (planned) |
 | `ARBORA-OPS-R960` | Test: `tests/api/test_observer_events_served.py::test_each_producer_appears_in_events_list` (L3). (planned) |
 | `ARBORA-OPS-R960.1` | Test: `tests/api/test_observer_events_served.py::test_events_list_pages_filters_and_passes_cursor_expired` (L3). (planned) |
 | `ARBORA-OPS-R960.2` | Test: `tests/observer/test_emit.py::test_emit_never_blocks_drops_when_full_and_drains_in_order` (L1). (planned) |
