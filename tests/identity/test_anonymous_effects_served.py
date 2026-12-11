@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from arbora.api.invoke.pipeline_authority import _anonymous_effect
@@ -68,3 +71,35 @@ def test_policy_document_drops_malformed_entries() -> None:
     }
     assert anonymous.effect_policy(document) == (("o", "t", good),)
     assert anonymous.effect_policy({}) == ()
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+def test_effect_policy_reads_the_config_file_document(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # config.json holds flat scalars only, so the ``identity`` key's value is
+    # the JSON-encoded object carrying the operator list.
+    from arbora.core import settings as settings_module
+
+    good = "a" * 64
+    policy = {
+        "anonymous_effect_policy": [
+            {"op_id": "o", "target": "t", "action_digest": good}
+        ]
+    }
+    config_file = tmp_path / "config.json"
+    monkeypatch.setattr(
+        settings_module, "platform_config_file", lambda name: config_file
+    )
+    # The default (no document) denies every effect.
+    assert anonymous.effect_policy() == ()
+    config_file.write_text(json.dumps({"identity": json.dumps(policy)}))
+    assert anonymous.effect_policy() == (("o", "t", good),)
+    # An unparseable identity value admits nothing.
+    config_file.write_text(json.dumps({"identity": "not json"}))
+    assert anonymous.effect_policy() == ()
+    # A non-object identity value admits nothing.
+    config_file.write_text(
+        json.dumps({"identity": json.dumps(["not", "an", "object"])})
+    )
+    assert anonymous.effect_policy() == ()

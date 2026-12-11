@@ -7,6 +7,7 @@ provenance is kept distinct from verified credentials throughout dispatch.
 from __future__ import annotations
 
 import ipaddress
+import json
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -313,6 +314,22 @@ def _policy_entry(entry: Any) -> tuple[str, str, str] | None:
     return (op_id, target, digest) if _DIGEST.fullmatch(digest) else None
 
 
+def _identity_document(document: Any) -> dict[str, Any]:
+    """The ``identity`` value as an object, or an empty object.
+
+    The config document holds flat scalars only, so the ``identity`` key's
+    value is the JSON-encoded object carrying the operator list; a value
+    that is absent, not an object or unparseable yields nothing.
+    """
+    identity = (document or {}).get("identity")
+    if isinstance(identity, str):
+        try:
+            identity = json.loads(identity)
+        except (TypeError, ValueError):
+            return {}
+    return identity if isinstance(identity, dict) else {}
+
+
 def effect_policy(document: Any = None) -> tuple[tuple[str, str, str], ...]:
     """The ``identity.anonymous_effect_policy`` entries; the default (empty) denies all.
 
@@ -324,7 +341,7 @@ def effect_policy(document: Any = None) -> tuple[tuple[str, str, str], ...]:
 
         path = platform_config_file("config.json")
         document = read_config_document(path) if path.is_file() else {}
-    entries = ((document or {}).get("identity") or {}).get(EFFECT_POLICY_KEY) or []
+    entries = _identity_document(document).get(EFFECT_POLICY_KEY) or []
     parsed = (_policy_entry(entry) for entry in entries)
     return tuple(entry for entry in parsed if entry is not None)
 
