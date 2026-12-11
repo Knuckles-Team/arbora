@@ -25,11 +25,17 @@ import msgpack
 import pytest
 
 from arbora.deployment.config_generator import generate_config
-from tests.test_real_boot import _free_port, _listening, _terminate
+from tests.test_real_boot import (
+    HEAVY_BOOT_TEST_TIMEOUT_S,
+    _free_port,
+    _listening,
+    _terminate,
+)
 
 pytestmark = [
     pytest.mark.real_boot,
     pytest.mark.spec("ARBORA-HOST-R001.9.2"),
+    pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
     pytest.mark.skipif(
         not (sys.platform == "linux" and platform.machine() in {"x86_64", "AMD64"}),
         reason="the embedded engine wheel ships linux x86_64 only",
