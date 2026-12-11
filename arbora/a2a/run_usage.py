@@ -113,8 +113,14 @@ async def read_run_usage(
     owner_ref: str,
     owner_graph: str,
 ) -> dict[str, Any]:
-    """Use the existing owner graph's caller-bound GetRunWorkItem surface."""
-    client = engine.graph_compute.for_graph(owner_graph).async_client
+    """Use the owner graph's process-scoped GetRunWorkItem read surface.
+
+    The receipt of the caller's own run is read under the door's process
+    identity scoped to the caller's verified tenant
+    (ARBORA-OPS-R021.4.5.1.2.1); the projection still validates the receipt
+    against the caller's tenant, run and owner before exposing counters.
+    """
+    client = engine.process_read_client(owner_graph)
     value = await client.work_items.get_run(
         tenant=session.tenant, run_id=item["metadata"]["a2a_run_id"]
     )
