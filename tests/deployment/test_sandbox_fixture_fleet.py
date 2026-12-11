@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.error
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -215,16 +216,25 @@ class _FakeReply:
 
 
 def _census(*rows: tuple[str, int], next_cursor: str | None) -> dict[str, Any]:
-    """One served census page: per-server tool counts and the next cursor."""
+    """One served census page: the route envelope around the operation's answer.
+
+    The served route answers ``{"ok": true, "result": <the answer>, "meta": ...}``
+    and the census operation's answer carries ``servers`` and ``next_cursor``
+    under ``value`` — the shape the real sandbox loopback run answered.
+    """
     return {
         "ok": True,
         "result": {
-            "servers": [
-                {"server": server, "surfaces": {"tools": {"count": count}}}
-                for server, count in rows
-            ],
-            "next_cursor": next_cursor,
+            "value": {
+                "items": [],
+                "servers": [
+                    {"server": server, "surfaces": {"tools": {"count": count}}}
+                    for server, count in rows
+                ],
+                "next_cursor": next_cursor,
+            }
         },
+        "meta": {"api_version": "v1"},
     }
 
 
@@ -268,3 +278,64 @@ def test_the_catalog_probe_stops_on_a_cursor_it_has_seen(
     monkeypatch.setattr(sandbox.urllib.request, "urlopen", urlopen)
     assert sandbox._catalog_tools("http://127.0.0.1:1/mcp") == {"fixture-a": 1}
     assert calls == 2
+
+
+def _warming_error(url: str) -> urllib.error.HTTPError:
+    """The served API's typed warm-up refusal, as the real route answers it."""
+    return urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_the_proof_waits_out_a_warming_catalog_before_it_reads_the_census(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    """The one-shot onboarding can finish before the serving catalog does; the proof waits it out."""
+    counts = {f"fixture-{role['key']}": 1 for role in city_manifest()["roles"]}
+    calls = 0
+
+    def warming_then_ready(url: str) -> dict[str, int]:
+        nonlocal calls
+        calls += 1
+        if calls <= 2:
+            raise _warming_error(url)
+        return counts
+
+    summary = sandbox.up(
+        _args(tmp_path / "sandbox"),
+        engine,
+        hold=False,
+        launcher=_Recorder(),
+        probes=healthy_probes(catalog_tools=warming_then_ready, timeout_s=5.0),
+    )
+    assert calls == 3
+    assert len(summary["fleet"]) == 35
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_a_census_never_ready_refuses_every_profile_missing(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    """A census unavailable past the deadline proves no tool: every profile reads missing."""
+    root = tmp_path / "sandbox"
+
+    def never_ready(url: str) -> dict[str, int]:
+        raise _warming_error(url)
+
+    with pytest.raises(SandboxPrincipalRefusal) as refused:
+        sandbox.up(
+            _args(root),
+            engine,
+            hold=False,
+            launcher=_Recorder(),
+            probes=healthy_probes(catalog_tools=never_ready),
+        )
+    assert refused.value.code == "SANDBOX_FLEET_INCOMPLETE"
+    assert str(refused.value).count("(missing)") == 35
+    # The failed start leaves the run Failed, and down removes what was started.
+    assert json.loads((root / "sandbox-run.json").read_text()) == {"state": "Failed"}
+    assert (
+        sandbox.down(
+            _args(root), engine, terminate=lambda pid: None, proof=NOTHING_REMAINS
+        )
+        is True
+    )
