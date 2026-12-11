@@ -63,7 +63,7 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **FR-008**: The host reports once, at startup, whether the code step can run, so a host without its sandbox says so in health output rather than failing each call. Rows: `ARBORA-PTE-R008`.
 - **FR-009**: A running program can search the caller's tools through the same door without widening its run. Rows: `ARBORA-PTE-R009`.
 - **FR-010**: An operator can compare one composed run with the same calls made one by one, for tokens and latency. Rows: `ARBORA-PTE-R010`.
-- **FR-011**: The code-mode benchmark measures door round trips and wall time for one program calling several tools in one `execution.run` against sequential `fleet.call` for the same tools; a fan-out driver refuses the comparison. Rows: `ARBORA-PTE-R011`.
+- **FR-011**: The code-mode benchmark measures door round trips and wall time for one program calling several tools in one `execution.run` against sequential `fleet.call` for the same tools; the served `execution.run` request is the registered operation's own params model, validated at the door; a fan-out driver refuses the comparison. Rows: `ARBORA-PTE-R011`.
 
 ## Success Criteria
 
