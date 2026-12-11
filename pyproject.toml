@@ -109,6 +109,11 @@ test = [
     # manifest contract (host-composition-boundary spec, dependency-manifest
     # requirement).
     "setuptools>=84.2.1",
+    # The suite boots real served hosts (the boot fixture and the sandbox
+    # start the served process as a child): the served host's composition
+    # builds its secret store at startup (ARBORA-IDENTITY-R023.3 wiring),
+    # which needs the vault library. Same pin as the vault extra.
+    "hvac>=2.4.0",
 ]
 overstory = [
     "overstory>=3.0.0,<4.0.0",
