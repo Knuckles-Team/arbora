@@ -57,6 +57,18 @@ def _tiny_config() -> dict[str, Any]:
     return config
 
 
+def _ready_once(base_url: str) -> bool:
+    """One readiness read: False on a transient transport error.
+
+    A cold boot can outrun a single readiness read; the loop's deadline
+    decides readiness, not one poll.
+    """
+    try:
+        return httpx.get(f"{base_url}/health/ready", timeout=10).status_code == 200
+    except httpx.TransportError:
+        return False
+
+
 @pytest.fixture(scope="module")
 def tiny_host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     root = tmp_path_factory.mktemp("tiny-boot")
@@ -113,10 +125,8 @@ def tiny_host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
                     "arbora exited during cold boot\n"
                     + (root / "arbora.log").read_text(errors="replace")[-4000:]
                 )
-            if _listening(port):
-                ready = httpx.get(f"{base_url}/health/ready", timeout=10)
-                if ready.status_code == 200:
-                    break
+            if _listening(port) and _ready_once(base_url):
+                break
             time.sleep(2)
         else:
             pytest.fail("the tiny host did not become ready")

@@ -59,6 +59,27 @@ def test_a_failing_probe_is_unhealthy_with_its_reason(failure, health):
     assert check["reason"]
 
 
+@pytest.mark.spec("ARBORA-HOST-R008.1007.1")
+def test_the_health_collection_wall_is_the_slowest_probe_not_the_sum(health):
+    """Two bound probes rendezvous on a barrier; only a concurrent collection
+    passes both through. A collection that waits each probe's bound in turn
+    serialises the pool: the first probe times out on the barrier and reports
+    unhealthy, and the wall-clock cost becomes the sum of the waits."""
+    import threading
+
+    barrier = threading.Barrier(2, timeout=5)
+
+    def rendezvous(_session):
+        barrier.wait()
+        return {"status": "ok"}
+
+    health.probes.bind("engine", rendezvous)
+    health.probes.bind("source_provenance", rendezvous)
+    report = rh.collect_health(health)
+    assert _check(report, "engine")["status"] == "ok"
+    assert _check(report, "source_provenance")["status"] == "ok"
+
+
 def test_readiness_authority_has_one_owner(health):
     owner = rh.claim_readiness_authority(health, "s")
     try:

@@ -650,21 +650,31 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
 )
 
 
-def _run_bounded(
-    name: str, fn: Callable[[], dict[str, Any]], *, timeout: float | None = None
-) -> dict[str, Any]:
-    """Run one check on the shared pool; NEVER let it read as healthy on
-    failure or hang the caller past its wall-clock bound.
-
-    ``timeout`` defaults to ``_CHECK_WALL_TIMEOUT_S``; pass an override (see
-    ``_CHECK_TIMEOUT_OVERRIDES``) for a check whose truthful worst case is
-    documented to exceed the generic default.
-    """
+def _submit_check(
+    fn: Callable[[], dict[str, Any]], timeout: float | None
+) -> tuple[Future, float, float]:
+    """Submit one check to the shared pool; return its future, bound and start."""
     bound = _CHECK_WALL_TIMEOUT_S if timeout is None else timeout
     started = time.monotonic()
     future: Future = _EXECUTOR.submit(carry_errors(fn))
+    return future, bound, started
+
+
+def _finish_check(
+    future: Future, name: str, bound: float, started: float, deadline: float
+) -> dict[str, Any]:
+    """Collect one submitted check; NEVER let it read as healthy on failure.
+
+    The wait is capped by the check's own bound AND by the collection's
+    shared ``deadline``: a check unfinished at the deadline has by
+    definition run past its own bound, so it reports unhealthy with that
+    reason. A collection that waits each bound in turn serialises the pool
+    and turns its wall-clock cost into the sum of the bounds instead of
+    the slowest single check (ARBORA-HOST-R008.1007.1).
+    """
+    wait = min(bound, max(deadline - time.monotonic(), 0.0))
     try:
-        result = future.result(timeout=bound)
+        result = future.result(timeout=wait)
     except _FutureTimeoutError:
         result = _unhealthy(name, f"probe exceeded its {bound:.1f}s bound")
     except Exception as exc:
@@ -678,6 +688,20 @@ def _run_bounded(
     return result
 
 
+def _run_bounded(
+    name: str, fn: Callable[[], dict[str, Any]], *, timeout: float | None = None
+) -> dict[str, Any]:
+    """Run one check on the shared pool; NEVER let it read as healthy on
+    failure or hang the caller past its wall-clock bound.
+
+    ``timeout`` defaults to ``_CHECK_WALL_TIMEOUT_S``; pass an override (see
+    ``_CHECK_TIMEOUT_OVERRIDES``) for a check whose truthful worst case is
+    documented to exceed the generic default.
+    """
+    future, bound, started = _submit_check(fn, timeout)
+    return _finish_check(future, name, bound, started, started + bound)
+
+
 def _health_config(health: HealthState) -> Any:
     """The settings the in-process checks read."""
     from types import SimpleNamespace
@@ -689,6 +713,31 @@ def _health_config(health: HealthState) -> Any:
         kafka_bootstrap_servers=read_env("KAFKA_BOOTSTRAP_SERVERS"),
         continuous_stardog_mirror=read_env("CONTINUOUS_STARDOG_MIRROR"),
     )
+
+
+def _collect_checks(cfg: Any) -> list[dict[str, Any]]:
+    """Submit every check before waiting on any result, under one shared
+    deadline.
+
+    Every check is submitted to the bounded pool BEFORE any result is
+    waited on, and one collection shares the deadline of the slowest
+    probe's bound: the pool runs the checks concurrently, so the
+    wall-clock cost of one collection is the slowest single check, never
+    their sum (ARBORA-HOST-R008.1007.1).
+    """
+
+    def _bind(fn: Callable[[Any], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
+        return lambda: fn(cfg)
+
+    submitted = [
+        (name, _submit_check(_bind(fn), _CHECK_TIMEOUT_OVERRIDES.get(name)))
+        for name, fn in _CHECKS
+    ]
+    deadline = time.monotonic() + max(bound for _, (_, bound, _) in submitted)
+    return [
+        _finish_check(future, name, bound, started, deadline)
+        for name, (future, bound, started) in submitted
+    ]
 
 
 def collect_health(health: HealthState) -> HealthReport:
@@ -735,13 +784,7 @@ def collect_health(health: HealthState) -> HealthReport:
             generated_at=_now_iso(),
         )
 
-    def _bind(fn: Callable[[Any], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
-        return lambda: fn(cfg)
-
-    checks = [
-        _run_bounded(name, _bind(fn), timeout=_CHECK_TIMEOUT_OVERRIDES.get(name))
-        for name, fn in _CHECKS
-    ]
+    checks = _collect_checks(cfg)
     overall = (
         "unhealthy" if any(c["status"] == "unhealthy" for c in checks) else "healthy"
     )
