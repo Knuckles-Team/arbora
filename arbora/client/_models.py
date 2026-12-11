@@ -25,3 +25,14 @@ def registry_digest() -> str:
 def schema_for(op_id: OperationId) -> dict:
     op = _registry()[1][op_id]
     return {field: op[field] for field in ("params", "result")}
+
+
+def effect_of(op_id: OperationId) -> str:
+    """The effect the registry declares for one operation id.
+
+    ARBORA-CATALOG-PROJECTION-R008.4: the mounted view reads the effect the
+    registry declares for the operation a file's action enters from this one
+    lookup, beside :func:`schema_for`; no copied effect table.
+    """
+    op = _registry()[1][op_id]
+    return str(op["effect"])
