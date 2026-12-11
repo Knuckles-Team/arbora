@@ -2,9 +2,24 @@
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-10
+
+### Added
+
+- The world-query family serves over the geospatial world model: viewport and usage queries, a query workspace over the stored-query methods, and schema reads with query budgets and steward-gated curation.
+- The built-in agent catalog ships, so a fresh install names the agents it can run.
+- Harness plugins package for npm and publish with the release; the published packages reach a deployed door by URL setting, and the local stdio door runs as the principal the harness signed in with.
+
 ### Changed
 
-- Pins medulla 3.3.4 and scion-sdk 0.11.3. The state-machine ontology and shapes use the engine's ontology IRI base, and prompts are packed as canonical blueprints, so a fresh store admits everything Arbora provisions. The engine publishes no Windows wheel from 3.3.4, so the install smoke test drops its Windows leg.
+- Pins medulla 3.3.5 and scion-sdk 0.15 or later. The harness floor stays on the 6.0 line; the lock resolves meristem 6.0.2.
+- The served catalog projects client-side; the catalog view and its cache are retired.
+
+### Fixed
+
+- Each event loop owns its own engine client, so concurrent loops no longer share one connection.
+- Logged tracebacks redact exception text and drop source lines as well as messages.
+- The output redactor masks secrets instead of usage counters, a sensitive token reference declares no default, and the lease runner declares its child spawn to the security scan.
 
 ## [0.1.11] - 2026-11-19
 
