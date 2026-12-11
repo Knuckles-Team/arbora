@@ -16,6 +16,7 @@ Every assertion runs against the landed code and reports a pass/fail result. Eac
 | T-008 | `ARBORA-PTE-R008` | Unit/integration | The runtime health report over a bound `code_step` probe (`tests/test_execution_run_probe.py`); a layer probe that names `netns`, one that names nothing, one that raises. | `UNAVAILABLE` naming `netns`, probed once across two reads; available; never available on a raise; liveness never fails. |  |
 | T-009 | `ARBORA-PTE-R009` | Integration | A program calling `find_tools` through the real invoke pipeline (`tests/test_execution_run_find.py`); a caller with and one without the discovery scope; a cap of one. | Matches marked callable only within the run; an outside tool refuses `UNKNOWN_TOOL`; no scope refuses `SCOPE_REQUIRED`; past the cap `RESOURCE_LIMIT`. |  |
 | T-010 | `ARBORA-PTE-R010` | Integration | Five read calls through the real invoke pipeline both ways (`tests/evals/test_composition_bench.py`, planned); an injected clock. | Five sequential round trips against one composed; tokens and latencies per side. |  |
+| T-011 | `ARBORA-PTE-R011` | Contract | The code-mode benchmark (`tests/test_execution_run_benchmark.py`); one stubbed door answering a fixed latency per served call; a program of four tool calls; the sequential side enters through the production client invoke path. | Code mode answers the door exactly once, sequential mode one per tool call; the round-trip ratio equals the program's tool count; the code-mode wall time is below the sequential wall time. Known-bad: a fan-out driver making one door call per tool refuses the comparison; an empty program refuses. The benchmark stubs the door only and never production code. |  |
 
 ## Negative and boundary cases
 
@@ -30,6 +31,6 @@ Every assertion runs against the landed code and reports a pass/fail result. Eac
 
 ## Quality and release proof
 
-- Focused tests: `uv run pytest tests/test_execution_run_operation.py tests/test_execution_run_admission.py tests/test_execution_run_audit.py tests/test_execution_run_budgets.py tests/test_execution_run_effects.py tests/test_execution_run_isolation.py` (planned).
+- Focused tests: `uv run pytest tests/test_execution_run_operation.py tests/test_execution_run_admission.py tests/test_execution_run_audit.py tests/test_execution_run_budgets.py tests/test_execution_run_effects.py tests/test_execution_run_isolation.py` (planned). The benchmark proof runs today: `uv run pytest tests/test_execution_run_benchmark.py`.
 - Repository gates: `python3 scripts/check_public_specs.py`, `uvx --from pre-commit==4.6.0 pre-commit run --files <paths>` (commit stage), `pre-commit run --hook-stage pre-push`, and the pipelines `spec` group; no suppression, whitelist or ratchet.
 - Served proof: one composed run of two admitted read tools over MCP `act` and HTTP `POST /api/v1/execution/run` against a deployed runtime, with the per-call audit records and the run identifiers verified; completed acceptance requires this probe against landed code.

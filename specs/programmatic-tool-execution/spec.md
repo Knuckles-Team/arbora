@@ -63,6 +63,7 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **FR-008**: The host reports once, at startup, whether the code step can run, so a host without its sandbox says so in health output rather than failing each call. Rows: `ARBORA-PTE-R008`.
 - **FR-009**: A running program can search the caller's tools through the same door without widening its run. Rows: `ARBORA-PTE-R009`.
 - **FR-010**: An operator can compare one composed run with the same calls made one by one, for tokens and latency. Rows: `ARBORA-PTE-R010`.
+- **FR-011**: The code-mode benchmark measures door round trips and wall time for one program calling several tools in one `execution.run` against sequential `fleet.call` for the same tools; a fan-out driver refuses the comparison. Rows: `ARBORA-PTE-R011`.
 
 ## Success Criteria
 
@@ -75,6 +76,7 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **SC-008**: A host whose code step lacks its own network namespace reports `execution.run` `UNAVAILABLE` in health. Rows: `ARBORA-PTE-R008`.
 - **SC-009**: A program finds only what its caller could find, and finding never widens the run. Rows: `ARBORA-PTE-R009`.
 - **SC-010**: The benchmark reports round trips, tokens and latency for both sides. Rows: `ARBORA-PTE-R010`.
+- **SC-011**: Code mode answers the door once for a program of several tool calls while sequential mode answers once per call; the benchmark measures both round trips and wall time over a stubbed door, and a fan-out driver refuses. Rows: `ARBORA-PTE-R011`.
 
 ## Assumptions
 
@@ -118,3 +120,4 @@ Non-goals: durable engine-backed receipts and replay, per-tenant concurrent-run 
 | FR-008 | `ARBORA-PTE-R008` | plan.md Phase 1 | T-008 |  |
 | FR-009 | `ARBORA-PTE-R009` | plan.md Phase 1 | T-009 |  |
 | FR-010 | `ARBORA-PTE-R010` | plan.md Phase 1 | T-010 |  |
+| FR-011 | `ARBORA-PTE-R011` | plan.md Phase 1 | T-011 |  |

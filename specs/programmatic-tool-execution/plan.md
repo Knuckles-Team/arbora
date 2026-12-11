@@ -103,3 +103,9 @@ MCP: the `act` verb in `arbora/api/mcp/verbs.py` → the single invoke pipeline 
 ## Cross-repo seams
 
 - `contracts/harness-code-step.md`: arbora `ARBORA-PTE-R006` consumes the harness code step (`MERISTEM-HARNESS-CYCLE-R097`) and its program sandbox (`MERISTEM-HARNESS-CYCLE-R103`). The program runs there, never in arbora; every script call returns through arbora's door. `ARBORA-PTE-R007` carries the run credential to the script through the sandbox's environment allowlist.
+
+### Amendments
+
+#### 2026-12-11 — R011 code-mode benchmark against sequential calls
+
+The family's code-mode benchmark row lands as `ARBORA-PTE-R011`, the next free row ID: this family already names R007 for the run credential and R010 for the operator-facing composition benchmark, and those rows stand. The benchmark compares code mode — one program calling several tools in one `execution.run` — against sequential `fleet.call` for the same tools, measuring the door round trips and the wall time each mode costs over a stubbed door. The benchmark drives the `execution.run` request at the transport boundary and never stubs production code. The sequential side enters through the production client path with its registry-digest check. The benchmark harness lives with its test; no production module is added.
