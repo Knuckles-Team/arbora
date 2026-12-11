@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
+import time
 
 import pytest
 
@@ -12,7 +14,8 @@ from arbora.mcp_server import bootstrap, runtime
 from arbora.mcp_server.host_context import build_host_context
 from arbora.mcp_server.served_engine import EngineHandles
 from arbora.security import request_identity, run_token
-from arbora.security.process_authority import ProcessAuthority
+from arbora.security.actor_context import CredentialLease, LeaseState
+from arbora.security.process_authority import LeaseRenewalAuthority, ProcessAuthority
 
 
 @pytest.mark.spec("ARBORA-HOST-R039.9")
@@ -60,6 +63,44 @@ def test_no_module_holds_process_authority_state() -> None:
     ):
         for name in names:
             assert not hasattr(module, name), f"{module.__name__}.{name}"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.20.1")
+def test_lease_authority_renews_a_near_expiry_lease_once() -> None:
+    now = time.time()
+    # Issued 200 s ago with a 400 s lifetime: the renewal is due right now.
+    near = CredentialLease(int(now) + 200, issued_at=now - 200)
+    # Issued now with a 400 s lifetime: renewal is due in 200 s.
+    live = CredentialLease(int(now) + 400, issued_at=now)
+    renewed: list[str] = []
+
+    class Actor:
+        def __init__(self, lease: object) -> None:
+            self.credential_lease = lease
+
+    class Session:
+        def __init__(self, actor: object) -> None:
+            self.actor = actor
+
+    hook = LeaseRenewalAuthority(
+        Session(Actor(near)), lambda: renewed.append("renewed")
+    )
+    assert hook.credential_lease is near
+    assert hook.near_expiry() is True
+    assert near.state is LeaseState.RENEW_DUE
+    asyncio.run(hook.renew())
+    assert renewed == ["renewed"]
+
+    calm = LeaseRenewalAuthority(Session(Actor(live)), lambda: renewed.append("again"))
+    assert calm.near_expiry() is False
+    assert live.state is LeaseState.LIVE
+    assert renewed == ["renewed"]
+
+    # A session holding no credential lease never nears expiry.
+    ownerless = LeaseRenewalAuthority(Session(object()), lambda: renewed.append("none"))
+    assert ownerless.credential_lease is None
+    assert ownerless.near_expiry() is False
+    assert renewed == ["renewed"]
 
 
 @pytest.mark.spec("ARBORA-HOST-R039.9")

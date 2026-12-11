@@ -659,6 +659,51 @@ def test_bootstrap_passes_the_process_virtual_catalog_to_onboarding(
     assert catalog.scope == (TENANT, GRAPH)
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.20.1")
+def test_service_wires_the_authority_renew_hook_into_the_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The warm-up pass renews the host authority hook it was handed."""
+
+    import asyncio
+    import time
+    from types import SimpleNamespace
+
+    from arbora.security.actor_context import CredentialLease
+    from arbora.security.process_authority import LeaseRenewalAuthority
+
+    seen: list[Any] = []
+    renewed: list[str] = []
+
+    def start(self: FleetOnboardingService) -> object:
+        seen.append(self.onboarding.authority)
+        return object()
+
+    now = time.time()
+    lease = CredentialLease(int(now) + 200, issued_at=now - 200)
+    hook = LeaseRenewalAuthority(
+        SimpleNamespace(actor=SimpleNamespace(credential_lease=lease)),
+        lambda: renewed.append("renewed"),
+    )
+    monkeypatch.setattr(FleetOnboardingService, "start", start)
+    started = start_fleet_onboarding(
+        gateway=GatewayState(),
+        engine=SimpleNamespace(graph_compute=object()),
+        session=_session(),
+        multiplexer=_Mux({}),
+        virtual_catalog=VirtualCatalog(),
+        declarations=Declarations(),
+        action_policies=ActionPolicies(),
+        renew_authority=hook,
+    )
+
+    assert started is not None
+    assert seen == [hook]
+    assert hook.near_expiry() is True
+    asyncio.run(hook.renew())
+    assert renewed == ["renewed"]
+
+
 @pytest.mark.asyncio
 async def test_native_source_approval_missing_stays_pending(
     monkeypatch: pytest.MonkeyPatch,

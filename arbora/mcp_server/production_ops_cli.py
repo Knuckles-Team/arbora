@@ -7,7 +7,7 @@ passes both down (ARBORA-HOST-R038.2).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -40,6 +40,21 @@ class ProcessHost:
             engine = EngineHandles(config=config).served()
             bootstrap._wait_for_engine_materialization(engine)
             yield session, engine
+
+    def renewer(self, session: Any) -> Callable[[], Any]:
+        """The drive that renews the one-shot process credential once (R041.20.1).
+
+        The one-shot process runs no supervisor thread, so a long onboarding
+        pass drives its own renewal through the same refresh path the serving
+        process uses.
+        """
+
+        from arbora.mcp_server import bootstrap
+        from arbora.security.process_authority import ProcessAuthority
+
+        config = RuntimeConfig()
+        authority = ProcessAuthority(JwksCache(config), config=config)
+        return lambda: bootstrap._refresh_process_authority(authority, session)
 
 
 def main(argv: list[str] | None = None) -> int:

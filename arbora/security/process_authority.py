@@ -8,19 +8,61 @@ authorities and no module holds any of them.
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from collections.abc import Callable
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
+from arbora.security.actor_context import LeaseState
 from arbora.security.key_cache import JwksCache
 from arbora.security.run_token import RunTokenSigner, token_secret_from_config
 
-__all__ = ["ProcessAuthority"]
+__all__ = ["LeaseRenewalAuthority", "ProcessAuthority"]
 
 
 def _keys_or_new(keys: JwksCache | None, config: RuntimeConfig) -> JwksCache:
     return keys if keys is not None else JwksCache(config)
+
+
+class LeaseRenewalAuthority:
+    """The renewing hook a long pass holds, backed by the session credential lease.
+
+    ARBORA-FLEET-R041.20.1: :class:`~arbora.fleet.onboarding.FleetOnboarding`
+    renews its authority between imports; this hook speaks that protocol
+    (``near_expiry()`` and ``async renew()``) over the process session's
+    credential lease. ``near_expiry`` ticks the lease through its single
+    clock and reports any state that is not ``Live``; a session holding no
+    lease never nears expiry. ``renew`` drives one renewal through the
+    injected renewer — the host's own refresh path — off the event loop,
+    and never replaces the captured session. A terminal lease is refused by
+    the renewer, which fails closed naming its state.
+    """
+
+    __slots__ = ("_renew", "session")
+
+    def __init__(self, session: Any, renew: Callable[[], Any]) -> None:
+        #: The session whose actor credential lease the pass renews.
+        self.session = session
+        #: Drives one renewal of the session's lease on the host's refresh path.
+        self._renew = renew
+
+    @property
+    def credential_lease(self) -> Any:
+        """The session actor's credential lease, or ``None``."""
+        return getattr(getattr(self.session, "actor", None), "credential_lease", None)
+
+    def near_expiry(self) -> bool:
+        """Whether the lease has left ``Live``; a session with no lease never does."""
+        lease = self.credential_lease
+        if lease is None:
+            return False
+        lease.tick()
+        return lease.state is not LeaseState.LIVE
+
+    async def renew(self) -> None:
+        """Renew the session's lease once, off the event loop."""
+        await asyncio.to_thread(self._renew)
 
 
 class ProcessAuthority:
