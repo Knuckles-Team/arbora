@@ -255,6 +255,12 @@ Hot-path proof for `ARBORA-FLEET-R037`: `tests/fleet/test_job_loads_served.py::t
 | Refusal | `ARBORA-FLEET-R029.1` | `tests/api/test_fleet_effect.py::test_unscoped_search_without_query_is_invalid_argument`: an empty unscoped search raises `INVALID_ARGUMENT` with `field: query`, mapped to HTTP 400, and the gateway never runs. |
 | Admission | `ARBORA-FLEET-R029.1` | `tests/api/test_fleet_effect.py::test_query_browse_or_server_scope_reaches_the_gateway`: a query, `browse: true` or a `servers` filter reaches the gateway. |
 
+## ARBORA-FLEET-R029.2 acceptance
+
+| Case | Row | Proving test and observation |
+|---|---|---|
+| Boundary | `ARBORA-FLEET-R029.2` | `tests/mcp_server/test_agent_control.py::test_the_rlm_operation_is_served_outside_the_tool_table`: the start-up-registered RLM operation is a backing-server tool absent from the tool table and its routes, stays outside the ToolSpec universe, and remains the declared external skill dependency. |
+
 ## ARBORA-FLEET-R015.1 acceptance
 
 | Case | Row | Proving test and observation |

@@ -40,7 +40,15 @@ def register_graph_rlm(
     run_port: AgentRunPort,
     factory: ControlPlaneFactory = compose_run_control_plane,
 ) -> None:
-    """Register the sole retained AU operation from verified injected inputs."""
+    """Register the sole retained AU operation from verified injected inputs.
+
+    The operation is a backing-server tool reached through ``act`` and never
+    enters the host tool table (ARBORA-FLEET-R029.2): the intent router's
+    candidate builder requires a capability descriptor and verb authority for
+    every table member, and the skill-coverage validator keeps declared
+    external dependencies out of the ToolSpec universe. ``tools`` supplies the
+    verified session authority the run needs, not a table membership.
+    """
 
     @mcp.tool(
         name="graph_rlm",
@@ -56,9 +64,6 @@ def register_graph_rlm(
             )
             result = await control_plane.graph_rlm(request)
         return result.model_dump_json()
-
-    tools["graph_rlm"] = graph_rlm
-    tools.bind_route("graph_rlm", "/graph/rlm")
 
 
 __all__ = ["register_graph_rlm"]

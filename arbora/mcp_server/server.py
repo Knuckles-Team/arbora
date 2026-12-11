@@ -677,8 +677,6 @@ def mcp_server(
                 getattr(invocation, "decision_feature_schema", None),
             )
 
-            from arbora.mcp_server.agent_control import register_graph_rlm
-
             graph_compute = host_context.engine.served().graph_compute
 
             def client_for_session(session: Any) -> Any:
@@ -702,17 +700,6 @@ def mcp_server(
 
             background_host = start_host_processes(
                 invocation, host_context.observability.errors
-            )
-
-            from arbora.mcp_server.backing.arbora_surface import backing_server
-
-            # An ``act`` operation on the backing server, not a listed tool.
-            register_graph_rlm(
-                backing_server(mcp),
-                host_context.caches.tools,
-                client_for_session=client_for_session,
-                origins=host_context.runs.origins,
-                run_port=host_context.runs.run_port,
             )
 
             # Self-composing co-services, phase 2: messaging now that a real engine
