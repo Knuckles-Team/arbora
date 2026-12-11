@@ -166,11 +166,11 @@ class FakeClient(FakeEngine):
         raise AssertionError(method)
 
 
-class FakePool:
-    def __init__(self, client: FakeClient) -> None:
+class FakePool[ClientT]:
+    def __init__(self, client: ClientT) -> None:
         self.client = client
 
-    async def connected_client(self, _context: Any, _graph: str) -> FakeClient:
+    async def connected_client(self, _context: Any, _graph: str) -> ClientT:
         return self.client
 
 
