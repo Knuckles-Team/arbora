@@ -1,5 +1,7 @@
 """Refusal tests for the .1 typed models: R004, R006, R007."""
 
+from typing import Any
+
 import pytest
 
 from arbora.identity.admin_console import AdminConsoleTab
@@ -26,10 +28,12 @@ def test_bootstrap_refuses_non_loopback_without_acknowledgment(host: str) -> Non
 @pytest.mark.spec("ARBORA-IDENTITY-R004.1")
 def test_bootstrap_has_no_exposure_acknowledgment_escape() -> None:
     """A non-loopback bind is refused in every case; no setting admits one."""
+    escape: dict[str, Any] = {  # the escape no longer exists
+        "bind_host": "10.0.0.5",
+        "exposure_acknowledged": True,
+    }
     with pytest.raises(TypeError):
-        LoopbackBootstrapPrincipal(  # the escape no longer exists
-            **{"bind_host": "10.0.0.5", "exposure_acknowledged": True}
-        )
+        LoopbackBootstrapPrincipal(**escape)
     assert not hasattr(
         LoopbackBootstrapPrincipal(bind_host="127.0.0.1"), "exposure_acknowledged"
     )
