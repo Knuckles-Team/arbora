@@ -323,3 +323,64 @@ async def test_pass_longer_than_authority_lifetime_renews_between_imports(
     await _onboard_all(onboarding, [ENDPOINT, other], report)
     assert authority.renewals == 1 and report.failed == {}
     assert len(imports) == 2
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.20.1")
+def test_onboard_fleet_wires_the_session_lease_as_the_renew_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The one-shot pass renews its own process credential between imports."""
+
+    import asyncio
+    import time
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from arbora.deployment import production_ops
+    from arbora.fleet import onboarding_capture
+    from arbora.security.actor_context import CredentialLease, LeaseState
+    from arbora.security.process_authority import LeaseRenewalAuthority
+
+    now = time.time()
+    lease = CredentialLease(int(now) + 200, issued_at=now - 200)
+    session = SimpleNamespace(actor=SimpleNamespace(credential_lease=lease))
+    bare = SimpleNamespace(actor=SimpleNamespace(credential_lease=None))
+    renewed: list[Any] = []
+    captured: list[FleetOnboarding] = []
+
+    class Host:
+        def __init__(self, held: Any) -> None:
+            self.held = held
+
+        @contextmanager
+        def open(self):
+            yield self.held, SimpleNamespace()
+
+        def renewer(self, held: Any):
+            return lambda: renewed.append(held)
+
+    async def stub_pass(
+        onboarding: FleetOnboarding, _endpoints: Any, **_kwargs: Any
+    ) -> Any:
+        captured.append(onboarding)
+        return SimpleNamespace(failed={}, as_dict=lambda **_kw: {})
+
+    monkeypatch.setattr(onboarding_module, "onboard_fleet", stub_pass)
+    monkeypatch.setattr(
+        onboarding_capture, "configured_fleet_endpoints", lambda **_kwargs: ()
+    )
+    monkeypatch.setattr(onboarding_capture, "self_served_connectors", lambda: ())
+
+    result = asyncio.run(production_ops._onboard_fleet("", Host(session)))
+    assert result["ok"] is True
+    hook = captured[0].authority
+    assert isinstance(hook, LeaseRenewalAuthority)
+    assert hook.session is session
+    assert hook.near_expiry() is True
+    assert hook.credential_lease.state is LeaseState.RENEW_DUE
+    asyncio.run(hook.renew())
+    assert renewed == [session]
+
+    # A session holding no credential lease constructs without the hook.
+    asyncio.run(production_ops._onboard_fleet("", Host(bare)))
+    assert captured[1].authority is None

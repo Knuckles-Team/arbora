@@ -19,7 +19,7 @@ import socket
 import subprocess  # nosec B404 -- fixed-argv backup/restore binaries
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, redirect_stdout
 from pathlib import Path
 from types import MappingProxyType
@@ -39,9 +39,13 @@ class OneShotHost(Protocol):
 
     ``open`` yields the verified process ``(session, engine)`` for the span of one operation;
     the process that runs the command owns both, so this unit never imports the host.
+    ``renewer`` hands back the drive that renews the process credential once (ARBORA-FLEET-R041.20.1);
+    the host owns the composition the drive needs.
     """
 
     def open(self) -> AbstractContextManager[tuple[Any, Any]]: ...
+
+    def renewer(self, session: Any) -> Callable[[], Any]: ...
 
 
 class ProductionOperationError(RuntimeError):
@@ -458,6 +462,23 @@ async def _provision_semantic_content(
     return {"operation": "provision-semantic-content", "ok": True, **report}
 
 
+def _pass_authority(session: Any, host: OneShotHost) -> Any:
+    """The renewing hook a long pass renews its process credential with.
+
+    ARBORA-FLEET-R041.20.1: a pass outliving the credential lease lifetime
+    renews the one-shot process's own credential before the next import,
+    through the host's refresh drive. A session holding no credential lease
+    constructs without the hook and fails closed per connector exactly as
+    before.
+    """
+
+    from arbora.security.process_authority import LeaseRenewalAuthority
+
+    if getattr(getattr(session, "actor", None), "credential_lease", None) is None:
+        return None
+    return LeaseRenewalAuthority(session, host.renewer(session))
+
+
 async def _onboard_fleet(
     served_url: str,
     host: OneShotHost,
@@ -503,6 +524,7 @@ async def _onboard_fleet(
                 action_policies=ActionPolicies(),
                 allow_mass_withdrawal=allow_mass_withdrawal,
                 release_recorder=ReleaseRecorder(),
+                authority=_pass_authority(session, host),
             ),
             endpoints,
             served_url=served_url,

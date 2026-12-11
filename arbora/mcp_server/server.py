@@ -381,6 +381,8 @@ def _start_catalog_warmup(
         # Register, attest and import each child catalog, then renew leases.
         # A fault logs and retries; it never blocks or stops serving.
         from arbora.fleet.onboarding_service import start_fleet_onboarding
+        from arbora.mcp_server.bootstrap import _refresh_process_authority
+        from arbora.security.process_authority import LeaseRenewalAuthority
 
         with use_actor(session.actor), use_session(session):
             start_fleet_onboarding(
@@ -392,6 +394,11 @@ def _start_catalog_warmup(
                 declarations=fleet_mux.fleet.declarations,
                 action_policies=action_policies,
                 feature_schema=feature_schema,
+                # The pass renews the host's process lease itself when it
+                # nears expiry, instead of waiting on the supervisor (R041.20.1).
+                renew_authority=LeaseRenewalAuthority(
+                    session, lambda: _refresh_process_authority(authority, session)
+                ),
             )
 
     def reestablish() -> None:

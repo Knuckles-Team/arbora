@@ -558,11 +558,15 @@ def start_fleet_onboarding(
     smoke_service: FleetSmokeService | None = None,
     spawn_worker: Callable[[tuple[str, ...]], Any] | None = None,
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
+    renew_authority: Any = None,
 ) -> threading.Thread | None:
     """Start the background onboarding service; never raise into boot.
 
     ``served_url`` defaults to :func:`configured_served_url`. Without it, the
-    self-served registrations renew at their live URL.
+    self-served registrations renew at their live URL. ``renew_authority`` is
+    the host's renewing hook (``near_expiry()`` and ``async renew()``) the
+    long pass renews between imports (ARBORA-FLEET-R041.20.1); without it the
+    pass never renews.
     """
 
     if getattr(engine, "graph_compute", None) is None or multiplexer is None:
@@ -590,6 +594,7 @@ def start_fleet_onboarding(
             definition_admission=ports.definition_admission,
             config=multiplexer.fleet.config,
             release_recorder=ReleaseRecorder(),
+            authority=renew_authority,
         ),
         multiplexer=multiplexer,
         served_url=configured_served_url() if served_url is None else served_url,
