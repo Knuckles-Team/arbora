@@ -192,6 +192,33 @@ def test_health_is_served_without_capabilities(
     assert response.headers["cache-control"] == "no-store"
 
 
+@pytest.mark.spec("ARBORA-HOST-R008.1007.1")
+def test_health_answers_within_its_wall_bound(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gateway liveness twin answers within its wall bound: an overrunning
+    collection reads unhealthy in the body; the liveness status stays 200."""
+    import time
+
+    from arbora.observability import runtime_health
+
+    def overrunning(_health):
+        time.sleep(2.0)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(runtime_health, "collect_health", overrunning)
+    monkeypatch.setattr(runtime_health, "COLLECTION_WALL_TIMEOUT_S", 0.25)
+    started = time.monotonic()
+    response = client.get("/api/dashboard/health")
+    elapsed = time.monotonic() - started
+    assert elapsed < 5.0
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "unhealthy"
+    assert body["checks"][0]["name"] == "collection"
+    assert "wall bound" in body["checks"][0]["reason"]
+
+
 def test_unknown_service_id_shape_is_404(client: TestClient) -> None:
     assert client.get("/api/dashboard/data/..%2Fetc").status_code == 404
 

@@ -135,3 +135,57 @@ def test_readiness_reason_follows_lease_state_with_no_separate_global(health):
     finally:
         health.lease.set(None)
     assert runtime_health.readiness_reason(health) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-HOST-R008.1007.1")
+async def test_a_collection_past_the_route_wall_reports_itself_unhealthy(
+    monkeypatch: pytest.MonkeyPatch, health
+) -> None:
+    """A collection unfinished at the route's wall reports itself truthfully
+    instead of holding the route."""
+    import time
+
+    def overrunning(_health):
+        time.sleep(1.0)
+        return {"status": "healthy", "checks": [], "generated_at": "x"}
+
+    monkeypatch.setattr(rh, "collect_health", overrunning)
+    monkeypatch.setattr(rh, "COLLECTION_WALL_TIMEOUT_S", 0.05)
+    started = time.monotonic()
+    report = await rh.collect_health_async(health)
+    assert time.monotonic() - started < 0.9
+    assert report["status"] == "unhealthy"
+    assert _check(report, "collection")["reason"].endswith("wall bound")
+
+
+@pytest.mark.spec("ARBORA-HOST-R008.1007.1")
+def test_the_readiness_route_answers_within_its_wall_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The served /health/ready answers within its wall bound: an overrunning
+    collection reads not_ready, never a hang."""
+    import time
+
+    from starlette.testclient import TestClient
+
+    from arbora.mcp_server import runtime
+    from arbora.mcp_server.host_context import build_host_context
+
+    def overrunning(_health):
+        time.sleep(2.0)
+        return {"status": "healthy", "checks": [], "generated_at": "x"}
+
+    monkeypatch.setattr(rh, "collect_health", overrunning)
+    monkeypatch.setattr(rh, "COLLECTION_WALL_TIMEOUT_S", 0.25)
+    host = build_host_context()
+    _args, mcp, _middlewares = runtime._build_server(bootstrap=False, host=host)
+    client = TestClient(mcp.http_app())
+    started = time.monotonic()
+    reply = client.get("/health/ready")
+    elapsed = time.monotonic() - started
+    assert elapsed < 5.0
+    assert reply.status_code == 503
+    body = reply.json()
+    assert body["status"] == "not_ready"
+    assert "collection" in body["failing"]

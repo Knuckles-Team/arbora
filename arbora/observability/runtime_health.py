@@ -130,6 +130,14 @@ _CHECK_TIMEOUT_OVERRIDES: Mapping[str, float] = MappingProxyType(
     }
 )
 
+# The wall a route gives one collection: the slowest probe's bound (5.0 s,
+# ``fleet_supervision``) plus scheduling headroom. "/health must never hang"
+# has to hold at the route too, even when the scheduler starves the
+# collector: past this wall a collection reports itself truthfully instead
+# of holding the route (ARBORA-HOST-R008.1007.1). If a probe bound ever
+# rises toward this wall, raise the wall with it.
+COLLECTION_WALL_TIMEOUT_S = 8.0
+
 
 class HealthCheck(TypedDict, total=False):
     """One non-secret, bounded runtime dependency check."""
@@ -805,11 +813,47 @@ async def collect_health_async(health: HealthState) -> HealthReport:
     :func:`asyncio.to_thread`. The reserved collector pool keeps the control
     lane runnable while unrelated blocking work saturates the default pool;
     :func:`collect_health` retains the one truthful implementation and its
-    bounded per-check probe pool.
+    bounded per-check probe pool. The wait itself is bounded by
+    ``COLLECTION_WALL_TIMEOUT_S``: a collection unfinished at that wall
+    reports itself unhealthy with a named reason instead of holding the
+    route (ARBORA-HOST-R008.1007.1).
     """
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(
+    future = loop.run_in_executor(
         _COLLECTOR_EXECUTOR, carry_errors(collect_health), health
+    )
+    return await _within_collection_wall(future)
+
+
+async def _within_collection_wall(future: Future[HealthReport]) -> HealthReport:
+    """One collection's wait, bounded by the route's wall.
+
+    Past the wall the collection cannot prove readiness: it reports that
+    truthfully instead of holding the route. The executor call is bounded
+    by the collection's own deadline and drains on its own; this wait never
+    blocks past the wall (ARBORA-HOST-R008.1007.1).
+    """
+    try:
+        return await asyncio.wait_for(future, timeout=COLLECTION_WALL_TIMEOUT_S)
+    except TimeoutError:
+        return _wall_bound_report()
+
+
+def _wall_bound_report() -> HealthReport:
+    """The truthful report of a collection that ran past the route's wall."""
+    return cast(
+        HealthReport,
+        {
+            "status": "unhealthy",
+            "checks": [
+                _unhealthy(
+                    "collection",
+                    "collection exceeded its "
+                    f"{COLLECTION_WALL_TIMEOUT_S:.1f}s wall bound",
+                )
+            ],
+            "generated_at": _now_iso(),
+        },
     )
 
 
@@ -849,7 +893,11 @@ def not_served_authorities(report: Mapping[str, Any]) -> list[str]:
 
 
 #: The checks that decide readiness; the rest are reported, never gating.
-READINESS_ESSENTIAL = frozenset({"engine", "fleet_supervision"})
+#: ``collection`` is the wall-bound overshoot of the collection itself
+#: (ARBORA-HOST-R008.1007.1): a collection unfinished at the wall has not
+#: proven readiness, so it gates readiness fail-closed. No other report
+#: ever carries a ``collection`` check.
+READINESS_ESSENTIAL = frozenset({"engine", "fleet_supervision", "collection"})
 
 #: Closed vocabulary of process-authority renewal failures. Only these codes
 #: reach the unauthenticated readiness route, so it never echoes free text.

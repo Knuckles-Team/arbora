@@ -307,7 +307,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R008.1004` | `tests/observability/test_runtime_health.py::test_unbound_mandatory_probes_make_the_process_not_ready` | Exists |
 | `ARBORA-HOST-R008.1004` | `tests/test_host_bindings.py::test_a2a_without_authority_returns_401` | Planned, not yet written |
 | `ARBORA-HOST-R008.1007` | `tests/observability/test_runtime_health.py::test_a_failing_probe_is_unhealthy_with_its_reason` | Exists |
-| `ARBORA-HOST-R008.1007.1` | `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum` | Exists |
+| `ARBORA-HOST-R008.1007.1` | `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`, plus `::test_a_collection_past_the_route_wall_reports_itself_unhealthy` and `::test_the_readiness_route_answers_within_its_wall_bound`, plus `tests/gateway/test_dashboard_api.py::test_health_answers_within_its_wall_bound` | Exists |
 | `ARBORA-HOST-R008.1008` | `tests/deployment/test_guards.py::test_json_reader_rejects_duplicate_keys` | Exists |
 | `ARBORA-HOST-R001.2.5` | `arbora/agent_runs.py::bind_run_ports` | Exists |
 | `ARBORA-HOST-R001.2.5` | `tests/pin_lag/test_host_ports_served.py::test_engine_decision_seam_reaches_the_engine_as_the_run_principal` | Exists |
