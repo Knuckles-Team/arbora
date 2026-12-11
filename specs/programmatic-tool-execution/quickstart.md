@@ -52,7 +52,9 @@ uv run pytest tests/test_execution_run_benchmark.py
 
 The benchmark compares code mode — one program calling several tools in one
 `execution.run` — against sequential `fleet.call` for the same tools, over a
-stubbed door. Code mode answers the door exactly once, sequential mode once
-per tool call; the round trips and the wall time are measured for both. A
-fan-out driver that makes one door call per tool refuses the comparison, and
-an empty program refuses.
+stubbed door. Both sides enter through the production client path; the
+code-mode request is the registered operation's own `ProgramRunParams`
+model, which the door validates before answering. Code mode answers the door
+exactly once, sequential mode once per tool call; the round trips and the
+wall time are measured for both. A fan-out driver that makes one door call
+per tool refuses the comparison, and an empty program refuses.

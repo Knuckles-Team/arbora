@@ -3,13 +3,15 @@
 The benchmark compares code mode — one program calling several tools in one
 ``execution.run`` — against sequential ``fleet.call`` for the same tools, and
 measures the door round trips and the wall time each mode costs over a
-stubbed door. The benchmark drives the ``execution.run`` request at the
-transport boundary: one call carries the program text and the composed
-result answers.
+stubbed door.
 
-The benchmark stubs the door only; it never stubs production code. The
-sequential side enters through the production client path
-:func:`arbora.client.invoke.invoke` with its registry-digest check.
+Both sides enter through the production client path
+:func:`arbora.client.invoke.invoke` with its registry-digest check: the
+code-mode side builds its request with the registered operation's own params
+model, :class:`arbora.api.ops.composed_execution.ProgramRunParams`, and the
+stubbed door validates the served ``execution.run`` params against that model
+before answering. The benchmark stubs the door only; it never stubs
+production code.
 
 Universe: one stubbed door, a program of four tool calls and a fixed door
 latency per served call. Known-bad: a fan-out driver that makes one door call
@@ -27,6 +29,8 @@ from typing import Any
 
 import pytest
 
+from arbora.api.ops.composed_execution import ProgramRunParams
+from arbora.api.ops.registry_factory import get_registry
 from arbora.client._models import registry_digest
 from arbora.client.http import HttpTransport
 from arbora.client.invoke import invoke
@@ -37,13 +41,14 @@ from arbora.client.invoke import invoke
 LATENCY_S = 0.05
 
 #: The benchmark universe: four tool calls, one program that composes them.
-TOOLS = ("alpha", "beta", "gamma", "delta")
+#: The names carry the registered program's ``server/tool`` form.
+TOOLS = ("m/alpha", "m/beta", "m/gamma", "m/delta")
 PROGRAM = """
 results = []
-results.append(await call("alpha", {}))
-results.append(await call("beta", {}))
-results.append(await call("gamma", {}))
-results.append(await call("delta", {}))
+results.append(await call_tool("m/alpha", {}))
+results.append(await call_tool("m/beta", {}))
+results.append(await call_tool("m/gamma", {}))
+results.append(await call_tool("m/delta", {}))
 print(results)
 """
 
@@ -70,6 +75,13 @@ class _StubbedDoor(HttpTransport):
     def __init__(self) -> None:
         self.calls: list[tuple[str, Mapping[str, Any]]] = []
 
+    @staticmethod
+    def _verify_served(op_id: str, params: Mapping[str, Any]) -> None:
+        """The served verification: an ``execution.run`` request must satisfy
+        the registered operation's own params model before it is answered."""
+        if op_id == "execution.run":
+            ProgramRunParams.model_validate(params)
+
     async def invoke(
         self,
         op_id: str,
@@ -77,6 +89,7 @@ class _StubbedDoor(HttpTransport):
         headers: Mapping[str, str] | None = None,
     ) -> Mapping[str, Any]:
         self.calls.append((op_id, dict(params)))
+        _StubbedDoor._verify_served(op_id, params)
         await asyncio.sleep(LATENCY_S)
         return {
             "ok": True,
@@ -90,14 +103,21 @@ CodeModeDriver = Callable[["_StubbedDoor", Mapping[str, Any]], Awaitable[None]]
 
 
 async def _compose_once(door: _StubbedDoor, request: Mapping[str, Any]) -> None:
-    """The code-mode driver per the R001 interface: one ``execution.run``."""
-    await door.invoke("execution.run", {"program": request["program"]})
+    """The code-mode driver: one ``execution.run`` through the production
+    client path, the request built by the registered params model."""
+    params = ProgramRunParams(
+        program=request["program"], tool_names=list(request["tools"])
+    ).model_dump(mode="json")
+    await invoke(door, "execution.run", params)
 
 
 async def _fan_out(door: _StubbedDoor, request: Mapping[str, Any]) -> None:
     """The known-bad driver: one door call per tool, dressed as code mode."""
     for tool in request["tools"]:
-        await door.invoke("fleet.call", {"server": "m", "tool": tool, "arguments": {}})
+        server, _, name = tool.partition("/")
+        await door.invoke(
+            "fleet.call", {"server": server, "tool": name, "arguments": {}}
+        )
 
 
 async def measure_code_mode(
@@ -133,10 +153,11 @@ async def measure_sequential(door: _StubbedDoor, tools: tuple[str, ...]) -> Meas
     before = len(door.calls)
     started = time.perf_counter()
     for tool in tools:
+        server, _, name = tool.partition("/")
         await invoke(
             door,
             "fleet.call",
-            {"server": "m", "tool": tool, "arguments": {}},
+            {"server": server, "tool": name, "arguments": {}},
         )
     wall_s = time.perf_counter() - started
     return Measurement(len(door.calls) - before, wall_s)
@@ -159,6 +180,13 @@ async def compare_modes(
 
 @pytest.mark.spec("ARBORA-PTE-R011")
 async def test_code_mode_is_one_round_trip_and_faster_than_sequential_calls() -> None:
+    # The served verification rides the registered operation: the client
+    # resolves execution.run from the production registry, and the door
+    # validates the served request against the registered params model.
+    op = get_registry().get("execution.run")
+    assert op is not None
+    assert op.params is ProgramRunParams
+
     door = _StubbedDoor()
     code, sequential = await compare_modes(door, PROGRAM, TOOLS)
 
@@ -166,11 +194,11 @@ async def test_code_mode_is_one_round_trip_and_faster_than_sequential_calls() ->
     assert code.round_trips == 1
     assert sequential.round_trips == len(TOOLS)
     assert sequential.round_trips == len(TOOLS) * code.round_trips
-    # The code-mode call is the interface's one composed call; the sequential
-    # calls are the same tools, one per door round trip.
-    assert [op for op, _ in door.calls] == ["execution.run"] + ["fleet.call"] * len(
-        TOOLS
-    )
+    # The code-mode call is the registered operation's one composed call; the
+    # sequential calls are the same tools, one per door round trip.
+    assert [op_id for op_id, _ in door.calls] == ["execution.run"] + [
+        "fleet.call"
+    ] * len(TOOLS)
     # Under the door's fixed latency, one round trip costs less than many.
     assert code.wall_s < sequential.wall_s
     print(
