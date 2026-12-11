@@ -91,15 +91,15 @@ async def central(http_server, chain, monkeypatch):
     rows, commits, tool_calls = {}, [], []
     started = asyncio.Event()
     block = [False]
+    receipt_client = SimpleNamespace(
+        work_items=SimpleNamespace(get_run=AsyncMock(return_value=None)),
+        use_verified_context=lambda context: contextlib.nullcontext(),
+    )
     engine = SimpleNamespace(
         work_item_graph="owner-graph",
+        process_read_client=lambda graph: receipt_client,
         graph_compute=SimpleNamespace(
-            for_graph=lambda graph: SimpleNamespace(
-                async_client=SimpleNamespace(
-                    work_items=SimpleNamespace(get_run=AsyncMock(return_value=None)),
-                    use_verified_context=lambda context: contextlib.nullcontext(),
-                )
-            )
+            for_graph=lambda graph: SimpleNamespace(async_client=receipt_client)
         ),
     )
     slot = HostPortsSlot()

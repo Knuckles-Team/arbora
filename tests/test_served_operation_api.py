@@ -605,3 +605,258 @@ def test_a_served_task_list_denied_by_the_engine_answers_access_denied_not_inter
     assert error["source"] == "engine"
     # The engine's diagnostic detail stays in the server log.
     assert "__control__" not in response.text
+
+
+def _scoped_actor(actor_id: str, tenant_id: str) -> ActorContext:
+    """One verified human actor of one tenant (ARBORA-OPS-R021.4.5.1.2.1)."""
+    return ActorContext(
+        actor_id=actor_id,
+        actor_type=ActorType.HUMAN,
+        tenant_id=tenant_id,
+        authenticated=True,
+        roles=SCOPES,
+        credential_expires_at=int(time.time()) + 3600,
+        session_ref=f"session:{actor_id}",
+    )
+
+
+def _task_row(*, tenant: str, owner_ref: str, task_id: str) -> dict[str, Any]:
+    """One canonical A2A WorkItem row of one tenant, held on the control graph."""
+    return {
+        "tenant": tenant,
+        "work_item_id": "workitem:orchestrator:" + task_id,
+        "status": "submitted",
+        "input_ref": "input",
+        "version": 1,
+        "updated_at_ms": 1,
+        "kind": "orchestrator_task",
+        "effect_phase": "unstarted",
+        "metadata": {
+            "a2a_schema": "arbora-a2a-unary-v1",
+            "a2a_owner_ref": owner_ref,
+            "a2a_context_id": "a2a-context-" + "d" * 64,
+        },
+    }
+
+
+class _ScopedFakeWorkItems:
+    """EG WorkItems: the engine's per-row tenant filter over the verified claims.
+
+    A read under a caller principal is denied — the deployed door's tenant
+    role has no read of the control graph — while a read under the process
+    principal is admitted and filtered by the verified tenant of the request
+    claims (ARBORA-OPS-R021.4.5.1.2.1). Every read records its claims.
+    """
+
+    def __init__(self, owner: Any) -> None:
+        self._owner = owner
+
+    def _claims(self) -> dict[str, Any]:
+        claims = self._owner.verified_claims
+        assert isinstance(claims, dict)
+        return claims
+
+    def _read_claims(self) -> dict[str, Any]:
+        from medulla import EngineResponseError
+
+        claims = self._claims()
+        self._owner.reads.append(dict(claims))
+        if claims["principal"] in self._owner.caller_principals:
+            raise EngineResponseError(
+                "ACCESS_DENIED",
+                "verified principal lacks Read access to graph '__control__'",
+            )
+        return claims
+
+    async def get(self, *, tenant: str, work_item_id: str) -> dict[str, Any] | None:
+        claims = self._read_claims()
+        assert tenant == claims["tenant"]
+        for row in self._owner.rows:
+            if (
+                row["tenant"] == claims["tenant"]
+                and row["work_item_id"] == work_item_id
+            ):
+                return dict(row)
+        return None
+
+    async def list(
+        self,
+        *,
+        tenant: str,
+        kind: str,
+        metadata_match: dict[str, Any] | None = None,
+        cursor: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        claims = self._read_claims()
+        assert tenant == claims["tenant"]
+        match = dict(metadata_match or {})
+        items = [
+            dict(row)
+            for row in self._owner.rows
+            if row["tenant"] == claims["tenant"]
+            and row["kind"] == kind
+            and all(row["metadata"].get(key) == value for key, value in match.items())
+        ]
+        return {"items": items[:limit], "next_cursor": None}
+
+    async def submit(self, request: dict[str, Any]) -> dict[str, Any]:
+        claims = self._claims()
+        self._owner.submits.append(dict(claims))
+        return {
+            "work_item_id": "workitem:orchestrator:a2a-" + "c" * 64,
+            "created": True,
+        }
+
+
+class _ScopedFakeClient:
+    """The pooled client whose WorkItems answer under the verified claims."""
+
+    def __init__(
+        self, rows: list[dict[str, Any]], caller_principals: frozenset[str]
+    ) -> None:
+        self.rows = rows
+        self.caller_principals = caller_principals
+        #: The wire claims of every WorkItem read, in order.
+        self.reads: list[dict[str, Any]] = []
+        #: The wire claims of every WorkItem submit.
+        self.submits: list[dict[str, Any]] = []
+        self.verified_claims: Any = None
+        self.work_items = _ScopedFakeWorkItems(self)
+
+    @contextlib.contextmanager
+    def use_verified_context(self, claims: Any) -> Iterator[None]:
+        previous = self.verified_claims
+        self.verified_claims = claims
+        try:
+            yield
+        finally:
+            self.verified_claims = previous
+
+
+def _scoped_served(
+    monkeypatch: pytest.MonkeyPatch, client: _ScopedFakeClient, *, minted: bool = True
+) -> tuple[Any, Any, Any]:
+    """The door's process session, a caller session and the served engine.
+
+    Returns ``(engine, authority, caller_a)``. A host composed without a
+    minted process session (``minted=False``) fails closed on the task reads.
+    """
+    from arbora.mcp_server.served_engine import ServedEngine, no_process_session
+
+    monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora-ki1-fixture")
+    monkeypatch.setenv("KG_POLICY_VERSION", "policy:ki1-fixture")
+    config = RuntimeConfig()
+    process = request_identity.mint_graph_session(
+        _scoped_actor("person:door", "tenant:a"), config
+    )
+    engine = ServedEngine(
+        FakePool(client),
+        process_session=(lambda: process) if minted else no_process_session,
+    )
+    authority = WorkItemA2AAuthority(
+        lambda: engine, origins=RunOriginRegistry(), config=config
+    )
+    caller_a = request_identity.mint_graph_session(
+        _scoped_actor("person:caller-a", "tenant:a"), config
+    )
+    return engine, authority, caller_a
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+async def test_task_reads_run_under_the_process_identity_scoped_to_the_caller_tenant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The door's task reads answer under the process identity for the caller's tenant.
+
+    The deployed door denied ``agents.tasks.list``: the task authority's
+    WorkItem read ran under the caller's own session and the engine denied a
+    tenant role's read of the control graph. The read now resolves the door's
+    process identity scoped to the caller's verified tenant — and tenant A
+    never lists or reads tenant B's WorkItems.
+    """
+    from arbora.security.session import use_session
+
+    task_a = "a2a-" + "a" * 64
+    task_b = "a2a-" + "b" * 64
+    client = _ScopedFakeClient([], frozenset({"person:caller-a", "person:caller-b"}))
+    engine, authority, caller_a = _scoped_served(monkeypatch, client)
+    caller_b = request_identity.mint_graph_session(
+        _scoped_actor("person:caller-b", "tenant:b"), RuntimeConfig()
+    )
+    client.rows.extend(
+        [
+            _task_row(
+                tenant="tenant:a",
+                owner_ref=WorkItemA2AAuthority._owner_ref(caller_a),
+                task_id=task_a,
+            ),
+            _task_row(
+                tenant="tenant:b",
+                owner_ref=WorkItemA2AAuthority._owner_ref(caller_b),
+                task_id=task_b,
+            ),
+        ]
+    )
+
+    with use_session(caller_a):
+        tasks, cursor = await authority.list(cursor=None, limit=10)
+        assert cursor is None
+        assert [task.id for task in tasks] == [task_a]
+        # Tenant A never reads tenant B's WorkItems under the process identity.
+        assert await authority.get(task_b) is None
+        assert (await authority.get(task_a)).id == task_a
+    with use_session(caller_b):
+        tasks, cursor = await authority.list(cursor=None, limit=10)
+        assert cursor is None
+        assert [task.id for task in tasks] == [task_b]
+        assert await authority.get(task_a) is None
+
+    # Every read resolved the door's process identity scoped to the caller's
+    # verified tenant: these are the reads a caller's own session is denied.
+    assert client.reads
+    assert all(claims["principal"] == "person:door" for claims in client.reads)
+    assert {claims["tenant"] for claims in client.reads} == {"tenant:a", "tenant:b"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+async def test_work_item_writes_stay_under_the_caller_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every WorkItem write resolves the caller's own session, never the process.
+
+    The scoped read is bound to the task authority's read verbs: Submit and
+    every other write keep the caller's verified claims, the engine's own
+    WorkItem surface keeps the caller for every other consumer, and a read
+    with no minted process session fails closed.
+    """
+    from arbora.security.session import SessionRequiredError, use_session
+
+    client = _ScopedFakeClient([], frozenset({"person:caller-a"}))
+    engine, authority, caller_a = _scoped_served(monkeypatch, client)
+
+    with use_session(caller_a):
+        authority._submit_admission(
+            authority.work_engine(),
+            caller_a,
+            WorkItemA2AAuthority._owner_ref(caller_a),
+            kind="orchestrator_task",
+            idempotency_key="ki1-write",
+        )
+        # The submitted WorkItem's claims carry the caller principal.
+        assert client.submits
+        assert client.submits[0]["principal"] == "person:caller-a"
+        assert client.submits[0]["tenant"] == "tenant:a"
+        # The engine's own WorkItem surface keeps the caller for the other
+        # consumers: a read through it under the caller is denied.
+        from medulla import EngineResponseError
+
+        with pytest.raises(EngineResponseError):
+            engine.work_items.list(tenant="tenant:a", kind="orchestrator_task")
+
+    # A host without a minted process session fails closed on the read.
+    cold_client = _ScopedFakeClient([], frozenset({"person:caller-a"}))
+    _, cold_authority, _ = _scoped_served(monkeypatch, cold_client, minted=False)
+    with use_session(caller_a):
+        with pytest.raises(SessionRequiredError):
+            await cold_authority.list(cursor=None, limit=10)

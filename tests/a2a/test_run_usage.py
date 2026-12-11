@@ -215,11 +215,7 @@ async def test_get_run_uses_owner_graph_and_caller_tenant():
     graphs = []
     client = SimpleNamespace(work_items=SimpleNamespace(get_run=lookup))
     engine = SimpleNamespace(
-        graph_compute=SimpleNamespace(
-            for_graph=lambda graph: (
-                graphs.append(graph) or SimpleNamespace(async_client=client)
-            )
-        )
+        process_read_client=lambda graph: graphs.append(graph) or client
     )
     value = record()
     item = value["work_item"]
@@ -263,11 +259,7 @@ async def test_get_restores_failed_usage_from_owner_bound_receipt(monkeypatch, c
     graphs = []
     client = SimpleNamespace(work_items=SimpleNamespace(get_run=lookup))
     engine = SimpleNamespace(
-        graph_compute=SimpleNamespace(
-            for_graph=lambda graph: (
-                graphs.append(graph) or SimpleNamespace(async_client=client)
-            )
-        )
+        process_read_client=lambda graph: graphs.append(graph) or client
     )
     session = SimpleNamespace(tenant="tenant")
     authority = WorkItemA2AAuthority(

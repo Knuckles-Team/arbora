@@ -45,15 +45,12 @@ async def test_submit_retry_get_list_cancel_use_returned_engine_id(
         rows[key]["status"] = "cancelled"
         return True
 
+    receipt_client = SimpleNamespace(
+        work_items=SimpleNamespace(get_run=AsyncMock(return_value=None))
+    )
     engine = SimpleNamespace(
         work_item_graph="private-owner",
-        graph_compute=SimpleNamespace(
-            for_graph=lambda graph: SimpleNamespace(
-                async_client=SimpleNamespace(
-                    work_items=SimpleNamespace(get_run=AsyncMock(return_value=None))
-                )
-            )
-        ),
+        process_read_client=lambda graph: receipt_client,
         work_items=SimpleNamespace(
             list=lambda **kw: {"items": list(rows.values()), "next_cursor": None}
         ),

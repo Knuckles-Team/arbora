@@ -288,6 +288,41 @@ The operator-owned task-plan configuration carries no scaffold option; an object
 Real native acceptance must observe the initial scaffold and tool-driven revisions.
 It must retain the executable TaskPlan and exact owner/fence/expiry binding.
 
+### Task reads under the door's process identity (ARBORA-OPS-R021.4.5.1.2.1)
+
+The deployed door refused `agents.tasks.list`: the engine denied the task
+authority's WorkItem read because a tenant role has no read on the global
+`__control__` graph and the read ran under the caller's own session.
+
+The served engine's WorkItem surface for the task authority now resolves
+the read verbs (`GetWorkItem`, `ListWorkItems`, `GetRunWorkItem`,
+`ListWorkItemTransitions`) as the door's process identity scoped to the
+caller's verified tenant. Every write verb stays under the caller's own
+session, the run-usage receipt read joins the process-scoped view, and the
+committed terminal event read stays under the caller's verified graph
+session (ARBORA-A2A-R010.1), answering unavailable while the engine denies
+it. The R021.4.5.1.2 publication binding is unchanged.
+
+The switch does not widen access, and the bound tests prove it:
+
+- The read's verified claims carry the process principal, roles and scopes
+  with the caller's own tenant; the tenant comes from the caller's verified
+  session, never from caller input.
+- The engine's per-row tenant filter returns only the verified tenant's
+  WorkItems: tenant A cannot list tenant B's WorkItems under the door's
+  process identity. The test seeds both tenants' WorkItems and asserts each
+  tenant's task list and get answer only their own rows.
+- The door's owner filter (`a2a_owner_ref`) still applies, so a caller sees
+  only their own tasks within the tenant.
+- The read succeeds under the process identity where a read under the
+  caller's own session is denied: the test's engine refuses reads under the
+  caller principal and admits them under the process principal.
+- Submit and every other write verb run under the caller's session: the
+  test asserts the submitted WorkItem's claims carry the caller principal.
+
+A read with no minted process session fails closed. An engine refusal keeps
+its code (ARBORA-OPS-R009.11).
+
 R021.4.8.2 retains the installed root-child-grandchild and snapshot/update
 reconciliation matrix above. No test in the flat slice claims this acceptance.
 
@@ -800,6 +835,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R021.4.4` | ARBORA-OPS-R021.4.3 (RunMetricsParams bounds the query and refuses a window that starts after it ends). | ARBORA-OPS-R021.4.2 (a pinned engine without RunMetrics refuses UNAVAILABLE naming the method). | n/a: a read holds no shared state between calls. | n/a: a read writes nothing, and a malformed engine outcome refuses the whole answer. | n/a: a read has no effect, so a repeat is a fresh read. | ARBORA-OPS-R009 (the invoke dispatch timeout bounds the engine call). | ARBORA-OPS-R009 (telemetry:read is checked before any engine dispatch). | ARBORA-OPS-R006 (the installed engine contract decides whether RunMetrics exists). |
 | `ARBORA-OPS-R021.4.5.1.1` | ARBORA-OPS-R021.4.5.1.1 (a malformed, foreign or expired snapshot projects to unavailable). | ARBORA-OPS-R021.4.5.1.1 (an installed package without GetCurrentPlan returns unavailable). | n/a: the reader is stateless and keeps no caller, client or session between calls. | n/a: a read writes nothing. | n/a: a read has no effect, so a repeat reads afresh. | ARBORA-OPS-R009 (the invoke dispatch timeout bounds both engine reads). | ARBORA-OPS-R021.4.5.1.1 (owner, tenant and control graph are rechecked before the plan read). | ARBORA-OPS-R006 (an older engine contract without the projection yields unavailable). |
 | `ARBORA-OPS-R021.4.5.1.2` | ARBORA-OPS-R021.4.5.1.2 (a claim without holder, fence or expiry is refused before binding). | ARBORA-OPS-R021.4.5.1.2 (a producer without the run lookup refuses UPGRADE_REQUIRED before submission). | ARBORA-OPS-R021.4.5.1.2 (an initialization lock pins one revision base per binding). | ARBORA-OPS-R021.4.5.1.2 (a lost submit response permits one lookup, never a replay). | ARBORA-OPS-R021.4.5.1.2 (a resubmit whose admission differs refuses IDEMPOTENCY_CONFLICT). | ARBORA-OPS-R021.4.5.1.2 (an expired claim lease stops further publication). | ARBORA-OPS-R021.4.5.1.2 (a publication request from another session or run is refused). | ARBORA-OPS-R021.4.5.1.2 (legacy task get and cancel stay on the existing path). |
+| `ARBORA-OPS-R021.4.5.1.2.1` | n/a: the read takes no caller-selected identity; the tenant comes from the caller's verified session. | ARBORA-OPS-R021.4.5.1.2.1 (a read with no minted process session fails closed). | ARBORA-OPS-R021.4.5.1.2.1 (the caller-change recheck brackets every read). | n/a: a read writes nothing. | n/a: a read has no effect, so a repeat reads afresh. | n/a: no new limit. | ARBORA-OPS-R021.4.5.1.2.1 (the engine's per-row tenant filter and the door's owner filter keep one tenant's reads inside that tenant; every write stays under the caller). | n/a: no wire change. |
 | `ARBORA-OPS-R021.4.6` | ARBORA-OPS-R009.4 (a typed INVALID_ARGUMENT names the field, never the input). | ARBORA-OPS-R021.4.1 (an unbound reader answers unavailable instead of failing). | n/a: the registry is composed once at startup and is immutable. | n/a: registration fails whole, with no partial registry fallback. | n/a: the run operations are reads with no effect to replay. | ARBORA-OPS-R009 (the invoke dispatch timeout bounds each reader call). | ARBORA-OPS-R009 (the declared scope is checked before any engine call). | ARBORA-OPS-R007 (the registry digest changes with the operation set). |
 | `ARBORA-OPS-R022.1` | ARBORA-OPS-R022.1 (item id length and the page limit are bounded by the params models). | ARBORA-OPS-R022.1 (an unbound work runner fails the call before any forward). | n/a: the runner holds the durable record and Arbora keeps no work state. | ARBORA-OPS-R036 (the audit reservation precedes the offer write). | ARBORA-OPS-R009.3 (the offer write replays by the forwarded key under its declared owner). | ARBORA-OPS-R009 (the invoke dispatch timeout bounds the runner call). | ARBORA-OPS-R022.1 (work:read and work:write scopes and tenant-bound runner calls). | n/a: Arbora persists no work type, the runner owns the record. |
 | `ARBORA-OPS-R022.2.1` | ARBORA-OPS-R022.2.1 (the loop id length is bounded by the params model). | ARBORA-OPS-R022.2 (a pinned engine without the loop get shape refuses UNAVAILABLE). | n/a: a read only, the engine keeps durable loop state. | n/a: a read writes nothing. | n/a: a read has no effect to replay. | ARBORA-OPS-R009 (the invoke dispatch timeout bounds the engine call). | ARBORA-OPS-R009 (loops:read is checked before any engine dispatch). | ARBORA-OPS-R006 (the installed engine contract decides the loop shape). |

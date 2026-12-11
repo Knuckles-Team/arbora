@@ -21,6 +21,7 @@ import json
 import re
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from functools import partial
 from typing import Any, cast
 
@@ -125,6 +126,39 @@ class SessionRoutedClient(SessionRouted):
         return _RoutedAttribute(self, (name,))
 
 
+class _ProcessReadClient(SessionRoutedClient):
+    """A WorkItem read view under the door's process identity.
+
+    Every request it resolves carries the process session's wire claims —
+    principal, roles and scopes — with the tenant replaced by the tenant of
+    the caller's verified session (ARBORA-OPS-R021.4.5.1.2.1). The tenant is
+    taken from the caller's verified session and never from request input, so
+    the engine's per-row tenant filter keeps every read inside the caller's
+    own tenant. A host without a minted process session fails closed.
+    """
+
+    def _scoped_read_context(self) -> Any:
+        """The process session's wire claims scoped to the caller's tenant."""
+        from arbora.security.session import SessionRequiredError, current_session
+
+        caller = current_session()
+        if caller is None:
+            raise SessionRequiredError(
+                "a verified caller session is required for a WorkItem read"
+            )
+        process = self._process_session()
+        if process is None:
+            raise SessionRequiredError(
+                "a minted process session is required for WorkItem reads"
+            )
+        return replace(_session_context(process), tenant=str(caller.tenant))
+
+    async def _bound(self) -> tuple[Any, Any]:
+        context = self._scoped_read_context()
+        client = await self._pool.connected_client(context, self._graph)
+        return client, context
+
+
 class _RoutedAttribute:
     """A deferred attribute path on the pooled client, resolved per call."""
 
@@ -226,6 +260,70 @@ class _BlockingWorkItems:
         return call
 
 
+#: The engine WorkItem verbs that read. On the task authority's WorkItem
+#: surface they resolve the door's process identity scoped to the caller's
+#: verified tenant (ARBORA-OPS-R021.4.5.1.2.1); every other verb is a write
+#: and resolves the caller's own session.
+_READ_VERBS = frozenset({"get", "list", "get_run", "list_transitions"})
+
+
+class _ScopedTaskWorkItems:
+    """The task authority's WorkItem verbs, called synchronously.
+
+    Each read verb runs the async EG method to completion through
+    :func:`run_blocking` under the door's process identity scoped to the
+    caller's verified tenant; every other verb — every write — runs under the
+    caller's own session (ARBORA-OPS-R021.4.5.1.2.1).
+    """
+
+    def __init__(self, routed: Any, reads: Any) -> None:
+        self._routed = routed
+        self._reads = reads
+
+    def _source(self, name: str) -> Any:
+        """The surface one verb resolves on: reads over the process-scoped
+        view, every other verb under the caller."""
+        return self._reads if name in _READ_VERBS else self._routed
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        method = getattr(self._source(name), name)
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            return run_blocking(lambda: method(*args, **kwargs))
+
+        return call
+
+
+class _TaskWorkItemEngine:
+    """The served engine's WorkItem engine for the task authority.
+
+    The task authority addresses its WorkItems through this surface: reads
+    answer under the door's process identity scoped to the caller's verified
+    tenant and every write under the caller's own session
+    (ARBORA-OPS-R021.4.5.1.2.1). Its consumers are the authority and the
+    reclaim and push consumers it addresses through ``work_engine()``.
+    """
+
+    def __init__(self, engine: Any) -> None:
+        self._engine = engine
+
+    @property
+    def work_item_graph(self) -> str:
+        """The native graph this surface's WorkItems live on."""
+        return self._engine.work_item_graph
+
+    @property
+    def work_items(self) -> _ScopedTaskWorkItems:
+        """EG WorkItems: reads over the process-scoped view, writes under the caller."""
+        graph = self._engine.work_item_graph
+        return _ScopedTaskWorkItems(
+            self._engine.graph_compute.for_graph(graph).async_client.work_items,
+            self._engine.process_read_client(graph).work_items,
+        )
+
+
 class _BlockingControlLeases:
     """EG's ``control_leases`` methods, called synchronously under one caller.
 
@@ -288,6 +386,27 @@ class ServedEngine:
         return _BlockingWorkItems(
             self.graph_compute.for_graph(self.work_item_graph).async_client.work_items
         )
+
+    def process_read_client(self, graph: str) -> SessionRoutedClient:
+        """The engine's read view under the door's process identity.
+
+        Every request it resolves carries the process session's wire claims
+        with the tenant of the caller's verified session
+        (ARBORA-OPS-R021.4.5.1.2.1).
+        """
+        return _ProcessReadClient(self.pool, str(graph), self.process_session)
+
+    @property
+    def _work_item_engine(self) -> Any:
+        """The task authority's WorkItem engine (ARBORA-OPS-R021.4.5.1.2.1).
+
+        The task authority addresses its WorkItems through this surface: its
+        reads answer under the door's process identity scoped to the caller's
+        verified tenant, its writes under the caller's own session. The
+        engine's own ``work_items`` surface keeps the caller's session for
+        every other consumer.
+        """
+        return _TaskWorkItemEngine(self)
 
     @property
     def control_leases(self) -> _BlockingControlLeases:

@@ -213,6 +213,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 
 - [ ] T170 ARBORA-OPS-R021.4.5.1.1 Compose the stateless native reader and qualify source-level authority/projection checks; retain the installed-EG acceptance blocker.
 - [ ] T171 ARBORA-OPS-R021.4.5.1.2 Compose native run admission, lease-bound scaffold publication and matching graph reads. Qualify scaffold publication through the real native lifecycle; the harness release owns the scaffold, so the operator object carries no scaffold option.
+- [ ] T814 [US1] ARBORA-OPS-R021.4.5.1.2.1 Task authority WorkItem reads run under the door's process identity scoped to the caller's tenant; writes stay under the caller. Deliver as written in requirements.md.
 
 ## Served source operations (R848)
 
