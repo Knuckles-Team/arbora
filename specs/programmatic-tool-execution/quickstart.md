@@ -43,3 +43,16 @@ Program text that escapes the language surface reads no host file, opens no
 socket but the run door and sees only the run's two variables. A missing code
 step or sandbox layer refuses `UNAVAILABLE` and runs nothing. Only the run's
 credential reaches the door, and nothing does after disposal.
+
+## Scenario 5 — code mode against sequential calls (R011)
+
+```bash
+uv run pytest tests/test_execution_run_benchmark.py
+```
+
+The benchmark compares code mode — one program calling several tools in one
+`execution.run` — against sequential `fleet.call` for the same tools, over a
+stubbed door. Code mode answers the door exactly once, sequential mode once
+per tool call; the round trips and the wall time are measured for both. A
+fan-out driver that makes one door call per tool refuses the comparison, and
+an empty program refuses.

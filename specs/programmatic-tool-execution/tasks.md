@@ -26,3 +26,4 @@ Each task names exactly one row and lands with its proof. Tasks run producer fir
 - [ ] T020 [P] [US1] ARBORA-PTE-R009 Bind the find tests: callable marking, no widening, the scope refusal and the cap.
 - [ ] T021 [US1] ARBORA-PTE-R010 Build the composition benchmark and its evals subcommand.
 - [ ] T022 [P] [US1] ARBORA-PTE-R010 Bind the benchmark test through the real invoke pipeline.
+- [x] T023 [P] [US1] ARBORA-PTE-R011 Bind the code-mode benchmark: one stubbed door, a four-call program in one `execution.run` against sequential `fleet.call`; round trips and wall time measured; the fan-out driver and the empty program refuse.
