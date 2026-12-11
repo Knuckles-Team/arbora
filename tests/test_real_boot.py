@@ -51,6 +51,10 @@ from tests._boot_diagnostics import BootDiagnostics
 HEAVY_SLOT_WAIT_S = 900.0
 PROVISION_DEADLINE_S = 900.0
 HEAVY_BOOT_TEST_TIMEOUT_S = 2400
+#: The fixture renews the stack's served access tokens this often; a token's
+#: own lifetime is at most the bearer profile's max_lifetime_seconds (300 s),
+#: so a renewal every 120 s keeps every request-time read inside the lifetime.
+_TOKEN_RENEWAL_S = 120
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -450,11 +454,19 @@ class _Issuer:
         self,
         subject: str,
         *,
-        ttl: int = 3600,
+        ttl: int = 300,
         email: bool = True,
         roles: tuple[str, ...] | None = None,
         tenant: str = TENANT,
     ) -> str:
+        """One fixture-issued token. The default lifetime is the served
+        surfaces' bearer cap: a served surface refuses an access token whose
+        lifetime exceeds the bearer profile's ``max_lifetime_seconds`` (300 s,
+        ARBORA-IDENTITY-R017.3/R017.4), so tokens a request presents must
+        stay within it. The process and service tokens are the exception:
+        their consumers never consult the bearer profile, so they keep their
+        own longer, explicit lifetimes.
+        """
         from joserfc import jwt
 
         now = int(time.time())
@@ -478,6 +490,14 @@ class _Issuer:
                 "jti": uuid.uuid4().hex,
             },
             self._key,
+        )
+
+    def fresh_tokens(self, stack: dict[str, Any]) -> None:
+        """Replace the stack's served tokens with freshly minted ones (the
+        fixture's renewal point: boot outlives one access token's lifetime)."""
+        stack["token"] = self.token(OPERATOR_SUBJECT, roles=stack["token_roles"])
+        stack["foreign_token"] = self.token(
+            OPERATOR_SUBJECT, roles=stack["token_roles"], tenant="foreign-boot"
         )
 
     def close(self) -> None:
@@ -1035,7 +1055,7 @@ def _do_booted_stack(
                     logs=lambda: (root / "eg.log").read_text(errors="replace"),
                 )
 
-        yield {
+        booted = {
             "diagnostics": diagnostics,
             "restart_engine": restart_engine,
             "socket_path": str(socket_path),
@@ -1046,9 +1066,31 @@ def _do_booted_stack(
                 OPERATOR_SUBJECT, roles=token_roles, tenant="foreign-boot"
             ),
             "service_token": service_token,
+            "token_roles": token_roles,
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
         }
+        # A served surface refuses an access token whose lifetime exceeds the
+        # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests
+        # outlive one such token. This renewal point mints a fresh token every
+        # _TOKEN_RENEWAL_S while the stack is up, so every request-time read
+        # of stack["token"]/stack["foreign_token"] finds one inside its
+        # lifetime.
+        stop_renewal = threading.Event()
+
+        def renew_tokens() -> None:
+            while not stop_renewal.wait(_TOKEN_RENEWAL_S):
+                issuer.fresh_tokens(booted)
+
+        renewal = threading.Thread(
+            target=renew_tokens, name="boot-token-renewal", daemon=True
+        )
+        renewal.start()
+        try:
+            yield booted
+        finally:
+            stop_renewal.set()
+            renewal.join(timeout=5)
     finally:
         for process in reversed(processes):
             _terminate(process)
