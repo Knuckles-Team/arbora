@@ -122,6 +122,11 @@ overstory = [
 # the same adapter shape and remain to be landed.
 # arbora.security.secrets: the KV v2 secret store backend.
 vault = ["hvac>=2.4.0"]
+# The mounted catalog view (ARBORA-CATALOG-PROJECTION-R008.6): the SDK owns
+# the FUSE binding and its version; arbora names the extra and pins nothing.
+# The binding builds from source against the libfuse 3 headers, so hosts
+# without those headers install every other extra unchanged.
+fuse = ["scion-sdk[fuse]>=0.15.0"]
 messaging-telegram = []
 messaging-mattermost = ["mattermostdriver>=7.3.2"]
 messaging-discord = ["discord.py>=2.7.1"]
