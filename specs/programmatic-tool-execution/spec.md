@@ -60,6 +60,7 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **FR-004**: Every run carries a wall-clock timeout, a tool-call count cap, an output-size cap and a memory limit; expiry terminates, settles in-flight calls and reaps the worker. Rows: `ARBORA-PTE-R004`.
 - **FR-005**: A composed program performs no effect the caller could not perform directly: destructive items refuse inside programs and writes follow the direct-call rules. Rows: `ARBORA-PTE-R005`.
 - **FR-006**: Program text runs in a dedicated unprivileged environment with no filesystem, network or credential access beyond host-bridged calls; secrets stay host-side. Rows: `ARBORA-PTE-R006`.
+- **FR-007**: The code-mode benchmark measures door round trips and wall time for one program calling several tools in one `execution.run` against sequential `fleet.call` for the same tools; a fan-out driver refuses the comparison. Rows: `ARBORA-PTE-R007`.
 
 ## Success Criteria
 
@@ -69,6 +70,7 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **SC-004**: A run over its wall clock terminates, settles every in-flight call and reaps its worker; a memory kill reports distinctly from a timeout. Rows: `ARBORA-PTE-R004`.
 - **SC-005**: A destructive item called inside a program refuses by item name; a write item follows the direct-call rules and the capacity partition. Rows: `ARBORA-PTE-R005`.
 - **SC-006**: The worker environment shows no filesystem, network or credential access; a missing runtime refuses with the typed code and never degrades silently. Rows: `ARBORA-PTE-R006`.
+- **SC-007**: Code mode answers the door once for a program of several tool calls while sequential mode answers once per call; the benchmark measures both round trips and wall time over a stubbed door, and a fan-out driver refuses. Rows: `ARBORA-PTE-R007`.
 
 ## Assumptions
 
@@ -109,3 +111,4 @@ Non-goals: durable engine-backed receipts and replay, per-tenant concurrent-run 
 | FR-004 | `ARBORA-PTE-R004` | plan.md Phase 1 | T-004 |  |
 | FR-005 | `ARBORA-PTE-R005` | plan.md Phase 1 | T-005 |  |
 | FR-006 | `ARBORA-PTE-R006` | plan.md Phase 1 | T-006 |  |
+| FR-007 | `ARBORA-PTE-R007` | plan.md Phase 1 | T-007 |  |

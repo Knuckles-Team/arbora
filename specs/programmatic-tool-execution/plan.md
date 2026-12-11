@@ -103,3 +103,9 @@ MCP: the `act` verb in `arbora/api/mcp/verbs.py` → the single invoke pipeline 
 ## Cross-repo seams
 
 none — this family is arbora-only. The operation calls tools only through arbora's own fleet gateway: no scion-sdk contract change, no pipelines release-bundle change, no meristem run-loop change and no medulla engine dependency. A later durable-receipt slice would name its engine seam here as its own row.
+
+### Amendments
+
+#### 2026-12-10 — R007 code-mode benchmark against sequential calls
+
+The family gains one benchmark row, `ARBORA-PTE-R007`, with its scope rows in `spec.md`, its test row in `test-spec.md` and its task in `tasks.md`. The benchmark compares code mode — one program calling several tools in one `execution.run` — against sequential `fleet.call` for the same tools, measuring the door round trips and the wall time each mode costs over a stubbed door. `execution.run` is not registered on this branch, so the row is marked as needing `execution.run` to land for the served verification: the benchmark drives the `execution.run` request against the R001 interface at the transport boundary and never stubs production code. The sequential side enters through the production client path with its registry-digest check.
