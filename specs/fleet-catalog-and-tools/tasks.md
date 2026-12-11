@@ -584,3 +584,4 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T314 ARBORA-FLEET-R052.6 Deliver the requirement in requirements.md.
 - [ ] T315 [US1] ARBORA-FLEET-R097 The fleet-catalog writer citation names a module that exists. Size: S, 1 PR, 2 hours.
 - [ ] T316 [US1] ARBORA-FLEET-R098 Skill graphs become a catalog kind served from the engine's skill rows. Size: M, 2 PRs, 8 hours.
+- [ ] T317 ARBORA-FLEET-R041.20.1 The production passes wire the renewing host's authority into the pass: lease-backed renewing hook beside `ProcessAuthority`, wired at the one-shot and warm-up construction sites, bound to the three tests in test-spec.md.
