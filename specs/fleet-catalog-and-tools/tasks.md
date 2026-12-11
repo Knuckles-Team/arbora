@@ -61,6 +61,7 @@ Check a task only after its linked code and tests land. A checked source task is
 - T21 (ARBORA-FLEET-R029): Retire `MCP_ALWAYS_LOAD` and `MCP_ALWAYS_LOAD_TOOLS` and the eager-mount path in `arbora/fleet/multiplexer.py`. A fleet call mounts what it needs.
 - T22 (ARBORA-FLEET-R029): Rename the internal `find_tools`/`load_tools`/`unload_tools`/`multiplexer_status` methods and comments in `arbora/fleet/` and `arbora/api/ops/fleet.py` to the intent operation names.
 - **ARBORA-FLEET-R029.1:** Refuse an empty unscoped `fleet.catalog.search` as `INVALID_ARGUMENT` (HTTP 400), not an internal error.
+- **ARBORA-FLEET-R029.2:** Keep the served tool table exact for the intent router's fail-closed coverage gates: serve the start-up-registered RLM operation (`graph_rlm`) only as a backing-server `act` tool (build-time registration, engine client resolved on first use), never into the tool table or its routes, while it stays the declared external skill dependency outside the ToolSpec universe.
 - **ARBORA-FLEET-R015.1:** Classify a failed `fleet.call` by the cause inside the task group. Log that cause. Keep a remote tracing-service child in the catalog without keys.
 - **ARBORA-FLEET-R015.3:** Deny an unreadable policy ledger as `ledger_unreadable` with its cause, never as a spent rate budget.
 - **ARBORA-FLEET-R015.5:** Refuse an allowed decision whose audit write failed with that cause, and log the failure at WARNING.
