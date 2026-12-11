@@ -24,7 +24,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -358,20 +358,54 @@ def _fixture_mode(entry: FixtureEntry) -> bool:
         return False
 
 
-def _catalog_tools(serving_url: str) -> dict[str, int]:
-    """Tool count per connector of ``fleet.catalog.list``, read through the served API."""
+def _census_page(payload: Mapping[str, Any]) -> tuple[dict[str, int], str | None]:
+    """One census page's per-server tool counts and its next cursor."""
+    census = payload.get("result") or payload
+    counts = {
+        row["server"]: int(row["surfaces"]["tools"]["count"])
+        for row in census.get("servers", [])
+    }
+    return counts, census.get("next_cursor")
+
+
+def _fetch_census_page(
+    serving_url: str, cursor: str | None
+) -> tuple[dict[str, int], str | None]:
+    """Read one served census page: ``fleet.catalog.list`` in summary mode."""
+    body: dict[str, Any] = {"summary": True, "limit": 100}
+    if cursor is not None:
+        body["cursor"] = cursor
     request = urllib.request.Request(  # nosec B310 - loopback http URL built here
         f"{serving_url}/api/v1/ops/fleet.catalog.list",
-        data=json.dumps({"kinds": ["tool"], "limit": 1000}).encode(),
+        data=json.dumps(body).encode(),
         headers={"content-type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=30) as reply:  # nosec B310 - loopback
-        body = json.loads(reply.read())
-    items = (body.get("result") or body).get("items", [])
+        return _census_page(json.loads(reply.read()))
+
+
+def _census_walk(serving_url: str) -> Iterator[Mapping[str, int]]:
+    """Every census page's counts, following the cursors until the census ends.
+
+    ARBORA-FLEET-R040.3 pages the census at up to 100 servers per page; a
+    cursor the census already named ends the read rather than looping.
+    """
+    cursor: str | None = None
+    seen: set[str] = set()
+    while True:
+        page, cursor = _fetch_census_page(serving_url, cursor)
+        yield page
+        if not cursor or cursor in seen:
+            return
+        seen.add(cursor)
+
+
+def _catalog_tools(serving_url: str) -> dict[str, int]:
+    """Tool count per connector of the fleet census, read through the served API."""
     counts: dict[str, int] = {}
-    for item in items:
-        counts[item["server"]] = counts.get(item["server"], 0) + 1
+    for page in _census_walk(serving_url):
+        counts.update(page)
     return counts
 
 

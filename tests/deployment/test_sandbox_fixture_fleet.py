@@ -197,3 +197,74 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest(
         probes=probes,
     )
     assert len(summary["fleet"]) == 35
+
+
+class _FakeReply:
+    """One canned census page, the reply ``urlopen`` hands the probe."""
+
+    def __init__(self, payload: dict[str, Any]) -> None:
+        import io
+
+        self._stream = io.BytesIO(json.dumps(payload).encode())
+
+    def __enter__(self) -> Any:
+        return self._stream
+
+    def __exit__(self, *exc_info: object) -> bool:
+        return False
+
+
+def _census(*rows: tuple[str, int], next_cursor: str | None) -> dict[str, Any]:
+    """One served census page: per-server tool counts and the next cursor."""
+    return {
+        "ok": True,
+        "result": {
+            "servers": [
+                {"server": server, "surfaces": {"tools": {"count": count}}}
+                for server, count in rows
+            ],
+            "next_cursor": next_cursor,
+        },
+    }
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_the_catalog_probe_follows_every_census_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The probe reads the census within its contract: paged by cursor, not one big list."""
+    pages = [
+        _census(("fixture-a", 2), next_cursor="fixture-a"),
+        _census(("fixture-b", 1), next_cursor=None),
+    ]
+    sent: list[dict[str, Any]] = []
+
+    def urlopen(request: Any, timeout: float) -> _FakeReply:
+        sent.append(json.loads(request.data))
+        return _FakeReply(pages[len(sent) - 1])
+
+    monkeypatch.setattr(sandbox.urllib.request, "urlopen", urlopen)
+    assert sandbox._catalog_tools("http://127.0.0.1:1/mcp") == {
+        "fixture-a": 2,
+        "fixture-b": 1,
+    }
+    assert sent[0] == {"summary": True, "limit": 100}
+    assert sent[1] == {"summary": True, "limit": 100, "cursor": "fixture-a"}
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_the_catalog_probe_stops_on_a_cursor_it_has_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A census that repeats a named cursor ends the read instead of looping."""
+    page = _census(("fixture-a", 1), next_cursor="fixture-a")
+    calls = 0
+
+    def urlopen(request: Any, timeout: float) -> _FakeReply:
+        nonlocal calls
+        calls += 1
+        return _FakeReply(page)
+
+    monkeypatch.setattr(sandbox.urllib.request, "urlopen", urlopen)
+    assert sandbox._catalog_tools("http://127.0.0.1:1/mcp") == {"fixture-a": 1}
+    assert calls == 2
