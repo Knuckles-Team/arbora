@@ -261,7 +261,7 @@ Each row below has no test bound by a `spec` marker. `Existing` names a test in 
 | `ARBORA-HOST-R009.8.2.2.2` | `tests/agent_host/test_overstory_logs_served.py::test_retention_gap_clears_protected_content` | Served HTTP half written |
 | `ARBORA-HOST-R009.8.2.2.2` | `tests/agent_host/test_overstory_logs_served.py::test_browser_session_reads_logs_with_csrf_and_loses_them_on_revocation` | Served HTTP: cookie with CSRF reads, cookie without CSRF or origin refused, revoked grant refused |
 | `ARBORA-HOST-R009.8.2.2.2` | `overstory:e2e/host-log-view.browser.ts::retention_gap_clears_protected_content` | Browser leg, consumer row `OVERSTORY-APPS-R054` |
-| `ARBORA-HOST-R010.2` | `tests/test_environment_manifest.py::test_census_matches_declarations_and_dynamic_read_refuses` | Planned, not yet written |
+| `ARBORA-HOST-R010.2` | `tests/test_environment_manifest.py::test_census_matches_declarations_and_dynamic_read_refuses`, plus `tests/test_environment_reads.py::test_platform_discovery_is_scanned_once_per_process_not_per_read` | Planned, not yet written |
 | `ARBORA-HOST-R010.3` | `tests/mcp_server/test_launch_configuration_served.py::test_refusals_start_nothing` | Planned, not yet written |
 | `ARBORA-HOST-R010.4` | `tests/test_environment_manifest.py::test_disabled_component_needs_no_credential` | Planned, not yet written |
 | `ARBORA-HOST-R010.5` | `tests/test_environment_manifest.py::test_documented_examples_cover_manifest` | Planned, not yet written |
