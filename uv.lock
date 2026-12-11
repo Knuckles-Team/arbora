@@ -369,6 +369,7 @@ overstory = [
 ]
 test = [
     { name = "agent-client-protocol" },
+    { name = "hvac" },
     { name = "mypy" },
     { name = "pyte" },
     { name = "pytest" },
@@ -403,6 +404,7 @@ requires-dist = [
     { name = "google-api-python-client", marker = "extra == 'messaging-googlemeet'", specifier = ">=2.202.0" },
     { name = "google-auth", marker = "extra == 'messaging-googlechat'", specifier = ">=2.62.2" },
     { name = "google-auth", marker = "extra == 'messaging-googlemeet'", specifier = ">=2.62.2" },
+    { name = "hvac", marker = "extra == 'test'", specifier = ">=2.4.0" },
     { name = "hvac", marker = "extra == 'vault'", specifier = ">=2.4.0" },
     { name = "irc", marker = "extra == 'messaging-irc'", specifier = ">=20.5.0" },
     { name = "joserfc", specifier = ">=1.8.0" },
