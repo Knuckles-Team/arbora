@@ -3045,7 +3045,7 @@ wheels = [
 
 [[package]]
 name = "overstory"
-version = "3.0.0"
+version = "3.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastapi" },
@@ -3053,6 +3053,7 @@ dependencies = [
     { name = "joserfc" },
     { name = "langfuse" },
     { name = "logfire", extra = ["fastapi", "starlette"] },
+    { name = "medulla" },
     { name = "meristem" },
     { name = "msgpack" },
     { name = "pydantic-ai-slim", extra = ["ui"] },
@@ -3063,9 +3064,9 @@ dependencies = [
     { name = "uvicorn" },
     { name = "watchfiles" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d3/5e/f1b15372c1dd4ef785177735166ebebcab13232d25eb5e3af500c1799084/overstory-3.0.0.tar.gz", hash = "sha256:44901bdbd72fc7d7ca644384a3bd117d6b4916e0d6a9217b01116045e837a996", size = 2932700, upload-time = "2026-11-02T16:28:47.358Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fd/e2/cf1a247d96667dd1288d6610055d64f563779d16b5db71302ec61de784a5/overstory-3.1.2.tar.gz", hash = "sha256:ce80339b798ace3d260c40164869e6826461c1e3e47007acac5562928ef1a6c4", size = 3174248, upload-time = "2026-11-20T22:31:08.382Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/56/134f10200d80a8b2a48d0ed8451ab9da5ed98c536c1796d957ab45d3a29e/overstory-3.0.0-py3-none-any.whl", hash = "sha256:6822907bf36ce342faad0179d84227507f46b3b1372353b99ae8905a7a504aa6", size = 3018843, upload-time = "2026-11-02T16:28:33.963Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/d9/0c33c2926940bde9f1ffaf65461323c37dae2e54c449f34dd1d9b1a13a56/overstory-3.1.2-py3-none-any.whl", hash = "sha256:03cdf58fb8f5e3d4fae35c49b1335676315474bbd136b63a040b76ebc16c59df", size = 3264479, upload-time = "2026-11-20T22:30:57.282Z" },
 ]
 
 [[package]]
