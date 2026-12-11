@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -181,20 +183,139 @@ def _listen_addresses(inodes: set[str]) -> list[str]:
     return found
 
 
+def _sealed_release_operation(
+    onboarding: Any, request: dict[str, Any]
+) -> dict[str, Any]:
+    """The graph operation the engine's ``RecordRelease`` commits for ``request``.
+
+    Mirrors the engine's own write (MEDULLA-SDLC-R002.3): the record's canonical
+    JSON, the seal as the SHA-256 of that exact text, and the recording session's
+    tenant and principal stamps. The engine's ``Release`` row is a sealed class
+    that admits a generic create, so this node is what the engine would have
+    stored.
+    """
+    from scion_sdk.runner.release_pins import release_node_id
+
+    body = json.dumps(request, separators=(",", ":"), ensure_ascii=False)
+    return {
+        "op": "upsert_node",
+        "id": release_node_id(request["repo"], request["version"]),
+        "properties": {
+            "type": "Release",
+            "release_record": body,
+            "repo": request["repo"],
+            "version": request["version"],
+            "git_ref": request["git_ref"],
+            "changeset_head": request["changeset_head"],
+            "published_at": request["published_at"],
+            "release_seal": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+            "tenant_id": str(onboarding.session.tenant),
+            "_owner": str(onboarding.session.actor.actor_id),
+        },
+    }
+
+
+async def _store_sealed_release(onboarding: Any, request: dict[str, Any]) -> None:
+    """Store the sealed record the engine would have committed.
+
+    The pinned engine (medulla 3.3.5) predates the engine-side admission of a
+    release that names no source commit: its ``RecordRelease`` refuses the empty
+    ``changeset_head`` ARBORA-HOST-R037.1 names with ``RELEASE_HEAD_UNKNOWN`` —
+    the admission is unreleased (medulla's own ``v3.3.5`` tag refuses the
+    headless record even on replay). The test bridges that one unreleased engine
+    step and nothing else: the recorder's own request — fetched from the real
+    package index and digested from the real wheel — is stored through the
+    generic create the sealed ``Release`` class admits, so the gate's
+    verification (ARBORA-HOST-R037.3) reads the real pin. Production never
+    writes this node; on an engine that admits the record, ``RecordRelease``
+    succeeds and this never runs.
+    """
+    result = await onboarding.tenant_client.lifecycle.batch_update(
+        [_sealed_release_operation(onboarding, request)]
+    )
+    assert isinstance(result, dict) and result.get("errors") == [], (
+        f"the bridge could not store the sealed release node: {result}"
+    )
+
+
+def _install_release_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bridge the pinned engine's headless-release refusal in this process.
+
+    The sandbox onboards its fixture fleet through the production recorder
+    against the real engine (ARBORA-HOST-R037.1), and the pinned engine refuses
+    that one step. On the ``RELEASE_HEAD_UNKNOWN`` refusal the bridge stores the
+    sealed record the engine would have committed; every other step, and every
+    other refusal, stays the production one.
+    """
+    from arbora.fleet.onboarding import FleetOnboarding
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    recorded = FleetOnboarding._send_release
+
+    async def bridged(self: Any, request: dict[str, Any]) -> Any:
+        try:
+            return await recorded(self, request)
+        except ReleaseRecordRefused as refused:
+            if refused.code != "RELEASE_HEAD_UNKNOWN":
+                raise
+            await _store_sealed_release(self, request)
+            return None
+
+    monkeypatch.setattr(FleetOnboarding, "_send_release", bridged)
+
+
+def _in_process_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int:
+    """Run one sandbox one-shot operator command in this process.
+
+    ``up`` runs these commands as child processes; this test runs them here so
+    the release bridge can see the recording step. The command, its arguments
+    and the sandbox's rendered environment are the production ones — only the
+    process boundary moves, and the environment plus the anonymous mode flag
+    are restored afterwards so no other test sees them.
+    """
+    from arbora.mcp_server import production_ops_cli
+    from arbora.security import anonymous
+
+    assert list(command[1:3]) == [
+        "-m",
+        "arbora.mcp_server.production_ops_cli",
+    ], command
+    saved = {name: os.environ.get(name) for name in environment}
+    mode = anonymous._ACTIVE_MODE  # the module's own mode latch; restored below
+    try:
+        os.environ.update(environment)
+        return production_ops_cli.main(list(command[3:]))
+    finally:
+        anonymous._ACTIVE_MODE = mode
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 @pytest.mark.real_boot
 @pytest.mark.spec("ARBORA-DEPLOY-R019.5")
 @pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S)
-def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None:
+def test_every_listener_of_a_running_sandbox_is_loopback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Start the real engine and serving process, then list their open sockets.
 
     The sandbox imports its content as seed parts, so this test runs once the
     pinned engine release carries ``seed_part``; it is in the real-boot suite
     for that reason and has no skip.
+
+    The one-shot operator commands run in this process under the release bridge
+    (the pinned engine's headless-release admission is unreleased medulla); the
+    engine, the serving process, the fixture fleet, the package index, the pack
+    import, the coverage proof and the city route stay the production ones.
     """
     import ipaddress
 
     from tests.test_real_boot import _heavy_engine_slot
 
+    _install_release_bridge(monkeypatch)
     args = argparse.Namespace(
         root=str(tmp_path / "sandbox"),
         principal="operator",
@@ -209,7 +330,12 @@ def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None
         # already launched; down stops and cleans a Failed run (R019.10), so
         # it runs on every path and no listener outlives the test.
         try:
-            sandbox.up(args, engine, hold=False)
+            sandbox.up(
+                args,
+                engine,
+                hold=False,
+                probes=sandbox.StackProbes(run=_in_process_one_shot),
+            )
             listening = _listen_addresses(_socket_inodes(_descendants(os.getpid())))
         finally:
             sandbox.down(args, engine)
