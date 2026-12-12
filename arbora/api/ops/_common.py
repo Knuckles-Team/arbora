@@ -218,6 +218,21 @@ class FleetCaller:
             )
         return decision
 
+    async def server_present(self, server: str) -> bool:
+        """Whether ``server`` is in the fleet catalog the caller may discover."""
+        gateway = self.context.services.get("fleet_gateway")
+        if gateway is None:
+            raise OperationRefused(
+                "UNAVAILABLE", {"reason": "fleet gateway is not bound"}
+            )
+        try:
+            catalog = await gateway.catalog(
+                self.context.caller, server=server, include_tools=False
+            )
+        except LookupError:
+            return False
+        return bool(catalog)
+
     async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
         decision = await self.decision(server, tool, arguments)
         caller = self.context.caller

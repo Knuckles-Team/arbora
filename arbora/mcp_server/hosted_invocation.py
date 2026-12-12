@@ -122,10 +122,20 @@ class HostedInvocation:
         )
 
     def mount_http(self, app: Any, *, prefix: str) -> None:
+        from arbora.api.http.resource_metadata import protected_resource_metadata_route
+
         app.mount((prefix.rstrip("/") or "/api") + "/v1", self.http_application())
         app.mount(
             (prefix.rstrip("/") or "/api") + "/runs",
             self.run_compatibility_application(),
+        )
+        # The door publishes the operation API's protected-resource metadata
+        # beside the operation API mount (ARBORA-IDENTITY-R030.3.1).
+        app.router.routes.append(
+            protected_resource_metadata_route(
+                config=self.services.config,
+                registry_digest=self.services.registry.digest,
+            )
         )
 
     def mount_on_mcp(self, mcp: Any, *, prefix: str = "/api") -> None:
@@ -137,11 +147,21 @@ class HostedInvocation:
         """
         from starlette.routing import Mount
 
+        from arbora.api.http.resource_metadata import protected_resource_metadata_route
+
         path = (prefix.rstrip("/") or "/api") + "/v1"
         mcp._additional_http_routes.append(Mount(path, app=self.http_application()))
         mcp._additional_http_routes.append(
             Mount(
                 (prefix.rstrip("/") or "/api") + "/runs",
                 app=self.run_compatibility_application(),
+            )
+        )
+        # The served door publishes the operation API's protected-resource
+        # metadata beside the operation API mount (ARBORA-IDENTITY-R030.3.1).
+        mcp._additional_http_routes.append(
+            protected_resource_metadata_route(
+                config=self.services.config,
+                registry_digest=self.services.registry.digest,
             )
         )

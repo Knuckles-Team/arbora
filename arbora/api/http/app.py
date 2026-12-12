@@ -127,6 +127,12 @@ def create_api_application(
     from fastapi.exceptions import RequestValidationError
     from starlette.exceptions import HTTPException
 
+    # The 401 challenge names the operation API's own RFC 9728 document when a
+    # public base URL is configured (ARBORA-IDENTITY-R030.3.1).
+    from .resource_metadata import challenge_url, public_base_url
+
+    resource_metadata = challenge_url(public_base_url())
+
     @app.exception_handler(HTTPException)
     async def private_http_error(request: Request, exc: HTTPException) -> JSONResponse:
         # A post-dispatch failure keeps its HTTP status, never becomes an auth
@@ -186,7 +192,10 @@ def create_api_application(
             return await visible_for(request, await authenticate(request))
         except HTTPAuthenticationError:
             return error_response(
-                "UNAUTHENTICATED", digest=registry.digest, op="api.registry"
+                "UNAUTHENTICATED",
+                digest=registry.digest,
+                op="api.registry",
+                resource_metadata=resource_metadata,
             )
         except IdentityUnavailable:
             return error_response(
@@ -265,6 +274,7 @@ def create_api_application(
                 generic=True,
                 is_console_request=auth.is_console_request,
                 operation_authority=operation_authority,
+                resource_metadata=resource_metadata,
             ),
             methods=["POST"],
             include_in_schema=False,
@@ -287,6 +297,7 @@ def create_api_application(
                     is_console_request=auth.is_console_request,
                     operation_authority=operation_authority,
                     derive_key=_BODY_KEYED.get(op.id),
+                    resource_metadata=resource_metadata,
                 ),
                 methods=[str(op.http.method).upper()],
                 include_in_schema=False,

@@ -126,6 +126,17 @@ class ArboraErrorCode(StrEnum):
     RUN_NOT_FOUND = "RUN_NOT_FOUND"
     DELIVERY_NOT_FOUND = "DELIVERY_NOT_FOUND"
     MACHINE_NOT_FOUND = "MACHINE_NOT_FOUND"
+    # A machine refused a state and event pair (ARBORA-OPS-R960.4, R962).
+    TRANSITION_REFUSED = "TRANSITION_REFUSED"
+    # Inventory build refusals (ARBORA-OPS-R959.10).
+    HOSTS_FILE_INVALID = "HOSTS_FILE_INVALID"
+    CONNECTOR_MISSING = "CONNECTOR_MISSING"
+    HOST_UNREACHABLE = "HOST_UNREACHABLE"
+    PROBE_SHAPE_INVALID = "PROBE_SHAPE_INVALID"
+    SNAPSHOT_INVALID = "SNAPSHOT_INVALID"
+    IDENTITY_CONFLICT = "IDENTITY_CONFLICT"
+    IDENTITY_DUPLICATE = "IDENTITY_DUPLICATE"
+    INGEST_REFUSED = "INGEST_REFUSED"
     MERGE_APPROVAL_REQUIRED = "MERGE_APPROVAL_REQUIRED"
     MERGE_HEAD_MISMATCH = "MERGE_HEAD_MISMATCH"
     MERGE_BY_PLATFORM_REFUSED = "MERGE_BY_PLATFORM_REFUSED"
@@ -326,6 +337,15 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.RUN_NOT_FOUND: 404,
         ArboraErrorCode.DELIVERY_NOT_FOUND: 404,
         ArboraErrorCode.MACHINE_NOT_FOUND: 404,
+        ArboraErrorCode.TRANSITION_REFUSED: 409,
+        ArboraErrorCode.HOSTS_FILE_INVALID: 422,
+        ArboraErrorCode.CONNECTOR_MISSING: 503,
+        ArboraErrorCode.HOST_UNREACHABLE: 502,
+        ArboraErrorCode.PROBE_SHAPE_INVALID: 502,
+        ArboraErrorCode.SNAPSHOT_INVALID: 422,
+        ArboraErrorCode.IDENTITY_CONFLICT: 409,
+        ArboraErrorCode.IDENTITY_DUPLICATE: 409,
+        ArboraErrorCode.INGEST_REFUSED: 422,
         ArboraErrorCode.MERGE_APPROVAL_REQUIRED: 403,
         ArboraErrorCode.MERGE_HEAD_MISMATCH: 409,
         ArboraErrorCode.MERGE_BY_PLATFORM_REFUSED: 403,
@@ -1031,6 +1051,15 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.RUN_NOT_FOUND: -32002,
         ArboraErrorCode.DELIVERY_NOT_FOUND: -32002,
         ArboraErrorCode.MACHINE_NOT_FOUND: -32002,
+        ArboraErrorCode.TRANSITION_REFUSED: -32009,
+        ArboraErrorCode.HOSTS_FILE_INVALID: -32602,
+        ArboraErrorCode.CONNECTOR_MISSING: -32001,
+        ArboraErrorCode.HOST_UNREACHABLE: -32001,
+        ArboraErrorCode.PROBE_SHAPE_INVALID: -32001,
+        ArboraErrorCode.SNAPSHOT_INVALID: -32602,
+        ArboraErrorCode.IDENTITY_CONFLICT: -32009,
+        ArboraErrorCode.IDENTITY_DUPLICATE: -32009,
+        ArboraErrorCode.INGEST_REFUSED: -32602,
         ArboraErrorCode.MERGE_APPROVAL_REQUIRED: -32003,
         ArboraErrorCode.MERGE_HEAD_MISMATCH: -32009,
         ArboraErrorCode.MERGE_BY_PLATFORM_REFUSED: -32003,

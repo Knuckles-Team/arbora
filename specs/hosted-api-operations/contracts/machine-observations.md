@@ -7,7 +7,7 @@ Consumer: arbora ARBORA-OPS-R959.13
 
 ## Wire shape
 
-The build sends a second `ChangeSet` with mode `APPEND` over the binding `IngestBinding(connector="inventory-records", stream="machine-observations")`. Each entity is one `MachineObservation` with `observesMachine` (the canonical machine IRI), `observedAt`, and at least one of `diskUsedFraction` (0 to 1), `fanRpm` (a list of integers), `temperatureC` and `load1m`.
+The build sends a second `ChangeSet` with mode `DELTA` over the binding `IngestBinding(connector="inventory-records", stream="machine-observations")`. Each entity is one `MachineObservation` with the id `<host>:<metric>:<observed_at_ms>` and one measure, with `observesMachine` (the canonical machine IRI), `observedAt`, and at least one of `diskUsedFraction` (0 to 1), `fanRpm` (a list of integers), `temperatureC` and `load1m`.
 
 ## Refusal codes
 
