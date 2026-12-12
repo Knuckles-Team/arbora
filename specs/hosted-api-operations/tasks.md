@@ -626,3 +626,6 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T810 [US1] ARBORA-OPS-R990.1 Served operation `activity.push.register`
 - [ ] T811 [US1] ARBORA-OPS-R990.2 Served operation `activity.push.unregister`
 - [ ] T812 [US1] ARBORA-OPS-R990.3 Push wake-up on a task state change
+- [ ] T815 [US1] ARBORA-OPS-R991.1 model the door behaviour in the planned model file, prove `ops/authorization_decision_is_total` under the pinned toolchain, and wire the bound test. Bound test: `tests/formal/test_authorization_decision.py::test_one_total_decision_per_call` (planned).
+- [ ] T816 [US1] ARBORA-OPS-R991.2 model the door behaviour in the planned model file, prove `ops/only_previewed_plans_execute` under the pinned toolchain, and wire the bound test. Bound test: `tests/formal/test_previewed_plan_executes.py::test_unpreviewed_effects_never_run` (planned).
+- [ ] T817 [US1] ARBORA-OPS-R991.3 model the door behaviour in the planned model file, prove `ops/single_destructive_operations_mechanism` under the pinned toolchain, and wire the bound test. Bound test: `tests/formal/test_single_destructive_mechanism.py::test_no_second_confirmation_path_exists` (planned).
