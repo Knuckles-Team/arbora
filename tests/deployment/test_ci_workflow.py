@@ -118,3 +118,35 @@ def test_a2a_admission_runs_from_clean_clone() -> None:
     for name, definition in jobs.items():
         for need in definition.get("needs", []):
             assert need in jobs, (name, need)
+
+
+@pytest.mark.spec("ARBORA-RELEASE-R001.4")
+def test_hooks_and_tests_run_as_serialized_jobs_and_the_hook_cache_is_pruned() -> None:
+    jobs = _ci()["jobs"]
+    # Both jobs land on the same self-hosted runner, so tests wait for gates.
+    assert jobs["tests"]["needs"] == ["changes", "freeze-gate-source", "gates"]
+    assert "tests" not in jobs["gates"]["needs"]
+    assert {"gates", "tests"} <= set(jobs["ci-required"]["needs"])
+    assert (
+        jobs["gates"]["timeout-minutes"] <= 40
+        and jobs["tests"]["timeout-minutes"] <= 40
+    )
+
+    def step_names(job: dict[Any, Any]) -> list[str]:
+        return [str(step.get("name", "")) for step in job["steps"]]
+
+    assert not any(
+        "Test suite" in n or "type check" in n for n in step_names(jobs["gates"])
+    )
+    assert not any("pre-commit environments" in n for n in step_names(jobs["tests"]))
+    saving = [
+        _ci()["jobs"]["gates"],
+        _load("checks.yml")["jobs"]["gates"],
+    ]
+    for job in saving:
+        names = step_names(job)
+        assert names.index("Prune unused pre-commit environments") < min(
+            i for i, n in enumerate(names) if "Save" in n and "pre-commit" in n
+        )
+    # The pull request seeds its own pruned cache; its re-runs restore it.
+    assert "Save pre-commit environments" in step_names(_ci()["jobs"]["gates"])
