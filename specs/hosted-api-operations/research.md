@@ -224,3 +224,82 @@ source reads one named connector tool through `fleet.call` and is configured by 
 none set it refuses. The desired status lives in the connector control plane, whose repository port
 has no production adapter yet, so the reader is bound over an optional `connector_repository` and
 answers null until one is bound.
+
+## Served agent-eval operations (R992)
+
+The owner direction of 2026-12-13 routes the served eval surface to this repository: the door
+operations over the engine's eval facts (the MEDULLA-DECISION-ENGINE-R904 family), the shadow and
+canary routing of live traffic, and the disagreement review queue. The existing served eval
+surface stays: `security.evaluate` (R051), the skill eval and canary operations (R955, R956) and
+the fleet first-try suite (ARBORA-FLEET-R092–R094) are untouched; R992 adds the dataset, review,
+shadow and intake operations the engine's arms now need at the door. The three public guides below
+drove the design (production logs as the dataset source, judges validated against machine-checked
+verdicts, online evals as shadow traffic and drift alerts, the same cases before and after a
+change).
+
+Sources:
+- https://developers.openai.com/api/docs/guides/evaluation-best-practices
+- https://developers.openai.com/api/docs/guides/agent-evals
+- https://developers.openai.com/blog/eval-skills
+
+### Grounding
+
+- Entry point: the invoke pipeline (`arbora/api/invoke/pipeline.py`) over the HTTP and MCP
+  surfaces; the new handlers live in `arbora/api/ops/eval_ops.py` and
+  `arbora/api/ops/eval_shadow.py` (both planned).
+- Existing code: `arbora/api/ops/activity.py` (the served read pattern over engine facts),
+  `arbora/api/ops/skills_eval.py` (the engine-forwarding pattern with pass-through codes),
+  `arbora/a2a/service.py:146` (`A2AService.send_message`, the mirror hook sits after its commit),
+  `arbora/api/registry/scopes.py` and `pending_engine_scopes.yaml` (the scope wiring).
+- Existing rows: R007 (the immutable registry), R009 (the one invoke pipeline and its codes),
+  R010 (the closed error enum), R955/R956 (the skill eval and canary paths, unchanged).
+- Cross-repo seams (in `contracts/eval-ops.md`): the engine's five `DecisionEval` arms
+  (MEDULLA-DECISION-ENGINE-R904.6), the disagreement records (R904.3), the drift kernel (R904.5),
+  the sample facts (R904.2), the evidence path (R652.10) and the harness eval mode
+  (MERISTEM-RUN-R021.6).
+
+### Assumptions
+
+- A-1: the engine's `admin:decision-eval` scope reaches arbora through the packaged contract
+  once the pinned wheel carries the arms; until then the pending-scope entry holds it.
+  Status: open.
+- A-2: shadow mirroring reuses the existing run path; no second runner exists for candidates.
+  Status: open.
+- A-3: the review queue settles judge disagreements only; content corrections stay on the
+  `knowledge.flag.resolve` path of R955. Status: open.
+
+### Gap sweep
+
+- crud: R992.1–R992.4 (the engine owns every store; arbora adds no eval state)
+- consumers: the overstory disagreement view reads `eval.disagreement.list`; the pipelines CI
+  gate reads the engine facts, not the door
+- config: no new knob; the shadow share is a registered route value (R992.3)
+- docs: the seam contract `contracts/eval-ops.md`
+- observability: the mirror records the shadow grade as an engine fact; served answers unchanged
+- security-privacy: the resolve needs a human principal; feedback carries note digests, never
+  text; shadow answers are never served
+- performance: the mirror never delays the served answer (R992.3)
+- deploy: n/a: served operations only
+- non-goals: n/a: arbora computes no eval fact, runs no judge and stores no dataset
+
+### Contradictions
+
+- same-repo: none found for R992; the skill canary of R956 and the security eval of R051 keep
+  their own paths and R992 references rather than extends them.
+- cross-repo-index: none found; the contract names one provider per capability.
+- constitution: none found; every operation runs under the one invoke pipeline (R009).
+- ecosystem-boundaries: none found; facts stay in medulla, grading runs in meristem, the door is
+  arbora's.
+
+### Alternatives
+
+- Serving the review queue as a knowledge flag. Rejected: R955 routes content corrections
+  through `knowledge.flag.resolve`; judge disagreements are engine facts with their own resolve
+  guard (DISAGREEMENT_ALREADY_RESOLVED).
+- Holding the split table in arbora for shadow routing. Rejected: R956 established that arbora
+  applies splits without a table; a route registration with a seeded share keeps the same rule.
+
+### Review
+
+- Author: the eval-specs lane
+- Reviewer: pending
