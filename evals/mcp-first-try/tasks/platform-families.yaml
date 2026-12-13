@@ -63,6 +63,16 @@ tasks:
     op: incidents.list
     params_match: {}
   budget: 3
+- id: inventory-build
+  area: platform
+  family: inventory.build
+  prompt: 'Build machine records from a hosts file and fleet probes, and write them. For example: build
+    the machine inventory from this hosts file.'
+  expect:
+    kind: op_call
+    op: inventory.build
+    params_match: {}
+  budget: 3
 - id: inventory-describe
   area: platform
   family: inventory.describe
@@ -80,6 +90,16 @@ tasks:
   expect:
     kind: op_call
     op: inventory.endpoints.check
+    params_match: {}
+  budget: 3
+- id: inventory-machines
+  area: platform
+  family: inventory.machines
+  prompt: 'List the canonical machines with their lifecycle, parts, capacity, site and newest
+    observations. For example: list the machines with their capacity.'
+  expect:
+    kind: op_call
+    op: inventory.machines.list
     params_match: {}
   budget: 3
 - id: kb-articles
