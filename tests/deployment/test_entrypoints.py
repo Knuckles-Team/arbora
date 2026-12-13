@@ -23,6 +23,7 @@ def test_host_deployment_scripts_point_to_arbora_modules() -> None:
         "arbora-doctor": "arbora.deployment.doctor:main",
         "arbora-venv": "arbora.deployment.venv_sync:main",
         "arbora": "arbora.console:main",
+        "arbora-inventory": "arbora.inventory.cli:main",
         "arbora-acp": "arbora.acp.local_runtime:main",
         "arbora-production-ops": "arbora.mcp_server.production_ops_cli:main",
         "arbora-identity": "arbora.identity_cli:main",
