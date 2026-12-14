@@ -31,3 +31,13 @@ Each proving test above includes the refusal or boundary case its row names: inv
 ## Quality and release proof
 
 `uvx pre-commit run --all-files` and `uv run pytest tests/world` from the repository root; hosted CI is the merge gate. A planned test is added by the code change that lands the row.
+
+## Row test entries
+
+- `ARBORA-WORLD-R009`: `tests/world/test_venue_served.py::test_open_step_and_read_a_land_plan_venue_through_the_door` (planned): a plan opens a venue, a step applies one event, the phase ranking comes from the engine call and an unknown venue refuses NOT_FOUND.
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-WORLD-R009` | ARBORA-WORLD-R001 (an unknown operation or a malformed plan refuses INVALID_ARGUMENT before dispatch) | ARBORA-WORLD-R001 (the world port; an uncomposed port refuses UNAVAILABLE) | n/a: one venue step runs at a time and the port serializes steps per venue | n/a: a refused step changes no venue state | n/a: a step carries its own event identifier and the port ignores a repeat | n/a: the served call carries the deadline of the one door | ARBORA-WORLD-R001 (the one door applies admission, auth and tenant isolation) | ARBORA-WORLD-R008 (the envelope names `version: 1`) |

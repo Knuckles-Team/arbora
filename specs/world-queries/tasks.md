@@ -12,3 +12,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ROW-ID> description`. Tasks run fami
 - [ ] T006 [P] [US2] ARBORA-WORLD-R006 The native ontology rollup `world.layers.rollup`.
 - [ ] T007 [P] [US2] ARBORA-WORLD-R007 Entity resolution by identity `world.entity.resolve`.
 - [ ] T008 [US2] ARBORA-WORLD-R008 The honest envelope and the renderer parity seed.
+- [ ] T009 [US1] ARBORA-WORLD-R009 Add the venue port, the three served operations and the envelope.
