@@ -65,7 +65,9 @@ async def test_a_missing_mapping_refuses_mapping_undeclared(
     submitted: list[tuple[Any, Any]],
 ) -> None:
     held = Declarations()
-    partial = {"schema_mappings": {t: {} for t in ENTITY_TYPES if t != "MemoryModule"}}
+    partial: dict[str, object] = {
+        "schema_mappings": {t: {} for t in ENTITY_TYPES if t != "MemoryModule"}
+    }
     held.remember(CONNECTOR, partial)
     with pytest.raises(InventoryRefused) as refused:
         await InventoryIngestWriter(object(), held).write(RECORDS)
