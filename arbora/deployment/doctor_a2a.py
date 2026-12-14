@@ -1,4 +1,4 @@
-"""A2A task persistence check for the deployment doctor (ARBORA-HOST-R026.4).
+"""A2A task persistence check for the deployment doctor (ARBORA-HOST-R009.9).
 
 Arbora holds no task store: the engine does. The check proves that a task the
 service creates is read back from the engine, so a deployment that would lose

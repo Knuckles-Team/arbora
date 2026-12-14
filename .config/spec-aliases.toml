@@ -9,3 +9,10 @@
 # WebUI composition draft children collided with tokenless serving's parent ID.
 "ARBORA-IDENTITY-R004.3.1" = "ARBORA-IDENTITY-R004.7.1"
 "ARBORA-IDENTITY-R004.3.2" = "ARBORA-IDENTITY-R004.7.2"
+
+# Live rows moved out from under retired rollups (the spec-graph laws forbid a retired rollup over live children).
+"ARBORA-FLEET-R027.7.1" = "ARBORA-FLEET-R027.9"
+"ARBORA-HOST-R026.4" = "ARBORA-HOST-R009.9"
+"ARBORA-HOST-R026.6" = "ARBORA-HOST-R009.10"
+"ARBORA-HOST-R010.7.2.2.1" = "ARBORA-HOST-R010.7.2.3"
+"ARBORA-HOST-R010.7.2.2.2.1" = "ARBORA-HOST-R010.7.2.4"

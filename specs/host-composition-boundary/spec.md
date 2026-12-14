@@ -60,7 +60,7 @@ ARBORA-HOST-R009.5, R009.6 and R010.7 bind the effective strict web_logs boolean
 
 - `ARBORA-HOST-R023.3`: Owner scope and complete acceptance are defined in requirements.md.
 - `ARBORA-HOST-R008.6`: Owner scope and complete acceptance are defined in requirements.md.
-- `ARBORA-HOST-R026.6`: Owner scope and complete acceptance are defined in requirements.md.
+- `ARBORA-HOST-R009.10`: Owner scope and complete acceptance are defined in requirements.md.
 - `ARBORA-HOST-R022.1`: Owner scope and complete acceptance are defined in requirements.md.
 - `ARBORA-HOST-R010.8`: Owner scope and complete acceptance are defined in requirements.md.
 - `ARBORA-HOST-R032`: Owner scope and complete acceptance are defined in requirements.md.

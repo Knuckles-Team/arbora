@@ -90,7 +90,7 @@ Missing receipt fields or public consumer exports block positive served acceptan
 
 - `ARBORA-HOST-R023.3`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-HOST-R008.6`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
-- `ARBORA-HOST-R026.6`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
+- `ARBORA-HOST-R009.10`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-HOST-R022.1`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-HOST-R010.8`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-HOST-R032`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
@@ -129,14 +129,14 @@ These checks do not prove authorized host logs or terminal startup.
   acceptance. Other platforms and deployed grant owners remain unqualified.
 - R009.8.2.2.2: The served HTTP half and the Overstory browser leg (`OVERSTORY-APPS-R054`) both exist. Installed-deployment grant issuance stays unqualified.
 
-The R010.7.2.2.1 launcher attachment accepts an explicit borrowed runtime bundle.
+The R010.7.2.3 launcher attachment accepts an explicit borrowed runtime bundle.
 It rejects conflicting legacy resource arguments and absent admission before
 owner calls. Actual create_agent_server revalidates the exact bundle through
 check_runtime. Changed owner bindings refuse. Successful admission still refuses
 client startup while interface authority and lifecycle composition are unavailable.
 These controlled tests establish no native or served-client qualification.
 
-## R010.7.2.2.2.1 ASGI readiness
+## R010.7.2.4 ASGI readiness
 
 `tests/agent_host/test_runtime_lifespan.py` uses real ASGI lifespan handling with
 controlled existing owners. It tests expiry, revocation, changed revisions,
@@ -267,7 +267,7 @@ Each row below has no test bound by a `spec` marker. `Existing` names a test in 
 | `ARBORA-HOST-R010.5` | `tests/test_environment_manifest.py::test_documented_examples_cover_manifest` | Planned, not yet written |
 | `ARBORA-HOST-R010.6` | `tests/mcp_server/test_launch_configuration_served.py::test_valid_and_invalid_launch_after_restart` | Planned, not yet written |
 | `ARBORA-HOST-R023.2` | `tests/api/test_mcp_parity.py::test_transport_parity_and_unauthorized_refusal` | Planned, not yet written |
-| `ARBORA-HOST-R026.4` | `tests/deployment/test_doctor_a2a.py::test_a2a_persistence_pass_and_both_failures` | Planned, not yet written |
+| `ARBORA-HOST-R009.9` | `tests/deployment/test_doctor_a2a.py::test_a2a_persistence_pass_and_both_failures` | Planned, not yet written |
 | `ARBORA-HOST-R028` | `tests/test_dependency_manifest.py::test_meristem_api_export_modules_import` | Planned, not yet written |
 | `ARBORA-HOST-R030` | `tests/api/test_agent_browser_ops.py::test_visual_state_is_run_source_and_tenant_bound` | Planned, not yet written |
 

@@ -1,4 +1,4 @@
-"""The A2A persistence doctor check (ARBORA-HOST-R026.4)."""
+"""The A2A persistence doctor check (ARBORA-HOST-R009.9)."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _service(authority: Authority) -> Any:
     return SimpleNamespace(authority=authority)
 
 
-@pytest.mark.spec("ARBORA-HOST-R026.4")
+@pytest.mark.spec("ARBORA-HOST-R009.9")
 async def test_a2a_persistence_pass_and_both_failures() -> None:
     # pass: the engine returns the probe task, which is then cancelled.
     authority = Authority()
@@ -72,7 +72,7 @@ async def test_a2a_persistence_pass_and_both_failures() -> None:
     assert lossy.cancelled == [TASK_ID]
 
 
-@pytest.mark.spec("ARBORA-HOST-R026.4")
+@pytest.mark.spec("ARBORA-HOST-R009.9")
 async def test_a_failed_dispatch_reports_not_durable_and_cancels_nothing() -> None:
     authority = Authority(fail_dispatch=True)
 
@@ -85,7 +85,7 @@ async def test_a_failed_dispatch_reports_not_durable_and_cancels_nothing() -> No
     assert authority.cancelled == []
 
 
-@pytest.mark.spec("ARBORA-HOST-R026.4")
+@pytest.mark.spec("ARBORA-HOST-R009.9")
 def test_the_doctor_registers_the_check_and_skips_outside_a_serving_process() -> None:
     from arbora.deployment import doctor
 

@@ -24,7 +24,7 @@ def application(owner):
     )
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7.2.2.2.1")
+@pytest.mark.spec("ARBORA-HOST-R010.7.2.4")
 def test_lifespan_revalidates_and_preserves_borrowed_ownership(tmp_path: Path):
     owner = ConstructionOwner(tmp_path)
     engine, graph = Mock(), Mock()
@@ -42,7 +42,7 @@ def test_lifespan_revalidates_and_preserves_borrowed_ownership(tmp_path: Path):
     graph.close.assert_not_called()
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7.2.2.2.1")
+@pytest.mark.spec("ARBORA-HOST-R010.7.2.4")
 @pytest.mark.parametrize(
     "change", ["expiry", "revoke", "revision", "resource", "shortened"]
 )
@@ -70,7 +70,7 @@ def test_changed_start_cannot_enter_lifespan(tmp_path: Path, change: str):
     assert not hasattr(app.state, "admitted_host_start")
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7.2.2.2.1")
+@pytest.mark.spec("ARBORA-HOST-R010.7.2.4")
 def test_partial_runtime_admission_is_unavailable(tmp_path: Path):
     owner = ConstructionOwner(tmp_path)
     with pytest.raises(PermissionError, match="configuration_unavailable"):
@@ -79,7 +79,7 @@ def test_partial_runtime_admission_is_unavailable(tmp_path: Path):
         )
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7.2.2.2.1")
+@pytest.mark.spec("ARBORA-HOST-R010.7.2.4")
 def test_cancelled_lifespan_clears_readiness(tmp_path: Path):
     owner = ConstructionOwner(tmp_path)
     app = application(owner)
@@ -94,7 +94,7 @@ def test_cancelled_lifespan_clears_readiness(tmp_path: Path):
     asyncio.run(run())
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7.2.2.2.1")
+@pytest.mark.spec("ARBORA-HOST-R010.7.2.4")
 def test_app_cannot_omit_the_admitted_graph(tmp_path: Path):
     owner = ConstructionOwner(tmp_path)
     assert isinstance(owner.resources.graph_config, dict)
@@ -108,7 +108,7 @@ def test_app_cannot_omit_the_admitted_graph(tmp_path: Path):
         )
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7.2.2.2.1")
+@pytest.mark.spec("ARBORA-HOST-R010.7.2.4")
 def test_falsey_admitted_executor_is_preserved(tmp_path: Path):
     class Executor:
         def __bool__(self):
@@ -139,7 +139,7 @@ def test_falsey_admitted_executor_is_preserved(tmp_path: Path):
         assert "borrowed executor" in response.text
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.7.2.2.2.1")
+@pytest.mark.spec("ARBORA-HOST-R010.7.2.4")
 @pytest.mark.parametrize(
     "change", ["grant_revision", "session", "configuration", "expiry"]
 )

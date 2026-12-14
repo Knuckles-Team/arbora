@@ -246,7 +246,7 @@ A controlled adapter can prove only the host handoff, not unified terminal rende
 
 - `ARBORA-HOST-R023.3`: Plan the owner work and dependencies defined in requirements.md.
 - `ARBORA-HOST-R008.6`: Plan the owner work and dependencies defined in requirements.md.
-- `ARBORA-HOST-R026.6`: Plan the owner work and dependencies defined in requirements.md.
+- `ARBORA-HOST-R009.10`: Plan the owner work and dependencies defined in requirements.md.
 - `ARBORA-HOST-R022.1`: Plan the owner work and dependencies defined in requirements.md.
 - `ARBORA-HOST-R010.8`: Plan the owner work and dependencies defined in requirements.md.
 - `ARBORA-HOST-R032`: Plan the owner work and dependencies defined in requirements.md.
@@ -374,18 +374,18 @@ Shortened expiry or changed authority denies; construction-owner state snapshots
 
 #### Launcher bundle attachment
 
-ARBORA-HOST-R010.7.2.2.1 connects the existing runtime admission to
+ARBORA-HOST-R010.7.2.3 connects the existing runtime admission to
 create_agent_server through an explicit host_runtime argument. Legacy resource
 arguments may be omitted or refer to the same borrowed objects. Conflicts and
 unknown arguments refuse before owner calls. No resources are constructed or
-closed by this attachment. ARBORA-HOST-R010.7.2.2.2 remains pending.
+closed by this attachment. ARBORA-HOST-R010.7.2.4 follows.
 Missing parts include host.start policy, construction owners, browser caller binding
 and authenticated client lifetime composition.
 
 ### 2026-10-18 borrowed runtime lifespan
 
-R010.7.2.2.2.1 reuses the checked start and existing owner ports at ASGI startup.
-It adds no provider, policy or UI import. R010.7.2.2.2.2 retains live client acceptance.
+R010.7.2.4 reuses the checked start and existing owner ports at ASGI startup.
+It adds no provider, policy or UI import. R010.7.2 retains live client acceptance.
 
 ### 2026-10-18 R010.7.1 access-operation adapter assessment
 
@@ -591,7 +591,7 @@ Human renewal remains with the identity owner and cannot widen this grant.
 
 #### 2026-10-20 — Owner-attested web application serving
 
-R010.7.2.2.2.1 permits web-only foreground serving of an owner-attested ASGI application.
+R010.7.2.4 permits web-only foreground serving of an owner-attested ASGI application.
 The runtime binding includes exact application identity, authenticated request handling and engine/configuration binding.
 The owner also attests exclusive lifespan ownership.
 A callable alone is not WebUI or identity proof.

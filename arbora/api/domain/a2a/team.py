@@ -233,7 +233,7 @@ async def _nodes(send: TeamSend, label: str) -> list[tuple[str, dict[str, Any]]]
 async def read_team(send: TeamSend, team_id: str) -> dict[str, Any] | None:
     """The team, its bound members and its task statuses, read from the engine graph.
 
-    Arbora keeps no team state (ARBORA-HOST-R026.6): a fresh host reads the same record.
+    Arbora keeps no team state (ARBORA-HOST-R009.10): a fresh host reads the same record.
     A team the caller cannot see answers exactly like an absent one, ``None``.
     """
     team_node = f"team:{team_id}"

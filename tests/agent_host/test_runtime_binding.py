@@ -1,5 +1,5 @@
 """Controlled construction owner facts; no production authority is minted."""
-# spec: ARBORA-HOST-R010.7.2.2.1
+# spec: ARBORA-HOST-R010.7.2.3
 
 from dataclasses import replace
 from pathlib import Path

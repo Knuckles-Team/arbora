@@ -1,5 +1,5 @@
 """Controlled ASGI lifecycle evidence, not deployed WebUI qualification."""
-# spec: ARBORA-HOST-R010.7.2.2.2.1
+# spec: ARBORA-HOST-R010.7.2.4
 
 import asyncio
 from dataclasses import asdict, replace

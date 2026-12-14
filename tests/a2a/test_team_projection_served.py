@@ -1,4 +1,4 @@
-"""Teams are graph nodes the host reads back; the A2A fallback is visible there (ARBORA-HOST-R026.6)."""
+"""Teams are graph nodes the host reads back; the A2A fallback is visible there (ARBORA-HOST-R009.10)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ async def _coordinated(graph: ReadableGraph) -> None:
     )
 
 
-@pytest.mark.spec("ARBORA-HOST-R026.6")
+@pytest.mark.spec("ARBORA-HOST-R009.10")
 async def test_a_team_is_discoverable_with_its_members_and_task_states() -> None:
     graph = ReadableGraph()
     await _coordinated(graph)
@@ -93,7 +93,7 @@ def _context(graph: ReadableGraph, service: Any = None) -> Any:
     )
 
 
-@pytest.mark.spec("ARBORA-HOST-R026.6")
+@pytest.mark.spec("ARBORA-HOST-R009.10")
 async def test_the_served_read_refuses_an_unknown_team_and_joins_the_a2a_task_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -113,7 +113,7 @@ async def test_the_served_read_refuses_an_unknown_team_and_joins_the_a2a_task_st
     assert refused.value.code == "NOT_FOUND"
 
 
-@pytest.mark.spec("ARBORA-HOST-R026.6")
+@pytest.mark.spec("ARBORA-HOST-R009.10")
 def test_a_down_channel_hands_the_step_to_the_team_and_a_fresh_host_reads_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

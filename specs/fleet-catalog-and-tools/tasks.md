@@ -393,7 +393,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T125 ARBORA-FLEET-R019.1 Workflow admission applies the same narrowing boundary.
 - [ ] T126 ARBORA-FLEET-R021.1 Every workflow tool requires its declaration and grant binding.
 - [ ] T127 ARBORA-FLEET-R005.3 Integrated work-item distribution and provisioning use the R027 flow.
-- [ ] T128 ARBORA-FLEET-R027.7.1 Production CLI report stream.
+- [ ] T128 ARBORA-FLEET-R027.9 Production CLI report stream.
 - [x] T129 ARBORA-FLEET-R003.5 Complete repository request binding.
 - [x] T130 ARBORA-FLEET-R003.6 Trusted composition through shared invoke.
 - [x] T131 ARBORA-FLEET-R003.7 Preview and approval bind the commit operation.

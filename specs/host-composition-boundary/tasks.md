@@ -58,7 +58,7 @@
 - [ ] T056 ARBORA-HOST-R026.1 Define the typed A2A task-store port.
 - [ ] T057 ARBORA-HOST-R026.2 Implement the engine-backed A2A task store.
 - [ ] T058 ARBORA-HOST-R026.3 Wire the hosted A2A app to the task store, fail-closed when absent.
-- [ ] T059 ARBORA-HOST-R026.4 Add the doctor check for A2A task persistence.
+- [ ] T059 ARBORA-HOST-R009.9 Add the doctor check for A2A task persistence.
 - [ ] T060 ARBORA-HOST-R026.5 Point the `g34-a2a` certification gate at arbora tests.
 - [ ] T061 ARBORA-HOST-R027 Loopback OIDC authority for skill certification.
 - [ ] T062 ARBORA-HOST-R027.1 Add the loopback OIDC authority owner module for skill certification.
@@ -93,7 +93,7 @@
 - [ ] T092 ARBORA-HOST-R009.6 Run the three named authenticated terminal-log cases in test-spec.md, including enabled reads and disabled/invalid zero-read observations.
 - [ ] T093 ARBORA-HOST-R023.3 Deliver every requirement in requirements.md.
 - [ ] T094 ARBORA-HOST-R008.6 Deliver every requirement in requirements.md.
-- [ ] T095 ARBORA-HOST-R026.6 Deliver every requirement in requirements.md.
+- [ ] T095 ARBORA-HOST-R009.10 Deliver every requirement in requirements.md.
 - [ ] T096 ARBORA-HOST-R022.1 Deliver every requirement in requirements.md.
 - [ ] T097 ARBORA-HOST-R010.8 Deliver every requirement in requirements.md.
 - [ ] T098 ARBORA-HOST-R032 Deliver every requirement in requirements.md.
@@ -151,8 +151,8 @@
 - [x] T151 ARBORA-HOST-R008.1005 Evidence.
 - [x] T152 ARBORA-HOST-R008.1007 Behaviour of correlation and probes.
 - [ ] T153 ARBORA-HOST-R008.1008 Refusals of trace export and asset reading.
-- [x] T154 ARBORA-HOST-R010.7.2.2.1 Attest runtime ownership.
-- [x] T155 ARBORA-HOST-R010.7.2.2.2.1 Revalidate borrowed runtime at ASGI startup.
+- [x] T154 ARBORA-HOST-R010.7.2.3 Attest runtime ownership.
+- [x] T155 ARBORA-HOST-R010.7.2.4 Revalidate borrowed runtime at ASGI startup.
 - [ ] T156 ARBORA-HOST-R001.2.1.1 Shared TaskPlan evaluation admission.
 - [ ] T157 ARBORA-HOST-R001.2.1.2 Durable TaskPlan execution bridge.
 - [ ] T158 ARBORA-HOST-R001.2.5 Arbora binds the engine read and write methods to the decision port.

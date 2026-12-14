@@ -817,7 +817,7 @@ def main(argv: list[str] | None = None, *, host: OneShotHost) -> int:
         if "error_code" not in detail:
             # A refusal shows its code and message (ARBORA-DEPLOY-R019.4); an
             # internal failure without a stable code stays private in the
-            # report, keeping only its type and digest (ARBORA-FLEET-R027.7.1).
+            # report, keeping only its type and digest (ARBORA-FLEET-R027.9).
             detail = {k: v for k, v in detail.items() if k != "error_message"}
         report = {
             "operation": args.operation,

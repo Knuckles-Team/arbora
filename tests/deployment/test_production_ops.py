@@ -119,7 +119,7 @@ def test_production_cli_failure_is_opaque(tmp_path, capsys, monkeypatch) -> None
     assert str(tmp_path) not in json.dumps(report)
 
 
-@pytest.mark.spec("ARBORA-FLEET-R027.7.1")
+@pytest.mark.spec("ARBORA-FLEET-R027.9")
 @pytest.mark.parametrize("outcome", ["success", "partial", "exception"])
 def test_cli_retains_diagnostics_on_stderr_and_one_json_report(
     outcome, capsys, monkeypatch
@@ -159,8 +159,6 @@ def test_cli_stream_repair_keeps_the_report_stream_row() -> None:
     root = Path(__file__).resolve().parents[2]
     text = (root / "specs/fleet-catalog-and-tools/requirements.md").read_text()
     row = next(
-        line
-        for line in text.splitlines()
-        if line.startswith("| `ARBORA-FLEET-R027.7.1`")
+        line for line in text.splitlines() if line.startswith("| `ARBORA-FLEET-R027.9`")
     )
     assert "RETIRED" not in row

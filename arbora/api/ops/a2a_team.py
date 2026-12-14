@@ -1,4 +1,4 @@
-"""The team projection served as an operation (ARBORA-HOST-R026.6).
+"""The team projection served as an operation (ARBORA-HOST-R009.10).
 
 ``a2a.team.get`` reads one team, its bound members and each task status from the engine
 graph (the ``Team``, ``TeamMember`` and ``TeamTask`` nodes of the A2A ontology), and adds the
