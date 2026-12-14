@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -100,7 +100,7 @@ def _verify_bytes(bundle: InventoryBundle, hosts_digest: str) -> None:
 
 
 def _verify_expected(
-    bundle: InventoryBundle, expected: Mapping[str, Any] | None
+    bundle: InventoryBundle, expected: Sequence[tuple[str, str | None]] | None
 ) -> None:
     """Every probe a replay names is in the bundle."""
     have = {(p.kind, p.host) for p in bundle.probes}
@@ -125,7 +125,7 @@ def _verify_shapes(bundle: InventoryBundle) -> None:
 def verify_bundle(
     bundle: InventoryBundle,
     hosts_digest: str,
-    expected: Mapping[str, Any] | None = None,
+    expected: Sequence[tuple[str, str | None]] | None = None,
 ) -> None:
     """Refuse ``SNAPSHOT_INVALID`` with one reason; ``expected`` names probes a replay needs."""
     _verify_bytes(bundle, hosts_digest)
