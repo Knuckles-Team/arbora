@@ -18,7 +18,7 @@ from tests.inventory._world import (
     system_payload,
 )
 
-HOSTS = [
+HOSTS: list[dict[str, object]] = [
     {
         "name": "alpha",
         "addresses": ["alpha.example.org", "10.0.0.1"],
