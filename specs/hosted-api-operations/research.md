@@ -224,3 +224,55 @@ source reads one named connector tool through `fleet.call` and is configured by 
 none set it refuses. The desired status lives in the connector control plane, whose repository port
 has no production adapter yet, so the reader is bound over an optional `connector_repository` and
 answers null until one is bound.
+
+## Computer-use session through the one door (R993)
+
+### Sources
+
+- The reference behaviour is the MIT-licensed open-source macOS app freefall: https://github.com/walidboulanouar/freefall — its README and docs were read in full. This section cites it here only; no row names it. The rows take from it: other agents reach a running computer-use session through one local MCP surface. That surface shares the session's safety gate. Its `freefall mcp` tools observe, run, act, decide, stop and set mode. A model picks planner, decision and realtime roles from one provider catalogue. The safety gate previews and confirms the risky actions instead of blocking everything.
+- The door's own precedent rows: R007.2 and R007.3, the one confirmation mechanism (preview, plan reference, consumed plan). Also R009, the one invoke pipeline. R010, the closed error enum. R011, the six resident MCP verbs. R878, the model-profile read. R991, the proved admission, plan-gate and destructive mechanism.
+- The owner requirement (lane task, 2026-12-14): the safety gate is admission with preview and confirmation for risky input. The MCP surface for other agents runs through the one door with no second MCP server. The door routes the planner, decider and realtime model roles. Admission is per session — a scoped, time-limited capability grant, not per action. Only the actions the risk decision flags need a confirmation round trip.
+
+### Grounding
+
+- Invoke chokepoint: `arbora/api/invoke/pipeline.py:1157` (`invoke`); the confirmation gate at `arbora/api/invoke/pipeline.py:556` (`_confirmation_gate`); rows ARBORA-OPS-R009 and ARBORA-OPS-R007.2.
+- The error enum: `arbora/api/errors.py:16` (`ArboraErrorCode`), row ARBORA-OPS-R010; a new refusal code joins it with one HTTP status.
+- The resident verbs: `arbora/api/mcp/verbs.py:527` (`make_verb`), row ARBORA-OPS-R011; the registry factory module loop at `arbora/api/ops/registry_factory.py:52`.
+- The model-profile read precedent: `ARBORA-OPS-R878` (`models.list` reads the engine `ModelProfile` components; arbora holds no model table).
+- Cross-repo seams (named on both sides): the capture and input planes are the systems-manager connector's local-control family. The axil desktop-client family serves them in the desktop host process. The plan-act loop is the meristem run family. The bounded risk decision is the medulla decision-engine family. Those sibling rows are filed on this lane's branches and named in each family's research.md.
+
+### Assumptions
+
+- A-30: The grant TTL default of 900000 ms matches the door's existing plan TTL scale. A session re-opens before expiry, so a long session costs one extra open. Status: decided D-30. Decision: the knob is `Fixed` and bounded; the owner may adjust by row edit.
+- A-31: The budget numbers (p95 50 ms, p99 100 ms for grant issue) are proposals. The grant issue is one in-process record write plus the pipeline's own steps. It must stay an order of magnitude under the engine's 25 ms command-dispatch budget it enables. Status: decided D-31. Decision: file the numbers as bench thresholds now. The bench fails above them with no ratchet. The owner may adjust by row edit.
+- A-32: The session's operation set is closed at the six operations named in R993.1 and R993.3. A seventh operation is a new child row, not a widening of these. Status: decided D-32. Decision: the census test pins the set.
+
+### Gap sweep
+
+- crud: R993.1 (the grant record), R993.4 (the binding record); the operations write through the session's engine surface, never a local store.
+- consumers: the axil desktop host holds the grant and runs the session. Other agents drive it through the resident verbs. The understory phone client approves the flagged actions (its own family rows).
+- config: one `Fixed` knob (`computer.session_grant_ttl_ms`); the scope and the refusal code join the registry and the error enum.
+- docs: the family quickstart names the session operations.
+- observability: one audit reservation per confirmed risky action through the R009 audit step; the grant state is the session's status read.
+- security-privacy: the grant binds the verified tenant and principal. The door holds no key and no risk table. The frames and the utterances never pass the door (the hosts submit them as the engine's session facts).
+- performance: R993.1's bench holds the issue budget; the zero-round-trip rule for unflagged actions is the near-real-time guarantee the owner filed.
+- deploy: the operations are registry registrations; no new service or port.
+- non-goals: the door decides no risk, plans no task and captures nothing itself; those are the sibling repos' rows.
+
+### Contradictions
+
+- same-repo: none found for R993. The one confirmation mechanism (R007.2) and the one invoke pipeline (R009) already own the admission and confirmation shape. The new rows add no second path.
+- cross-repo-index: none found with pipelines-hook spec-id-index. The sibling rows are named on both sides in the prose and in this section.
+- constitution: none found. `R-I` (one door, no policy table) holds — the door forwards the engine's risk answer and holds no risk table.
+- ecosystem-boundaries: none found; the door admits, confirms, audits and routes; the engine decides; the hosts act.
+
+### Alternatives
+
+- Per-action admission at the door. Rejected: the owner's near-real-time requirement makes admission per session. A per-action door call puts the host's hot loop behind a server hop the reference does not have.
+- A second MCP server for the session tools, as the reference runs. Rejected: the door's boundary is one door. The session operations are registry operations behind the resident verbs, and the census test fails a second server.
+- The door holding the risk policy to decide confirmation itself. Rejected: the engine's bounded decision family owns the risk answer (its own rows), and constitution `R-I` forbids a policy table here.
+
+### Review
+
+- Author: the voice-screen-specs lane
+- Reviewer: independent review lane (spec-review), review before merge

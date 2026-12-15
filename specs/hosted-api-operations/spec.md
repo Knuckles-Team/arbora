@@ -186,6 +186,7 @@ As an operator, I run a stored process workflow through one served operation. A 
 - **FR-013**: The activity stream is served from run-trace provenance; arbora invents no activity. Rows: `ARBORA-OPS-R916`.
 - **FR-014**: The task operations a client calls answer closed, published types, so client types are generated and never hand-written. Rows: `ARBORA-OPS-R989`, `ARBORA-OPS-R989.1`, `ARBORA-OPS-R989.2`, `ARBORA-OPS-R989.3`.
 - **FR-015**: A person reads one activity feed of their own tasks and elevations and may register devices that a task state change wakes. Rows: `ARBORA-OPS-R990`, `ARBORA-OPS-R990.1`, `ARBORA-OPS-R990.2`, `ARBORA-OPS-R990.3`.
+- **FR-016**: A computer-use session is admitted once as a scoped, time-limited grant. Only the risk-flagged action takes a confirmation round trip, through the one confirmation mechanism. The session's operations are served through the one registry and the resident verbs. The door routes the planner, decider and realtime model roles. Rows: `ARBORA-OPS-R993`, `ARBORA-OPS-R993.1`, `ARBORA-OPS-R993.2`, `ARBORA-OPS-R993.3`, `ARBORA-OPS-R993.4`.
 
 ## Success Criteria
 
