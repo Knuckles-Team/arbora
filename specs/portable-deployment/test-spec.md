@@ -171,3 +171,10 @@ Each row below has no spec marker on a test yet. The listed test is the proof to
 | ARBORA-DEPLOY-R604.5 | `tests/core/test_inventory_role_refs.py::test_role_ref_resolves_to_the_serving_primary_and_unresolved_refuses` (planned) | A role reference resolves to the serving entry; a missing entry refuses `INVENTORY_ROLE_UNRESOLVED`. |
 | ARBORA-DEPLOY-R604.6 | `tests/deployment/test_inventory_cli.py::test_exit_codes_match_the_refusals_and_the_handler_holds_no_logic` (planned) | Exit codes 0, 1, 2 and 3 match the replies; the handler imports no machine code. |
 | ARBORA-DEPLOY-R604.7 | `tests/deployment/test_service_endpoints_served.py::test_drain_of_the_only_primary_is_refused_and_nothing_is_written` (planned), `tests/deployment/test_service_endpoints_served.py::test_handover_to_a_new_primary_passes_the_check` (planned) | Served refusal writes nothing; a primary handover passes the check. |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-DEPLOY-R019.8` | ARBORA-DEPLOY-R019.8 (a profile without a fixture connector refuses SANDBOX_FLEET_INCOMPLETE) | ARBORA-DEPLOY-R019.8 | n/a: one fleet per sandbox run | ARBORA-DEPLOY-R019.8 (each missing, down or non-fixture profile is named) | n/a: up is not retried within a run | ARBORA-DEPLOY-R019.8 (the readiness deadline bounds the warming census) | n/a: the sandbox runs unattended by design | n/a: the sandbox store is rebuilt each run |
+| `ARBORA-DEPLOY-R019.11` | n/a: the policy is rendered from the shipped default | ARBORA-DEPLOY-R019.8 | n/a: one policy write before start | n/a: the policy is written whole or not at all | n/a: up is not retried within a run | n/a: the policy write precedes any child | ARBORA-DEPLOY-R019.11 (the declared set is the only widening) | n/a: the policy file is rendered per run |

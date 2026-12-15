@@ -483,4 +483,5 @@ Each test below is named by its requirement row, has no running implementation y
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
+| `ARBORA-IDENTITY-R004.6` | ARBORA-IDENTITY-R004.6 (an entry that is absent, not an object or unparsable admits nothing) | ARBORA-IDENTITY-R004.3 | n/a: one journal append per effect | n/a: an effect is admitted whole or not at all | ARBORA-IDENTITY-R004.6 (consume-once replay refuses) | n/a: admission reads no clock | ARBORA-IDENTITY-R004.6 (the operator policy is the boundary) | n/a: the policy is data read at request time |
 | `ARBORA-IDENTITY-R030.3.1` | n/a: the route takes no input | ARBORA-IDENTITY-R030.3.1 | n/a: a static document | n/a: one response | n/a: a cacheable read | n/a: one small document | ARBORA-IDENTITY-R030.3.1 | ARBORA-IDENTITY-R030.3.1 |
