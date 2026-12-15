@@ -319,7 +319,7 @@ def _identity_document(document: Any) -> dict[str, Any]:
 
     The config document holds flat scalars only, so the ``identity`` key's
     value is the JSON-encoded object carrying the operator list; a value
-    that is absent, not an object or unparseable yields nothing.
+    that is absent, not an object or unparsable yields nothing.
     """
     identity = (document or {}).get("identity")
     if isinstance(identity, str):
