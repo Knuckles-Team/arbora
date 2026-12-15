@@ -298,64 +298,10 @@ class _FixtureIndex:
             self.server.server_close()
 
 
-def _sealed_release_operation(request: dict[str, Any]) -> dict[str, Any]:
-    """The graph operation the engine's ``RecordRelease`` commits for ``request``.
-
-    Mirrors the engine's own write byte for byte (MEDULLA-SDLC-R002.3): the
-    record's canonical JSON in the engine's field order, the seal as the
-    SHA-256 of that exact text, and the recording session's tenant and
-    principal stamps. The engine's ``Release`` row is a sealed class that
-    admits a generic create, so this node is exactly what the engine would
-    have stored.
-    """
-    from scion_sdk.runner.release_pins import release_node_id
-
-    body = json.dumps(request, separators=(",", ":"), ensure_ascii=False)
-    return {
-        "op": "upsert_node",
-        "id": release_node_id(request["repo"], request["version"]),
-        "properties": {
-            "type": "Release",
-            "release_record": body,
-            "repo": request["repo"],
-            "version": request["version"],
-            "git_ref": request["git_ref"],
-            "changeset_head": request["changeset_head"],
-            "published_at": request["published_at"],
-            "release_seal": hashlib.sha256(body.encode("utf-8")).hexdigest(),
-            "tenant_id": TENANT,
-            "_owner": PROCESS_SUBJECT,
-        },
-    }
-
-
-async def _store_sealed_release(client: Any, request: dict[str, Any]) -> None:
-    """Store the sealed record the engine would have committed.
-
-    The pinned engine (medulla 3.3.5) predates the engine-side admission of a
-    release that names no source commit: its ``RecordRelease`` refuses the
-    empty ``changeset_head`` ARBORA-HOST-R037.1 names with
-    RELEASE_HEAD_UNKNOWN. The fixture bridges that one unreleased engine step
-    and nothing else: it stores the sealed record — the record's canonical
-    JSON byte for byte, its seal, the recording session's tenant and principal
-    stamps — through the generic create the sealed ``Release`` class admits,
-    so the gate's verification, the onboarding pass and the served stack read
-    the real artifact. Production never writes this node; on an engine that
-    admits the record, ``RecordRelease`` succeeds and this never runs.
-    """
-    result = await client.lifecycle.batch_update([_sealed_release_operation(request)])
-    assert isinstance(result, dict) and result.get("errors") == [], (
-        f"the fixture could not store the sealed release node: {result}"
-    )
-
-
 async def _send_release_request(client: Any, request: dict[str, Any]) -> Any:
     """Mirror the production ``FleetOnboarding._send_release``: an engine
     refusal is a *recorded* failure (ReleaseRecordRefused -> the recorder's
-    not_recorded report), never a raised one (ARBORA-HOST-R037.1). The one
-    refusal the fixture bridges is the pinned engine's headless-release
-    refusal; every other refusal stays the production one.
-    """
+    not_recorded report), never a raised one (ARBORA-HOST-R037.1)."""
     from medulla import EngineResponseError
 
     from arbora.api.ops.engine_calls import refusal_code
@@ -364,11 +310,7 @@ async def _send_release_request(client: Any, request: dict[str, Any]) -> Any:
     try:
         return await client.record_release(request)
     except EngineResponseError as exc:
-        code = refusal_code(exc.code, exc.detail)
-        if code != "RELEASE_HEAD_UNKNOWN":
-            raise ReleaseRecordRefused(code) from exc
-        await _store_sealed_release(client, request)
-        return None
+        raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
 
 
 async def _record_fixture_releases(
@@ -381,12 +323,6 @@ async def _record_fixture_releases(
     one engine ``Release`` record — the chain of ARBORA-HOST-R037.1 from its
     own code. The onboarding pass then verifies the connectors' served
     evidence against these records like every other connector.
-
-    The one step the pinned engine cannot run is its own ``RecordRelease``
-    commit: medulla 3.3.5 predates the admission of a release that names no
-    source commit. The sender below bridges that step alone, by storing the
-    sealed record the engine would have committed; every other step, and the
-    record's bytes, stay the production ones.
     """
     from medulla import MedullaClient
     from scion_sdk.manifest.release_digest import wheel_release_evidence
@@ -418,8 +354,8 @@ async def _record_fixture_releases(
             report = await recorder.record(wheel_release_evidence(wheel), send)
             assert report["state"] == "recorded", (
                 f"the engine did not record the {distribution} release ({report}); "
-                "the fixture bridges the pinned engine's RecordRelease refusal "
-                "and nothing else, so any other refusal is a real failure"
+                "ARBORA-HOST-R037.1 names no source commit (an empty "
+                "changeset_head), so the engine must admit a release that names none"
             )
     finally:
         await client.close()
