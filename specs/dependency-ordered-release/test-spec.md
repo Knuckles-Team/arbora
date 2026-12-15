@@ -65,9 +65,16 @@ fresh decision holds or denies the request. Check the audit ID and disposition.
 
 | Row | Test |
 |---|---|
+| `ARBORA-RELEASE-R001.4` | `tests/deployment/test_ci_workflow.py::test_hooks_and_tests_run_as_serialized_jobs_and_the_hook_cache_is_pruned` |
 | `ARBORA-RELEASE-R003.4.3` | `tests/architecture/test_dependency_manifest_pins_published_packages.py::test_manifest_declares_each_split_repository_package` and `tests/api/test_plan_run_ops.py::test_engine_without_task_plan_refuses_unavailable` |
 | `ARBORA-RELEASE-R003.4.14` | `tests/api/test_plan_run_ops.py::test_foreach_runs_one_call_per_item_in_order_and_enforces_max_items` |
 | `ARBORA-RELEASE-R003.4.15` | `tests/api/test_plan_run_ops.py::test_duplicate_write_item_fails_without_a_call_and_keeps_earlier_calls` |
 | `ARBORA-RELEASE-R003.4.16` | `tests/api/test_plan_run_ops.py::test_reply_lists_each_foreach_item_and_masks_secrets` |
 | `ARBORA-RELEASE-R003.4.17` | `tests/api/test_plan_run_ops.py::test_foreach_plan_served_end_to_end` |
 | `ARBORA-RELEASE-R003.4.18` | `tests/api/test_invoke_contract.py::test_a_recorded_success_carries_the_audit_ref_of_its_own_call` |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-RELEASE-R001.4` | ARBORA-RELEASE-R001.4 (the bound workflow test fails when the checks.yml `gates` job stops running on `ubuntu-latest` or the full-suite step disappears) | ARBORA-RELEASE-R001.2 (the published base is set only from a real previous push, so a run with no previous push sets no base) | ARBORA-RELEASE-R001.4 (`tests` needs `gates`, so the two serialized jobs never run at once and neither carries the other's time) | ARBORA-RELEASE-R001.4 (a red gate fails the run and the tag `build` never starts, so nothing is published) | ARBORA-RELEASE-R001.4 (a re-run restores its own pruned cache and runs the same gates over the same files) | ARBORA-RELEASE-R001.4 (each serialized job keeps its own timeout cap) | n/a: the jobs run repository checks with the workflow token and hold no engine authority | n/a: no state migrates, so a rollback reverts the workflow file |
