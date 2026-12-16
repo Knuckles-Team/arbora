@@ -198,7 +198,7 @@
 - [ ] T196 [US1] ARBORA-HOST-R040.3 HTTP client and proxy builders use the collapsed functions. Size: S, 1 PR, 3 hours.
 - [ ] T197 [US1] ARBORA-HOST-R040.4 Fresh-install boot proof. Size: S, 1 PR, 2 hours.
 - [ ] T198 [US1] ARBORA-HOST-R041 The shared state-machine census runs in staged mode. Size: S, 1 PR, 1 h
-- [ ] T199 [US1] ARBORA-HOST-R037.1 Onboarding records the release the connector serves. Size: M, 1 PR, 3 hours.
+- [ ] T199 [US1] ARBORA-HOST-R037.1 Onboarding records the release the connector serves against the source commit the wheel's metadata names. Size: M, 1 PR, 3 hours.
 - [ ] T200 [US1] ARBORA-HOST-R037.2 A release that does not match the index is not recorded. Size: S, 1 PR, 1 hour.
 - [ ] T201 [US1] ARBORA-HOST-R037.3 Every connector launch is verified at one gate and fails closed. Size: M, 1 PR, 4 hours.
 - [ ] T202 [US1] ARBORA-HOST-R041.1 The migration records are explicit state machines. Size: M, 1 PR, 4 hours.
@@ -207,3 +207,4 @@
 - [ ] T205 [US1] ARBORA-HOST-R043 Host the web app pages at the door origin
 - [ ] T206 [US1] ARBORA-HOST-R043.1 Served operation `surfaces.hosted.list`
 - [ ] T207 [US1] ARBORA-HOST-R044 decide_run answers a named run plan from the engine's decision
+- [x] T208 ARBORA-HOST-R008.1007.1 One health collection is bounded by the slowest single probe, never their sum. Evidence: `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`, plus `::test_a_collection_past_the_route_wall_reports_itself_unhealthy`, `::test_the_readiness_route_answers_within_its_wall_bound`, `tests/gateway/test_dashboard_api.py::test_health_answers_within_its_wall_bound`.

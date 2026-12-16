@@ -94,6 +94,14 @@ host configuration or credential reaches the sandbox),
 `webui` entry of the rendered `co_services`; its listener is its own loopback
 port, never the serving process's port.
 
+`up` also renders one action policy into the sandbox configuration directory
+and names it with `ACTION_POLICY_PATH`. It authorizes the sandbox's own
+start-up work unattended and audited: an import of each declared fixture
+connector, the two digest-bound start-up publications of the serving process,
+and nothing else. Every shipped hold stays — an action outside that set,
+including a connector-pack import of an undeclared connector, still waits for
+human approval.
+
 Before any process starts, the bind plan checks the listeners of the engine, the
 serving process, the web UI and each fixture connector. The sandbox reads no
 setting that widens a bind; a plan that holds any address other than `127.0.0.1`

@@ -51,6 +51,10 @@ from tests._boot_diagnostics import BootDiagnostics
 HEAVY_SLOT_WAIT_S = 900.0
 PROVISION_DEADLINE_S = 900.0
 HEAVY_BOOT_TEST_TIMEOUT_S = 2400
+#: The fixture renews the stack's served access tokens this often; a token's
+#: own lifetime is at most the bearer profile's max_lifetime_seconds (300 s),
+#: so a renewal every 120 s keeps every request-time read inside the lifetime.
+_TOKEN_RENEWAL_S = 120
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -163,19 +167,25 @@ def _build_fixture_wheels(root: Path) -> dict[str, Path]:
 
     The RECORD carries every file's sha256, so the connector SDK computes one
     content digest for the wheel (the release job's side) and the same one from
-    the installed files (the running connector's side).
+    the installed files (the running connector's side). The METADATA names the
+    wheel's source commit (``Commit`` Project-URL, ARBORA-HOST-R037.1), so the
+    recorder can index it and ``RecordRelease`` can name it as ``changeset_head``.
     """
     directory = root / "wheels"
     directory.mkdir()
     wheels: dict[str, Path] = {}
     for script, module, distribution in FIXTURES:
         info = f"{module}-{FIXTURE_WHEEL_VERSION}.dist-info"
+        commit = hashlib.sha256(
+            f"{distribution}-{FIXTURE_WHEEL_VERSION}".encode()
+        ).hexdigest()
         files = {
             f"{module}.py": Path(__file__).with_name(script).read_bytes(),
             f"{info}/METADATA": (
                 "Metadata-Version: 2.1\n"
                 f"Name: {distribution}\n"
                 f"Version: {FIXTURE_WHEEL_VERSION}\n"
+                f"Project-URL: Commit, {commit}\n"
             ).encode(),
             f"{info}/WHEEL": (
                 b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
@@ -294,16 +304,69 @@ class _FixtureIndex:
             self.server.server_close()
 
 
+async def _send_release_request(client: Any, request: dict[str, Any]) -> Any:
+    """Mirror the production ``FleetOnboarding._send_release``: an engine
+    refusal is a *recorded* failure (ReleaseRecordRefused -> the recorder's
+    not_recorded report), never a raised one (ARBORA-HOST-R037.1)."""
+    from medulla import EngineResponseError
+
+    from arbora.api.ops.engine_calls import refusal_code
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    try:
+        return await client.record_release(request)
+    except EngineResponseError as exc:
+        raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
+
+async def _index_source_commit(client: Any, source: Any, graph: str) -> None:
+    """Mirror the production ``FleetOnboarding._index_source_commit``: index the
+    source commit one wheel's METADATA names before ``RecordRelease`` names it
+    (ARBORA-HOST-R037.1). An engine refusal is a *recorded* failure, never raised."""
+    import msgpack
+    from medulla import EngineResponseError
+    from medulla.generated import send_by_id
+    from medulla.generated.index_repository import IndexCommit, IndexRepositoryScope
+
+    from arbora.api.ops.engine_calls import refusal_code
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    commit = IndexCommit(
+        author=source.repository,
+        changes=[],
+        digest=source.digest,
+        parents=[],
+        timestamp_ms=source.timestamp_ms,
+    )
+    scope = IndexRepositoryScope(
+        repository_id=source.repository, refs=[], commits=[commit]
+    )
+    try:
+        await send_by_id(
+            client,
+            "IndexRepository",
+            {
+                "files_msgpack": msgpack.packb([], use_bin_type=True),
+                "scope": scope.model_dump(mode="json"),
+            },
+            graph,
+        )
+    except EngineResponseError as exc:
+        raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
+
 async def _record_fixture_releases(
     socket_path: Path, secret: str, wheels: dict[str, Path], index_url: str
 ) -> None:
     """Record each fixture release through the production recorder and the engine.
 
     The recorder fetches the wheel from ``index_url``, checks it against the
-    index sha256, computes its content digest with the connector SDK and seals
-    one engine ``Release`` record — the chain of ARBORA-HOST-R037.1 from its
-    own code. The onboarding pass then verifies the connectors' served
-    evidence against these records like every other connector.
+    index sha256, computes its content digest with the connector SDK, indexes
+    the source commit the wheel's METADATA names through the real engine and
+    seals one engine ``Release`` record naming it as ``changeset_head`` — the
+    chain of ARBORA-HOST-R037.1 from its own code. The onboarding pass then
+    verifies the connectors' served evidence against these records like every
+    other connector.
     """
     from medulla import MedullaClient
     from scion_sdk.manifest.release_digest import wheel_release_evidence
@@ -327,29 +390,22 @@ async def _record_fixture_releases(
     )
 
     async def send(request: dict[str, Any]) -> Any:
-        # Mirror the production ``FleetOnboarding._send_release``: an engine
-        # refusal is a *recorded* failure (ReleaseRecordRefused -> the
-        # recorder's not_recorded report), never a raised one
-        # (ARBORA-HOST-R037.1). A pinned engine that refuses a release naming
-        # no source commit therefore reports, it does not crash the stack.
-        from medulla import EngineResponseError
+        return await _send_release_request(client, request)
 
-        from arbora.api.ops.engine_calls import refusal_code
-        from arbora.fleet.release_record import ReleaseRecordRefused
-
-        try:
-            return await client.record_release(request)
-        except EngineResponseError as exc:
-            raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+    async def source_index(source: Any) -> None:
+        await _index_source_commit(client, source, TENANT_GRAPH)
 
     try:
         recorder = ReleaseRecorder(PackageIndex(index_url))
         for distribution, wheel in wheels.items():
-            report = await recorder.record(wheel_release_evidence(wheel), send)
+            report = await recorder.record(
+                wheel_release_evidence(wheel), send, source_index
+            )
             assert report["state"] == "recorded", (
                 f"the engine did not record the {distribution} release ({report}); "
-                "ARBORA-HOST-R037.1 names no source commit (an empty "
-                "changeset_head), so the engine must admit a release that names none"
+                "ARBORA-HOST-R037.1 names the release against the source commit "
+                "the fixture wheel's METADATA names, indexed through the real "
+                "engine before RecordRelease, so the record must exist"
             )
     finally:
         await client.close()
@@ -384,11 +440,19 @@ class _Issuer:
         self,
         subject: str,
         *,
-        ttl: int = 3600,
+        ttl: int = 300,
         email: bool = True,
         roles: tuple[str, ...] | None = None,
         tenant: str = TENANT,
     ) -> str:
+        """One fixture-issued token. The default lifetime is the served
+        surfaces' bearer cap: a served surface refuses an access token whose
+        lifetime exceeds the bearer profile's ``max_lifetime_seconds`` (300 s,
+        ARBORA-IDENTITY-R017.3/R017.4), so tokens a request presents must
+        stay within it. The process and service tokens are the exception:
+        their consumers never consult the bearer profile, so they keep their
+        own longer, explicit lifetimes.
+        """
         from joserfc import jwt
 
         now = int(time.time())
@@ -412,6 +476,14 @@ class _Issuer:
                 "jti": uuid.uuid4().hex,
             },
             self._key,
+        )
+
+    def fresh_tokens(self, stack: dict[str, Any]) -> None:
+        """Replace the stack's served tokens with freshly minted ones (the
+        fixture's renewal point: boot outlives one access token's lifetime)."""
+        stack["token"] = self.token(OPERATOR_SUBJECT, roles=stack["token_roles"])
+        stack["foreign_token"] = self.token(
+            OPERATOR_SUBJECT, roles=stack["token_roles"], tenant="foreign-boot"
         )
 
     def close(self) -> None:
@@ -969,7 +1041,7 @@ def _do_booted_stack(
                     logs=lambda: (root / "eg.log").read_text(errors="replace"),
                 )
 
-        yield {
+        booted = {
             "diagnostics": diagnostics,
             "restart_engine": restart_engine,
             "socket_path": str(socket_path),
@@ -980,9 +1052,31 @@ def _do_booted_stack(
                 OPERATOR_SUBJECT, roles=token_roles, tenant="foreign-boot"
             ),
             "service_token": service_token,
+            "token_roles": token_roles,
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
         }
+        # A served surface refuses an access token whose lifetime exceeds the
+        # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests
+        # outlive one such token. This renewal point mints a fresh token every
+        # _TOKEN_RENEWAL_S while the stack is up, so every request-time read
+        # of stack["token"]/stack["foreign_token"] finds one inside its
+        # lifetime.
+        stop_renewal = threading.Event()
+
+        def renew_tokens() -> None:
+            while not stop_renewal.wait(_TOKEN_RENEWAL_S):
+                issuer.fresh_tokens(booted)
+
+        renewal = threading.Thread(
+            target=renew_tokens, name="boot-token-renewal", daemon=True
+        )
+        renewal.start()
+        try:
+            yield booted
+        finally:
+            stop_renewal.set()
+            renewal.join(timeout=5)
     finally:
         for process in reversed(processes):
             _terminate(process)

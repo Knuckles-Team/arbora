@@ -90,3 +90,38 @@ async def test_governed_session_visibility_only_routes_never_denies() -> None:
         "loaded_child_tool",
     }
     assert "not_loaded_child_tool" not in names
+
+
+@pytest.mark.spec("ARBORA-OPS-R035.1")
+async def test_live_binding_routes_only_when_no_caller_is_admitted() -> None:
+    """A list request that names no admitted caller raises nothing
+    (ARBORA-OPS-R035.1): the live binding's visible set is empty and the
+    middleware routes to the resident and host tools. A network transport
+    binds no ambient session for a list, and authorization belongs to the
+    invocation pipeline, never to the list path."""
+
+    class _NoCallerProjection:
+        def caller_for_request(self) -> None:
+            return None
+
+    binding = FleetMCPBinding(
+        cast(Any, _NoCallerProjection()),
+        cast(Any, _FakeOps(frozenset())),
+        lambda _caller: "session-a",
+    )
+    assert await binding.visible_names() == frozenset()
+
+    middleware = GovernedSessionVisibility(
+        cast(FleetMCPBinding, binding), frozenset({"launcher"})
+    )
+
+    async def call_next(_context: Any) -> list[_FakeTool]:
+        return [
+            _FakeTool("ask"),
+            _FakeTool("find_tools"),
+            _FakeTool("launcher"),
+            _FakeTool("not_loaded_child_tool"),
+        ]
+
+    result = await middleware.on_list_tools(context=None, call_next=call_next)
+    assert {tool.name for tool in result} == {"ask", "find_tools", "launcher"}

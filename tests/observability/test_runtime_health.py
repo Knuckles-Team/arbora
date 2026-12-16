@@ -59,6 +59,27 @@ def test_a_failing_probe_is_unhealthy_with_its_reason(failure, health):
     assert check["reason"]
 
 
+@pytest.mark.spec("ARBORA-HOST-R008.1007.1")
+def test_the_health_collection_wall_is_the_slowest_probe_not_the_sum(health):
+    """Two bound probes rendezvous on a barrier; only a concurrent collection
+    passes both through. A collection that waits each probe's bound in turn
+    serialises the pool: the first probe times out on the barrier and reports
+    unhealthy, and the wall-clock cost becomes the sum of the waits."""
+    import threading
+
+    barrier = threading.Barrier(2, timeout=5)
+
+    def rendezvous(_session):
+        barrier.wait()
+        return {"status": "ok"}
+
+    health.probes.bind("engine", rendezvous)
+    health.probes.bind("source_provenance", rendezvous)
+    report = rh.collect_health(health)
+    assert _check(report, "engine")["status"] == "ok"
+    assert _check(report, "source_provenance")["status"] == "ok"
+
+
 def test_readiness_authority_has_one_owner(health):
     owner = rh.claim_readiness_authority(health, "s")
     try:
@@ -114,3 +135,57 @@ def test_readiness_reason_follows_lease_state_with_no_separate_global(health):
     finally:
         health.lease.set(None)
     assert runtime_health.readiness_reason(health) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-HOST-R008.1007.1")
+async def test_a_collection_past_the_route_wall_reports_itself_unhealthy(
+    monkeypatch: pytest.MonkeyPatch, health
+) -> None:
+    """A collection unfinished at the route's wall reports itself truthfully
+    instead of holding the route."""
+    import time
+
+    def overrunning(_health):
+        time.sleep(1.0)
+        return {"status": "healthy", "checks": [], "generated_at": "x"}
+
+    monkeypatch.setattr(rh, "collect_health", overrunning)
+    monkeypatch.setattr(rh, "COLLECTION_WALL_TIMEOUT_S", 0.05)
+    started = time.monotonic()
+    report = await rh.collect_health_async(health)
+    assert time.monotonic() - started < 0.9
+    assert report["status"] == "unhealthy"
+    assert _check(report, "collection")["reason"].endswith("wall bound")
+
+
+@pytest.mark.spec("ARBORA-HOST-R008.1007.1")
+def test_the_readiness_route_answers_within_its_wall_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The served /health/ready answers within its wall bound: an overrunning
+    collection reads not_ready, never a hang."""
+    import time
+
+    from starlette.testclient import TestClient
+
+    from arbora.mcp_server import runtime
+    from arbora.mcp_server.host_context import build_host_context
+
+    def overrunning(_health):
+        time.sleep(2.0)
+        return {"status": "healthy", "checks": [], "generated_at": "x"}
+
+    monkeypatch.setattr(rh, "collect_health", overrunning)
+    monkeypatch.setattr(rh, "COLLECTION_WALL_TIMEOUT_S", 0.25)
+    host = build_host_context()
+    _args, mcp, _middlewares = runtime._build_server(bootstrap=False, host=host)
+    client = TestClient(mcp.http_app())
+    started = time.monotonic()
+    reply = client.get("/health/ready")
+    elapsed = time.monotonic() - started
+    assert elapsed < 5.0
+    assert reply.status_code == 503
+    body = reply.json()
+    assert body["status"] == "not_ready"
+    assert "collection" in body["failing"]

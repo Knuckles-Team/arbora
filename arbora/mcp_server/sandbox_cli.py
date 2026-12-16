@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from arbora.core.settings import RuntimeConfig
 from arbora.deployment import sandbox
 from arbora.mcp_server import composition
 from arbora.mcp_server.served_engine import EngineAttachments
@@ -24,9 +25,21 @@ class CompositionEngine:
         self._attachments = EngineAttachments()
 
     def ensure(self, port: int, persist_dir: Path, extra_args: Sequence[str]) -> Any:
+        # The sandbox engine is explicitly no-auth by construction (the
+        # sandbox launches it with ``--auth-mode none``, ARBORA-DEPLOY-R019),
+        # so the lifecycle settings carry that mode: the engine binds
+        # connector-pack import to the no-auth principal
+        # (ARBORA-DEPLOY-R018.9). Building the config here directly used to
+        # bypass the binding, and every pack import was then refused
+        # IMPORTER_MISMATCH at provisioning.
+        settings = RuntimeConfig()
+        settings.arbora_auth_mode = "none"
         return composition.ensure_local_engine(
-            composition.LocalEngineConfig(
-                port=port, persist_dir=persist_dir, extra_args=tuple(extra_args)
+            composition.local_engine_config(
+                settings,
+                port=port,
+                persist_dir=persist_dir,
+                extra_args=tuple(extra_args),
             ),
             self._attachments,
         )

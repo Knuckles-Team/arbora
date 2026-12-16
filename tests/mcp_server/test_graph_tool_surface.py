@@ -48,6 +48,20 @@ def test_surface_serves_intent_contract_and_registers_host_operations(
             ("sdk_a2a", mcp, None)
         ),
     )
+    from arbora.mcp_server import agent_control
+
+    def rlm(
+        mcp: Any,
+        tools: Any,
+        *,
+        client_for_session: Any,
+        origins: Any,
+        run_port: Any,
+        **_: Any,
+    ) -> None:
+        calls.append(("rlm", mcp, tools))
+
+    monkeypatch.setattr(agent_control, "register_graph_rlm", rlm)
     host = build_host_context()
 
     runtime._register_graph_tool_surface(served, host=host)
@@ -56,8 +70,12 @@ def test_surface_serves_intent_contract_and_registers_host_operations(
         ("surface", served, None),
         # Browser control and A2A are ``act`` operations on the backing server.
         ("browser", backing, None),
+        # The RLM operation registers on the backing server at build time and
+        # never enters the tool table (ARBORA-FLEET-R029.2).
+        ("rlm", backing, host.caches.tools),
         ("a2a", served, backing),
         ("sdk_a2a", served, None),
     ]
     # REST dispatches exactly what the intent tools route to.
     assert "graph_query" in host.caches.tools
+    assert "graph_rlm" not in host.caches.tools

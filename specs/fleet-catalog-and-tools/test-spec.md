@@ -255,6 +255,12 @@ Hot-path proof for `ARBORA-FLEET-R037`: `tests/fleet/test_job_loads_served.py::t
 | Refusal | `ARBORA-FLEET-R029.1` | `tests/api/test_fleet_effect.py::test_unscoped_search_without_query_is_invalid_argument`: an empty unscoped search raises `INVALID_ARGUMENT` with `field: query`, mapped to HTTP 400, and the gateway never runs. |
 | Admission | `ARBORA-FLEET-R029.1` | `tests/api/test_fleet_effect.py::test_query_browse_or_server_scope_reaches_the_gateway`: a query, `browse: true` or a `servers` filter reaches the gateway. |
 
+## ARBORA-FLEET-R029.2 acceptance
+
+| Case | Row | Proving test and observation |
+|---|---|---|
+| Boundary | `ARBORA-FLEET-R029.2` | `tests/mcp_server/test_agent_control.py::test_the_rlm_operation_is_served_outside_the_tool_table`: the start-up-registered RLM operation is a backing-server tool absent from the tool table and its routes, stays outside the ToolSpec universe, and remains the declared external skill dependency. |
+
 ## ARBORA-FLEET-R015.1 acceptance
 
 | Case | Row | Proving test and observation |
@@ -659,3 +665,9 @@ Each test below is named by its requirement row, has no running implementation y
 | PT-218 | ARBORA-FLEET-R097 | `tests/gateway/test_catalog_writer_citation.py::test_the_named_writer_module_exists` (planned) | The module named by the `registry_api.py` docstring resolves at the pinned meristem revision. | A dangling writer citation fails the check; the reader contracts stay unchanged. |
 | PT-219 | ARBORA-FLEET-R098 | `tests/gateway/test_skill_graphs_kind.py::test_the_catalog_page_lists_graph_skills_with_domain_and_tags` (planned) | Engine skill rows of graph and non-graph skills yield a `skill_graphs` page of the graph skills with `domain` and `tags`. | Non-graph skill rows never appear on the page, and a row without `domain` or `tags` shows them empty, never guessed. |
 | PT-220 | ARBORA-FLEET-R041.20.1 | `tests/security/test_process_authority.py::test_lease_authority_renews_a_near_expiry_lease_once`, `tests/fleet/test_auto_onboard.py::test_onboard_fleet_wires_the_session_lease_as_the_renew_authority`, `tests/fleet/test_fleet_onboarding.py::test_service_wires_the_authority_renew_hook_into_the_pass` (planned) | A production pass whose session holds a credential lease renews it before the next import when it nears expiry, and the fleet warm-up pass drives the host authority supervisor. | A session without a lease constructs without the hook; a terminal lease raises naming its state and never renews. |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-FLEET-R029.2` | ARBORA-FLEET-R029.2 (a table member without packaged authority fails the candidate build) | ARBORA-FLEET-R029 | n/a: the table is built once per server | n/a: candidates are built whole or the dispatch fails | n/a: building is a pure read | n/a: the build has no deadline of its own | ARBORA-FLEET-R029.2 (the table holds exactly the ToolSpec families) | n/a: no migration; the table is derived at build time |

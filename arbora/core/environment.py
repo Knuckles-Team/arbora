@@ -89,8 +89,15 @@ def _index() -> tuple[dict[str, EnvironmentDeclaration], tuple[Any, ...]]:
     return exact, tuple(templates)
 
 
+@cache
 def _installed_backends() -> frozenset[str]:
-    """The ids of the messaging backends installed as entry points, upper-cased."""
+    """The ids of the messaging backends installed as entry points, upper-cased.
+
+    Discovered once per process: an install does not change while a process
+    runs (the registry's own discovery is one-time too), so every repeated
+    ``{PLATFORM}`` family read reuses this set instead of rescanning every
+    installed distribution (ARBORA-HOST-R010.2).
+    """
     import importlib.metadata
 
     return frozenset(
