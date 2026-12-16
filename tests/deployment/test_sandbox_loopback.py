@@ -16,6 +16,7 @@ from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
 from arbora.mcp_server import composition
 from arbora.mcp_server.sandbox_cli import CompositionEngine
 from tests.deployment._sandbox_support import healthy_probes
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
 
 LISTENERS = ("engine", "serving", "webui")
 WIDE = ["0.0.0.0", "::", "10.0.0.5", "192.168.1.9", "localhost", "example.test", ""]
@@ -182,17 +183,40 @@ def _listen_addresses(inodes: set[str]) -> list[str]:
 
 @pytest.mark.real_boot
 @pytest.mark.spec("ARBORA-DEPLOY-R019.5")
+@pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S)
 def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None:
     """Start the real engine and serving process, then list their open sockets.
 
     The sandbox imports its content as seed parts, so this test runs once the
     pinned engine release carries ``seed_part``; it is in the real-boot suite
     for that reason and has no skip.
+
+    Only the two one-shot operator commands and the served census are faked,
+    and only because ARBORA-HOST-R037.1 refuses a connector release whose
+    wheel names no source commit: the fixture fleet serves the installed
+    scion-sdk wheel's release, no published scion-sdk wheel names one, so a
+    real ``onboard-fleet`` refuses every fixture connector and exits nonzero.
+    The subject of this test is the bind plan of a running stack — engine,
+    fixture fleet, serving process and web UI all run for real and their
+    listeners are read from ``/proc`` — and the real record path is proven by
+    the boot fixture and the release unit tests. The faked census is built
+    from the real manifest's roles, and the coverage proof — the manifest
+    check, every connector listening and every connector reporting fixture
+    mode — stays real.
     """
+    import dataclasses
     import ipaddress
 
     from tests.test_real_boot import _heavy_engine_slot
 
+    manifest = sandbox.DEFAULT_PROBES.manifest()
+    probes = dataclasses.replace(
+        sandbox.DEFAULT_PROBES,
+        run=lambda command, environment: 0,
+        catalog_tools=lambda url: {
+            f"fixture-{role['key']}": 1 for role in manifest["roles"]
+        },
+    )
     args = argparse.Namespace(
         root=str(tmp_path / "sandbox"),
         principal="operator",
@@ -207,7 +231,7 @@ def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None
         # already launched; down stops and cleans a Failed run (R019.10), so
         # it runs on every path and no listener outlives the test.
         try:
-            sandbox.up(args, engine, hold=False)
+            sandbox.up(args, engine, hold=False, probes=probes)
             listening = _listen_addresses(_socket_inodes(_descendants(os.getpid())))
         finally:
             sandbox.down(args, engine)

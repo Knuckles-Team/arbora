@@ -27,7 +27,7 @@ import logging
 import time
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.core.settings import RuntimeConfig
@@ -44,6 +44,9 @@ from arbora.fleet.onboarding_capture import (
 )
 from arbora.fleet.surfaces import pack_surface_report
 from arbora.security.anonymous import session_context
+
+if TYPE_CHECKING:
+    from arbora.fleet.release_record import SourceCommit
 
 logger = logging.getLogger(__name__)
 
@@ -230,6 +233,50 @@ class FleetOnboarding:
             except EngineResponseError as exc:
                 raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
 
+    async def _index_source_commit(self, source: SourceCommit) -> None:
+        """Index the source commit one wheel names, before ``RecordRelease`` names it.
+
+        ARBORA-HOST-R037.1: the engine refuses a release whose ``changeset_head``
+        it has not indexed, so the commit the wheel's METADATA names is indexed
+        first through the real engine — ``IndexRepository`` with a commits-only
+        scope, no files — under this host's own session, in the connector's
+        graph. An engine refusal is a recorded failure (``ReleaseRecordRefused``
+        with the engine's code), never a raised one.
+        """
+        import msgpack
+        from medulla import EngineResponseError
+        from medulla.generated import send_by_id
+        from medulla.generated.index_repository import IndexCommit, IndexRepositoryScope
+
+        from arbora.api.ops.engine_calls import refusal_code
+        from arbora.fleet.release_record import ReleaseRecordRefused
+        from arbora.semantic_provisioning import bind_session_graph
+
+        commit = IndexCommit(
+            author=source.repository,
+            changes=[],
+            digest=source.digest,
+            parents=[],
+            timestamp_ms=source.timestamp_ms,
+        )
+        scope = IndexRepositoryScope(
+            repository_id=source.repository, refs=[], commits=[commit]
+        )
+        graph = str(self.session.graph)
+        with bind_session_graph(graph):
+            try:
+                await send_by_id(
+                    self.tenant_client,
+                    "IndexRepository",
+                    {
+                        "files_msgpack": msgpack.packb([], use_bin_type=True),
+                        "scope": scope.model_dump(mode="json"),
+                    },
+                    graph,
+                )
+            except EngineResponseError as exc:
+                raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
     def release_gate(self) -> Any:
         """The gate every connector this host launches or attaches passes.
 
@@ -246,6 +293,7 @@ class FleetOnboarding:
         return ReleaseGate(
             recorder=self.release_recorder,
             send=self._send_release,
+            source_index=self._index_source_commit,
             pins=MedullaReleasePins(self.tenant_client, str(self.session.graph)),
         )
 

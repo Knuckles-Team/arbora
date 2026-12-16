@@ -25,6 +25,9 @@ COMPOSITION_ROOTS = frozenset(
         "deployment/doctor.py",
         "deployment/production_ops.py",
         "deployment/provision.py",
+        # The ``arbora-sandbox`` one-shot entry (pyproject console script):
+        # the sandbox process composes its own engine (ARBORA-DEPLOY-R019).
+        "mcp_server/sandbox_cli.py",
         # Singleton service pending its host-state move (ARBORA-HOST-R039.13).
         "messaging/service.py",
     }

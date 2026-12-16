@@ -28,7 +28,7 @@ from scion_sdk.ports.release_pins import ReleasePins
 from scion_sdk.runner.errors import ReleaseVerificationError
 from scion_sdk.runner.provisioning import verify_release
 
-from arbora.fleet.release_record import RecordSender
+from arbora.fleet.release_record import RecordSender, SourceIndexer
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,9 @@ RELEASE_URI = "connector://release"
 class ReleaseRecording(Protocol):
     """Records the release a connector serves (``ReleaseRecorder``)."""
 
-    async def record(self, served: Any, send: RecordSender) -> Mapping[str, Any]: ...
+    async def record(
+        self, served: Any, send: RecordSender, source_index: SourceIndexer
+    ) -> Mapping[str, Any]: ...
 
 
 def _joined_text(blocks: Any) -> str:
@@ -85,6 +87,7 @@ class ReleaseGate:
 
     recorder: ReleaseRecording
     send: RecordSender
+    source_index: SourceIndexer
     pins: ReleasePins
 
     async def admit(self, session: Any, connector: str) -> Mapping[str, Any]:
@@ -96,7 +99,7 @@ class ReleaseGate:
         report: Mapping[str, Any] = {"state": "unreported"}
         served = await self._served(view)
         if served is not None:
-            report = await self.recorder.record(served, self.send)
+            report = await self.recorder.record(served, self.send, self.source_index)
         await verify_release(view, connector, self.pins)
         return {**report, "verified": True}
 

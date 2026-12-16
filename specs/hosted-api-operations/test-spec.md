@@ -1238,7 +1238,7 @@ Each row and the test that proves it, as its Verification cell states.
 - `ARBORA-OPS-R032.2.1`: `tests/identity/test_identity_composition.py::test_builds_runtime_once_and_returns_ports`.
 - `ARBORA-OPS-R033`: `tests/fleet/test_governed_forwarders.py::test_hard_cap_and_one_hour_idle_expiry`.
 - `ARBORA-OPS-R034`: `tests/api/test_policy_eunomia.py::test_missing_pdp_fails_closed`.
-- `ARBORA-OPS-R035.1`: `tests/api/mcp/test_registration_governed_visibility.py::test_multiplexer_meta_tool_registration_is_reduced_to_four_resident_tools`.
+- `ARBORA-OPS-R035.1`: `tests/api/mcp/test_registration_governed_visibility.py::test_multiplexer_meta_tool_registration_is_reduced_to_four_resident_tools`, `tests/api/mcp/test_registration_governed_visibility.py::test_live_binding_routes_only_when_no_caller_is_admitted`.
 - `ARBORA-OPS-R037`: `tests/a2a/test_application.py::test_json_rpc_unary_methods_use_typed_shared_contract`.
 - `ARBORA-OPS-R038`: `tests/api/test_http_projection.py::test_swagger_ui_renders_the_mounted_caller_filtered_openapi_document`.
 - `ARBORA-OPS-R039.3`: `tests/gateway/test_dashboard_api.py::test_health_is_served_without_capabilities`.

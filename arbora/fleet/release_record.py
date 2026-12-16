@@ -6,8 +6,11 @@ version it reads that version's JSON metadata from the package index, downloads
 the wheel, checks the wheel's sha256 against the index, computes the wheel
 content digest with the connector SDK's own ``wheel_release_evidence``, and
 writes one sealed engine ``Release`` record through ``RecordRelease``. The
-runner then verifies the connector it runs against that record
-(``SCION-CONNECTOR-CONTROL-R650.1.3``).
+record names the release's source commit: the wheel's own METADATA names it
+(``Commit`` Project-URL), the engine indexes that commit first, and a wheel
+whose source commit cannot be determined is refused ``RELEASE_SOURCE_UNKNOWN``
+and never recorded headless (ARBORA-HOST-R037.1). The runner then verifies the
+connector it runs against that record (``SCION-CONNECTOR-CONTROL-R650.1.3``).
 
 No credential, endpoint or key takes part. The index serves each file's sha256
 over TLS and the record is create-only, so a version's pin cannot be replaced.
@@ -19,6 +22,7 @@ import hashlib
 import logging
 import re
 import tempfile
+import zipfile
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -41,7 +45,10 @@ __all__ = [
     "PublishedRelease",
     "ReleaseRecordRefused",
     "ReleaseRecorder",
+    "SourceCommit",
+    "SourceIndexer",
     "release_request",
+    "source_commit",
 ]
 
 #: The public package index's JSON metadata root.
@@ -50,6 +57,10 @@ PACKAGE_INDEX = "https://pypi.org/pypi"
 MAX_WHEEL_BYTES = 256 * 1024 * 1024
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
+#: A git commit digest: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters.
+_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+#: One ``Project-URL: <label>, <value>`` line of a wheel's METADATA.
+_PROJECT_URL = re.compile(r"^Project-URL:[ \t]*([^,]+),[ \t]*(.+)$", re.MULTILINE)
 
 
 class ReleaseRecordRefused(RuntimeError):
@@ -68,6 +79,67 @@ class PublishedRelease:
     wheel_sha256: str
     sdist_sha256: str | None
     published_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class SourceCommit:
+    """The source commit one wheel's own METADATA names (ARBORA-HOST-R037.1).
+
+    ``digest`` is the 40 or 64 lowercase hex commit the ``Commit`` Project-URL
+    names; ``repository`` is the ``Source`` Project-URL, or the distribution
+    when the wheel names no repository; ``tag`` is the ``Tag`` Project-URL when
+    the wheel has one, empty when it has none; ``timestamp_ms`` is the
+    release's publish time in milliseconds — the wheel names no commit time,
+    so the index's upload time stands in for the engine's ``IndexCommit``
+    timestamp.
+    """
+
+    digest: str
+    repository: str
+    tag: str
+    timestamp_ms: int
+
+
+def _project_urls(metadata: str) -> dict[str, list[str]]:
+    entries: dict[str, list[str]] = {}
+    for match in _PROJECT_URL.finditer(metadata):
+        entries.setdefault(match.group(1).strip().lower(), []).append(
+            match.group(2).strip()
+        )
+    return entries
+
+
+def source_commit(metadata: str, distribution: str, published_at: int) -> SourceCommit:
+    """The source commit a wheel's METADATA names; anything else refuses.
+
+    The ``Commit`` Project-URL must name exactly one 40 or 64 lowercase hex
+    digest; a missing, malformed or ambiguous value refuses
+    ``RELEASE_SOURCE_UNKNOWN`` — a release is never recorded headless. The
+    ``Source`` Project-URL names the repository (the distribution stands in
+    when the wheel names none) and the ``Tag`` Project-URL the release tag.
+    """
+    entries = _project_urls(metadata)
+    commits = entries.get("commit", [])
+    digest = commits[0] if len(commits) == 1 else ""
+    if not _COMMIT.fullmatch(digest):
+        raise ReleaseRecordRefused("RELEASE_SOURCE_UNKNOWN")
+    sources = entries.get("source", [])
+    tags = entries.get("tag", [])
+    return SourceCommit(
+        digest=digest,
+        repository=sources[0] if sources else distribution,
+        tag=tags[0] if tags else "",
+        timestamp_ms=published_at * 1000,
+    )
+
+
+def _wheel_metadata(wheel: Path) -> str:
+    """The METADATA of one downloaded wheel; a wheel without it is invalid."""
+    with zipfile.ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            if name.endswith(".dist-info/METADATA"):
+                return archive.read(name).decode("utf-8", errors="replace")
+    raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
 
 
 def _normalised(name: str) -> str:
@@ -175,14 +247,15 @@ class PackageIndex:
 
 
 def release_request(
-    evidence: ReleaseEvidence, release: PublishedRelease
+    evidence: ReleaseEvidence, release: PublishedRelease, source: SourceCommit
 ) -> dict[str, Any]:
     """The engine ``RecordRelease`` request for one indexed release.
 
     ``artifact_digests`` are the strings ``connector-release-digest`` prints:
     ``sha256:`` for the wheel and the sdist and ``content-sha256:`` for the wheel
-    content digest. The package index names no source commit, so the record
-    carries none (``changeset_head`` and ``git_ref`` are empty).
+    content digest. ``changeset_head`` is the source commit the wheel's METADATA
+    names and the engine indexed before the write; ``git_ref`` is the wheel's
+    ``Tag`` Project-URL when it has one.
     """
     digests = {f"sha256:{release.wheel_sha256}", evidence.pin}
     if release.sdist_sha256 is not None:
@@ -190,14 +263,16 @@ def release_request(
     return {
         "repo": evidence.distribution,
         "version": evidence.version,
-        "git_ref": "",
-        "changeset_head": "",
+        "git_ref": source.tag,
+        "changeset_head": source.digest,
         "artifact_digests": sorted(digests),
         "published_at": release.published_at,
     }
 
 
 RecordSender = Callable[[dict[str, Any]], Awaitable[Any]]
+#: Indexes the source commit one wheel names before ``RecordRelease`` names it.
+SourceIndexer = Callable[[SourceCommit], Awaitable[Any]]
 
 
 @dataclass(slots=True)
@@ -207,14 +282,18 @@ class ReleaseRecorder:
     ``record`` is called by onboarding with the distribution and version a
     connector serves at ``connector://release``. A version already recorded in
     this process is not fetched again; the engine itself replays an identical
-    record and refuses a different one.
+    record and refuses a different one. The release is recorded against its
+    source commit: ``source_index`` indexes the commit the wheel's METADATA
+    names through the real engine before ``RecordRelease`` names it, and a
+    wheel whose source commit cannot be determined refuses
+    ``RELEASE_SOURCE_UNKNOWN`` — no release is ever recorded headless.
     """
 
     index: PackageIndex = field(default_factory=PackageIndex)
     recorded: dict[tuple[str, str], str] = field(default_factory=dict)
 
     async def record(
-        self, served: ReleaseEvidence, send: RecordSender
+        self, served: ReleaseEvidence, send: RecordSender, source_index: SourceIndexer
     ) -> Mapping[str, Any]:
         """Record ``served``'s release; return the report surface of the attempt."""
         key = (_normalised(served.distribution), served.version)
@@ -227,11 +306,17 @@ class ReleaseRecorder:
                 await self.index.download_wheel(release, wheel)
                 try:
                     evidence = wheel_release_evidence(wheel)
+                    source = source_commit(
+                        _wheel_metadata(wheel),
+                        evidence.distribution,
+                        release.published_at,
+                    )
                 except ReleaseDigestError:
                     raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID") from None
             if (_normalised(evidence.distribution), evidence.version) != key:
                 raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
-            await send(release_request(evidence, release))
+            await source_index(source)
+            await send(release_request(evidence, release, source))
         except ReleaseRecordRefused as refused:
             logger.warning(
                 "%s %s: release not recorded: %s",
