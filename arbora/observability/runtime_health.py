@@ -825,7 +825,9 @@ async def collect_health_async(health: HealthState) -> HealthReport:
     return await _within_collection_wall(future)
 
 
-async def _within_collection_wall(future: Future[HealthReport]) -> HealthReport:
+async def _within_collection_wall(
+    future: asyncio.Future[HealthReport],
+) -> HealthReport:
     """One collection's wait, bounded by the route's wall.
 
     Past the wall the collection cannot prove readiness: it reports that

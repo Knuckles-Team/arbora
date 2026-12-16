@@ -9,7 +9,7 @@ import urllib.error
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -211,7 +211,7 @@ class _FakeReply:
     def __enter__(self) -> Any:
         return self._stream
 
-    def __exit__(self, *exc_info: object) -> bool:
+    def __exit__(self, *exc_info: object) -> Literal[False]:
         return False
 
 
@@ -282,7 +282,9 @@ def test_the_catalog_probe_stops_on_a_cursor_it_has_seen(
 
 def _warming_error(url: str) -> urllib.error.HTTPError:
     """The served API's typed warm-up refusal, as the real route answers it."""
-    return urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+    from http.client import HTTPMessage
+
+    return urllib.error.HTTPError(url, 503, "Service Unavailable", HTTPMessage(), None)
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.8")
