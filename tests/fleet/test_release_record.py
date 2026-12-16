@@ -45,18 +45,38 @@ from tests.fleet.test_fleet_onboarding import (
 DISTRIBUTION = "fakeconn-mcp"
 VERSION = "1.2.3"
 SDIST = b"sdist bytes"
+#: The source commit the fixture wheel's METADATA names (ARBORA-HOST-R037.1).
+SOURCE_COMMIT = hashlib.sha256(b"fakeconn source commit").hexdigest()
 
 
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def build_wheel(directory: Path, body: bytes = b"VALUE = 1\n") -> Path:
-    """A real wheel: package, metadata and a ``RECORD`` with every file's hash."""
+def _commit_project_url(commit: str | None) -> str:
+    """The METADATA line the wheel's ``Commit`` Project-URL adds; ``None`` adds none."""
+    return "" if commit is None else f"Project-URL: Commit, {commit}\n"
+
+
+def build_wheel(
+    directory: Path,
+    body: bytes = b"VALUE = 1\n",
+    commit: str | None = SOURCE_COMMIT,
+) -> Path:
+    """A real wheel: package, metadata and a ``RECORD`` with every file's hash.
+
+    ``commit`` is the ``Commit`` Project-URL the wheel's METADATA names;
+    ``None`` builds a wheel whose source commit cannot be determined
+    (ARBORA-HOST-R037.1 refuses such a release).
+    """
     info = f"fakeconn_mcp-{VERSION}.dist-info"
+    metadata = (
+        f"Metadata-Version: 2.1\nName: {DISTRIBUTION}\nVersion: {VERSION}\n"
+        + _commit_project_url(commit)
+    )
     files = {
         "fakeconn/__init__.py": body,
-        f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {DISTRIBUTION}\nVersion: {VERSION}\n".encode(),
+        f"{info}/METADATA": metadata.encode(),
         f"{info}/WHEEL": b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
     }
     record = "".join(
@@ -145,12 +165,26 @@ def install(wheel: Path, site: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(site))
 
 
+def _refuse_unindexed_head(release: Any, indexed: set[str]) -> None:
+    """The pinned engine refuses a release whose ``changeset_head`` it has not
+    indexed, empty or otherwise (ARBORA-HOST-R037.1)."""
+    if (release.get("changeset_head") or "") not in indexed:
+        raise EngineResponseError("RELEASE_HEAD_UNKNOWN")
+
+
 def engine_records(eg: Any) -> dict[str, dict[str, Any]]:
     """Give the fake engine the engine's own ``Release`` node shape and read answer."""
     nodes: dict[str, dict[str, Any]] = {}
+    indexed: set[str] = set()
+
+    def index_repository(params: Any, _key: Any) -> Any:
+        scope = params.get("scope") or {}
+        indexed.update(commit["digest"] for commit in scope.get("commits") or ())
+        return {"nodes": [], "files_parsed": 0}
 
     def record(params: Any, _key: Any) -> Any:
         release = params["release"]
+        _refuse_unindexed_head(release, indexed)
         node_id = f"release:{release['repo']}:{release['version']}"
         body = json.dumps(release, sort_keys=True)
         stored = nodes.get(node_id)
@@ -162,6 +196,7 @@ def engine_records(eg: Any) -> dict[str, dict[str, Any]]:
     def read(params: Any, _key: Any) -> Any:
         return msgpack.packb(nodes.get(params["node_id"], {}))
 
+    eg._on_IndexRepository = index_repository
     eg._on_RecordRelease = record
     eg._on_GetNodeProperties = read
     return nodes
@@ -208,8 +243,8 @@ class SpyRecorder:
         self.inner = inner
         self.reports: list[Any] = []
 
-    async def record(self, served: Any, send: Any) -> Any:
-        report = await self.inner.record(served, send)
+    async def record(self, served: Any, send: Any, source_index: Any) -> Any:
+        report = await self.inner.record(served, send, source_index)
         self.reports.append(report)
         return report
 
@@ -243,6 +278,23 @@ def refused(eg: Any, index: Any) -> tuple[Any, str]:
     return spy.reports[-1], refusal.value.code
 
 
+def _assert_the_record_names_its_indexed_commit(
+    eg: Any, stored: dict[str, Any]
+) -> None:
+    """The record names the wheel's own source commit, indexed before the write."""
+    assert stored["changeset_head"] == SOURCE_COMMIT
+    assert stored["git_ref"] == ""  # the fixture wheel names no tag
+    writes = [c[0] for c in eg.calls if c[0] in ("IndexRepository", "RecordRelease")]
+    # Each pass indexes the wheel's commit before RecordRelease names it; the
+    # second pass records again with its own recorder and the engine replays
+    # the identical record.
+    assert writes == ["IndexRepository", "RecordRelease"] * 2  # index before record
+    indexed = next(c[2] for c in eg.calls if c[0] == "IndexRepository")
+    assert [commit["digest"] for commit in indexed["scope"]["commits"]] == [
+        SOURCE_COMMIT
+    ]
+
+
 @pytest.mark.real_release_gate
 @pytest.mark.spec("ARBORA-HOST-R037.1")
 def test_onboarding_records_the_release_from_the_index_and_the_runner_accepts(
@@ -270,12 +322,32 @@ def test_onboarding_records_the_release_from_the_index_and_the_runner_accepts(
     )
     assert (stored["repo"], stored["version"]) == (DISTRIBUTION, VERSION)
     assert stored["published_at"] == 1795810553  # the index's upload time, in seconds
+    _assert_the_record_names_its_indexed_commit(eg, stored)
     records = [c for c in eg.calls if c[0] == "RecordRelease"]
     assert [c[1] for c in records] == [GRAPH, GRAPH]  # the connector's own graph
     # The runner reads the pin the way it always does and accepts the installed wheel.
     pins = MedullaReleasePins(eg, GRAPH)
     session = _run_in_session(served_session(DISTRIBUTION))
     _run_in_session(verify_release(session, "alpha", pins))
+
+
+@pytest.mark.real_release_gate
+@pytest.mark.spec("ARBORA-HOST-R037.1")
+def test_a_wheel_without_a_determinable_source_commit_is_never_recorded(
+    eg: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wheel = build_wheel(tmp_path, commit=None)
+    install(wheel, tmp_path / "site", monkeypatch)
+    nodes = engine_records(eg)
+    with serving(FakeIndex(wheel)) as index:
+        report, code = refused(eg, index)
+
+    assert code == "RELEASE_PIN_MISSING"  # the gate stops the pass
+    assert report == {"state": "not_recorded", "code": "RELEASE_SOURCE_UNKNOWN"}
+    assert not nodes  # nothing was recorded, headless or otherwise
+    assert not [c for c in eg.calls if c[0] in ("IndexRepository", "RecordRelease")]
 
 
 @pytest.mark.real_release_gate

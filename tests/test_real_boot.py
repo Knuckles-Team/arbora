@@ -167,19 +167,25 @@ def _build_fixture_wheels(root: Path) -> dict[str, Path]:
 
     The RECORD carries every file's sha256, so the connector SDK computes one
     content digest for the wheel (the release job's side) and the same one from
-    the installed files (the running connector's side).
+    the installed files (the running connector's side). The METADATA names the
+    wheel's source commit (``Commit`` Project-URL, ARBORA-HOST-R037.1), so the
+    recorder can index it and ``RecordRelease`` can name it as ``changeset_head``.
     """
     directory = root / "wheels"
     directory.mkdir()
     wheels: dict[str, Path] = {}
     for script, module, distribution in FIXTURES:
         info = f"{module}-{FIXTURE_WHEEL_VERSION}.dist-info"
+        commit = hashlib.sha256(
+            f"{distribution}-{FIXTURE_WHEEL_VERSION}".encode()
+        ).hexdigest()
         files = {
             f"{module}.py": Path(__file__).with_name(script).read_bytes(),
             f"{info}/METADATA": (
                 "Metadata-Version: 2.1\n"
                 f"Name: {distribution}\n"
                 f"Version: {FIXTURE_WHEEL_VERSION}\n"
+                f"Project-URL: Commit, {commit}\n"
             ).encode(),
             f"{info}/WHEEL": (
                 b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
@@ -313,16 +319,54 @@ async def _send_release_request(client: Any, request: dict[str, Any]) -> Any:
         raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
 
 
+async def _index_source_commit(client: Any, source: Any, graph: str) -> None:
+    """Mirror the production ``FleetOnboarding._index_source_commit``: index the
+    source commit one wheel's METADATA names before ``RecordRelease`` names it
+    (ARBORA-HOST-R037.1). An engine refusal is a *recorded* failure, never raised."""
+    import msgpack
+    from medulla import EngineResponseError
+    from medulla.generated import send_by_id
+    from medulla.generated.index_repository import IndexCommit, IndexRepositoryScope
+
+    from arbora.api.ops.engine_calls import refusal_code
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    commit = IndexCommit(
+        author=source.repository,
+        changes=[],
+        digest=source.digest,
+        parents=[],
+        timestamp_ms=source.timestamp_ms,
+    )
+    scope = IndexRepositoryScope(
+        repository_id=source.repository, refs=[], commits=[commit]
+    )
+    try:
+        await send_by_id(
+            client,
+            "IndexRepository",
+            {
+                "files_msgpack": msgpack.packb([], use_bin_type=True),
+                "scope": scope.model_dump(mode="json"),
+            },
+            graph,
+        )
+    except EngineResponseError as exc:
+        raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
+
 async def _record_fixture_releases(
     socket_path: Path, secret: str, wheels: dict[str, Path], index_url: str
 ) -> None:
     """Record each fixture release through the production recorder and the engine.
 
     The recorder fetches the wheel from ``index_url``, checks it against the
-    index sha256, computes its content digest with the connector SDK and seals
-    one engine ``Release`` record — the chain of ARBORA-HOST-R037.1 from its
-    own code. The onboarding pass then verifies the connectors' served
-    evidence against these records like every other connector.
+    index sha256, computes its content digest with the connector SDK, indexes
+    the source commit the wheel's METADATA names through the real engine and
+    seals one engine ``Release`` record naming it as ``changeset_head`` — the
+    chain of ARBORA-HOST-R037.1 from its own code. The onboarding pass then
+    verifies the connectors' served evidence against these records like every
+    other connector.
     """
     from medulla import MedullaClient
     from scion_sdk.manifest.release_digest import wheel_release_evidence
@@ -348,14 +392,20 @@ async def _record_fixture_releases(
     async def send(request: dict[str, Any]) -> Any:
         return await _send_release_request(client, request)
 
+    async def source_index(source: Any) -> None:
+        await _index_source_commit(client, source, TENANT_GRAPH)
+
     try:
         recorder = ReleaseRecorder(PackageIndex(index_url))
         for distribution, wheel in wheels.items():
-            report = await recorder.record(wheel_release_evidence(wheel), send)
+            report = await recorder.record(
+                wheel_release_evidence(wheel), send, source_index
+            )
             assert report["state"] == "recorded", (
                 f"the engine did not record the {distribution} release ({report}); "
-                "ARBORA-HOST-R037.1 names no source commit (an empty "
-                "changeset_head), so the engine must admit a release that names none"
+                "ARBORA-HOST-R037.1 names the release against the source commit "
+                "the fixture wheel's METADATA names, indexed through the real "
+                "engine before RecordRelease, so the record must exist"
             )
     finally:
         await client.close()
