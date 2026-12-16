@@ -66,22 +66,15 @@ jobs:
     timeout-minutes: 60
     name: gates
     needs: [freeze-gate-source]
-    # Homelab self-hosted runner for same-repo push/PR traffic (the org
-    # runner group is scoped to the 6 core repos already); a fork PR's head
-    # repo never matches `github.repository`, so it always lands on the
-    # GitHub-hosted runner -- self-hosted capacity is never offered to an
-    # untrusted fork without the separate first-run approval gate.
-    runs-on: [self-hosted, homelab]
+    # GitHub-hosted runner for the full suite (ARBORA-RELEASE-R001.4): the
+    # suite includes the real-sandbox execution-run tests, whose bubblewrap
+    # launches need network namespaces; the homelab self-hosted runner is an
+    # RKE2 pod where the sandbox trial launch fails with
+    # SANDBOX_CAPABILITY_MISSING (netns), while the GitHub-hosted Ubuntu
+    # runner runs the full suite including those tests.
+    runs-on: ubuntu-latest
     env:
       PIPELINES_REF: ${{ needs.freeze-gate-source.outputs.sha }}
-      # The homelab self-hosted runner is itself an RKE2 pod, so Kubernetes
-      # injects KUBERNETES_SERVICE_HOST -- meristem.core.live_mount_guard
-      # (D-EGK-1) reads that as "running inside a pod" and asserts a hostPath
-      # live-mount or a build-time .source-revision provenance marker, neither
-      # of which this job's plain checkout has or needs. This is a CI
-      # checkout, not a deployed arbora instance, so the check is a false
-      # positive here; skip it explicitly rather than fabricating a marker.
-      MERISTEM_SKIP_LIVE_MOUNT_CHECK: "true"
     steps:
       # YAML anchors, reused by `scanner-quality` and `build`: jscpd's
       # differential gate flags a copy-pasted preamble as a new same-file
@@ -95,7 +88,7 @@ jobs:
       # One astral-sh/setup-uv step provisions both the pinned uv binary and
       # the pinned Python -- not actions/setup-python, whose downloaded
       # CPython build requires AVX2 and crashes on the AVX2-free homelab
-      # self-hosted runners this job (and `build`) may land on. uv's own
+      # self-hosted runner `build` may land on. uv's own
       # python-build-standalone download has no such requirement.
       - &release-uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
