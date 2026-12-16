@@ -98,4 +98,5 @@ bootstrap skill, together with the [SDD full lifecycle](https://github.com/Knuck
 - [`ARBORA-MCP-RESOURCES`](mcp-resource-publication-reconciliation/spec.md) — MCP resource/template publication reconciliation
 - [`ARBORA-MESSAGING`](messaging-channel-supervision/spec.md) — Messaging channel supervision lifecycle
 - [`ARBORA-DEPLOY`](portable-deployment/spec.md) — Portable GraphOS development and deployment
+- [ARBORA-VIDEO — Repo onboarding video](repo-onboarding-video/spec.md)
 - [`ARBORA-INGRESS`](public-ingress-identity/spec.md) — Portable public ingress and identity cutover
