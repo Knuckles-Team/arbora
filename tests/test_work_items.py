@@ -157,6 +157,14 @@ def test_fenced_transitions_map_engine_status(
         assert (sent["lease_epoch"], sent["fencing_token"]) == (3, 7)
 
 
+def test_a_retry_time_already_past_is_sent_as_now(session: Any) -> None:
+    """A caller's "retry now" is past when it is sent; the engine refuses that time."""
+    engine = FakeEngine(defer={"status": "deferred"})
+    assert work_items.defer_work_item(engine, "w1", _CLAIM, next_retry_at=1.0)
+    ((_, sent),) = engine.work_items.calls
+    assert sent["next_retry_at_ms"] == sent["now_ms"] > 1_000
+
+
 def test_get_reads_the_session_tenant(session: Any) -> None:
     engine = FakeEngine(get={"work_item_id": "w1"})
     assert work_items.get_work_item(engine, "w1") == {"work_item_id": "w1"}
