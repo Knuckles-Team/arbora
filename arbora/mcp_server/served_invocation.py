@@ -159,6 +159,11 @@ def _with_workstream_tools(
     return {**bindings, "workstream_tool_loader": WorkstreamTools()}
 
 
+def _fleet_declarations(bindings: Mapping[str, Any] | None) -> Any:
+    """The fleet's captured declarations the host bound, when it bound a fleet."""
+    return None if bindings is None else bindings.get("fleet_declarations")
+
+
 def _fork_port(bindings: Mapping[str, Any] | None) -> Any:
     """The composed fork port, which the A2A application binds once mounted."""
     return dict(bindings or {}).get("a2a_fork")
@@ -919,7 +924,10 @@ def compose_served_invocation(
     # the capability guard (PIN-LAG); a pinned release without the method refuses.
     from arbora.access.host_ports import resource_gate_for_host
 
-    changes.setdefault("resource_gate", resource_gate_for_host(gate_send))
+    changes.setdefault(
+        "resource_gate",
+        resource_gate_for_host(gate_send, declarations=_fleet_declarations(bindings)),
+    )
 
     from arbora.api.task_plan_schema import published_pin
     from arbora.security.session import current_session

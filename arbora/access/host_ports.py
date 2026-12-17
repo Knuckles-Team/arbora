@@ -20,7 +20,7 @@ from arbora.access.credential_use import (
     CredentialUseRequest,
     RefreshLocks,
 )
-from arbora.access.resource_gate import ResourceGate
+from arbora.access.resource_gate import ResourceGate, declared_enforcers
 from arbora.access.resource_grants import ResourceAccessRequest
 from arbora.pin_lag.medulla import (
     PinLagUnavailable,
@@ -89,9 +89,19 @@ def resource_gate_for_host(
     *,
     clock: Callable[[], float] = time.time,
     emit: Callable[[Mapping[str, str]], None] = _emit,
+    declarations: Any = None,
 ) -> ResourceGate:
-    """The one resource gate the invoke pipeline runs for resource tools."""
-    return ResourceGate(decide=resource_decider(send), clock=clock, emit=emit)
+    """The one resource gate the invoke pipeline runs for resource tools.
+
+    ``declarations`` is the fleet's captured connector declarations: the connectors
+    that enforce a protocol are the admitted ones that declare it (ARBORA-FLEET-R121).
+    """
+    return ResourceGate(
+        decide=resource_decider(send),
+        clock=clock,
+        emit=emit,
+        enforcers=lambda: declared_enforcers(declarations),
+    )
 
 
 class CredentialPorts:

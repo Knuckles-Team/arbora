@@ -16,7 +16,6 @@ import os
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any
 
 import yaml
@@ -45,307 +44,29 @@ _INLINE_CREDENTIAL_FIELDS = frozenset(
     }
 )
 
-# Map MCP server names to widget types + metadata
-_MCP_TO_WIDGET: Mapping[str, dict[str, Any]] = MappingProxyType(
-    {
-        "portainer-agent": {
-            "widget_type": "portainer",
-            "name": "Portainer",
-            "category": ServiceCategory.INFRASTRUCTURE,
-            "icon": "container",
-            "env_prefix": "PORTAINER",
-        },
-        "uptime-kuma-agent": {
-            "widget_type": "uptime_kuma",
-            "name": "Uptime Kuma",
-            "category": ServiceCategory.OBSERVABILITY,
-            "icon": "activity",
-            "env_prefix": "UPTIME_KUMA",
-        },
-        "technitium-dns-mcp": {
-            "widget_type": "technitium",
-            "name": "Technitium DNS",
-            "category": ServiceCategory.INFRASTRUCTURE,
-            "icon": "globe",
-            "env_prefix": "TECHNITIUM_DNS",
-        },
-        "caddy-mcp": {
-            "widget_type": "caddy",
-            "name": "Caddy",
-            "category": ServiceCategory.INFRASTRUCTURE,
-            "icon": "shield-check",
-            "env_prefix": "CADDY",
-        },
-        "gitlab-api": {
-            "widget_type": "gitlab",
-            "name": "GitLab",
-            "category": ServiceCategory.DEVOPS,
-            "icon": "gitlab",
-            "env_prefix": "GITLAB",
-        },
-        "jellyfin-mcp": {
-            "widget_type": "jellyfin",
-            "name": "Jellyfin",
-            "category": ServiceCategory.MEDIA,
-            "icon": "film",
-            "env_prefix": "JELLYFIN",
-        },
-        "qbittorrent-agent": {
-            "widget_type": "qbittorrent",
-            "name": "qBittorrent",
-            "category": ServiceCategory.MEDIA,
-            "icon": "download",
-            "env_prefix": "QBITTORRENT",
-        },
-        "nextcloud-agent": {
-            "widget_type": "nextcloud",
-            "name": "Nextcloud",
-            "category": ServiceCategory.PRODUCTIVITY,
-            "icon": "cloud",
-            "env_prefix": "NEXTCLOUD",
-        },
-        "home-assistant-agent": {
-            "widget_type": "home_assistant",
-            "name": "Home Assistant",
-            "category": ServiceCategory.INFRASTRUCTURE,
-            "icon": "home",
-            "env_prefix": "HOME_ASSISTANT",
-        },
-        "mealie-mcp": {
-            "widget_type": "mealie",
-            "name": "Mealie",
-            "category": ServiceCategory.LIFESTYLE,
-            "icon": "utensils",
-            "env_prefix": "MEALIE",
-        },
-        "container-manager-mcp": {
-            "widget_type": "container_manager",
-            "name": "Container Manager",
-            "category": ServiceCategory.INFRASTRUCTURE,
-            "icon": "box",
-            "env_prefix": "CONTAINER_MANAGER",
-        },
-        "mattermost-mcp": {
-            "widget_type": "mattermost",
-            "name": "Mattermost",
-            "category": ServiceCategory.COMMUNICATION,
-            "icon": "message-square",
-            "env_prefix": "MATTERMOST",
-        },
-        "keycloak-agent": {
-            "widget_type": "keycloak",
-            "name": "Keycloak",
-            "category": ServiceCategory.SECURITY,
-            "icon": "lock",
-            "env_prefix": "KEYCLOAK",
-        },
-        "openbao-mcp": {
-            "widget_type": "openbao",
-            "name": "OpenBao",
-            "category": ServiceCategory.SECURITY,
-            "icon": "vault",
-            "env_prefix": "BAO",
-        },
-        "langfuse-agent": {
-            "widget_type": "langfuse",
-            "name": "Langfuse",
-            "category": ServiceCategory.OBSERVABILITY,
-            "icon": "line-chart",
-            "env_prefix": "LANGFUSE",
-        },
-        "plane-agent": {
-            "widget_type": "plane",
-            "name": "Plane",
-            "category": ServiceCategory.PRODUCTIVITY,
-            "icon": "kanban",
-            "env_prefix": "PLANE",
-        },
-        "servicenow-api": {
-            "widget_type": "servicenow",
-            "name": "ServiceNow",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "ticket",
-            "env_prefix": "SERVICENOW",
-        },
-        "erpnext-agent": {
-            "widget_type": "erpnext",
-            "name": "ERPNext",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "building-2",
-            "env_prefix": "ERPNEXT",
-        },
-        "wger-agent": {
-            "widget_type": "wger",
-            "name": "Wger",
-            "category": ServiceCategory.LIFESTYLE,
-            "icon": "dumbbell",
-            "env_prefix": "WGER",
-        },
-        "owncast-agent": {
-            "widget_type": "owncast",
-            "name": "Owncast",
-            "category": ServiceCategory.MEDIA,
-            "icon": "radio",
-            "env_prefix": "OWNCAST",
-        },
-        "legal-peripherals-mcp": {
-            "widget_type": "legal_peripherals",
-            "name": "Legal Peripherals",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "scale",
-            "env_prefix": "LEGAL",
-        },
-        "twenty-mcp": {
-            "widget_type": "twenty",
-            "name": "Twenty CRM",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "users",
-            "env_prefix": "TWENTY",
-        },
-        # Connector-fleet expansion (widget-connector-expansion) — see
-        # docs/pillars/5_agent_os_infrastructure/OS-5.9-Gateway_Service_Dashboard.md
-        "aris-mcp": {
-            "widget_type": "aris",
-            "name": "ARIS",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "workflow",
-            "env_prefix": "ARIS",
-        },
-        "audiobookshelf-mcp": {
-            "widget_type": "audiobookshelf",
-            "name": "Audiobookshelf",
-            "category": ServiceCategory.MEDIA,
-            "icon": "book-audio",
-            "env_prefix": "AUDIOBOOKSHELF",
-        },
-        "camunda-mcp": {
-            "widget_type": "camunda",
-            "name": "Camunda",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "workflow",
-            "env_prefix": "CAMUNDA",
-        },
-        "ciso-assistant-api": {
-            "widget_type": "ciso_assistant",
-            "name": "CISO Assistant",
-            "category": ServiceCategory.SECURITY,
-            "icon": "shield-check",
-            "env_prefix": "CISO_ASSISTANT",
-        },
-        "clarity-api": {
-            "widget_type": "clarity",
-            "name": "Microsoft Clarity",
-            "category": ServiceCategory.DATA_SCIENCE,
-            "icon": "line-chart",
-            "env_prefix": "CLARITY",
-        },
-        "dockerhub-api": {
-            "widget_type": "dockerhub",
-            "name": "Docker Hub",
-            "category": ServiceCategory.DEVOPS,
-            "icon": "container",
-            "env_prefix": "DOCKERHUB",
-        },
-        "egeria-mcp": {
-            "widget_type": "egeria",
-            "name": "Egeria",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "network",
-            "env_prefix": "EGERIA",
-        },
-        "fan-manager": {
-            "widget_type": "fan_manager",
-            "name": "Fan Manager",
-            "category": ServiceCategory.INFRASTRUCTURE,
-            "icon": "fan",
-            "env_prefix": "FAN_MANAGER",
-        },
-        "firefly-iii-mcp": {
-            "widget_type": "firefly_iii",
-            "name": "Firefly III",
-            "category": ServiceCategory.LIFESTYLE,
-            "icon": "piggy-bank",
-            "env_prefix": "FIREFLY_III",
-        },
-        "freshrss-agent": {
-            "widget_type": "freshrss",
-            "name": "FreshRSS",
-            "category": ServiceCategory.PRODUCTIVITY,
-            "icon": "rss",
-            "env_prefix": "FRESHRSS",
-        },
-        "gramps-mcp": {
-            "widget_type": "gramps",
-            "name": "Gramps",
-            "category": ServiceCategory.LIFESTYLE,
-            "icon": "trees",
-            "env_prefix": "GRAMPS",
-        },
-        "hdhomerun-mcp": {
-            "widget_type": "hdhomerun",
-            "name": "HDHomeRun",
-            "category": ServiceCategory.MEDIA,
-            "icon": "tv",
-            "env_prefix": "HDHOMERUN",
-        },
-        "jena-mcp": {
-            "widget_type": "jena",
-            "name": "Apache Jena",
-            "category": ServiceCategory.DATA_SCIENCE,
-            "icon": "database",
-            "env_prefix": "JENA",
-        },
-        "kafka-mcp": {
-            "widget_type": "kafka",
-            "name": "Kafka",
-            "category": ServiceCategory.INFRASTRUCTURE,
-            "icon": "waypoints",
-            "env_prefix": "KAFKA",
-        },
-        "leanix-agent": {
-            "widget_type": "leanix",
-            "name": "LeanIX",
-            "category": ServiceCategory.BUSINESS,
-            "icon": "layout-grid",
-            "env_prefix": "LEANIX",
-        },
-        "okta-agent": {
-            "widget_type": "okta",
-            "name": "Okta",
-            "category": ServiceCategory.SECURITY,
-            "icon": "key-round",
-            "env_prefix": "OKTA",
-        },
-        "onetrust-api": {
-            "widget_type": "onetrust",
-            "name": "OneTrust",
-            "category": ServiceCategory.SECURITY,
-            "icon": "cookie",
-            "env_prefix": "ONETRUST",
-        },
-        "paperless-ngx-mcp": {
-            "widget_type": "paperless_ngx",
-            "name": "Paperless-ngx",
-            "category": ServiceCategory.PRODUCTIVITY,
-            "icon": "file-text",
-            "env_prefix": "PAPERLESS_NGX",
-        },
-        "pulselink-mcp": {
-            "widget_type": "pulselink",
-            "name": "PulseLink",
-            "category": ServiceCategory.DATA_SCIENCE,
-            "icon": "radio",
-            "env_prefix": "PULSELINK",
-        },
-        "rom-manager": {
-            "widget_type": "rom_manager",
-            "name": "ROM Manager",
-            "category": ServiceCategory.MEDIA,
-            "icon": "gamepad-2",
-            "env_prefix": "ROM_MANAGER",
-        },
-    }
-)
+#: The key of a connector's declaration that carries its dashboard card
+#: (``widget_type``, ``name``, ``category``, ``icon``, ``env_prefix``). The card is the
+#: connector's own data, read through the fleet's declarations (ARBORA-FLEET-R122); no
+#: server name is held here, and a connector with no card has no widget.
+DASHBOARD_KEY = "dashboard"
+_CARD_FIELDS = ("widget_type", "name", "category")
+
+
+def _card_of(declarations: Any, server_name: str) -> dict[str, Any] | None:
+    """The admitted connector's well-formed dashboard card, or ``None``."""
+    if declarations is None or declarations.deployed_pack(server_name) is None:
+        return None
+    held = declarations.declaration_of(server_name)
+    card = held.get(DASHBOARD_KEY) if isinstance(held, Mapping) else None
+    if not isinstance(card, Mapping) or not all(
+        isinstance(card.get(field), str) and card[field] for field in _CARD_FIELDS
+    ):
+        return None
+    try:
+        category = ServiceCategory(card["category"])
+    except ValueError:
+        return None
+    return {**card, "category": category}
 
 
 def services_config_path() -> Path:
@@ -376,14 +97,14 @@ def _resolve_discovered_url(env_vars: object, env_prefix: str) -> str:
 
 
 def _service_for_server(
-    server_name: object, server_config: object
+    server_name: object, server_config: object, declarations: Any = None
 ) -> ServiceConfig | None:
     """Build a widget config for one supported MCP server entry."""
     if not isinstance(server_name, str) or len(server_name) > 128:
         return None
     if not isinstance(server_config, dict):
         return None
-    mapping = _MCP_TO_WIDGET.get(server_name)
+    mapping = _card_of(declarations, server_name)
     if not mapping:
         return None
 
@@ -401,11 +122,13 @@ def _service_for_server(
     )
 
 
-def _build_discovered_groups(servers: dict[Any, Any]) -> list[ServiceGroup]:
+def _build_discovered_groups(
+    servers: dict[Any, Any], declarations: Any = None
+) -> list[ServiceGroup]:
     """Group supported server entries in the stable dashboard order."""
     category_groups: dict[ServiceCategory, list[ServiceConfig]] = {}
     for server_name, server_config in servers.items():
-        service = _service_for_server(server_name, server_config)
+        service = _service_for_server(server_name, server_config, declarations)
         if service is not None:
             category_groups.setdefault(service.category, []).append(service)
 
@@ -429,8 +152,10 @@ class ConfigManager:
     Uses Arbora's configuration owner for host configuration paths.
     """
 
-    def __init__(self, config_path: Path | str | None = None):
+    def __init__(self, config_path: Path | str | None = None, declarations: Any = None):
         self._config_path = Path(config_path) if config_path else services_config_path()
+        #: The fleet's captured declarations; discovery reads each card from them.
+        self._declarations = declarations
         self._layout: DashboardLayout | None = None
 
     def load(self) -> DashboardLayout:
@@ -562,7 +287,7 @@ class ConfigManager:
             return DashboardLayout()
 
         servers = parse_mcp_servers(mcp_path.read_bytes())
-        groups = _build_discovered_groups(servers)
+        groups = _build_discovered_groups(servers, self._declarations)
 
         layout = DashboardLayout(groups=groups)
         logger.info(

@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
-from arbora.access.resource_gate import PUBLIC_DENIAL, ResourceGate
+from arbora.access.resource_gate import PUBLIC_DENIAL, ResourceGate, declared_enforcers
+from arbora.api.domain.fleet.conformance import DeployedPack
+from arbora.fleet.declarations import Declarations
 from arbora.security.operation_result import OpError
 
 NOW = 1_800_000_000.0
@@ -17,6 +19,15 @@ CALLER = SimpleNamespace(
     tenant="t1", principal="ada", client="cli", request_id="r1", surface=None
 )
 OP = SimpleNamespace(id="fleet.call", executor=SimpleNamespace(value="caller"))
+
+
+def _enforcing() -> Declarations:
+    """Two admitted connectors that declare the protocols they enforce."""
+    held = Declarations()
+    for server, protocols in (("tunnel-manager", ["ssh"]), ("sql-mcp", ["database"])):
+        held.remember(server, {"enforces": protocols})
+        held.remember_deployed(server, DeployedPack(1, "a" * 64, {}))
+    return held
 
 
 class Fixture:
@@ -32,6 +43,7 @@ class Fixture:
             clock=lambda: NOW,
             emit=self.events.append,
             trusted_roles=lambda _caller: ("dba",),
+            enforcers=lambda: declared_enforcers(_enforcing()),
         )
 
     async def _decide(self, request: Any) -> dict[str, Any]:
@@ -148,3 +160,13 @@ def test_evidence_joins_decision_and_enforcement() -> None:
         and "payload" not in blob
         and "password" not in blob
     )
+
+
+@pytest.mark.spec("ARBORA-FLEET-R121")
+def test_enforcement_is_declared_by_an_admitted_connector_never_by_name() -> None:
+    held = Declarations()
+    held.remember("late-fixture-mcp", {"enforces": ["ssh"]})
+    assert declared_enforcers(held) == {}  # declared but not admitted: nothing enforces
+    held.remember_deployed("late-fixture-mcp", DeployedPack(1, "a" * 64, {}))
+    assert declared_enforcers(held) == {"ssh": frozenset({"late-fixture-mcp"})}
+    assert declared_enforcers(None) == {}

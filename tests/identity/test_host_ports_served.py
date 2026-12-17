@@ -20,6 +20,8 @@ from arbora.access.credential_use import (
     CredentialUseRequest,
     resolve_credential,
 )
+from arbora.api.domain.fleet.conformance import DeployedPack
+from arbora.fleet.declarations import Declarations
 from arbora.pin_lag.unavailable import PinLagUnavailable
 from arbora.security.operation_result import OpError
 
@@ -33,8 +35,11 @@ PARAMS = {"server": "sql-mcp", "tool": "run", "arguments": {"target": "db:one"}}
 
 
 def _gate(send, events):
+    held = Declarations()
+    held.remember("sql-mcp", {"enforces": ["database"]})
+    held.remember_deployed("sql-mcp", DeployedPack(1, "a" * 64, {}))
     return host_ports.resource_gate_for_host(
-        send, clock=lambda: NOW, emit=events.append
+        send, clock=lambda: NOW, emit=events.append, declarations=held
     )
 
 

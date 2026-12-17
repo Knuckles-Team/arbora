@@ -112,8 +112,16 @@ def _get_aggregator(request: Any) -> Aggregator:
     read.
     """
     return gateway_of(request).aggregator.get_or_build(
-        lambda: Aggregator(config_manager=ConfigManager())
+        lambda: Aggregator(
+            config_manager=ConfigManager(declarations=_declarations_of(request))
+        )
     )
+
+
+def _declarations_of(request: Any) -> Any:
+    """The fleet's captured declarations, where the host composed a fleet."""
+    fleet = getattr(request.app.state.host, "fleet", None)
+    return getattr(fleet, "declarations", None)
 
 
 class DashboardResponse(BaseModel):
@@ -268,9 +276,9 @@ async def readiness_check(request: Request) -> JSONResponse:
 
 
 @route("GET", "/discover")
-async def discover_services() -> DashboardLayout:
+async def discover_services(request: Request) -> DashboardLayout:
     """Auto-discover services from the MCP configuration as a layout."""
-    return ConfigManager()._auto_discover()
+    return ConfigManager(declarations=_declarations_of(request))._auto_discover()
 
 
 def _gateway_engine_or_none(request: Request) -> Any:

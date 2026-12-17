@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any
 
 from arbora.access.resource_grants import (
@@ -19,22 +19,42 @@ from arbora.access.resource_grants import (
     ResourceRefusal,
     evaluate,
 )
+from arbora.core.capability_binding import declared_value
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError
 
-__all__ = ["ENFORCERS", "PUBLIC_DENIAL", "ResourceGate", "public_code"]
+__all__ = [
+    "ANY_SERVER_PROTOCOLS",
+    "PUBLIC_DENIAL",
+    "ResourceGate",
+    "declared_enforcers",
+    "public_code",
+]
 
 #: The shared public code of a denied or unknown resource.
 PUBLIC_DENIAL = "RESOURCE_ACCESS_DENIED"
-#: Protocol enforcement is the connector call itself. No ``rdp`` connector declares it.
-ENFORCERS: Mapping[str, frozenset[str]] = MappingProxyType(
-    {
-        "ssh": frozenset({"tunnel-manager"}),
-        "database": frozenset({"sql-mcp"}),
-        "web": frozenset(),  # any admitted web connector that declares the protocol
-        "rdp": frozenset(),
-    }
-)
+#: Protocol enforcement is the connector call itself. A connector enforces a protocol
+#: by declaring it at ``connector://resources`` (``enforces: ["ssh"]``) and having its
+#: pack admitted; no server name is held here (ARBORA-FLEET-R121). ``web`` is enforced
+#: by whichever connector the call reaches. No ``rdp`` connector declares it.
+ANY_SERVER_PROTOCOLS = frozenset({"web"})
+Enforcers = Callable[[], Mapping[str, frozenset[str]]]
+
+
+def _protocols(value: Any) -> list[str]:
+    return [p for p in value if isinstance(p, str)] if isinstance(value, list) else []
+
+
+def declared_enforcers(declarations: Any) -> Mapping[str, frozenset[str]]:
+    """Protocol to the admitted connectors that declare they enforce it."""
+    found: dict[str, set[str]] = {}
+    for server in declarations.connectors() if declarations is not None else ():
+        enforces = declared_value(declarations, server, "enforces")
+        for protocol in _protocols(enforces):
+            found.setdefault(protocol, set()).add(server)
+    return {protocol: frozenset(servers) for protocol, servers in found.items()}
+
+
 _PASS_THROUGH = frozenset(
     {
         ResourceRefusal.AUTHORITY_UNAVAILABLE,
@@ -59,7 +79,7 @@ class ResourceGate:
         clock: Callable[[], float],
         emit: Callable[[Mapping[str, str]], None],
         trusted_roles: Callable[[Any], Iterable[str]] = lambda _caller: (),
-        enforcers: Mapping[str, frozenset[str]] = ENFORCERS,
+        enforcers: Enforcers = dict,
     ) -> None:
         self._decide = decide
         self._clock = clock
@@ -121,10 +141,10 @@ class ResourceGate:
         return None if refusal is None else OpError(public_code(refusal))
 
     def _enforced(self, protocol: str, server: str) -> bool:
-        if protocol == "rdp" or protocol not in self._enforcers:
-            return False
-        servers = self._enforcers[protocol]
-        return not servers or server in servers
+        if protocol in ANY_SERVER_PROTOCOLS:
+            return True
+        servers = self._enforcers().get(protocol)
+        return servers is not None and server in servers
 
     async def _grant(
         self, request: ResourceAccessRequest, caller: Any

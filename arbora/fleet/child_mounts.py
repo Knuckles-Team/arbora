@@ -131,10 +131,12 @@ def get_server_prefix(server_name: str, cfg: dict | None = None) -> str:
 
 def clean_tool_name(prefix: str, server_name: str, original_tool_name: str) -> str:
     """Removes redundant server/module name prefixes from the tool name and ensures strict length compliance."""
-    if server_name.startswith("systems-manager-mcp-"):
-        base_server = "systems-manager-mcp"
-    elif server_name.startswith("container-manager-mcp-"):
-        base_server = "container-manager-mcp"
+    # A trailing instance id (the multi-instance suffix ``auto_server_prefix`` keeps
+    # readable) is not part of the tool's own server name: the rule is the suffix's
+    # shape, not a connector name (ARBORA-FLEET-R121).
+    tokens = _tokenize_server_name(server_name)
+    if len(tokens) >= 2 and _INSTANCE_ID_RE.match(tokens[-1]):
+        base_server = "-".join(tokens[:-1])
     else:
         base_server = server_name
 
