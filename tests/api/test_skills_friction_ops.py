@@ -75,3 +75,113 @@ def test_friction_operations_are_served_unavailable_until_the_scope_is_pinned(
     reply = _call(app, "skills.friction.get", {"group_ref": "g"})
     assert reply.status_code == 503, reply.text
     assert reply.json()["error"]["code"] == "UNAVAILABLE"
+
+
+class _Engine:
+    """The engine's friction method: it groups reports by skill, most reports first."""
+
+    def __init__(self) -> None:
+        self.reports: list[dict[str, Any]] = []
+        self.group_asks: list[dict[str, Any]] = []
+
+    def friction(self, params: dict[str, Any], principal: str) -> Any:
+        if params["op"]["op"] == "report":
+            self.reports.append({**op_report(params), "seen_as": principal})
+            return {"report_id": params["op"]["report"]["report_id"]}
+        self.group_asks.append(op_ask(params))
+        wanted = op_ask(params).get("skill_ref")
+        counts: dict[str, set[str]] = {}
+        tally: dict[str, int] = {}
+        for report in self.reports:
+            skill = report["skill_ref"]
+            if wanted in (None, skill):
+                tally[skill] = tally.get(skill, 0) + 1
+                counts.setdefault(skill, set()).add(report["run_id"])
+        ordered = sorted(tally, key=lambda skill: (-tally[skill], skill))
+        limit = op_ask(params).get("limit") or len(ordered)
+        return {
+            "groups": [
+                {
+                    "skill_ref": skill,
+                    "report_count": tally[skill],
+                    "distinct_runs": len(counts[skill]),
+                    "state": "reported",
+                }
+                for skill in ordered[:limit]
+            ]
+        }
+
+
+def op_report(params: dict[str, Any]) -> dict[str, Any]:
+    return dict(params["op"]["report"])
+
+
+def op_ask(params: dict[str, Any]) -> dict[str, Any]:
+    return dict(params["op"])
+
+
+@pytest.fixture
+def listed_scopes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve the friction operations as the pinned engine will, scopes present."""
+    from arbora.api.ops import registry_factory
+
+    monkeypatch.setattr(
+        registry_factory,
+        "apply_pending_scopes",
+        lambda curated, _scopes: (list(curated), []),
+    )
+    from arbora.security import request_identity
+
+    known = request_identity.session_scopes
+    monkeypatch.setattr(
+        request_identity,
+        "session_scopes",
+        lambda: frozenset(known()) | {"knowledge:flag"},
+    )
+
+
+@pytest.mark.spec("ARBORA-OPS-R952")
+@pytest.mark.usefixtures("listed_scopes")
+def test_group_through_the_door_lists_groups_by_skill_most_reports_first(
+    served: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three reports from two runs on one skill and one on another make two groups."""
+    from tests.api._served_support import person, route_methods
+    from tests.test_served_operation_api import _value
+
+    app, client = served
+    engine = _Engine()
+    route_methods(
+        client,
+        {"FrictionReport": engine.friction},
+        monkeypatch,
+        {"fixture-verified": person("one", extra_scopes=("knowledge:flag",))},
+    )
+    filed = [("skill:b@1", "r1"), ("skill:a@1", "r1"), ("skill:a@1", "r2")]
+    filed.append(("skill:a@1", "r2"))
+    for index, (skill, run) in enumerate(filed):
+        _value(
+            _call(
+                app,
+                "skills.friction.report",
+                {
+                    **REPORT,
+                    "report_id": f"rep{index}",
+                    "skill_ref": skill,
+                    "run_id": run,
+                },
+                **{"Idempotency-Key": f"k{index}"},
+            )
+        )
+    assert {report["seen_as"] for report in engine.reports} == {"person:one"}
+    groups = _value(_call(app, "skills.friction.group", {}))["groups"]
+    assert [
+        (g["skill_ref"], g["report_count"], g["distinct_runs"]) for g in groups
+    ] == [
+        ("skill:a@1", 3, 2),
+        ("skill:b@1", 1, 1),
+    ]
+    one = _value(_call(app, "skills.friction.group", {"skill_ref": "skill:b@1"}))
+    assert [g["skill_ref"] for g in one["groups"]] == ["skill:b@1"]
+    assert engine.group_asks[1]["skill_ref"] == "skill:b@1"
