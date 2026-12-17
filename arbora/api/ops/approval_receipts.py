@@ -28,7 +28,11 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.approvals import caller_roles, read_approval
-from arbora.api.ops.engine_calls import engine_send, node_rows
+from arbora.api.ops.engine_calls import (
+    engine_send,
+    engine_send_as_process,
+    node_rows,
+)
 from arbora.api.ops.finance_orders import confirmation_digest
 from arbora.api.registry import (
     AuditClass,
@@ -151,7 +155,7 @@ async def handle_receipt_issue(
         "approver": str(context.caller.principal),
         "state": "issued",
     }
-    created = await engine_send(
+    created = await engine_send_as_process(
         context,
         "CreateNodeIfAbsent",
         {"node_id": node_id, "properties_msgpack": _pack(node)},
@@ -188,7 +192,7 @@ async def handle_receipt_spend(
         raise _refuse("PLAN_STALE", reason="proposal_changed")
     if held.get("state") != "issued":
         raise _refuse("PLAN_CONSUMED")
-    spent = await engine_send(
+    spent = await engine_send_as_process(
         context,
         "CompareAndSetNodeFields",
         {

@@ -26,7 +26,11 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
-from arbora.api.ops.engine_calls import engine_send, node_rows
+from arbora.api.ops.engine_calls import (
+    engine_send,
+    engine_send_as_process,
+    node_rows,
+)
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -133,7 +137,7 @@ async def _count_step(
 ) -> int:
     node_id = run_node_id(tenant, params["playbook_id"], params["run_id"])
     fresh = {"type": _NODE_TYPE, "tenant_id": tenant, "runs": 0, "state": "running"}
-    await engine_send(
+    await engine_send_as_process(
         context,
         "CreateNodeIfAbsent",
         {"node_id": node_id, "properties_msgpack": _pack(fresh)},
@@ -144,7 +148,7 @@ async def _count_step(
     runs = int(run.get("runs", 0))
     if runs >= limit:
         raise _refuse("RESOURCE_LIMIT", "the approved run limit is spent")
-    moved = await engine_send(
+    moved = await engine_send_as_process(
         context,
         "CompareAndSetNodeFields",
         {
@@ -182,7 +186,7 @@ async def handle_step_report(
     node_id = run_node_id(tenant, params["playbook_id"], params["run_id"])
     await _run_node(context, node_id, tenant)
     if not params["healthy"]:
-        await engine_send(
+        await engine_send_as_process(
             context,
             "CompareAndSetNodeFields",
             {

@@ -26,7 +26,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import engine_send, engine_send_as_process
 from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import (
     AuditClass,
@@ -89,7 +89,7 @@ async def _one_human_confirmation(
         )
     if proposer == str(context.caller.principal):
         raise OperationRefused("SELF_APPROVAL", {"proposal_id": params["proposal_id"]})
-    claimed = await engine_send(
+    claimed = await engine_send_as_process(
         context,
         "CreateNodeIfAbsent",
         {

@@ -116,6 +116,9 @@ def _declared_owners(modules: Iterable[str] | None = None) -> dict[str, str]:
 #: Operations whose effect the durable effect journal settles at most once per
 #: request: the replay owner of every write the engine does not replay by key.
 EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
+    "approvals.receipt.spend",
+    "approvals.step.admit",
+    "approvals.step.report",
     "identity.self.mfa.totp.begin",
     "identity.self.mfa.totp.confirm",
     "identity.self.mfa.webauthn.register_begin",

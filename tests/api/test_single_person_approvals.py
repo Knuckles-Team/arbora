@@ -177,6 +177,40 @@ def test_a_tenant_created_later_is_seeded_when_its_gate_is_first_read() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.8")
+def test_a_failed_seed_is_logged_once_per_tenant_and_the_strict_default_applies(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from arbora.api.invoke.approval_rules import tenant_seeder
+    from arbora.api.invoke.gate_class import (
+        STRICT_DEFAULT,
+        engine_gate_reader,
+        resolve_gate,
+    )
+
+    asked: list[str] = []
+    written: list[str] = []
+
+    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        asked.append(method)
+        if method == "ApprovalGateResolve":
+            return {"gate": "unresolved"}
+        if method == "GetNodePropertiesBatch":
+            raise OSError("the engine did not answer")
+        written.append(method)
+        return True
+
+    read = engine_gate_reader(send, tenant_seeder(send, list(get_registry())))
+    for _ in range(3):
+        gate = _run(resolve_gate(read, "deploy.manifest.apply", "t1"))
+        assert gate == STRICT_DEFAULT
+    # One attempt for the tenant, not one before every gate question, and it is on the log.
+    assert asked.count("GetNodePropertiesBatch") == 1
+    assert asked.count("ApprovalGateResolve") == 3
+    assert [r for r in caplog.records if r.levelname == "ERROR"]
+    assert written == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.8")
 def test_an_operators_own_rule_is_kept_on_the_first_start() -> None:
     operations = list(get_registry())
     graph = Graph()
