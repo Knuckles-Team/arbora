@@ -1,0 +1,599 @@
+"""The registry of record for fleet servers (ARBORA-FLEET-R101.10, R101.11).
+
+One registration per server, kept in the engine as a ``FleetServerRegistration``
+node under the id ``fleet-server:<name>``. A running arbora registers, updates,
+disables, admits and removes a server through served operations; no file edit,
+restart or redeploy is involved. ``mcp_config.json`` only seeds the registry:
+:meth:`ServerRegistry.seed` uses the engine's create-if-absent write, so a seed
+never overwrites a run-time change, and a removed server keeps a tombstone so
+the seed cannot bring it back.
+
+arbora holds no policy table. :class:`ServerRegistryView` is a read-through
+copy of the engine records, refreshed from the engine on every write and every
+onboarding pass; the engine stays the record.
+
+Medulla 3.3.5 has no typed method for this record. The engine's ``RegisterServer``
+holds only a name, URL, transport and desired state, so the declared auth, the
+allowed private host, the command, the class and the approved definitions travel
+in a generic node written with ``CreateNodeIfAbsent`` and changed with
+``CompareAndSetNodeFields``. There is also no ``DeregisterServer`` method, so a
+removal is a tombstone (``desired`` = ``removed``).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from collections.abc import Callable, Mapping
+from types import MappingProxyType
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.unique_records import create_record
+
+__all__ = [
+    "RESERVED_SERVER_NAMES",
+    "DeclaredAuth",
+    "RegistryRefused",
+    "ServerRegistration",
+    "ServerRegistry",
+    "ServerRegistryView",
+    "install_registry_view",
+    "registration_digest",
+    "registry_view",
+]
+
+REGISTRATION_LABEL = "FleetServerRegistration"
+EVENT_LABEL = "FleetServerRegistrationEvent"
+
+Kind = Literal["connector", "external", "pending"]
+Desired = Literal["enabled", "disabled", "removed"]
+
+_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+_REF = re.compile(r"^(?:env|vault|secret)://[A-Za-z0-9][A-Za-z0-9_./#-]{0,511}$")
+_HEADER = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
+_HOST = re.compile(r"^[A-Za-z0-9.:\[\]-]{1,255}$")
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+_EFFECTS = frozenset({"read", "write", "destructive", "admin"})
+_SENSITIVE = re.compile(
+    r"(?i)(token|secret|password|passwd|credential|api[-_]?key|auth)"
+)
+
+#: Names no registration may take: they name arbora itself.
+RESERVED_SERVER_NAMES = frozenset({"arbora", "mcp-multiplexer"})
+
+
+class RegistryRefused(Exception):
+    """A registry refusal carrying its closed code."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+class _Closed(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class DeclaredAuth(_Closed):
+    """What the operator declares arbora sends to this one server.
+
+    ``none`` is valid and explicit. A header or OAuth declaration names a
+    secret reference, never a secret value.
+    """
+
+    kind: Literal["none", "header", "oauth"] = "none"
+    header: str | None = None
+    secret_ref: str | None = None
+    oauth_provider: dict[str, Any] | None = None
+
+    def model_post_init(self, _context: Any, /) -> None:
+        _AUTH_CHECKS[self.kind](self)
+
+
+def _check_auth_none(auth: DeclaredAuth) -> None:
+    if auth.header or auth.secret_ref or auth.oauth_provider:
+        raise ValueError("auth none carries no header, reference or provider")
+
+
+def _check_auth_header(auth: DeclaredAuth) -> None:
+    named = auth.header and _HEADER.fullmatch(auth.header)
+    referenced = auth.secret_ref and _REF.fullmatch(auth.secret_ref)
+    if not (named and referenced):
+        raise ValueError("header auth needs a header name and a secret reference")
+
+
+def _check_auth_oauth(auth: DeclaredAuth) -> None:
+    if not auth.oauth_provider:
+        raise ValueError("oauth auth needs a provider declaration")
+
+
+_AUTH_CHECKS: Mapping[str, Callable[[DeclaredAuth], None]] = MappingProxyType(
+    {
+        "none": _check_auth_none,
+        "header": _check_auth_header,
+        "oauth": _check_auth_oauth,
+    }
+)
+
+
+class ServerRegistration(_Closed):
+    """One server as the engine records it."""
+
+    name: str
+    transport: Literal["streamable-http", "sse", "stdio"] = "streamable-http"
+    url: str = ""
+    command: str = ""
+    args: tuple[str, ...] = ()
+    #: Environment names to values; a sensitive name must hold a reference.
+    env: dict[str, str] = Field(default_factory=dict)
+    auth: DeclaredAuth = Field(default_factory=DeclaredAuth)
+    #: The private hosts this one server may reach; empty keeps the protection.
+    allowed_private_hosts: tuple[str, ...] = ()
+    kind: Kind = "pending"
+    #: Approved effect of each external tool; a tool not named is a write.
+    effects: dict[str, str] = Field(default_factory=dict)
+    #: Approved definition digests by item key (``tool:<name>``).
+    approved: dict[str, str] = Field(default_factory=dict)
+    #: The external tools an operator allows in unattended runs.
+    unattended: tuple[str, ...] = ()
+    desired: Desired = "enabled"
+    revision: int = 1
+    approved_by: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _name_valid(cls, value: str) -> str:
+        if not _NAME.fullmatch(value):
+            raise ValueError("server name is invalid")
+        return value
+
+    def model_post_init(self, _context: Any, /) -> None:
+        for check in (
+            _check_endpoint,
+            _check_bounds,
+            _check_hosts,
+            _check_env,
+            _check_effects,
+        ):
+            check(self)
+
+    def child_config(self) -> dict[str, Any]:
+        """The declaration the child transport opens; it holds no secret value."""
+        cfg: dict[str, Any] = {"name": self.name}
+        if self.transport == "stdio":
+            cfg["command"] = self.command
+            cfg["args"] = list(self.args)
+            if self.env:
+                cfg["env"] = dict(self.env)
+        else:
+            cfg["url"] = self.url
+            cfg["transport"] = self.transport
+            if self.allowed_private_hosts:
+                cfg["allowed_private_hosts"] = list(self.allowed_private_hosts)
+            if self.auth.kind == "header" and self.auth.header and self.auth.secret_ref:
+                cfg["headers"] = {self.auth.header: self.auth.secret_ref}
+            if self.auth.kind == "oauth":
+                cfg["oauth_provider"] = dict(self.auth.oauth_provider or {})
+        if self.desired != "enabled":
+            cfg["disabled"] = True
+        return cfg
+
+    def endpoint_fields(self) -> tuple[Any, ...]:
+        """The fields whose change voids an external approval."""
+        return (
+            self.transport,
+            self.url,
+            self.command,
+            self.args,
+            tuple(sorted(self.env.items())),
+            self.auth.model_dump_json(),
+            self.allowed_private_hosts,
+        )
+
+
+def _check_endpoint(registration: ServerRegistration) -> None:
+    if registration.transport == "stdio":
+        if not registration.command or registration.url:
+            raise ValueError("a stdio server needs a command and no url")
+    elif not registration.url or registration.command or registration.args:
+        raise ValueError("a remote server needs a url and no command")
+
+
+def _check_bounds(registration: ServerRegistration) -> None:
+    if len(registration.command) > 4096 or len(registration.args) > 128:
+        raise ValueError("command or arguments exceed their bounds")
+
+
+def _check_hosts(registration: ServerRegistration) -> None:
+    for host in registration.allowed_private_hosts:
+        if not _HOST.fullmatch(host) or "*" in host:
+            raise ValueError("an allowed private host must be one exact host")
+
+
+def _check_env(registration: ServerRegistration) -> None:
+    for key, value in registration.env.items():
+        if not _ENV_NAME.fullmatch(key):
+            raise ValueError("environment name is invalid")
+        if _SENSITIVE.search(key) and not _REF.fullmatch(value):
+            raise ValueError("a sensitive environment value must be a reference")
+
+
+def _check_effects(registration: ServerRegistration) -> None:
+    if any(effect not in _EFFECTS for effect in registration.effects.values()):
+        raise ValueError("effect is invalid")
+
+
+def registration_digest(registration: ServerRegistration) -> str:
+    return canonical_digest(registration.model_dump(mode="json"))
+
+
+def _node_id(name: str) -> str:
+    return f"fleet-server:{name}"
+
+
+def _encode(registration: ServerRegistration) -> str:
+    return json.dumps(registration.model_dump(mode="json"), sort_keys=True)
+
+
+def _decode(body: str) -> ServerRegistration:
+    return ServerRegistration.model_validate(json.loads(body))
+
+
+class ServerRegistryView:
+    """A read-through copy of the engine records, by server name.
+
+    Held in memory so the transport can pick a credential before it connects.
+    It is replaced whole from the engine and updated by every registry write.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by_name: dict[str, ServerRegistration] = {}
+        self.loaded = False
+
+    def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
+        with self._lock:
+            self._by_name = {r.name: r for r in registrations}
+            self.loaded = True
+
+    def put(self, registration: ServerRegistration) -> None:
+        with self._lock:
+            self._by_name[registration.name] = registration
+
+    def get(self, name: str) -> ServerRegistration | None:
+        with self._lock:
+            found = self._by_name.get(name)
+        return None if found is None or found.desired == "removed" else found
+
+    def snapshot(self) -> tuple[ServerRegistration, ...]:
+        with self._lock:
+            return tuple(
+                r for _, r in sorted(self._by_name.items()) if r.desired != "removed"
+            )
+
+
+_installed: ServerRegistryView | None = None
+
+
+def install_registry_view(view: ServerRegistryView | None) -> None:
+    """Install the process's registry view; ``None`` removes it."""
+    global _installed
+    _installed = view
+
+
+def registry_view() -> ServerRegistryView | None:
+    """The process's registry view, or ``None`` when no registry is bound."""
+    return _installed
+
+
+class ServerRegistry:
+    """The engine-backed registry: every write is a create or a compare-and-set."""
+
+    def __init__(
+        self,
+        engine: Any,
+        view: ServerRegistryView,
+        *,
+        reserved: Callable[[], frozenset[str]] = lambda: frozenset(),
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._engine = engine
+        self._view = view
+        self._reserved = reserved
+        self._clock = clock
+
+    # -- reads ---------------------------------------------------------
+
+    def load(self) -> tuple[ServerRegistration, ...]:
+        """Read every record from the engine and refresh the view."""
+        rows = self._engine.query_cypher(
+            f"MATCH (n:{REGISTRATION_LABEL}) RETURN n.body_json AS body"
+        )
+        found: list[ServerRegistration] = []
+        for row in rows or ():
+            body = row.get("body") if isinstance(row, Mapping) else None
+            if not isinstance(body, str):
+                continue
+            try:
+                found.append(_decode(body))
+            except (ValueError, ValidationError):
+                continue  # one unreadable record never hides the others
+        self._view.replace(tuple(found))
+        return self._view.snapshot()
+
+    def get(self, name: str) -> ServerRegistration | None:
+        self.load()
+        return self._view.get(name)
+
+    # -- writes --------------------------------------------------------
+
+    def register(
+        self, registration: ServerRegistration, *, actor: str
+    ) -> ServerRegistration:
+        """Create a registration, or revive a removed one; an existing one refuses."""
+        self._check_name(registration.name)
+        existing = self._record(registration.name)
+        fresh = registration.model_copy(update={"revision": 1, "desired": "enabled"})
+        if existing is None:
+            if not create_record(
+                self._engine,
+                _node_id(fresh.name),
+                REGISTRATION_LABEL,
+                self._props(fresh, actor),
+            ):
+                raise RegistryRefused("SERVER_EXISTS", fresh.name)
+        elif existing.desired != "removed":
+            raise RegistryRefused("SERVER_EXISTS", fresh.name)
+        else:
+            fresh = fresh.model_copy(update={"revision": existing.revision + 1})
+            self._swap(existing, fresh, actor)
+        return self._finish("register", fresh, actor)
+
+    def update(
+        self, name: str, changes: Mapping[str, Any], *, actor: str
+    ) -> ServerRegistration:
+        """Change a registration; a change of endpoint or auth voids an external approval."""
+        current = self._require(name)
+        if "name" in changes or "kind" in changes or "revision" in changes:
+            raise RegistryRefused("FIELD_NOT_UPDATABLE", "name, kind and revision")
+        merged = {**current.model_dump(), **{k: v for k, v in changes.items()}}
+        try:
+            candidate = ServerRegistration.model_validate(merged)
+        except (ValueError, ValidationError) as exc:
+            raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
+        if candidate.endpoint_fields() != current.endpoint_fields() and (
+            current.kind == "external"
+        ):
+            candidate = candidate.model_copy(
+                update={"kind": "pending", "approved": {}, "effects": {}}
+            )
+        nxt = candidate.model_copy(update={"revision": current.revision + 1})
+        self._swap(current, nxt, actor)
+        return self._finish("update", nxt, actor)
+
+    def set_desired(
+        self, name: str, desired: Desired, *, actor: str
+    ) -> ServerRegistration:
+        current = self._require(name)
+        nxt = current.model_copy(
+            update={"desired": desired, "revision": current.revision + 1}
+        )
+        self._swap(current, nxt, actor)
+        action = {"enabled": "enable", "disabled": "disable", "removed": "remove"}[
+            desired
+        ]
+        return self._finish(action, nxt, actor)
+
+    def admit_external(
+        self,
+        name: str,
+        *,
+        approved: Mapping[str, str],
+        effects: Mapping[str, str],
+        unattended: tuple[str, ...],
+        actor: str,
+    ) -> ServerRegistration:
+        """Record the operator's approval of one server as external.
+
+        A server registered as a connector never becomes external:
+        ``SERVER_CLASS_CONFLICT``.
+        """
+        current = self._require(name)
+        if current.kind == "connector":
+            raise RegistryRefused("SERVER_CLASS_CONFLICT", name)
+        nxt = current.model_copy(
+            update={
+                "kind": "external",
+                "approved": dict(approved),
+                "effects": dict(effects),
+                "unattended": unattended,
+                "approved_by": actor,
+                "revision": current.revision + 1,
+            }
+        )
+        self._swap(current, nxt, actor)
+        return self._finish("admit", nxt, actor)
+
+    def seed(
+        self,
+        entries: Mapping[str, Any],
+        *,
+        connectors: frozenset[str],
+        actor: str = "seed",
+    ) -> tuple[str, ...]:
+        """Create a registration for each file entry the registry lacks.
+
+        Existing records, removed ones included, are never overwritten. An
+        entry is a connector only when the caller knows it as one; any other
+        entry is pending, whatever keys it carries.
+        """
+        created: list[str] = []
+        for name, entry in entries.items():
+            if not isinstance(entry, Mapping) or not _NAME.fullmatch(str(name)):
+                continue
+            registration = _from_file_entry(str(name), entry, connectors)
+            if registration is None:
+                continue
+            if create_record(
+                self._engine,
+                _node_id(registration.name),
+                REGISTRATION_LABEL,
+                self._props(registration, actor),
+            ):
+                created.append(registration.name)
+                self._event("seed", registration, actor)
+        if created:
+            self.load()
+        return tuple(created)
+
+    # -- internals -----------------------------------------------------
+
+    def _check_name(self, name: str) -> None:
+        if name in RESERVED_SERVER_NAMES or name in self._reserved():
+            raise RegistryRefused("SERVER_NAME_RESERVED", name)
+
+    def _record(self, name: str) -> ServerRegistration | None:
+        rows = self._engine.query_cypher(
+            f"MATCH (n:{REGISTRATION_LABEL} {{name: $name}}) RETURN n.body_json AS body",
+            {"name": name},
+        )
+        for row in rows or ():
+            body = row.get("body") if isinstance(row, Mapping) else None
+            if isinstance(body, str):
+                return _decode(body)
+        return None
+
+    def _require(self, name: str) -> ServerRegistration:
+        found = self._record(name)
+        if found is None or found.desired == "removed":
+            raise RegistryRefused("SERVER_UNKNOWN", name)
+        return found
+
+    def _props(self, registration: ServerRegistration, actor: str) -> dict[str, Any]:
+        return {
+            "name": registration.name,
+            "kind": registration.kind,
+            "desired": registration.desired,
+            "revision": registration.revision,
+            "body_json": _encode(registration),
+            "updated_by": actor,
+            "updated_at": self._clock(),
+        }
+
+    def _swap(
+        self, old: ServerRegistration, new: ServerRegistration, actor: str
+    ) -> None:
+        props = self._props(new, actor)
+        applied = self._engine.compare_and_set_node(
+            _node_id(new.name),
+            {"revision": old.revision},
+            {k: v for k, v in props.items() if k != "name"},
+            idempotency_key=f"arbora:fleet-server:{new.name}:{new.revision}",
+        )
+        if not applied:
+            raise RegistryRefused("REGISTRATION_CONFLICT", new.name)
+
+    def _finish(
+        self, action: str, registration: ServerRegistration, actor: str
+    ) -> ServerRegistration:
+        self._event(action, registration, actor)
+        self._view.put(registration)
+        return registration
+
+    def _event(self, action: str, registration: ServerRegistration, actor: str) -> None:
+        create_record(
+            self._engine,
+            f"fleet-server-event:{registration.name}:{registration.revision}:{action}",
+            EVENT_LABEL,
+            {
+                "server": registration.name,
+                "action": action,
+                "revision": registration.revision,
+                "actor": actor,
+                "registration_digest": registration_digest(registration),
+                "at": self._clock(),
+            },
+        )
+
+
+def _from_file_entry(
+    name: str, entry: Mapping[str, Any], connectors: frozenset[str]
+) -> ServerRegistration | None:
+    """One ``mcpServers`` entry as a registration; an unusable entry yields ``None``."""
+    transport = _entry_transport(entry)
+    if transport is None:
+        return None
+    try:
+        return ServerRegistration.model_validate(
+            {
+                **_entry_endpoint(entry, transport),
+                "name": name,
+                "env": _entry_env(entry),
+                "auth": _entry_auth(entry),
+                "allowed_private_hosts": _entry_hosts(entry),
+                "kind": "connector" if name in connectors else "pending",
+                "desired": "disabled" if entry.get("disabled") else "enabled",
+            }
+        )
+    except (ValueError, ValidationError):
+        return None
+
+
+def _entry_endpoint(entry: Mapping[str, Any], transport: str) -> dict[str, Any]:
+    """The transport fields of a file entry: a url for a remote server, a command for stdio."""
+    stdio = transport == "stdio"
+    return {
+        "transport": transport,
+        "url": "" if stdio else str(entry.get("url") or ""),
+        "command": str(entry.get("command") or "") if stdio else "",
+        "args": _entry_args(entry, stdio),
+    }
+
+
+def _entry_hosts(entry: Mapping[str, Any]) -> tuple[str, ...]:
+    return tuple(
+        str(h) for h in (entry.get("allowed_private_hosts") or ()) if isinstance(h, str)
+    )
+
+
+def _entry_transport(entry: Mapping[str, Any]) -> str | None:
+    """The transport a file entry names; a bare URL is streamable HTTP, a command stdio."""
+    transport = str(entry.get("transport") or entry.get("type") or "").replace("_", "-")
+    named_http = transport in ("", "http")
+    inferred = "streamable-http" if entry.get("url") else "stdio"
+    resolved = {True: inferred, False: transport}[named_http]
+    return resolved if resolved in ("streamable-http", "sse", "stdio") else None
+
+
+def _entry_args(entry: Mapping[str, Any], stdio: bool) -> tuple[str, ...]:
+    return tuple(str(a) for a in (entry.get("args") or ())) if stdio else ()
+
+
+def _entry_auth(entry: Mapping[str, Any]) -> DeclaredAuth:
+    """A header whose value is already a secret reference is declared; any other header is not."""
+    headers = entry.get("headers") or {}
+    if not (isinstance(headers, Mapping) and len(headers) == 1):
+        return DeclaredAuth()
+    header, value = next(iter(headers.items()))
+    if isinstance(value, str) and _REF.fullmatch(value):
+        return DeclaredAuth(kind="header", header=str(header), secret_ref=value)
+    return DeclaredAuth()
+
+
+def _entry_env(entry: Mapping[str, Any]) -> dict[str, str]:
+    """The environment of a file entry; a sensitive value that is not a reference is dropped."""
+    raw = entry.get("env") or {}
+    pairs = raw.items() if isinstance(raw, Mapping) else ()
+    return {
+        str(k): str(v)
+        for k, v in pairs
+        if isinstance(v, str)
+        and _ENV_NAME.fullmatch(str(k))
+        and (not _SENSITIVE.search(str(k)) or _REF.fullmatch(v))
+    }

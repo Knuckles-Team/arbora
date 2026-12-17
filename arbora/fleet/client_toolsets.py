@@ -88,7 +88,7 @@ def build_url_toolset(
 
     trust = resolve_configured_tls_profile("mcp")
     try:
-        auth = _service_auth(config)
+        auth = _toolset_auth(url, config)
         if str(url).rstrip("/").lower().endswith("/sse"):
             transport: Any = SSETransport(
                 url,
@@ -144,13 +144,94 @@ class _HostToolClient:
         return list(await self._client.read_resource(uri))
 
 
-async def _admit_launched(target: Any, client: Any) -> None:
-    """Pass the one release gate, unless ``target`` is an in-process server (not a launched connector)."""
+def _toolset_auth(url: str, config: RuntimeConfig) -> Any:
+    """The service credential of a toolset URL.
+
+    It goes only to arbora's own door or a registered connector; any other URL
+    gets none (ARBORA-FLEET-R101.5).
+    """
+    from arbora.fleet.server_class import policy_for_url
+
+    return {True: _service_auth, False: _no_auth}[
+        policy_for_url(url).sends_arbora_credentials
+    ](config)
+
+
+def _target_policy(target: Any) -> Any:
+    """The class of a URL target, decided before any connection opens.
+
+    A pending server is refused here, before any connection or credential.
+    """
+    from arbora.fleet.server_class import ServerClassConflict, policy_for_url
+
+    url = isinstance(target, str) and target.startswith(("http://", "https://"))
+    policy = {True: policy_for_url, False: _launched_policy}[url](target)
+    if not policy.callable:
+        raise ServerClassConflict("toolset", "a pending server is not callable")
+    return policy
+
+
+def _launched_policy(_target: Any) -> Any:
+    from arbora.fleet.server_class import ConnectionPolicy, ServerClass
+
+    return ConnectionPolicy(ServerClass.CONNECTOR)
+
+
+async def _admit_launched(target: Any, client: Any, policy: Any) -> None:
+    """Pass the one gate, unless ``target`` is an in-process server (not a launched connector).
+
+    An external server passes the class check instead of the release gate.
+    """
     if isinstance(target, str | dict):
-        from arbora.fleet.release_gate import admit_release
+        from arbora.fleet.release_gate import admit_connection
 
         # Before any tool call (ARBORA-HOST-R037.3).
-        await admit_release(client, "toolset")
+        await admit_connection(client, "toolset", policy)
+
+
+def _service_credential(target: Any, policy: Any, config: RuntimeConfig) -> Any:
+    """The service credential of a URL target; only a connector or arbora's own door gets one."""
+    sends = policy.sends_arbora_credentials and isinstance(target, str)
+    return {True: _http_service_auth, False: _no_auth}[sends](target, config)
+
+
+def _no_auth(*_ignored: Any) -> Any:
+    return None
+
+
+def _http_service_auth(target: str, config: RuntimeConfig) -> Any:
+    from arbora.core.httpx_boundary import coerce_httpx2_auth
+
+    http = target.startswith(("http://", "https://"))
+    return coerce_httpx2_auth(_service_auth(config)) if http else None
+
+
+@contextlib.asynccontextmanager
+async def _client_for(
+    target: Any, policy: Any, config: RuntimeConfig, timeout: float | None
+) -> AsyncIterator[Any]:
+    """The client of the target's class: a registered external server opens through its own transport."""
+    from fastmcp import Client
+
+    from arbora.fleet.external_transport import external_transport
+
+    registration = (
+        policy.registration if policy.server_class.value == "external" else None
+    )
+    scope = {True: external_transport, False: _plain_transport}[
+        registration is not None
+    ]
+    async with scope(registration or target, config=config) as transport:
+        auth = _service_credential(target, policy, config)
+        async with Client(transport, timeout=timeout, auth=auth) as client:
+            # release-gate: covered by arbora.fleet.client_toolsets._admit_launched
+            await _admit_launched(target, client, policy)
+            yield client
+
+
+@contextlib.asynccontextmanager
+async def _plain_transport(target: Any, *, config: RuntimeConfig) -> AsyncIterator[Any]:
+    yield target
 
 
 @contextlib.asynccontextmanager
@@ -160,18 +241,11 @@ async def open_tool_client(
     """Open one tool-client session on ``target``.
 
     ``target`` is a URL, an ``mcpServers`` mapping, or an in-process server.
-    A bare HTTP(S) URL carries arbora's outbound service credential.
+    A bare HTTP(S) URL carries arbora's outbound service credential only when
+    the registry holds it as a connector or it is arbora's own door.
     """
-    from fastmcp import Client
-
-    auth = None
-    if isinstance(target, str) and target.startswith(("http://", "https://")):
-        from arbora.core.httpx_boundary import coerce_httpx2_auth
-
-        auth = coerce_httpx2_auth(_service_auth(config))
-    async with Client(target, timeout=timeout, auth=auth) as client:
-        # release-gate: covered by arbora.fleet.client_toolsets._admit_launched
-        await _admit_launched(target, client)
+    policy = _target_policy(target)
+    async with _client_for(target, policy, config, timeout) as client:
         yield _HostToolClient(client)
 
 

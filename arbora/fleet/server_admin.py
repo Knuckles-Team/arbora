@@ -1,0 +1,208 @@
+"""Served registration and admission of fleet servers (ARBORA-FLEET-R101.2, R101.10).
+
+Register, update, disable, enable, remove and admit act on a RUNNING arbora.
+Each is an approved operation of the registry (``manage`` previews first, then
+executes under the caller's plan) and an audited one: the invocation pipeline
+audits the operation and the registry writes one event record per change. The
+record lives in the engine; the running multiplexer changes only the one
+server concerned, with no restart.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import ValidationError
+
+from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.fleet.catalog_sources import external_definitions
+from arbora.fleet.server_class import ServerClassConflict
+from arbora.fleet.server_registry import (
+    RegistryRefused,
+    ServerRegistration,
+    ServerRegistry,
+)
+
+__all__ = ["ServerAdmin", "admit_call", "install_server_admin", "server_admin"]
+
+_FIELDS = (
+    "transport",
+    "url",
+    "command",
+    "args",
+    "env",
+    "auth",
+    "allowed_private_hosts",
+)
+
+_installed: ServerAdmin | None = None
+
+
+def install_server_admin(admin: ServerAdmin | None) -> None:
+    """Install the process's registration service; ``None`` removes it."""
+    global _installed
+    _installed = admin
+
+
+def server_admin() -> ServerAdmin | None:
+    return _installed
+
+
+def admit_call(name: str, digest: str) -> dict[str, Any]:
+    """The exact operation call that admits ``name`` as an external server."""
+    return {
+        "op": "fleet.server.admit",
+        "params": {"name": name, "definitions_digest": digest},
+    }
+
+
+def definitions_digest(digests: Mapping[str, str]) -> str:
+    return canonical_digest(dict(sorted(digests.items())))
+
+
+class ServerAdmin:
+    """The registration service over the engine-backed registry and the live multiplexer."""
+
+    def __init__(
+        self, registry: ServerRegistry, multiplexer: Any, session: Any
+    ) -> None:
+        self._registry = registry
+        self._mux = multiplexer
+        self._session = session
+
+    async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        from arbora.security.actor_context import use_actor
+        from arbora.security.session import use_session
+
+        def run() -> Any:
+            with use_actor(self._session.actor), use_session(self._session):
+                return fn(*args, **kwargs)
+
+        try:
+            return await asyncio.to_thread(run)
+        except RegistryRefused:
+            raise
+        except (ValueError, ValidationError) as exc:
+            raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
+
+    async def _apply(self, registration: ServerRegistration) -> None:
+        """Make the running multiplexer follow the record, for this one server."""
+        enabled = registration.desired == "enabled"
+        await self._mux.apply_registration(
+            registration.name, registration.child_config() if enabled else None
+        )
+
+    async def register(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+        wanted = str(params.get("kind") or "pending")
+        if wanted not in ("connector", "pending"):
+            raise RegistryRefused("KIND_NOT_REGISTRABLE", wanted)
+        try:
+            registration = ServerRegistration.model_validate(
+                {
+                    "name": params["name"],
+                    "kind": wanted,
+                    **{k: params[k] for k in _FIELDS if params.get(k) is not None},
+                }
+            )
+        except (ValueError, ValidationError) as exc:
+            raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
+        created = await self._write(
+            self._registry.register, registration, actor=_actor(caller)
+        )
+        await self._apply(created)
+        return self._report(created)
+
+    async def update(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+        changes = {k: params[k] for k in _FIELDS if params.get(k) is not None}
+        if not changes:
+            raise RegistryRefused("REGISTRATION_INVALID", "no field to change")
+        updated = await self._write(
+            self._registry.update, params["name"], changes, actor=_actor(caller)
+        )
+        await self._apply(updated)
+        return self._report(updated)
+
+    async def set_desired(
+        self, caller: Any, params: Mapping[str, Any], desired: str
+    ) -> dict[str, Any]:
+        changed = await self._write(
+            self._registry.set_desired, params["name"], desired, actor=_actor(caller)
+        )
+        await self._apply(changed)
+        return self._report(changed)
+
+    async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Approve what the server serves now, and its effects, as an external server.
+
+        ``definitions_digest`` is the digest the operator saw on the pending
+        entry. A server that changed since refuses ``DEFINITIONS_CHANGED``: the
+        operator approves what they saw, never what arrived afterwards.
+        """
+        name = str(params["name"])
+        items, digests = await self._observe(name)
+        effects, unattended = _approval(params, name, items, digests)
+        admitted = await self._write(
+            self._registry.admit_external,
+            name,
+            approved=digests,
+            effects=effects,
+            unattended=unattended,
+            actor=_actor(caller),
+        )
+        await self._apply(admitted)
+        return self._report(admitted)
+
+    async def _observe(self, name: str) -> tuple[Any, dict[str, str]]:
+        """Probe a pending server now: what it serves and the digest of each definition."""
+        current = await self._write(self._registry.get, name)
+        if current is None:
+            raise RegistryRefused("SERVER_UNKNOWN", name)
+        if current.kind == "connector":
+            raise ServerClassConflict(name, "registered as a connector")
+        info = await self._mux.probe_server(name, force=True)
+        if self._mux.transport.release_refusals.get(name) == ServerClassConflict.code:
+            raise ServerClassConflict(name, "serves connector resources")
+        if not info or info.get("error"):
+            raise RegistryRefused("SERVER_UNREACHABLE", name)
+        return external_definitions(name, info)
+
+    def _report(self, registration: ServerRegistration) -> dict[str, Any]:
+        """The registration as an operator may see it; it holds no secret value."""
+        report: dict[str, Any] = {
+            "name": registration.name,
+            "class": registration.kind,
+            "state": registration.desired,
+            "revision": registration.revision,
+            "transport": registration.transport,
+            "auth": registration.auth.kind,
+        }
+        if registration.kind == "pending":
+            info = self._mux._probe_cache.get(registration.name) or {}
+            if info and not info.get("error"):
+                _, digests = external_definitions(registration.name, info)
+                report["admit"] = admit_call(
+                    registration.name, definitions_digest(digests)
+                )
+            else:
+                report["admit"] = admit_call(registration.name, "<probe first>")
+        return report
+
+
+def _approval(
+    params: Mapping[str, Any], name: str, items: Any, digests: dict[str, str]
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """What the operator approves: the digest they saw, and effects on tools that exist."""
+    if params.get("definitions_digest") != definitions_digest(digests):
+        raise RegistryRefused("DEFINITIONS_CHANGED", name)
+    tools = {item.name for item in items if item.kind == "tool"}
+    effects = dict(params.get("effects") or {})
+    unattended = tuple(params.get("unattended") or ())
+    if not (set(effects) <= tools and set(unattended) <= tools):
+        raise RegistryRefused("TOOL_UNKNOWN", name)
+    return effects, unattended
+
+
+def _actor(caller: Any) -> str:
+    return str(getattr(caller, "principal", None) or "unknown")

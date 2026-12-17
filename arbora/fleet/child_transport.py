@@ -43,9 +43,30 @@ from arbora.fleet.child_runtime_policy import (
     _sensitive_config_key,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.server_class import (
+    ConnectionPolicy,
+    ServerClass,
+    closed_environment,
+    policy_for,
+)
 from arbora.security.log_redaction import redact_for_log
 
 logger = logging.getLogger("mcp_multiplexer")
+
+_CONNECTOR_POLICY = ConnectionPolicy(ServerClass.CONNECTOR)
+
+
+def _without_service_credential(
+    oauth_bearer_headers: dict[str, str] | None, policy: ConnectionPolicy
+) -> bool:
+    """Whether the connection carries no arbora service credential.
+
+    An OAuth-gated child carries its own grant; an external or pending server
+    never receives arbora's credential, on any request including the first.
+    """
+    return oauth_bearer_headers is not None or not policy.sends_arbora_credentials
+
+
 # The SOLE handle on the MCP protocol types in this module, for two reasons that
 # both bite here. (1) MCP SDK v2 re-homed the whole `mcp.types` namespace into the
 # standalone `mcp_types` distribution, so `import mcp.types` raises ImportError at
@@ -605,13 +626,52 @@ class ChildTransport:
         return await self._fleet.credentials.bearer(caller, cfg, url, descriptor)
 
     async def _apply_remote_child_oauth_grant(
-        self, cfg: dict, url: str, headers: dict[str, str] | None
+        self,
+        cfg: dict,
+        url: str,
+        headers: dict[str, str] | None,
+        policy: ConnectionPolicy = _CONNECTOR_POLICY,
+    ) -> tuple[dict[str, str] | None, dict[str, str] | None]:
+        """The grant of the server's class: a connector's, or the one an external server declares."""
+        grant = {
+            True: self._apply_connector_oauth_grant,
+            False: self._apply_declared_oauth_grant,
+        }[policy.sends_arbora_credentials]
+        return await grant(cfg, url, headers, policy)
+
+    async def _apply_connector_oauth_grant(
+        self,
+        cfg: dict,
+        url: str,
+        headers: dict[str, str] | None,
+        _policy: ConnectionPolicy,
     ) -> tuple[dict[str, str] | None, dict[str, str] | None]:
         """A reused credential of a declared owner, else the caller's own grant."""
         if not (cfg.get("credential_owner") and oauth_gated(cfg)):
             return await self._apply_caller_oauth_grant(cfg, url, headers)
         reused = await self._reused_credential_headers(cfg, url)
         return {**(headers or {}), **reused}, reused
+
+    async def _apply_declared_oauth_grant(
+        self,
+        cfg: dict,
+        url: str,
+        headers: dict[str, str] | None,
+        policy: ConnectionPolicy,
+    ) -> tuple[dict[str, str] | None, dict[str, str] | None]:
+        """The one credential an external server may get: the OAuth grant it declares.
+
+        A pending server gets none. No actor exchange, forward credential or
+        reused owner credential is minted: those are arbora credentials.
+        """
+        if policy.server_class is not ServerClass.EXTERNAL or not oauth_gated(cfg):
+            return headers, None
+        grant = await asyncio.to_thread(self._fleet.oauth_brokers.grant, cfg, url)
+        if grant is None:
+            return headers, None
+        oauth_bearer_headers, discovery_binding = grant
+        _CURRENT_DISCOVERY_BINDING.set(discovery_binding)
+        return {**(headers or {}), **oauth_bearer_headers}, oauth_bearer_headers
 
     async def _apply_caller_oauth_grant(
         self, cfg: dict, url: str, headers: dict[str, str] | None
@@ -666,6 +726,7 @@ class ChildTransport:
         trust: _typing.Any,
         allowed_private_hosts: list[str],
         stack: contextlib.AsyncExitStack,
+        policy: ConnectionPolicy = _CONNECTOR_POLICY,
     ) -> tuple[_typing.Any, _typing.Any]:
         from arbora.core.transport import create_async_http_client
 
@@ -701,7 +762,7 @@ class ChildTransport:
         # is deliberately NOT also computed for it, so the two credential
         # lifetimes (service <-> child, and user <-> provider) are never
         # merged onto the same outbound request.
-        if oauth_bearer_headers is not None:
+        if _without_service_credential(oauth_bearer_headers, policy):
             _svc_auth = None
         else:
             from arbora.security.client_credentials import child_auth
@@ -751,6 +812,7 @@ class ChildTransport:
         url: str,
         explicit_transport: str,
         stack: contextlib.AsyncExitStack,
+        policy: ConnectionPolicy = _CONNECTOR_POLICY,
     ) -> tuple[_typing.Any, _typing.Any]:
         parsed_url = self._validate_remote_child_url(url)
         allowed_private_hosts = self._resolve_remote_allowed_private_hosts(
@@ -758,7 +820,7 @@ class ChildTransport:
         )
         headers = self._validate_remote_child_headers(cfg, self._fleet.config)
         headers, oauth_bearer_headers = await self._apply_remote_child_oauth_grant(
-            cfg, url, headers
+            cfg, url, headers, policy
         )
         trust = self._resolve_remote_child_tls_trust(cfg, stack, self._fleet.config)
         return await self._open_remote_child_transport(
@@ -769,6 +831,7 @@ class ChildTransport:
             trust,
             allowed_private_hosts,
             stack,
+            policy,
         )
 
     @staticmethod
@@ -888,6 +951,59 @@ class ChildTransport:
         ChildTransport._apply_generation_secret(merged_env, generation_secret)
         return merged_env
 
+    def _build_class_environment(
+        self,
+        policy: ConnectionPolicy,
+        cfg: dict,
+        provider_environment: _typing.Any,
+        configured_env: dict,
+        generation_secret: str | None,
+        stack: contextlib.AsyncExitStack,
+    ) -> dict[str, str]:
+        """The environment of the server's class: a connector's, or the closed one."""
+        build = {
+            True: lambda: self._build_local_child_environment(
+                cfg,
+                provider_environment,
+                configured_env,
+                generation_secret,
+                self._fleet.config,
+            ),
+            False: lambda: self._build_external_environment(
+                cfg, configured_env, stack, self._fleet.config
+            ),
+        }[policy.server_class is ServerClass.CONNECTOR]
+        return build()
+
+    @staticmethod
+    def _build_external_environment(
+        cfg: dict,
+        configured_env: dict,
+        stack: contextlib.AsyncExitStack,
+        config: RuntimeConfig,
+    ) -> dict[str, str]:
+        """The closed environment of an external stdio server.
+
+        Only the variables its registration declares, a private empty home and
+        state tree, and ``PATH``. No allowlisted parent variable, no arbora
+        configuration directory, no provider variable and no task-channel
+        secret reaches it.
+        """
+        declared: dict[str, str] = {}
+        materialized = (
+            set(cfg.get("_runtime_materialized_secret_keys") or [])
+            if _runtime_materialized(cfg)
+            else set()
+        )
+        for raw_key, raw_value in configured_env.items():
+            ChildTransport._apply_one_configured_env_var(
+                declared, raw_key, raw_value, set(), materialized, config
+            )
+        path = str(inherited_environment().get("PATH") or os.defpath)
+        return closed_environment(
+            declared, _provider_child_sandbox_environment(stack), path
+        )
+
     @staticmethod
     def _verify_child_runtime_policy_before_spawn(runtime_policy: _typing.Any) -> None:
         if runtime_policy is not None:
@@ -927,16 +1043,18 @@ class ChildTransport:
         runtime_policy: _typing.Any,
         generation_secret: str | None,
         stack: contextlib.AsyncExitStack,
+        policy: ConnectionPolicy = _CONNECTOR_POLICY,
     ) -> tuple[_typing.Any, _typing.Any]:
         command, args, configured_env = self._validate_local_child_command_and_args(
             command, cfg, self._fleet.config
         )
-        merged_env = self._build_local_child_environment(
+        merged_env = self._build_class_environment(
+            policy,
             cfg,
             provider_environment,
             configured_env,
             generation_secret,
-            self._fleet.config,
+            stack,
         )
         server_params = StdioServerParameters(
             command=command, args=args, env=merged_env
@@ -944,8 +1062,16 @@ class ChildTransport:
         self._verify_child_runtime_policy_before_spawn(runtime_policy)
         return await self._open_stdio_child_transport(server_params, stack)
 
-    async def _admit_release(self, server_name: str, session: _typing.Any) -> None:
+    async def _admit_release(
+        self,
+        server_name: str,
+        session: _typing.Any,
+        policy: ConnectionPolicy = _CONNECTOR_POLICY,
+    ) -> None:
         """Record then verify the release this child serves; a refusal stops the launch.
+
+        A server of another class passes the claim check instead and never
+        gains the connector class (ARBORA-FLEET-R101.1).
 
         The one gate of every child launch and attach (ARBORA-HOST-R037.3): the
         pool, the catalog probe, the proxied and OAuth-gated calls and the fleet
@@ -953,11 +1079,11 @@ class ChildTransport:
         """
         from scion_sdk.runner.errors import ReleaseVerificationError
 
-        from arbora.fleet.release_gate import admit_release
+        from arbora.fleet.release_gate import admit_connection
 
         try:
             async with asyncio.timeout(RELEASE_ADMISSION_TIMEOUT_S):
-                await admit_release(session, server_name)
+                await admit_connection(session, server_name, policy)
         except ReleaseVerificationError as refusal:
             self.release_refusals[server_name] = refusal.code
             logger.warning("MCP child refused by the release gate: %s", refusal.code)
@@ -1067,6 +1193,9 @@ class ChildTransport:
         command, url, explicit_transport, is_remote = (
             self._resolve_transport_kind_for_child(server_name, cfg)
         )
+        # The class is decided from the registry BEFORE any connection opens,
+        # so the credential below is chosen from it (ARBORA-FLEET-R101.5).
+        policy = policy_for(server_name)
         initialization_timeout = self._resolve_child_initialization_timeout(cfg)
 
         (
@@ -1078,7 +1207,11 @@ class ChildTransport:
 
         if is_remote:
             read_stream, write_stream = await self._open_remote_child_session_streams(
-                {"name": server_name, **cfg}, url, explicit_transport, stack
+                {"name": server_name, **cfg},
+                url,
+                explicit_transport,
+                stack,
+                policy,
             )
         else:
             read_stream, write_stream = await self._open_local_child_session_streams(
@@ -1088,6 +1221,7 @@ class ChildTransport:
                 runtime_policy,
                 generation_secret,
                 stack,
+                policy,
             )
 
         holder: list[_typing.Any] = []
@@ -1106,8 +1240,9 @@ class ChildTransport:
         # Keep the handshake bounded, but honor the same per-child connect
         # budget rather than imposing a second, hidden fixed ceiling.
         await asyncio.wait_for(session.initialize(), timeout=initialization_timeout)
-        # Before any tool list or call: verify the release this child serves.
-        await self._admit_release(server_name, session)
+        # Before any tool list or call: a connector passes the release gate; any
+        # other server must not claim to be one.
+        await self._admit_release(server_name, session, policy)
         # Production capability state is read directly from the live
         # _child_resilience.ChildRuntime session pool. A retired runtime can finish a late
         # reconnect after a catalog epoch changes, so this transport-open path

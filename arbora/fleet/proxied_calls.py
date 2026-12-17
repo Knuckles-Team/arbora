@@ -33,6 +33,7 @@ from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.server_class import ServerClass, mark_result, policy_for
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
@@ -71,6 +72,19 @@ def _child_call_timeout(cfg: dict, timeout: float | None) -> float:
         return float(_DEFAULT_CHILD_CALL_TIMEOUT_S if value is None else value)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _require_callable(server_name: str) -> None:
+    """A pending server is not callable (ARBORA-FLEET-R101.1)."""
+    if not policy_for(server_name).callable:
+        raise _fastmcp_exceptions.ToolError("MCP server is pending: not callable")
+
+
+def _marked(server_name: str, result: _typing.Any) -> _typing.Any:
+    """An external server's result carries its origin mark; a connector's does not."""
+    if policy_for(server_name).server_class is ServerClass.EXTERNAL:
+        return mark_result(server_name, result)
+    return result
 
 
 class ProxiedCalls:
@@ -133,6 +147,7 @@ class ProxiedCalls:
         child_config = self.load_catalog().get(server_name)
         if child_config is None:
             raise _fastmcp_exceptions.ToolError("MCP child is no longer enabled")
+        _require_callable(server_name)
         require_fleet_capability(
             "delegate", self._fleet.config, _child_required_scopes(child_config)
         )
@@ -495,7 +510,7 @@ class ProxiedCalls:
             # reconnect.  A detached recovery queues a durable revision;
             # use this live request to deliver it to this session.
             await self.notify_pending_tools_changed()
-        return result
+        return _marked(server_name, result)
 
     async def call_proxied_tool(
         self, prefixed_name: str, arguments: dict[str, _typing.Any] | None = None
@@ -542,6 +557,45 @@ class ProxiedCalls:
             return _child_error_result(public_error_text(e))
 
     async def call_admitted_child_once(
+        self,
+        server_name: str,
+        original_name: str,
+        arguments: dict[str, _typing.Any] | None = None,
+        *,
+        timeout: float | None = None,
+        approval_ref: str = "",
+    ) -> MCPCallToolResult:
+        """One governed child call; a pending server is refused, an external result is marked.
+
+        The send itself is :meth:`_send_admitted_child_once`.
+        """
+        sent = {
+            True: self._send_admitted_child_once,
+            False: self._refuse_pending_child_call,
+        }[policy_for(server_name).callable]
+        result = await sent(
+            server_name,
+            original_name,
+            arguments,
+            timeout=timeout,
+            approval_ref=approval_ref,
+        )
+        return _marked(server_name, result)
+
+    async def _refuse_pending_child_call(
+        self,
+        _server_name: str,
+        _original_name: str,
+        _arguments: dict[str, _typing.Any] | None = None,
+        *,
+        timeout: float | None = None,
+        approval_ref: str = "",
+    ) -> MCPCallToolResult:
+        return _classified_child_error(
+            "PERMISSION_DENIED", "server is pending: not callable"
+        )
+
+    async def _send_admitted_child_once(
         self,
         server_name: str,
         original_name: str,

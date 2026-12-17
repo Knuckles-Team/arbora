@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from arbora.core.environment import read_env
+from arbora.fleet.server_class import ConnectionPolicy, ServerClass
 from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import (
     ForwardCredential,
@@ -66,6 +67,9 @@ def _credential(
     )
 
 
+_CONNECTOR = ConnectionPolicy(ServerClass.CONNECTOR)
+
+
 async def call_fleet_tool(
     *,
     tool: str,
@@ -83,22 +87,89 @@ async def call_fleet_tool(
     """Call ``tool`` once on a fleet server and return the decoded result.
 
     ``client`` replaces the FastMCP client (tests). ``actor`` is the verified
-    caller: the call carries a credential bound to this server's audience, and
-    a call with no actor refuses ``FORWARD_ACTOR_MISSING`` before any network
-    I/O (ARBORA-IDENTITY-R032.2). The call fails with :class:`FleetToolCallError`
-    and never echoes the arguments.
+    caller: a connector call carries a credential bound to this server's
+    audience, and a call with no actor refuses ``FORWARD_ACTOR_MISSING`` before
+    any network I/O (ARBORA-IDENTITY-R032.2). The class of the server is decided
+    first (ARBORA-FLEET-R101.5): a pending server is refused, and an external
+    server receives no arbora or caller credential. The call fails with
+    :class:`FleetToolCallError` and never echoes the arguments.
     """
+    policy = _class_of(server, url)
+    arguments = _arguments(action, dict(params or {}), params_style)
+    run = _runner_for(policy, client)
+    return await run(
+        policy,
+        tool,
+        arguments,
+        (server, url),
+        timeout,
+        client,
+        (actor, exchange, config),
+    )
+
+
+def _class_of(server: str, url: str) -> Any:
+    """The class of the target, refusing a pending server before any I/O."""
+    from arbora.fleet.server_class import policy_for, policy_for_url
+
+    policy = policy_for(server) if server else policy_for_url(url)
+    if not policy.callable:
+        raise FleetToolCallError("SERVER_PENDING")
+    return policy
+
+
+def _runner_for(policy: Any, client: Any) -> Callable[..., Any]:
+    """The call path of the class: a test client and a connector take the connector path."""
+    external = policy.server_class.value == "external" and client is None
+    return {True: _call_external, False: _call_connector}[external]
+
+
+async def _call_connector(
+    policy: Any,
+    tool: str,
+    arguments: dict[str, Any],
+    target: tuple[str, str],
+    timeout: float,
+    client: Any,
+    caller: tuple[Any, Any, Any],
+) -> Any:
+    """A connector call: audience-bound forward credential, then the release gate."""
+    server, url = target
+    actor, exchange, config = caller
     credential = _credential(actor, server, url, exchange, config)
     if client is None:
         from fastmcp import Client
 
-        target: Any = url or {"mcpServers": {server: _server_entry(server)}}
+        mounted: Any = url or {"mcpServers": {server: _server_entry(server)}}
         # release-gate: covered by arbora.fleet_tool_call._gated_call
-        client = Client(target, timeout=timeout)
-    arguments = _arguments(action, dict(params or {}), params_style)
+        client = Client(mounted, timeout=timeout)
     return await _gated_call(
-        client, tool, arguments, server or "fleet", timeout, credential
+        client, tool, arguments, server or "fleet", timeout, credential, policy
     )
+
+
+async def _call_external(
+    policy: Any,
+    tool: str,
+    arguments: dict[str, Any],
+    target: tuple[str, str],
+    timeout: float,
+    _client: Any,
+    caller: tuple[Any, Any, Any],
+) -> Any:
+    """An external call: only the declared credential, then the claim check."""
+    from fastmcp import Client
+
+    from arbora.fleet.external_transport import external_transport
+
+    server, _url = target
+    registration = policy.registration
+    async with external_transport(registration, config=caller[2]) as transport:
+        # release-gate: covered by arbora.fleet_tool_call._gated_call
+        client = Client(transport, timeout=timeout)
+        return await _gated_call(
+            client, tool, arguments, server or "fleet", timeout, None, policy
+        )
 
 
 async def _gated_call(
@@ -108,18 +179,23 @@ async def _gated_call(
     label: str,
     timeout: float,
     credential: ForwardCredential | None = None,
+    policy: Any = _CONNECTOR,
 ) -> Any:
-    """Attach the credential, open ``client``, pass the one release gate, call ``tool``."""
+    """Attach the credential, open ``client``, pass the one gate, call ``tool``.
+
+    A connector passes the release gate. An external server passes the class
+    check: it must serve no connector resource.
+    """
     from scion_sdk.runner.errors import ReleaseVerificationError
     from scion_sdk.transports.mcp_session import decode_tool_result
 
-    from arbora.fleet.release_gate import admit_release
+    from arbora.fleet.release_gate import admit_connection
 
     attach_forward_credential(client, credential)
     try:
         async with asyncio.timeout(timeout), client as open_client:
-            # The one release gate, before the tool call (ARBORA-HOST-R037.3).
-            await admit_release(open_client, label)
+            # The one gate, by class, before the tool call (ARBORA-HOST-R037.3).
+            await admit_connection(open_client, label, policy)
             return decode_tool_result(await open_client.call_tool(tool, arguments))
     except ReleaseVerificationError:
         raise  # the typed release refusal keeps its code

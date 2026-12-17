@@ -17,7 +17,10 @@ from pathlib import Path
 import pytest
 
 ARBORA_ROOT = Path(__file__).resolve().parents[2] / "arbora"
-GATE_CALLS = frozenset({"admit_release", "_admit_release", "_admit_launched"})
+#: ``admit_connection`` is the class-aware gate: a connector reaches ``admit_release``.
+GATE_CALLS = frozenset(
+    {"admit_release", "_admit_release", "_admit_launched", "admit_connection"}
+)
 #: Calls that start a connector child or open a session to one.
 OPENER_CALLS = frozenset(
     {
@@ -148,8 +151,9 @@ def test_the_enumeration_finds_the_known_launch_paths() -> None:
         "arbora.fleet.child_transport.ChildTransport._open_one_session",
         "arbora.fleet.child_transport.ChildTransport._open_stdio_child_transport",
         "arbora.fleet.onboarding_capture.capture_server_pack",
-        "arbora.fleet_tool_call.call_fleet_tool",
-        "arbora.fleet.client_toolsets.open_tool_client",
+        "arbora.fleet_tool_call._call_connector",
+        "arbora.fleet_tool_call._call_external",
+        "arbora.fleet.client_toolsets._client_for",
         "arbora.connector_runner.ConnectorRunnerComposition.services",
     } <= found
 
@@ -225,7 +229,7 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
             later,
         )
     # Fleet tool calls admit before the tool call.
-    order("arbora.fleet_tool_call._gated_call", "admit_release", "call_tool")
+    order("arbora.fleet_tool_call._gated_call", "admit_connection", "call_tool")
 
 
 @pytest.mark.spec("ARBORA-HOST-R037.3")

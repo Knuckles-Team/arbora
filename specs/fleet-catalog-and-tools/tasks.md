@@ -587,3 +587,17 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T316 [US1] ARBORA-FLEET-R098 Skill graphs become a catalog kind served from the engine's skill rows. Size: M, 2 PRs, 8 hours.
 - [ ] T317 ARBORA-FLEET-R041.20.1 The production passes wire the renewing host's authority into the pass: lease-backed renewing hook beside `ProcessAuthority`, wired at the one-shot and warm-up construction sites, bound to the three tests in test-spec.md.
 - [ ] T318 ARBORA-FLEET-R029.2 Prove the served tool table holds exactly the ToolSpec families, serve the RLM operation outside the table through act, and keep its declared external-dependency citation outside the ToolSpec universe, bound to the tests in test-spec.md.
+- [ ] T319 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
+- [ ] T320 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
+- [ ] T321 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
+- [ ] T322 [US1] ARBORA-FLEET-R101.3 Behavior: a changed definition holds its tool.
+- [ ] T323 [US1] ARBORA-FLEET-R101.4 Behavior: the operator declares the upstream auth.
+- [ ] T324 [US1] ARBORA-FLEET-R101.5 Rule: no arbora or caller credential reaches a non-connector.
+- [ ] T325 [US1] ARBORA-FLEET-R101.6 Rule: an external server serves under least authority.
+- [ ] T326 [US1] ARBORA-FLEET-R101.7 Behavior: external text is marked untrusted.
+- [ ] T327 [US1] ARBORA-FLEET-R101.8 Rule: a stdio external server sees only its declared environment.
+- [ ] T328 [US1] ARBORA-FLEET-R101.9 Behavior: fleet.servers reports class, reason and the admit call.
+- [ ] T329 [US1] ARBORA-FLEET-R101.10 Behavior: servers change at run time through a served operation.
+- [ ] T330 [US1] ARBORA-FLEET-R101.11 Rule: the file only seeds the registry.
+- [ ] T331 [US1] ARBORA-FLEET-R101.12 Wiring: the registry and operations are bound at boot.
+- [ ] T332 [US1] ARBORA-FLEET-R101.13 Hot-path proof: both classes side by side.

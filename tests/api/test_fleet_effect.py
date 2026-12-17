@@ -273,7 +273,14 @@ def test_fleet_ops_are_distinct_and_loading_is_mcp_only() -> None:
         "fleet.resources.read",
         "fleet.servers",
         "fleet.tools",
+        "fleet.server.register",
+        "fleet.server.update",
+        "fleet.server.disable",
+        "fleet.server.enable",
+        "fleet.server.remove",
+        "fleet.server.admit",
     }
+    assert registry["fleet.server.register"].scopes == frozenset({"fleet:control"})
     assert registry["fleet.catalog.search"].scopes == frozenset({"mcp:discover"})
     assert registry["fleet.tools.load"].surfaces == frozenset({Surface.MCP})
     assert registry["fleet.call"].scopes == frozenset({"mcp:delegate"})
