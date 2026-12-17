@@ -26,9 +26,7 @@ from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import guard, refusal
 from arbora.api.registry import Confirm, OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
 __all__ = [
     "handle_loops_pause",
@@ -71,18 +69,10 @@ class EvolutionResult(Params):
     value: dict[str, Any]
 
 
-def _require_shape(*names: str) -> None:
-    try:
-        require_models(names)
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
-
-
 async def handle_loops_status(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """One loop's ``state``, ``last_run_ms`` and ``next_run_ms`` from the engine."""
-    _require_shape("LoopOpGet")
     answer = await engine_send(
         context, "Loops", {"op": {"op": "get", "loop_id": params["loop_id"]}}
     )
@@ -117,12 +107,7 @@ async def handle_loops_run(
     run-now receipt from ``TaskQueueEnqueue``; an arbora worker runs the body.
     One idempotency key returns one task id.
     """
-    from arbora.pin_lag.medulla import require_methods
 
-    try:
-        require_methods("TaskQueueEnqueue")
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     loop_id = params["loop_id"]
     await engine_send(
         context,
@@ -151,7 +136,6 @@ async def handle_loops_pause(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Pause one loop's schedule; pausing a paused loop answers paused again."""
-    _require_shape("JobOpSchedulePause")
     graph = await caller_dispatch_graph(context)
     answer = await engine_send(
         context,
@@ -375,7 +359,6 @@ async def handle_proposals_decide(
     from arbora.observer.emit import ObserverKind, emit
     from arbora.observer.proposal_stages import STAGES, proposal_iri
 
-    guard("DecisionLog", models=("DecisionLogReview",))
     try:
         answer = await engine_send(
             context,

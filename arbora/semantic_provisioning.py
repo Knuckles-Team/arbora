@@ -490,10 +490,6 @@ async def import_attested_pack(
 
     from scion_sdk.sinks.medulla import MedullaSink
 
-    from arbora.pin_lag.medulla import require_seed_parts
-
-    if seed_part_entries(pack):
-        require_seed_parts()
     tenant_id = str(session_context(session)["tenant"])
     graph = str(session.graph)
     binding = await attest_self_served_catalog(

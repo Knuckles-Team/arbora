@@ -157,16 +157,7 @@ def served_autonomy(
     feature_schema: Callable[[str], Mapping[str, Any]],
     principal: Callable[[], str],
 ) -> dict[str, AskVerdict]:
-    """The ``InvokeServices`` change that composes the gate, or none.
-
-    The gate is composed once the pinned engine contract names the ``autonomy_verdict``
-    question and the typed ``AutonomyRequest`` (PIN-LAG), so a release without them
-    never fails every effect closed.
-    """
-    from arbora.pin_lag.gates import gate_served
-
-    if not gate_served("autonomy"):
-        return {}
+    """The ``InvokeServices`` change that composes the gate."""
     return {
         "autonomy": engine_verdict(
             send, feature_schema=feature_schema, principal=principal

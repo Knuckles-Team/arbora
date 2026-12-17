@@ -26,7 +26,7 @@ from pydantic import Field
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.ops._common import Params, build_write_op
-from arbora.api.ops.pin_guards import guard, send_main
+from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import AuditClass, Confirm, Effect, OpSpec, Verb
 
 OPTIMIZE_SCOPE = "jobs:write"
@@ -93,7 +93,6 @@ async def handle_program_optimize(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Submit the optimize job; the engine runs it and owns every result."""
-    guard("AnalyticsJob", models=OPTIMIZE_MODELS)
     request = {
         "signature_ref": params["signature_ref"],
         "corpus_ref": params["corpus_ref"],
@@ -107,12 +106,11 @@ async def handle_program_optimize(
         "purpose": "program.optimize",
     }
     answer = _answer(
-        await send_main(
+        await engine_send(
             context,
             "AnalyticsJob",
             {"op": {"Submit": submit}},
             idempotent=True,
-            models=OPTIMIZE_MODELS,
         )
     )
     return {"value": {"job_id": answer.get("job_id")}}
@@ -125,7 +123,7 @@ async def handle_revision_promote(
     subject = dict(params["subject"])
     tenant = str(context.caller.tenant)
     verdict = _answer(
-        await send_main(
+        await engine_send(
             context,
             "Decide",
             {
@@ -145,7 +143,7 @@ async def handle_revision_promote(
         raise EngineRefusal(str(verdict.get("code") or "PROMOTION_UNEVALUATED"))
     target = str(verdict["challenger_ref"])
     moved = _answer(
-        await send_main(
+        await engine_send(
             context,
             "DecisionLog",
             _movement(
@@ -158,7 +156,6 @@ async def handle_revision_promote(
                 },
             ),
             idempotent=True,
-            models=POINTER_MODELS,
         )
     )
     return {
@@ -177,7 +174,7 @@ async def handle_revision_rollback(
     """Roll back to the parent; the engine refuses a stale champion with ``PROMOTION_CAS_CONFLICT``."""
     subject = dict(params["subject"])
     moved = _answer(
-        await send_main(
+        await engine_send(
             context,
             "DecisionLog",
             _movement(
@@ -189,7 +186,6 @@ async def handle_revision_rollback(
                 },
             ),
             idempotent=True,
-            models=POINTER_MODELS,
         )
     )
     return {

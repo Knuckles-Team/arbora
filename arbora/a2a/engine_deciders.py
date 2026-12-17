@@ -1,10 +1,7 @@
 """The engine deciders of the human-grant chain (ARBORA-A2A-R005.4, ARBORA-A2A-R006.4).
 
 Each decider asks the engine one ``Decide`` question through an injected ``ask`` seam and
-reads the record's typed ``FamilyAnswer``. The answer models come from
-``arbora.pin_lag.medulla`` so a pinned engine without them refuses ``UNAVAILABLE`` naming
-the missing shape (PIN-LAG: the guard goes after the engine re-pin). An answer of any
-other shape raises, and the admitters read a raise as ``ENGINE_UNAVAILABLE``: a verdict
+reads the record's typed ``FamilyAnswer``. An answer of any other shape raises, and the admitters read a raise as ``ENGINE_UNAVAILABLE``: a verdict
 is never inferred.
 """
 
@@ -14,7 +11,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from arbora.access.credential_reuse_decider import AskDecide
-from arbora.pin_lag.medulla import admission_models
 
 TOOL_ACTION_KIND = "tool_action_admission"
 HELD_ITEM_KIND = "held_item_admission"
@@ -31,7 +27,8 @@ class EngineToolActionDecider:
         self._ask = ask
 
     async def decide(self, request: Any, *, tenant: str) -> Mapping[str, Any] | None:
-        models = admission_models()
+        from medulla.generated import models
+
         record = await self._ask(
             TOOL_ACTION_KIND,
             {
@@ -64,7 +61,8 @@ class EngineHeldItemDecider:
         self._ask = ask
 
     async def decide(self, request: Any, *, tenant: str) -> Mapping[str, Any] | None:
-        models = admission_models()
+        from medulla.generated import models
+
         record = await self._ask(
             HELD_ITEM_KIND,
             {

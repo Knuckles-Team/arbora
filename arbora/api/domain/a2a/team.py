@@ -323,18 +323,13 @@ def bind_team_coordination(
     feature_schema: Any = None,
     principal: Any = None,
 ) -> bool:
-    """Hook the coordinator into ``authority.dispatch`` once the contract names the question.
+    """Hook the coordinator into ``authority.dispatch``.
 
     Returns whether the hook was bound (ARBORA-OPS-R877). ``send`` is the host service engine
     send, ``feature_schema`` the tenant pin and ``principal`` the service identity; a host that
-    lacks any of them, or a
-    pinned engine that lacks the ``team_coordination`` question, keeps the normal path only.
+    lacks any of them keeps the normal path only.
     """
-    from arbora.pin_lag.medulla import question_kind_served
-
     if None in (send, feature_schema, principal) or not hasattr(authority, "team"):
-        return False
-    if not question_kind_served("team_coordination"):
         return False
     authority.team = host_team_hook(
         send, graph=graph, feature_schema=feature_schema, principal=principal

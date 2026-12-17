@@ -583,7 +583,7 @@ class AnonymousTextService:
             run_id, item_id, worker, claim, outcome, usage, reference=reference
         )
         if (
-            committed["status"] != outcome
+            committed["outcome"] != outcome
             or item_id not in committed["changed_work_item_ids"]
         ):
             raise RuntimeError("Native completion outcome unknown")

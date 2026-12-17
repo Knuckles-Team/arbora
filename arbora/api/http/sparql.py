@@ -33,7 +33,6 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
-from arbora.pin_lag.medulla import PinLagUnavailable, require_model_field
 
 from .auth import HTTPAuthenticationError
 from .routes import MAX_BODY_BYTES, _surface_for, caller_session_scope
@@ -259,19 +258,11 @@ def graph_target(params: Any) -> tuple[str | None, str | None]:
     return iri, None
 
 
-def _graph_read_params(
-    text: str, media: str, graph: str | None
-) -> dict[str, Any] | None:
-    """The engine ``Sparql`` params for a graph read, or ``None`` when the pin lags."""
+def _graph_read_params(text: str, media: str, graph: str | None) -> dict[str, Any]:
+    """The engine ``Sparql`` params for a graph read."""
     asked: dict[str, Any] = {"query": text, "graph_media_type": media}
     if graph is not None:
         asked["graph"] = graph
-    try:
-        for field in asked:
-            if field != "query":
-                require_model_field("MethodSparqlParams", field)
-    except PinLagUnavailable:
-        return None
     return asked
 
 
@@ -397,10 +388,7 @@ def mount_sparql_protocol(
     ) -> Response:
         """Ask the engine to serialize the graph; it returns the body, arbora parses nothing."""
         digest = services.registry.digest
-        asked = _graph_read_params(text, media, graph)
-        if asked is None:
-            return _code("UNAVAILABLE", op=op, digest=digest)
-        ran = await run(request, QUERY_OP, asked)
+        ran = await run(request, QUERY_OP, _graph_read_params(text, media, graph))
         if isinstance(ran, Response):
             return ran
         try:

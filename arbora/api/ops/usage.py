@@ -262,13 +262,7 @@ def run_metrics_request(context: Any, params: Mapping[str, Any]) -> dict[str, An
 
 async def run_metrics_answer(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     """Send ``RunMetrics`` as the verified caller; a pin without it refuses ``UNAVAILABLE``."""
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
-    try:
-        require_methods(INDEX_METHOD)
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     answer = await engine_send(
         context, INDEX_METHOD, {"request": run_metrics_request(context, params)}
     )

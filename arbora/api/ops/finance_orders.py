@@ -27,7 +27,6 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.engine_calls import engine_send, engine_send_as_process
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -41,7 +40,6 @@ from arbora.api.registry import (
     SubjectSource,
     Verb,
 )
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 SCOPE = "agent:decision-write"
 #: What the engine publishes on ``main`` (MEDULLA w16, MEDULLA-FINANCE-PRIMITIVES-R015.1.4).
@@ -61,10 +59,6 @@ class OrderProposalConfirmResult(_common.Params):
 
 def receipt_published() -> bool:
     """Whether the pinned engine publishes the admission receipt read."""
-    try:
-        require_methods(*RECEIPT_METHODS)
-    except PinLagUnavailable:
-        return False
     return True
 
 
@@ -115,10 +109,6 @@ async def handle_order_proposal_confirm(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Issue the confirmation receipt when the engine's admission digest still matches."""
-    try:
-        require_methods(*RECEIPT_METHODS)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     admission = await engine_send(
         context, RECEIPT_METHODS[0], {"request": {"proposal_id": params["proposal_id"]}}
     )

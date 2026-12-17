@@ -28,7 +28,6 @@ from arbora.api.domain.fleet.mcp_resource_reconciliation import (
     require_reconciled_for_swap,
 )
 from arbora.core.environment import read_env
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -455,15 +454,8 @@ class FleetCatalogReader:
         return candidate
 
     async def fetch_receipt(self) -> ReconciliationReceipt | None:
-        """The engine's reconciliation receipt for this tenant (ARBORA-FLEET-R051.2.2).
-
-        PIN-LAG: a port whose engine adapter lacks the receipt method refuses
-        ``UNAVAILABLE`` naming it.
-        """
-        fetch = getattr(self._port, "reconciliation_receipt", None)
-        if fetch is None:
-            raise PinLagUnavailable("ConnectorPack.catalog_reconciliation_receipt")
-        return await fetch()
+        """The engine's reconciliation receipt for this tenant (ARBORA-FLEET-R051.2.2)."""
+        return await self._port.reconciliation_receipt()
 
     async def publish_from_engine(
         self, candidate: FleetCatalog, *, now_ms: int

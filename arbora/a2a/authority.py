@@ -545,8 +545,6 @@ class WorkItemA2AAuthority:
         if self.delegations is None:
             return metadata
         from arbora import work_items
-        from arbora.api.ops.pin_guards import refusal
-        from arbora.pin_lag.medulla import PinLagUnavailable
 
         from .run_delegation import DELEGATION_KEY, run_delegation_id
 
@@ -556,19 +554,16 @@ class WorkItemA2AAuthority:
         if existing is None:
             from arbora.core.agent_names import preloaded_agent_tools
 
-            try:
-                await self.delegations.record(
-                    tenant=session.tenant,
-                    principal=str(session.actor.actor_id),
-                    task_id=task_id,
-                    run_id=task_id,
-                    operations=(
-                        f"agent:{agent_name}",
-                        *(preloaded_agent_tools(agent_name) or ()),
-                    ),
-                )
-            except PinLagUnavailable as missing:
-                raise refusal(missing) from missing
+            await self.delegations.record(
+                tenant=session.tenant,
+                principal=str(session.actor.actor_id),
+                task_id=task_id,
+                run_id=task_id,
+                operations=(
+                    f"agent:{agent_name}",
+                    *(preloaded_agent_tools(agent_name) or ()),
+                ),
+            )
         return {**metadata, DELEGATION_KEY: run_delegation_id(task_id)}
 
     async def owned_item(self, task_id: str) -> dict[str, Any] | None:

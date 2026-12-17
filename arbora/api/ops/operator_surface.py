@@ -34,9 +34,7 @@ from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.nested_invoke import invoke_registered
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import Effect, OpSpec, Verb
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods, require_models
 
 _Name = (str, Field(min_length=1, max_length=256))
 _OptName = (str | None, Field(default=None, min_length=1, max_length=256))
@@ -305,11 +303,6 @@ _MAX_TENANT_IN_FLIGHT = 16
 
 
 async def _send(context: Any, spec: Engine, params: Mapping[str, Any]) -> Any:
-    try:
-        require_methods(spec.method)
-        require_models(spec.models)
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     request = spec.build(context, params)
     if inspect.isawaitable(request):
         request = await request
@@ -343,10 +336,6 @@ def _entry_value(entry: Any) -> Any:
 
 async def read_profile(context: Any) -> tuple[dict[str, Any], int]:
     """The tenant business profile and its KV version; ``PROFILE_UNSET`` when absent."""
-    try:
-        require_methods(PROFILE_METHOD)
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     entry = await engine_send(
         context,
         PROFILE_METHOD,
@@ -371,10 +360,6 @@ async def write_profile(
     unknown = sorted(set(profile) - PROFILE_FIELDS)
     if unknown:
         raise OperationRefused("INVALID_ARGUMENT", {"field": unknown[0]})
-    try:
-        require_methods("KvCas")
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     answer = await engine_send(
         context,
         "KvCas",
@@ -399,10 +384,6 @@ async def handle_instance_bind(
 ) -> dict[str, Any]:
     """Bind one template to the tenant profile; the engine refuses a widening binding."""
     await _profile_set(context)
-    try:
-        require_methods("AgentTemplate")
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     request = _instantiate(context, params)
     answer = await engine_send(context, "AgentTemplate", request, idempotent=True)
     entry = answer.get("entry", answer) if isinstance(answer, Mapping) else {}
@@ -459,10 +440,6 @@ async def handle_server(
     """Register, update, remove or read one fleet server over the engine registry."""
     import json
 
-    try:
-        require_methods("RegisterServer", "ListRegisteredServers")
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     name = str(params["name"])
     if op.id == "fleet.servers.config.get":
         return {"value": masked(await _registered_server(context, name))}
@@ -493,11 +470,6 @@ async def handle_maintenance_status(
     """Compose the maintenance schedule state; ``Maintain`` is never called here."""
     from arbora.api.invoke.bootstrap import caller_dispatch_graph
 
-    try:
-        require_methods("AnalyticsJob", "ListWorkItems")
-        require_models(("JobOpScheduleList", "JobOpScheduleTicks"))
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     graph = await caller_dispatch_graph(context)
     listed = await engine_send(
         context, "AnalyticsJob", {"op": {"ScheduleList": {"graph": graph}}}
@@ -641,10 +613,6 @@ async def _submit_run(context: Any, params: Mapping[str, Any]) -> str:
     from arbora.api.invoke.bootstrap import caller_dispatch_graph
     from arbora.core.claims import claim_values
 
-    try:
-        require_methods("SubmitWorkItem")
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     key = context.idempotency_key
     if not key:
         raise OperationRefused("INVALID_ARGUMENT", {"field": "idempotency_key"})

@@ -23,10 +23,6 @@ from typing import Any
 
 from arbora.api.domain.fleet.admission_models import AdmissionRefused, canonical_digest
 from arbora.api.domain.fleet.definitions import CompatibilityDecision
-from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.pin_guards import guard_certification_read
-from arbora.pin_lag import medulla as pin_lag
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -157,10 +153,6 @@ class EngineAdmission:
     async def attestation(self, tenant: str, digest: str) -> Mapping[str, Any] | None:
         """The stored attestation of ``digest`` flattened for comparison, or ``None``."""
         try:
-            guard_certification_read()
-        except OperationRefused as refused:
-            raise AdmissionRefused("PRODUCER_UNAVAILABLE", refused.details) from None
-        try:
             stored = await self.send(
                 "DecisionEval",
                 {
@@ -185,14 +177,6 @@ class EngineAdmission:
         self, tenant: str, question: SkillUpgradeQuestion
     ) -> CompatibilityDecision:
         """Ask the engine whether the contract change is admitted; apply its answer."""
-        try:
-            pin_lag.guard_skill_upgrade()
-        except OperationRefused as refused:
-            raise AdmissionRefused("PRODUCER_UNAVAILABLE", refused.details) from None
-        except PinLagUnavailable as exc:
-            raise AdmissionRefused(
-                "PRODUCER_UNAVAILABLE", {"missing": exc.missing}
-            ) from None
         from medulla.decision_client import (
             DeclaredOption,
             decide_request,

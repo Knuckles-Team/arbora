@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.ops._common import Params, bound_service, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import guard_field, send_main
+from arbora.api.ops.pin_guards import guard_field
 from arbora.api.registry import AuditClass, OpSpec, Verb
 
 
@@ -160,10 +160,9 @@ async def _read_span(
     context: Any, request: dict[str, Any], *, with_toc: bool
 ) -> dict[str, Any]:
     """One engine ``ReadSpan``; the digest field is an engine ``main`` field the pin lacks."""
-    models = ("MethodReadSpanParams",)
     if with_toc:
         guard_field("MethodReadSpanParams", "toc_digest")
-    answer = await send_main(context, "ReadSpan", request, models=models)
+    answer = await engine_send(context, "ReadSpan", request)
     return dict(answer) if isinstance(answer, Mapping) else {}
 
 
@@ -221,7 +220,7 @@ async def handle_retrieval_feedback(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Record one feedback event; ranking stays in the engine."""
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "RetrievalFeedbackRecord",
         {
@@ -372,13 +371,7 @@ async def handle_retrieval_compare(
 ) -> dict[str, Any]:
     """Forward one ranking submission; the engine computes every number."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
-    try:
-        require_models(("DecisionEvalOpRetrievalRankingSubmit",))
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     request = _comparison_request(context, params)
     answer = await engine_send(
         context,
@@ -413,13 +406,6 @@ async def handle_retrieval_context_search(
 ) -> dict[str, Any]:
     """Authorized context spans over original bytes; a bad byte map refuses the page."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
-
-    try:
-        require_methods("RetrievalContextSearch")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     from arbora.api.ops import engine_calls as _engine
 
     request: dict[str, Any] = {

@@ -24,9 +24,7 @@ from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import Effect, OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
 READ_SCOPE = "loops:read"
 CONTROL_SCOPE = "loops:control"
@@ -126,11 +124,6 @@ async def handle_schedule(
 ) -> dict[str, Any]:
     """Send one schedule job op as the verified caller; the engine owns the answer."""
     engine_op = _ENGINE_OPS[op.id]
-    if op.id == "schedules.runs":
-        try:
-            require_models(["JobOpScheduleTicks"])
-        except PinLagUnavailable as error:
-            raise refusal(error) from error
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") == ROLE_TARGET
     ):

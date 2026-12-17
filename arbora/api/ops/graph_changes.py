@@ -21,9 +21,7 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.engine_calls import engine_send, unavailable
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 READ_SCOPE = "kg:read"
 #: The engine refusals that mean "this cursor can no longer be continued".
@@ -85,10 +83,6 @@ async def handle_graph_snapshot_recover(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Probe the cursor with the engine; hand back a snapshot when it cannot continue."""
-    try:
-        require_methods("OpenGraphSnapshot", "ReadGraphChanges")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     cursor = params.get("cursor")
     if cursor is not None:
         try:
@@ -135,10 +129,6 @@ async def handle_graph_changes_subscribe(
     engine cannot continue answers ``STALE_CURSOR`` and names the engine's reason.
     """
     request = GraphSubscribeParams.model_validate(dict(params))
-    try:
-        require_methods("OpenGraphSnapshot", "ReadGraphChanges")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from None
     if request.cursor is None:
         return {"value": await _head(context)}
     return {"value": await _read(context, request.cursor, request.limit)}

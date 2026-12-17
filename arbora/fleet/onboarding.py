@@ -758,9 +758,8 @@ class FleetOnboarding:
     ) -> None:
         """Project native EG source-approval receipts onto this catalog.
 
-        The installed EG contract may predate ``ConnectorPack.approve_source``.
-        In that case the mapping remains held and the typed unavailable reason
-        is recorded; no local flag or synthetic caller can make it readable.
+        A failed approval leaves the mapping held and records the typed reason;
+        no local flag or synthetic caller can make it readable.
         """
 
         approved = {
@@ -771,35 +770,14 @@ class FleetOnboarding:
         if not approved:
             self._record_source_approvals(endpoint.name, decisions, ())
             return
-        try:
-            from importlib import import_module
-
-            connector_pack = import_module("medulla.generated.connector_pack")
-            models = import_module("medulla.generated.models")
-            storage = import_module("medulla.generated.storage")
-            ConnectorPackOpApproveSource = connector_pack.__dict__[
-                "ConnectorPackOpApproveSource"
-            ]
-            ConnectorPackSourceApprovalRequest = connector_pack.__dict__[
-                "ConnectorPackSourceApprovalRequest"
-            ]
-            ConnectorPackStatusRequest = connector_pack.__dict__[
-                "ConnectorPackStatusRequest"
-            ]
-            PackHeadRef = connector_pack.__dict__["PackHeadRef"]
-            ConnectorPackSourceApprovalResult = models.__dict__[
-                "ConnectorPackSourceApprovalResult"
-            ]
-            send_connector_pack_status = storage.__dict__["send_connector_pack_status"]
-        except (ImportError, KeyError):
-            reason = "medulla does not serve ConnectorPack.approve_source yet"
-            self._record_source_approvals(
-                endpoint.name,
-                decisions,
-                (),
-                pending=reason,
-            )
-            return
+        from medulla.generated.connector_pack import (
+            ConnectorPackOpApproveSource,
+            ConnectorPackSourceApprovalRequest,
+            ConnectorPackStatusRequest,
+            PackHeadRef,
+        )
+        from medulla.generated.models import ConnectorPackSourceApprovalResult
+        from medulla.generated.storage import send_connector_pack_status
 
         from arbora.api.errors import ArboraRefusal
         from arbora.semantic_provisioning import bind_session_graph, shell_context

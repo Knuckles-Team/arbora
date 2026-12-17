@@ -232,8 +232,6 @@ class BrowserAuthApplication:
         """
         if self.federation is None:
             return None
-        from arbora.pin_lag.medulla import PinLagUnavailable
-
         from . import federated as fed
 
         route = (scope.get("method"), scope.get("path"))
@@ -246,12 +244,7 @@ class BrowserAuthApplication:
         if handler is None:
             return None
         self._require_host(scope)
-        try:
-            return await handler(scope, receive)
-        except PinLagUnavailable as missing:
-            return JSONResponse(
-                {"error": "UNAVAILABLE", "missing": missing.missing}, status_code=503
-            )
+        return await handler(scope, receive)
 
     def _require_host(self, scope: Any) -> None:
         from urllib.parse import urlsplit

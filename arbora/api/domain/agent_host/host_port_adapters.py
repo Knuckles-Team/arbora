@@ -141,10 +141,7 @@ def decide_request(
     """
     from medulla.decision_client import decide_request as build
 
-    from arbora.pin_lag.medulla import require_question_kind
-
     wire = _wire_kind(kind)
-    require_question_kind(wire)
     question_id = f"process.{wire}"
     schema = schema_of(tenant, question_id) if schema_of is not None else None
     if not tenant or schema is None:

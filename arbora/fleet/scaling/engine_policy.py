@@ -24,10 +24,7 @@ from arbora.api.domain.fleet.scale_records import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.request_binding import request_context
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.ops.question_round import advisory_scores
-from arbora.pin_lag.medulla import require_symbol
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 #: The engine question kind of a scale verdict and the builder that frames it.
 QUESTION_KIND = "scale_intent"
@@ -57,10 +54,6 @@ class EngineScalePolicy:
     """``ScalePolicy`` whose verdict is the engine's ``Decide`` answer."""
 
     async def decide(self, intent: ScaleIntentRecord) -> ScalePolicyDecision:
-        try:
-            require_symbol(*REQUEST_BUILDER)
-        except PinLagUnavailable as missing:
-            raise refusal(missing) from missing
         scale_intent_request = import_module(
             "medulla.decision_client"
         ).scale_intent_request

@@ -17,8 +17,6 @@ from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 NAMESPACE = "model.route"
 KEY = "route"
@@ -39,10 +37,6 @@ async def http_probe(endpoint: str) -> bool:
 
 
 async def _record(context: Any) -> Mapping[str, Any] | None:
-    try:
-        require_methods("KvGet")
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     entry = await engine_send(
         context, "KvGet", {"namespace": NAMESPACE, "key": KEY, "shared": True}
     )

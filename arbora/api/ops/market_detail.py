@@ -38,12 +38,9 @@ from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.finance import _authority, _one
 from arbora.api.ops.market_compute import READ_SCOPE, _tool_value
 from arbora.api.ops.nested_invoke import invoke_capability, invoke_registered
-from arbora.api.ops.pin_guards import guard
 from arbora.api.registry import OpSpec
 
 _LISTING = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
-#: The engine request shape the dividends tab sends (engine ``main``, unreleased).
-ENGINE_MODELS = ("FinanceMarketOpCorporateActions", "CorporateAction")
 
 
 class InstrumentDetailParams(Params):
@@ -117,7 +114,6 @@ async def handle_market_forecast_sample(
         forecast = require_forecast()
     except PinLagUnavailable as missing:
         raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
-    guard("SourceIngest")
 
     binding = (await capability_providers(context, FORECAST_SAMPLE))[0]
 
@@ -183,7 +179,6 @@ async def handle_market_performance(
 ) -> dict[str, Any]:
     """The performance card as the engine produced it; a missing figure is never zero."""
     account, send = await _verified(context)
-    guard("FinancePerformance")
     return {"value": await project_performance(send, account=account, **params)}
 
 
@@ -292,7 +287,6 @@ def _dividend(row: Any) -> dict[str, Any] | None:
 async def _dividends(
     context: Any, listing_id: str, as_of: int | None
 ) -> dict[str, Any]:
-    guard("FinanceMarket", models=ENGINE_MODELS)
     op: dict[str, Any] = {
         "op": "corporate_actions",
         "records": await _records(context, listing_id),
