@@ -17,9 +17,12 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T010 [US2] ARBORA-BUILTIN-R005 Prove the served read: registry declaration, tier filter, params refusal.
 - [ ] T011 [US1] ARBORA-BUILTIN-R001 Run the focused pytest set, the pre-commit files run and the spec hook; fix every finding.
 - [ ] T012 [US1] ARBORA-BUILTIN-R001 Land: topic branch in the dedicated worktree, explicit-path commits with `Spec:` trailers, push, open the PR.
-- [ ] T013 [P] [US4] ARBORA-BUILTIN-R010 Add the five capability classes to `ALLOWED_REQUIRES` and prove them.
-- [ ] T014 [P] [US4] ARBORA-BUILTIN-R011 Author the `incident-investigator` catalog record and prompt document and prove its operations, sections and boundaries.
-- [ ] T015 [P] [US4] ARBORA-BUILTIN-R012 Author the `research-loop` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T013 [US1] ARBORA-BUILTIN-R006 Deliver the infrastructure built-in agent: catalog entry, graph record and served prompt document in the existing built-in shapes.
+- [ ] T014 [US1] ARBORA-BUILTIN-R007 Deliver the training-loop binding: eval runs feed the engine optimisation job; the prompt revision lands through the catalog cut.
+- [ ] T015 [US1] ARBORA-BUILTIN-R008 Add the fitness-coach catalog entry, its prompt document and the two plan journeys. Bound to tests/builtin_agents/test_catalog.py::test_the_fitness_coach_is_a_catalog_entry_with_a_served_prompt.
+- [ ] T029 [P] [US4] ARBORA-BUILTIN-R010 Add the five capability classes to `ALLOWED_REQUIRES` and prove them.
+- [ ] T030 [P] [US4] ARBORA-BUILTIN-R011 Author the `incident-investigator` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T031 [P] [US4] ARBORA-BUILTIN-R012 Author the `research-loop` catalog record and prompt document and prove its operations, sections and boundaries.
 - [ ] T016 [P] [US4] ARBORA-BUILTIN-R013 Author the `market-strategist` catalog record and prompt document and prove its operations, sections and boundaries.
 - [ ] T017 [P] [US4] ARBORA-BUILTIN-R014 Author the `evolution-steward` catalog record and prompt document and prove its operations, sections and boundaries.
 - [ ] T018 [P] [US4] ARBORA-BUILTIN-R015 Author the `access-steward` catalog record and prompt document and prove its operations, sections and boundaries.
@@ -28,8 +31,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T021 [P] [US4] ARBORA-BUILTIN-R018 Specify the household planner.
 - [ ] T022 [P] [US4] ARBORA-BUILTIN-R019 Specify the compliance evidence agent.
 - [ ] T023 [P] [US4] ARBORA-BUILTIN-R020 Specify the formal-proof assistant.
-- [ ] T024 [P] [US4] ARBORA-BUILTIN-R021 Provide the marketplace capability.
-- [ ] T025 [P] [US4] ARBORA-BUILTIN-R022 Provide the maps capability.
-- [ ] T026 [P] [US4] ARBORA-BUILTIN-R023 Provide the image and video generation capabilities.
-- [ ] T027 [P] [US4] ARBORA-BUILTIN-R024 Provide the voice capability.
-- [ ] T028 [P] [US4] ARBORA-BUILTIN-R026 Restore the privacy guardian when a provider can file removal forms.
+- [ ] T024 [P] [US4] ARBORA-BUILTIN-R070 Provide the marketplace capability.
+- [ ] T025 [P] [US4] ARBORA-BUILTIN-R071 Provide the maps capability.
+- [ ] T026 [P] [US4] ARBORA-BUILTIN-R072 Provide the image and video generation capabilities.
+- [ ] T027 [P] [US4] ARBORA-BUILTIN-R073 Provide the voice capability.
+- [ ] T028 [P] [US4] ARBORA-BUILTIN-R074 Restore the privacy guardian when a provider can file removal forms.

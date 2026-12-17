@@ -94,7 +94,7 @@ def test_duplicate_door_refuses_and_edits_nothing(
             {"mcpServers": {"arbora": {"type": "http", "url": ENDPOINT + "/mcp"}}}
         )
     )
-    link = home / ".claude/skills/canopy"
+    link = home / ".claude/skills/using-arbora"
     link.parent.mkdir(parents=True)
     link.symlink_to(home)
     jsonc = home / ".config/opencode/opencode.jsonc"
@@ -103,7 +103,7 @@ def test_duplicate_door_refuses_and_edits_nothing(
     jsonc.write_text('{\n  // door\n  "mcp": {' + door + "},\n}\n")
     before = {p: p.read_bytes() for p in (claude, jsonc)}
     doors = inst.find_duplicate_doors(profile("claude-code"), home, ENDPOINT)
-    assert {d.entry for d in doors} == {"mcpServers.arbora", "skill canopy"}
+    assert {d.entry for d in doors} == {"mcpServers.arbora", "skill using-arbora"}
     assert all(d.removal for d in doors)
     assert (
         cli.main(["install", "--harness", "claude-code", "--endpoint", ENDPOINT]) == 2
@@ -125,7 +125,7 @@ def test_changed_registry_gives_stale(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert cli.main(["install", "--harness", "opencode", "--endpoint", ENDPOINT]) == 0
-    write_skill(skill_root, "session-handoff", "A changed handoff skill.")
+    write_skill(skill_root, "using-arbora", "A changed usage skill.")
     capsys.readouterr()
     assert cli.main(["status", "--harness", "opencode"]) == 0
     assert json.loads(capsys.readouterr().out)["opencode"]["state"] == "stale"

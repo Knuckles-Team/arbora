@@ -47,6 +47,7 @@ VERSION = "1.2.3"
 SDIST = b"sdist bytes"
 #: The source commit the fixture wheel's METADATA names (ARBORA-HOST-R037.1).
 SOURCE_COMMIT = hashlib.sha256(b"fakeconn source commit").hexdigest()
+SOURCE_URL = "https://github.com/acme/fakeconn-mcp"
 
 
 def _b64(raw: bytes) -> str:
@@ -55,7 +56,12 @@ def _b64(raw: bytes) -> str:
 
 def _commit_project_url(commit: str | None) -> str:
     """The METADATA line the wheel's ``Commit`` Project-URL adds; ``None`` adds none."""
-    return "" if commit is None else f"Project-URL: Commit, {commit}\n"
+    if commit is None:
+        return ""
+    return (
+        f"Project-URL: Source, {SOURCE_URL}\n"
+        f"Project-URL: Commit, {SOURCE_URL}/commit/{commit}\n"
+    )
 
 
 def build_wheel(
@@ -421,3 +427,64 @@ def test_an_unreachable_index_or_a_taken_version_is_reported_not_raised(
     assert taken_code == down_code == "RELEASE_PIN_MISSING"
     assert taken == {"state": "not_recorded", "code": "RELEASE_VERSION_TAKEN"}
     assert down == {"state": "not_recorded", "code": "RELEASE_INDEX_UNAVAILABLE"}
+
+
+def _metadata_with(*entries: str) -> str:
+    return "Name: x\nVersion: 1\n" + "".join(f"Project-URL: {e}\n" for e in entries)
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.1")
+def test_the_commit_is_read_from_the_source_commit_url_and_tag_from_the_release_url() -> (
+    None
+):
+    from arbora.fleet.release_record import source_commit
+
+    found = source_commit(
+        _metadata_with(
+            f"Source, {SOURCE_URL}",
+            f"Commit, {SOURCE_URL}/commit/{SOURCE_COMMIT}",
+            f"Tag, {SOURCE_URL}/releases/tag/v1.2.3",
+        ),
+        1,
+    )
+    assert (found.digest, found.repository, found.tag) == (
+        SOURCE_COMMIT,
+        SOURCE_URL,
+        "v1.2.3",
+    )
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.1")
+@pytest.mark.parametrize(
+    "entries",
+    [
+        (
+            f"Commit, {SOURCE_COMMIT}",
+            f"Source, {SOURCE_URL}",
+        ),  # the bare digest the index refuses
+        (f"Commit, {SOURCE_URL}/commit/{SOURCE_COMMIT}",),  # no Source
+        (
+            f"Commit, https://github.com/acme/other/commit/{SOURCE_COMMIT}",
+            f"Source, {SOURCE_URL}",
+        ),
+        (f"Commit, {SOURCE_URL}/commit/{'A' * 40}", f"Source, {SOURCE_URL}"),
+        (
+            f"Commit, {SOURCE_URL}/commit/{SOURCE_COMMIT}",
+            f"Source, {SOURCE_URL}",
+            "Tag, v1.2.3",
+        ),
+        (
+            f"Commit, {SOURCE_URL}/commit/{SOURCE_COMMIT}",
+            f"Source, {SOURCE_URL}",
+            f"Tag, {SOURCE_URL}/releases/tag/",
+        ),
+    ],
+)
+def test_a_commit_or_tag_that_is_not_a_url_of_the_source_is_refused(
+    entries: tuple[str, ...],
+) -> None:
+    from arbora.fleet.release_record import ReleaseRecordRefused, source_commit
+
+    with pytest.raises(ReleaseRecordRefused) as refused:
+        source_commit(_metadata_with(*entries), 1)
+    assert refused.value.code == "RELEASE_SOURCE_UNKNOWN"

@@ -1195,7 +1195,7 @@ class ActionPolicy:
         if rule.tier == TIER_FORBIDDEN:
             base.reason = "forbidden by policy"
             return base
-        granted_id = self.granted_approval_id(request)
+        granted_id = self._granted_approval_id(request, spend=True)
         if granted_id:
             base.decision = DECISION_ALLOW
             base.reason = "matching durable approval granted"
@@ -1316,7 +1316,9 @@ class ActionPolicy:
         """
         return self._granted_approval_id(request)
 
-    def _granted_approval_id(self, request: ActionRequest) -> str | None:
+    def _granted_approval_id(
+        self, request: ActionRequest, *, spend: bool = False
+    ) -> str | None:
         """Return an approval bound to this exact request, never a target match.
 
         A consumed (approved), unexpired ``action.approval`` lease whose grant
@@ -1326,7 +1328,7 @@ class ActionPolicy:
             return None
         try:
             return granted_approval(
-                self.engine, request.digest(), now_ms=int(_now() * 1000)
+                self.engine, request.digest(), now_ms=int(_now() * 1000), spend=spend
             )
         except Exception:  # missing evidence fails closed
             logger.debug("action_policy: granted approval probe failed", exc_info=True)
@@ -1352,6 +1354,7 @@ class ActionPolicy:
             "kind": request.kind,
             "target": request.target,
             "request_digest": request.digest(),
+            "proposer": request.actor_id,
             "params_json": json.dumps(request.params, default=str)[:2000],
             "source": request.source,
             "reason": (reason or request.reason)[:2000],

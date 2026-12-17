@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from arbora.core import always_on
 from arbora.harness_plugins import cli, door
 from tests.harness_plugins.conftest import ENDPOINT
 
@@ -61,7 +62,7 @@ def test_persona_set_and_always_on_rendered_and_unknown_refused(
     assert code == 0
     assert ("skills.persona.get", {"persona": "support"}) in asked
     skills = sorted(p.parent.name for p in (out / "skills").glob("*/SKILL.md"))
-    assert skills == ["canopy", "extra-skill", "session-handoff"]
+    assert skills == sorted([*always_on.names(), "extra-skill"])
     manifest = json.loads((out / ".claude-plugin/plugin.json").read_text())
     assert manifest["persona"] == "support"
     assert len(manifest["loadSetDigest"]) == 64

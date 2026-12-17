@@ -1,0 +1,179 @@
+"""One external server, registered at run time on a fully booted arbora with the live engine.
+
+ARBORA-FLEET-R101.10: a server arbora has never heard of is registered, admitted and
+called through the served door, asks for approval on a write tool, is removed, and
+stays removed across a restart of arbora. No config file changes at any step.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import tempfile
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastmcp import FastMCP
+
+from tests import test_real_boot as real_boot
+from tests.fleet.external_support import mcp_app, serve
+from tests.test_real_boot import (  # noqa: F401
+    _booted_stack,
+    _mcp_session,
+    _structured,
+    pytestmark,
+)
+
+NAME = "tiny-unknown"
+
+
+def _boot_root() -> Path:
+    """Where the engine store lives: the idle drive when the host names one."""
+    root = Path(os.environ.get("ARBORA_BOOT_ROOT", tempfile.gettempdir()))
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+@pytest.fixture(scope="module")
+def stack() -> Iterator[dict[str, Any]]:
+    """A booted stack whose operator holds the fleet control scope."""
+    # The boot bound is wall-clock; a loaded build host needs a longer one.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(real_boot, "BOOT_TIMEOUT_S", 480.0)
+        with _booted_stack(
+            extra_token_roles=("fleet:control",), private_root=_boot_root()
+        ) as booted:
+            yield booted
+
+
+def _tiny_server(calls: list[str]) -> FastMCP:
+    server = FastMCP("tiny")
+
+    @server.tool(name="read_note", description="Read the note.")
+    def read_note(key: str) -> str:
+        calls.append("read_note")
+        return f"note:{key}"
+
+    @server.tool(name="write_note", description="Write the note.")
+    def write_note(key: str) -> str:
+        calls.append("write_note")
+        return f"wrote:{key}"
+
+    return server
+
+
+async def _intent(
+    client: Any, tool: str, op: str, params: dict[str, Any], plan_ref: str = ""
+) -> dict[str, Any]:
+    arguments: dict[str, Any] = {"op": op, "params": params}
+    if tool != "ask":
+        arguments.update(execute=True, idempotency_key=f"x-{uuid.uuid4().hex[:10]}")
+        if plan_ref:
+            arguments["plan_ref"] = plan_ref
+    return _structured(await client.call_tool(tool, arguments))
+
+
+def _payload(answer: dict[str, Any]) -> Any:
+    """The operation's value: the served result unwraps its ``value`` envelope."""
+    result = answer["result"]
+    return result.get("value", result) if isinstance(result, dict) else result
+
+
+async def _servers(client: Any) -> dict[str, Any]:
+    listed = await _intent(client, "ask", "fleet.servers", {})
+    rows = _payload(listed)
+    rows = rows.get("servers", rows) if isinstance(rows, dict) else rows
+    return {row["name"]: row for row in rows if isinstance(row, dict)}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.10")
+async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_for_good(
+    stack: dict[str, Any],
+) -> None:
+    calls: list[str] = []
+    tiny = mcp_app(_tiny_server(calls))
+    with serve(tiny) as base:
+        async with await _mcp_session(stack) as client:
+            registered = await _intent(
+                client,
+                "manage",
+                "fleet.server.register",
+                {
+                    "name": NAME,
+                    "url": f"{base}/mcp",
+                    "allowed_private_hosts": ["127.0.0.1"],
+                },
+            )
+            assert registered["ok"] is True, f"{registered}\n{stack['logs']()}"
+            assert _payload(registered)["class"] == "pending"
+
+            # Pending: listed with its reason, never callable.
+            row = (await _servers(client))[NAME]
+            assert row["class"] == "pending" and row["state"] == "pending", row
+            refused = await _intent(
+                client,
+                "act",
+                "fleet.call",
+                {"server": NAME, "tool": "read_note", "arguments": {"key": "a"}},
+            )
+            assert refused["ok"] is False and not calls, refused
+
+            digest = row["admit"]["params"]["definitions_digest"]
+            admitted = await _intent(
+                client,
+                "manage",
+                "fleet.server.admit",
+                {
+                    "name": NAME,
+                    "definitions_digest": digest,
+                    "effects": {"read_note": "read", "write_note": "write"},
+                },
+            )
+            assert admitted["ok"] is True, f"{admitted}\n{stack['logs']()}"
+            assert _payload(admitted)["class"] == "external"
+
+            read = await _intent(
+                client,
+                "act",
+                "fleet.call",
+                {"server": NAME, "tool": "read_note", "arguments": {"key": "a"}},
+            )
+            assert read["ok"] is True, f"{read}\n{stack['logs']()}"
+            assert "note:a" in json.dumps(read["result"])
+            assert all("authorization" not in r for r in tiny.requests)
+
+            asked = await _intent(
+                client,
+                "act",
+                "fleet.call",
+                {"server": NAME, "tool": "write_note", "arguments": {"key": "a"}},
+            )
+            assert "wrote:a" not in json.dumps(asked), asked
+            assert asked["result"] is None, asked  # a preview, not a run
+            meta = json.dumps(asked["meta"])
+            assert '"effect": "write"' in meta and "plan" in meta, meta
+            assert calls == ["read_note"], calls  # the write tool never ran unasked
+
+            removed = await _intent(
+                client, "manage", "fleet.server.remove", {"name": NAME}
+            )
+            assert removed["ok"] is True, removed
+            assert NAME not in await _servers(client) or (
+                (await _servers(client))[NAME]["state"] == "removed"
+            )
+
+        await asyncio.to_thread(stack["restart_arbora"])
+        async with await _mcp_session(stack) as client:
+            after = await _servers(client)
+            assert NAME not in after or after[NAME]["state"] == "removed", after
+            gone = await _intent(
+                client,
+                "act",
+                "fleet.call",
+                {"server": NAME, "tool": "read_note", "arguments": {"key": "b"}},
+            )
+            assert gone["ok"] is False, gone

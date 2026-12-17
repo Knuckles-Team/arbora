@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from arbora.core import always_on
 from arbora.core.harness_profiles import profile
 from arbora.harness_plugins import cli
 from arbora.harness_plugins.compose import compose_bundle
@@ -43,7 +44,7 @@ def test_connection_sheet_and_playbook_only(skill_root: Path, tmp_path: Path) ->
     assert "streamable HTTP" in sheet
     assert "arbora-hosted-mcp" in sheet
     playbook = (tree / "playbook.md").read_text()
-    assert "## Skill: canopy" in playbook and "## Skill: session-handoff" in playbook
+    assert all(f"## Skill: {n}" in playbook for n in always_on.names())
 
     for endpoint in (
         "http://door.example.test",

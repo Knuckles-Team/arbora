@@ -32,7 +32,13 @@ from collections.abc import Iterator
 import pytest
 
 import arbora.fleet.fleet_probe as _fleet_probe
+from arbora.fleet.server_registry import (
+    ServerRegistry,
+    ServerRegistryView,
+    install_registry_view,
+)
 from arbora.security.actor_context import ActorContext, use_actor
+from tests.fleet.external_support import FakeEngine
 
 # Covers every discover/delegate call these tests drive; no test in this
 # directory currently needs the "manage"-kind operation, so no administrative
@@ -59,3 +65,16 @@ def _empty_local_skill_catalog_by_default(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 from tests.fleet._provisioning_support import sdk as sdk  # noqa: E402,F401
+
+
+@pytest.fixture
+def registry() -> Iterator[ServerRegistry]:
+    """A loaded server registry over a recorded engine, installed as the process view."""
+    view = ServerRegistryView()
+    reg = ServerRegistry(
+        FakeEngine(), view, reserved=lambda: frozenset({"keycloak-mcp"})
+    )
+    reg.load()
+    install_registry_view(view)
+    yield reg
+    install_registry_view(None)

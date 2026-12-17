@@ -314,7 +314,7 @@ warn_unused_ignores = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q --dist=loadgroup"
 # A hung test fails with its name and stack instead of stalling the gate to
 # the job cap. The thread method fires even when the test is blocked outside
 # the interpreter loop or in a fixture finalizer, where the signal method never

@@ -344,9 +344,11 @@ def build_invoke_services(
 
     audit = EgAuditAdapter(audit_client_factory)
     if gate_send is not None:
+        from arbora.api.invoke.approval_rules import tenant_seeder
         from arbora.api.invoke.gate_class import engine_gate_reader
 
-        changes = {"gate_reader": engine_gate_reader(gate_send), **changes}
+        seed = tenant_seeder(gate_send, registry)
+        changes = {"gate_reader": engine_gate_reader(gate_send, seed), **changes}
     # ARBORA-OPS-R009.6: the operator hooks are validated against the registry
     # here; an invalid configuration stops the host start (``hook_invalid``).
     changes.setdefault("hooks", load_hooks(registry))

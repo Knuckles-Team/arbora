@@ -14,7 +14,12 @@ each connector declared at ``connector://resources`` and onboarding captured:
          "uri": "skill://x/SKILL.md"}          # a resource capability: uri, not tool
     ]
 
-A provider's own ``priority`` orders several when the engine does not rank them.
+A provider's own ``priority`` orders several providers of a *read* when the engine
+does not rank them. A sensitive capability (``capability_definitions``) is never
+decided by priority or ranking: exactly one admitted provider binds, and with
+several the operator's choice (``Declarations.operator_choices``) does, else the
+typed :class:`AmbiguousProvider`. A choice naming a connector that is gone or not
+admitted is ignored.
 A connector counts only once the engine admitted its pack (``deployed_pack``): an
 unadmitted server's claim binds nothing. Several providers are ordered by the
 caller's ranking (the engine's decision through the host ranking port); one
@@ -30,9 +35,12 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from arbora.core.capability_definitions import is_sensitive
+
 __all__ = [
     "CAPABILITIES_KEY",
     "Binding",
+    "AmbiguousProvider",
     "CapabilityBinder",
     "CapabilityUnavailable",
     "DeclarationSource",
@@ -79,6 +87,27 @@ class CapabilityUnavailable(LookupError):
             **details,
         }
         super().__init__(f"{self.code}: {capability}: {reason}")
+
+
+class AmbiguousProvider(CapabilityUnavailable):
+    """Several admitted connectors provide a sensitive capability; none was chosen.
+
+    ARBORA-FLEET-R126. A provider's own priority never decides who serves a
+    capability that writes, moves money or carries a credential.
+    """
+
+    code = "AMBIGUOUS_PROVIDER"
+
+    def __init__(self, capability: str, providers: Sequence[str]) -> None:
+        super().__init__(
+            capability,
+            "AMBIGUOUS_PROVIDER",
+            providers=sorted(providers),
+            fix=(
+                f"choose one provider of {capability!r}: set capability_providers "
+                f'{{"{capability}": "<server>"}} through the config administration'
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,6 +254,17 @@ def declared_value(
     return (declarations.declaration_of(connector) or {}).get(key)
 
 
+async def _ranked(
+    capability: str, found: list[Binding], rank: Rank | None
+) -> list[Binding]:
+    """The providers of a read in the engine's order, when it ranks them."""
+    if len(found) > 1 and rank is not None:
+        order = list(await rank(capability, tuple(found)))
+        position = {binding_id: n for n, binding_id in enumerate(order)}
+        found.sort(key=lambda b: position.get(b.id, len(order)))
+    return found
+
+
 class CapabilityBinder:
     """Resolve capabilities over one fleet's captured, admitted declarations."""
 
@@ -275,6 +315,17 @@ class CapabilityBinder:
             **details,
         )
 
+    def bind(self, capability: str) -> Binding:
+        """The one provider, for a caller with no engine ranking to ask.
+
+        A sensitive capability yields its sole or operator-chosen provider, else
+        the typed :class:`AmbiguousProvider`; a read yields the lowest priority.
+        """
+        found = sorted(self.require(capability), key=lambda b: (b.priority, b.server))
+        return (
+            self._the_one(capability, found) if is_sensitive(capability) else found[0]
+        )
+
     async def ordered(
         self,
         capability: str,
@@ -291,11 +342,27 @@ class CapabilityBinder:
             raise CapabilityUnavailable(
                 capability, "NO_OTHER_PROVIDER", excluded=sorted(exclude)
             )
-        if len(found) > 1 and rank is not None:
-            order = list(await rank(capability, tuple(found)))
-            position = {binding_id: n for n, binding_id in enumerate(order)}
-            found.sort(key=lambda b: position.get(b.id, len(order)))
-        return found
+        if is_sensitive(capability):
+            return [self._the_one(capability, found)]
+        return await _ranked(capability, found, rank)
+
+    def _the_one(self, capability: str, found: Sequence[Binding]) -> Binding:
+        """The single provider of a sensitive capability, never by priority."""
+        chosen = self._choice(capability)
+        named = [b for b in found if b.server == chosen]
+        if named:
+            return named[0]
+        servers = sorted({b.server for b in found})
+        if len(servers) > 1:
+            raise AmbiguousProvider(capability, servers)
+        return found[0]
+
+    def _choice(self, capability: str) -> str:
+        """The operator's chosen server for ``capability``, or an empty text."""
+        getter = getattr(self._declarations, "operator_choices", None)
+        choices = getter() if callable(getter) else None
+        chosen = choices.get(capability) if isinstance(choices, Mapping) else None
+        return chosen if isinstance(chosen, str) else ""
 
     async def choose(
         self,

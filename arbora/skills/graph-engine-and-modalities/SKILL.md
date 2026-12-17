@@ -47,9 +47,9 @@ Every modality tool below shares ONE shape: action-routed 1:1 over the correspon
 `medulla` client (`NodeClient`, `BlobClient`, `FinanceClient`, …), so its action
 set is discovered from the live client and never drifts in this doc — call any of them
 with an empty `action` to list what the connected engine build actually exposes.
-Common invocation: `find(action="describe", params={"action": "engine_<domain>"})`
-to list → `act(action="engine_<domain>.<method>", params={...})` to invoke (reads
-also work through `ask`). REST twin: `POST /engine/<domain>` with the same body
+Common invocation: `find(intent="<domain> methods")` to list →
+`ask(op="eg.<service>.<Method>", params={...})` to read or
+`act(op="eg.<service>.<Method>", params={...})` to invoke (see `using-arbora`). REST twin: `POST /engine/<domain>` with the same body
 shape.
 
 | Domain tool(s) | Fronts | Notable actions / gotchas |

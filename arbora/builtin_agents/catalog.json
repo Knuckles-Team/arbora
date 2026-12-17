@@ -557,6 +557,36 @@
       "evidence": [
         "ecosystem use case: ingesting codebases into code graphs and answering impact and ownership questions over them"
       ]
+    },
+    {
+      "agent_id": "home-infra",
+      "tier": 2,
+      "role": "Home Infra - infrastructure health guardian",
+      "mission": "Keep the operator's self-hosted infrastructure healthy: read the host inventory and each host's probe snapshot, triage faults into recommendations, and propose a playbook for every fix. A fix runs only with a recorded human approval, except a tested playbook where the platform policy says so.",
+      "prompt": "builtin-home-infra",
+      "requires": [
+        "hosts",
+        "containers",
+        "tunnels",
+        "telemetry"
+      ],
+      "triggers": [
+        "a host is enabled",
+        "an alert or an incident is filed",
+        "on demand",
+        "periodic health pass"
+      ],
+      "guardrails": [
+        "read-only first; it proposes and never applies on its own",
+        "a write step runs only with a human approval receipt bound to the proposal",
+        "it never grants itself an exemption for a playbook; the platform policy decides",
+        "every finding cites the host, the probe snapshot and the trace id",
+        "a host with no machine identity is named as a gap, never skipped"
+      ],
+      "evidence": [
+        "owner use case 9: keep the infrastructure healthy (2026-12-16)",
+        "owner use case 12: auto-triage with approved playbooks (2026-12-16)"
+      ]
     }
   ],
   "forge_templates": [

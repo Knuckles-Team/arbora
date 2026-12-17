@@ -50,6 +50,23 @@ def register_resources(
             sort_keys=True,
         )
 
+    @mcp.resource("arbora://always-on", mime_type="application/json")
+    async def _always_on() -> str:
+        from arbora.core import always_on
+
+        return json.dumps(
+            [
+                {
+                    "group": e.group,
+                    "name": e.name,
+                    "repository": e.repository,
+                    "why": e.why,
+                }
+                for e in always_on.load()
+            ],
+            sort_keys=True,
+        )
+
     @mcp.resource("arbora://ops/{op_id}", mime_type="application/json")
     async def _operation(op_id: str) -> str:
         return json.dumps(

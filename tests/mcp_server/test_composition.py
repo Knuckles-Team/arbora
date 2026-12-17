@@ -316,8 +316,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     )
 
     assert (registration.skills, registration.prompts, registration.resources) == (
-        15,
-        49,
+        16,
+        50,
         2,
     )
     assert sorted(str(r.uri) for r in mcp.resources) == [
@@ -334,6 +334,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     (provider,) = skill_providers
     skills_root = Path(arbora.skills.__file__).resolve().parent
     assert sorted(path.parent.name for path in skills_root.glob("*/SKILL.md")) == [
+        "agent-builder",
         "arbora-deployment",
         "arbora-development",
         "arbora-evolution",
@@ -354,6 +355,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
         str(resource.uri) for resource in anyio.run(provider.list_resources)
     )
     assert skill_uris == [
+        "skill://agent-builder/SKILL.md",
+        "skill://agent-builder/_manifest",
         "skill://arbora-deployment/SKILL.md",
         "skill://arbora-deployment/_manifest",
         "skill://arbora-development/SKILL.md",
@@ -438,9 +441,7 @@ def test_the_anonymous_engine_env_binds_every_required_connector_to_the_no_auth_
     from arbora.semantic_content import required_content_connectors
 
     configured = _anonymous_importer_env()["MEDULLA_CONNECTOR_PACK_IMPORTERS"]
-    no_auth_importer = (
-        f"principal:sha256:{hashlib.sha256(PRINCIPAL.encode()).hexdigest()}"
-    )
+    no_auth_importer = PRINCIPAL
 
     def bootstrap_importer(connector: str) -> str | None:
         # The engine's lookup rule, in the form its bootstrap reads it.

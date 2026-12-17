@@ -102,12 +102,23 @@ class FixtureJournal:
 
 
 class FixtureLeases:
-    def __init__(self):
+    def __init__(self, auto_approve=False):
+        self.auto_approve = auto_approve
         self.rows = {}
         self.transitions = 0
 
+    def _decided(self, fields):
+        return self.auto_approve and fields.get("kind") == "action.approval"
+
     async def issue(self, **fields):
-        self.rows[fields["lease_id"]] = {**fields, "status": "active", "revision": 1}
+        # An approval item is decided by a human approver before the plan runs; the
+        # double stands for that decision, so a gated plan finds its approval consumed.
+        status = ("active", "consumed")[self._decided(fields)]
+        self.rows[fields["lease_id"]] = {
+            **fields,
+            "status": status,
+            "revision": 1,
+        }
         return {"outcome": "issued"}
 
     async def get(self, *, tenant, lease_id):
@@ -190,14 +201,24 @@ class FixtureAudit:
         self.events.append(dict(event))
 
 
+async def engine_gate(_op_id, _tenant):
+    """The engine names a single-approver gate for every operation."""
+    return {
+        "gate_class": "production_qa",
+        "approver_roles": ["approvers"],
+        "expires_in_ms": 600_000,
+    }
+
+
 def setup_services(op=None, **changes):
     runtime, audit, journal, leases = (
         FixtureRuntime(),
         FixtureAudit(),
         FixtureJournal(),
-        FixtureLeases(),
+        FixtureLeases(auto_approve=True),
     )
     fields = dict(
+        gate_reader=engine_gate,
         registry=changes.pop("registry", None) or Registry([op or operation()]),
         runtime=runtime,
         plans=EgPlanStore(

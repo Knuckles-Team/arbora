@@ -123,9 +123,11 @@ def test_a2a_admission_runs_from_clean_clone() -> None:
 @pytest.mark.spec("ARBORA-RELEASE-R001.4")
 def test_hooks_and_tests_run_as_serialized_jobs_and_the_hook_cache_is_pruned() -> None:
     jobs = _ci()["jobs"]
-    # Both jobs land on the same self-hosted runner, so tests wait for gates.
+    # The two jobs never run at once: tests waits for gates.
     assert jobs["tests"]["needs"] == ["changes", "freeze-gate-source", "gates"]
     assert "tests" not in jobs["gates"]["needs"]
+    # The sandbox tests need network namespaces: the job runs GitHub-hosted.
+    assert jobs["tests"]["runs-on"] == "ubuntu-latest"
     assert {"gates", "tests"} <= set(jobs["ci-required"]["needs"])
     assert (
         jobs["gates"]["timeout-minutes"] <= 40

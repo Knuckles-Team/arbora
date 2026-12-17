@@ -343,12 +343,9 @@ def _anonymous_importer_env() -> dict[str, str]:
     engine's ``*`` fallback, the same form the deployment path uses, rather
     than a name enumeration that a newly installed package outgrows.
     """
-    import hashlib
-
     from arbora.security.anonymous import PRINCIPAL
 
-    digest = hashlib.sha256(PRINCIPAL.encode()).hexdigest()
-    return {"MEDULLA_CONNECTOR_PACK_IMPORTERS": f"*=principal:sha256:{digest}"}
+    return {"MEDULLA_CONNECTOR_PACK_IMPORTERS": f"*={PRINCIPAL}"}
 
 
 def _persist_dir(config: LocalEngineConfig) -> Path:

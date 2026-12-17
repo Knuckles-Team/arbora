@@ -10,6 +10,7 @@ from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Effect
 from arbora.security.operation_result import OpError
 from tests.builtin_agents.providers import context_providing as _context
+from tests.builtin_agents.test_catalog import sourced
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R005")
 
@@ -43,23 +44,18 @@ def test_the_registry_serves_builtin_agents_list() -> None:
     assert builtin_agents.READ_SCOPE == "agent:library-read"
 
 
-def _cites_evidence(lines: list[str]) -> bool:
-    """True when every evidence line cites a public directory rank or an ecosystem use case."""
-    return all("public directory" in x or "ecosystem use case" in x for x in lines)
-
-
 @pytest.mark.spec("ARBORA-BUILTIN-R005")
 async def test_the_handler_returns_agents_and_templates_by_tier() -> None:
     context = _context()
     full = await builtin_agents.handle_builtin_agents_list(context, {"tier": None}, _OP)
     value = full["value"]
     assert value["catalog_version"]
-    assert len(value["agents"]) == 20
+    assert len(value["agents"]) == 21
     assert len(value["forge_templates"]) == 20
     assert {record["tier"] for record in value["agents"]} == {1, 2}
     for record in value["agents"]:
         assert record["requires"] and record["guardrails"] and record["evidence"]
-        assert _cites_evidence(record["evidence"])
+        assert all(map(sourced, record["evidence"]))
     for template in value["forge_templates"]:
         assert template["tier"] == 3
         assert template["source"]["bot"]

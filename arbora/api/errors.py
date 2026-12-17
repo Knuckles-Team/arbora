@@ -178,6 +178,9 @@ class ArboraErrorCode(StrEnum):
     # No connector declares the capability a core operation asked for
     # (ARBORA-FLEET-R121); the answer names the capability and the fix.
     CAPABILITY_UNAVAILABLE = "CAPABILITY_UNAVAILABLE"
+    # Several admitted connectors provide a sensitive capability and the operator
+    # has not chosen one (ARBORA-FLEET-R126).
+    AMBIGUOUS_PROVIDER = "AMBIGUOUS_PROVIDER"
     MAPPING_NOT_FOUND = "MAPPING_NOT_FOUND"
     MAPPING_UNDECLARED = "MAPPING_UNDECLARED"
     # The SDK portable-ontology interchange codec's own verdicts (ARBORA-OPS-R988.1);
@@ -399,6 +402,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.INVALID_TASK_PLAN_RECEIPT: 400,
         ArboraErrorCode.LOCAL_MODEL_UNAVAILABLE: 503,
         ArboraErrorCode.CAPABILITY_UNAVAILABLE: 503,
+        ArboraErrorCode.AMBIGUOUS_PROVIDER: 409,
         ArboraErrorCode.MAPPING_NOT_FOUND: 404,
         ArboraErrorCode.MAPPING_UNDECLARED: 422,
         ArboraErrorCode.ONTOLOGY_CODEC_INVALID: 422,
@@ -776,6 +780,7 @@ def _capability_details(details: Mapping[str, Any]) -> dict[str, Any]:
         "fix": fix if isinstance(fix, str) and len(fix) <= 240 else None,
         "declared_by_unadmitted": _short_names(details.get("declared_by_unadmitted")),
         "excluded": _short_names(details.get("excluded")),
+        "providers": _short_names(details.get("providers")),
         "refused_declarations": _refused_declarations(
             details.get("refused_declarations")
         )
@@ -871,6 +876,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
         ArboraErrorCode.CAPABILITY_UNAVAILABLE: _capability_details,
+        ArboraErrorCode.AMBIGUOUS_PROVIDER: _capability_details,
     }
 )
 
@@ -1153,6 +1159,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.INVALID_TASK_PLAN_RECEIPT: -32602,
         ArboraErrorCode.LOCAL_MODEL_UNAVAILABLE: -32050,
         ArboraErrorCode.CAPABILITY_UNAVAILABLE: -32050,
+        ArboraErrorCode.AMBIGUOUS_PROVIDER: -32602,
         ArboraErrorCode.MAPPING_NOT_FOUND: -32002,
         ArboraErrorCode.MAPPING_UNDECLARED: -32602,
         ArboraErrorCode.ONTOLOGY_CODEC_INVALID: -32602,

@@ -90,10 +90,10 @@ metrics, traces, and audit surfaces over speculative configuration changes.
 ### 3. Manage tool visibility responsibly
 
 arbora serves one tool contract: `ask`, `find`, `write`, `act`, `manage`
-and `why`. Each takes `action="<tool>.<op>"` plus `params`, or a natural-language
-`intent` with `action` empty. `find(action="describe")` lists operations;
-`find(action="describe", params={"action": "<op>"})` returns one operation's
-arguments. Pin an exact `action` when ambiguity is unsafe.
+and `why`. Each takes `op="<operation id>"` plus `params`, or a natural-language
+`intent` with `op` empty. `find(intent="...")` lists matching operations;
+`find(op="<operation id>")` returns one operation's arguments. Pin an exact `op`
+when ambiguity is unsafe. The call shape is taught once, in `using-arbora`.
 
 | Tool | Reaches (examples) | Use for |
 |---|---|---|
@@ -113,8 +113,8 @@ exists) keeps three surfaces in lockstep: the `mcp_config*.json` server entry
 (`command`/`args`/`env`), the README `mcp_config` examples (regenerated from the one
 authoritative env set), and the live registry — `graph_configure(action="register_mcp",
 config_key="<name>", config_value="{...}")` merges the entry and persists it. Verify
-with `find(action="catalog")`, `find(action="tools", intent=...)` and
-`find(action="status")`, then `act(action="fleet.call", params={...})`.
+with `find(intent="<server> tools")` and `ask(op="fleet.status", params={})`,
+then `act(op="fleet.call", params={...})`.
 
 ### 4. Remediate minimally
 

@@ -188,7 +188,7 @@ async def test_a_use_case_is_a_prompt_carrying_its_whole_run(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.2")
-@pytest.mark.spec("ARBORA-FLEET-R101")
+@pytest.mark.spec("ARBORA-FLEET-R127")
 async def test_native_cases_are_served_from_first_start_and_planned_never(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -209,7 +209,7 @@ async def test_native_cases_are_served_from_first_start_and_planned_never(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.3")
-@pytest.mark.spec("ARBORA-FLEET-R101")
+@pytest.mark.spec("ARBORA-FLEET-R127")
 async def test_onboarding_adds_removal_withdraws_and_next_release_follows_versions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -249,7 +249,7 @@ async def test_onboarding_adds_removal_withdraws_and_next_release_follows_versio
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.4")
-@pytest.mark.spec("ARBORA-FLEET-R102")
+@pytest.mark.spec("ARBORA-FLEET-R128")
 def test_every_agent_has_a_use_case_and_every_use_case_names_existing_agents(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -150,6 +150,20 @@ class CapacityLeases(Protocol):
     ) -> dict[str, Any]: ...
 
 
+class RunningAgents(Protocol):
+    """The running agents of the verified caller (ARBORA-CAPACITY-R755)."""
+
+    async def running(self, context: Any, *, identity: Any) -> list[Any]: ...
+
+    async def control(
+        self, context: Any, *, identity: Any, run_id: str, pause: bool
+    ) -> Any: ...
+
+    def limits(self, context: Any) -> list[dict[str, Any]]:
+        """The limit of each configured model endpoint and where it comes from."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class OperationPorts:
     """One field per port; the host composes the fields it serves and leaves the rest unbound."""
@@ -162,6 +176,7 @@ class OperationPorts:
     plan_publication: PlanPublication | None = None
     run_executors: RunExecutors | None = None
     capacity_leases: CapacityLeases | None = None
+    running_agents: RunningAgents | None = None
 
     @classmethod
     def unbound(cls) -> OperationPorts:

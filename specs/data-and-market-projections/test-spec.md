@@ -160,3 +160,17 @@ Each active row has one planned or existing proving test. A test that does not y
 | `ARBORA-DATA-MARKET-R009.7` | `tests/api/test_markets_app_served.py::test_markets_journey_over_mcp_and_http` (planned) |
 | `ARBORA-DATA-MARKET-R009.8` | `tests/api/test_payments_ledger.py::test_ledger_entries_are_closed_and_carry_refusal_code_without_write_path` |
 | `ARBORA-DATA-MARKET-R009.9` | `tests/finance/test_read_models.py::test_market_item_carries_class_key_or_null_and_list_filters_by_it` |
+
+## Row test entries
+
+- `ARBORA-DATA-MARKET-R007.8`: `tests/api/test_recommendation_order_outlet.py::test_no_order_path_bypasses_the_stage_door` (planned; a recommendation from any source exists only as a staged proposal; no call path places an order directly)
+- `ARBORA-DATA-MARKET-R006`: `tests/finance/test_dca_served.py::test_replay_and_clock_drift_yield_one_proposal_and_missed_is_reported` (one proposal per occurrence under replay and clock drift; a missed occurrence reports `DCA_MISSED`)
+- `ARBORA-DATA-MARKET-R001.1`: `tests/finance/test_receipts_served.py::test_receipt_claims_once_and_survives_a_new_port` (one node per key and a refused second claim against a recording engine)
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-DATA-MARKET-R007.8` | `ARBORA-DATA-MARKET-R007.7` (an order intent that is not a staged proposal never reaches the door) | `ARBORA-DATA-MARKET-R006` (the recurring plans are one recommendation source through the door) | n/a: the proposal snapshot is atomic; the engine's admission boundary owns it | `ARBORA-DATA-MARKET-R007` (a failed order stays a proposal; no half-placed order) | `ARBORA-DATA-MARKET-R007.7` (stage, confirm and promote are idempotent per proposal) | n/a: no new limit; the outlet rides the served stage operation | `ARBORA-DATA-MARKET-R007` (the human confirmation is the approver boundary) | n/a: no migration; the outlet binding is enforced at the door |
+| `ARBORA-DATA-MARKET-R006` | `ARBORA-DATA-MARKET-R006` (a plan outside its bounds refuses INVALID_ARGUMENT) | `ARBORA-DATA-MARKET-R001.1` (the claim receipt the proposal lands on) | `ARBORA-DATA-MARKET-R001.1` (the claim receipt makes each occurrence single-winner) | n/a: one occurrence yields one proposal or none; no half proposal | `ARBORA-DATA-MARKET-R006` (replay and clock drift yield the same proposal key and one proposal) | n/a: the schedule body owns timing; a missed occurrence reports `DCA_MISSED` | n/a: the ownership check gates every fill before the door | n/a: no migration; plan revisions re-claim their occurrences |
+| `ARBORA-DATA-MARKET-R001.1` | `ARBORA-DATA-MARKET-R001.1` (a second claim of the same key is refused TRANSITION_REFUSED) | n/a: the engine machine is the only dependency; an engine failure propagates to the caller | `ARBORA-DATA-MARKET-R001.1` (CreateNodeIfAbsent makes concurrent claims single-winner) | n/a: an engine failure propagates and the caller does not acknowledge; no half receipt | `ARBORA-DATA-MARKET-R001.1` (claim_receipt returns true once per key; a repeat claim is refused) | n/a: no new limit; the receipt send rides the engine port | n/a: the tenant is the verified caller's; the port sends as the caller | n/a: no migration; the engine machine edges are pinned per release |

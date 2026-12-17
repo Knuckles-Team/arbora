@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from arbora.core import always_on
 from arbora.core.harness_profiles import NATIVE_CLIENT_ID, Lifecycle, profile
 from arbora.harness_plugins.compose import (
-    DOOR_SKILLS,
     AgentDef,
     LocalDoor,
     RemoteDoor,
@@ -19,7 +19,7 @@ from tests.harness_plugins.conftest import ENDPOINT
 
 
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R001.2")
-def test_bundle_holds_door_skills_agents_and_no_prompt_copy(skill_root: Path) -> None:
+def test_bundle_carries_the_declared_skills_and_the_extras(skill_root: Path) -> None:
     agents = [AgentDef("reviewer", "Reviews a diff", "code-reviewer")]
     spec = compose_bundle(
         profile("claude-code"),
@@ -28,7 +28,7 @@ def test_bundle_holds_door_skills_agents_and_no_prompt_copy(skill_root: Path) ->
         agents=agents,
         skill_roots=[skill_root],
     )
-    assert [s.name for s in spec.skills] == sorted([*DOOR_SKILLS, "extra-skill"])
+    assert [s.name for s in spec.skills] == sorted([*always_on.names(), "extra-skill"])
     assert spec.agents == tuple(agents)
     assert {c.name for c in spec.commands} == {"handoff", "resume"}
     assert [h.op for h in spec.hooks] == [
@@ -41,7 +41,7 @@ def test_bundle_holds_door_skills_agents_and_no_prompt_copy(skill_root: Path) ->
     default = compose_bundle(
         profile("claude-code"), base_url=ENDPOINT, skill_roots=[skill_root]
     )
-    assert [s.name for s in default.skills] == sorted(DOOR_SKILLS)
+    assert [s.name for s in default.skills] == sorted(always_on.names())
     codex = compose_bundle(
         profile("codex"), base_url=ENDPOINT, skill_roots=[skill_root]
     )

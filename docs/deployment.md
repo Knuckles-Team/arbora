@@ -172,7 +172,9 @@ The engine needs these settings:
 | `MEDULLA_TENANT` | The tenant of the Arbora process token |
 | `MEDULLA_POLICY_VERSION` | Equal to the Arbora `KG_POLICY_VERSION` |
 | `MEDULLA_SIGNER_KEYS_JSON` | One signer: the Arbora process principal, with `may_grant_system` true |
-| `MEDULLA_CONNECTOR_PACK_IMPORTERS` | `*=principal:sha256:<SHA-256 of the process principal>` |
+| `MEDULLA_CONNECTOR_PACK_IMPORTERS` | `*=<the process principal>` (the verified agent id of the process identity) |
+
+The importer is the process identity itself. An operator who prefers a separate importer may instead name an Agent identity that holds only the `pack-admin` role; Arbora then imports packs as that agent.
 
 The Arbora process token must carry these roles: `kg:admin`,
 `connector:catalog-attest`, `admin:connector-pack`, `agent:pack-control`,
@@ -223,7 +225,7 @@ not permission to bypass its policy or schema verification.
 ```bash
 # In separate terminals, using the same isolated configuration and loopback:
 # Explicitly admit only Arbora's own content pack, not unrelated connectors.
-export MEDULLA_CONNECTOR_PACK_IMPORTERS="arbora=principal:sha256:2f183a4e64493af3f377f745eda502363cd3e7ef6e4d266d444758de0a85fcc8"
+export MEDULLA_CONNECTOR_PACK_IMPORTERS="arbora=anonymous"
 medulla-server --auth-mode none --tcp-only \
   --tcp-addr 127.0.0.1:19100 --persist-dir ./anonymous-store
 

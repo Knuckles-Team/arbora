@@ -30,7 +30,7 @@ def _bundle(skill_root: Path, prof_id: str = "claude-code") -> object:
 def test_mcp_json_inside_a_skill_refuses_the_bundle(
     skill_root: Path, tmp_path: Path, name: str, text: str
 ) -> None:
-    extra = skill_root / "canopy" / name
+    extra = skill_root / "using-arbora" / name
     extra.parent.mkdir(parents=True, exist_ok=True)
     extra.write_text(text)
     for prof in PROFILES:
@@ -42,6 +42,6 @@ def test_mcp_json_inside_a_skill_refuses_the_bundle(
 
 
 def test_a_clean_skill_still_renders(skill_root: Path, tmp_path: Path) -> None:
-    (skill_root / "canopy" / "notes.json").write_text('{"topic": "door"}')
+    (skill_root / "using-arbora" / "notes.json").write_text('{"topic": "door"}')
     digest = render(_bundle(skill_root), tmp_path / "ok")  # type: ignore[arg-type]
     assert len(digest) == 64

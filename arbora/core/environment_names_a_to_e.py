@@ -440,6 +440,22 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_PINNED_TOOLS",
+        "string",
+        "",
+        "ARBORA-HARNESS-PLUGINS-R025",
+        ("arbora.api.mcp.pinned",),
+        False,
+    ),
+    (
+        "ARBORA_PINNED_TOOLS_MAX",
+        "int",
+        "4",
+        "ARBORA-HARNESS-PLUGINS-R025",
+        ("arbora.api.mcp.pinned",),
+        False,
+    ),
+    (
         "ARBORA_PLAN_SEAL_KEY_HEX",
         "string",
         None,

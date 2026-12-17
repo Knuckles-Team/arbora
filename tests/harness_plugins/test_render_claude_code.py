@@ -15,7 +15,7 @@ from arbora.harness_plugins import cli
 from arbora.harness_plugins import install as inst
 from arbora.harness_plugins.compose import compose_bundle
 from arbora.harness_plugins.render import render
-from tests.harness_plugins.conftest import ENDPOINT
+from tests.harness_plugins.conftest import ENDPOINT, always_on_skill_files
 
 
 def _tree(skill_root: Path, tmp_path: Path) -> Path:
@@ -42,8 +42,7 @@ def test_layout_matches_the_profile(skill_root: Path, tmp_path: Path) -> None:
         "commands/resume.md",
         "connectors.md",
         "hooks/hooks.json",
-        "skills/canopy/SKILL.md",
-        "skills/session-handoff/SKILL.md",
+        *always_on_skill_files(),
     ]
     manifest = json.loads((tree / ".claude-plugin/plugin.json").read_text())
     assert manifest["name"] == "arbora" and "+" in manifest["version"]

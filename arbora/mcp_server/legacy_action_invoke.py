@@ -81,10 +81,10 @@ def _provider_params(capability: str, declarations: Any, action: str) -> dict[st
     from arbora.core.capability_binding import CapabilityBinder, CapabilityUnavailable
 
     try:
-        binding = CapabilityBinder(declarations).require(capability)[0]
+        binding = CapabilityBinder(declarations).bind(capability)
     except CapabilityUnavailable as unavailable:
         raise ArboraRefusal(
-            code=ArboraErrorCode.CAPABILITY_UNAVAILABLE,
+            code=ArboraErrorCode(unavailable.code),
             message=str(unavailable),
             details={**unavailable.details, "action": action},
         ) from None
