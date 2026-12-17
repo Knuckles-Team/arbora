@@ -633,3 +633,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T819 [US1] ARBORA-OPS-R959.14 Deliver the enablement ingest: enabling a host ingests it into the machine graph with its probe snapshot bundle.
 - [ ] T820 [US1] ARBORA-OPS-R070.2 Classify destructive host operations at the invoke and fleet.call doors and require the R070.1 receipt per run. Bound to tests/api/test_destructive_host_ops_need_a_receipt.py::test_a_destructive_host_operation_never_runs_without_a_per_run_receipt.
 - [ ] T821 [US1] ARBORA-OPS-R070.3 Serve release.validate, release.build and release.publish as credentialed jobs with receipts. Bound to tests/api/test_release_jobs_serve_receipts.py::test_a_publish_needs_evidence_and_a_receipt_and_never_returns_the_credential.
+- [ ] T822 [US1] ARBORA-OPS-R070.4 Serve builder.register, builder.list and builder.drain over the engine's builder records.
+- [ ] T823 [US1] ARBORA-OPS-R070.5 Dispatch release.build by target to an eligible builder and verify the returned receipt.
+- [ ] T824 [US1] ARBORA-OPS-R070.6 Add the hosted builder adapter behind the same job contract.
+- [ ] T825 [US1] ARBORA-OPS-R070.7 Serve release.test for a built wheel on a builder that can test.
