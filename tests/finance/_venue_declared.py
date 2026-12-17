@@ -24,6 +24,40 @@ CAPABILITIES: list[dict[str, Any]] = [
     {"id": "venue.portfolio", "tool": "emerald_exchange_get_positions"},
     {"id": "venue.market_data", "tool": "emerald_exchange_get_quote"},
     {
+        "id": "venue.markets.list",
+        "tool": "emerald_exchange_list_markets",
+        "arguments": {"position": "cursor"},
+        "ignore": ["account", "snapshot"],
+    },
+    {
+        "id": "venue.markets.search",
+        "tool": "emerald_exchange_search_markets",
+        "ignore": _IGNORED,
+    },
+    {
+        "id": "venue.markets.get",
+        "tool": "emerald_exchange_get_market",
+        "arguments": {"resource_id": "market_id"},
+        "ignore": [*_IGNORED, "limit"],
+    },
+    {
+        "id": "venue.events.list",
+        "tool": "emerald_exchange_list_events",
+        "arguments": {"position": "cursor"},
+        "ignore": ["account", "snapshot"],
+    },
+    {
+        "id": "venue.events.search",
+        "tool": "emerald_exchange_search_events",
+        "ignore": _IGNORED,
+    },
+    {
+        "id": "venue.events.get",
+        "tool": "emerald_exchange_get_event",
+        "arguments": {"resource_id": "event_id"},
+        "ignore": [*_IGNORED, "limit"],
+    },
+    {
         "id": "venue.orders.list",
         "tool": "emerald_exchange_list_orders",
         "ignore": _IGNORED,
@@ -59,12 +93,58 @@ SERVED: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     ),
     "emerald_exchange_get_order": (frozenset({"order_id"}), frozenset({"order_id"})),
     "emerald_payments_list_payments": (frozenset({"limit"}), frozenset()),
+    "emerald_exchange_list_markets": (
+        frozenset({"venue", "status", "limit", "cursor", "event_id"}),
+        frozenset(),
+    ),
+    "emerald_exchange_search_markets": (
+        frozenset({"query", "venue", "status", "limit"}),
+        frozenset({"query"}),
+    ),
+    "emerald_exchange_get_market": (
+        frozenset({"market_id", "venue"}),
+        frozenset({"market_id"}),
+    ),
+    "emerald_exchange_list_events": (
+        frozenset({"venue", "status", "limit", "cursor"}),
+        frozenset(),
+    ),
+    "emerald_exchange_search_events": (
+        frozenset({"query", "venue", "status", "limit"}),
+        frozenset({"query"}),
+    ),
+    "emerald_exchange_get_event": (
+        frozenset({"event_id", "venue"}),
+        frozenset({"event_id"}),
+    ),
     "emerald_orders_submit": (
-        frozenset({"symbol", "side", "qty", "order_type", "limit_price", "order_id"}),
+        frozenset(
+            {
+                "symbol",
+                "side",
+                "qty",
+                "order_type",
+                "limit_price",
+                "order_id",
+                "mode",
+                "confirmation",
+            }
+        ),
         frozenset(),
     ),
     "emerald_orders_cancel": (
-        frozenset({"symbol", "side", "qty", "order_type", "limit_price", "order_id"}),
+        frozenset(
+            {
+                "symbol",
+                "side",
+                "qty",
+                "order_type",
+                "limit_price",
+                "order_id",
+                "mode",
+                "confirmation",
+            }
+        ),
         frozenset(),
     ),
 }

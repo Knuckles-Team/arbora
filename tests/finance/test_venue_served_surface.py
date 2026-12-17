@@ -26,7 +26,13 @@ ANSWERS: dict[str, Any] = {
     "emerald_exchange_search_orders": [{"order_id": "o1"}],
     "emerald_exchange_get_order": {"order_id": "o1"},
     "emerald_orders_cancel": {"order_id": "o1", "cancelled": True},
-    "emerald_payments_list_payments": {"payments": []},
+    "emerald_payments_list_payments": {"entries": [], "next_cursor": None},
+    "emerald_exchange_list_markets": {"records": []},
+    "emerald_exchange_search_markets": {"records": []},
+    "emerald_exchange_get_market": {"records": []},
+    "emerald_exchange_list_events": {"records": []},
+    "emerald_exchange_search_events": {"records": []},
+    "emerald_exchange_get_event": {"records": []},
 }
 
 
@@ -108,3 +114,40 @@ async def test_positions_quote_and_cancel_fit_the_served_tools(
         "emerald_exchange_get_quote",
         "emerald_orders_cancel",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-FLEET-R121")
+async def test_market_and_event_reads_fit_the_served_tools_with_venue_optional(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent = _fleet(monkeypatch)
+    context = venue.context()
+    port = FleetFinanceReadPort()
+    base = ReadRequest(tenant="t1", account="acct-1", limit=5)
+    await port.list_markets(
+        context, base.model_copy(update={"filters": {"status": "open"}})
+    )
+    await port.list_markets(
+        context,
+        base.model_copy(update={"position": "p2", "filters": {"venue": "kalshi"}}),
+    )
+    await port.search_markets(context, base.model_copy(update={"query": "rain"}))
+    await port.get_market(context, base.model_copy(update={"resource_id": "RAIN-1"}))
+    await port.list_events(context, base)
+    await port.search_events(context, base.model_copy(update={"query": "weather"}))
+    await port.get_event(context, base.model_copy(update={"resource_id": "WX"}))
+    assert [tool for tool, _ in sent] == [
+        "emerald_exchange_list_markets",
+        "emerald_exchange_list_markets",
+        "emerald_exchange_search_markets",
+        "emerald_exchange_get_market",
+        "emerald_exchange_list_events",
+        "emerald_exchange_search_events",
+        "emerald_exchange_get_event",
+    ]
+    # No venue is sent unless the caller filtered by one: the connector then answers every venue.
+    assert sent[0][1] == {"limit": 5, "status": "open"}
+    assert sent[1][1] == {"limit": 5, "cursor": "p2", "venue": "kalshi"}
+    assert sent[3][1] == {"market_id": "RAIN-1"}
+    assert sent[6][1] == {"event_id": "WX"}
