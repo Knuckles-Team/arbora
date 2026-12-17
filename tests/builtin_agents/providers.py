@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from arbora.builtin_agents import ALLOWED_REQUIRES
-from arbora.core.builtin_offering import capability_id
+from arbora.core.capability_definitions import class_capability
 from arbora.fleet.declarations import Declarations
 from tests.api.test_agent_library_ops import _context as _bare_context
 
@@ -21,7 +21,7 @@ def declarations_providing(
         connector,
         {
             "capabilities": [
-                {"id": capability_id(c), "tool": f"{capability_id(c)}_tool"}
+                {"id": class_capability(c), "tool": f"{class_capability(c)}_tool"}
                 for c in classes
             ]
         },

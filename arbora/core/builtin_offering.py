@@ -16,13 +16,9 @@ from dataclasses import dataclass
 
 from arbora.builtin_agents.catalog import BuiltinAgentSpec
 from arbora.core.capability_binding import CapabilityBinder, DeclarationSource
+from arbora.core.capability_definitions import class_capability
 
-__all__ = ["Offering", "capability_id", "offerings"]
-
-
-def capability_id(requirement: str) -> str:
-    """The capability id a connector declares for one requirement class."""
-    return requirement.replace("-", "_")
+__all__ = ["Offering", "offerings"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +37,7 @@ def offerings(
 
     def provided(requirement: str) -> bool:
         if requirement not in cache:
-            cache[requirement] = bool(binder.providers(capability_id(requirement)))
+            cache[requirement] = bool(binder.providers(class_capability(requirement)))
         return cache[requirement]
 
     result: dict[str, Offering] = {}

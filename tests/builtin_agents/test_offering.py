@@ -8,7 +8,8 @@ import pytest
 
 from arbora.api.ops import builtin_agents
 from arbora.builtin_agents import BUILTIN_AGENTS
-from arbora.core.builtin_offering import capability_id, offerings
+from arbora.core.builtin_offering import offerings
+from arbora.core.capability_definitions import CAPABILITY_CLASSES, class_capability
 from tests.builtin_agents.providers import context_providing, declarations_providing
 
 _OP: Any = builtin_agents.operations()[0]
@@ -51,8 +52,14 @@ def test_a_fleet_with_no_declarations_offers_nothing() -> None:
 
 @pytest.mark.spec("ARBORA-BUILTIN-R017")
 def test_the_class_names_the_capability_id_with_underscores() -> None:
-    assert capability_id("image-gen") == "image_gen"
-    assert capability_id("git") == "git"
+    assert class_capability("image-gen") == "image_gen"
+    assert class_capability("git") == "git"
+
+
+@pytest.mark.spec("ARBORA-BUILTIN-R017")
+def test_every_class_the_catalogue_requires_is_a_declared_capability_class() -> None:
+    required = {class_capability(c) for spec in BUILTIN_AGENTS for c in spec.requires}
+    assert required <= CAPABILITY_CLASSES
 
 
 @pytest.mark.spec("ARBORA-BUILTIN-R017")
