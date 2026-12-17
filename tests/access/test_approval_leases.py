@@ -102,12 +102,18 @@ def test_granted_probe_needs_a_consumed_unexpired_lease_of_the_same_digest(
 
     # Still pending: nothing is granted.
     assert policy.granted_approval_id(_held()) is None
-    approval_leases.decide_approval(engine, approval_id, "approved")
+    approval_leases.decide_approval(
+        engine, approval_id, "approved", approver="person:approver"
+    )
     assert leases.rows[approval_id]["status"] == "consumed"
     assert policy.granted_approval_id(_held()) == approval_id
     granted = policy.decide(_held())
     assert granted.decision == DECISION_ALLOW
     assert granted.approval_id == approval_id
+    # One approval authorises one execution: the replay is held for a new approval.
+    replay = policy.decide(_held())
+    assert replay.decision == DECISION_QUEUE
+    assert replay.approval_id != approval_id
 
     # Another request (other params, other digest) is not authorized by it.
     other = ActionRequest(
@@ -119,7 +125,7 @@ def test_granted_probe_needs_a_consumed_unexpired_lease_of_the_same_digest(
     issued_at = leases.rows[approval_id]["issued_at_ms"]
     assert approval_leases.granted_approval(engine, digest, now_ms=issued_at) == (
         approval_id
-    )
+    )  # a probe claims nothing
     expired_at = leases.rows[approval_id]["expires_at_ms"]
     assert approval_leases.granted_approval(engine, digest, now_ms=expired_at) is None
     leases.rows[approval_id]["status"] = "revoked"
@@ -241,3 +247,105 @@ async def test_fleet_list_and_grant_use_the_approval_leases(
     assert again.status_code == foreign.status_code == 409
     assert after == {"status": "success", "pending": []}
     assert {label for label, _ in engine.created.values()} == {"ActionDecision"}
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
+def test_an_approval_is_spent_once_even_when_two_callers_race(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    leases = SyncControlLeases()
+    engine = _Engine(leases)
+    policy = _policy(engine, monkeypatch)
+    approval_id = policy.decide(_held()).approval_id
+    approval_leases.decide_approval(
+        engine, approval_id, "approved", approver="person:a"
+    )
+    digest = _held().digest()
+    now = leases.rows[approval_id]["issued_at_ms"]
+    wins = [
+        approval_leases.granted_approval(engine, digest, now_ms=now, spend=True)
+        for _ in range(3)
+    ]
+    assert wins == [approval_id, None, None]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.9")
+def test_the_proposer_and_a_non_human_cannot_decide_an_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.access.approval import _VerifiedApprovalWriter
+    from arbora.security.actor_context import ActorContext, ActorType
+    from arbora.security.session import GraphSession, use_session
+
+    leases = SyncControlLeases(tenant="test")
+    engine = _Engine(leases)
+    proposed = ActionRequest(
+        kind="restart_service", target="svc-a", source="t", actor_id="owner"
+    )
+    approval_id = _policy(engine, monkeypatch).decide(proposed).approval_id
+    with pytest.raises(approval_leases.SelfApproval):
+        approval_leases.decide_approval(
+            engine, approval_id, "approved", approver="owner"
+        )
+    assert leases.rows[approval_id]["status"] == "active"
+    agent = GraphSession(
+        actor=ActorContext(
+            actor_id="agent:x",
+            actor_type=ActorType.AI_AGENT,
+            tenant_id="test",
+            authenticated=True,
+            roles=("kg:write",),
+        ),
+        tenant="test",
+        scopes=frozenset({"kg:write"}),
+    )
+    with use_session(agent):
+        writer = _VerifiedApprovalWriter(engine, agent, "kg:write")
+        with pytest.raises(approval_leases.SelfApproval):
+            writer.decide(approval_id, "approved")
+    assert leases.rows[approval_id]["status"] == "active"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.9")
+@pytest.mark.asyncio
+async def test_the_grant_route_refuses_a_proposer_deciding_its_own_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    from arbora.gateway.fleet import fleet_grant_approval
+    from arbora.mcp_server.composition import install_gateway_application
+    from arbora.mcp_server.host_context import compose_host_context
+    from arbora.security.session import use_session
+    from tests._support import FixedEngineHandles
+
+    leases = SyncControlLeases(tenant="test")
+    engine = _Engine(leases)
+    own = ActionRequest(
+        kind="restart_service", target="svc-a", source="t", actor_id="owner"
+    )
+    pending_id = _policy(engine, monkeypatch).decide(own).approval_id
+    host = compose_host_context(FixedEngineHandles(engine))
+    install_gateway_application(
+        gateway=host.gateway,
+        fleet=host.fleet,
+        approvals=host.policy.approvals,
+        engine_provider=host.engine.served,
+        caches=host.caches,
+    )
+    app = Starlette(
+        routes=[Route("/fleet/approvals/grant", fleet_grant_approval, methods=["POST"])]
+    )
+    app.state.host = host
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://host"
+    ) as client:
+        with use_session(_verified_session()):  # the actor "owner" is the proposer
+            refused = await client.post(
+                "/fleet/approvals/grant",
+                json={"job_id": pending_id, "decision": "approve"},
+            )
+    assert refused.status_code == 403
+    assert leases.rows[pending_id]["status"] == "active"

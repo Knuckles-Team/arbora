@@ -257,6 +257,7 @@ def _served_invocation(
             ),
             "fleet_virtual_catalog": host.fleet.virtual_catalog,
             "fleet_declarations": host.fleet.declarations,
+            "tool_declarations": host.fleet.declarations,
             "browser_control": partial(dispatch_browser_operation, host.browser),
             "current_plan_reader": NativeCurrentPlanReader(),
             "source_reader": NativeSourceReader(),

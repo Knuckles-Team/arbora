@@ -180,7 +180,7 @@ async def test_the_paper_door_is_paper_only_and_the_only_submit(
         # The real fleet.call applies the same guard before the child is reached.
         guard_child_call(params["server"], params["tool"], params["arguments"])
         venue.append(params["arguments"])
-        return {"value": {"order_id": "paper-1"}}
+        return {"value": {"order_id": "paper-1", "mode": "paper"}}
 
     monkeypatch.setattr(finance, "invoke_registered", fleet_call)
     params = {"account_id": "a1", "symbol": "X", "side": "buy", "qty": 1}

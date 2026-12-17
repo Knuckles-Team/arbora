@@ -77,9 +77,12 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def capturing(**kwargs: Any) -> Any:
         invocation = compose(**kwargs)
-        leases, journal = FixtureLeases(), FixtureJournal()
+        leases, journal = FixtureLeases(auto_approve=True), FixtureJournal()
+        from tests.api.test_invoke_contract import engine_gate
+
         services = dataclasses.replace(
             invocation.services,
+            gate_reader=engine_gate,
             plans=EgPlanStore(
                 SimpleNamespace(control_leases=leases),
                 lease_kind="fixture.plan",

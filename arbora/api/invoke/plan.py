@@ -17,6 +17,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
+from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
@@ -358,22 +359,36 @@ class EgPlanStore:
         """A plan the engine gated runs only after an approver approved its item."""
         grant = lease.get("grant")
         if not isinstance(grant, Mapping) or grant.get("gate_source") != "engine":
-            return None
+            # No gate came back: only a plan that cannot lose anything or move money
+            # continues. Irreversible loss and money need an approver's decision.
+            return OpError("APPROVAL_REQUIRED") if _needs_approval(binding) else None
         item = await self._leases.get(
             tenant=binding.tenant, lease_id=approval_id_for(plan_ref)
         )
-        if not isinstance(item, Mapping) or item.get("kind") != ACTION_APPROVAL_KIND:
-            return OpError("APPROVAL_REQUIRED")
-        status = item.get("status")
-        if status == "consumed":
-            return None
-        if status == "revoked":
-            return OpError("APPROVAL_DENIED")
-        deadline = min(
-            int(item.get("expires_at_ms", 0) or 0),
-            int(item.get("hard_expires_at_ms", 0) or 0),
-        )
-        return OpError("PLAN_EXPIRED" if now_ms >= deadline else "APPROVAL_REQUIRED")
+        return _item_refusal(item, now_ms)
+
+
+def _item_refusal(item: Any, now_ms: int) -> OpError | None:
+    """The refusal an approval item states: absent, pending, denied or expired."""
+    if not isinstance(item, Mapping) or item.get("kind") != ACTION_APPROVAL_KIND:
+        return OpError("APPROVAL_REQUIRED")
+    status = item.get("status")
+    if status == "consumed":
+        return None
+    if status == "revoked":
+        return OpError("APPROVAL_DENIED")
+    deadline = min(
+        int(item.get("expires_at_ms", 0) or 0),
+        int(item.get("hard_expires_at_ms", 0) or 0),
+    )
+    return OpError("PLAN_EXPIRED" if now_ms >= deadline else "APPROVAL_REQUIRED")
+
+
+def _needs_approval(binding: PlanBinding) -> bool:
+    """A plan that causes irreversible loss or moves money is never ungated."""
+    return binding.effect in {"destructive", "admin"} or (
+        binding.op_id in MONEY_OPERATIONS
+    )
 
 
 def _live_lease_refusal(lease: Any, lease_kind: str, now_ms: int) -> OpError | None:

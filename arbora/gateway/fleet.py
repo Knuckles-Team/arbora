@@ -403,6 +403,13 @@ async def fleet_approvals(request: Request) -> JSONResponse:
     return JSONResponse(payload)
 
 
+def _decision_status(exc: Exception) -> int:
+    """409 for a missing or decided approval, 403 for a refused approver, else 400."""
+    if isinstance(exc, LookupError):
+        return 409
+    return 403 if isinstance(exc, PermissionError) else 400
+
+
 async def fleet_grant_approval(request: Request) -> JSONResponse:
     """Atomically grant or deny one pending ``action.approval`` lease by id."""
 
@@ -433,13 +440,10 @@ async def fleet_grant_approval(request: Request) -> JSONResponse:
                     "result": result,
                 }
             )
-        except LookupError as exc:
+        except (LookupError, PermissionError, ValueError) as exc:
             return JSONResponse(
-                {"status": "error", "message": type(exc).__name__}, status_code=409
-            )
-        except ValueError as exc:
-            return JSONResponse(
-                {"status": "error", "message": type(exc).__name__}, status_code=400
+                {"status": "error", "message": type(exc).__name__},
+                status_code=_decision_status(exc),
             )
         except Exception as exc:
             logger.warning("gateway boundary failed", exc_info=True)

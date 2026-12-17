@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
@@ -11,6 +13,17 @@ from tests.api._lane_double import EngineDouble, context
 
 D = "a" * 64
 _PARAMS = {"proposal_id": "p1", "admission_digest": D, "approver_set_digest": "b" * 64}
+
+
+def _once() -> Any:
+    seen: set[str] = set()
+
+    def create(params: dict[str, Any]) -> bool:
+        fresh = params["node_id"] not in seen
+        seen.add(params["node_id"])
+        return fresh
+
+    return create
 
 
 @pytest.mark.spec("ARBORA-OPS-R070")
@@ -57,8 +70,9 @@ async def test_confirmation_binds_digest_and_refuses_stale(
         FinanceOrderReceiptGet={
             "receipt_id": "rcpt-1",
             "receipt_digest": D,
-            "receipt": {"proposal_id": "p1"},
-        }
+            "receipt": {"proposal_id": "p1", "proposer": "agent:one"},
+        },
+        CreateNodeIfAbsent=_once(),
     )
     ctx = context(client, monkeypatch)
     issued = await finance_orders.handle_order_proposal_confirm(ctx, _PARAMS, None)  # type: ignore[arg-type]
@@ -71,7 +85,12 @@ async def test_confirmation_binds_digest_and_refuses_stale(
     assert refused.value.code == "PLAN_STALE"
     # A refused confirmation issues no receipt and calls no provider: the only
     # engine call is the receipt read.
-    assert {method for method, *_ in client.sent} == {"FinanceOrderReceiptGet"}
+    sent = [method for method, *_ in client.sent]
+    assert sent == [
+        "FinanceOrderReceiptGet",
+        "CreateNodeIfAbsent",
+        "FinanceOrderReceiptGet",
+    ]
 
 
 @pytest.mark.spec("ARBORA-OPS-R070")
@@ -106,3 +125,79 @@ async def test_an_absent_unpromoted_or_foreign_proposal_answers_alike(
             )
         codes.add((refused.value.code, str(refused.value)))
     assert len(codes) == 1 and codes.pop()[0] == "ORDER_RECEIPT_NOT_FOUND"
+
+
+def _published(monkeypatch: pytest.MonkeyPatch) -> None:
+    import medulla.generated as generated
+
+    monkeypatch.setattr(finance_orders, "require_methods", lambda *_names: None)
+    monkeypatch.setattr(
+        generated,
+        "METHOD_IDS",
+        frozenset(generated.METHOD_IDS) | {"FinanceOrderReceiptGet"},
+    )
+
+    async def send(client, method, params, graph, **kw):
+        return await client._send(method, params, graph, **kw)
+
+    monkeypatch.setattr(generated, "send_by_id", send)
+
+
+def _receipt(proposer: str | None) -> dict[str, Any]:
+    held = {"proposal_id": "p1", **({"proposer": proposer} if proposer else {})}
+    return {"receipt_id": "rcpt-1", "receipt_digest": D, "receipt": held}
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R070")
+async def test_the_proposer_cannot_confirm_and_a_proposal_is_confirmed_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _published(monkeypatch)
+    own = EngineDouble(
+        FinanceOrderReceiptGet=_receipt("alice"), CreateNodeIfAbsent=_once()
+    )
+    with pytest.raises(OperationRefused) as refused:
+        await finance_orders.handle_order_proposal_confirm(
+            context(own, monkeypatch),
+            _PARAMS,
+            None,  # type: ignore[arg-type]
+        )
+    assert refused.value.code == "SELF_APPROVAL"
+    assert "CreateNodeIfAbsent" not in {m for m, *_ in own.sent}
+    unnamed = EngineDouble(
+        FinanceOrderReceiptGet=_receipt(None), CreateNodeIfAbsent=_once()
+    )
+    with pytest.raises(OperationRefused) as refused:
+        await finance_orders.handle_order_proposal_confirm(
+            context(unnamed, monkeypatch),
+            _PARAMS,
+            None,  # type: ignore[arg-type]
+        )
+    assert refused.value.code == "UNAVAILABLE"
+    engine = EngineDouble(
+        FinanceOrderReceiptGet=_receipt("agent:one"), CreateNodeIfAbsent=_once()
+    )
+    ctx = context(engine, monkeypatch)
+    first = await finance_orders.handle_order_proposal_confirm(ctx, _PARAMS, None)  # type: ignore[arg-type]
+    assert first["value"]["confirmed_by"] == "alice"
+    with pytest.raises(OperationRefused) as refused:
+        await finance_orders.handle_order_proposal_confirm(ctx, _PARAMS, None)  # type: ignore[arg-type]
+    assert refused.value.code == "PLAN_CONSUMED"
+
+
+@pytest.mark.spec("ARBORA-OPS-R070")
+def test_only_a_human_undelegated_caller_confirms() -> None:
+    (op,) = (
+        finance_orders.operations.__wrapped__()
+        if hasattr(finance_orders.operations, "__wrapped__")
+        else _spec_with_receipt()
+    )
+    assert op.principals.value == "human_undelegated"
+
+
+def _spec_with_receipt() -> tuple[Any, ...]:
+    from unittest import mock
+
+    with mock.patch.object(finance_orders, "receipt_published", return_value=True):
+        return finance_orders.operations()

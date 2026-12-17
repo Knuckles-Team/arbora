@@ -143,7 +143,7 @@ async def _count_step(
         raise _refuse("APPROVAL_REQUIRED", "run_stopped")
     runs = int(run.get("runs", 0))
     if runs >= limit:
-        raise _refuse("RUN_LIMIT_EXCEEDED", "the approved run limit is spent")
+        raise _refuse("RESOURCE_LIMIT", "the approved run limit is spent")
     moved = await engine_send(
         context,
         "CompareAndSetNodeFields",

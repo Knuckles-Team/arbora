@@ -152,7 +152,7 @@ async def test_the_run_limit_and_a_failed_health_check_stop_the_run(
     _graph, ctx = stack(monkeypatch)
     await admit(ctx)
     await admit(ctx)
-    assert (await refusal(admit(ctx)))[0] == "RUN_LIMIT_EXCEEDED"
+    assert (await refusal(admit(ctx)))[0] == "RESOURCE_LIMIT"
     # A failed health check stops the next step of a fresh run at its first failure.
     await admit(ctx, run_id="r2")
     failed = await door.handle_step_report(
@@ -193,3 +193,45 @@ def test_the_admission_operations_are_service_only_and_served() -> None:
     for op_id in ("approvals.step.admit", "approvals.step.report"):
         op = registry.get(op_id)
         assert op is not None and op.principals.value == "service_only"
+
+
+@pytest.mark.spec("ARBORA-OPS-R070.2")
+def test_the_tool_declarations_come_from_the_admitted_pack_annotations() -> None:
+    from medulla.generated.connector_pack import PackAnnotations, PackEntryKind
+
+    from arbora.fleet.declarations import Declarations, tool_effects
+
+    def entry(name: str, **hints: Any) -> Any:
+        return SimpleNamespace(
+            kind=PackEntryKind.TOOL,
+            name=name,
+            annotations=PackAnnotations(**hints) if hints else None,
+        )
+
+    entries = [
+        entry("hosts_list", read_only_hint=True),
+        entry("hosts_remove", destructive_hint=True),
+        entry("hosts_restart", destructive_hint=False, idempotent_hint=True),
+        entry("hosts_odd", read_only_hint=True, destructive_hint=True),
+        entry("hosts_bare"),
+        SimpleNamespace(kind=PackEntryKind.SKILL, name="guide", annotations=None),
+    ]
+    effects = tool_effects(entries)
+    assert (
+        effects
+        == {
+            "hosts_list": "read_only",
+            "hosts_remove": "irreversible",
+            "hosts_restart": "irreversible",  # the pack has no way to declare a recoverable one
+            "hosts_odd": "irreversible",
+            "hosts_bare": "irreversible",
+        }
+    )
+    declared = Declarations()
+    declared.remember_tool_effects("hosts", effects)
+    # An unadmitted pack declares nothing; once the engine admitted it, its tools do.
+    assert declared.effect_class("hosts", "hosts_list") is None
+    declared.remember_deployed("hosts", object())
+    assert declared.effect_class("hosts", "hosts_list") == "read_only"
+    assert declared.effect_class("hosts", "unknown") is None
+    assert declared.effect_class("other", "hosts_list") is None

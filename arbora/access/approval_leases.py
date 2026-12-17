@@ -27,6 +27,7 @@ __all__ = [
     "APPROVAL_ID_PREFIX",
     "APPROVAL_LIFETIME_MS",
     "ApprovalLeasesUnavailable",
+    "SelfApproval",
     "approval_lease_to_props",
     "decide_approval",
     "file_approval",
@@ -54,6 +55,10 @@ _LEASE_FIELDS = (
     "hard_expires_at_ms",
 )
 _TARGET_BY_DECISION = MappingProxyType({"approved": "consumed", "denied": "revoked"})
+
+
+class SelfApproval(PermissionError):
+    """The proposer, or a principal that is not a human, tried to decide an approval."""
 
 
 class ApprovalLeasesUnavailable(RuntimeError):
@@ -161,15 +166,53 @@ def file_approval(engine: Any, grant: Mapping[str, Any], *, now_ms: int) -> str:
     return lease_id
 
 
-def granted_approval(engine: Any, request_digest: str, *, now_ms: int) -> str | None:
-    """The id of a consumed, unexpired approval of exactly ``request_digest``."""
-    leases = _leases(engine)
-    for lease in _approvals(
-        leases, status="consumed", grant_match={"request_digest": request_digest}
-    ):
-        grant = lease.get("grant") or {}
-        if grant.get("request_digest") == request_digest and _unexpired(lease, now_ms):
-            return str(lease["lease_id"])
+def _spend(engine: Any, lease_id: str, request_digest: str, now_ms: int) -> bool:
+    """Claim the one execution an approval authorises; true for exactly one caller."""
+    from arbora.unique_records import create_record, has_record_writer
+
+    if not has_record_writer(engine):
+        return False
+    return create_record(
+        engine,
+        f"approval-spent:{lease_id}",
+        "ApprovalSpend",
+        {
+            "approval_id": lease_id,
+            "request_digest": request_digest,
+            "spent_at_ms": now_ms,
+        },
+    )
+
+
+def _live_grants(engine: Any, request_digest: str, now_ms: int) -> list[str]:
+    """Ids of the consumed, unexpired approvals of exactly ``request_digest``."""
+    found = _approvals(
+        _leases(engine),
+        status="consumed",
+        grant_match={"request_digest": request_digest},
+    )
+    return [
+        str(lease["lease_id"])
+        for lease in found
+        if (lease.get("grant") or {}).get("request_digest") == request_digest
+        and _unexpired(lease, now_ms)
+    ]
+
+
+def granted_approval(
+    engine: Any, request_digest: str, *, now_ms: int, spend: bool = False
+) -> str | None:
+    """The id of a consumed, unexpired approval of exactly ``request_digest``.
+
+    One approval authorises one execution: with ``spend`` the approval is claimed
+    atomically, so a replay finds none and the request is held for a new approval.
+    A probe (``spend`` false) claims nothing and reports the approval whether or not
+    it was already spent. An engine with no atomic create claims nothing and so
+    grants nothing.
+    """
+    for lease_id in _live_grants(engine, request_digest, now_ms):
+        if not spend or _spend(engine, lease_id, request_digest, now_ms):
+            return lease_id
     return None
 
 
@@ -179,13 +222,29 @@ def pending_approvals(engine: Any, *, limit: int = 200) -> list[dict[str, Any]]:
     return [approval_lease_to_props(lease) for lease in pending[:limit]]
 
 
-def decide_approval(engine: Any, approval_id: str, decision: str) -> None:
+def _decidable(leases: Any, approval_id: str, approver: str) -> Mapping[str, Any]:
+    """The pending approval lease, once the approver may decide it."""
+    lease = leases.get(tenant=leases.tenant, lease_id=approval_id)
+    if not isinstance(lease, Mapping) or lease.get("kind") != ACTION_APPROVAL_KIND:
+        raise LookupError("action approval is unavailable")
+    if lease.get("status") != "active":
+        raise LookupError("action approval is no longer pending")
+    proposer = (lease.get("grant") or {}).get("proposer")
+    if not approver or (proposer and proposer == approver):
+        raise SelfApproval("a proposer cannot decide its own approval")
+    return lease
+
+
+def decide_approval(
+    engine: Any, approval_id: str, decision: str, *, approver: str
+) -> None:
     """Approve (``consumed``) or deny (``revoked``) one pending approval.
 
     Raises:
         ValueError: not an approval id, or not ``approved``/``denied``.
         LookupError: missing, another kind, no longer pending, or the
             transition did not apply.
+        SelfApproval: the approver is the proposer, or no approver is named.
     """
     if not str(approval_id).startswith(APPROVAL_ID_PREFIX):
         raise ValueError("approval_id must identify an action approval")
@@ -193,11 +252,7 @@ def decide_approval(engine: Any, approval_id: str, decision: str) -> None:
     if target is None:
         raise ValueError("decision must be approved or denied")
     leases = _leases(engine)
-    lease = leases.get(tenant=leases.tenant, lease_id=str(approval_id))
-    if not isinstance(lease, Mapping) or lease.get("kind") != ACTION_APPROVAL_KIND:
-        raise LookupError("action approval is unavailable")
-    if lease.get("status") != "active":
-        raise LookupError("action approval is no longer pending")
+    lease = _decidable(leases, str(approval_id), approver)
     answer = leases.transition(
         tenant=leases.tenant,
         lease_id=str(approval_id),
