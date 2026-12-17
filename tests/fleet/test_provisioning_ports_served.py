@@ -21,6 +21,7 @@ from arbora.fleet.scaling.scaling_intent_reconciler import (
 )
 from arbora.mcp_server.served_invocation import _with_provisioning_ports
 from tests.fleet.scaling.test_scaling_intent_reconciler import INTENT, NOW, TARGET
+from tests.inventory import _declared
 
 OPERATOR = SimpleNamespace(effective_scopes=frozenset({"mcp:delegate"}))
 
@@ -46,7 +47,13 @@ class FakeGateway:
 
 
 def _context(gateway: FakeGateway, **services: Any) -> Any:
-    bindings = _with_provisioning_ports({"fleet_gateway": gateway, **services})
+    bindings = _with_provisioning_ports(
+        {
+            "fleet_gateway": gateway,
+            "fleet_declarations": _declared.declarations(["container-manager-mcp"]),
+            **services,
+        }
+    )
     assert bindings is not None
     return SimpleNamespace(
         caller=OPERATOR,

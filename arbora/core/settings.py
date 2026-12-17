@@ -679,24 +679,14 @@ class ArboraConfig(BaseModel):
         description="How long an uploaded media reference stays valid, in seconds.",
     )
     mcp_always_load: list[str] = Field(
-        default_factory=lambda: [
-            "tunnel-manager-mcp",
-            "systems-manager-mcp",
-            "repository-manager-mcp",
-            "container-manager-mcp",
-        ],
+        default_factory=list,
         alias="MCP_ALWAYS_LOAD",
-        description="Fleet servers mounted EAGERLY on a session's first contact with arbora, before any ``find_tools`` round trip (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). Core operational capability should not cost a discovery hop. The motivating reason is concrete: semantic ``find_tools`` ranking...",
+        description="Fleet servers mounted EAGERLY on a session's first contact with arbora, before any ``find_tools`` round trip (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). Empty by default: an operator names the servers (or ``server:tool`` entries) to load eagerly. The motivating reason is concrete: semantic ``find_tools`` ranking...",
     )
     mcp_always_load_tools: list[str] = Field(
-        default_factory=lambda: [
-            "github-mcp:github_issues",
-            "github-mcp:github_pulls",
-            "gitlab-mcp:gitlab_issues",
-            "gitlab-mcp:gitlab_merge_requests",
-        ],
+        default_factory=list,
         alias="MCP_ALWAYS_LOAD_TOOLS",
-        description="INDIVIDUAL fleet tools mounted eagerly, for servers too large to mount whole (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). ``MCP_ALWAYS_LOAD`` exposes a server's entire condensed surface. Some servers are far too large for that — ``github-mcp`` and ``gitlab-mcp`` carry dozens of tools, and...",
+        description="INDIVIDUAL fleet tools mounted eagerly, for servers too large to mount whole (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). ``MCP_ALWAYS_LOAD`` exposes a server's entire condensed surface. Some servers are far too large for that — a forge connector carries dozens of tools, and...",
     )
     fleet_pinned_cap: int = Field(
         default=32,
@@ -785,6 +775,11 @@ class ArboraConfig(BaseModel):
         default_factory=lambda: {},
         alias="MCP_FLEET_SECRET_REFS",
         description="Neutral MCP fleet alias to runtime secret-reference mapping. Persistent child catalogs retain ``env://ALIAS`` values. At the child boundary, a directly projected alias wins; this mapping is consulted only when that alias is unavailable. Values must be ``env://``, ``vault://``, or ``secret://``...",
+    )
+    capability_providers: dict[str, str] = Field(
+        default_factory=lambda: {},
+        alias="CAPABILITY_PROVIDERS",
+        description='The operator\'s chosen provider server per sensitive capability (ARBORA-FLEET-R126), for example ``{"secrets.set": "<server>"}``. A capability that writes, moves money or carries a credential never binds by a connector\'s own priority: one admitted provider binds; several answer AMBIGUOUS_PROVIDER until a choice is set here. A choice naming a connector that is removed or not admitted is ignored.',
     )
     mcp_http_allowed_private_hosts: list[str] = Field(
         default_factory=lambda: [],

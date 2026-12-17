@@ -44,6 +44,7 @@ from arbora.harness_plugins.layers import (
     LayerRefused,
     door_url,
     file_layers,
+    groups_off,
     resolve,
     served_layers,
 )
@@ -287,6 +288,7 @@ def build(
             prof,
             base_url=_door_base(args, endpoint),
             door_url=door_url(layers),
+            groups_off=groups_off(layers),
             skills=[*config.skills, *(getattr(args, "skill", None) or [])],
             agents=_agents(inst.config_path()),
             skill_roots=roots,

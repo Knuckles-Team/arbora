@@ -12,28 +12,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-#: The venue connector server and the read tools it publishes through the fleet.
-VENUE_SERVER = "emerald-exchange"
-BINDING_TOOL = "emerald_exchange_account_binding"
-TOOLS: Mapping[str, str] = MappingProxyType(
-    {
-        "list_markets": "emerald_exchange_list_markets",
-        "search_markets": "emerald_exchange_search_markets",
-        "get_market": "emerald_exchange_get_market",
-        "list_events": "emerald_exchange_list_events",
-        "search_events": "emerald_exchange_search_events",
-        "get_event": "emerald_exchange_get_event",
-        "list_orders": "emerald_exchange_list_orders",
-        "search_orders": "emerald_exchange_search_orders",
-        "get_order": "emerald_exchange_get_order",
-        "list_ledger": "emerald_exchange_list_ledger",
-    }
-)
+from arbora.api.domain.finance.venue_capabilities import ACCOUNT_BINDING, READS
 
 
 class ReadRequest(BaseModel):
@@ -99,15 +82,13 @@ def _arguments(request: ReadRequest) -> dict[str, Any]:
 class FleetFinanceReadPort:
     """The port over the governed fleet call of the venue connector."""
 
-    async def _call(self, context: Any, tool: str, arguments: dict[str, Any]) -> Any:
+    async def _call(
+        self, context: Any, capability: str, arguments: dict[str, Any]
+    ) -> Any:
         from arbora.api.invoke.pipeline import OperationRefused
-        from arbora.api.ops.nested_invoke import invoke_registered
+        from arbora.api.ops.nested_invoke import invoke_capability
 
-        reply = await invoke_registered(
-            context,
-            "fleet.call",
-            {"server": VENUE_SERVER, "tool": tool, "arguments": arguments},
-        )
+        _binding, reply = await invoke_capability(context, capability, arguments)
         value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
         if isinstance(value, str):
             try:
@@ -121,7 +102,7 @@ class FleetFinanceReadPort:
         return value
 
     async def account_binding(self, context: Any, tenant: str) -> str | None:
-        answer = await self._call(context, BINDING_TOOL, {})
+        answer = await self._call(context, ACCOUNT_BINDING, {})
         account = answer.get("account")
         if answer.get("verified") is True and isinstance(account, str) and account:
             return account
@@ -144,7 +125,7 @@ class FleetFinanceReadPort:
         ],
         request: ReadRequest,
     ) -> Answer:
-        return await self._call(context, TOOLS[method], _arguments(request))
+        return await self._call(context, READS[method], _arguments(request))
 
     async def list_markets(self, context: Any, request: ReadRequest) -> Answer:
         return await self._read(context, "list_markets", request)

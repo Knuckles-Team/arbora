@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import arbora
+from arbora.core import always_on
 
 ENDPOINT = "https://door.example.test"
 
@@ -41,7 +42,7 @@ def write_skill(root: Path, name: str, body: str = "Use the door.") -> Path:
 @pytest.fixture
 def skill_root(tmp_path: Path) -> Path:
     root = tmp_path / "content" / "skills"
-    for name in ("canopy", "session-handoff", "extra-skill"):
+    for name in (*always_on.names(), "session-handoff", "extra-skill"):
         write_skill(root, name)
     return root
 
@@ -65,3 +66,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skill_root: Path) -> P
     monkeypatch.setenv("ARBORA_PLUGIN_FILE_STORE", "1")
     monkeypatch.chdir(root)
     return root
+
+
+def always_on_skill_files() -> list[str]:
+    """The ``SKILL.md`` path of every always-on skill inside a bundle, sorted."""
+    return [f"skills/{n}/SKILL.md" for n in sorted(always_on.names())]

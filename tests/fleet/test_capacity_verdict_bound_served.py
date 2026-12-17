@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from arbora.api.domain.fleet.error_budget import ThrottleDecision, ThrottleMode
+from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.served_invocation import _with_capacity
 from tests.fleet._capacity_support import PARTITION, FakePort, controller, fill
 
@@ -66,7 +67,12 @@ def _engine(monkeypatch: pytest.MonkeyPatch, option: str, asked: list[Any]) -> N
 def _bound(pins: Any) -> dict[str, Any]:
     session = lambda: SimpleNamespace(actor=SimpleNamespace(actor_id=PRINCIPAL))  # noqa: E731
     bindings, _ = _with_capacity(
-        {"task_plan_schema_pins": pins}, Pool(), "graph", lambda t: object(), session
+        {"task_plan_schema_pins": pins},
+        Pool(),
+        "graph",
+        lambda t: object(),
+        session,
+        RuntimeConfig(),
     )
     return dict(bindings)
 

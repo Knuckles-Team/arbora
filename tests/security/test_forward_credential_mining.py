@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from arbora import fleet_tool_call
+from arbora.core.capability_binding import Binding
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.backing.tools import mining_tools
 from arbora.security import delegated_auth
@@ -31,7 +32,9 @@ def delegate(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """Capture the credential the real call path attaches, opening no connection."""
     seen: list[Any] = []
 
-    async def gated(client, tool, arguments, label, timeout, credential=None):
+    async def gated(
+        client, tool, arguments, label, timeout, credential=None, policy=None
+    ):
         seen.append(credential)
         return {"result": {}}
 
@@ -47,7 +50,18 @@ def delegate(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 def _call(config: Any) -> Any:
     token = set_actor(ACTOR)
     try:
-        return mining_tools._deep_call_delegate("deep_forecast", {"algo": "x"}, config)
+        return mining_tools._deep_call_delegate(
+            "deep_forecast",
+            {"algo": "x"},
+            Binding(
+                "mining.deep_train_predict",
+                "train-fixture-mcp",
+                "deep_train_predict",
+                {},
+                {},
+            ),
+            config,
+        )
     finally:
         reset_actor(token)
 

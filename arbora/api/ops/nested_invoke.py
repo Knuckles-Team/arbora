@@ -11,10 +11,37 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.invoke.pipeline import OperationRefused, invoke
 from arbora.api.ops.engine_calls import unavailable
 from arbora.api.registry import OpSpec, Surface
+from arbora.core.capability_binding import Binding
 from arbora.security.operation_result import OpError
+
+
+async def invoke_capability(
+    context: Any,
+    capability: str,
+    arguments: Mapping[str, Any],
+    invoke: Callable[..., Any] | None = None,
+) -> tuple[Binding, Any]:
+    """Run ``fleet.call`` on the best provider of ``capability`` (ARBORA-FLEET-R121).
+
+    The provider's declaration names the tool and maps the core argument names;
+    a capability nobody provides is the typed ``CAPABILITY_UNAVAILABLE``. ``invoke``
+    replaces the nested invocation, for a caller that binds its own.
+    """
+    binding = (await capability_providers(context, capability))[0]
+    reply = await (invoke or invoke_registered)(
+        context,
+        "fleet.call",
+        {
+            "server": binding.server,
+            "tool": binding.tool,
+            "arguments": binding.call_arguments(arguments),
+        },
+    )
+    return binding, reply
 
 
 def registered(context: Any, op_id: str) -> OpSpec | None:

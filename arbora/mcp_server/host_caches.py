@@ -45,6 +45,7 @@ class ToolTable(MutableMapping[str, Any]):
         "_tools",
         "_verbs",
         "authority",
+        "declarations",
         "routes",
         "verbs",
     )
@@ -53,6 +54,9 @@ class ToolTable(MutableMapping[str, Any]):
         #: The process authority every dispatch through this table runs under
         #: (ARBORA-HOST-R039.9); it is the host's ``authority`` field.
         self.authority = authority
+        #: The fleet's captured connector declarations (ARBORA-FLEET-R121), set by
+        #: the host composition; ``None`` until a fleet exists.
+        self.declarations: Any = None
         self._lock = threading.RLock()
         self._tools: dict[str, Any] = {}
         self._complete: frozenset[str] = frozenset()

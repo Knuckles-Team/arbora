@@ -1,13 +1,13 @@
 # Seam: engine capacity decisions served to the host
 
 Provider: medulla MEDULLA-DECISION-ENGINE-R825
-Provider: medulla MEDULLA-DECISION-ENGINE-R904
+Provider: medulla MEDULLA-DECISION-ENGINE-R905
 Consumer: arbora ARBORA-CAPACITY-R752
 Consumer: arbora ARBORA-CAPACITY-R750.756
 
 ## Wire shape
 
-The engine decides capacity; the host applies it. For per-model concurrency (`ARBORA-CAPACITY-R752`), `ModelCapacityGate` asks `Decide` with `model_capacity` for each model endpoint and applies the returned `effective_limit`, breaker state and granted group slots; with no decision the fallback limit is 1. For fleet admission (`ARBORA-CAPACITY-R750.756`), the reservation transport of `ARBORA-CAPACITY-R750.755` carries the admission request (model endpoint, concurrent-agent limit, reserved chat share) and the engine answers admit, queue or refuse (`MEDULLA-DECISION-ENGINE-R904`). arbora holds no AIMD or admission constants of its own.
+The engine decides capacity; the host applies it. For per-model concurrency (`ARBORA-CAPACITY-R752`), `ModelCapacityGate` asks `Decide` with `model_capacity` for each model endpoint and applies the returned `effective_limit`, breaker state and granted group slots; with no decision the fallback limit is 1. For fleet admission (`ARBORA-CAPACITY-R750.756`), the reservation transport of `ARBORA-CAPACITY-R750.755` carries the admission request (model endpoint, the endpoint's configured concurrent-agent limit, reserved chat share, agent class) and the engine answers admit, queue or refuse (`MEDULLA-DECISION-ENGINE-R905`). arbora holds no AIMD or admission constants of its own.
 
 ## Refusal codes
 

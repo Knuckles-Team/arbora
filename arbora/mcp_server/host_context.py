@@ -20,6 +20,7 @@ from arbora.agent_runs import AgentRunPort
 from arbora.api.domain.agent_host.host_port_adapters import HostPortsSlot
 from arbora.browser_control.browser_state import BrowserState
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.connector_prompt import connector_system_prompt
 from arbora.fleet.state import FleetState
 from arbora.gateway.state import GatewayState
 from arbora.mcp_server.host_caches import HostCaches, ToolTable, build_host_caches
@@ -131,10 +132,17 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
         decision_principal=decide.principal,
         ports=ports,
         executor=run_port,
+        connector_prompt=connector_system_prompt,
         config=config,
         modality=default_normalizer(fleet=NativeIntentFleet(caches.tools.verbs)),
     )
     fleet = FleetState(config=caches.tools.authority.config)
+    caches.tools.declarations = fleet.declarations
+    fleet.declarations.operator_choices = lambda: config.capability_providers
+    from arbora.core.environment import bind_connector_prefixes
+    from arbora.gateway.config import declared_env_prefixes
+
+    bind_connector_prefixes(lambda: declared_env_prefixes(fleet.declarations))
     gateway = GatewayState()
     from functools import partial
 

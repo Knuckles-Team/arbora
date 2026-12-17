@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
@@ -80,10 +80,19 @@ def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
 class Declarations:
     """The latest captured declaration per connector, for one fleet (ARBORA-HOST-R039.2)."""
 
-    __slots__ = ("_declarations", "_deployed", "_lock", "_tool_effects")
+    __slots__ = (
+        "_declarations",
+        "_deployed",
+        "_lock",
+        "_tool_effects",
+        "operator_choices",
+    )
 
     def __init__(self) -> None:
         self._tool_effects: dict[str, dict[str, str]] = {}
+        #: The operator's chosen provider per sensitive capability (ARBORA-FLEET-R126);
+        #: composition sets it to read ``capability_providers`` from the live config.
+        self.operator_choices: Callable[[], Mapping[str, str]] = dict
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
         self._lock = threading.Lock()
@@ -123,10 +132,26 @@ class Declarations:
         with self._lock:
             self._deployed[connector] = deployed
 
+    def forget(self, connector: str) -> None:
+        """Drop everything held for a removed connector: its declaration and its pack.
+
+        ARBORA-FLEET-R123. Nothing else is touched, so the other connectors keep
+        serving; a capability only that connector provided answers the typed
+        ``NO_PROVIDER`` from then on.
+        """
+        with self._lock:
+            self._declarations.pop(connector, None)
+            self._deployed.pop(connector, None)
+
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""
         with self._lock:
             return self._deployed.get(connector)
+
+    def connectors(self) -> tuple[str, ...]:
+        """The connectors whose declaration is held now, by name."""
+        with self._lock:
+            return tuple(sorted(self._declarations))
 
     def declaration_of(self, connector: str) -> Mapping[str, Any] | None:
         with self._lock:

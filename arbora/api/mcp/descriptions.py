@@ -110,9 +110,13 @@ DESCRIPTIONS = MappingProxyType(
 
 def instructions(registry_digest: str) -> str:
     """The server instructions: the surface in one sentence, then the refresh key."""
+    from arbora.core import always_on
+
     return (
         "Call find first: it returns each match with a copyable example call. "
         "Then ask, why, write, act or manage with op and nested params. "
+        f"Load these skills first: {', '.join(always_on.names())}; "
+        "every other skill is found with find. "
         f"registry_digest={registry_digest}"
     )
 

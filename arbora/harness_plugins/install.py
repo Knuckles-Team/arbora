@@ -22,9 +22,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core import always_on
 from arbora.core.environment import read_env
 from arbora.core.harness_profiles import HarnessProfile
-from arbora.harness_plugins.compose import DOOR_SKILLS, PLUGIN_NAME
+from arbora.harness_plugins.compose import PLUGIN_NAME
 
 MARKETPLACE = "arbora-local"
 BUNDLE_COMMAND = "arbora plugin bundle --harness claude-code --print-path"
@@ -216,7 +217,7 @@ def find_duplicate_doors(
                 )
             )
     for rel in profile.skill_dirs:
-        for skill in DOOR_SKILLS:
+        for skill in always_on.names():
             link = home / rel / skill
             if link.is_symlink() or link.exists():
                 doors.append(

@@ -1,0 +1,113 @@
+"""The transport arbora opens to a registered external server (ARBORA-FLEET-R101.5, R101.8).
+
+An external server receives only the credential its registration declares.
+It never gets an arbora service credential or a caller token, and a redirect is
+never followed, so a declared header cannot reach another host. The private
+hosts it may reach are the ones its own registration approved, never a
+process-wide setting.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from arbora.fleet.server_class import closed_environment
+from arbora.fleet.server_registry import ServerRegistration
+
+__all__ = ["declared_headers", "external_transport"]
+
+
+def declared_headers(registration: ServerRegistration, config: Any) -> dict[str, str]:
+    """The header the registration declares, its secret reference resolved now."""
+    from arbora.fleet.child_transport import resolve_runtime_value
+
+    cfg = registration.child_config()
+    return {
+        name: resolve_runtime_value(value, sensitive=True, config=config)
+        for name, value in (cfg.get("headers") or {}).items()
+    }
+
+
+def _timeout(value: Any) -> Any:
+    """The SDK hands over its own timeout type; this client takes the HTTP library's."""
+    import httpx
+
+    if value is None:
+        return 30.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    return httpx.Timeout(
+        connect=getattr(value, "connect", 30.0),
+        read=getattr(value, "read", 300.0),
+        write=getattr(value, "write", 30.0),
+        pool=getattr(value, "pool", 30.0),
+    )
+
+
+def _client_factory(registration: ServerRegistration) -> Any:
+    from arbora.core.transport import create_async_http_client
+
+    hosts = list(registration.allowed_private_hosts)
+
+    def factory(
+        headers: dict[str, str] | None = None,
+        timeout: Any = None,
+        auth: Any = None,
+        **_ignored: Any,
+    ) -> Any:
+        return create_async_http_client(
+            timeout=_timeout(timeout),
+            headers=headers,
+            auth=auth,
+            trust_env=False,
+            follow_redirects=False,
+            pin_egress=True,
+            allowed_private_hosts=hosts,
+        )
+
+    return factory
+
+
+@asynccontextmanager
+async def external_transport(
+    registration: ServerRegistration, *, config: Any
+) -> AsyncIterator[Any]:
+    """A fastmcp transport for one external server; closes its private home on exit."""
+    from fastmcp.client.transports import (
+        SSETransport,
+        StdioTransport,
+        StreamableHttpTransport,
+    )
+
+    if registration.transport == "stdio":
+        from arbora.core.environment import inherited_environment
+        from arbora.fleet.child_transport import (
+            ChildTransport,
+            _provider_child_sandbox_environment,
+        )
+
+        async with contextlib.AsyncExitStack() as stack:
+            declared: dict[str, str] = {}
+            for key, value in registration.env.items():
+                ChildTransport._apply_one_configured_env_var(
+                    declared, key, value, set(), set(), config
+                )
+            env = closed_environment(
+                declared,
+                _provider_child_sandbox_environment(stack),
+                str(inherited_environment().get("PATH") or "/usr/bin:/bin"),
+            )
+            yield StdioTransport(
+                registration.command,
+                list(registration.args),
+                env=env,
+                keep_alive=False,
+            )
+        return
+    headers = declared_headers(registration, config)
+    factory = _client_factory(registration)
+    cls = SSETransport if registration.transport == "sse" else StreamableHttpTransport
+    yield cls(registration.url, headers=headers or None, httpx_client_factory=factory)

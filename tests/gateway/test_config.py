@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from arbora.api.domain.fleet.conformance import DeployedPack
+from arbora.fleet.declarations import Declarations
 from arbora.gateway.config import ConfigManager
 from arbora.gateway.models import (
     DashboardLayout,
@@ -45,6 +47,38 @@ def test_config_manager_load_save(tmp_path):
     assert loaded_layout.groups[0].services[0].id == "test-service"
 
 
+def _cards(admitted: bool = True) -> Declarations:
+    """The dashboard card a connector declares at ``connector://resources``."""
+    held = Declarations()
+    held.remember(
+        "portainer-agent",
+        {
+            "dashboard": {
+                "widget_type": "portainer",
+                "name": "Portainer",
+                "category": "Infrastructure",
+                "icon": "container",
+                "env_prefix": "PORTAINER",
+            }
+        },
+    )
+    if admitted:
+        held.remember_deployed("portainer-agent", DeployedPack(1, "a" * 64, {}))
+    return held
+
+
+@pytest.mark.spec("ARBORA-FLEET-R122")
+def test_a_connector_without_an_admitted_card_has_no_widget(tmp_path, monkeypatch):
+    mcp_config = tmp_path / "mcp_config.json"
+    mcp_config.write_text(
+        json.dumps({"mcpServers": {"portainer-agent": {"command": "uv", "env": {}}}})
+    )
+    monkeypatch.setattr("arbora.gateway.config.mcp_config_path", lambda: mcp_config)
+    for held in (None, Declarations(), _cards(admitted=False)):
+        mgr = ConfigManager(config_path=tmp_path / "none.yaml", declarations=held)
+        assert mgr.load().groups == []
+
+
 def test_auto_discover(tmp_path, monkeypatch):
     mcp_config = tmp_path / "mcp_config.json"
     mcp_config.write_text(
@@ -68,7 +102,7 @@ def test_auto_discover(tmp_path, monkeypatch):
         lambda: tmp_path / "services.yaml",
     )
 
-    mgr = ConfigManager(config_path=tmp_path / "services.yaml")
+    mgr = ConfigManager(config_path=tmp_path / "services.yaml", declarations=_cards())
     layout = mgr.load()
 
     assert len(layout.groups) == 1
@@ -95,7 +129,7 @@ def test_dashboard_discovers_from_active_arbora_config(tmp_path, monkeypatch):
     monkeypatch.setenv("ARBORA_CONFIG_DIR", str(active))
     monkeypatch.setenv("MERISTEM_CONFIG_DIR", str(tmp_path / "legacy"))
 
-    layout = ConfigManager().load()
+    layout = ConfigManager(declarations=_cards()).load()
 
     assert layout.groups[0].services[0].id == "portainer-agent"
     assert layout.groups[0].services[0].url == "https://portainer.example.test"

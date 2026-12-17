@@ -39,7 +39,10 @@ async def _run(
 @pytest.mark.spec("ARBORA-OPS-R067.1")
 def test_params_and_result_round_trip() -> None:
     params = research.ResearchWebParams(
-        query="q", urls=("https://a.example/x",), max_pages=32, backend="archivebox"
+        query="q",
+        urls=("https://a.example/x",),
+        max_pages=32,
+        backend=fakes.ARCHIVEBOX_SERVER,
     )
     again = research.ResearchWebParams.model_validate(params.model_dump())
     assert again == params and again.deadline_s == 60
@@ -93,7 +96,7 @@ def _assert_documents(value: dict[str, Any], ingest: Any, engine: Any) -> None:
     assert all(d["chunks"] == 3 and len(d["citations"]) == 3 for d in docs)
     citation = docs[0]["citations"][0]
     assert citation["url"] == "https://a.example/pdb"
-    assert citation["rank"] == 1 and citation["backend"] == "webarchiver"
+    assert citation["rank"] == 1 and citation["backend"] == fakes.WEBARCHIVER_SERVER
     assert citation["query"] == "kubernetes pod disruption budget"
     assert {"retrieved_at", "content_digest"} <= set(citation)
     # The engine, not arbora, picked the pages: the candidates went out unranked.
@@ -126,7 +129,7 @@ async def test_deadline_returns_partial_or_enriching(
             self, caller: Any, server: str, tool: str, arguments: Any, **kw: Any
         ) -> Any:
             answer = await super().call(caller, server, tool, arguments, **kw)
-            if tool == research.WEB_EXTRACT:
+            if tool == fakes.WEB_EXTRACT:
                 clock[0] += 100.0
             return answer
 
@@ -147,7 +150,7 @@ async def test_deadline_returns_partial_or_enriching(
     partial, _, _ = await _run(monkeypatch, fleet, max_pages=2, deadline_s=60)
     assert partial["state"] == "partial" and partial["documents"] == []
     assert {s["reason"] for s in partial["skipped"]} == {"deadline"}
-    assert not [c for c in fleet.calls if c[1] == research.WEB_EXTRACT]
+    assert not [c for c in fleet.calls if c[1] == fakes.WEB_EXTRACT]
 
 
 @pytest.mark.spec("ARBORA-OPS-R067.2")
@@ -215,7 +218,7 @@ async def test_research_web_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("expected a refusal")
 
     def fetched(fleet: FakeFleet) -> list[str]:
-        return [t for _s, t, _a in fleet.calls if t == research.WEB_EXTRACT]
+        return [t for _s, t, _a in fleet.calls if t == fakes.WEB_EXTRACT]
 
     # A caller without ingest:write.
     exc, fleet, ingest = await attempt(FakeFleet(), scopes=frozenset({"mcp:delegate"}))
@@ -251,7 +254,8 @@ async def test_research_web_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
             context, {**research_params(), "backend": "wget"}, research_op()
         )
     assert bad.value.code == "INVALID_ARGUMENT" and bad.value.details == {
-        "field": "backend"
+        "field": "backend",
+        "providers": sorted([fakes.ARCHIVEBOX_SERVER, fakes.WEBARCHIVER_SERVER]),
     }
 
 
@@ -274,7 +278,9 @@ async def test_trace_names_decision_and_backends(
     assert evidence["query_digest"] == hashlib.sha256(subject.encode()).hexdigest()
     assert evidence["decision_id"] == value["decision_id"] != ""
     assert evidence["work_item_id"] == "wi-1"
-    assert evidence["backends"] == "archivebox,webarchiver"
+    assert (
+        evidence["backends"] == f"{fakes.ARCHIVEBOX_SERVER},{fakes.WEBARCHIVER_SERVER}"
+    )
     assert evidence["fallback_count"] == "1"
     assert evidence["document_ids"] == ",".join(
         d["document_id"] for d in value["documents"]
@@ -325,10 +331,10 @@ async def test_the_writer_commits_pages_under_the_registered_contract(
     monkeypatch.setattr("scion_sdk.ingest.KnowledgeIngest", Ingest)
     declarations = Declarations()
     declarations.remember_deployed(
-        research.WEBARCHIVER_SERVER, DeployedPack(7, "a" * 64, {})
+        fakes.WEBARCHIVER_SERVER, DeployedPack(7, "a" * 64, {})
     )
     declarations.remember_deployed(
-        research.ARCHIVEBOX_SERVER, DeployedPack(9, "b" * 64, {})
+        fakes.ARCHIVEBOX_SERVER, DeployedPack(9, "b" * 64, {})
     )
     writer = research.SourceIngestWriter(object(), declarations)
 
@@ -349,20 +355,22 @@ async def test_the_writer_commits_pages_under_the_registered_contract(
             document_id=f"web:{backend}", page=page, hit=hit
         )
 
-    receipt = await writer.commit([page_doc("webarchiver"), page_doc("archivebox")])
+    receipt = await writer.commit(
+        [page_doc(fakes.WEBARCHIVER_SERVER), page_doc(fakes.ARCHIVEBOX_SERVER)]
+    )
     assert receipt == {"affected": 2, "relationships": 0}
     by_connector = {binding.connector: binding for binding, _ in submitted}
     assert set(by_connector) == {
-        research.WEBARCHIVER_SERVER,
-        research.ARCHIVEBOX_SERVER,
+        fakes.WEBARCHIVER_SERVER,
+        fakes.ARCHIVEBOX_SERVER,
     }
-    web = by_connector[research.WEBARCHIVER_SERVER]
+    web = by_connector[fakes.WEBARCHIVER_SERVER]
     assert web.stream == research.PAGE_STREAM
-    assert web.contract_iri == f"contract:{research.WEBARCHIVER_SERVER}"
+    assert web.contract_iri == f"contract:{fakes.WEBARCHIVER_SERVER}"
     assert web.contract_digest == "a" * 64
     assert web.contract_revision == "7"
-    box = by_connector[research.ARCHIVEBOX_SERVER]
-    assert box.contract_iri == f"contract:{research.ARCHIVEBOX_SERVER}"
+    box = by_connector[fakes.ARCHIVEBOX_SERVER]
+    assert box.contract_iri == f"contract:{fakes.ARCHIVEBOX_SERVER}"
     assert box.contract_digest == "b" * 64
     assert box.contract_revision == "9"
     assert all(changes.documents for _, changes in submitted)

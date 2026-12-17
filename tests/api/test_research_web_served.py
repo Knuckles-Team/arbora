@@ -57,7 +57,7 @@ async def test_research_web_default_archivebox_and_fallback(
     runs: dict[str, list[dict[str, Any]]] = {}
     cases = {
         "default": ({}, FakeFleet()),
-        "archivebox": ({"backend": "archivebox"}, FakeFleet()),
+        "archivebox": ({"backend": fakes.ARCHIVEBOX_SERVER}, FakeFleet()),
         "fallback": (
             {},
             FakeFleet(webarchiver_fails={FIRST}, reason="upstream_failed"),
@@ -71,8 +71,8 @@ async def test_research_web_default_archivebox_and_fallback(
         for doc in runs[name]:
             assert doc["document_id"].startswith("web:") and doc["citations"]
             assert all(c["url"] and c["backend"] for c in doc["citations"])
-    assert {d["backend"] for d in runs["archivebox"]} == {"archivebox"}
-    assert runs["fallback"][0]["backend"] == "archivebox"
+    assert {d["backend"] for d in runs["archivebox"]} == {fakes.ARCHIVEBOX_SERVER}
+    assert runs["fallback"][0]["backend"] == fakes.ARCHIVEBOX_SERVER
     assert runs["fallback"][0]["fallback_from"] == "upstream_failed"
 
     def stored(docs: list[dict[str, Any]]) -> list[tuple[str, str, int]]:
@@ -109,7 +109,7 @@ async def test_web_conformance_admission(monkeypatch: pytest.MonkeyPatch) -> Non
     fleet = FakeFleet()
     permitted, _, _ = await _serve(monkeypatch, fleet, {**QUERY, "max_pages": 1})
     assert permitted.status_code == 200
-    assert [t for _s, t, _a in fleet.calls if t == research.WEB_EXTRACT]
+    assert [t for _s, t, _a in fleet.calls if t == fakes.WEB_EXTRACT]
     bad = {
         "conformance_evidence_missing": EngineRefusalFor("CONFORMANCE_EVIDENCE_ABSENT"),
         "conformance_evidence_expired": fakes.evidence_record(expires_at=fakes.NOW_MS),
@@ -130,10 +130,11 @@ async def test_web_conformance_admission(monkeypatch: pytest.MonkeyPatch) -> Non
         await _refused(monkeypatch, answer, reason)
     for answer in changed.values():
         await _refused(monkeypatch, answer, "conformance_evidence_mismatch")
+    # A pack the engine never admitted binds no capability at all (R121).
     await _refused(
         monkeypatch,
         fakes.evidence_record(),
-        "conformance_evidence_missing",
+        "PACK_NOT_ADMITTED",
         deployed=False,
     )
 
@@ -157,7 +158,7 @@ async def _refused(
         monkeypatch, fleet, {**QUERY, "max_pages": 1}, engine=engine, deployed=deployed
     )
     assert reason in response.text and reason in str(mcp)
-    assert not [c for c in fleet.calls if c[1] == research.WEB_EXTRACT]
+    assert not [c for c in fleet.calls if c[1] == fakes.WEB_EXTRACT]
 
 
 def _raise_or(answer: Any) -> Any:

@@ -311,7 +311,7 @@ GOC15_SURFACE_MANIFEST: tuple[SurfaceEntry, ...] = (
     ),
     # ── CA-29 W1-end fleet transcription (DEC-CA-08) ───────────────────────
     #
-    # lakekeeper-mcp (CA-40), spark-mcp (CA-42), opensearch-mcp (CA-43): all
+    # the lakekeeper (CA-40), spark (CA-42) and opensearch (CA-43) connectors: all
     # three are built via the same arbora.mcp_server.backing.server_factory
     # create_mcp_server() every other fleet MCP package uses, so they inherit
     # ActorContextMiddleware's existing fleet-wide default (server_factory.py
@@ -326,7 +326,7 @@ GOC15_SURFACE_MANIFEST: tuple[SurfaceEntry, ...] = (
         surface_id="lakekeeper:catalog",
         disposition=Disposition.KNOWN_FAIL_OPEN,
         citation=(
-            "agents/lakekeeper-mcp/lakekeeper_mcp/mcp/mcp_lakekeeper.py:90-159 "
+            "lakekeeper_mcp/mcp/mcp_lakekeeper.py:90-159 "
             "(catalog tool group: lakekeeper_list_namespaces..lakekeeper_list_"
             "schema_versions) -- registered via server_factory.create_mcp_server "
             "-> _configure_middleware, ActorContextMiddleware(require_verified_"
@@ -337,7 +337,7 @@ GOC15_SURFACE_MANIFEST: tuple[SurfaceEntry, ...] = (
         surface_id="spark:connect",
         disposition=Disposition.KNOWN_FAIL_OPEN,
         citation=(
-            "agents/spark-mcp/spark_mcp/mcp/mcp_spark.py:27-66 (session tool "
+            "spark_mcp/mcp/mcp_spark.py:27-66 (session tool "
             "group: spark_sql/spark_describe/spark_cancel over Spark Connect "
             "gRPC) -- same server_factory middleware default as above"
         ),
@@ -346,7 +346,7 @@ GOC15_SURFACE_MANIFEST: tuple[SurfaceEntry, ...] = (
         surface_id="opensearch:search",
         disposition=Disposition.KNOWN_FAIL_OPEN,
         citation=(
-            "agents/opensearch-mcp/opensearch_mcp/mcp/mcp_opensearch.py:212-254 "
+            "opensearch_mcp/mcp/mcp_opensearch.py:212-254 "
             "(search tool group: opensearch_search/opensearch_knn_search/"
             "opensearch_hybrid_search -- runs as the calling principal so "
             "OpenSearch-side DLS still narrows results, but this middleware "
@@ -356,7 +356,7 @@ GOC15_SURFACE_MANIFEST: tuple[SurfaceEntry, ...] = (
     ),
     # trino:sql (sql-mcp's CA-41 Trino/DuckDB dialect extension) is
     # DELIBERATELY NOT recorded here: CA-41 has not landed any trino code --
-    # `agents/sql-mcp/sql_mcp/dialects.py` (193 lines, verified 2026-08-26)
+    # `sql_mcp/dialects.py` (193 lines, verified 2026-08-26)
     # contains no `trino` entry in its DIALECTS registry, so there is no real
     # `sql_trino_*` tool or file:line to cite yet. A citation to code that
     # does not exist is a security-relevant documentation defect (this

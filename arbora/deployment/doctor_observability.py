@@ -379,7 +379,7 @@ def _langfuse_configuration_gate(
                 "Configure LANGFUSE_PUBLIC_KEY_REF and LANGFUSE_SECRET_KEY_REF "
                 "(resolved only at the runtime boundary), or the direct "
                 "LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY pair used by "
-                "langfuse-agent."
+                "the Langfuse provider."
             ),
             data=data,
         )

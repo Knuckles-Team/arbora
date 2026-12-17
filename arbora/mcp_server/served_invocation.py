@@ -159,6 +159,11 @@ def _with_workstream_tools(
     return {**bindings, "workstream_tool_loader": WorkstreamTools()}
 
 
+def _fleet_declarations(bindings: Mapping[str, Any] | None) -> Any:
+    """The fleet's captured declarations the host bound, when it bound a fleet."""
+    return None if bindings is None else bindings.get("fleet_declarations")
+
+
 def _fork_port(bindings: Mapping[str, Any] | None) -> Any:
     """The composed fork port, which the A2A application binds once mounted."""
     return dict(bindings or {}).get("a2a_fork")
@@ -374,6 +379,7 @@ def _with_capacity(
     graph: str,
     connect_context: Callable[[str], Any],
     session: Callable[[], Any],
+    config: RuntimeConfig,
 ) -> tuple[Mapping[str, Any], Callable[[], Coroutine[Any, Any, Any]]]:
     """Bind the throttle controller, its limiter and the engine verdict sender.
 
@@ -406,13 +412,46 @@ def _with_capacity(
         feature_schema=tenant_pin,
         principal=lambda: str(session().actor.actor_id),
     )
+    from arbora.core.model_registry import model_entry
+    from arbora.fleet.capacity_binding import model_capacity_ask
+    from arbora.fleet.model_slots import ModelObservations, declared_bounds
+
+    observations = ModelObservations()
+
+    async def model_ask(endpoint: str) -> Any:
+        """One engine ``model_capacity`` question for one configured endpoint (R752)."""
+        tenant = str(session().tenant)
+
+        async def decide(request: dict[str, Any]) -> Any:
+            return await send("Decide", {"request": request}, tenant)
+
+        async def observed(name: str) -> Any:
+            bounds = declared_bounds(
+                model_entry(name, config=config),
+                now_ms=observations.clock_ms(),
+            )
+            return observations.recorded(name), bounds
+
+        return await model_capacity_ask(
+            decide, observed, tenant=tenant, feature_schema=tenant_pin(tenant)
+        )(endpoint)
+
     capacity_bindings, capacity_startup = with_capacity(
-        {"capacity_ask": ask, **bindings},
+        {
+            "capacity_ask": ask,
+            "model_capacity_ask": model_ask,
+            "model_observations": observations,
+            **bindings,
+        },
         send,
         aimd_section=read_env("ARBORA_CAPACITY_AIMD"),
     )
 
     async def startup() -> None:
+        from arbora.core.model_registry import model_entries
+        from arbora.fleet.model_slots import warn_undeclared_endpoints
+
+        warn_undeclared_endpoints(model_entries(config))
         await capacity_startup()
 
     return capacity_bindings, startup
@@ -771,7 +810,7 @@ def compose_served_invocation(
         if loop_startup is not None:
             thread_starters.append(loop_startup)
         bindings, capacity_startup = _with_capacity(
-            bindings, pool, graph, connect_context, session
+            bindings, pool, graph, connect_context, session, config
         )
         process_startup = _chained_startup(process_startup, capacity_startup)
         bindings, drain_startup = _with_observer_drain(
@@ -919,7 +958,10 @@ def compose_served_invocation(
     # the capability guard (PIN-LAG); a pinned release without the method refuses.
     from arbora.access.host_ports import resource_gate_for_host
 
-    changes.setdefault("resource_gate", resource_gate_for_host(gate_send))
+    changes.setdefault(
+        "resource_gate",
+        resource_gate_for_host(gate_send, declarations=_fleet_declarations(bindings)),
+    )
 
     from arbora.api.task_plan_schema import published_pin
     from arbora.security.session import current_session

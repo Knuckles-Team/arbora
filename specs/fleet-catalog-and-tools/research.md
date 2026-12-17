@@ -19,3 +19,15 @@ new family is one data entry.
 The row named a registration module that does not exist. The six intent tools are built by
 `make_verb` and attached by `arbora/mcp_server/registration.py`, so the caller chain now names
 that file. The descriptions are data in one module that `make_verb` reads.
+
+## R101 external servers: authority follows proof
+
+Findings behind the two server classes.
+
+- A class never relaxes a check. A failed check never moves a server to another class. A connector with stale release evidence stays refused with its exact code and cannot be admitted as external (`SERVER_CLASS_CONFLICT`).
+- A server's own tool annotations are claims. They are kept for display only. The approved effect decides, and it defaults to write.
+- A write tool needs the person's approval for each call unless the operator listed it. Enforcing this in the effect pipeline alone leaves the direct paths open. Each direct path therefore refuses on its own, and one test fails if the list is ignored.
+- Skills, prompts and instructions of an external server are text from an untrusted party. They are never composed into a system prompt or an always-on set. The digest covers the instructions, so a change returns the server to pending.
+- A literal secret in the seed file is refused. Dropping it silently hid the cause. The row and the log now name the variable and the reference form, never the value.
+- A stdio command of an external server runs with the rights of arbora's process. The closed environment limits what it inherits and nothing more. A sandbox row is planned.
+- Medulla 3.3.5 has no `DeregisterServer` and no typed record for class, auth, host or command. The registry therefore uses a generic node with a tombstone.

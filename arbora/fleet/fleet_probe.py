@@ -255,6 +255,23 @@ class FleetProbe:
         #: The one local skill entry, built lazily and cached like the probe cache.
         self._local_skill_probe_cache: dict[str, _typing.Any] | None = None
 
+    @staticmethod
+    def _definition_fields(server_name: str, info: dict) -> dict[str, dict[str, str]]:
+        """The digest of each definition of a server that is not a connector.
+
+        The cache slims tool rows once the engine reader is bound, so the digests an
+        operator approves are taken here, from the full probe (ARBORA-FLEET-R101.3).
+        """
+        from arbora.fleet.catalog_sources import external_definitions
+        from arbora.fleet.server_class import ServerClass, policy_for
+
+        if (
+            info.get("error")
+            or policy_for(server_name).server_class is ServerClass.CONNECTOR
+        ):
+            return {}
+        return {"definition_digests": external_definitions(server_name, info)[1]}
+
     def _cache_probe(self, server_name: str, info: dict) -> dict:
         """Stamp ``probed_at`` (epoch seconds) and store ONE probe result.
 
@@ -275,11 +292,28 @@ class FleetProbe:
         # for a later catalog snapshot.
         self._drop_discovery_bindings_for_server(server_name)
         info["probed_at"] = time.time()
+        info.update(self.transport.instruction_fields(server_name))
+        info.update(self._definition_fields(server_name, info))
         cfg = self._load_catalog().get(server_name)
         if cfg is not None and oauth_gated(cfg):
             return info
-        self._probe_cache[server_name] = self._tool_rows().resident(info)
+        self._probe_cache[server_name] = self._resident(server_name, info)
         return info
+
+    def _resident(self, server_name: str, info: dict) -> dict:
+        """What the process keeps of a probe.
+
+        The engine holds the rows of a connector, so the cache slims them. An
+        external server has no engine rows, so its probe is kept whole: the
+        catalog serves its approved tools from it (ARBORA-FLEET-R101.3).
+        """
+        from arbora.fleet.server_class import ServerClass, policy_for
+
+        slim = {
+            True: lambda kept: kept,
+            False: self._tool_rows().resident,
+        }[policy_for(server_name).server_class is ServerClass.EXTERNAL]
+        return slim(info)
 
     def _record_discovery_binding(
         self, server_name: str, info: dict[str, _typing.Any], binding: _typing.Any

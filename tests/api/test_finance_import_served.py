@@ -307,6 +307,7 @@ async def test_an_unregistered_connector_refuses_typed_and_submits_nothing(
     from arbora.api.ops import research
     from arbora.finance import import_ports as ports
     from arbora.fleet.declarations import Declarations
+    from tests.api import _research_fakes
 
     submitted: list[Any] = []
 
@@ -335,7 +336,7 @@ async def test_an_unregistered_connector_refuses_typed_and_submits_nothing(
         canonical_url="https://a.example/p",
         title="A",
         text="body",
-        backend="webarchiver",
+        backend=_research_fakes.WEBARCHIVER_SERVER,
         fetched_at="2026-01-01T00:00:00+00:00",
     )
     hit = research.SearchHit(
@@ -351,5 +352,5 @@ async def test_an_unregistered_connector_refuses_typed_and_submits_nothing(
         await research.SourceIngestWriter(object(), empty).commit([doc])
     assert writer.value.code == "UNAVAILABLE"
     assert writer.value.details["reason"] == "ingest_contract_unregistered"
-    assert writer.value.details["connector"] == research.WEBARCHIVER_SERVER
+    assert writer.value.details["connector"] == _research_fakes.WEBARCHIVER_SERVER
     assert not submitted

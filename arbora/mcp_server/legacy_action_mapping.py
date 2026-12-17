@@ -221,7 +221,6 @@ def _analyze_entries() -> tuple[ActionOperationMapping, ...]:
 
 def _configure_entries() -> tuple[ActionOperationMapping, ...]:
     """Configure family (R005.2.2): config reads, doctor, vault and hook actions."""
-    vault = "openbao-mcp"
     return (
         *(_op(a, "ops.config") for a in CONFIG_READ_ACTIONS),
         _op("generate_config", "ops.config"),
@@ -230,8 +229,8 @@ def _configure_entries() -> tuple[ActionOperationMapping, ...]:
             _op(a, "ops.doctor")
             for a in ("config_doctor", "health", "system_doctor", "preflight", "doctor")
         ),
-        _op("set_secret", "fleet.call", server=vault, tool="set_secret"),
-        _op("vault_sync", "fleet.call", server=vault, tool="vault_sync"),
+        _op("set_secret", "fleet.call", capability="secrets.set"),
+        _op("vault_sync", "fleet.call", capability="secrets.sync"),
         _op("install_hooks", "ops.hooks.install"),
         _op("uninstall_hooks", "ops.hooks.uninstall"),
     )
@@ -481,7 +480,7 @@ def _mine_learn_entries() -> tuple[ActionOperationMapping, ...]:
         *_tool(
             "graph_mine_deep",
             tuple(
-                _op(a, "fleet.call", server="data-science-mcp", tool=a)
+                _op(a, "fleet.call", capability="mining.deep_train_predict")
                 for a in DEEP_MINE_ACTIONS
             ),
         ),

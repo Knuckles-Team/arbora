@@ -192,7 +192,8 @@ class FleetFinanceChangePort:
         change: Mapping[str, Any],
         key: str | None,
     ) -> Mapping[str, Any]:
-        from arbora.api.ops.finance import ORDERS_TOOL, venue_call
+        from arbora.api.domain.finance.venue_capabilities import ORDERS
+        from arbora.api.ops.finance import venue_call
 
         if kind != "order" or change.get("action") != "cancel":
             # The venue publishes a cancel tool only; an amend or position change has none.
@@ -207,6 +208,6 @@ class FleetFinanceChangePort:
             # A foreign account answers exactly like an absent order.
             raise OperationRefused("NOT_FOUND")
         answer = await venue_call(
-            context, ORDERS_TOOL, {"action": "cancel", "order_id": change["order_id"]}
+            context, ORDERS, {"action": "cancel", "order_id": change["order_id"]}
         )
         return {"state": "applied", "venue": dict(answer)}

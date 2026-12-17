@@ -17,7 +17,14 @@ from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
 
-__all__ = ["MONEY_CAPABILITIES", "Sensitivity", "is_sensitive", "sensitivity_of"]
+__all__ = [
+    "CAPABILITY_CLASSES",
+    "MONEY_CAPABILITIES",
+    "Sensitivity",
+    "class_capability",
+    "is_sensitive",
+    "sensitivity_of",
+]
 
 
 class Sensitivity(StrEnum):
@@ -60,6 +67,44 @@ _DEFINED: Mapping[str, Sensitivity] = MappingProxyType(
         "venue.corporate_actions": _R,
         "venue.forecast_sample": _R,
         "venue.guide": _R,
+        # Capability classes the built-in agents require (ARBORA-FLEET-R126 / BUILTIN-R017):
+        # a class id is the catalog class with hyphens as underscores. A class is the
+        # coarse "this fleet can do X"; the verbs a connector serves under it are its
+        # own tools. Writes and credentials are named as such; the rest only read.
+        "agent_library_write": _W,
+        "blender": _W,
+        "browser": _W,
+        "calendar": _W,
+        "ci": _W,
+        "crm": _W,
+        "docs": _W,
+        "drive": _W,
+        "email": _W,
+        "feeds": _R,
+        "files": _W,
+        "finance": _R,
+        "git": _W,
+        "graph": _R,
+        "identity": _C,
+        "image_gen": _W,
+        "itsm": _W,
+        "maps": _R,
+        "marketplace": _W,
+        "memory": _R,
+        "messaging": _W,
+        "papers": _R,
+        "prompts": _R,
+        "registry": _R,
+        "search": _R,
+        "secrets": _C,
+        "sheets": _W,
+        "social": _W,
+        "telemetry": _R,
+        "traces": _R,
+        "video_gen": _W,
+        "voice": _W,
+        "web": _R,
+        "workstreams": _W,
         "venue.markets.list": _R,
         "venue.markets.search": _R,
         "venue.markets.get": _R,
@@ -72,6 +117,17 @@ _DEFINED: Mapping[str, Sensitivity] = MappingProxyType(
         "venue.ledger.list": _R,
     }
 )
+
+
+#: The capability classes the built-in agents may require, as capability ids.
+CAPABILITY_CLASSES: frozenset[str] = frozenset(
+    name for name in _DEFINED if "." not in name
+)
+
+
+def class_capability(catalog_class: str) -> str:
+    """The capability id of a catalog class (``image-gen`` is ``image_gen``)."""
+    return catalog_class.replace("-", "_")
 
 
 def sensitivity_of(capability: str) -> Sensitivity:
