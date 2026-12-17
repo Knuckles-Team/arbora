@@ -84,6 +84,8 @@ class NativeRunContext:
     held_output: Any = field(default=None, repr=False)
     #: The tool subset the routing decision selected, carried to the harness (R002.2.1).
     tool_subset: tuple[str, ...] = field(default=(), repr=False)
+    #: The admitting connector's served prompt, the run's system prompt (ARBORA-FLEET-R040.4).
+    system_prompt: str | None = field(default=None, repr=False)
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
 
 
@@ -280,6 +282,7 @@ def native_run_scope(
     hosted_invocation: Any = None,
     held_output: Any = None,
     tool_subset: tuple[str, ...] = (),
+    system_prompt: str | None = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
     if not _valid_owner_graph(owner_graph) or not _valid_native_claim(claim, session):
@@ -298,6 +301,7 @@ def native_run_scope(
             hosted_invocation,
             held_output,
             tool_subset,
+            system_prompt,
         )
     )
     token = NATIVE_RUN.set(scope)

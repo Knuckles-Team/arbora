@@ -19,9 +19,11 @@ def shaped_run_plan(plan: Any, owner: Any) -> Any:
     """The decided plan with an A2A run's held-output block and enforced tool subset."""
     from arbora.a2a.held_output import plan_for_owner
     from arbora.a2a.tool_subset import plan_with_subset
+    from arbora.fleet.connector_prompt import plan_with_system_prompt
 
     plan = plan_for_owner(plan, owner)  # ARBORA-A2A-R022: the held-output block
-    return plan_with_subset(plan, owner)  # ARBORA-A2A-R002.2.1: the enforced subset
+    plan = plan_with_subset(plan, owner)  # ARBORA-A2A-R002.2.1: the enforced subset
+    return plan_with_system_prompt(plan, owner)  # ARBORA-FLEET-R040.4
 
 
 def build_host_ports(
