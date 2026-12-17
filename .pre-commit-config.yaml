@@ -201,7 +201,7 @@ repos:
   # before it can join this gate noise-free.
   - id: check-core-skills
     name: Core skills reference real paths and commands
-    entry: python3 scripts/check_core_skills.py --repo-root . arbora/skills/arbora-development/SKILL.md arbora/skills/using-arbora/SKILL.md
+    entry: python3 scripts/check_core_skills.py --repo-root . arbora/skills/arbora-development/SKILL.md arbora/skills/using-arbora/SKILL.md arbora/skills/agent-builder/SKILL.md
     language: system
     pass_filenames: false
-    files: ^(arbora/skills/(arbora-development|using-arbora)/SKILL\.md$|scripts/check_core_skills\.py$)
+    files: ^(arbora/skills/(arbora-development|using-arbora|agent-builder)/SKILL\.md$|scripts/check_core_skills\.py$)

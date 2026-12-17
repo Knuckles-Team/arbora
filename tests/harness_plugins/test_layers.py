@@ -177,3 +177,40 @@ def test_six_layers_add_only_and_removal_or_loosening_refuses(
     )
     assert asked == ["config.layers.get"] and code == 2
     assert "LAYER_LOOSENS_POLICY" in capsys.readouterr().err
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R022.2")
+def test_a_layer_switches_a_group_off_and_the_rules_keep_layers_add_only() -> None:
+    from arbora.harness_plugins.layers import groups_off
+
+    assert groups_off([]) == ()
+    assert groups_off(
+        [Layer("user", {"groups": {"research": False, "build": False}})]
+    ) == ("build", "research")
+    # A later layer cannot switch a required group off.
+    with pytest.raises(LayerRefused) as refused:
+        groups_off(
+            [
+                Layer("company", {"require_groups": ["use"]}),
+                Layer("user", {"groups": {"use": False}}),
+            ]
+        )
+    assert refused.value.code == "LAYER_REMOVES_ENTRY"
+    # A later layer cannot switch back on what an earlier one switched off.
+    with pytest.raises(LayerRefused) as refused:
+        groups_off(
+            [
+                Layer("team", {"groups": {"research": False}}),
+                Layer("local", {"groups": {"research": True}}),
+            ]
+        )
+    assert refused.value.code == "LAYER_LOOSENS_POLICY"
+    for bad in (
+        {"groups": {"nonsense": False}},
+        {"groups": {"use": "no"}},
+        {"groups": ["use"]},
+        {"require_groups": ["nonsense"]},
+    ):
+        with pytest.raises(LayerRefused) as refused:
+            groups_off([Layer("user", bad)])
+        assert refused.value.code == "LAYER_MALFORMED"

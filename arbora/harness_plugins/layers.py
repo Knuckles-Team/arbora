@@ -17,6 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core.always_on import GROUPS
 from arbora.harness_plugins.compose import (
     HOOK_INTENTS,
     BundleSpec,
@@ -42,7 +43,9 @@ POLICY_KEYS: Mapping[str, type] = MappingProxyType(
         "max_tools": int,
     }
 )
-_KEYS = frozenset({*LIST_KEYS, "policy", "door"})
+#: ``groups`` switches an always-on group off (``{"research": false}``);
+#: ``require_groups`` lists groups no later layer may switch off (R022.2).
+_KEYS = frozenset({*LIST_KEYS, "policy", "door", "groups", "require_groups"})
 BUNDLE_FILE = "bundle.toml"
 LOCAL_FILE = "bundle.local.toml"
 
@@ -125,6 +128,58 @@ def door_url(layers: Sequence[Layer]) -> str | None:
             raise LayerRefused("LAYER_MALFORMED", f"{layer.name}.door")
         found = url.rstrip("/")
     return found
+
+
+def groups_off(layers: Sequence[Layer]) -> tuple[str, ...]:
+    """The always-on groups the layers switch off (ARBORA-HARNESS-PLUGINS-R022.2).
+
+    All four groups are on by default. A layer switches one off with
+    ``[groups] research = false``. The switch is a choice about what loads at
+    start, not a removal of an entry, so it is allowed, with two limits that keep
+    the layers add-only: a group an earlier layer lists in ``require_groups``
+    stays on (``LAYER_REMOVES_ENTRY``), and a group an earlier layer switched
+    off is not switched back on by a later one (``LAYER_LOOSENS_POLICY``); a
+    later layer adds the skills it wants through ``skills`` instead.
+    """
+    order = {name: i for i, name in enumerate(ORDER)}
+    off: set[str] = set()
+    required: set[str] = set()
+    for layer in sorted(layers, key=lambda layer: order.get(layer.name, len(order))):
+        _apply_group_switches(layer, off, required)
+        _apply_required_groups(layer, off, required)
+    return tuple(g for g in GROUPS if g in off)
+
+
+def _group_table(layer: Layer) -> Mapping[str, bool]:
+    """One layer's ``[groups]`` table: known groups, true or false."""
+    table = layer.settings.get("groups", {})
+    if not isinstance(table, Mapping) or any(
+        g not in GROUPS or type(v) is not bool for g, v in table.items()
+    ):
+        raise LayerRefused("LAYER_MALFORMED", f"{layer.name}.groups")
+    return table
+
+
+def _apply_group_switches(layer: Layer, off: set[str], required: set[str]) -> None:
+    """One layer's ``[groups]`` table, checked against the earlier layers."""
+    for group, on in _group_table(layer).items():
+        where = f"{layer.name}.groups.{group}"
+        if on and group in off:
+            raise LayerRefused("LAYER_LOOSENS_POLICY", where)
+        if not on and group in required:
+            raise LayerRefused("LAYER_REMOVES_ENTRY", where)
+        if not on:
+            off.add(group)
+
+
+def _apply_required_groups(layer: Layer, off: set[str], required: set[str]) -> None:
+    """One layer's ``require_groups`` list."""
+    wanted = layer.settings.get("require_groups", [])
+    if not isinstance(wanted, list) or any(g not in GROUPS for g in wanted):
+        raise LayerRefused("LAYER_MALFORMED", f"{layer.name}.require_groups")
+    if set(wanted) & off:
+        raise LayerRefused("LAYER_LOOSENS_POLICY", f"{layer.name}.require_groups")
+    required.update(wanted)
 
 
 def resolve(
@@ -214,6 +269,7 @@ __all__ = [
     "LayerRefused",
     "door_url",
     "file_layers",
+    "groups_off",
     "resolve",
     "served_layers",
 ]

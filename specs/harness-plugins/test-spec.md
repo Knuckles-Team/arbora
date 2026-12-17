@@ -83,6 +83,20 @@ Focused: `uv run pytest tests/harness_plugins tests/api/ops/test_workstreams.py 
 | T-074 | `ARBORA-HARNESS-PLUGINS-R020.2` | `tests/harness_plugins/test_harness_install_served.py::test_opencode_installs_the_package_and_reaches_the_door_by_url` | Hot-path proof: an installed package reaches a door by URL. |
 | T-075 | `ARBORA-HARNESS-PLUGINS-R020.3` | `tests/harness_plugins/test_package.py::test_package_readme_names_the_door_setting_and_every_local_setting` | Docs: the package README names both modes and every setting. |
 | T-076 | `ARBORA-HARNESS-PLUGINS-R021` | `tests/harness_plugins/test_local_door_served.py::test_first_local_start_generates_and_reuses_the_engine_settings` | Zero-config local start: the first local start writes its own engine settings. (planned) |
+| T-077 | `ARBORA-HARNESS-PLUGINS-R022.1` | `tests/harness_plugins/test_always_on.py::test_declaration_has_four_groups_and_every_skill_resolves` | Model and composer: the bundle carries the declared set. |
+| T-078 | `ARBORA-HARNESS-PLUGINS-R022.1` | `tests/harness_plugins/test_always_on.py::test_malformed_declarations_are_refused` | Model and composer: the bundle carries the declared set. |
+| T-079 | `ARBORA-HARNESS-PLUGINS-R022.1` | `tests/harness_plugins/test_compose.py::test_bundle_carries_the_declared_skills_and_the_extras` | Model and composer: the bundle carries the declared set. |
+| T-080 | `ARBORA-HARNESS-PLUGINS-R022.2` | `tests/harness_plugins/test_layers.py::test_a_layer_switches_a_group_off_and_the_rules_keep_layers_add_only` | Layers: a group is switched off, never a skill removed. |
+| T-081 | `ARBORA-HARNESS-PLUGINS-R022.2` | `tests/harness_plugins/test_cli.py::test_bundle_with_a_group_off_carries_no_skill_of_that_group` | Layers: a group is switched off, never a skill removed. |
+| T-082 | `ARBORA-HARNESS-PLUGINS-R022.3` | `tests/mcp_server/test_always_on_presented.py::test_instructions_name_the_set_within_the_bound_and_the_resource_serves_it` | The door presents the set first. |
+| T-083 | `ARBORA-HARNESS-PLUGINS-R022.4` | `tests/harness_plugins/test_always_on_tier_served.py::test_first_start_seeds_the_tier_once_and_an_operator_choice_wins` | The engine's always-on tier is seeded once, an operator's choice wins. (planned) |
+| T-084 | `ARBORA-HARNESS-PLUGINS-R023` | `tests/harness_plugins/test_always_on.py::test_set_cost_stays_in_budget_and_each_description_says_when_not_to_load` | The always-on set has a context budget. |
+| T-085 | `ARBORA-HARNESS-PLUGINS-R024` | `tests/mcp_server/test_using_arbora_matches_served_contract.py::test_every_call_shape_in_the_skill_is_served_as_shown` | Exactly one skill teaches how to use arbora, and it is true. |
+| T-086 | `ARBORA-HARNESS-PLUGINS-R024` | `tests/harness_plugins/test_always_on.py::test_no_text_teaches_the_old_call_shape` | Exactly one skill teaches how to use arbora, and it is true. |
+| T-087 | `ARBORA-HARNESS-PLUGINS-R025` | `tests/mcp_server/test_pinned_tools.py::test_a_pinned_op_is_a_tool_with_the_same_authorization_and_preview` | A declared, small list of direct tools an operator may pin; the default is empty. |
+| T-088 | `ARBORA-HARNESS-PLUGINS-R025` | `tests/mcp_server/test_pinned_tools.py::test_unknown_and_over_limit_pins_refuse_and_default_is_empty` | A declared, small list of direct tools an operator may pin; the default is empty. |
+| T-089 | `ARBORA-HARNESS-PLUGINS-R026` | `tests/harness_plugins/test_guide_facts.py::test_every_shared_fact_is_in_the_skill_and_is_a_served_shape` | The guide pages and the skill say the same thing. |
+| T-100 | `ARBORA-HARNESS-PLUGINS-R022` | Every child row. | See each child. |
 
 ## Failure modes
 
@@ -95,3 +109,12 @@ Focused: `uv run pytest tests/harness_plugins tests/api/ops/test_workstreams.py 
 | `ARBORA-HARNESS-PLUGINS-R020.2` | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R018.3 | n/a: single-writer | n/a: all-or-nothing | n/a: fixture-only | ARBORA-HARNESS-PLUGINS-R020.2 | ARBORA-HARNESS-PLUGINS-R020.2 | n/a: fixture-only |
 | `ARBORA-HARNESS-PLUGINS-R020.3` | n/a: no-input | n/a: no-dependency | n/a: single-writer | n/a: all-or-nothing | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
 | `ARBORA-HARNESS-PLUGINS-R021` | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 | n/a: no-wait | ARBORA-HARNESS-PLUGINS-R021 | ARBORA-HARNESS-PLUGINS-R021 |
+| `ARBORA-HARNESS-PLUGINS-R022` | ARBORA-HARNESS-PLUGINS-R022 | ARBORA-HARNESS-PLUGINS-R022 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R022 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R022.1` | ARBORA-HARNESS-PLUGINS-R022.1 | ARBORA-HARNESS-PLUGINS-R022.1 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R022.1 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R022.2` | ARBORA-HARNESS-PLUGINS-R022.2 | ARBORA-HARNESS-PLUGINS-R022.2 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R022.2 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R022.3` | ARBORA-HARNESS-PLUGINS-R022.3 | ARBORA-HARNESS-PLUGINS-R022.3 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R022.3 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R022.4` | ARBORA-HARNESS-PLUGINS-R022.4 | ARBORA-HARNESS-PLUGINS-R022.4 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R022.4 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R023` | ARBORA-HARNESS-PLUGINS-R023 | ARBORA-HARNESS-PLUGINS-R023 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R023 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R024` | ARBORA-HARNESS-PLUGINS-R024 | ARBORA-HARNESS-PLUGINS-R024 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R024 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R025` | ARBORA-HARNESS-PLUGINS-R025 | ARBORA-HARNESS-PLUGINS-R025 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R025 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |
+| `ARBORA-HARNESS-PLUGINS-R026` | ARBORA-HARNESS-PLUGINS-R026 | ARBORA-HARNESS-PLUGINS-R026 | n/a: single-writer | ARBORA-HARNESS-PLUGINS-R026 | n/a: idempotent-key | n/a: no-wait | n/a: no-boundary | n/a: additive |

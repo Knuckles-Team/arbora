@@ -316,7 +316,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     )
 
     assert (registration.skills, registration.prompts, registration.resources) == (
-        15,
+        16,
         46,
         2,
     )
@@ -334,6 +334,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     (provider,) = skill_providers
     skills_root = Path(arbora.skills.__file__).resolve().parent
     assert sorted(path.parent.name for path in skills_root.glob("*/SKILL.md")) == [
+        "agent-builder",
         "arbora-deployment",
         "arbora-development",
         "arbora-evolution",

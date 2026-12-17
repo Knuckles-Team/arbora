@@ -78,3 +78,12 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [ ] T072 [US5] ARBORA-HARNESS-PLUGINS-R020.2 Hot-path proof: an installed package reaches a door by URL
 - [ ] T073 [US5] ARBORA-HARNESS-PLUGINS-R020.3 Docs: the package README names both modes and every setting
 - [ ] T074 [US5] ARBORA-HARNESS-PLUGINS-R021 Zero-config local start: the first local start writes its own engine settings
+- [ ] T076 [US5] ARBORA-HARNESS-PLUGINS-R022 One declaration of the always-on skills (rollup)
+- [ ] T077 [US5] ARBORA-HARNESS-PLUGINS-R022.1 Model and composer: the bundle carries the declared set
+- [ ] T078 [US5] ARBORA-HARNESS-PLUGINS-R022.2 Layers: a group is switched off, never a skill removed
+- [ ] T079 [US5] ARBORA-HARNESS-PLUGINS-R022.3 The door presents the set first
+- [ ] T080 [US5] ARBORA-HARNESS-PLUGINS-R022.4 The engine's always-on tier is seeded once, an operator's choice wins
+- [ ] T081 [US5] ARBORA-HARNESS-PLUGINS-R023 The always-on set has a context budget
+- [ ] T082 [US5] ARBORA-HARNESS-PLUGINS-R024 Exactly one skill teaches how to use arbora, and it is true
+- [ ] T083 [US5] ARBORA-HARNESS-PLUGINS-R025 A declared, small list of direct tools an operator may pin; the default is empty
+- [ ] T084 [US5] ARBORA-HARNESS-PLUGINS-R026 The guide pages and the skill say the same thing

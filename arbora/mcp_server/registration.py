@@ -271,6 +271,16 @@ async def _attach_resident_tools(mcp: Any, binding: FleetMCPBinding) -> None:
         raise RuntimeError("MCP resident attachment was incomplete")
 
 
+def _attach_pinned_tools(mcp: Any, binding: Any) -> frozenset[str]:
+    """Register the operator-pinned direct tools; return their names."""
+    from arbora.api.mcp.pinned import make_all
+
+    pinned = make_all(binding.projection)
+    for tool in pinned:
+        mcp.add_tool(tool)
+    return frozenset(tool.name for tool in pinned)
+
+
 async def register_mcp_tools(
     mcp: Any, multiplexer: Any, binding: FleetMCPBinding
 ) -> None:
@@ -285,6 +295,7 @@ async def register_mcp_tools(
     await _require_unbound_surface(mcp, multiplexer, binding)
     host_tools = frozenset(tool.name for tool in await mcp.list_tools())
     await _attach_resident_tools(mcp, binding)
+    host_tools = host_tools | _attach_pinned_tools(mcp, binding)
     register_resources(
         mcp,
         binding.projection.registry,
