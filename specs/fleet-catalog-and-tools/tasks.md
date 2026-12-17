@@ -594,3 +594,4 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T324 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
 - [ ] T325 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
 - [ ] T326 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
+- [ ] T327 [US1] ARBORA-FLEET-R101 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
