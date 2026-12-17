@@ -15,8 +15,8 @@ metadata:
 # Arbora ecosystem development
 
 Start at the public [organization hub](https://github.com/Knuckles-Team/.github):
-its [build-first queue](https://knuckles-team.github.io/.github/build-first.html)
-lists work still to build, the [spec status report](https://knuckles-team.github.io/.github/spec-status.html)
+its [build-first queue](https://knuckles-team.github.io/contribute/)
+lists work still to build, the [spec status report](https://knuckles-team.github.io/status/)
 links owner-native contracts, and the [contribution guide](https://github.com/Knuckles-Team/.github/blob/main/CONTRIBUTING.md)
 walks a new contributor or coding agent from checkout to pull request.
 

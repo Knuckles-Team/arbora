@@ -1,7 +1,7 @@
 # Release-qualification runbook
 
 Companion procedure to the organization's exit-criteria matrix
-(<https://knuckles-team.github.io/.github/build-first.html>). Each stage
+(<https://knuckles-team.github.io/contribute/>). Each stage
 below names the exact automated check or script a reviewer runs directly;
 none depend on private infrastructure. Run the stages in order. A stage
 is qualified only once every check it names passes on the release revision.

@@ -1,7 +1,7 @@
 # Public source bootstrap
 
 Start with the [organization contribution guide](https://github.com/Knuckles-Team/.github/blob/main/CONTRIBUTING.md)
-and choose an owner spec from the [build-first queue](https://knuckles-team.github.io/.github/build-first.html).
+and choose an owner spec from the [build-first queue](https://knuckles-team.github.io/contribute/).
 This recipe mirrors the editable paths in the six core repositories' `pyproject.toml`
 files and Arbora's public `.github/workflows/release.yml`. Use Python 3.12,
 `uv`, Rust/Cargo for engine work, and the Node/pnpm versions required by WebUI.
