@@ -72,12 +72,35 @@ def bound_params(
     params = operation_params(resolved, arguments, spec)
     capability = params.pop("capability", None)
     if capability is not None:
-        params.update(_provider_params(str(capability), declarations, resolved.action))
+        params.update(
+            _provider_params(str(capability), declarations, resolved.action, arguments)
+        )
     return params
 
 
-def _provider_params(capability: str, declarations: Any, action: str) -> dict[str, str]:
-    """The server and tool of the admitted provider of a capability (ARBORA-FLEET-R121)."""
+#: The core argument a legacy argument carries for a capability the action names.
+_CAPABILITY_ARGUMENTS: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {"secrets.set": MappingProxyType({"config_key": "key", "config_value": "value"})}
+)
+
+
+def _core_arguments(capability: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The legacy arguments set on the call, under the capability's core names."""
+    return {
+        core_name: arguments[legacy]
+        for legacy, core_name in _CAPABILITY_ARGUMENTS.get(capability, {}).items()
+        if arguments.get(legacy) not in ("", None)
+    }
+
+
+def _provider_params(
+    capability: str, declarations: Any, action: str, arguments: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The server, tool and arguments of the admitted provider of a capability (ARBORA-FLEET-R121).
+
+    The arguments are the legacy ones renamed to the capability's core names, then
+    to the provider's own parameters by its declaration. They are never logged.
+    """
     from arbora.core.capability_binding import CapabilityBinder, CapabilityUnavailable
 
     try:
@@ -88,7 +111,12 @@ def _provider_params(capability: str, declarations: Any, action: str) -> dict[st
             message=str(unavailable),
             details={**unavailable.details, "action": action},
         ) from None
-    return {"server": binding.server, "tool": binding.tool}
+    core = _core_arguments(capability, arguments)
+    return {
+        "server": binding.server,
+        "tool": binding.tool,
+        "arguments": binding.call_arguments(core),
+    }
 
 
 def _idempotency_key(spec: Any, caller: Any) -> str | None:

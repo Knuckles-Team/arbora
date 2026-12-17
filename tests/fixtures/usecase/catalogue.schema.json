@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Use-case catalogue 2 (arbora test double of the published schema)",
+  "description": "A hermetic double of the schema the catalogue publishes with its page. The page owns the real file; the pin bump replaces this double.",
+  "type": "object",
+  "required": ["schema", "systems", "use_cases"],
+  "properties": {
+    "schema": { "const": "usecase-catalogue/2" },
+    "systems": { "type": "object" },
+    "use_cases": { "type": "array", "items": { "$ref": "#/$defs/case" } }
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "question", "availability", "connectors", "agents", "steps", "approvals", "answer"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "question": { "type": "string", "minLength": 1 },
+        "availability": { "enum": ["works_today", "next_release", "planned"] },
+        "connectors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "min_version"],
+            "properties": { "id": { "type": "string" }, "min_version": { "type": "string" } }
+          }
+        },
+        "agents": { "type": "array", "items": { "type": "string" } },
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
+        "approvals": {
+          "type": "array",
+          "items": { "type": "object", "required": ["step", "who", "rules"] }
+        },
+        "answer": {
+          "type": "object",
+          "required": ["intro", "statements"],
+          "properties": {
+            "intro": { "type": "string" },
+            "statements": {
+              "type": "array",
+              "items": { "type": "object", "required": ["text", "from"] }
+            }
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["id", "kind", "after"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["read", "reason", "act", "input"] },
+        "after": { "type": "array", "items": { "type": "string" } },
+        "source": {
+          "type": "object",
+          "required": ["from"],
+          "properties": { "from": { "enum": ["person", "step", "record"] }, "ref": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

@@ -13,8 +13,10 @@ from arbora.api.domain.agent_host.default_agent import (
     run_agent_name,
 )
 from arbora.api.ops import agent_library
+from arbora.builtin_agents import ALLOWED_REQUIRES
 from arbora.core.agent_names import FLEET_AGENT_NAME
 from tests.api.test_agent_library_ops import FakeLibrary, _context
+from tests.builtin_agents.providers import declarations_providing
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R003")
 
@@ -28,7 +30,10 @@ def _library(monkeypatch: pytest.MonkeyPatch) -> FakeLibrary:
 
 def _context_with(monkeypatch: pytest.MonkeyPatch, services: dict[str, Any]) -> Any:
     context = _context()
-    context.services = services
+    context.services = {
+        "fleet_declarations": declarations_providing(ALLOWED_REQUIRES),
+        **services,
+    }
     return context
 
 

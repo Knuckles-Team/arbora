@@ -159,6 +159,12 @@ class ArboraErrorCode(StrEnum):
     # Refusals the served operations raise through ``OperationRefused``; each has a
     # closed wire status so none reaches a caller as an untyped 500.
     AUTHORITY_UNAVAILABLE = "AUTHORITY_UNAVAILABLE"
+    UNSUPPORTED_ENFORCEMENT = "UNSUPPORTED_ENFORCEMENT"
+    RESOURCE_ACCESS_DENIED = "RESOURCE_ACCESS_DENIED"
+    ANONYMOUS_EFFECT_NOT_ADMITTED = "ANONYMOUS_EFFECT_NOT_ADMITTED"
+    WORKBENCH_WORKSPACE_FORBIDDEN = "WORKBENCH_WORKSPACE_FORBIDDEN"
+    WORKBENCH_PROTOCOL_INCOMPATIBLE = "WORKBENCH_PROTOCOL_INCOMPATIBLE"
+    WORKBENCH_EXTENSION_INCOMPATIBLE = "WORKBENCH_EXTENSION_INCOMPATIBLE"
     BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
     BUS_RECIPIENT_UNKNOWN = "BUS_RECIPIENT_UNKNOWN"
     CAPACITY_ACTUATION_FAILED = "CAPACITY_ACTUATION_FAILED"
@@ -244,6 +250,11 @@ class ArboraErrorCode(StrEnum):
     CONFLICT = "CONFLICT"
     LISTING_NOT_FOUND = "LISTING_NOT_FOUND"
     CAPACITY_UNAVAILABLE = "CAPACITY_UNAVAILABLE"
+    # A use case the bundle does not hold, and a step graph refused before any
+    # step runs (ARBORA-FLEET-R099.1, R100).
+    USECASE_UNKNOWN = "USECASE_UNKNOWN"
+    TASK_GRAPH_CYCLE = "TASK_GRAPH_CYCLE"
+    TASK_GRAPH_DEPENDENCY_UNKNOWN = "TASK_GRAPH_DEPENDENCY_UNKNOWN"
 
 
 # Wire status and retry posture are part of the closed Arbora vocabulary.
@@ -380,6 +391,12 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.LISTING_NOT_FOUND: 404,
         ArboraErrorCode.CAPACITY_UNAVAILABLE: 503,
         ArboraErrorCode.AUTHORITY_UNAVAILABLE: 503,
+        ArboraErrorCode.UNSUPPORTED_ENFORCEMENT: 503,
+        ArboraErrorCode.RESOURCE_ACCESS_DENIED: 403,
+        ArboraErrorCode.ANONYMOUS_EFFECT_NOT_ADMITTED: 403,
+        ArboraErrorCode.WORKBENCH_WORKSPACE_FORBIDDEN: 403,
+        ArboraErrorCode.WORKBENCH_PROTOCOL_INCOMPATIBLE: 409,
+        ArboraErrorCode.WORKBENCH_EXTENSION_INCOMPATIBLE: 409,
         ArboraErrorCode.BUDGET_EXHAUSTED: 429,
         ArboraErrorCode.BUS_RECIPIENT_UNKNOWN: 404,
         ArboraErrorCode.CAPACITY_ACTUATION_FAILED: 502,
@@ -445,6 +462,9 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.MANIFEST_INPUT_MISSING: 400,
         ArboraErrorCode.MANIFEST_INVALID: 400,
         ArboraErrorCode.ROLLOUT_FAILED: 502,
+        ArboraErrorCode.USECASE_UNKNOWN: 404,
+        ArboraErrorCode.TASK_GRAPH_CYCLE: 400,
+        ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: 400,
     }
 )
 
@@ -1134,6 +1154,12 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED: -32602,
         ArboraErrorCode.HISTORY_REVISION_CONFLICT: -32009,
         ArboraErrorCode.AUTHORITY_UNAVAILABLE: -32050,
+        ArboraErrorCode.UNSUPPORTED_ENFORCEMENT: -32050,
+        ArboraErrorCode.RESOURCE_ACCESS_DENIED: -32003,
+        ArboraErrorCode.ANONYMOUS_EFFECT_NOT_ADMITTED: -32003,
+        ArboraErrorCode.WORKBENCH_WORKSPACE_FORBIDDEN: -32003,
+        ArboraErrorCode.WORKBENCH_PROTOCOL_INCOMPATIBLE: -32009,
+        ArboraErrorCode.WORKBENCH_EXTENSION_INCOMPATIBLE: -32009,
         ArboraErrorCode.BUDGET_EXHAUSTED: -32029,
         ArboraErrorCode.BUS_RECIPIENT_UNKNOWN: -32002,
         ArboraErrorCode.CAPACITY_ACTUATION_FAILED: -32603,
@@ -1227,6 +1253,9 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.CONFLICT: -32009,
         ArboraErrorCode.LISTING_NOT_FOUND: -32002,
         ArboraErrorCode.CAPACITY_UNAVAILABLE: -32050,
+        ArboraErrorCode.USECASE_UNKNOWN: -32002,
+        ArboraErrorCode.TASK_GRAPH_CYCLE: -32602,
+        ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: -32602,
     }
 )
 

@@ -24,7 +24,8 @@ from arbora.api.invoke.pipeline import OperationRefused
 
 #: Test data: the venue connector as a fixture declares it.
 VENUE_SERVER = "emerald-exchange"
-ORDERS_TOOL = "emerald_orders"
+ORDERS_TOOL = "emerald_orders_submit"
+CANCEL_TOOL = "emerald_orders_cancel"
 from arbora.api.ops import finance
 from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.registry_factory import get_registry
@@ -37,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[2] / "arbora"
 #: Every module that may name the venue order tool, and why. A new module fails the scan.
 VENUE_ORDER_TOOL_MODULES = {
     "api/ops/finance.py": "the paper submit (paper mode only) and the shared venue call",
-    "finance/wallet_port.py": "cancel of an open order; places nothing",
+    "api/domain/finance/order_outlet.py": "the guard admits the declared submit inside the paper door only",
     "api/domain/finance/venue_capabilities.py": "the capability id the two above ask for",
     "core/capability_definitions.py": "defines the capability as money, which the outlet guard reads",
 }
@@ -89,7 +90,7 @@ def _scan_modules() -> tuple[set[str], dict[str, set[str]]]:
     for path in _py_files():
         strings, names = _strings_and_names(ast.parse(path.read_text(encoding="utf-8")))
         rel = path.relative_to(ROOT).as_posix()
-        if "venue.orders" in strings or names & {"ORDERS"}:
+        if "venue.orders.submit" in strings or names & {"ORDERS_SUBMIT"}:
             named.add(rel)
         found = {s for s in strings if s.startswith("FinanceOrder")}
         if found:
@@ -145,7 +146,10 @@ def _venue(
         server,
         {
             "capabilities": (
-                [{"id": "venue.orders", "tool": ORDERS_TOOL}]
+                [
+                    {"id": "venue.orders.submit", "tool": ORDERS_TOOL},
+                    {"id": "venue.orders.cancel", "tool": CANCEL_TOOL},
+                ]
                 if capabilities is None
                 else capabilities
             )
@@ -165,7 +169,7 @@ def test_the_outlet_is_closed_by_what_the_tool_is_not_by_its_name(server: str) -
     held = _venue(server=server)
     with pytest.raises(OrderOutletClosed):
         guard_child_call(held, server, ORDERS_TOOL, {"action": "submit"})
-    guard_child_call(held, server, ORDERS_TOOL, {"action": "cancel"})
+    guard_child_call(held, server, CANCEL_TOOL, {"order_id": "o1"})
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
@@ -191,25 +195,19 @@ def test_the_paper_door_scope_admits_a_submit_on_a_renamed_server() -> None:
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
 def test_the_venue_order_tool_admits_only_a_cancel_and_the_paper_door() -> None:
-    def call(arguments: Any) -> None:
-        guard_child_call(_venue(), VENUE_SERVER, ORDERS_TOOL, arguments)
-
-    call({"action": "cancel", "order_id": "o1"})
-    for bad in (
-        {"action": "submit"},
-        {"action": "place"},
-        {"action": "amend"},
-        {},
-        None,
-    ):
+    held = _venue()
+    # A cancel is its own declared capability; it places nothing.
+    guard_child_call(held, VENUE_SERVER, CANCEL_TOOL, {"order_id": "o1"})
+    # The submit is closed whatever arguments it carries, outside the paper door.
+    for arguments in ({"action": "cancel"}, {"symbol": "X"}, {}, None):
         with pytest.raises(OrderOutletClosed):
-            call(bad)
+            guard_child_call(held, VENUE_SERVER, ORDERS_TOOL, arguments)
     with paper_order_scope():
-        call({"action": "submit", "symbol": "X"})
+        guard_child_call(held, VENUE_SERVER, ORDERS_TOOL, {"symbol": "X"})
+        # The scope admits the declared submit only, not another money tool.
+        other = _venue(effects={ORDERS_TOOL: "irreversible", "bulk": "irreversible"})
         with pytest.raises(OrderOutletClosed):
-            call({"action": "place"})
-    with pytest.raises(OrderOutletClosed):
-        call({"action": "submit"})
+            guard_child_call(other, VENUE_SERVER, "bulk", {})
     # Another venue tool or another server is not the order tool.
     guard_child_call(
         _venue(effects={ORDERS_TOOL: "irreversible", "venue_guide": "read_only"}),
@@ -230,12 +228,8 @@ async def test_a_direct_fleet_call_cannot_place_an_order() -> None:
             "tool_declarations": _venue(),
         }
     )
-    for action in ("submit", "place", "market_buy"):
-        params = {
-            "server": VENUE_SERVER,
-            "tool": ORDERS_TOOL,
-            "arguments": {"action": action},
-        }
+    for arguments in ({}, {"action": "place"}, {"symbol": "X", "qty": 1}):
+        params = {"server": VENUE_SERVER, "tool": ORDERS_TOOL, "arguments": arguments}
         with pytest.raises(OperationRefused) as refused:
             await fleet_ops.handle_fleet_call(context, params, None)  # type: ignore[arg-type]
         assert refused.value.code == "ORDER_OUTLET_CLOSED"
@@ -266,7 +260,7 @@ async def test_the_paper_door_is_paper_only_and_the_only_submit(
     assert live.value.code == "POLICY_DENIED" and venue == []
     done = await finance.handle_orders_paper_submit(_context(), params, None)  # type: ignore[arg-type]
     assert done["value"]["order_id"] == "paper-1"
-    assert [a["action"] for a in venue] == ["submit"]
+    assert [a["symbol"] for a in venue] == ["X"]
     # Outside the paper door the same venue call is refused.
     with pytest.raises(OrderOutletClosed):
         await fleet_call(

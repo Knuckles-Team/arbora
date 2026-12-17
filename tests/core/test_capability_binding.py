@@ -211,7 +211,11 @@ def test_an_unclassified_capability_is_treated_as_sensitive() -> None:
 def test_the_money_set_is_the_money_capabilities_the_definitions_name() -> None:
     from arbora.core.capability_definitions import MONEY_CAPABILITIES
 
-    assert MONEY_CAPABILITIES == {"venue.orders", "venue.portfolio", "venue.strategy"}
+    assert MONEY_CAPABILITIES == {
+        "venue.orders.submit",
+        "venue.portfolio",
+        "venue.strategy",
+    }
 
 
 def test_every_class_a_builtin_agent_may_require_is_a_defined_capability() -> None:
@@ -222,10 +226,10 @@ def test_every_class_a_builtin_agent_may_require_is_a_defined_capability() -> No
     )
 
     allowed = (
-        "agent-library-write blender browser calendar ci crm docs drive email feeds "
-        "files finance git graph identity image-gen itsm maps marketplace memory "
+        "agent-library-write blender browser calendar ci containers crm docs drive email feeds "
+        "files finance git graph hosts identity image-gen itsm maps marketplace memory "
         "messaging papers prompts registry search secrets sheets social telemetry "
-        "traces video-gen voice web workstreams"
+        "traces tunnels video-gen voice web workstreams"
     ).split()
     assert {class_capability(name) for name in allowed} == CAPABILITY_CLASSES
     assert class_capability("image-gen") == "image_gen"

@@ -74,9 +74,32 @@ def _arguments(request: ReadRequest) -> dict[str, Any]:
         value = getattr(request, key)
         if value is not None:
             body[key] = value
-    if request.filters:
-        body["filters"] = dict(request.filters)
+    # The venue's list tools take each filter as a parameter of its own.
+    body.update(request.filters)
     return body
+
+
+def _answer(value: Any) -> Any:
+    """The venue's answer as an object: JSON text decoded, a list wrapped as its items."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return {"items": value} if isinstance(value, list) else value
+
+
+def _verified_account(answer: Mapping[str, Any]) -> str | None:
+    """The account of an account snapshot whose binding state is verified, else ``None``."""
+    records = answer.get("items")
+    record = records[0] if isinstance(records, list) and records else answer
+    if not isinstance(record, Mapping):
+        return None
+    account, fields = record.get("account_id"), record.get("fields")
+    state = fields.get("accountBindingState") if isinstance(fields, Mapping) else None
+    if str(state).strip('"') == "verified" and isinstance(account, str) and account:
+        return account
+    return None
 
 
 class FleetFinanceReadPort:
@@ -89,12 +112,9 @@ class FleetFinanceReadPort:
         from arbora.api.ops.nested_invoke import invoke_capability
 
         _binding, reply = await invoke_capability(context, capability, arguments)
-        value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
-        if isinstance(value, str):
-            try:
-                value = json.loads(value)
-            except ValueError:
-                value = None
+        value = _answer(
+            reply.get("value", reply) if isinstance(reply, Mapping) else reply
+        )
         if not isinstance(value, Mapping) or set(value) == {"error"}:
             raise OperationRefused(
                 "UNAVAILABLE", {"reason": "the venue did not answer the read"}
@@ -102,11 +122,7 @@ class FleetFinanceReadPort:
         return value
 
     async def account_binding(self, context: Any, tenant: str) -> str | None:
-        answer = await self._call(context, ACCOUNT_BINDING, {})
-        account = answer.get("account")
-        if answer.get("verified") is True and isinstance(account, str) and account:
-            return account
-        return None
+        return _verified_account(await self._call(context, ACCOUNT_BINDING, {}))
 
     async def _read(
         self,

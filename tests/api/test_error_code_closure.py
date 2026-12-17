@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from arbora.access.resource_gate import _PASS_THROUGH
 from arbora.api.errors import (
     _ARBORA_STATUS,
     _RPC_CODES,
@@ -26,7 +27,7 @@ from arbora.api.errors import (
 ROOT = Path(__file__).resolve().parents[2] / "arbora"
 CODE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*\Z")
 # Constructors whose first argument is a wire code.
-_WIRE_CALLS = {"OperationRefused", "ManifestRefused"}
+_WIRE_CALLS = {"OperationRefused", "ManifestRefused", "OpError"}
 # Per-module refusal helpers in the served operations; write_back prefixes its codes.
 _OPS_HELPERS = {"_refuse", "_refused"}
 # Confirmation is a result on A2A, never an error.
@@ -54,12 +55,37 @@ def _dict_values(node: ast.AST) -> Iterator[str]:
                 yield code
 
 
-def _call_codes(node: ast.Call, in_ops: bool, prefix: str) -> list[str]:
+def _module_constants(tree: ast.Module) -> dict[str, str]:
+    """The code-shaped string constants a module names, so a refusal by name is read."""
+    return {
+        target.id: code
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and (code := _literal(node.value)) is not None
+        and "_" in code
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def _first_code(node: ast.Call, constants: Mapping[str, str]) -> str | None:
+    """The first argument's code, written out or held in a module constant."""
+    if not node.args:
+        return None
+    first = node.args[0]
+    if isinstance(first, ast.Name):
+        return constants.get(first.id)
+    return _literal(first)
+
+
+def _call_codes(
+    node: ast.Call, in_ops: bool, prefix: str, constants: Mapping[str, str]
+) -> list[str]:
     """The wire codes one call names: constructor, ops helper or ``refusals=``."""
     name = getattr(node.func, "id", getattr(node.func, "attr", ""))
     codes: list[str] = []
     helper = in_ops and name in _OPS_HELPERS
-    first = _literal(node.args[0]) if node.args else None
+    first = _first_code(node, constants)
     if first is not None and (helper or name in _WIRE_CALLS):
         codes.append(prefix + first if helper else first)
     for keyword in node.keywords:
@@ -73,9 +99,11 @@ def _assign_codes(node: ast.Assign) -> list[str]:
     return list(_dict_values(node.value)) if named else []
 
 
-def _node_codes(node: ast.AST, in_ops: bool, prefix: str) -> list[str]:
+def _node_codes(
+    node: ast.AST, in_ops: bool, prefix: str, constants: Mapping[str, str]
+) -> list[str]:
     if isinstance(node, ast.Call):
-        return _call_codes(node, in_ops, prefix)
+        return _call_codes(node, in_ops, prefix, constants)
     if isinstance(node, ast.Assign):
         return _assign_codes(node)
     return []
@@ -93,13 +121,21 @@ def _raised_codes() -> dict[str, str]:
         in_ops = "api/ops" in path.as_posix()
         prefix = "WRITE_BACK_" if path.name == "write_back.py" else ""
         where = path.relative_to(ROOT.parent)
-        for node in ast.walk(ast.parse(path.read_text())):
-            for code in _node_codes(node, in_ops, prefix):
+        tree = ast.parse(path.read_text())
+        constants = _module_constants(tree)
+        for node in ast.walk(tree):
+            for code in _node_codes(node, in_ops, prefix, constants):
                 found.setdefault(code, f"{where}:{_line(node)}")
     return found
 
 
-_NAMED_TABLES = {"_CHILD_REFUSALS", "ADMISSION_CODES", "ARBORA_CODE"}
+_NAMED_TABLES = {
+    "_CHILD_REFUSALS",
+    "ADMISSION_CODES",
+    "ARBORA_CODE",
+    "NOT_ADMITTED",
+    "PUBLIC_DENIAL",
+}
 
 
 def _constant_code(node: ast.AST) -> set[str]:
@@ -162,6 +198,12 @@ def test_every_raised_refusal_code_is_a_closed_enum_member() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R010")
+def test_every_access_refusal_passed_through_is_a_closed_enum_member() -> None:
+    passed_through = {refusal.value for refusal in _PASS_THROUGH}
+    assert passed_through <= {member.value for member in ArboraErrorCode}
+
+
+@pytest.mark.spec("ARBORA-OPS-R010")
 def test_every_member_has_an_http_status_and_a_json_rpc_code() -> None:
     assert set(_ARBORA_STATUS) == set(ArboraErrorCode)
     assert set(_RPC_CODES) == set(ArboraErrorCode) - _RESULT_CODES
@@ -178,6 +220,10 @@ def test_every_member_has_an_http_status_and_a_json_rpc_code() -> None:
         ("PLAN_REQUIRED", 428),
         ("PAYLOAD_TOO_LARGE", 413),
         ("SESSION_NOT_OWNED", 404),
+        ("ANONYMOUS_EFFECT_NOT_ADMITTED", 403),
+        ("RESOURCE_ACCESS_DENIED", 403),
+        ("WORKBENCH_WORKSPACE_FORBIDDEN", 403),
+        ("WORKBENCH_PROTOCOL_INCOMPATIBLE", 409),
     ],
 )
 def test_previously_missing_codes_answer_their_own_status(

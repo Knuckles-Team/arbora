@@ -38,36 +38,37 @@ DECLARED: dict[str, list[dict[str, Any]]] = {
         }
     ],
     ORCHESTRATOR: [
-        {
-            "id": "cluster.swarm.membership",
-            "tool": "cm_swarm_operations",
-            "fixed": {"action": "membership"},
-        },
-        {
-            "id": "cluster.k8s.membership",
-            "tool": "cm_k8s_cluster",
-            "fixed": {"action": "membership"},
-        },
+        {"id": "cluster.swarm.membership", "tool": "cm_swarm_operations_membership"},
+        {"id": "cluster.k8s.membership", "tool": "cm_k8s_cluster_membership"},
         {
             "id": "workload.scale.deployment",
-            "tool": "cm_multi_context",
-            "fixed": {"action": "scale_deployment"},
+            "tool": "k8s_scale_deployment",
             "arguments": {"cluster": "context"},
         },
         {
             "id": "workload.scale.statefulset",
-            "tool": "cm_k8s_workloads",
-            "fixed": {"action": "scale_statefulset"},
-            "ignore": ["cluster"],
+            "tool": "k8s_scale_statefulset",
+            "arguments": {"cluster": "context"},
         },
         {
             "id": "workload.rollback",
-            "tool": "cm_k8s_workloads",
-            "fixed": {"action": "rollout_undo", "resource_type": "deployment"},
-            "arguments": {"name": "resource_name"},
-            "ignore": ["cluster"],
+            "tool": "k8s_rollout_undo",
+            "fixed": {"resource_type": "deployment"},
+            "arguments": {"cluster": "context"},
         },
     ],
+}
+
+
+#: The parameters the connector's live tool list serves for each declared tool.
+SERVED: dict[str, frozenset[str]] = {
+    "k8s_scale_deployment": frozenset({"context", "name", "namespace", "replicas"}),
+    "k8s_scale_statefulset": frozenset({"context", "name", "namespace", "replicas"}),
+    "k8s_rollout_undo": frozenset(
+        {"context", "name", "namespace", "resource_type", "revision"}
+    ),
+    "tm_system_get_hardware": frozenset({"credential_ref", "remote_host", "username"}),
+    "fan_manager_ipmi_inventory": frozenset({"credential_ref", "host"}),
 }
 
 

@@ -220,3 +220,43 @@ def test_a_capability_mapped_action_binds_its_provider_or_refuses_typed() -> Non
         bound_params(resolved, {}, SimpleNamespace(params=object()), Declarations())
     assert refused.value.code == ArboraErrorCode.CAPABILITY_UNAVAILABLE
     assert refused.value.details["capability"] == "secrets.set"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R126")
+def test_set_secret_sends_the_key_and_value_the_secret_store_tool_takes() -> None:
+    """The openbao connector's live ``openbao_kv2_put`` takes ``secret_path`` and ``data``."""
+    from types import SimpleNamespace
+
+    from arbora.api.domain.fleet.conformance import DeployedPack
+    from arbora.fleet.declarations import Declarations
+    from arbora.mcp_server.legacy_action_invoke import bound_params
+
+    held = Declarations()
+    held.remember(
+        "secret-store-mcp",
+        {
+            "capabilities": [
+                {
+                    "id": "secrets.set",
+                    "tool": "openbao_kv2_put",
+                    "arguments": {"key": "secret_path", "value": "data.value"},
+                }
+            ]
+        },
+    )
+    held.remember_deployed("secret-store-mcp", DeployedPack(1, "a" * 64, {}))
+    resolved = resolve_legacy_action("set_secret", "graph_configure")
+    placeholder = "placeholder-value"
+    params = bound_params(
+        resolved,
+        {"config_key": "apps/web/TOKEN", "config_value": placeholder},
+        SimpleNamespace(params=object()),
+        held,
+    )
+    assert params["tool"] == "openbao_kv2_put"
+    assert params["arguments"] == {
+        "secret_path": "apps/web/TOKEN",
+        "data": {"value": placeholder},
+    }
+    served = {"secret_path", "data", "mount_path"}
+    assert set(params["arguments"]) <= served
