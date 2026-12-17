@@ -1,0 +1,166 @@
+"""The running agents of the verified caller (ARBORA-CAPACITY-R755).
+
+A running agent is a WorkItem the caller owns whose status is ``leased`` or ``running``.
+The registry (the WorkItem store, scoped to the verified tenant and owner) says who runs;
+the engine's held leases of the run capacity cell say what each draws, summed through
+:func:`arbora.core.capacity_leases.held_amount`. The read is whole or it refuses: a census
+that cannot be completed within its bound is ``UNAVAILABLE``, never a truncated list.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import defaultdict
+from collections.abc import Mapping
+from typing import Any
+
+from arbora.api.contracts.running_agents import RunningAgent
+from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.run_capacity import RUN_CELL_ID
+from arbora.core.capacity_leases import held_amount
+from arbora.security.session import use_session
+
+__all__ = ["RUNNING_STATUSES", "EngineRunningAgents"]
+
+#: The WorkItem statuses of a run that is executing.
+RUNNING_STATUSES = frozenset({"leased", "running"})
+_PAGE = 100
+#: Pages the census may read before it refuses rather than answer a part.
+_MAX_PAGES = 100
+
+
+def _declared(metadata: Mapping[str, Any], key: str) -> dict[str, Any] | None:
+    value = metadata.get(key)
+    return dict(value) if isinstance(value, dict) else None
+
+
+def _agent_of(metadata: Mapping[str, Any]) -> str | None:
+    route = metadata.get("a2a_route")
+    if not isinstance(route, Mapping):
+        return None
+    name = route.get("agent_name") or route.get("agentName")
+    return str(name) if name else None
+
+
+def _optional_int(value: Any) -> int | None:
+    return value if type(value) is int else None
+
+
+def project(
+    items: list[Mapping[str, Any]], leases: list[Mapping[str, Any]], *, tenant: str
+) -> list[RunningAgent]:
+    """The running agents among ``items`` with the budget each draws from ``leases``."""
+    by_item: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for lease in leases:
+        if str(lease.get("tenant_ref", tenant)) == tenant:
+            by_item[str(lease.get("work_item_id"))].append(lease)
+    agents: list[RunningAgent] = []
+    seen: set[str] = set()
+    for item in items:
+        item_id = str(item.get("work_item_id") or "")
+        if item.get("status") not in RUNNING_STATUSES or item_id in seen:
+            continue
+        seen.add(item_id)
+        metadata = item.get("metadata")
+        metadata = metadata if isinstance(metadata, Mapping) else {}
+        held = by_item.get(item_id, [])
+        agents.append(
+            RunningAgent.model_validate(
+                {
+                    "agent_id": _agent_of(metadata),
+                    "run_id": str(
+                        metadata.get("a2a_run_id") or item_id.removeprefix("work-item:")
+                    ),
+                    "work_item_id": item_id,
+                    "stage": str(item["status"]),
+                    "budget_draw": {
+                        "slots": held_amount(held),
+                        "cost_budget_micros": _first_int(held, "cost_budget_micros"),
+                        "token_budget": _first_int(held, "token_budget"),
+                        "declared_budget": _declared(metadata, "run_budget"),
+                        "declared_usage": _declared(metadata, "run_usage"),
+                    },
+                }
+            )
+        )
+    return agents
+
+
+def _first_int(leases: list[Mapping[str, Any]], key: str) -> int | None:
+    values = [v for v in (_optional_int(lease.get(key)) for lease in leases) if v]
+    return sum(values) if values else None
+
+
+class EngineRunningAgents:
+    """``RunningAgents`` over the WorkItem registry and the engine's capacity status."""
+
+    async def running(self, context: Any, *, identity: Any) -> list[RunningAgent]:
+        caller = context.caller
+        session = getattr(caller, "session", None)
+        engine = context.services.get("task_plan_work_engine")
+        if session is None or session.tenant != caller.tenant or engine is None:
+            raise unavailable("the running-agents registry is not composed")
+        tenant = str(caller.tenant)
+        owner_ref = identity.owner_ref(session)
+        items = await asyncio.to_thread(
+            self._owned_running, engine, session, tenant, owner_ref, identity
+        )
+        leases = await self._leases(context, tenant) if items else []
+        return project(items, leases, tenant=tenant)
+
+    @staticmethod
+    def _owned_running(
+        engine: Any, session: Any, tenant: str, owner_ref: str, identity: Any
+    ) -> list[Mapping[str, Any]]:
+        found: list[Mapping[str, Any]] = []
+        cursor: str | None = None
+        with use_session(session):
+            for _ in range(_MAX_PAGES):
+                page = engine.work_items.list(
+                    tenant=tenant,
+                    kind="orchestrator_task",
+                    metadata_match={
+                        "a2a_schema": identity.metadata_schema,
+                        "a2a_owner_ref": owner_ref,
+                    },
+                    cursor=cursor,
+                    limit=_PAGE,
+                )
+                found += [
+                    row
+                    for row in page["items"]
+                    if row.get("status") in RUNNING_STATUSES
+                    and identity.owned(row, owner_ref)
+                ]
+                cursor = page.get("next_cursor")
+                if cursor is None:
+                    return found
+        raise unavailable("the running-agents census exceeds its bound")
+
+    @staticmethod
+    async def _leases(context: Any, tenant: str) -> list[Mapping[str, Any]]:
+        leases: list[Mapping[str, Any]] = []
+        cursor: str | None = None
+        for _ in range(_MAX_PAGES):
+            answer = await engine_send(
+                context,
+                "CapacityStatus",
+                {
+                    "request": {
+                        "cell_id": RUN_CELL_ID,
+                        "cursor": cursor,
+                        "lease_id": None,
+                        "max_count": _PAGE,
+                        "schema_version": "1",
+                        "tenant_ref": tenant,
+                    }
+                },
+            )
+            page = answer.get("leases") if isinstance(answer, Mapping) else None
+            if not isinstance(page, list):
+                raise unavailable("the engine capacity status is malformed")
+            leases += [lease for lease in page if isinstance(lease, Mapping)]
+            cursor = answer.get("next_cursor")
+            if cursor is None:
+                return leases
+        raise unavailable("the running-agents lease census exceeds its bound")

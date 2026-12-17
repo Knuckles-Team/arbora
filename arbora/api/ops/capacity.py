@@ -26,6 +26,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from arbora.api.contracts.running_agents import (
+    RunningAgentsParams,
+    RunningAgentsResult,
+)
 from arbora.api.domain.fleet.error_budget import Partition, ThrottleMode
 from arbora.api.registry import (
     AuditClass,
@@ -210,6 +214,25 @@ async def handle_capacity_adjust_apply(
         raise EngineRefusal(refusal_code(exc.code, exc.detail)) from exc
 
 
+async def handle_running_agents(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Every agent running for the verified caller, once, with run, stage and budget draw."""
+    from arbora.api.contracts.running_agents import SCHEMA_VERSION
+    from arbora.api.ops.ports import port_of
+
+    agents = await port_of(context, "running_agents").running(
+        context, identity=port_of(context, "run_identity")
+    )
+    return {
+        "value": {
+            "schema_version": SCHEMA_VERSION,
+            "count": len(agents),
+            "agents": [agent.model_dump(mode="json") for agent in agents],
+        }
+    }
+
+
 #: The engine replays the verdict question by its record identity, and the
 #: scale step is one ``fleet.call`` reserved under ``capacity:<proposal_digest>``.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -232,6 +255,20 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.capacity.handle_capacity_adjust_apply",
             scope="fleet:control",
             confirm=Confirm.PLAN,
+        ),
+        OpSpec(
+            id="capacity.agents.running",
+            verb=Verb.ASK,
+            summary="List every agent running for the caller with run, stage and budget draw",
+            examples=("show the running agents", "which agents are running now"),
+            params=RunningAgentsParams,
+            result=RunningAgentsResult,
+            binding=Composite(handler="arbora.api.ops.capacity.handle_running_agents"),
+            scopes=frozenset({"capacity:read"}),
+            effect=Effect.READ,
+            surfaces=frozenset(
+                {Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE}
+            ),
         ),
         OpSpec(
             id="capacity.throttle.status",
@@ -297,6 +334,7 @@ __all__ = [
     "handle_capacity_receipt_get",
     "handle_capacity_set_mode",
     "handle_capacity_status",
+    "handle_running_agents",
     "operations",
     "specs",
 ]
