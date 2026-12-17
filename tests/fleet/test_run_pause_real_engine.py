@@ -242,7 +242,7 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
                 assert work_items.write_pause(engine, item_id, paused=False)
                 await asyncio.wait_for(held, 10)
                 assert (await asyncio.to_thread(running, engine)) == {run_id: "running"}
-                claim = await _retried_while_paused(
+                claim, held = await _retried_while_paused(
                     engine, item_id, claim, run, running
                 )
                 # The run finishes while paused: nothing lists it any more.
