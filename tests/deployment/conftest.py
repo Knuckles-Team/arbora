@@ -22,11 +22,14 @@ _CHILD = textwrap.dedent(
     """
     import json, sys
     from pathlib import Path
+    from arbora.deployment import engine_lock
     from arbora.core.settings import RuntimeConfig
     from arbora.mcp_server.composition import (
         ensure_local_engine, local_engine_config,
     )
     from arbora.mcp_server.served_engine import EngineAttachments
+    base = Path(sys.argv[3])
+    engine_lock._runtime_base = lambda: base
     config = local_engine_config(
         RuntimeConfig(),
         port=int(sys.argv[1]), persist_dir=Path(sys.argv[2]),
@@ -59,7 +62,8 @@ def runtime_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory = tmp_path / "run"
     directory.mkdir(mode=0o700)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(directory))
-    # The same directory the engine lock module resolves in a child process.
+    # The children are told this directory directly: the platform runtime-dir
+    # lookup refuses one below a directory another user can write to.
     base = directory / "arbora"
     base.mkdir(mode=0o700)
     monkeypatch.setattr(engine_lock, "_runtime_base", lambda: base)
@@ -94,7 +98,14 @@ def start_child(runtime_dir: Path, tmp_path: Path) -> Iterator[Callable[[int], C
 
     def start(port: int) -> Child:
         process = subprocess.Popen(  # noqa: S603 - fixed argv, the running interpreter
-            [sys.executable, "-c", _CHILD, str(port), str(tmp_path / "store")],
+            [
+                sys.executable,
+                "-c",
+                _CHILD,
+                str(port),
+                str(tmp_path / "store"),
+                str(runtime_dir),
+            ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,

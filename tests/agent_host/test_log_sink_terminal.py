@@ -20,6 +20,7 @@ import select
 import shutil
 import struct
 import subprocess
+import sys
 import termios
 import time
 from pathlib import Path
@@ -52,7 +53,11 @@ _RECEIPT_FIELDS = frozenset(
 
 def _tuig_binary() -> Path:
     configured = os.environ.get("TUIG_BIN")
-    candidate = Path(configured) if configured else shutil.which("tuig")
+    # The published package installs the binary beside the interpreter, so a run
+    # that names the environment's python without activating it still finds it.
+    beside = Path(sys.executable).parent / "tuig"
+    found = shutil.which("tuig") or (str(beside) if beside.is_file() else None)
+    candidate = Path(configured) if configured else found
     if candidate is None:
         raise AssertionError(
             "a reviewed native Tuig executable is required; install the published "

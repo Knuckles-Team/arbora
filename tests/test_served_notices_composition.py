@@ -48,11 +48,19 @@ def _lease(topic: str, key: str, payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+class _SystemConsensus:
+    """The engine holds the process principal as System, as start-up requires."""
+
+    async def get_identity(self, agent_id: str) -> dict[str, Any]:
+        return {"agent_id": agent_id, "role": "System", "teams": [], "roles": []}
+
+
 class NoticeClient(FakeClient):
     """The engine fake: identity users, a stored-query read and a two-topic outbox."""
 
     def __init__(self) -> None:
         super().__init__()
+        self.consensus = _SystemConsensus()
         self.pending = {
             TRUST_FLAG_TOPIC: [
                 _lease(TRUST_FLAG_TOPIC, "t1", {"asset": "a", "flag": "warned"})
