@@ -17,6 +17,7 @@ import msgpack
 import pytest
 
 from arbora.api.invoke.approval_rules import rule_node_id
+from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_rule_admin as admin
 from arbora.api.ops.registry_factory import get_registry
@@ -108,13 +109,201 @@ async def test_a_person_without_the_role_cannot_change_a_rule(
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.10")
-async def test_a_holder_of_the_rules_own_role_may_remove_it(
+async def test_an_approver_of_the_rule_without_the_operator_role_cannot_change_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ctx, _caller, process_client = stack(monkeypatch, ("ops",), ["ops"])
+    for handler, params in (
+        (admin.handle_rule_set, {**SET, "quorum": 1}),
+        (admin.handle_rule_remove, {"action_kind": "restart.service"}),
+    ):
+        with pytest.raises(OperationRefused) as refused:
+            await handler(ctx, params, None)  # type: ignore[arg-type]
+        assert refused.value.code == "POLICY_DENIED"
+        assert refused.value.details["approver_roles"] == ["operator"]
+    assert not [s for s in process_client.sent if s[0] in {"AddNode", "RemoveNode"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.10")
+async def test_an_operator_removes_a_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx, _caller, process_client = stack(monkeypatch, ("operator",), ["ops"])
     await admin.handle_rule_remove(ctx, {"action_kind": "restart.service"}, None)  # type: ignore[arg-type]
     removed = [s[1]["node_id"] for s in process_client.sent if s[0] == "RemoveNode"]
     assert removed == [rule_node_id("t1", "restart.service")]
+
+
+def _gate(
+    *,
+    two_person: bool,
+    role: str = "ops",
+    cls: str = "production_qa",
+    expiry: int = 3_600_000,
+) -> GateResolution:
+    return GateResolution(cls, (role,), expiry, "engine", two_person=two_person)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.10")
+@pytest.mark.parametrize(
+    ("existing", "change", "weaker"),
+    [
+        (_gate(two_person=True), {"role": "ops", "quorum": 1}, True),
+        (_gate(two_person=True), {"role": None, "quorum": 1}, True),
+        (_gate(two_person=False), {"role": "other", "quorum": 1}, True),
+        (
+            _gate(two_person=False, cls="legal_filing"),
+            {"role": "ops", "quorum": 1, "gate_class": "production_qa"},
+            True,
+        ),
+        (
+            _gate(two_person=False, expiry=60_000),
+            {"role": "ops", "quorum": 1, "expiry_ms": 120_000},
+            True,
+        ),
+        (_gate(two_person=False), {"role": None, "quorum": 1}, False),
+        (_gate(two_person=False), {"role": "ops", "quorum": 2}, False),
+        (
+            _gate(two_person=True),
+            {"role": "ops", "quorum": 2, "expiry_ms": 60_000},
+            False,
+        ),
+        (
+            _gate(two_person=False),
+            {"role": "ops", "quorum": 1, "gate_class": "legal_filing"},
+            False,
+        ),
+        (
+            GateResolution("legal_filing", ("action-approvers",), 600_000, "default"),
+            {"role": "ops", "quorum": 1},
+            False,
+        ),
+    ],
+)
+def test_only_a_less_strict_replacement_weakens_a_rule(
+    existing: GateResolution, change: dict[str, Any], weaker: bool
+) -> None:
+    assert (
+        admin.weakens(
+            existing,
+            role=change["role"],
+            quorum=change["quorum"],
+            gate_class=change.get("gate_class"),
+            expiry_ms=change.get("expiry_ms"),
+        )
+        is weaker
+    )
+
+
+class _Plans:
+    def __init__(self) -> None:
+        self.issued: list[Any] = []
+
+    async def issue(self, binding: Any, params: Any, gate: Any) -> str:
+        self.issued.append(gate)
+        return "arbora_plan:x"
+
+
+def _services(two_person: bool) -> Any:
+    gates = {"restart.service": _gate(two_person=two_person)}
+
+    async def reader(op_id: str, tenant: str) -> Any:
+        found = gates.get(op_id)
+        if found is None:
+            return None
+        return {
+            "gate_class": found.gate_class,
+            "approver_roles": list(found.approver_roles),
+            "expires_in_ms": found.expires_in_ms,
+            "two_person": found.two_person,
+        }
+
+    return SimpleNamespace(
+        gate_reader=reader,
+        plans=_Plans(),
+        registry=SimpleNamespace(digest="d"),
+    )
+
+
+def _op(op_id: str) -> Any:
+    op = get_registry().get(op_id)
+    assert op is not None
+    return op
+
+
+async def _plan(op_id: str, params: dict[str, Any], services: Any) -> Any:
+    from arbora.api.invoke.pipeline_authority import _issue_plan
+    from arbora.api.invoke.plan import PlanBinding
+
+    binding = PlanBinding(op_id, "d", "human:ann", "t1", "r", "g", "write", "plan")
+    await _issue_plan(_op(op_id), binding, params, services)
+    return services.plans.issued[-1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.10")
+async def test_a_two_person_rule_lowered_to_one_is_gated_by_the_rule_it_replaces() -> (
+    None
+):
+    services = _services(two_person=True)
+    gate = await _plan("approvals.rules.set", {**SET, "quorum": 1}, services)
+    assert gate.subject == "restart.service" and gate.two_person is True
+    assert gate.source == "engine" and gate.approver_roles == ("ops",)
+    assert gate.as_grant()["gate_subject"] == "restart.service"
+    removal = await _plan(
+        "approvals.rules.remove", {"action_kind": "restart.service"}, services
+    )
+    assert removal.subject == "restart.service" and removal.two_person is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.10")
+async def test_a_single_person_installation_changes_its_one_person_rule_alone() -> None:
+    services = _services(two_person=False)
+    # Lowering nothing, naming the same role: no extra approval beyond the ordinary plan.
+    gate = await _plan("approvals.rules.set", {**SET, "quorum": 1}, services)
+    assert gate.subject == "" and gate.source != "engine"
+    # A new rule on an operation with none is a first choice, not a weakening.
+    fresh = await _plan(
+        "approvals.rules.set", {**SET, "action_kind": "new.op"}, services
+    )
+    assert fresh.subject == ""
+    # A quorum-1 rule still weakens by another role, and its own approver (the operator
+    # alone, by the single-person re-authentication of R918.9) stands for it.
+    weaker = await _plan(
+        "approvals.rules.set", {**SET, "required_role": "anyone"}, services
+    )
+    assert weaker.subject == "restart.service" and weaker.two_person is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.10")
+async def test_a_plan_issued_as_a_plain_edit_is_stale_once_the_rule_would_make_it_a_weakening() -> (
+    None
+):
+    from arbora.api.invoke.pipeline_authority import _subject_changed
+    from arbora.api.invoke.plan import PlanBinding
+
+    plain = _services(two_person=False)
+    params = {**SET, "quorum": 1}
+    binding = PlanBinding(
+        "approvals.rules.set", "d", "human:ann", "t1", "r", "g", "write", "plan"
+    )
+
+    async def validate(plan_ref: str, bound: Any) -> Any:
+        return {"grant": {}}, None
+
+    plain.plans.validate = validate
+    assert (
+        await _subject_changed(_op("approvals.rules.set"), binding, params, "p", plain)
+        is None
+    )
+    # The rule became two-person after the plan was issued.
+    tightened = _services(two_person=True)
+    tightened.plans.validate = validate
+    stale = await _subject_changed(
+        _op("approvals.rules.set"), binding, params, "p", tightened
+    )
+    assert stale is not None and stale.code == "PLAN_STALE"
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.10")

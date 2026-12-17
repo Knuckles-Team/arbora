@@ -3,9 +3,13 @@
 Approval rules are ``ApprovalRule`` nodes the engine reads to decide who approves an
 operation, and the engine lets only its System identity write one (MEDULLA-IDENTITY-R760.8):
 a person or an agent cannot create, change or remove one through a generic graph write. So
-a rule changes here. The caller is an undelegated human who holds the ``operator`` role or
-a role the operation's current rule names; the write is made with the process identity
-after that check. ``approvals.rules.set`` replaces the operation's rule and
+a rule changes here. The caller is an undelegated human who holds the ``operator`` role,
+and only that role: a role the rule names approves the operation, it never edits the rule.
+A change that weakens an existing rule (a lower quorum, a removal of a two-person rule,
+another required role, a less strict gate class, a longer expiry) is gated by the rule it
+replaces, through the ordinary plan approval gate: the plan files an approval item for that
+rule's approver roles, and a two-person rule needs a second person. The write is made
+with the process identity after those checks. ``approvals.rules.set`` replaces the operation's rule and
 ``approvals.rules.remove`` removes it, so the operation falls back to the strict default
 gate. Both mark the operation as handled by the seed, so the seed never writes its default
 beside an operator's choice or back over a removal.
@@ -25,11 +29,17 @@ from arbora.api.invoke.approval_rules import (
     rule_properties,
     seed_marker,
 )
-from arbora.api.invoke.gate_class import GateClass
+from arbora.api.invoke.gate_class import (
+    GATE_CLASSES,
+    GateClass,
+    GateReader,
+    GateResolution,
+    resolve_gate,
+)
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.approvals import caller_roles
-from arbora.api.ops.engine_calls import engine_send, engine_send_as_process, node_rows
+from arbora.api.ops.engine_calls import engine_send_as_process
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -45,6 +55,7 @@ from arbora.api.registry import (
 )
 
 SCOPE = "approvals:decide"
+RULE_OPERATIONS = frozenset({"approvals.rules.set", "approvals.rules.remove"})
 _MIN_EXPIRY_MS = 60_000
 _MAX_EXPIRY_MS = 24 * 60 * 60 * 1000
 
@@ -69,32 +80,71 @@ def _pack(value: Mapping[str, Any]) -> bytes:
     return msgpack.packb(dict(value), use_bin_type=True)
 
 
-async def _current_roles(context: Any, action_kind: str) -> frozenset[str]:
-    """The role the operation's stored rule names; none when it has no rule."""
-    node_id = rule_node_id(str(context.caller.tenant), action_kind)
-    answer = await engine_send(
-        context, "GetNodePropertiesBatch", {"node_ids": [node_id]}
-    )
-    for found, props in node_rows(answer):
-        role = props.get("approvalRequiredRole")
-        if found == node_id and props.get("type") == "ApprovalRule" and role:
-            return frozenset({str(role)})
-    return frozenset()
-
-
 async def _require_rule_authority(context: Any, action_kind: str) -> None:
-    """The operator role, or a role the operation's own rule names, may change its rule."""
-    held = caller_roles(context.caller)
-    allowed = {OPERATOR_ROLE} | set(await _current_roles(context, action_kind))
-    if not held & allowed:
+    """Only the operator role changes a rule; a role the rule names only approves."""
+    if OPERATOR_ROLE not in caller_roles(context.caller):
         raise OperationRefused(
             "POLICY_DENIED",
             {
-                "reason": "changing an approval rule needs the operator role or a role "
-                "the operation's current rule names",
-                "approver_roles": sorted(allowed),
+                "reason": "changing an approval rule needs the operator role",
+                "approver_roles": [OPERATOR_ROLE],
             },
         )
+
+
+def weakens(
+    existing: GateResolution,
+    *,
+    role: str | None,
+    quorum: int,
+    gate_class: str | None,
+    expiry_ms: int | None,
+) -> bool:
+    """Whether a replacement is less strict than the engine rule it replaces.
+
+    ``role`` None with ``gate_class`` None is a removal. Only a rule the engine
+    named is compared: without one the operation sits on the strict default and
+    any rule an operator writes is a first choice, not a weakening.
+    """
+    if existing.source != "engine":
+        return False
+    held = 2 if existing.two_person else 1
+    if quorum < held:
+        return True
+    if role is None:
+        return existing.two_person
+    if set(existing.approver_roles) != {role}:
+        return True
+    if gate_class in GATE_CLASSES and existing.gate_class in GATE_CLASSES:
+        if GATE_CLASSES.index(gate_class) > GATE_CLASSES.index(existing.gate_class):  # type: ignore[arg-type]
+            return True
+    return expiry_ms is not None and expiry_ms > existing.expires_in_ms
+
+
+async def gate_subject(
+    op_id: str, params: Mapping[str, Any], reader: GateReader, tenant: str
+) -> str:
+    """The operation whose rule gates this plan: the replaced rule's, for a weakening."""
+    if op_id not in RULE_OPERATIONS:
+        return op_id
+    kind = str(params.get("action_kind", ""))
+    if not kind:
+        return op_id
+    existing = await resolve_gate(reader, kind, tenant)
+    if op_id == "approvals.rules.remove":
+        changed = weakens(
+            existing, role=None, quorum=1, gate_class=None, expiry_ms=None
+        )
+    else:
+        new = RuleSetParams.model_validate(dict(params))
+        changed = weakens(
+            existing,
+            role=new.required_role,
+            quorum=int(new.quorum),
+            gate_class=new.gate_class,
+            expiry_ms=new.expiry_ms,
+        )
+    return kind if changed else op_id
 
 
 async def _mark_handled(context: Any, tenant: str, action_kind: str) -> None:

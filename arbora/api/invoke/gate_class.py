@@ -47,6 +47,9 @@ class GateResolution:
     source: GateSource
     #: The rule names two distinct approvers, so no single confirmation stands for it.
     two_person: bool = False
+    #: The operation whose rule gates this plan, when it is not the plan's own operation
+    #: (a change that weakens an approval rule is gated by the rule it replaces).
+    subject: str = ""
 
     def as_grant(self) -> dict[str, Any]:
         return {
@@ -56,6 +59,7 @@ class GateResolution:
             "gate_source": self.source,
             "gate_two_person": self.two_person,
             "decide_scope": DECIDE_SCOPE,
+            "gate_subject": self.subject,
         }
 
 
