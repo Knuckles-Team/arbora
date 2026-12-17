@@ -314,27 +314,19 @@ def _run_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int
     ).returncode
 
 
-def _node_executable() -> str:
-    return shutil.which("node") or "node"
+def bundled_city_coverage_path() -> Path:
+    """Where the build bundles the city coverage manifest (ARBORA-DEPLOY-R019.8)."""
+    return Path(__file__).resolve().parent / "data" / "city-coverage.json"
 
 
 def _city_manifest() -> dict[str, Any]:
-    """The coverage manifest ``./mapping/coverage.json`` of the arbora-city package."""
-    resolved = subprocess.run(  # nosec B603 - fixed argv, no shell
-        [
-            _node_executable(),
-            "-p",
-            "require.resolve('@knuckles-team/arbora-city/mapping/coverage.json')",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    path = Path(resolved.stdout.strip())
-    if resolved.returncode or not path.is_file():
+    """The arbora-city coverage manifest, read from the copy the build bundled."""
+    path = bundled_city_coverage_path()
+    if not path.is_file():
         raise SandboxPrincipalRefusal(
             "SANDBOX_FLEET_INCOMPLETE",
-            "the arbora-city coverage manifest mapping/coverage.json was not found",
+            "the bundled city coverage manifest was not found; the build bundles it "
+            "(scripts/bundle_city_coverage.py)",
         )
     manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return manifest

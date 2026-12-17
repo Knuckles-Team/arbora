@@ -58,6 +58,37 @@ def operation_params(
     return params
 
 
+def _vault_sync_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """``secrets.sync`` params from the legacy ``vault_sync`` call: the service, and the JSON
+    ``config_value`` holding ``env_keys`` and the optional ``values``. Never logged."""
+    try:
+        payload = json.loads(arguments.get("config_value") or "{}")
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise ArboraRefusal(
+            code=ArboraErrorCode.INVALID_ARGUMENT,
+            message="config_value must be a JSON object with env_keys and values",
+            details={"action": "vault_sync"},
+        )
+    params = {
+        "service": arguments.get("config_key"),
+        "env_keys": payload.get("env_keys"),
+    }
+    if payload.get("values"):
+        params["values"] = payload["values"]
+    return {k: v for k, v in params.items() if v not in ("", None, [])}
+
+
+def _operation_arguments(
+    resolved: ResolvedAction, arguments: Mapping[str, Any], spec: Any
+) -> dict[str, Any]:
+    """The mapped call's parameters; ``vault_sync`` carries its keys and values in one JSON field."""
+    if resolved.operation == "secrets.sync":
+        return _vault_sync_arguments(arguments)
+    return operation_params(resolved, arguments, spec)
+
+
 def bound_params(
     resolved: ResolvedAction,
     arguments: Mapping[str, Any],
@@ -69,7 +100,7 @@ def bound_params(
     A mapping that names a ``capability`` instead of a server gets the server and
     tool of the admitted provider, or the typed refusal (ARBORA-FLEET-R121).
     """
-    params = operation_params(resolved, arguments, spec)
+    params = _operation_arguments(resolved, arguments, spec)
     capability = params.pop("capability", None)
     if capability is not None:
         params.update(

@@ -230,7 +230,7 @@ def _configure_entries() -> tuple[ActionOperationMapping, ...]:
             for a in ("config_doctor", "health", "system_doctor", "preflight", "doctor")
         ),
         _op("set_secret", "fleet.call", capability="secrets.set"),
-        _op("vault_sync", "fleet.call", capability="secrets.sync"),
+        _op("vault_sync", "secrets.sync"),
         _op("install_hooks", "ops.hooks.install"),
         _op("uninstall_hooks", "ops.hooks.uninstall"),
     )

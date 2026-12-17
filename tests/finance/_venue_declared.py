@@ -6,147 +6,28 @@ answers (ARBORA-FLEET-R121). A venue connector must add exactly these entries.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from arbora.api.domain.fleet.conformance import DeployedPack
 from arbora.fleet.declarations import Declarations
 
 VENUE = "emerald-exchange"
-GUIDE_URI = "skill://emerald-exchange-leveraged-trading/SKILL.md"
 
-#: The claims the venue connector declares today, with the parameters its served
-#: tools take (``SERVED``); a capability it does not serve is simply absent.
-_IGNORED = ["account", "position", "snapshot"]
-CAPABILITIES: list[dict[str, Any]] = [
-    {"id": "venue.account.binding", "tool": "emerald_exchange_get_account_snapshot"},
-    {"id": "venue.orders.submit", "tool": "emerald_orders_submit"},
-    {"id": "venue.orders.cancel", "tool": "emerald_orders_cancel"},
-    {"id": "venue.portfolio", "tool": "emerald_exchange_get_positions"},
-    {"id": "venue.market_data", "tool": "emerald_exchange_get_quote"},
-    {
-        "id": "venue.markets.list",
-        "tool": "emerald_exchange_list_markets",
-        "arguments": {"position": "cursor"},
-        "ignore": ["account", "snapshot"],
-    },
-    {
-        "id": "venue.markets.search",
-        "tool": "emerald_exchange_search_markets",
-        "ignore": _IGNORED,
-    },
-    {
-        "id": "venue.markets.get",
-        "tool": "emerald_exchange_get_market",
-        "arguments": {"resource_id": "market_id"},
-        "ignore": [*_IGNORED, "limit"],
-    },
-    {
-        "id": "venue.events.list",
-        "tool": "emerald_exchange_list_events",
-        "arguments": {"position": "cursor"},
-        "ignore": ["account", "snapshot"],
-    },
-    {
-        "id": "venue.events.search",
-        "tool": "emerald_exchange_search_events",
-        "ignore": _IGNORED,
-    },
-    {
-        "id": "venue.events.get",
-        "tool": "emerald_exchange_get_event",
-        "arguments": {"resource_id": "event_id"},
-        "ignore": [*_IGNORED, "limit"],
-    },
-    {
-        "id": "venue.orders.list",
-        "tool": "emerald_exchange_list_orders",
-        "ignore": _IGNORED,
-    },
-    {
-        "id": "venue.orders.search",
-        "tool": "emerald_exchange_search_orders",
-        "ignore": _IGNORED,
-    },
-    {
-        "id": "venue.orders.get",
-        "tool": "emerald_exchange_get_order",
-        "arguments": {"resource_id": "order_id"},
-        "ignore": _IGNORED,
-    },
-    {
-        "id": "venue.ledger.list",
-        "tool": "emerald_payments_list_payments",
-        "ignore": [*_IGNORED, "query"],
-    },
-    {"id": "venue.guide", "uri": GUIDE_URI},
-]
+#: The connector's own claims and served tools, recorded by
+#: ``scripts/record_connector_surface.py``; never edited by hand
+#: (``test_venue_recording.py`` fails on an edit).
+RECORDING: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "venue_recording.json").read_text(encoding="utf-8")
+)
+CAPABILITIES: list[dict[str, Any]] = RECORDING["capabilities"]
+GUIDE_URI: str = next(c["uri"] for c in CAPABILITIES if c["id"] == "venue.guide")
 
-#: Tool -> (parameters, required) as the connector's live tool list serves them.
+#: Tool -> (parameters, required) as the connector's built server lists them.
 SERVED: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    "emerald_exchange_get_account_snapshot": (frozenset(), frozenset()),
-    "emerald_exchange_get_positions": (frozenset(), frozenset()),
-    "emerald_exchange_get_quote": (frozenset({"symbol"}), frozenset({"symbol"})),
-    "emerald_exchange_list_orders": (frozenset({"status", "limit"}), frozenset()),
-    "emerald_exchange_search_orders": (
-        frozenset({"query", "status", "limit"}),
-        frozenset({"query"}),
-    ),
-    "emerald_exchange_get_order": (frozenset({"order_id"}), frozenset({"order_id"})),
-    "emerald_payments_list_payments": (frozenset({"limit"}), frozenset()),
-    "emerald_exchange_list_markets": (
-        frozenset({"venue", "status", "limit", "cursor", "event_id"}),
-        frozenset(),
-    ),
-    "emerald_exchange_search_markets": (
-        frozenset({"query", "venue", "status", "limit"}),
-        frozenset({"query"}),
-    ),
-    "emerald_exchange_get_market": (
-        frozenset({"market_id", "venue"}),
-        frozenset({"market_id"}),
-    ),
-    "emerald_exchange_list_events": (
-        frozenset({"venue", "status", "limit", "cursor"}),
-        frozenset(),
-    ),
-    "emerald_exchange_search_events": (
-        frozenset({"query", "venue", "status", "limit"}),
-        frozenset({"query"}),
-    ),
-    "emerald_exchange_get_event": (
-        frozenset({"event_id", "venue"}),
-        frozenset({"event_id"}),
-    ),
-    "emerald_orders_submit": (
-        frozenset(
-            {
-                "symbol",
-                "side",
-                "qty",
-                "order_type",
-                "limit_price",
-                "order_id",
-                "mode",
-                "confirmation",
-            }
-        ),
-        frozenset(),
-    ),
-    "emerald_orders_cancel": (
-        frozenset(
-            {
-                "symbol",
-                "side",
-                "qty",
-                "order_type",
-                "limit_price",
-                "order_id",
-                "mode",
-                "confirmation",
-            }
-        ),
-        frozenset(),
-    ),
+    tool: (frozenset(shape["params"]), frozenset(shape["required"]))
+    for tool, shape in RECORDING["served"].items()
 }
 
 

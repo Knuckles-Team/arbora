@@ -1,0 +1,269 @@
+{
+  "capabilities": [
+    {
+      "id": "venue.account.binding",
+      "tool": "emerald_exchange_get_account_snapshot"
+    },
+    {
+      "id": "venue.orders.submit",
+      "tool": "emerald_orders_submit"
+    },
+    {
+      "id": "venue.orders.cancel",
+      "tool": "emerald_orders_cancel"
+    },
+    {
+      "id": "venue.portfolio",
+      "tool": "emerald_exchange_get_positions"
+    },
+    {
+      "id": "venue.market_data",
+      "tool": "emerald_exchange_get_quote"
+    },
+    {
+      "arguments": {
+        "position": "cursor"
+      },
+      "id": "venue.markets.list",
+      "ignore": [
+        "account",
+        "snapshot"
+      ],
+      "tool": "emerald_exchange_list_markets"
+    },
+    {
+      "id": "venue.markets.search",
+      "ignore": [
+        "account",
+        "position",
+        "snapshot"
+      ],
+      "tool": "emerald_exchange_search_markets"
+    },
+    {
+      "arguments": {
+        "resource_id": "market_id"
+      },
+      "id": "venue.markets.get",
+      "ignore": [
+        "account",
+        "position",
+        "snapshot",
+        "limit"
+      ],
+      "tool": "emerald_exchange_get_market"
+    },
+    {
+      "arguments": {
+        "position": "cursor"
+      },
+      "id": "venue.events.list",
+      "ignore": [
+        "account",
+        "snapshot"
+      ],
+      "tool": "emerald_exchange_list_events"
+    },
+    {
+      "id": "venue.events.search",
+      "ignore": [
+        "account",
+        "position",
+        "snapshot"
+      ],
+      "tool": "emerald_exchange_search_events"
+    },
+    {
+      "arguments": {
+        "resource_id": "event_id"
+      },
+      "id": "venue.events.get",
+      "ignore": [
+        "account",
+        "position",
+        "snapshot",
+        "limit"
+      ],
+      "tool": "emerald_exchange_get_event"
+    },
+    {
+      "id": "venue.orders.list",
+      "ignore": [
+        "account",
+        "position",
+        "snapshot"
+      ],
+      "tool": "emerald_exchange_list_orders"
+    },
+    {
+      "id": "venue.orders.search",
+      "ignore": [
+        "account",
+        "position",
+        "snapshot"
+      ],
+      "tool": "emerald_exchange_search_orders"
+    },
+    {
+      "arguments": {
+        "resource_id": "order_id"
+      },
+      "id": "venue.orders.get",
+      "ignore": [
+        "account",
+        "snapshot",
+        "position"
+      ],
+      "tool": "emerald_exchange_get_order"
+    },
+    {
+      "id": "venue.ledger.list",
+      "ignore": [
+        "account",
+        "position",
+        "snapshot",
+        "query"
+      ],
+      "tool": "emerald_payments_list_payments"
+    },
+    {
+      "id": "venue.guide",
+      "uri": "skill://emerald-exchange-leveraged-trading/SKILL.md"
+    }
+  ],
+  "connector": "emerald_exchange",
+  "digest": "d2ed97d9c6c0f1198b2a464f2fea353319f87534a7f8fca527c442e4f032a9c9",
+  "served": {
+    "emerald_exchange_get_account_snapshot": {
+      "params": [],
+      "required": []
+    },
+    "emerald_exchange_get_event": {
+      "params": [
+        "event_id",
+        "venue"
+      ],
+      "required": [
+        "event_id"
+      ]
+    },
+    "emerald_exchange_get_market": {
+      "params": [
+        "market_id",
+        "venue"
+      ],
+      "required": [
+        "market_id"
+      ]
+    },
+    "emerald_exchange_get_order": {
+      "params": [
+        "order_id"
+      ],
+      "required": [
+        "order_id"
+      ]
+    },
+    "emerald_exchange_get_positions": {
+      "params": [],
+      "required": []
+    },
+    "emerald_exchange_get_quote": {
+      "params": [
+        "symbol"
+      ],
+      "required": [
+        "symbol"
+      ]
+    },
+    "emerald_exchange_list_events": {
+      "params": [
+        "cursor",
+        "limit",
+        "status",
+        "venue"
+      ],
+      "required": []
+    },
+    "emerald_exchange_list_markets": {
+      "params": [
+        "cursor",
+        "event_id",
+        "limit",
+        "status",
+        "venue"
+      ],
+      "required": []
+    },
+    "emerald_exchange_list_orders": {
+      "params": [
+        "limit",
+        "status"
+      ],
+      "required": []
+    },
+    "emerald_exchange_search_events": {
+      "params": [
+        "limit",
+        "query",
+        "status",
+        "venue"
+      ],
+      "required": [
+        "query"
+      ]
+    },
+    "emerald_exchange_search_markets": {
+      "params": [
+        "limit",
+        "query",
+        "status",
+        "venue"
+      ],
+      "required": [
+        "query"
+      ]
+    },
+    "emerald_exchange_search_orders": {
+      "params": [
+        "limit",
+        "query",
+        "status"
+      ],
+      "required": [
+        "query"
+      ]
+    },
+    "emerald_orders_cancel": {
+      "params": [
+        "limit_price",
+        "order_id",
+        "order_type",
+        "qty",
+        "side",
+        "symbol"
+      ],
+      "required": []
+    },
+    "emerald_orders_submit": {
+      "params": [
+        "confirmation",
+        "limit_price",
+        "mode",
+        "order_type",
+        "qty",
+        "side",
+        "symbol"
+      ],
+      "required": [
+        "mode"
+      ]
+    },
+    "emerald_payments_list_payments": {
+      "params": [
+        "limit"
+      ],
+      "required": []
+    }
+  }
+}
