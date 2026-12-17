@@ -151,6 +151,19 @@ async def _read(context: Any, approval_id: str) -> Mapping[str, Any]:
     return lease
 
 
+async def read_approval(
+    context: Any, approval_id: str
+) -> tuple[Mapping[str, Any], dict[str, Any]]:
+    """One approval lease of the caller's tenant and its projected item."""
+    lease = await _read(context, approval_id)
+    return lease, _item(lease, _now_ms(context))
+
+
+def caller_roles(caller: Any) -> frozenset[str]:
+    """The roles a verified caller holds, from its roles and engine claims."""
+    return _caller_roles(caller)
+
+
 async def handle_approvals_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -358,6 +371,8 @@ __all__ = [
     "handle_approvals_digest_send",
     "handle_approvals_get",
     "handle_approvals_list",
+    "caller_roles",
     "operations",
+    "read_approval",
     "specs",
 ]

@@ -20,6 +20,13 @@ from pydantic import Field, field_validator
 
 from arbora.api.domain.finance import guides, read_models
 from arbora.api.domain.finance.fleet_read_port import ReadRequest
+from arbora.api.domain.finance.order_outlet import (
+    ORDERS_TOOL as _ORDERS_TOOL,
+)
+from arbora.api.domain.finance.order_outlet import (
+    VENUE_SERVER as _VENUE_SERVER,
+)
+from arbora.api.domain.finance.order_outlet import paper_order_scope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops.nested_invoke import invoke_registered
@@ -38,8 +45,8 @@ from arbora.api.registry import (
 )
 
 #: The venue connector server and its tools, reached through ``fleet.call``.
-VENUE_SERVER = "emerald-exchange"
-ORDERS_TOOL = "emerald_orders"
+VENUE_SERVER = _VENUE_SERVER
+ORDERS_TOOL = _ORDERS_TOOL
 PORTFOLIO_TOOL = "emerald_portfolio"
 READ_SCOPE = "finance:read"
 PAPER_SCOPE = "finance:propose-order"
@@ -207,7 +214,8 @@ async def handle_orders_paper_submit(
         "order_type": params.get("order_type", "market"),
         "limit_price": params.get("limit_price", 0.0),
     }
-    answer = await venue_call(context, ORDERS_TOOL, arguments)
+    with paper_order_scope():
+        answer = await venue_call(context, ORDERS_TOOL, arguments)
     return {"value": {"account_id": params["account_id"], **answer}}
 
 

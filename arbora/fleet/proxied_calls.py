@@ -16,6 +16,7 @@ from arbora.fleet.protocol_compat import mcp_types_module
 if _typing.TYPE_CHECKING:
     from mcp_types import CallToolResult as MCPCallToolResult
 import arbora.fleet.child_resilience as _child_resilience
+from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
@@ -513,6 +514,7 @@ class ProxiedCalls:
         server_name, original_name, child_config, runtime = self._admit_proxied_call(
             prefixed_name
         )
+        guard_child_call(server_name, original_name, call_arguments)
         if server_name in self._child_schema_refresh_errors:
             return _child_error_result("schema_refresh_failed")
 
@@ -561,6 +563,7 @@ class ProxiedCalls:
         The caller's own admission has already passed the invocation
         pipeline; the child capability is re-checked here.
         """
+        guard_child_call(server_name, original_name, arguments)
         cfg = self.load_catalog().get(server_name)
         if cfg is not None and oauth_gated(cfg):
             return await self.call_oauth_gated_tool(

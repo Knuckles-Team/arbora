@@ -26,6 +26,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import ApprovalRefused, checked_approval_ref
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
@@ -521,6 +522,7 @@ async def handle_fleet_call(
     gateway = context.services.get("fleet_gateway")
     if gateway is None:
         raise RuntimeError("fleet gateway is not bound")
+    guard_child_call(params.get("server"), params.get("tool"), params.get("arguments"))
     await require_step_decision(context, params, op)
     with _plan_confirmation(context, params, op):
         return await _gateway_call(gateway, context, params, op)
