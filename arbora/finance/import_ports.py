@@ -106,6 +106,11 @@ def _ingest_contract(context: Any) -> tuple[str, str]:
     return digest, str(getattr(deployed, "revision", "") or "")
 
 
+def _import_tenant(activities: Sequence[Any]) -> str:
+    """The tenant of one import: its first activity's, or none for an empty import."""
+    return "".join(str(a.tenant_id) for a in activities[:1])
+
+
 class EngineActivitySink:
     """``finance_activity_sink``: the engine ``SourceIngest`` through the SDK facade."""
 
@@ -114,6 +119,8 @@ class EngineActivitySink:
         from scion_sdk.ingest.transport import MedullaIngestTransport
 
         digest, revision = _ingest_contract(context)
+        # One import is one tenant's; the contract check reads that tenant's pack.
+        tenant = _import_tenant(activities)
         entities = tuple(
             Entity(
                 id=activity_record_id(activity),
@@ -123,7 +130,9 @@ class EngineActivitySink:
             )
             for activity in activities
         )
-        receipt = await KnowledgeIngest(MedullaIngestTransport(context.client)).submit(
+        receipt = await KnowledgeIngest(
+            MedullaIngestTransport(context.client, tenant_id=tenant)
+        ).submit(
             ContractSource(digest=digest, revision=revision).bind(
                 CONNECTOR, ACTIVITY_STREAM
             ),
