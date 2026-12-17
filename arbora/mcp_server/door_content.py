@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from fastmcp.exceptions import NotFoundError
-from fastmcp.prompts import Message, Prompt, PromptResult
+from fastmcp.prompts import Message, Prompt, PromptArgument, PromptResult
 from fastmcp.resources import Resource, ResourceContent, ResourceResult
 from fastmcp.resources.template import ResourceTemplate
 from fastmcp.server.middleware import Middleware
+from pydantic import AnyUrl
 
 from arbora.api.invoke.steps import surface_caller_admitted
 from arbora.fleet.multiplexer_ops import resource_uri, template_matches
@@ -75,7 +76,7 @@ def _prompt(row: Mapping[str, Any]) -> Prompt:
         name=fleet_prompt_name(str(row["server"]), str(row["name"])),
         title=row.get("title") or None,
         description=str(row.get("description") or "") or None,
-        arguments=_arguments(row) or None,  # type: ignore[arg-type]
+        arguments=[PromptArgument(**a) for a in _arguments(row)] or None,
         meta=_meta(row),
     )
 
@@ -87,7 +88,7 @@ def _mime(row: Mapping[str, Any]) -> str | None:
 
 def _resource(row: Mapping[str, Any]) -> Resource:
     return Resource(
-        uri=resource_uri(str(row["kind"]), str(row["name"])),  # type: ignore[arg-type]
+        uri=AnyUrl(resource_uri(str(row["kind"]), str(row["name"]))),
         name=fleet_prompt_name(str(row["server"]), str(row["name"])),
         description=str(row.get("description") or "") or None,
         mime_type=_mime(row) or "text/plain",
@@ -110,13 +111,15 @@ def _message(raw: Mapping[str, Any]) -> Message:
     from mcp import types as mcp_types
     from pydantic import TypeAdapter, ValidationError
 
-    role = "assistant" if str(raw.get("role")) == "assistant" else "user"
+    role: Literal["user", "assistant"] = (
+        "assistant" if str(raw.get("role")) == "assistant" else "user"
+    )
     content = raw.get("content")
     try:
         block = TypeAdapter(mcp_types.ContentBlock).validate_python(content)
     except ValidationError:
         block = mcp_types.TextContent(type="text", text=str(raw.get("text") or ""))
-    return Message(block, role=role)  # type: ignore[arg-type]
+    return Message(block, role=role)
 
 
 def _rendered(value: Mapping[str, Any]) -> PromptResult:

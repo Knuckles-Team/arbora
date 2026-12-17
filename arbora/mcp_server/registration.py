@@ -24,7 +24,8 @@ from arbora.api.mcp.verbs import (
     make_verb,
 )
 from arbora.fleet.gateway_ops import native_dispatch_scope
-from arbora.fleet.multiplexer_ops import MultiplexerOps, item_binding
+from arbora.fleet.multiplexer_guards import item_binding
+from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.session_loads import LoadGrant
 
 FLEET_OPERATIONS = MappingProxyType(

@@ -16,7 +16,13 @@ from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
 from arbora.core.fleet_errors import FleetServerNotFound
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
-from arbora.fleet.pin_store import PinRecord, PinStore, pinned_now_ms
+from arbora.fleet.multiplexer_guards import (
+    item_binding,
+    load_cap_refusal,
+    require_delegate_scope,
+)
+from arbora.fleet.multiplexer_pins import PinOperations
+from arbora.fleet.pin_store import PinStore
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -43,8 +49,6 @@ UnadmittedServers = Callable[[], list[str]]
 
 #: A server-filtered search primes at most this many servers.
 _MAX_PRIMED_SERVERS = 8
-#: One pin or unpin request names at most this many items (ARBORA-FLEET-R059.4).
-_MAX_PINNED_ITEMS = 32
 #: A connector group: a lowercase word of 2 to 24 letters and digits
 #: (ARBORA-FLEET-R061).
 _GROUP = re.compile(r"[a-z0-9]{2,24}")
@@ -63,25 +67,6 @@ def _require_valid_groups(groups: Iterable[str]) -> None:
                     "reason": "groups are 2..24 lowercase letters and digits",
                 },
             )
-
-
-def _loaded_ids(loaded: Any) -> list[str]:
-    """The bounded item-id list a load-cap refusal payload carries."""
-    return [
-        row["id"]
-        for row in loaded
-        if isinstance(row, Mapping) and isinstance(row.get("id"), str)
-    ]
-
-
-def _load_cap_refusal(exc: LoadCapExceeded) -> Any:
-    """The stable refusal a session/pinned cap overflow becomes."""
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    return OperationRefused(
-        "LOAD_CAP_EXCEEDED",
-        {"cap": exc.cap, "loaded_items": _loaded_ids(exc.loaded)},
-    )
 
 
 def _default_coverage_registry() -> tuple[Any, ...]:
@@ -116,16 +101,6 @@ def _schema_digest(item: CatalogItem) -> str:
         return fingerprint
     canonical = json.dumps(dict(item.schema), sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def item_binding(item: CatalogItem) -> tuple[str, ...]:
-    """Bind a loaded grant to catalog identity and the exact upstream target."""
-    return (item.id, item.kind, item.server or "", item.name)
-
-
-def _require_delegate_scope(caller: Any) -> None:
-    if "mcp:delegate" not in caller.effective_scopes:
-        raise PermissionError("mcp:delegate is required")
 
 
 #: The pack status vocabulary of the fleet census (ARBORA-FLEET-R040.3).
@@ -205,7 +180,7 @@ def _surface_item_id(family: str, server: str, ident: str) -> str:
     return f"fleet:resource:{server}/{ident}"
 
 
-class MultiplexerOps:
+class MultiplexerOps(PinOperations):
     """Discover, mount and track items under injected caller authority.
 
     The native tool body is only an ``invoke('fleet.call')`` wrapper. The final
@@ -276,7 +251,7 @@ class MultiplexerOps:
 
     async def admitted_tool(self, caller: Any, server: str, tool: str) -> CatalogItem:
         """Return one call-authorized descriptor without requiring discovery scope."""
-        _require_delegate_scope(caller)
+        require_delegate_scope(caller)
         # The verified EG record carries no schema or annotations; the
         # target's live probe does. Without it a read-only tool resolves as
         # a write, and the caller never learns the tool's parameters.
@@ -363,7 +338,7 @@ class MultiplexerOps:
         policy; anything else is the same ``NOT_FOUND`` refusal, so a missing item and a
         hidden one cannot be told apart (ARBORA-FLEET-R040).
         """
-        _require_delegate_scope(caller)
+        require_delegate_scope(caller)
         await self._prime((server,))
         item = await self.catalog.get(_surface_item_id(family, server, ident), caller)
         if item is not None and item.kind == "resource_template":
@@ -701,7 +676,7 @@ class MultiplexerOps:
         evict: str | None = None,
         groups: Iterable[str] = (),
     ) -> dict[str, Any]:
-        _require_delegate_scope(caller)
+        require_delegate_scope(caller)
         return await self.load_tools(
             caller,
             self._session_key(caller),
@@ -714,7 +689,7 @@ class MultiplexerOps:
     async def unload(self, caller: Any, **params: Any) -> dict[str, Any]:
         """Forward to ``unload_tools``; see it for the accepted
         ``items``/``servers``/``kinds``/``groups``/``all_items`` keywords."""
-        _require_delegate_scope(caller)
+        require_delegate_scope(caller)
         return await self.unload_tools(caller, self._session_key(caller), **params)
 
     async def _coverage_block(self) -> dict[str, Any]:
@@ -989,7 +964,7 @@ class MultiplexerOps:
             try:
                 self.sessions.load(session_key, ids, evict=evict)
             except LoadCapExceeded as exc:
-                raise _load_cap_refusal(exc) from exc
+                raise load_cap_refusal(exc) from exc
 
     def _register_native_name(self, item: CatalogItem) -> None:
         name = self._native_name(item)
@@ -1038,7 +1013,7 @@ class MultiplexerOps:
         evict: str | None = None,
         groups: Iterable[str] = (),
     ) -> dict[str, Any]:
-        _require_delegate_scope(caller)
+        require_delegate_scope(caller)
         _require_valid_groups(groups)
         groups = tuple(groups)
         ids = list(dict.fromkeys(items))
@@ -1072,7 +1047,7 @@ class MultiplexerOps:
                 bindings={item.id: item_binding(item) for item in resolved},
             )
         except LoadCapExceeded as exc:
-            raise _load_cap_refusal(exc) from exc
+            raise load_cap_refusal(exc) from exc
         changed = bool(state["evicted"]) or bool(ids)
         sent = await self._notify(session_key) if changed else True
         self.sessions.notification(session_key, sent)
@@ -1115,7 +1090,7 @@ class MultiplexerOps:
         all_items: bool = False,
         include_pinned: bool = False,
     ) -> dict[str, Any]:
-        _require_delegate_scope(caller)
+        require_delegate_scope(caller)
         _require_valid_groups(groups)
         pinned = self.sessions.pinned_items(session_key)
         loaded = self.sessions.retractable(session_key)
@@ -1169,264 +1144,6 @@ class MultiplexerOps:
             "notification_sent": sent,
             "session_total": len(self.sessions.loaded(session_key)),
         }
-
-    async def pin(self, caller: Any, items: Iterable[str]) -> dict[str, Any]:
-        """Pin loadable items so they stay loaded across sessions and restarts.
-
-        A pin is never wider than a load by the same caller: every item goes
-        through the item scopes and the load policy first. A store failure
-        pins nothing and leaves the live session unchanged (R059.6)."""
-        from arbora.api.invoke.pipeline import OperationRefused
-
-        ids = list(dict.fromkeys(items))
-        if not ids or len(ids) > _MAX_PINNED_ITEMS:
-            raise OperationRefused(
-                "INVALID_ARGUMENT",
-                {"reason": f"pin expects 1..{_MAX_PINNED_ITEMS} item ids"},
-            )
-        _require_delegate_scope(caller)
-        key = self._session_key(caller)
-        store = self._pin_store
-        if store is None:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "the pin store is unavailable"}
-            )
-        resolved: builtins.list[CatalogItem] = []
-        for item_id in ids:
-            item = await self.catalog.get(item_id, caller)
-            if item is None:
-                # A missing item and a hidden one are the same refusal, so a
-                # pin never reveals what exists (R059.6).
-                raise OperationRefused(
-                    "NOT_FOUND",
-                    {"reason": f"{item_id} is not a visible fleet item"},
-                )
-            try:
-                loadable = await self._loadable(item, caller)
-            except Exception:
-                logger.warning("pin failed", exc_info=True)
-                raise OperationRefused(
-                    "POLICY_UNAVAILABLE",
-                    {"reason": "the load policy is unavailable"},
-                ) from None
-            if not loadable:
-                raise OperationRefused(
-                    "POLICY_DENIED",
-                    {"reason": f"{item_id} is not loadable for this caller"},
-                )
-            resolved.append(item)
-        pinned_before = self.sessions.pinned_items(key)
-        new_pins = [item_id for item_id in ids if item_id not in pinned_before]
-        if len(pinned_before) + len(new_pins) > self.sessions.pinned_cap:
-            raise OperationRefused(
-                "LOAD_CAP_EXCEEDED",
-                {"cap": "pinned", "pinned": sorted(pinned_before | set(ids))},
-            )
-        for item in resolved:
-            await self._mount_item_for_load(item)
-        loaded_before = self.sessions.loaded(key)
-        newly_loaded = [item_id for item_id in ids if item_id not in loaded_before]
-        try:
-            self.sessions.load(
-                key,
-                ids,
-                bindings={item.id: item_binding(item) for item in resolved},
-            )
-            self.sessions.pin(key, ids)
-        except LoadCapExceeded as exc:
-            raise _load_cap_refusal(exc) from exc
-        except ValueError as exc:
-            raise OperationRefused("INVALID_ARGUMENT", {"reason": str(exc)}) from exc
-        written: builtins.list[str] = []
-        try:
-            for item in resolved:
-                await store.put(
-                    PinRecord(
-                        tenant=caller.tenant,
-                        principal=caller.principal,
-                        item_id=item.id,
-                        binding=item_binding(item),
-                        pinned_at_ms=pinned_now_ms(),
-                    )
-                )
-                written.append(item.id)
-        except Exception:
-            logger.warning(
-                "pin store write failed; rolling back this request", exc_info=True
-            )
-            # A store failure pins nothing (R059.6): drop what this request
-            # already stored, best effort, so no partial pin set survives.
-            for item_id in written:
-                if item_id in new_pins:
-                    try:
-                        await store.delete(caller.tenant, caller.principal, item_id)
-                    except Exception:
-                        logger.warning("pin store rollback failed", exc_info=True)
-            self.sessions.unpin(key, new_pins)
-            self.sessions.unload(key, newly_loaded)
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "the pin store is unavailable"}
-            ) from None
-        changed = bool(new_pins) or bool(newly_loaded)
-        sent = await self._notify(key) if changed else True
-        self.sessions.notification(key, sent)
-        return {
-            "pinned": ids,
-            "session_total": len(self.sessions.loaded(key)),
-            "notification_sent": sent,
-        }
-
-    async def unpin(self, caller: Any, items: Iterable[str]) -> dict[str, Any]:
-        """Unpin items; an item that is not pinned succeeds under ``not_pinned``."""
-        from arbora.api.invoke.pipeline import OperationRefused
-
-        ids = list(dict.fromkeys(items))
-        if not ids or len(ids) > _MAX_PINNED_ITEMS:
-            raise OperationRefused(
-                "INVALID_ARGUMENT",
-                {"reason": f"unpin expects 1..{_MAX_PINNED_ITEMS} item ids"},
-            )
-        _require_delegate_scope(caller)
-        key = self._session_key(caller)
-        store = self._pin_store
-        if store is None:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "the pin store is unavailable"}
-            )
-        try:
-            stored = {
-                record.item_id
-                for record in await store.list(caller.tenant, caller.principal)
-            }
-        except Exception:
-            logger.warning("unpin failed", exc_info=True)
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "the pin store is unavailable"}
-            ) from None
-        pinned_before = self.sessions.pinned_items(key) | stored
-        for item_id in ids:
-            if item_id not in stored:
-                continue
-            try:
-                await store.delete(caller.tenant, caller.principal, item_id)
-            except Exception:
-                logger.warning("unpin failed", exc_info=True)
-                raise OperationRefused(
-                    "UNAVAILABLE", {"reason": "the pin store is unavailable"}
-                ) from None
-        self.sessions.unpin(key, ids)
-        unpinned = sorted(set(ids) & pinned_before)
-        not_pinned = sorted(set(ids) - pinned_before)
-        return {
-            "unpinned": unpinned,
-            "not_pinned": not_pinned,
-            "session_total": len(self.sessions.loaded(key)),
-        }
-
-    async def restore_pins(self, caller: Any, key: str) -> dict[str, Any]:
-        """Reload this caller's stored pins before invisible grants are revoked.
-
-        Every record is re-checked with the caller's current scopes and policy;
-        a failed check suspends the pin without deleting it, and a pin that
-        passes but no longer fits the session is suspended the same way. The
-        session is only touched by pins that pass (R059.4/R059.5)."""
-        store = self._pin_store
-        if store is None:
-            return {"restored": [], "suspended": [], "store_unavailable": True}
-        try:
-            records = await store.list(caller.tenant, caller.principal)
-        except Exception:
-            logger.warning("pin store unavailable; no pins restored", exc_info=True)
-            return {"restored": [], "suspended": [], "store_unavailable": True}
-        restored: builtins.list[str] = []
-        suspended: builtins.list[dict[str, str]] = []
-        for record in records:
-            item = await self.catalog.get(record.item_id, caller)
-            if item is None or item_binding(item) != record.binding:
-                suspended.append({"item_id": record.item_id, "code": "NOT_FOUND"})
-                continue
-            code: str | None
-            try:
-                loadable = await self._loadable(item, caller)
-            except Exception:
-                logger.warning("restore_pins failed", exc_info=True)
-                loadable = False
-                code = "POLICY_UNAVAILABLE"
-            else:
-                code = None if loadable else "POLICY_DENIED"
-            if not loadable:
-                assert code is not None
-                suspended.append({"item_id": record.item_id, "code": code})
-                continue
-            if item.id in self.sessions.pinned_items(
-                key
-            ) and item.id in self.sessions.loaded(key):
-                # Already restored in this session: nothing to reload, and no
-                # list_changed on every request.
-                continue
-            try:
-                await self._mount_item_for_load(item)
-                self.sessions.load(
-                    key, [item.id], bindings={item.id: item_binding(item)}
-                )
-                self.sessions.pin(key, [item.id])
-            except LoadCapExceeded:
-                suspended.append(
-                    {"item_id": record.item_id, "code": "LOAD_CAP_EXCEEDED"}
-                )
-                continue
-            except (PermissionError, RuntimeError):
-                # The mount is refused: the pin stays stored and suspended.
-                suspended.append({"item_id": record.item_id, "code": "UNAVAILABLE"})
-                continue
-            restored.append(item.id)
-        if restored:
-            self.sessions.notification(key, await self._notify(key))
-        return {"restored": restored, "suspended": suspended}
-
-    async def pins_list(
-        self,
-        caller: Any,
-        *,
-        principal: str | None = None,
-        cursor: str | None = None,
-        limit: int = 50,
-    ) -> dict[str, Any]:
-        """The admin view: every pin in the caller's tenant, with suspended state.
-
-        The suspended state is read from the owning principal's own session
-        key; the admin never impersonates it (R059.8)."""
-        from arbora.api.invoke.pipeline import OperationRefused
-
-        if not 1 <= limit <= 100:
-            raise ValueError("limit must be in 1..100")
-        store = self._pin_store
-        if store is None:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "the pin store is unavailable"}
-            )
-        try:
-            records, next_cursor = await store.list_tenant(caller.tenant, cursor, limit)
-        except Exception:
-            logger.warning("pins_list failed", exc_info=True)
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "the pin store is unavailable"}
-            ) from None
-        rows: builtins.list[dict[str, Any]] = []
-        for record in records:
-            if principal is not None and record.principal != principal:
-                continue
-            owner_key = f"{caller.tenant}:{record.principal}"
-            rows.append(
-                {
-                    "principal": record.principal,
-                    "item_id": record.item_id,
-                    "binding": list(record.binding),
-                    "pinned_at_ms": record.pinned_at_ms,
-                    "suspended": record.item_id not in self.sessions.loaded(owner_key),
-                }
-            )
-        return {"items": rows, "next_cursor": next_cursor}
 
     async def redeliver_pending(self, session_key: str) -> bool:
         """Resend on the next request for clients that missed list_changed."""
@@ -1488,7 +1205,7 @@ class MultiplexerOps:
         params: Mapping[str, Any],
     ) -> Any:
         """Render one loaded non-tool item under fresh caller policy."""
-        _require_delegate_scope(caller)
+        require_delegate_scope(caller)
         if item_id not in self.sessions.loaded(session_key):
             raise PermissionError("item is not loaded in this session")
         item = await self.catalog.get(item_id, caller)
