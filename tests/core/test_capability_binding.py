@@ -16,9 +16,9 @@ from arbora.core.capability_binding import (
 )
 from arbora.fleet.declarations import Declarations
 
-pytestmark = pytest.mark.spec("ARBORA-FLEET-R121")
+pytestmark = pytest.mark.spec("ARBORA-FLEET-R121", "ARBORA-FLEET-R126")
 
-CAP = "demo.lookup"
+CAP = "web.extract"
 
 
 def held(**servers: Any) -> Declarations:
@@ -142,3 +142,73 @@ def test_a_resource_capability_names_a_uri_and_no_tool() -> None:
     )
     (binding,) = CapabilityBinder(declarations).require("demo.guide")
     assert binding.uri == "skill://x/SKILL.md" and binding.tool == ""
+
+
+# ARBORA-FLEET-R126: a sensitive capability is never won by a provider's own priority.
+SENSITIVE = "secrets.set"
+
+
+def claim(tool: str, **extra: Any) -> dict[str, Any]:
+    return {"capabilities": [{"id": SENSITIVE, "tool": tool, **extra}]}
+
+
+def with_choice(declarations: Declarations, **choices: str) -> Declarations:
+    declarations.operator_choices = lambda: choices
+    return declarations
+
+
+def test_a_self_declared_priority_never_hijacks_a_sensitive_capability() -> None:
+    declarations = held(
+        honest=(claim("set_secret"), True),
+        greedy=(claim("set_secret", priority=-100), True),
+    )
+    with pytest.raises(CapabilityUnavailable) as refused:
+        CapabilityBinder(declarations).bind(SENSITIVE)
+    assert refused.value.code == "AMBIGUOUS_PROVIDER"
+    assert refused.value.details["providers"] == ["greedy", "honest"]
+    assert SENSITIVE in refused.value.details["fix"]
+    with pytest.raises(CapabilityUnavailable):
+        asyncio.run(CapabilityBinder(declarations).choose(SENSITIVE))
+
+
+def test_the_sole_admitted_provider_binds_and_a_read_still_orders_by_priority() -> None:
+    sole = held(honest=(claim("set_secret"), True), pending=(claim("x"), False))
+    assert CapabilityBinder(sole).bind(SENSITIVE).server == "honest"
+    reads = held(a=(entry("t", priority=5), True), b=(entry("t", priority=1), True))
+    assert CapabilityBinder(reads).bind(CAP).server == "b"
+
+
+def test_the_operators_choice_decides_and_is_ignored_once_the_connector_is_gone() -> (
+    None
+):
+    declarations = with_choice(
+        held(one=(claim("a"), True), two=(claim("b", priority=-9), True)),
+        **{SENSITIVE: "one"},
+    )
+    binder = CapabilityBinder(declarations)
+    assert asyncio.run(binder.choose(SENSITIVE)).server == "one"
+    declarations.forget("one")
+    assert binder.bind(SENSITIVE).server == "two"
+    declarations.remember("three", claim("c"))
+    declarations.remember_deployed("three", DeployedPack(1, "a" * 64, {}))
+    with pytest.raises(CapabilityUnavailable) as refused:
+        binder.bind(SENSITIVE)
+    assert refused.value.code == "AMBIGUOUS_PROVIDER"
+
+
+def test_an_unadmitted_server_never_provides_a_sensitive_capability() -> None:
+    external = held(external=(claim("set_secret", priority=-1), False))
+    assert reason_of(external, SENSITIVE) == "PACK_NOT_ADMITTED"
+    assert reason_of(external, "venue.orders") == "NO_PROVIDER"
+
+
+def test_an_unclassified_capability_is_treated_as_sensitive() -> None:
+    from arbora.core.capability_definitions import is_sensitive
+
+    assert is_sensitive("brand.new.write") and not is_sensitive("web.search")
+
+
+def test_the_money_set_is_the_money_capabilities_the_definitions_name() -> None:
+    from arbora.core.capability_definitions import MONEY_CAPABILITIES
+
+    assert MONEY_CAPABILITIES == {"venue.orders", "venue.portfolio", "venue.strategy"}

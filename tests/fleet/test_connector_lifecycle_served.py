@@ -32,7 +32,7 @@ from arbora.fleet.declarations import Declarations
 from arbora.fleet.onboarding_capture import FleetEndpoint
 from tests.fleet.test_connect_contract import RecordingOnboarding
 
-CAPABILITY = "fixture.lookup"
+CAPABILITY = "web.extract"  # a defined read: a provider's priority may order it
 STABLE = FleetEndpoint("stable-fixture-mcp", "http://stable.invalid/mcp")
 LATE = FleetEndpoint("late-fixture-mcp", "http://late.invalid/mcp")
 

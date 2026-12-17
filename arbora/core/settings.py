@@ -776,6 +776,11 @@ class ArboraConfig(BaseModel):
         alias="MCP_FLEET_SECRET_REFS",
         description="Neutral MCP fleet alias to runtime secret-reference mapping. Persistent child catalogs retain ``env://ALIAS`` values. At the child boundary, a directly projected alias wins; this mapping is consulted only when that alias is unavailable. Values must be ``env://``, ``vault://``, or ``secret://``...",
     )
+    capability_providers: dict[str, str] = Field(
+        default_factory=lambda: {},
+        alias="CAPABILITY_PROVIDERS",
+        description='The operator\'s chosen provider server per sensitive capability (ARBORA-FLEET-R126), for example ``{"secrets.set": "<server>"}``. A capability that writes, moves money or carries a credential never binds by a connector\'s own priority: one admitted provider binds; several answer AMBIGUOUS_PROVIDER until a choice is set here. A choice naming a connector that is removed or not admitted is ignored.',
+    )
     mcp_http_allowed_private_hosts: list[str] = Field(
         default_factory=lambda: [],
         alias="MCP_HTTP_ALLOWED_PRIVATE_HOSTS",

@@ -592,3 +592,4 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T343 [US1] ARBORA-FLEET-R123 A refused release leaves the last good declaration; removal drops one connector only. Size: S, 1 PR, 3 hours.
 - [ ] T344 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
 - [ ] T345 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
+- [ ] T346 [US1] ARBORA-FLEET-R126 Sensitive capabilities, operator choice and declared environment prefixes. Size: M, 1 PR, 4 hours.

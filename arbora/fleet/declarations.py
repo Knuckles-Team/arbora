@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
@@ -55,9 +55,12 @@ def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
 class Declarations:
     """The latest captured declaration per connector, for one fleet (ARBORA-HOST-R039.2)."""
 
-    __slots__ = ("_declarations", "_deployed", "_lock")
+    __slots__ = ("_declarations", "_deployed", "_lock", "operator_choices")
 
     def __init__(self) -> None:
+        #: The operator's chosen provider per sensitive capability (ARBORA-FLEET-R126);
+        #: composition sets it to read ``capability_providers`` from the live config.
+        self.operator_choices: Callable[[], Mapping[str, str]] = dict
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
         self._lock = threading.Lock()

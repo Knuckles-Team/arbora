@@ -383,7 +383,7 @@ def _deep_unavailable(
 def _deep_provider(tools: ToolTable, action: str) -> tuple[Binding | None, str | None]:
     """The admitted provider of deep training, or the typed unavailable payload."""
     try:
-        return CapabilityBinder(tools.declarations).require(_DEEP_CAPABILITY)[0], None
+        return CapabilityBinder(tools.declarations).bind(_DEEP_CAPABILITY), None
     except CapabilityUnavailable as unavailable:
         return None, _deep_unavailable(
             action,

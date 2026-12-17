@@ -173,15 +173,23 @@ def test_platform_discovery_is_scanned_once_per_process_not_per_read(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R122")
-def test_a_connector_url_family_reads_by_prefix_shape_and_refuses_other_names(
+def test_a_connector_url_family_reads_only_prefixes_a_declared_card_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from arbora.core.environment import read_env
+    from arbora.core import environment
+    from arbora.core.environment import bind_connector_prefixes, read_env
     from arbora.core.environment_manifest import EnvironmentRefusal
 
+    monkeypatch.setattr(environment, "_connector_prefixes", lambda: ())
+    bind_connector_prefixes(lambda: {"FIXTURE_SERVICE", "FIXTURE_UNSET"})
     monkeypatch.setenv("FIXTURE_SERVICE_URL", "https://fixture.example.test")
     assert read_env("FIXTURE_SERVICE_URL") == "https://fixture.example.test"
     assert read_env("FIXTURE_UNSET_URL") == ""
-    for name in ("fixture_service_URL", "FIXTURE-SERVICE_URL", "NOT_DECLARED_ANYWHERE"):
+    for name in (
+        "fixture_service_URL",
+        "FIXTURE-SERVICE_URL",
+        "NOT_DECLARED_ANYWHERE",
+        "UNDECLARED_PREFIX_URL",
+    ):
         with pytest.raises(EnvironmentRefusal):
             read_env(name)

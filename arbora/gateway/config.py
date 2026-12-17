@@ -69,6 +69,13 @@ def _card_of(declarations: Any, server_name: str) -> dict[str, Any] | None:
     return {**card, "category": category}
 
 
+def declared_env_prefixes(declarations: Any) -> frozenset[str]:
+    """The environment prefixes the admitted connectors' dashboard cards name."""
+    names = declarations.connectors() if declarations is not None else ()
+    cards = (_card_of(declarations, name) for name in names)
+    return frozenset(c["env_prefix"] for c in cards if c and c.get("env_prefix"))
+
+
 def services_config_path() -> Path:
     """Return the XDG-managed services configuration path."""
     return config_dir() / "services.yaml"

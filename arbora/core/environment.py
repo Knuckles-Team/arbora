@@ -114,19 +114,28 @@ def _platforms() -> frozenset[str]:
     return frozenset(key.upper() for key in CAPABILITY_MATRIX) | _installed_backends()
 
 
-_CONNECTOR_PREFIX = re.compile(r"[A-Z][A-Z0-9]{0,31}(_[A-Z0-9]{1,32}){0,4}")
+#: The environment prefixes the admitted connectors' dashboard cards name. Composition
+#: binds the source (:func:`bind_connector_prefixes`); until then none is enumerated.
+_connector_prefixes: Callable[[], Iterable[str]] = tuple
+
+
+def bind_connector_prefixes(source: Callable[[], Iterable[str]]) -> None:
+    """Set where the ``{CONNECTOR}`` slot reads the admitted connectors' prefixes."""
+    global _connector_prefixes
+    _connector_prefixes = source
 
 
 def _slot_value(slot: str, value: str) -> bool:
     """Whether ``value`` is one the slot enumerates.
 
-    ``PLATFORM`` is an installed messaging platform. ``CONNECTOR`` is the environment
-    prefix a connector's own declared dashboard card names (ARBORA-FLEET-R122), so the
-    family is a prefix shape and no connector name is held here.
+    ``PLATFORM`` is an installed messaging platform. ``CONNECTOR`` is an environment
+    prefix that an admitted connector's declared dashboard card names
+    (ARBORA-FLEET-R122): a prefix nobody declared is refused, and no connector name
+    is held here.
     """
     enumerators: dict[str, Callable[[], bool]] = {
         "PLATFORM": lambda: value in _platforms(),
-        "CONNECTOR": lambda: _CONNECTOR_PREFIX.fullmatch(value) is not None,
+        "CONNECTOR": lambda: value in set(_connector_prefixes()),
     }
     check = enumerators.get(slot)
     return check is not None and check()
