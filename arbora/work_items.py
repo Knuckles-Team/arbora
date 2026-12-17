@@ -351,10 +351,8 @@ def commit_result(
     """Commit an outcome (``CommitWorkItemResult``).
 
     Return ``committed`` when the requested outcome applied, ``noop`` when the
-    WorkItem was already terminal, and the engine status otherwise. A pause on
-    the item ends with the run: the record is cleared before the commit.
+    WorkItem was already terminal, and the engine status otherwise.
     """
-    write_pause(engine, item_id, paused=False)
     completion = {}
     if run_completion is not None:
         from medulla.generated.models import RunCompletionInput
@@ -414,11 +412,7 @@ def cancel_work_item(
     reason: str | None = None,
     now: float | None = None,
 ) -> bool:
-    """Cancel a pending WorkItem (``CancelWorkItem``); ``now`` is the caller's clock.
-
-    A pause on the item ends with it: the record is cleared first.
-    """
-    write_pause(engine, item_id, paused=False)
+    """Cancel a pending WorkItem (``CancelWorkItem``); ``now`` is the caller's clock."""
     result = _work_items(engine).cancel(
         tenant=_tenant(),
         work_item_id=item_id,
@@ -504,7 +498,9 @@ def write_pause(engine: Any, item_id: str, *, paused: bool) -> bool:
     The pause is a metadata key written with the engine's compare-and-set, so every
     replica and every restart sees one record. A write that loses to a concurrent
     metadata change reads again and retries; the item leaving ``leased``/``running``
-    (it ended) answers ``False``.
+    (it ended) answers ``False``. A pause means something only while the item is held;
+    an item that goes back to ``ready`` for a retry keeps the record, so it is paused
+    again once it is held.
     """
     for _ in range(_PAUSE_ATTEMPTS):
         item = get_work_item(engine, item_id)

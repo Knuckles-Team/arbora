@@ -31,16 +31,11 @@ class FakeWorkItems:
         self.calls.append((name, payload))
         return self.answers[name]
 
-    def _optional(self, name: str, payload: Any) -> Any:
-        """Answer a read a test never staged with ``None``, without recording a call."""
-        return self._answer(name, payload) if name in self.answers else None
-
     def submit(self, request: dict[str, Any]) -> Any:
         return self._answer("submit", request)
 
     def get(self, **kw: Any) -> Any:
-        # A commit or cancel first reads the item to clear a pause (none is recorded here).
-        return self._optional("get", kw)
+        return self._answer("get", kw)
 
     def claim(self, request: dict[str, Any]) -> Any:
         return self._answer("claim", request)

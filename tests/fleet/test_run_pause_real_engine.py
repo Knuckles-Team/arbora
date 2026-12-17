@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -140,6 +141,34 @@ def _engine(stack: dict[str, Any]) -> tuple[Any, Any]:
     return ServedEngine(pool), pool
 
 
+async def _retried_while_paused(
+    engine: Any, item_id: str, claim: Any, run: Any, running: Any
+) -> tuple[Any, Any]:
+    """Pause, send the item back to ready for a retry, claim it again: still paused."""
+    from arbora import work_items
+    from arbora.fleet.run_pauses import RunPauses
+
+    run_id = run.run_id
+    # Paused, then the item goes back to ready for a retry: it keeps the
+    # record, and is paused again as soon as it is held.
+    assert work_items.write_pause(engine, item_id, paused=True)
+    assert work_items.defer_work_item(engine, item_id, claim, next_retry_at=time.time())
+    deferred = work_items.get_work_item(engine, item_id)
+    assert deferred is not None and deferred["status"] == "ready"
+    assert work_items.paused_at(deferred) is not None
+    assert await asyncio.to_thread(running, engine) == {}
+    claim = work_items.claim_specific(
+        engine, item_id, token=f"pause-worker-2:{run_id}", lease_ttl_s=600
+    )
+    assert claim is not None
+    run.claim = claim
+    assert (await asyncio.to_thread(running, engine)) == {run_id: "paused"}
+    held = asyncio.ensure_future(RunPauses(lambda: engine, poll_s=0.2).hold(run))
+    await asyncio.sleep(0.6)
+    assert not held.done()
+    return claim, held
+
+
 def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
     from arbora import work_items
     from arbora.a2a.authority import WorkItemA2AAuthority
@@ -213,8 +242,10 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
                 assert work_items.write_pause(engine, item_id, paused=False)
                 await asyncio.wait_for(held, 10)
                 assert (await asyncio.to_thread(running, engine)) == {run_id: "running"}
-                # Paused again, then the run finishes: the pause ends with it.
-                assert work_items.write_pause(engine, item_id, paused=True)
+                claim = await _retried_while_paused(
+                    engine, item_id, claim, run, running
+                )
+                # The run finishes while paused: nothing lists it any more.
                 held = asyncio.ensure_future(
                     RunPauses(lambda: engine, poll_s=0.2).hold(run)
                 )
@@ -229,7 +260,6 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
                     await asyncio.wait_for(held, 10)
                 final = work_items.get_work_item(engine, item_id)
                 assert final is not None and final["status"] == "succeeded"
-                assert work_items.paused_at(final) is None
                 assert await asyncio.to_thread(running, engine) == {}
                 await pool.close()
 

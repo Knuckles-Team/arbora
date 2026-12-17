@@ -84,6 +84,20 @@ async def test_pause_and_resume_change_the_next_read_and_refuse_wrong_transition
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
+async def test_a_retried_run_is_shown_paused_once_held_again_and_can_be_resumed() -> (
+    None
+):
+    store = DurableStore([_item("w1", "alice", "running")])
+    context = _context(store)
+    await _call(context, "agents.tasks.pause", "run-w1")
+    store.rows[TENANT][0]["status"] = "ready"  # back to pending for a retry
+    assert await _states(context) == {}
+    store.rows[TENANT][0]["status"] = "leased"  # held again
+    assert await _states(context) == {"run-w1": "paused"}
+    assert (await _call(context, "agents.tasks.resume", "run-w1"))["state"] == "running"
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756")
 async def test_a_foreign_or_ended_run_is_not_found_and_is_never_written() -> None:
     store = DurableStore(
         [_item("w1", "bob", "running"), _item("w2", "alice", "succeeded")]

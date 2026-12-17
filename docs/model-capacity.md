@@ -51,7 +51,8 @@ its lease expired reads the record and stays paused.
   refused (the lease was lost) the run stops with an error rather than carrying on.
 - A run has no deadline of its own beyond the lease; a delegation that expires while the
   run is paused refuses the resume of a reclaimed run.
-- The pause ends with its run: finishing, failing or stopping the run clears the record.
+- A pause means something only while the run is leased or running. A run that ends is no longer listed or held; if it goes back to pending for a retry it keeps the pause and is paused again once it is held, and it can be resumed then.
+- Every model request reads the record once. A failed read is retried 3 times; a run nobody paused then goes on, but a run last read as paused keeps holding while the read fails.
 - Only requests to registered model endpoints are held.
 - A run that is not the caller's, or that is no longer running, answers `NOT_FOUND`
   without saying which; pausing a paused run, or resuming a running one, answers `CONFLICT`.

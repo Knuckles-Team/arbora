@@ -167,7 +167,9 @@ async def test_a_paused_run_keeps_no_model_slot_from_others(store) -> None:
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
 @pytest.mark.parametrize("ending", ["finished", "failed", "stopped"])
-async def test_a_pause_ends_with_its_run_and_leaves_no_record(store, ending) -> None:
+async def test_a_held_run_ends_with_its_item_and_the_read_no_longer_lists_it(
+    store, ending
+) -> None:
     engine = _engine(store)
     work_items.write_pause(engine, "w1", paused=True)
     held = asyncio.ensure_future(_pauses(store).hold(_run()))
@@ -183,26 +185,120 @@ async def test_a_pause_ends_with_its_run_and_leaves_no_record(store, ending) -> 
         )
     with pytest.raises(PausedRunEnded, match="ended while paused"):
         await asyncio.wait_for(held, 1)
-    row = store.get(tenant=TENANT, work_item_id="w1")
-    assert work_items.PAUSE_KEY not in row["metadata"]
-    assert work_items.paused_at(row) is None
+    # The record is not touched by the commit or cancel; no reader lists a terminal item.
+    assert store.get(tenant=TENANT, work_item_id="w1")["status"] != "running"
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
-async def test_a_run_reclaimed_after_its_lease_expired_stays_paused_then_ends_clean(
-    store,
-) -> None:
-    engine = _engine(store)
-    work_items.write_pause(engine, "w1", paused=True)
+async def test_a_run_reclaimed_after_its_lease_expired_stays_paused(store) -> None:
+    work_items.write_pause(_engine(store), "w1", paused=True)
     store._row("w1")["status"] = "leased"  # the lease expired and was reclaimed anew
     reclaimed = asyncio.ensure_future(_pauses(store).hold(_run()))
     assert await _waits(reclaimed)
     reclaimed.cancel()
-    work_items.commit_result(engine, "w1", CLAIM, outcome="failed")  # expiry ends it
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756")
+def test_a_commit_the_fence_refuses_leaves_the_pause_of_the_live_holder(store) -> None:
+    class Fenced(DurableStore):
+        def commit_result(self, **kw):
+            return {"status": "fenced"}
+
+        def cancel(self, **kw):
+            return {"status": "refused"}
+
+    fenced = Fenced([_item("w1", "alice", "running")])
+    engine = _engine(fenced)
+    work_items.write_pause(engine, "w1", paused=True)
     assert (
-        work_items.PAUSE_KEY
-        not in store.get(tenant=TENANT, work_item_id="w1")["metadata"]
+        work_items.commit_result(engine, "w1", CLAIM, outcome="succeeded") == "fenced"
     )
+    assert not work_items.cancel_work_item(engine, "w1")
+    assert (
+        work_items.paused_at(fenced.get(tenant=TENANT, work_item_id="w1")) is not None
+    )
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756")
+def test_a_commit_succeeds_while_the_metadata_keeps_changing(store) -> None:
+    class Busy(DurableStore):
+        def cas_metadata(self, **kw):
+            return {"outcome": "conflict"}
+
+    busy = Busy([_item("w1", "alice", "running")])
+    assert (
+        work_items.commit_result(_engine(busy), "w1", CLAIM, outcome="succeeded")
+        == "committed"
+    )
+    assert busy.get(tenant=TENANT, work_item_id="w1")["status"] == "succeeded"
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756")
+async def test_an_item_that_returns_to_ready_for_a_retry_is_paused_again_when_held(
+    store,
+) -> None:
+    engine = _engine(store)
+    work_items.write_pause(engine, "w1", paused=True)
+    store._row("w1")["status"] = "ready"  # deferred for a retry
+    assert work_items.paused_at(store.get(tenant=TENANT, work_item_id="w1")) is not None
+    store._row("w1")["status"] = "leased"  # claimed again
+    retried = asyncio.ensure_future(_pauses(store).hold(_run()))
+    assert await _waits(retried)
+    assert work_items.write_pause(engine, "w1", paused=False)
+    await asyncio.wait_for(retried, 1)
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756")
+async def test_a_model_call_outside_a_native_run_passes(store) -> None:
+    await asyncio.wait_for(_pauses(store).hold(None), 1)
+    await asyncio.wait_for(RunPauses(lambda: None, poll_s=0.01).hold(_run()), 1)
+
+
+class Flaky(DurableStore):
+    """Reads that fail while ``failing`` is set, as a transient engine error does."""
+
+    failing = False
+
+    def _guarded(self, read, kw):
+        if self.failing:
+            raise OSError("engine read failed")
+        return read(**kw)
+
+    def get(self, **kw):
+        return self._guarded(super().get, kw)
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756")
+async def test_one_failed_read_does_not_stop_a_run_nobody_paused(monkeypatch) -> None:
+    monkeypatch.setattr(
+        work_items, "_session", lambda: SimpleNamespace(tenant=TENANT, owner="alice")
+    )
+    flaky = Flaky([_item("w1", "alice", "running")])
+    flaky.failing = True
+    # Every attempt fails and nothing is known paused: the request goes on.
+    await asyncio.wait_for(_pauses(flaky).hold(_run()), 2)
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756")
+async def test_a_run_known_paused_keeps_holding_while_its_read_fails(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        work_items, "_session", lambda: SimpleNamespace(tenant=TENANT, owner="alice")
+    )
+    flaky = Flaky([_item("w1", "alice", "running")])
+    pauses = _pauses(flaky)
+    work_items.write_pause(_engine(flaky), "w1", paused=True)
+    held = asyncio.ensure_future(pauses.hold(_run()))
+    assert await _waits(held)  # read as paused: now known
+    flaky.failing = True
+    await asyncio.sleep(0.3)
+    assert (
+        not held.done()
+    )  # never continues on a pause it knows, whatever the read does
+    flaky.failing = False
+    work_items.write_pause(_engine(flaky), "w1", paused=False)
+    await asyncio.wait_for(held, 2)
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
