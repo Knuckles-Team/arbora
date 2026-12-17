@@ -9,7 +9,7 @@ run: the agents named by the case, through arbora's served ``agents.plan_run``
 (ARBORA-FLEET-R100), independent steps at once, one phase per approval, the
 answer in the catalogue's form.
 
-What is served, and when (ARBORA-FLEET-R099.2, R099.3, R101):
+What is served, and when (ARBORA-FLEET-R099.2, R099.3, R127):
 
 - ``planned`` cases are never served.
 - A case that needs no connector is served from the first start.
@@ -38,6 +38,7 @@ from arbora.usecase.catalogue import (
     ARBORA_OWNER,
     UsecaseCase,
     UsecaseCatalogue,
+    served_agent_prompts,
     uncovered_builtin_agents,
 )
 from arbora.usecase.plan import compile_run
@@ -104,7 +105,7 @@ def servable(
     versions: Mapping[str, str],
     offered_builtins: frozenset[str] | None,
 ) -> bool:
-    """True when this case may be served now (ARBORA-FLEET-R099.2, R099.3, R101)."""
+    """True when this case may be served now (ARBORA-FLEET-R099.2, R099.3, R127)."""
     return (
         case.availability != "planned"
         and all(connector in admitted for connector in case.connector_ids)
@@ -265,7 +266,7 @@ class UsecasePromptController:
 
     def uncovered_agents(self) -> tuple[str, ...]:
         """The built-in agents no listed question names (ARBORA-FLEET-R099.4)."""
-        return uncovered_builtin_agents(self._catalogue)
+        return uncovered_builtin_agents(self._catalogue, served_agent_prompts())
 
     def refresh(self) -> UsecasePromptChange:
         """Align the served prompts with the admitted set; return the change."""

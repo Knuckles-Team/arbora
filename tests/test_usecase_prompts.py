@@ -1,6 +1,6 @@
 """The use-case catalogue is served as prompts and run through the served plan operation.
 
-Spec: ARBORA-FLEET-R099 (rollup) with R099.1 to R099.5, R100, R101 and R102.
+Spec: ARBORA-FLEET-R099 (rollup) with R099.1 to R099.5, R100, R127 and R128.
 Each use case of the bundled catalogue is a native fastmcp prompt named
 ``usecase/<id>`` when it can run: the native ones from the first start, each
 connector one once its connectors are admitted (and, for a case that needs the
@@ -612,3 +612,72 @@ def test_a_pin_that_is_not_a_digest_fails_the_build(
     with pytest.raises(SystemExit):
         bundler.bundle(pin_path=short, out_path=tmp_path / "other.json")
     assert "CATALOGUE_INVALID" in capsys.readouterr().err
+
+
+@pytest.mark.spec("ARBORA-FLEET-R127")
+def test_the_admitted_set_holds_only_engine_admitted_connectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A registered server the engine never admitted is mountable, not admitted."""
+    import asyncio
+    from dataclasses import replace
+
+    from arbora.fleet.multiplexer import MCPMultiplexer
+    from arbora.fleet.state import FleetState
+    from tests.test_fleet_catalog_reader import (
+        SERVER,
+        FakeFleetCatalogPort,
+        FleetCatalogReader,
+        server_page,
+    )
+
+    bare = replace(SERVER, server_id="srv:bare-mcp", name="bare-mcp")
+    port = FakeFleetCatalogPort(server_pages=[server_page(SERVER, bare)])
+    mux = MCPMultiplexer(FleetCatalogReader(port), fleet=FleetState())
+    assert mux.admitted_connectors() == frozenset()  # before the first read
+
+    def overlay(raw: dict[str, dict[str, object]]) -> None:
+        # The registry of record holds a pending external server and the bare
+        # connector as enabled registrations.
+        raw["pending-external"] = {"url": "https://example.invalid/mcp"}
+        raw["bare-mcp"] = {"url": "https://example.invalid/bare"}
+
+    monkeypatch.setattr(MCPMultiplexer, "_overlay_registry", staticmethod(overlay))
+    asyncio.run(mux.refresh_engine_catalog())
+
+    mountable = set(mux.load_catalog())
+    assert {"pending-external", "bare-mcp", SERVER.name} <= mountable
+    assert mux.admitted_connectors() == frozenset({SERVER.name})
+
+
+@pytest.mark.spec("ARBORA-FLEET-R099.4")
+def test_a_planned_case_does_not_cover_an_agent_that_ships(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only servable availabilities cover an agent; the bundler refuses otherwise."""
+    # builtin-forge is named by one case only; make that case planned.
+    document = _document()
+    for case in document["use_cases"]:
+        if "arbora/prompts/builtin-forge" in case["agents"]:
+            case["availability"] = "planned"
+    # The release build refuses a catalogue naming that agent only in a planned case.
+    with pytest.raises(SystemExit):
+        _build_bundle(tmp_path, monkeypatch, document=document)
+    assert "builtin-forge" in capsys.readouterr().err
+    # The same rule on the catalogue itself: planned names cover nothing.
+    from types import SimpleNamespace
+
+    def case(availability: str, *agents: str) -> Any:
+        return SimpleNamespace(availability=availability, agents=agents)
+
+    held = SimpleNamespace(
+        cases=(
+            case("planned", "arbora/prompts/builtin-a", "arbora/prompts/builtin-b"),
+            case("next_release", "arbora/prompts/builtin-b"),
+            case("works_today", "arbora/prompts/builtin-c"),
+        )
+    )
+    assert uncovered_builtin_agents(
+        held,
+        ("builtin-a", "builtin-b", "builtin-c"),  # type: ignore[arg-type]
+    ) == ("builtin-a",)

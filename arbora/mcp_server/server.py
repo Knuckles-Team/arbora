@@ -317,15 +317,18 @@ def _bind_served_fleet(
 
 def _register_resident_surface(
     mcp: Any, fleet_mux: Any, invocation: HostedInvocation | None, tools: ToolTable
-) -> None:
+) -> Any:
     """Attach the six verbs and four fleet tools once (ARBORA-OPS-R035.2).
+
+    Returns the door content service that lists the admitted connectors'
+    prompts and resources (ARBORA-FLEET-R102), or None when nothing is bound.
 
     Runs after the multiplexer is attached and the fleet gateway is bound, so
     the live authorities exist. A failure aborts startup: a host that served
     a surface without them would silently lose the governed fleet.
     """
     if invocation is None:
-        return
+        return None
     from arbora.mcp_server.fleet_composition import LateFleetGateway, session_key
     from arbora.mcp_server.registration import FleetMCPBinding, register_mcp_tools
 
@@ -337,7 +340,7 @@ def _register_resident_surface(
             "served operation projection"
         )
     binding = FleetMCPBinding(projection, late.ops, session_key)
-    asyncio.run(register_mcp_tools(mcp, fleet_mux, binding))
+    return asyncio.run(register_mcp_tools(mcp, fleet_mux, binding))
 
 
 def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
@@ -349,8 +352,8 @@ def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
     by name (the ARBORA-FLEET-R044.3 pattern). A bundle that is present but
     fails the provider's schema is a packaging fault and aborts startup (the
     ARBORA-FLEET-R044.2 pattern: malformed is an error). The controller's
-    admitted set is the multiplexer's own catalog — the same set the
-    onboarding pass admits connectors against (ARBORA-FLEET-R099.3).
+    admitted set is the engine-admitted connectors of the multiplexer's catalog
+    read, never a server that is merely registered (ARBORA-FLEET-R099.3, R127).
     """
     from arbora.usecase.catalogue import bundle_path, load_usecase_catalogue
     from arbora.usecase.prompts import serve_builtin_agents
@@ -372,17 +375,31 @@ def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
     return serve_builtin_agents(
         mcp,
         catalogue,
-        lambda: set(fleet_mux.load_catalog()),
+        lambda: set(fleet_mux.admitted_connectors()),
         lambda: running_versions(fleet_mux),
         lambda: offered_builtin_agents(declarations),
     )
 
 
-def _usecase_after_pass(controller: Any) -> Any:
-    """The onboarding pass's listener hook for the controller, or None."""
-    if controller is None:
+def _after_pass(mcp: Any, usecase_prompts: Any, door: Any) -> Any:
+    """The onboarding pass's listener: the use-case prompts, then the door lists.
+
+    ARBORA-FLEET-R099.3 and R102: every successful pass re-evaluates the
+    use-case prompts and announces a changed set of admitted connector content.
+    """
+    listeners = []
+    if usecase_prompts is not None:
+        listeners.append(usecase_prompts.refresh_and_notify)
+    if door is not None:
+        listeners.append(lambda: door.refresh_and_notify(mcp))
+    if not listeners:
         return None
-    return controller.refresh_and_notify
+
+    async def after_pass() -> None:
+        for listener in listeners:
+            await listener()
+
+    return after_pass
 
 
 def _start_catalog_warmup(
@@ -395,7 +412,7 @@ def _start_catalog_warmup(
     authority: ProcessAuthority,
     gateway: Any,
     feature_schema: Any = None,
-    usecase_prompts: Any = None,
+    after_pass: Any = None,
 ) -> Any:
     """Compose the catalog authorities, then onboard the fleet, off boot.
 
@@ -409,10 +426,6 @@ def _start_catalog_warmup(
     from arbora.mcp_server.catalog_warmup import start_catalog_warmup
     from arbora.security.actor_context import use_actor
     from arbora.security.session import use_session
-
-    # ARBORA-FLEET-R099.3: every successful pass re-evaluates the use-case
-    # prompts against the admitted set it just changed.
-    after_pass = _usecase_after_pass(usecase_prompts)
 
     async def compose() -> None:
         from arbora.epistemic import temporary_client_scope
@@ -625,7 +638,9 @@ def mcp_server(
     from arbora.fleet.credential_reuse import bind_credential_reuse
 
     bind_credential_reuse(host_context.fleet, invocation)
-    _register_resident_surface(mcp, fleet_mux, invocation, host_context.caches.tools)
+    door = _register_resident_surface(
+        mcp, fleet_mux, invocation, host_context.caches.tools
+    )
 
     transport = getattr(args, "transport", "stdio")
     host = getattr(args, "host", "127.0.0.1")
@@ -747,7 +762,7 @@ def mcp_server(
                 host_context.authority,
                 host_context.gateway,
                 getattr(invocation, "decision_feature_schema", None),
-                usecase_prompts=usecase_prompts,
+                after_pass=_after_pass(mcp, usecase_prompts, door),
             )
 
             graph_compute = host_context.engine.served().graph_compute

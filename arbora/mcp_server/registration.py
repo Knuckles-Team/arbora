@@ -283,7 +283,7 @@ def _attach_pinned_tools(mcp: Any, binding: Any) -> frozenset[str]:
 
 async def register_mcp_tools(
     mcp: Any, multiplexer: Any, binding: FleetMCPBinding
-) -> None:
+) -> Any:
     """Attach the resident tools once at startup; an attachment failure aborts it.
 
     ``arbora.mcp_server.server`` calls this after the fleet multiplexer is
@@ -303,4 +303,10 @@ async def register_mcp_tools(
         binding.projection.policy_gate,
     )
     mcp.add_middleware(GovernedSessionVisibility(binding, host_tools))
+    # ARBORA-FLEET-R102: the door lists and serves the admitted connectors' items.
+    from arbora.mcp_server.door_content import ConnectorContentDoor
+
+    door = ConnectorContentDoor(binding)
+    mcp.add_middleware(door)
     multiplexer._governed_fleet = binding
+    return door
