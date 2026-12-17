@@ -123,16 +123,22 @@ def _directive_inputs(run: dict[str, Any]) -> list[str]:
     return [*lines, ""]
 
 
+def _call_label(call: dict[str, Any]) -> str:
+    if call["op"] != "fleet.call":
+        return f"`{call['op']}`"
+    return f"{call['server']}/{call['tool']}"
+
+
 def _directive_phase(phase: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     if phase["approvals"]:
         lines += [
-            "Approval first. For each change below call `act` on `fleet.call` with the "
-            "server and tool shown; arbora previews it and returns a `plan_ref`. "
+            "Approval first. For each change below call `act` on the operation or "
+            "tool shown; arbora previews it and returns a `plan_ref`. "
             "Resubmit with `execute=true` only after the person approved:"
         ]
         lines += [
-            f"- {a['label'] or a['step']}: {a['call']['server']}/{a['call']['tool']} "
+            f"- {a['label'] or a['step']}: {_call_label(a['call'])} "
             f"(who approves: {a['who'] or 'the person'})"
             for a in phase["approvals"]
         ]

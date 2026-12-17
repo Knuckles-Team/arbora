@@ -119,6 +119,7 @@ class CaseStep(BaseModel):
     connector: str = ""
     tool: str = ""
     agent: str = ""
+    operation: Mapping[str, Any] | None = None
     source: InputSource | None = None
 
 

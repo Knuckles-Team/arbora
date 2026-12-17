@@ -70,6 +70,18 @@ def _inputs(case: UsecaseCase) -> list[dict[str, Any]]:
     ]
 
 
+def _call_of(step: CaseStep) -> dict[str, Any]:
+    """The served call an approved change makes: a served operation or a connector tool."""
+    if step.operation is not None:
+        return {"op": str(step.operation["id"]), "agent": step.agent}
+    return {
+        "op": "fleet.call",
+        "server": step.connector,
+        "tool": step.tool,
+        "agent": step.agent,
+    }
+
+
 def _approval(case: UsecaseCase, step: CaseStep) -> dict[str, Any]:
     approval = next(a for a in case.approvals if a.step == step.id)
     return {
@@ -77,12 +89,7 @@ def _approval(case: UsecaseCase, step: CaseStep) -> dict[str, Any]:
         "label": approval.label,
         "who": approval.who,
         "rules": [dict(r) for r in approval.rules],
-        "call": {
-            "op": "fleet.call",
-            "server": step.connector,
-            "tool": step.tool,
-            "agent": step.agent,
-        },
+        "call": _call_of(step),
     }
 
 

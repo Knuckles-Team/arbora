@@ -554,3 +554,16 @@ async def test_one_whole_run_over_a_fixture_fleet_with_parallel_steps_and_an_app
     fleet.admitted.remove("code-mcp")
     assert (await controller.refresh_and_notify()).withdrawn == ("ticket-to-code",)
     assert "usecase/ticket-to-code" not in await _listed(mcp)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R100")
+def test_a_change_made_by_a_served_operation_is_an_approval_handoff() -> None:
+    document = _document()
+    step = document["use_cases"][1]["steps"][4]
+    step.update(operation={"id": "work.items.create"})
+    step.pop("connector"), step.pop("tool")
+    catalogue = catalogue_from_document(document, upstream={})
+    run = compile_run(catalogue.case("ticket-to-code"))
+    (approval,) = run["phases"][1]["approvals"]
+    assert approval["call"] == {"op": "work.items.create", "agent": ""}
+    assert run["phases"][1]["request"]["fleet_tools"] == []
