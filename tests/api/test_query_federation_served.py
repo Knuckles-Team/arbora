@@ -24,6 +24,7 @@ from arbora.mcp_server.served_invocation import (
 )
 from arbora.security import request_identity
 from arbora.security.key_cache import JwksCache
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool, _actor, _call, _value
 
 _DIGEST = "0" * 64
@@ -164,7 +165,7 @@ def _served_native_app(
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={},
+        bindings={"task_plan_schema_pins": SchemaPins()},
         fleet_effect=refused_fleet_effect,
     )
     app = FastAPI()

@@ -21,7 +21,6 @@ from arbora.identity.browser_runtime import (
     BrowserCallerResolver,
 )
 from arbora.identity.federated import (
-    LOGIN_STATE_MODELS,
     Federation,
     oidc_providers,
     saml_providers,
@@ -160,31 +159,13 @@ class Transport:
 @pytest.fixture(name="world")
 def fed_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """The served auth app with every engine shape present (the structural double)."""
-    from medulla.generated import models
-
-    for name in (*LOGIN_STATE_MODELS, "IdentityOpTokenRegisterAssertion"):
-        monkeypatch.setattr(models, name, object, raising=False)
     return _world(monkeypatch)
 
 
 @pytest.fixture(name="readerless")
 def fed_readerless(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Every engine shape present, but no SAML reader installed."""
-    from medulla.generated import models
-
-    for name in (*LOGIN_STATE_MODELS, "IdentityOpTokenRegisterAssertion"):
-        monkeypatch.setattr(models, name, object, raising=False)
     return _world(monkeypatch, reader=None)
-
-
-@pytest.fixture(name="lagged")
-def fed_lagged(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """The same app against the pinned release, which lacks the three token shapes."""
-    from medulla.generated import models
-
-    for name in (*LOGIN_STATE_MODELS, "IdentityOpTokenRegisterAssertion"):
-        monkeypatch.delattr(models, name, raising=False)
-    return _world(monkeypatch)
 
 
 def _world(monkeypatch: pytest.MonkeyPatch, reader: Any = ...) -> SimpleNamespace:

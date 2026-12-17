@@ -135,7 +135,9 @@ class Loopback:
             self.engine_calls.append((method, params, str(context.caller.principal)))
             return handlers[method](params, str(context.caller.principal))
 
-        self.monkeypatch.setattr(module, "engine_send", send)
+        from tests.api._engine_double import patch_engine_send
+
+        patch_engine_send(self.monkeypatch, send)
         self.serve({})
 
     def serve_decide(self, handler: Callable[[dict[str, Any]], Any]) -> None:

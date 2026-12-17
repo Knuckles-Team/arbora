@@ -144,23 +144,23 @@ class _Authority:
     def commit_work_item_result(self, request: dict[str, Any]) -> dict[str, Any]:
         node = self.nodes[request["work_item_id"]]
         if node.get("status") in {"succeeded", "failed", "cancelled"}:
-            return {"status": "noop"}
+            return {"outcome": "noop"}
         self.commit_outcomes.append(str(request["outcome"]))
         node.update(
             status=str(request["outcome"]),
             result_ref=request.get("result_ref"),
             error_ref=request.get("error_ref"),
         )
-        return {"status": "committed"}
+        return {"outcome": str(request["outcome"])}
 
     def cancel_work_item(self, request: dict[str, Any]) -> dict[str, Any]:
         node = self.nodes.get(request["work_item_id"])
         if node is None:
-            return {"status": "missing"}
+            return {"outcome": "missing"}
         if node.get("status") in {"ready", "submitted"}:
             node["status"] = "cancelled"
-            return {"status": "cancelled"}
-        return {"status": "in_flight"}
+            return {"outcome": "cancelled"}
+        return {"outcome": "in_flight"}
 
 
 class _WorkItems:
@@ -199,9 +199,9 @@ class _WorkItems:
     def commit_result(self, **request: Any) -> dict[str, Any]:
         node = self._authority.nodes[request["work_item_id"]]
         if node.get("status") in {"succeeded", "failed", "cancelled"}:
-            return {"status": "noop"}
+            return {"outcome": "noop"}
         self._authority.commit_work_item_result(request)
-        return {"status": str(request["outcome"])}
+        return {"outcome": str(request["outcome"])}
 
     def defer(self, **request: Any) -> dict[str, Any]:
         self._authority.nodes[request["work_item_id"]]["status"] = "ready"
@@ -671,7 +671,7 @@ async def test_audit_failure_prevents_dispatch_and_reaps_owned_fence(
             nonlocal cancel_attempts
             cancel_attempts += 1
             if cancel_attempts == 1:
-                return {"status": "in_flight"}
+                return {"outcome": "in_flight"}
             return original_cancel(request)
 
         monkeypatch.setattr(

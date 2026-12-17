@@ -110,13 +110,13 @@ def test_claim_carries_tenant_for_later_fenced_calls(session: Any) -> None:
     [
         ("heartbeat", {"renewed": True}, True),
         ("heartbeat", {"renewed": False}, False),
-        ("commit_ok", {"status": "succeeded"}, "committed"),
-        ("commit_noop", {"status": "noop"}, "noop"),
-        ("commit_fenced", {"status": "fenced"}, "fenced"),
+        ("commit_ok", {"outcome": "succeeded"}, "committed"),
+        ("commit_noop", {"outcome": "noop"}, "noop"),
+        ("commit_fenced", {"outcome": "fenced"}, "fenced"),
         ("defer", {"status": "deferred"}, True),
         ("defer", {"status": "fenced"}, False),
-        ("cancel", {"status": "cancelled"}, True),
-        ("cancel", {"status": "in_flight"}, False),
+        ("cancel", {"outcome": "cancelled"}, True),
+        ("cancel", {"outcome": "in_flight"}, False),
     ],
 )
 def test_fenced_transitions_map_engine_status(

@@ -202,7 +202,8 @@
       "outcome": {
         "outcome": "advisory",
         "scores": [],
-        "calibrated": false
+        "calibrated": false,
+        "ranked_total": 0
       },
       "answer": {
         "type": "task_plan",

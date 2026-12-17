@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from arbora.api.errors import EngineRefusal
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import require_scopes
 from arbora.api.ops import lifecycle, pin_guards
 from arbora.api.registry import Effect
@@ -51,54 +50,6 @@ def test_registry_lists_lifecycle_operations() -> None:
             assert op.effect is Effect.WRITE, op_id
             assert op.scopes == frozenset({"lifecycle:write"}), op_id
             assert op_id in lifecycle.NATIVE_IDEMPOTENCY
-
-
-@pytest.mark.spec("ARBORA-OPS-R853.1")
-@pytest.mark.skipif(_pinned_has_all(), reason="the pin carries the lifecycle methods")
-@pytest.mark.parametrize(
-    ("handler", "params", "missing"),
-    [
-        (
-            "handle_defect_file",
-            {
-                "repo": "r",
-                "intake": "verdict",
-                "title": "t",
-                "source_record_id": "v1",
-                "observed_at": 1,
-                "text": "x",
-            },
-            "FileDefect",
-        ),
-        ("handle_defect_triage", {"defect_id": "d1"}, "TriageDefect"),
-        (
-            "handle_deployment_record",
-            {
-                "environment": "e",
-                "workload": "w",
-                "image_digest": _DIGEST,
-                "started_at": 1,
-                "finished_at": 2,
-                "outcome": "succeeded",
-            },
-            "RecordDeployment",
-        ),
-        ("handle_spec_status", {"repo": "r", "rev": "abc"}, "SpecStatus"),
-        ("handle_lifecycle_trace", {"anchor": "a", "depth": 2}, "LifecycleTrace"),
-    ],
-)
-async def test_a_pinned_engine_without_the_method_refuses_naming_it(
-    handler: str, params: dict[str, Any], missing: str
-) -> None:
-    from medulla.generated import METHOD_IDS
-
-    if missing in METHOD_IDS:
-        pytest.skip("the pin carries this method")
-    op_id = handler.removeprefix("handle_").replace("_", ".", 1)
-    with pytest.raises(OperationRefused) as refused:
-        await getattr(lifecycle, handler)(context(), params, _OPS[op_id])
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == missing
 
 
 @pytest.mark.spec("ARBORA-OPS-R853", "ARBORA-OPS-R853.2")

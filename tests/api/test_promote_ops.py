@@ -216,34 +216,4 @@ def test_apply_needs_approval_records_deploy_and_is_idempotent(
 
 
 # spec: ARBORA-DEPLOY-R017.23
-def test_engine_without_the_deploy_record_method_refuses_unavailable_before_any_step(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import medulla.generated as generated
-
-    monkeypatch.setattr(
-        generated, "METHOD_IDS", frozenset(generated.METHOD_IDS) - {"DeployRecordPut"}
-    )
-    pipeline = Pipeline(GREEN)
-    with pytest.raises(OperationRefused) as refused:
-        _apply(pipeline)
-    assert refused.value.code == "UNAVAILABLE" and pipeline.calls == []
-    assert refused.value.details["missing"] == "DeployRecordPut"
-
-
 # spec: ARBORA-DEPLOY-R017.24
-def test_engine_without_the_deploy_record_read_refuses_unavailable_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import medulla.generated as generated
-
-    monkeypatch.setattr(
-        generated, "METHOD_IDS", frozenset(generated.METHOD_IDS) - {"DeployRecordGet"}
-    )
-    context = SimpleNamespace(caller=SimpleNamespace(tenant="t"), services={})
-    with pytest.raises(OperationRefused) as refused:
-        asyncio.run(
-            promote.handle_promotion_record(context, {"plan_digest": "d" * 64}, None)  # type: ignore[arg-type]
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "DeployRecordGet"

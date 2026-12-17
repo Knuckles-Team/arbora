@@ -179,29 +179,6 @@ def test_runs_ops_registered_with_existing_scopes() -> None:
 
 @pytest.mark.spec("ARBORA-OPS-R021.4.2")
 @pytest.mark.asyncio
-async def test_pinned_engine_refuses_metrics_naming_the_missing_method(
-    monkeypatch,
-) -> None:
-    import medulla.generated as generated
-
-    monkeypatch.setattr(
-        generated,
-        "METHOD_IDS",
-        frozenset(generated.METHOD_IDS) - {"RunMetrics"},
-    )
-    reader = NativeRunReader(
-        lambda: None, origins=RunOriginRegistry(), config=RuntimeConfig()
-    )
-    with pytest.raises(OperationRefused) as caught:
-        await reader.metrics(
-            context=reader_context(), request=RunMetricsParams(query="cost")
-        )
-    assert caught.value.code == "UNAVAILABLE"
-    assert caught.value.details["missing"] == "RunMetrics"
-
-
-@pytest.mark.spec("ARBORA-OPS-R021.4.2")
-@pytest.mark.asyncio
 async def test_metrics_calls_the_engine_with_the_callers_claims(monkeypatch) -> None:
     import medulla.generated as generated
 

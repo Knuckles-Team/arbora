@@ -37,9 +37,6 @@ EVENT: dict[str, Any] = {
 def _serve(monkeypatch: pytest.MonkeyPatch) -> None:
     import medulla.generated as generated
 
-    from arbora.pin_lag import medulla as pin_lag
-
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",
@@ -201,20 +198,6 @@ async def test_unusable_cursor_is_stale_and_names_the_engine_reason(
     feed.refuse = "SOMETHING_ELSE"
     with pytest.raises(EngineRefusal):
         await poll("cur-0")
-
-
-@pytest.mark.spec("ARBORA-OPS-R062.2")
-async def test_pinned_engine_refuses_naming_the_missing_method(monkeypatch) -> None:
-    import medulla.generated as generated
-
-    ChangeFeed(monkeypatch)
-    monkeypatch.setattr(
-        generated, "METHOD_IDS", frozenset(generated.METHOD_IDS) - {"ReadGraphChanges"}
-    )
-    with pytest.raises(OperationRefused) as pinned:
-        await poll("cur-0")
-    assert pinned.value.code == "UNAVAILABLE"
-    assert pinned.value.details["missing"] == "ReadGraphChanges"
 
 
 def stream_client(monkeypatch, feed: ChangeFeed, script, *, revoke_after=None):

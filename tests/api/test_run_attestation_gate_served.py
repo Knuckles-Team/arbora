@@ -139,24 +139,6 @@ async def test_agents_plan_run_refuses_before_the_plan_is_decided(
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
-async def test_a_pin_without_the_certification_read_refuses_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    monkeypatch.setattr(models, "CertificationReadRequest", object, raising=False)
-    monkeypatch.setattr(models, "CertificationReadAnswer", object, raising=False)
-    monkeypatch.delattr(models, "DecisionEvalOpCertification", raising=False)
-    ctx = _run_context(_A2A())
-    with pytest.raises(OperationRefused) as refused:
-        await agents.handle_agent(
-            ctx, {"message": {"parts": []}, "skills": [_SKILL]}, _RUN
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "DecisionEvalOpCertification"
-
-
-@pytest.mark.spec("ARBORA-OPS-R872")
 async def test_a_default_agent_run_declaring_no_skill_has_nothing_to_attest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

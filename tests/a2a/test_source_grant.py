@@ -13,6 +13,7 @@ from arbora.a2a import source_grant as grants
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.source_grant import source_target
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATextPart
+from tests.api._engine_double import patch_engine_send
 
 GRANT = {"repository": "repo-a", "branch": "feature", "prefixes": ["src"]}
 
@@ -88,7 +89,7 @@ def _served(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]) -> list[Any
         sent.append((method, params))
         return answer
 
-    monkeypatch.setattr("arbora.api.ops.pin_guards.engine_send", fake_send)
+    patch_engine_send(monkeypatch, fake_send)
     monkeypatch.setattr(models, "ListPathGrantsRequest", object, raising=False)
     monkeypatch.setattr(models, "PathGrantList", object, raising=False)
     monkeypatch.setattr("medulla.generated.METHOD_IDS", {*METHOD_IDS, "ListPathGrants"})
@@ -150,31 +151,6 @@ async def test_resolution_lists_the_path_grants_of_the_verified_principal(
     answer.clear()
     answer["grants"] = [_path_grant("src"), _path_grant("src", repo="repo-b")]
     assert await grants.resolve_verified_grant(composed) is None
-
-
-@pytest.mark.spec("ARBORA-OPS-R894")
-@pytest.mark.asyncio
-async def test_the_pinned_release_grants_nothing_and_names_the_missing_method() -> None:
-    from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import send_main
-
-    caller = SimpleNamespace(principal="user:1")
-    composed = SimpleNamespace(
-        caller=caller,
-        services={"source_grants": grants.EngineSourceGrants("feature")},
-    )
-    # The pinned release lacks the method: the run carries no grant and its changeset
-    # ports refuse closed; nothing reads a process copy or a key-value entry.
-    assert await grants.resolve_verified_grant(composed) is None
-    with pytest.raises(OperationRefused) as refused:
-        await send_main(
-            composed,
-            "ListPathGrants",
-            {"request": {"principal": "user:1"}},
-            models=grants.LIST_PATH_GRANTS_MODELS,
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "ListPathGrants"
 
 
 @pytest.mark.spec("ARBORA-OPS-R894")

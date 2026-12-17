@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.ops.retrieval_space import (
     EngineRetrievalPlan,
@@ -83,23 +82,3 @@ async def test_an_absent_decision_uses_the_stated_fallback(monkeypatch) -> None:
         ctx, {"queries": ["alpha"], "context_budget": 100}, op
     )
     assert answer["value"]["space"]["boundary"]["top_k"] == 20
-
-
-@pytest.mark.spec("ARBORA-OPS-R053.6")
-async def test_missing_producer_contracts_stay_typed_unavailable(monkeypatch) -> None:
-    op = get_registry()["retrieval.space"]
-    ctx, engine = served(
-        monkeypatch,
-        decide=_decide(None),
-        services={
-            "retriever": EngineRetriever(),
-            "retrieval_plan": EngineRetrievalPlan(),
-        },
-    )
-    # The pinned engine does not list RetrievalContextSearch: the search refuses.
-    with pytest.raises(OperationRefused) as refused:
-        await handle_retrieval_space(
-            ctx, {"queries": ["alpha"], "context_budget": 100}, op
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert [method for method, *_ in engine.sent] == ["Decide"]

@@ -22,11 +22,6 @@ async def test_templates_list_reads_engine_library_and_fails_closed(
 ) -> None:
     listed = _OPS["roles.templates.list"]
     assert listed.scopes == frozenset({"registry:read"})
-    # The pinned engine has the template method but no tenant-wide list shape.
-    with pytest.raises(OperationRefused) as pinned:
-        await surface.handle_engine(context(), {"limit": 10, "cursor": None}, listed)
-    assert pinned.value.code == "UNAVAILABLE"
-    assert pinned.value.details["missing"] == "AgentTemplateOpList"
     engine = EngineDouble(monkeypatch)
     engine.serve(
         "AgentTemplate",

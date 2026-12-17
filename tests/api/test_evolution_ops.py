@@ -156,31 +156,6 @@ async def test_status_unknown_loop_is_not_found(
     assert refused.value.code == "NOT_FOUND"
 
 
-@pytest.mark.spec("ARBORA-OPS-R022.2.1")
-@pytest.mark.spec("ARBORA-OPS-R022.2.4")
-@pytest.mark.spec("ARBORA-OPS-R022.2.5")
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("op_id", "handler", "shape"),
-    [
-        ("evolution.loops.status", evolution.handle_loops_status, "LoopOpGet"),
-        ("evolution.loops.run", evolution.handle_loops_run, "TaskQueueEnqueue"),
-        ("evolution.loops.pause", evolution.handle_loops_pause, "JobOpSchedulePause"),
-    ],
-)
-async def test_pinned_engine_refuses_naming_the_missing_shape(
-    monkeypatch: pytest.MonkeyPatch, op_id: str, handler: Any, shape: str
-) -> None:
-    monkeypatch.delattr(generated.models, shape, raising=False)
-    client = _Client({})
-    params = {"loop_id": "L1", "kind": {}}
-    with pytest.raises(OperationRefused) as refused:
-        await handler(_context(client, monkeypatch), params, OPS[op_id])
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == shape
-    assert client.sent == []
-
-
 @pytest.mark.spec("ARBORA-OPS-R022.2.2")
 @pytest.mark.asyncio
 async def test_schedules_list_reaches_runner_with_tenant_and_fails_closed(

@@ -110,12 +110,6 @@ def _encode(root: Any) -> str:
 @pytest.fixture(name="signed")
 def signed_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """The served auth app with the shipped reader and a generated IdP certificate."""
-    from medulla.generated import models
-
-    from arbora.identity.federated import LOGIN_STATE_MODELS
-
-    for name in (*LOGIN_STATE_MODELS, "IdentityOpTokenRegisterAssertion"):
-        monkeypatch.setattr(models, name, object, raising=False)
     monkeypatch.setitem(SECRETS, "env://SAML_CERT", CERT)
     return _world(monkeypatch, reader=SamlReader())
 

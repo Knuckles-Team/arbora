@@ -11,6 +11,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import finance_delegation as ops
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Idempotency
+from tests.api._engine_double import patch_engine_send
 
 NO_OP: Any = None
 
@@ -40,7 +41,7 @@ def ctx(**services: Any) -> Any:
 @pytest.fixture
 def engine(monkeypatch: pytest.MonkeyPatch) -> Engine:
     fake = Engine()
-    monkeypatch.setattr("arbora.api.ops.pin_guards.send_main", fake.send_main)
+    patch_engine_send(monkeypatch, fake.send_main)
     return fake
 
 

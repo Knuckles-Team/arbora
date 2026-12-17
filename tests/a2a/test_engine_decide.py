@@ -240,13 +240,13 @@ def test_a_record_for_another_caller_or_a_missing_pin_refuses_closed(
 
 @pytest.mark.spec("ARBORA-A2A-R005.4")
 @pytest.mark.spec("ARBORA-A2A-R006.4")
-def test_served_composition_binds_both_admitters_behind_the_pin(
+def test_served_composition_binds_both_admitters_and_refuses_without_a_schema_pin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from arbora.api.invoke.pipeline import OperationRefused
     from tests.test_served_notices_composition import NoticeClient, _compose
 
-    invocation = _compose(NoticeClient(), monkeypatch)
+    invocation = _compose(NoticeClient(), monkeypatch, pins=False)
     chain = invocation.approval_chain
     assert isinstance(chain.tool_actions, ToolActionAdmitter)
     assert isinstance(chain.held_items, HeldItemAdmitter)

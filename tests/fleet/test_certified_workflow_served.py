@@ -27,16 +27,8 @@ from tests.fleet._certified_support import (
     attestation,
     certification,
     h,
-    no_pin_lag,
     workflow_metadata,
 )
-
-pytestmark = pytest.mark.usefixtures("pinned_engine")
-
-
-@pytest.fixture
-def pinned_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    no_pin_lag(monkeypatch)
 
 
 def _world_with_chain(**kw) -> tuple[World, dict]:

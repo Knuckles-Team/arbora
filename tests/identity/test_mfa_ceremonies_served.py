@@ -25,8 +25,6 @@ from arbora.identity.browser_runtime import (
     BrowserCallerResolver,
 )
 from arbora.identity.mfa_ceremonies import (
-    RECOVERY_MODELS,
-    WEBAUTHN_MODELS,
     challenge_id_of,
 )
 from arbora.identity.webauthn import b64url_encode
@@ -140,11 +138,8 @@ class _Issuer:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    from medulla.generated import models, security
+    from medulla.generated import security
 
-    for name in (*WEBAUTHN_MODELS, *RECOVERY_MODELS):
-        if not hasattr(models, name):
-            monkeypatch.setattr(models, name, object, raising=False)
     authority = _Pending()
     engine = _Engine(authority)
     monkeypatch.setattr(security, "send_identity", engine.send)
@@ -352,29 +347,3 @@ def test_totp_webauthn_recovery_and_enforced_enrollment(
     monkeypatch.setattr("medulla.generated.security.send_identity", locked)
     status, answer, _ = _post(world, mfa_ceremonies.RECOVERY, {"code": CODES[0]})
     assert (status, answer) == (403, {"error": "IDENTITY_NOT_FOUND"})
-
-
-@pytest.mark.spec("ARBORA-IDENTITY-R006.2.2")
-def test_pinned_engine_refuses_the_webauthn_routes_naming_the_missing_shape(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    for name in WEBAUTHN_MODELS:
-        monkeypatch.delattr(models, name, raising=False)
-    authority = _Pending()
-    app = BrowserAuthApplication(
-        object(),
-        authority,
-        graph="g",
-        origin=ORIGIN,
-        issuer=_Issuer(),
-        caller=BrowserCallerResolver(authority, authority.verify, graph="g"),
-    )
-    shell = SimpleNamespace(app=app)
-    requests: tuple[tuple[str, dict[str, Any]], ...] = ((mfa_ceremonies.BEGIN, {}),)
-    for path, body in requests:
-        status, answer, _ = _post(shell, path, body)
-        assert status == 503
-        assert answer == {"error": "UNAVAILABLE", "missing": WEBAUTHN_MODELS[0]}
-    assert hasattr(mfa_ceremonies, "WEBAUTHN_MODELS")

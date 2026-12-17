@@ -11,7 +11,6 @@ import pytest
 
 from arbora.fleet import city_layout
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
-from arbora.pin_lag import medulla as pin_lag
 
 
 def _catalog(items: tuple[CatalogItem, ...], hidden: str = "") -> FleetCatalog:
@@ -48,21 +47,7 @@ async def test_server_groups_reads_every_named_server_in_one_pass() -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R084")
-def test_the_local_layout_rules_answer_on_a_release_without_the_engine_module(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(pin_lag, "world_view_layout_rules", lambda: None)
-    placed = city_layout.derive_placements(
-        [city_layout.CatalogEntry("b", "g"), city_layout.CatalogEntry("a", "")]
-    )
-    assert [(p.server_id, p.district, p.x, p.z) for p in placed] == [
-        ("b", "g", 0, 0),
-        ("a", "ungrouped", 200, 0),
-    ]
-
-
-@pytest.mark.spec("ARBORA-FLEET-R084")
-def test_the_engine_layout_rules_own_the_placement_once_the_pin_carries_them(
+def test_the_engine_layout_rules_own_the_placement(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine = types.ModuleType("medulla.world_view")
@@ -83,12 +68,14 @@ def test_the_engine_layout_rules_own_the_placement_once_the_pin_carries_them(
         11,
         22,
     )
-    assert pin_lag.world_view_layout_rules() is engine
 
 
 @pytest.mark.spec("ARBORA-FLEET-R084")
-def test_the_guard_answers_none_when_the_pinned_release_lacks_the_module(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "medulla.world_view", None)
-    assert pin_lag.world_view_layout_rules() is None
+def test_the_released_engine_module_places_ungrouped_servers_last() -> None:
+    placed = city_layout.derive_placements(
+        [city_layout.CatalogEntry("b", "g"), city_layout.CatalogEntry("a", "")]
+    )
+    assert [(p.server_id, p.district, p.x, p.z) for p in placed] == [
+        ("b", "g", 0, 0),
+        ("a", "ungrouped", 200, 0),
+    ]

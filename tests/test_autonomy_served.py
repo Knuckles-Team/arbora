@@ -129,11 +129,3 @@ def test_host_composition_runs_the_autonomy_gate_against_the_engine(
     assert irreversible["params"][0]["value"]["value"] == {
         "irreversibility": "irreversible"
     }
-
-
-@pytest.mark.spec("ARBORA-OPS-R867")
-def test_host_composition_omits_the_gate_until_the_contract_names_the_question(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    services = _services(VerdictClient({}), monkeypatch).services
-    assert services.autonomy is None

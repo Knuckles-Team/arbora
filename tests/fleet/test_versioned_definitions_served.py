@@ -19,7 +19,6 @@ from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingStepRefused
 from arbora.fleet.onboarding_capture import FleetEndpoint
-from tests.fleet._certified_support import no_pin_lag
 from tests.fleet.test_skill_upgrade_served import UpgradeEngine
 
 ENDPOINT = FleetEndpoint("crm-mcp", "http://crm-mcp.example/mcp")
@@ -82,7 +81,6 @@ class _Onboarding(FleetOnboarding):
 
 class _Stack:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        no_pin_lag(monkeypatch)
         self.events: list[str] = []
         self.written: list[tuple[str, str]] = []
         self.pack = _pack("1.0.0", {"q": {"type": "string"}})
@@ -188,24 +186,3 @@ async def test_breaking_forged_stale_refuse(monkeypatch) -> None:
         "import",
         "receipt",
     ]
-
-
-@pytest.mark.spec("ARBORA-FLEET-R002.5")
-async def test_missing_engine_shape_refuses_unavailable(monkeypatch) -> None:
-    stack = _Stack(monkeypatch)
-    await stack.run()
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    def lacking() -> None:
-        raise OperationRefused("UNAVAILABLE", {"missing": "SkillUpgradeRequest"})
-
-    from arbora.api.domain.fleet import engine_admission
-
-    monkeypatch.setattr(
-        engine_admission, "pin_lag", SimpleNamespace(guard_skill_upgrade=lacking)
-    )
-    stack.pack = _pack("1.1.0", {"q": {"type": "string"}})
-    with pytest.raises(OnboardingStepRefused) as refused:
-        await stack.run()
-    assert refused.value.code == "PRODUCER_UNAVAILABLE"
-    assert stack.engine.requests == []

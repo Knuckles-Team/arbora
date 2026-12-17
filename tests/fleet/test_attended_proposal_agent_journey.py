@@ -60,6 +60,7 @@ from tests.browser_control.test_browser_proposals import (
     _response,
 )
 from tests.fleet.test_attended_proposal_effect_owner import EffectClient
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakePool
 
 #: The served host's ports slot of the running journey.
@@ -124,6 +125,7 @@ async def _served(
         bindings={
             "browser_control": partial(dispatch_browser_operation, host.browser),
             "fleet_gateway": late,
+            "task_plan_schema_pins": SchemaPins(),
         },
         fleet_effect=late.effect,
     )

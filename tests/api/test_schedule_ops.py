@@ -179,25 +179,6 @@ async def test_runs_returns_engine_tick_history_unchanged(
     assert OPS["schedules.runs"].scopes == {"loops:read"}
 
 
-@pytest.mark.spec("ARBORA-OPS-R022.2.9")
-@pytest.mark.asyncio
-async def test_pinned_engine_refuses_runs_naming_the_missing_shape(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _serve(monkeypatch)
-    monkeypatch.delattr(generated.models, "JobOpScheduleTicks", raising=False)
-    client = _Client()
-    with pytest.raises(OperationRefused) as refused:
-        await schedules.handle_schedule(
-            _context(client, monkeypatch),
-            {"name": "n", "limit": 5},
-            OPS["schedules.runs"],
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "JobOpScheduleTicks"
-    assert client.sent == []
-
-
 @pytest.mark.spec("ARBORA-OPS-R022.2.11")
 @pytest.mark.asyncio
 async def test_exclusion_group_and_spacing_are_forwarded_and_engine_refusal_is_typed(

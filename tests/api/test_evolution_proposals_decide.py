@@ -135,14 +135,3 @@ def test_decide_previews_checks_digest_and_records_the_review(
         idempotency_key="m-1",
     )
     assert "published" in str(ran) and reviews.stages["rev-4"] == "published"
-
-
-@pytest.mark.spec("ARBORA-OPS-R962")
-def test_decide_refuses_unavailable_without_the_review_arm_and_changes_nothing(
-    loopback: Loopback,
-) -> None:
-    reviews = Reviews()
-    _serve(loopback, reviews, released=False)
-    refused = loopback.confirmed("evolution.proposals.decide", PARAMS, "u-1")
-    assert refused.status_code == 503 and "UNAVAILABLE" in refused.text
-    assert reviews.reviews == [] and reviews.stages["rev-1"] == "evaluated"

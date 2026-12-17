@@ -111,15 +111,19 @@ class Engine:
         if method == "CommitWorkItemResult":
             if self.status in {"succeeded", "failed", "cancelled"}:
                 return {
-                    "status": "noop",
+                    "outcome": "noop",
                     "changed_work_item_ids": [],
                     "work_item_id": self.item,
+                    "lease_epoch": 1,
+                    "fencing_token": 1,
                 }
             if self.fenced:
                 return {
-                    "status": "fenced",
+                    "outcome": "fenced",
                     "changed_work_item_ids": [],
                     "work_item_id": self.item,
+                    "lease_epoch": 1,
+                    "fencing_token": 1,
                 }
             self.status = params["outcome"]
             self.receipt = {
@@ -143,7 +147,7 @@ class Engine:
                 "payload_digest": "a" * 64,
             }
             return {
-                "status": self.status,
+                "outcome": self.status,
                 "changed_work_item_ids": [self.item],
                 "work_item_id": self.item,
                 "lease_epoch": 1,
@@ -169,14 +173,18 @@ class Engine:
             if self.status == "ready":
                 self.status = "cancelled"
                 return {
-                    "status": "cancelled",
+                    "outcome": "cancelled",
                     "changed_work_item_ids": [self.item],
                     "work_item_id": self.item,
+                    "lease_epoch": 1,
+                    "fencing_token": 1,
                 }
             return {
-                "status": "in_flight" if self.status == "running" else "noop",
+                "outcome": "in_flight" if self.status == "running" else "noop",
                 "changed_work_item_ids": [],
                 "work_item_id": self.item,
+                "lease_epoch": 1,
+                "fencing_token": 1,
             }
         if method == "CreateNodeIfAbsent":
             key = params["node_id"]

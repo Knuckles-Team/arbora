@@ -8,10 +8,8 @@ import pytest
 from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import evolution_metrics as metrics
 from arbora.api.ops.registry_factory import get_registry
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._lane_double import EngineDouble, context
 
 OP = metrics.operations()[0]
@@ -47,7 +45,6 @@ def _answer(params: Any) -> dict[str, Any]:
 def _engine_serves(monkeypatch: pytest.MonkeyPatch) -> None:
     import medulla.generated as generated
 
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated, "METHOD_IDS", frozenset(generated.METHOD_IDS) | {"RunMetrics"}
     )
@@ -111,12 +108,6 @@ async def test_denied_or_incomplete_requests_read_nothing(
 ) -> None:
     from medulla import EngineResponseError
 
-    # The pinned engine lacks the method: UNAVAILABLE naming it, zero engine calls.
-    client = EngineDouble(RunMetrics=_answer)
-    with pytest.raises(OperationRefused) as refused:
-        await metrics.handle_evolution_metrics(context(client, monkeypatch), QUERY, OP)
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "RunMetrics" and client.sent == []
     # An incomplete identity never reaches the handler: the model refuses it.
     with pytest.raises(ValidationError):
         metrics.EvolutionMetricsQuery(**{**QUERY, "config_digest": ""})

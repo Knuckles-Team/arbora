@@ -206,36 +206,6 @@ async def test_list_and_summary_page_through_the_engine(library: FakeLibrary) ->
     assert summary["value"] == {"counts": {"published": 3}, "total": 3}
 
 
-async def test_list_is_unavailable_until_the_pinned_engine_serves_it(
-    monkeypatch: pytest.MonkeyPatch, library: FakeLibrary
-) -> None:
-    monkeypatch.setattr(agent_library, "_list_op_served", lambda: False)
-    cases: list[tuple[Any, dict[str, Any]]] = [
-        (agent_library.handle_agents_library_list, {}),
-        (agent_library.handle_agents_library_summary, {}),
-    ]
-    for handler, params in cases:
-        with pytest.raises(OperationRefused) as refused:
-            await handler(_context(), params, _NO_OP)
-        assert refused.value.code == "UNAVAILABLE"
-    assert library.sent == []
-
-
-@pytest.mark.parametrize("kind", ["tool"])
-async def test_other_kinds_are_unavailable_until_the_engine_has_a_kind_read(
-    library: FakeLibrary, kind: str
-) -> None:
-    for handler, params in (
-        (agent_library.handle_agents_library_list, {"kind": kind}),
-        (agent_library.handle_agents_library_get, {"id": "x", "kind": kind}),
-        (agent_library.handle_agents_library_create, {"item": _item(), "kind": kind}),
-    ):
-        with pytest.raises(OperationRefused) as refused:
-            await handler(_context(), params, _NO_OP)
-        assert refused.value.code == "UNAVAILABLE"
-    assert library.sent == []
-
-
 def test_the_seven_operations_are_registered_with_library_scopes() -> None:
     registry = get_registry()
     ids = {s.id: s for s in agent_library.operations()}

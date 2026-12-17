@@ -15,7 +15,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import bookmarks
 from arbora.api.ops.registry_factory import get_registry
 from arbora.core.settings import RuntimeConfig
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._lane_double import EngineDouble, context
 
 OPS = {op.id: op for op in bookmarks.operations()}
@@ -63,8 +62,6 @@ EDGES = [
 def _engine_serves(monkeypatch: pytest.MonkeyPatch) -> None:
     import medulla.generated as generated
 
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
-    monkeypatch.setattr(bookmarks, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",
@@ -163,13 +160,6 @@ async def test_csv_escapes_formula_cells_and_json_preserves_unknown_metadata(
 async def test_refusals_return_before_any_data(monkeypatch: pytest.MonkeyPatch) -> None:
     from medulla import EngineResponseError
 
-    # A pin without the methods: UNAVAILABLE naming one, zero engine calls.
-    client = _double()
-    with pytest.raises(OperationRefused) as refused:
-        await bookmarks.handle_bookmarks_search(
-            context(client, monkeypatch), SEARCH, OPS["bookmarks.search"]
-        )
-    assert refused.value.code == "UNAVAILABLE" and client.sent == []
     _engine_serves(monkeypatch)
     # An export above the row cap is refused before the engine reads anything.
     config = RuntimeConfig()
@@ -246,11 +236,3 @@ async def test_text_query_is_forwarded_and_exclusive_with_the_embedding(
             bookmarks.BookmarkSearchParams(**bad)
         with pytest.raises(ValidationError):
             bookmarks.BookmarkExportParams(**{**bad, "format": "json"})
-    # A pin without the method refuses UNAVAILABLE and sends nothing.
-    monkeypatch.undo()
-    cold = EngineDouble(BookmarkSemanticSearch=answer)
-    with pytest.raises(OperationRefused) as refused:
-        await bookmarks.handle_bookmarks_search(
-            context(cold, monkeypatch), text, OPS["bookmarks.search"]
-        )
-    assert refused.value.code == "UNAVAILABLE" and cold.sent == []

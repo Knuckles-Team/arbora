@@ -148,23 +148,3 @@ async def test_a_foreign_verdict_and_a_stale_revision_purge_nothing(
     with pytest.raises(EngineRefusal) as caught:
         await maintenance.handle_paper_shortfall_run(ctx, _PARAMS, None)  # type: ignore[arg-type]
     assert caught.value.code == "GRAPH_REVISION_STALE"
-
-
-@pytest.mark.spec("ARBORA-OPS-R072")
-async def test_the_missing_method_refuses_naming_it_before_any_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import medulla.generated as generated
-
-    monkeypatch.setattr(
-        generated,
-        "METHOD_IDS",
-        frozenset(generated.METHOD_IDS) - {maintenance.METHOD},
-    )
-    client = EngineDouble()
-    missing = await _refused(context(client, monkeypatch), _PARAMS)
-    assert (
-        missing.code == "UNAVAILABLE"
-        and missing.details["missing"] == maintenance.METHOD
-    )
-    assert client.sent == []

@@ -114,13 +114,6 @@ async def test_skill_and_tool_toggles_are_engine_enabled_overrides(
 ) -> None:
     from tests.api._engine_double import EngineDouble
 
-    # The pinned engine lacks the enabled override: refused, naming the shape.
-    with pytest.raises(OperationRefused) as pinned:
-        await surface.handle_engine(
-            context(), {"id": "s", "enabled": True}, _OPS["fleet.skills.toggle"]
-        )
-    assert pinned.value.code == "UNAVAILABLE"
-    assert pinned.value.details["missing"] == "FleetOverrideEnabled"
     engine = EngineDouble(monkeypatch)
     engine.serve("FleetCatalog", lambda p: {"revision": 2}, "FleetOverrideEnabled")
     engine.install(surface)

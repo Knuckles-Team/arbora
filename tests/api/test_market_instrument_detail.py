@@ -10,7 +10,6 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import market_detail as detail
 from arbora.api.ops.registry_factory import get_registry
-from arbora.pin_lag.medulla import PinLagUnavailable
 from tests.mcp_server._read_port_double import FakeReadPort
 
 NO_OP: Any = None
@@ -72,7 +71,6 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         return [keep[k] for k in sorted(keep)]
 
     monkeypatch.setattr(detail, "engine_send", send)
-    monkeypatch.setattr(detail, "guard", lambda *_a, **_k: None)
     return sent
 
 
@@ -122,30 +120,6 @@ async def test_rates_and_dividends_tabs_and_unknown_listing(
             context(source), {"listing_id": "zz", "tab": "rates"}, NO_OP
         )
     assert unknown.value.code == "LISTING_NOT_FOUND"
-
-
-@pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R009.2")
-async def test_the_pinned_release_without_the_op_refuses_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.pin_lag import medulla as lag
-
-    monkeypatch.setattr(
-        lag,
-        "require_models",
-        lambda names: (_ for _ in ()).throw(
-            PinLagUnavailable("FinanceMarketOpCorporateActions")
-        ),
-    )
-    source = Source([])
-    with pytest.raises(OperationRefused) as refused:
-        await detail.handle_market_instrument_detail(
-            context(source), {"listing_id": "m1", "tab": "dividends"}, NO_OP
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "FinanceMarketOpCorporateActions"
-    assert source.asked == []
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R009.2")

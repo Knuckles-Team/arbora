@@ -50,10 +50,6 @@ def _params(**over: Any) -> dict[str, Any]:
 def _serve(monkeypatch: pytest.MonkeyPatch, *methods: str) -> None:
     import medulla.generated as generated
 
-    from arbora.pin_lag import medulla as pin_lag
-
-    monkeypatch.setattr(pin_lag, "require_models", lambda _names: None)
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",
@@ -251,11 +247,3 @@ async def test_every_refusal_returns_before_any_result(
                 OPS["retrieval.context.search"],
             )
         assert refused.value.code == "UNAVAILABLE"
-    # An engine that does not serve the op refuses typed before any send.
-    monkeypatch.undo()
-    cold = EngineDouble(DecisionEval=_engine_scores)
-    with pytest.raises(OperationRefused) as unavailable:
-        await retrieval.handle_retrieval_compare(
-            context(cold, monkeypatch), _params(), op
-        )
-    assert unavailable.value.code == "UNAVAILABLE" and cold.sent == []

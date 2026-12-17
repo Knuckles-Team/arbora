@@ -291,7 +291,7 @@ async def test_stage_confirm_promote_handlers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     doors = Doors()
-    monkeypatch.setattr(ops, "send_main", doors.send_main)
+    monkeypatch.setattr(ops, "engine_send", doors.send_main)
     staged = await ops.handle_order_stage(
         context(),
         {"snapshot": {"proposal_id": "pr-1"}, "expected_head_revision": None},
@@ -319,15 +319,6 @@ async def test_stage_confirm_promote_handlers(
     assert params["request"]["approver"] == "actor-1"
     assert params["request"]["tenant_id"] == "t1"
     assert params["request"]["gate_receipts"] == [receipt]
-
-
-@pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R007.7")
-async def test_the_proposal_door_refuses_unavailable_on_a_release_without_it() -> None:
-    with pytest.raises(OperationRefused) as refused:
-        await ops.handle_order_stage(context(), {"snapshot": {}}, NO_OP)
-    assert refused.value.code == "UNAVAILABLE"
-    assert "FinanceOrderStage" in str(refused.value.details)
 
 
 @pytest.mark.asyncio
@@ -405,7 +396,7 @@ def _served_order_journey(
         sent.append((method, params, str(context.caller.principal)))
         return {"proposal_id": "pr-1", "revision": 1}
 
-    monkeypatch.setattr(ops, "send_main", door)
+    monkeypatch.setattr(ops, "engine_send", door)
     market = MarketServed(
         confirmable, served, monkeypatch, {}, scopes=("finance:propose-order",)
     )

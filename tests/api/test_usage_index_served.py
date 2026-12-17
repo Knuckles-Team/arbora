@@ -11,7 +11,6 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import usage
 from arbora.api.ops.registry_factory import get_registry
-from arbora.pin_lag import medulla as pin_lag
 from tests.api._lane_double import EngineDouble, context
 
 OP = next(op for op in usage.operations() if op.id == "usage.index.query")
@@ -42,7 +41,6 @@ def _engine_serves(monkeypatch: pytest.MonkeyPatch) -> None:
     """Structural double for a pin that declares the ``RunMetrics`` method."""
     import medulla.generated as generated
 
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated, "METHOD_IDS", frozenset(generated.METHOD_IDS) | {"RunMetrics"}
     )
@@ -109,13 +107,6 @@ async def test_denied_stale_and_unproven_latency_expose_no_rows(
 ) -> None:
     from medulla import EngineResponseError
 
-    # The pinned engine lacks the method: refused, naming it, before any send.
-    client = EngineDouble(RunMetrics=ANSWER)
-    with pytest.raises(OperationRefused) as refused:
-        await usage.handle_usage_index_query(context(client, monkeypatch), QUERY, OP)
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "RunMetrics"
-    assert client.sent == []
     _engine_serves(monkeypatch)
     # A population that reports no such counter abstains: no group, never a zero.
     abstained = {
@@ -256,7 +247,6 @@ async def test_usage_limits_forward_positive_finite_values_or_refuse_unavailable
 
     limits_op = next(o for o in usage.operations() if o.id == "usage.limits.read")
     assert limits_op.scopes == {"usage:read"} and limits_op.effect.name == "READ"
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated, "METHOD_IDS", frozenset(generated.METHOD_IDS) | {"UsageLiveLimits"}
     )
@@ -289,9 +279,3 @@ async def test_usage_limits_forward_positive_finite_values_or_refuse_unavailable
         with pytest.raises(OperationRefused) as refused:
             await read(bad)
         assert refused.value.code == "UNAVAILABLE"
-    # An engine without the method answers UNAVAILABLE and nothing is sent.
-    monkeypatch.undo()
-    cold = EngineDouble(UsageLiveLimits=GOOD_LIMITS)
-    with pytest.raises(OperationRefused) as pinned:
-        await usage.handle_usage_limits_read(context(cold, monkeypatch), {}, limits_op)
-    assert pinned.value.code == "UNAVAILABLE" and cold.sent == []

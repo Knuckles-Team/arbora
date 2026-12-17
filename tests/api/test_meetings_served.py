@@ -201,14 +201,6 @@ async def test_stale_cursor_and_scope_and_pinned_engine_refuse(monkeypatch) -> N
     assert stale.value.code == "STALE_CURSOR"
     # The engine's existing read scope serves meetings; no `meetings:read` exists.
     _assert_source_read_scopes()
-    # The pinned release lacks the generated sender: UNAVAILABLE naming it, no stand-in.
-    import medulla.generated.ingestion as ingestion
-
-    monkeypatch.delattr(ingestion, "send_meeting_transcript_read")
-    with pytest.raises(OperationRefused) as pinned:
-        await subscribe()
-    assert pinned.value.code == "UNAVAILABLE"
-    assert pinned.value.details["missing"] == "ingestion.send_meeting_transcript_read"
 
 
 @pytest.mark.spec("ARBORA-OPS-R065.2")
@@ -305,12 +297,6 @@ async def test_summary_get_reads_the_stored_result_and_refuses_when_pinned(
     with pytest.raises(OperationRefused) as bad:
         await meetings.handle_summary_get(ctx, {"meeting_id": "m1"}, op)
     assert bad.value.code == "UNAVAILABLE"
-    import medulla.generated.ingestion as ingestion
-
-    monkeypatch.delattr(ingestion, "send_meeting_summary_get")
-    with pytest.raises(OperationRefused) as pinned:
-        await meetings.handle_summary_get(ctx, {"meeting_id": "m1"}, op)
-    assert pinned.value.details["missing"] == "ingestion.send_meeting_summary_get"
 
 
 @pytest.mark.spec("ARBORA-OPS-R065.4")
