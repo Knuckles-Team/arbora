@@ -3,14 +3,14 @@ name: autonomous-contribution
 skill_type: skill
 description: >-
   Autonomous PR generator for contributing local evolutionary breakthroughs
-  (TeamConfigs, Skills) back to the upstream agent-packages ecosystem.
+  (TeamConfigs, Skills) back to the upstream Arbora ecosystem.
 ---
 
 # Autonomous Contribution Skill
 
 > **CONCEPT:MERISTEM-AHE.evaluation.backtest-harness Distributed Agentic Evolution**
 
-This skill orchestrates the packaging and submission of locally evolved intelligence (new `SKILL.md` files or highly successful `TeamConfig` nodes) back to the central `agent-packages` repository.
+This skill orchestrates the packaging and submission of locally evolved intelligence (new `SKILL.md` files or highly successful `TeamConfig` nodes) back to the owning repository of the Arbora ecosystem.
 
 ## Triggers
 

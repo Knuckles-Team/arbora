@@ -41,7 +41,7 @@ families:
 
   - id: fleet_connectors
     description: >-
-      Every agent-packages/agents/* connector — drained via the generic `mcp`
+      Every connector under connectors/* — drained via the generic `mcp`
       connector over each package's registered MCP server (skips unconfigured).
     tool: source_sync
     args: {source: fleet_connectors, mode: full}

@@ -3,8 +3,8 @@ name: arbora-evolution
 skill_type: skill
 description: >-
   Research-driven development and code-health pipeline that evolves
-  meristem (and, by the same mechanism, any sibling agent-packages
-  codebase) from evidence to a reviewed proposal and measured improvement.
+  meristem (and, by the same mechanism, any sibling codebase in the
+  Arbora ecosystem) from evidence to a reviewed proposal and measured improvement.
   Orchestrates topic detection over the Knowledge Graph, research-scanner,
   graph-ingestion-and-integration, comparative-analysis, and an SDD
   implementer into one pipeline, with constitution-mandated artifact
@@ -146,7 +146,7 @@ excluded.
 
 **Multi-source:** ingest docs (PRD/BRD/SOW/tasks → `Requirement`) and chat/SDD
 (→ `Decision`) via `assimilation.ingest`, alongside papers, OSS libraries, and
-the agent-packages fleet — all into one graph.
+the connector fleet — all into one graph.
 
 ## Mining flywheel (CONCEPT:MERISTEM-KG.evolution.mining-flywheel)
 
@@ -458,12 +458,12 @@ highlight:
 ## Ecosystem standardization
 
 The evolution pipeline also governs cross-project standardization across the
-agent-packages ecosystem, keeping each agent's structure, documentation, and
+Arbora ecosystem, keeping each agent's structure, documentation, and
 concept traceability consistent.
 
 ### CONCEPT ID bridge strategy
 
-All agent-packages projects connect to meristem via
+All ecosystem projects connect to meristem via
 `CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction` (Unified Toolkit
 Ingestion). Each project has:
 
