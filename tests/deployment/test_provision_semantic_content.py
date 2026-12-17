@@ -207,10 +207,11 @@ def test_cli_provisions_both_packs_under_eg_issued_bindings(
     assert report["control_graph_created"] is True
     assert "__control__" in engine.graphs
     # The cut meristem harness ships its own pack and the universal-skills
-    # pack (the skills library declares itself as a content connector).
-    assert sorted(report["registered"]) == ["arbora", "universal-skills"]
+    # pack, and the connector SDK ships its builder skills the same way.
+    assert sorted(report["registered"]) == ["arbora", "scion-sdk", "universal-skills"]
     assert sorted(attest["connector"] for attest in engine.attests) == [
         "arbora",
+        "scion-sdk",
         "universal-skills",
     ]
     for attest in engine.attests:
@@ -228,7 +229,7 @@ def test_cli_provisions_both_packs_under_eg_issued_bindings(
     # per-connector probes run before each attach and are still unready.
     final = wired["verified"]
     assert len(final) == 1
-    assert sorted(final[0]["connectors"]) == ["arbora", "universal-skills"]
+    assert sorted(final[0]["connectors"]) == ["arbora", "scion-sdk", "universal-skills"]
     assert final[0]["graph"] == GRAPH
 
 
@@ -236,7 +237,7 @@ def test_rerun_registers_and_creates_nothing(
     wired: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     engine: _Engine = wired["engine"]
-    engine.registered.update({"arbora", "universal-skills"})
+    engine.registered.update({"arbora", "scion-sdk", "universal-skills"})
     engine.graphs.update({GRAPH, "__control__"})
 
     assert (

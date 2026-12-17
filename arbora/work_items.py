@@ -394,11 +394,14 @@ def defer_work_item(
 ) -> bool:
     """Return a held WorkItem to ``ready`` (``DeferWorkItem``)."""
     fence = _fence(claim)
+    # One clock read: a caller's "retry now" is already past when a second read is taken,
+    # and the engine refuses a retry time before ``now_ms``.
+    now_ms = _now_ms()
     result = _work_items(engine).defer(
         work_item_id=item_id,
         idempotency_key=_key("defer", item_id, fence["fencing_token"]),
-        next_retry_at_ms=_now_ms(next_retry_at),
-        now_ms=_now_ms(),
+        next_retry_at_ms=max(_now_ms(next_retry_at), now_ms),
+        now_ms=now_ms,
         reason_ref=reason_ref,
         **fence,
     )
