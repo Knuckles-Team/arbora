@@ -105,7 +105,7 @@ def _venue(monkeypatch: pytest.MonkeyPatch, price: str = "250.00") -> list[Any]:
         calls.append((arguments["tool"], dict(arguments["arguments"])))
         if arguments["tool"] == "emerald_market_data":
             return {"value": {"symbol": "VTI", "last": float(price)}}
-        return {"value": {"status": "FILLED", "order_id": "o1"}}
+        return {"value": {"status": "FILLED", "order_id": "o1", "mode": "paper"}}
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
     return calls

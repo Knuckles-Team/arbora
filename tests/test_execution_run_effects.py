@@ -160,7 +160,9 @@ class _StrictPlans:
     async def validate(self, plan_ref: str, binding: Any) -> Any:
         return None, None
 
-    async def consume(self, plan_ref: str, binding: Any) -> OpError | None:
+    async def consume(
+        self, plan_ref: str, binding: Any, **_confirmation: Any
+    ) -> OpError | None:
         held = self.issued.pop(plan_ref, None)
         return None if held == binding else OpError("PLAN_MISMATCH")
 

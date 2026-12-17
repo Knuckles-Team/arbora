@@ -20,6 +20,13 @@ from pydantic import Field, field_validator
 
 from arbora.api.domain.finance import guides, read_models
 from arbora.api.domain.finance.fleet_read_port import ReadRequest
+from arbora.api.domain.finance.order_outlet import (
+    ORDERS_TOOL as _ORDERS_TOOL,
+)
+from arbora.api.domain.finance.order_outlet import (
+    VENUE_SERVER as _VENUE_SERVER,
+)
+from arbora.api.domain.finance.order_outlet import paper_order_scope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops.nested_invoke import invoke_registered
@@ -38,8 +45,8 @@ from arbora.api.registry import (
 )
 
 #: The venue connector server and its tools, reached through ``fleet.call``.
-VENUE_SERVER = "emerald-exchange"
-ORDERS_TOOL = "emerald_orders"
+VENUE_SERVER = _VENUE_SERVER
+ORDERS_TOOL = _ORDERS_TOOL
 PORTFOLIO_TOOL = "emerald_portfolio"
 READ_SCOPE = "finance:read"
 PAPER_SCOPE = "finance:propose-order"
@@ -193,21 +200,40 @@ async def handle_positions_list(
     return {"value": {"account_id": params["account_id"], **answer}}
 
 
+def _paper_proof(answer: Mapping[str, Any]) -> None:
+    """Refuse an answer that does not prove the order went to a paper account."""
+    if answer.get("mode") != "paper":
+        raise OperationRefused(
+            "UNAVAILABLE",
+            {
+                "reason": "the venue answer does not prove a paper account",
+                "outcome": "uncertain",
+                "connector_change": (
+                    "the order tool must take a required 'mode' argument, refuse a "
+                    "live account for 'paper', and answer with mode 'paper'"
+                ),
+            },
+        )
+
+
 async def handle_orders_paper_submit(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Submit one paper order for an owned account; a live mode is refused."""
+    """Submit one paper order for an owned account; a live or unknown mode is refused."""
     if params.get("mode", "paper") != "paper":
         raise OperationRefused("POLICY_DENIED", {"reason": "paper mode only"})
     arguments = {
         "action": "submit",
+        "mode": "paper",
         "symbol": params["symbol"],
         "side": params["side"],
         "qty": params["qty"],
         "order_type": params.get("order_type", "market"),
         "limit_price": params.get("limit_price", 0.0),
     }
-    answer = await venue_call(context, ORDERS_TOOL, arguments)
+    with paper_order_scope():
+        answer = await venue_call(context, ORDERS_TOOL, arguments)
+    _paper_proof(answer)
     return {"value": {"account_id": params["account_id"], **answer}}
 
 
