@@ -109,7 +109,7 @@ def _project_urls(metadata: str) -> dict[str, list[str]]:
     return entries
 
 
-def source_commit(metadata: str, distribution: str, published_at: int) -> SourceCommit:
+def source_commit(metadata: str, published_at: int) -> SourceCommit:
     """The source commit a wheel's METADATA names; anything else refuses.
 
     The index only accepts a Project-URL whose value is a URL, so the wheel
@@ -327,7 +327,6 @@ class ReleaseRecorder:
                     evidence = wheel_release_evidence(wheel)
                     source = source_commit(
                         _wheel_metadata(wheel),
-                        evidence.distribution,
                         release.published_at,
                     )
                 except ReleaseDigestError:

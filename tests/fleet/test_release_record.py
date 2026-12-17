@@ -445,7 +445,6 @@ def test_the_commit_is_read_from_the_source_commit_url_and_tag_from_the_release_
             f"Commit, {SOURCE_URL}/commit/{SOURCE_COMMIT}",
             f"Tag, {SOURCE_URL}/releases/tag/v1.2.3",
         ),
-        DISTRIBUTION,
         1,
     )
     assert (found.digest, found.repository, found.tag) == (
@@ -487,5 +486,5 @@ def test_a_commit_or_tag_that_is_not_a_url_of_the_source_is_refused(
     from arbora.fleet.release_record import ReleaseRecordRefused, source_commit
 
     with pytest.raises(ReleaseRecordRefused) as refused:
-        source_commit(_metadata_with(*entries), DISTRIBUTION, 1)
+        source_commit(_metadata_with(*entries), 1)
     assert refused.value.code == "RELEASE_SOURCE_UNKNOWN"
