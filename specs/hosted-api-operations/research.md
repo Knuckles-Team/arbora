@@ -228,6 +228,9 @@ The readiness clauses follow the code. These rows state behaviour that differs f
 - R-32: R995.9 said the host fetches and hashes a tool pack, and no host row owns that. The door now fetches and hashes, and writes the admission receipt. Closed by: decided D-18
 - R-33: R995.2 depended on a host file row for the channel declaration. It now depends on `CONN-WORKSPACE-CONNECTOR-PROCESSES-R006.1`. Closed by: ARBORA-OPS-R995.2
 - R-34: the repository-manager contract keeps `checkout_id` and `fence_token` with arbora, but the host allocates the checkout and its rows say the record holds no token. Closed by: decided D-18
+- R-35: R995.1 did not say where `checkout_id` and `fence_token` come from. The handler now calls the host tool `workspace_checkout_ref` before each `rm_workspace_vcs` call, keeps the pair for that call only, and never returns, logs or traces it. Closed by: ARBORA-OPS-R995.1
+- R-36: `contracts/engine-changesets.md` omitted `PATH_READ_DENIED`, `REVISION_NOT_ON_CHAIN` and the `paths` form of `PreviewImpact` (`MEDULLA-SCM-R020.3`, `.4`). The contract, R995.1 and R995.8 now carry them. Closed by: ARBORA-OPS-R995.8
+- R-37: R995.9 said the host load tool was not in a connector row. `CONN-WORKSPACE-CONNECTOR-HOST-R005.6` now defines `workspace_packs_load`, and R995.9 calls it after the digest matches. Closed by: ARBORA-OPS-R995.9
 
 ## Observer events: the served operation id (rows R960.1, R960.12, R975, R976)
 

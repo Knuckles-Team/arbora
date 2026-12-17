@@ -1,9 +1,11 @@
 # Workspace host
 
-Seam between `ARBORA-OPS` and the workspace connector. Owner rows: `CONN-WORKSPACE-CONNECTOR-HOST-R002.2`, `HOST-R005.5`, `PROCESSES-R005.2` and `PROCESSES-R006.1` in the connector repository, and `ARBORA-OPS-R995.1`, `.2`, `.3`, `.6`, `.7` and `.9` in this repository, and `RM-GOVERNANCE-R040.2` in the repository manager.
+Seam between `ARBORA-OPS` and the workspace connector. Owner rows: `CONN-WORKSPACE-CONNECTOR-HOST-R002.2`, `HOST-R005.5`, `HOST-R001.2`, `HOST-R005.6`, `PROCESSES-R005.2` and `PROCESSES-R006.1` in the connector repository, and `ARBORA-OPS-R995.1`, `.2`, `.3`, `.6`, `.7` and `.9` in this repository, and `RM-GOVERNANCE-R040.2` in the repository manager.
 
 Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-HOST-R002.2
 Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-PROCESSES-R006.1
+Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-HOST-R001.2
+Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-HOST-R005.6
 Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-HOST-R005.5
 Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-PROCESSES-R005.2
 Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-HOST-R005.3
@@ -19,7 +21,7 @@ Consumer: arbora ARBORA-OPS-R995.9
 
 Arbora reaches the host only through the fleet call path. Arbora never dials into a client machine. A `local` workspace on a desktop registers through a reverse tunnel of the existing tunnel connector, or through the desktop's own door. Each `workspace.*` operation maps to one connector tool of the same name, with the verified principal and tenant as call context. The tenant is never a request field. A write carries the file revision as a precondition. The host answers the closed record of `contracts/workspace-ops.md` or one refusal.
 
-The `workspace.vcs.*` operations do not reach the host. Arbora calls the repository-manager tool `rm_workspace_vcs` through `fleet.call` (`RM-GOVERNANCE-R040.2`) with `checkout_id` and `fence_token`. Arbora keeps the fence token server side. The door pulls host audit events through the tool `workspace_audit_list` (`CONN-WORKSPACE-CONNECTOR-HOST-R005.3`) and writes the receipts of `ARBORA-OPS-R995.3` itself. For a tool pack, the door fetches and hashes the pack and the host loads it by digest.
+The `workspace.vcs.*` operations do not reach the host. Arbora calls the repository-manager tool `rm_workspace_vcs` through `fleet.call` (`RM-GOVERNANCE-R040.2`) with `checkout_id` and `fence_token`. Before each call the door calls the host tool `workspace_checkout_ref{workspace_id}`, which answers `{checkout_id, fence_token}` to the door only and is `x-secret-bearing`. Arbora keeps the fence token server side and never returns, logs or traces it. The door pulls host audit events through the tool `workspace_audit_list` (`CONN-WORKSPACE-CONNECTOR-HOST-R005.3`) and writes the receipts of `ARBORA-OPS-R995.3` itself. For a tool pack, the door fetches and hashes the pack, then calls `workspace_packs_load{workspace_id, pack, version, digest, bytes}`, and the host stores and loads it by digest.
 
 The host declares its channel kinds in the connector handshake through `SCION-CONNECTOR-CONTROL-R962.1`. Arbora opens a channel with the kind, the workspace id and the principal, and relays frames both ways.
 
@@ -27,7 +29,7 @@ The host declares its channel kinds in the connector handshake through `SCION-CO
 
 - `WORKSPACE_NOT_FOUND`, `WORKSPACE_STATE_ILLEGAL`, `WORKSPACE_LOCATION_UNREACHABLE`, `ENVIRONMENT_UNRESOLVED`: workspace lifecycle refusals. Arbora passes them through.
 - `PATH_ESCAPE`, `FILE_NOT_FOUND`, `FILE_CONFLICT`, `FILE_TOO_LARGE`: file refusals. A write that holds a stale `rev` answers `FILE_CONFLICT`. The host rows must say `PATH_ESCAPE`, the code that `ARBORA-OPS-R910` already serves.
-- `WORKSPACE_TRUST_REQUIRED`: a process start in an `Untrusted` workspace.
+- `WORKSPACE_TRUST_REQUIRED`: a process start or a pack load in an `Untrusted` workspace.
 - `PORT_NOT_FORWARDED`: the port is not forwarded for this principal.
 - `CHANNEL_KIND_UNKNOWN`: the host does not declare the requested kind.
 - `WORKSPACE_LOCATION_UNREACHABLE`: no host is registered for the workspace, or its tunnel is down.
