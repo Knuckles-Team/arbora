@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
+from arbora import work_items
 from arbora.api.contracts.running_agents import RunningAgent
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.run_capacity import RUN_CELL_ID
@@ -48,12 +49,6 @@ def _optional_int(value: Any) -> int | None:
     return value if type(value) is int else None
 
 
-def _paused_of(context: Any) -> Callable[[str], bool]:
-    """Whether a run is paused, by the host's pause registry; nothing is paused without one."""
-    pauses = context.services.get("run_pauses")
-    return (lambda run_id: False) if pauses is None else pauses.is_paused
-
-
 def controls_of(state: str) -> list[str]:
     """The served controls that apply to an agent in ``state`` (ARBORA-CAPACITY-R756)."""
     return ["resume", "stop"] if state == "paused" else ["pause", "stop"]
@@ -64,7 +59,6 @@ def project(
     leases: list[Mapping[str, Any]],
     *,
     tenant: str,
-    paused: Callable[[str], bool] = lambda run_id: False,
 ) -> list[RunningAgent]:
     """The running agents among ``items`` with the budget each draws from ``leases``."""
     by_item: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
@@ -78,21 +72,20 @@ def project(
         if item.get("status") not in RUNNING_STATUSES or item_id in seen:
             continue
         seen.add(item_id)
-        agents.append(_agent(item, by_item.get(item_id, []), paused))
+        agents.append(_agent(item, by_item.get(item_id, [])))
     return agents
 
 
 def _agent(
     item: Mapping[str, Any],
     held: list[Mapping[str, Any]],
-    paused: Callable[[str], bool],
 ) -> RunningAgent:
     """One running agent: its identity, state, controls and budget draw."""
     item_id = str(item.get("work_item_id") or "")
     metadata = item.get("metadata")
     metadata = metadata if isinstance(metadata, Mapping) else {}
     run_id = str(metadata.get("a2a_run_id") or item_id.removeprefix("work-item:"))
-    state = "paused" if paused(run_id) else "running"
+    state = "paused" if work_items.paused_at(item) is not None else "running"
     return RunningAgent.model_validate(
         {
             "agent_id": _agent_of(metadata),
@@ -138,7 +131,38 @@ class EngineRunningAgents:
             self._owned_running, engine, session, tenant, owner_ref, identity
         )
         leases = await self._leases(context, tenant) if items else []
-        return project(items, leases, tenant=tenant, paused=_paused_of(context))
+        return project(items, leases, tenant=tenant)
+
+    async def control(
+        self, context: Any, *, identity: Any, run_id: str, pause: bool
+    ) -> RunningAgent:
+        """Pause or resume one run the caller owns, in the run's durable record.
+
+        A run that is not among the caller's own running agents (absent, ended, or
+        another owner's) is ``NOT_FOUND`` without saying which; a run already in the
+        requested state is ``CONFLICT``.
+        """
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        owned = await self.running(context, identity=identity)
+        agent = next((a for a in owned if a.run_id == run_id), None)
+        if agent is None:
+            raise OperationRefused("NOT_FOUND", {"resource": "agent"})
+        if (agent.state == "paused") == pause:
+            raise OperationRefused("CONFLICT", {"state": agent.state})
+        engine = context.services.get("task_plan_work_engine")
+        with use_session(context.caller.session):
+            written = await asyncio.to_thread(
+                work_items.write_pause, engine, agent.work_item_id, paused=pause
+            )
+        if not written:
+            raise OperationRefused("NOT_FOUND", {"resource": "agent"})
+        return agent.model_copy(
+            update={
+                "state": "paused" if pause else "running",
+                "controls": controls_of("paused" if pause else "running"),
+            }
+        )
 
     @staticmethod
     def _owned_running(

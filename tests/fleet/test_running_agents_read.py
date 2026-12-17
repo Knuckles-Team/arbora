@@ -235,14 +235,15 @@ def test_the_read_is_registered_and_the_host_composes_its_port() -> None:
 
 @pytest.mark.spec("ARBORA-CAPACITY-R755")
 async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
-    from arbora.fleet.run_pauses import RunPauses
+    from arbora import work_items
 
-    context, _ = _context(
-        monkeypatch, tenant="t1", owner="alice", rows=ROWS, leases=LEASES
-    )
-    pauses = RunPauses()
-    context.services["run_pauses"] = pauses
-    pauses.pause("run-w2")
+    rows = {
+        "t1": [
+            _item("w1", "alice", "running"),
+            _item("w2", "alice", "leased", **{work_items.PAUSE_KEY: 1234}),
+        ]
+    }
+    context, _ = _context(monkeypatch, tenant="t1", owner="alice", rows=rows, leases=[])
     value = await _read(context)
     states = {a["run_id"]: (a["state"], a["controls"]) for a in value["agents"]}
     assert states == {

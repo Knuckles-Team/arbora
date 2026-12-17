@@ -351,8 +351,10 @@ def commit_result(
     """Commit an outcome (``CommitWorkItemResult``).
 
     Return ``committed`` when the requested outcome applied, ``noop`` when the
-    WorkItem was already terminal, and the engine status otherwise.
+    WorkItem was already terminal, and the engine status otherwise. A pause on
+    the item ends with the run: the record is cleared before the commit.
     """
+    write_pause(engine, item_id, paused=False)
     completion = {}
     if run_completion is not None:
         from medulla.generated.models import RunCompletionInput
@@ -412,7 +414,11 @@ def cancel_work_item(
     reason: str | None = None,
     now: float | None = None,
 ) -> bool:
-    """Cancel a pending WorkItem (``CancelWorkItem``); ``now`` is the caller's clock."""
+    """Cancel a pending WorkItem (``CancelWorkItem``); ``now`` is the caller's clock.
+
+    A pause on the item ends with it: the record is cleared first.
+    """
+    write_pause(engine, item_id, paused=False)
     result = _work_items(engine).cancel(
         tenant=_tenant(),
         work_item_id=item_id,
@@ -468,6 +474,48 @@ def cas_work_item_metadata(
     return result.get("outcome") == "applied"
 
 
+#: How long one agent run may hold its WorkItem lease.
+RUN_LEASE_SECONDS = 600.0
+#: The metadata key of a durable pause on a run's WorkItem (ARBORA-CAPACITY-R756).
+PAUSE_KEY = "arbora_paused_at_ms"
+#: How many times a pause write retries when the item's metadata changed under it.
+_PAUSE_ATTEMPTS = 3
+
+
+def paused_at(item: Mapping[str, Any]) -> int | None:
+    """When the run's WorkItem was paused, or ``None`` when it is not paused."""
+    value = (item.get("metadata") or {}).get(PAUSE_KEY)
+    return value if isinstance(value, int) else None
+
+
+def _with_pause(item: Mapping[str, Any], paused: bool) -> dict[str, Any] | None:
+    """The item's metadata with the pause set or cleared, or ``None`` when already so."""
+    if (paused_at(item) is not None) == paused:
+        return None
+    metadata = {k: v for k, v in (item.get("metadata") or {}).items() if k != PAUSE_KEY}
+    if paused:
+        metadata[PAUSE_KEY] = _now_ms()
+    return metadata
+
+
+def write_pause(engine: Any, item_id: str, *, paused: bool) -> bool:
+    """Set or clear the durable pause of a held WorkItem; ``True`` when it ends so.
+
+    The pause is a metadata key written with the engine's compare-and-set, so every
+    replica and every restart sees one record. A write that loses to a concurrent
+    metadata change reads again and retries; the item leaving ``leased``/``running``
+    (it ended) answers ``False``.
+    """
+    for _ in range(_PAUSE_ATTEMPTS):
+        item = get_work_item(engine, item_id)
+        if item is None or item.get("status") not in ("leased", "running"):
+            return False
+        metadata = _with_pause(item, paused)
+        if metadata is None or cas_work_item_metadata(engine, item, metadata=metadata):
+            return True
+    raise RuntimeError("the pause record changed under every attempt")
+
+
 def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
     """Set a not-yet-terminal WorkItem's priority bucket (``CasWorkItemMetadata``)."""
     item = get_work_item(engine, item_id)
@@ -486,7 +534,11 @@ def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
 
 __all__ = [
     "SPEC_ROW",
+    "PAUSE_KEY",
+    "RUN_LEASE_SECONDS",
     "cas_work_item_metadata",
+    "paused_at",
+    "write_pause",
     "list_work_items",
     "set_priority_bucket",
     "TERMINAL_WORK_ITEM_STATUSES",

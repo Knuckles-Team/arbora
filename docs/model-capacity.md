@@ -41,6 +41,17 @@ the first request) and a `reason` for a fallback.
 ## Pausing and resuming an agent
 
 `agents.tasks.pause` and `agents.tasks.resume` hold and release a running agent the
-caller owns. A paused agent finishes the model request in flight and waits before the
-next one; only requests to registered endpoints are held. The pause lives in the process
-that runs the agent, so a restart resumes the reclaimed run.
+caller owns. The pause is written into the run's durable WorkItem record, so every
+replica sees it and a restart does not lose it: a run reclaimed after a restart or after
+its lease expired reads the record and stays paused.
+
+- A paused agent finishes the model request in flight, then waits before asking for its
+  next model slot. It holds no slot while paused, so other runs use it.
+- While paused the agent renews its lease, so its claim is not lost. If the renewal is
+  refused (the lease was lost) the run stops with an error rather than carrying on.
+- A run has no deadline of its own beyond the lease; a delegation that expires while the
+  run is paused refuses the resume of a reclaimed run.
+- The pause ends with its run: finishing, failing or stopping the run clears the record.
+- Only requests to registered model endpoints are held.
+- A run that is not the caller's, or that is no longer running, answers `NOT_FOUND`
+  without saying which; pausing a paused run, or resuming a running one, answers `CONFLICT`.

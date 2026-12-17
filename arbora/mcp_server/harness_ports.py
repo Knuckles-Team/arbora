@@ -37,12 +37,12 @@ def _model_slots(services: Any) -> Any:
     return _bound(services, "model_slots")
 
 
-def _current_run_id() -> str | None:
-    """The run the calling task executes under, or ``None`` outside a native run."""
+def _current_run() -> Any:
+    """The native run the calling task executes under, or ``None`` outside one."""
     from arbora.agent_runs import NATIVE_RUN
 
     scope = NATIVE_RUN.get()
-    return None if scope is None else scope.ownership.run_id
+    return None if scope is None else scope.ownership
 
 
 def build_host_ports(
@@ -71,6 +71,7 @@ def build_host_ports(
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
     from arbora.fleet.gated_model import gated_models
+    from arbora.fleet.run_pauses import RunPauses
     from arbora.pin_lag.meristem import emit_run_event
 
     slot = host.runs.ports
@@ -93,8 +94,8 @@ def build_host_ports(
         "models": gated_models(
             partial(resolve_model, config=host.config),
             _model_slots(services),
-            _bound(services, "run_pauses"),
-            _current_run_id,
+            RunPauses(lambda: _bound(services, "task_plan_work_engine")),
+            _current_run,
         ),
         "scaffold_publication": publication_scope,
         "native": NativeToolsetProvider(

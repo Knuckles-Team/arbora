@@ -2,82 +2,100 @@
 
 from __future__ import annotations
 
-import asyncio
 from types import SimpleNamespace
 
 import pytest
 
+from arbora import work_items
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agents
+from arbora.api.ops.ports import OperationPorts
 from arbora.api.registry import Effect, Idempotency
-from arbora.fleet.gated_model import GatedModel
-from arbora.fleet.model_slots import ModelObservations, ModelSlots
-from arbora.fleet.run_pauses import RunPauses
+from arbora.fleet.running_agents import EngineRunningAgents
+from tests.fleet.test_run_pauses import TENANT, DurableStore
+from tests.fleet.test_running_agents_read import Identity, _item, _noop_session
 
 
-class Port:
-    """The caller's own running agents: other owners' runs are never in this list."""
+@pytest.fixture(autouse=True)
+def _composition(monkeypatch):
+    from arbora.api.ops import ports
 
-    def __init__(self, runs: list[str], pauses: RunPauses) -> None:
-        self.runs, self.pauses = runs, pauses
+    monkeypatch.setattr(ports, "PORTS_BINDING", "operation_ports")
+    monkeypatch.setattr("arbora.fleet.running_agents.use_session", _noop_session)
+    monkeypatch.setattr(
+        work_items, "_session", lambda: SimpleNamespace(tenant=TENANT, owner="alice")
+    )
 
-    async def running(self, context, *, identity):
-        return [
-            SimpleNamespace(
-                run_id=run, state="paused" if self.pauses.is_paused(run) else "running"
-            )
-            for run in self.runs
-        ]
+    async def no_leases(context, method, params, **_):
+        return {"leases": [], "next_cursor": None}
+
+    monkeypatch.setattr("arbora.fleet.running_agents.engine_send", no_leases)
 
 
-def _context(runs: list[str], pauses: RunPauses):
-    from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
-
-    ports = OperationPorts(running_agents=Port(runs, pauses), run_identity=object())
-    return SimpleNamespace(services={PORTS_BINDING: ports, "run_pauses": pauses})
+def _context(store: DurableStore, owner: str = "alice"):
+    session = SimpleNamespace(tenant=TENANT, owner=owner)
+    ports = OperationPorts(
+        running_agents=EngineRunningAgents(), run_identity=Identity()
+    )
+    return SimpleNamespace(
+        caller=SimpleNamespace(tenant=TENANT, session=session),
+        services={
+            "task_plan_work_engine": SimpleNamespace(work_items=store),
+            "operation_ports": ports,
+        },
+    )
 
 
 async def _call(context, op_id: str, run_id: str):
-    op = SimpleNamespace(id=op_id)
-    out = await agents.handle_run_control(context, {"run_id": run_id}, op)
+    out = await agents.handle_run_control(
+        context, {"run_id": run_id}, SimpleNamespace(id=op_id)
+    )
     return out["value"]
+
+
+async def _states(context) -> dict[str, str]:
+    from arbora.api.ops import capacity
+
+    out = await capacity.handle_running_agents(context, {}, None)
+    return {a["run_id"]: a["state"] for a in out["value"]["agents"]}
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
 async def test_pause_and_resume_change_the_next_read_and_refuse_wrong_transitions() -> (
     None
 ):
-    pauses = RunPauses()
-    context = _context(["run-1"], pauses)
-    assert await _call(context, "agents.tasks.pause", "run-1") == {
-        "run_id": "run-1",
+    store = DurableStore([_item("w1", "alice", "running")])
+    context = _context(store)
+    assert await _call(context, "agents.tasks.pause", "run-w1") == {
+        "run_id": "run-w1",
         "state": "paused",
     }
-    states = [
-        a.state
-        for a in await context.services["operation_ports"].running_agents.running(
-            context, identity=None
-        )
-    ]
-    assert states == ["paused"]
+    assert await _states(context) == {"run-w1": "paused"}
+    # A second replica reads the same record.
+    assert await _states(_context(store)) == {"run-w1": "paused"}
     with pytest.raises(OperationRefused) as again:
-        await _call(context, "agents.tasks.pause", "run-1")
+        await _call(context, "agents.tasks.pause", "run-w1")
     assert again.value.code == "CONFLICT"
-    assert (await _call(context, "agents.tasks.resume", "run-1"))["state"] == "running"
+    assert (await _call(context, "agents.tasks.resume", "run-w1"))["state"] == "running"
+    assert await _states(context) == {"run-w1": "running"}
     with pytest.raises(OperationRefused) as idle:
-        await _call(context, "agents.tasks.resume", "run-1")
+        await _call(context, "agents.tasks.resume", "run-w1")
     assert idle.value.code == "CONFLICT"
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
-async def test_a_run_the_caller_does_not_own_or_that_ended_is_not_found() -> None:
-    pauses = RunPauses()
-    context = _context(["mine"], pauses)  # another owner's run is not in this list
+async def test_a_foreign_or_ended_run_is_not_found_and_is_never_written() -> None:
+    store = DurableStore(
+        [_item("w1", "bob", "running"), _item("w2", "alice", "succeeded")]
+    )
+    context = _context(store)
     for op_id in ("agents.tasks.pause", "agents.tasks.resume"):
-        with pytest.raises(OperationRefused) as refused:
-            await _call(context, op_id, "theirs")
-        assert refused.value.code == "NOT_FOUND"
-    assert not pauses.is_paused("theirs")
+        for run_id in ("run-w1", "run-w2", "run-none"):
+            with pytest.raises(OperationRefused) as refused:
+                await _call(context, op_id, run_id)
+            assert refused.value.code == "NOT_FOUND"
+            assert refused.value.details == {"resource": "agent"}  # no existence hint
+    assert all(work_items.paused_at(r) is None for r in store.rows[TENANT])
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
@@ -93,35 +111,3 @@ def test_the_controls_are_registered_as_audited_idempotent_writes_and_no_priorit
         assert op.audit.name == "EVENT"
     # Re-prioritising needs the engine admission queue; it is not served.
     assert registry.get("agents.tasks.prioritise") is None
-
-
-@pytest.mark.spec("ARBORA-CAPACITY-R756")
-async def test_a_paused_run_holds_at_its_next_model_request_until_resumed() -> None:
-    from pydantic_ai.messages import ModelRequest
-    from pydantic_ai.models import ModelRequestParameters
-    from pydantic_ai.models.test import TestModel
-
-    class Gate:
-        async def limit_for(self, endpoint):
-            from arbora.api.domain.fleet.throttle_service import ModelCapacity
-
-            return ModelCapacity(4, "closed", 4)
-
-    pauses = RunPauses()
-    model = GatedModel(
-        TestModel(),
-        endpoint="ep",
-        slots=ModelSlots(Gate(), ModelObservations()),
-        pauses=pauses,
-        run_of=lambda: "run-1",
-    )
-    pauses.pause("run-1")
-    call = asyncio.ensure_future(
-        model.request(
-            [ModelRequest.user_text_prompt("hi")], None, ModelRequestParameters()
-        )
-    )
-    await asyncio.sleep(0.05)
-    assert not call.done()
-    pauses.resume("run-1")
-    await asyncio.wait_for(call, 2)

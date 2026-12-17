@@ -454,37 +454,21 @@ async def handle_agent(
     return {"value": result.model_dump(mode="json", by_alias=True)}
 
 
-_CONTROL_FROM: Mapping[str, str] = MappingProxyType(
-    {"agents.tasks.pause": "running", "agents.tasks.resume": "paused"}
-)
-
-
 async def handle_run_control(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Pause or resume one agent the caller owns and that is running (ARBORA-CAPACITY-R756).
 
-    The agent is found through the caller's own running-agents read, so a run of
-    another owner answers ``NOT_FOUND`` exactly like one that no longer runs. A
-    transition the agent's state does not allow is ``CONFLICT``.
+    The pause is the run's durable record (see ``arbora.fleet.run_pauses``). A run the
+    caller does not own answers ``NOT_FOUND`` exactly like one that no longer runs.
     """
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    agents = await port_of(context, "running_agents").running(
-        context, identity=port_of(context, "run_identity")
+    agent = await port_of(context, "running_agents").control(
+        context,
+        identity=port_of(context, "run_identity"),
+        run_id=params["run_id"],
+        pause=op.id == "agents.tasks.pause",
     )
-    agent = next((a for a in agents if a.run_id == params["run_id"]), None)
-    pauses = bound_service(context, "run_pauses", reason="run pauses are not composed")
-    if agent is None:
-        raise OperationRefused("NOT_FOUND", {"resource": "agent"})
-    if agent.state != _CONTROL_FROM[op.id]:
-        raise OperationRefused("CONFLICT", {"state": agent.state})
-    if op.id == "agents.tasks.pause":
-        pauses.pause(agent.run_id)
-    else:
-        pauses.resume(agent.run_id)
-    state = "paused" if pauses.is_paused(agent.run_id) else "running"
-    return {"value": {"run_id": agent.run_id, "state": state}}
+    return {"value": {"run_id": agent.run_id, "state": agent.state}}
 
 
 @contextlib.asynccontextmanager

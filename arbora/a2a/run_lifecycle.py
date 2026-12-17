@@ -16,9 +16,7 @@ logger = logging.getLogger(__name__)
 _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
-#: How long one agent run may hold its WorkItem lease.
-_RUN_LEASE_SECONDS = 600.0
-
+from arbora.work_items import RUN_LEASE_SECONDS as _RUN_LEASE_SECONDS
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 

@@ -24,7 +24,7 @@ class GatedModel(WrapperModel):
         endpoint: str,
         slots: ModelSlots,
         pauses: RunPauses | None = None,
-        run_of: Callable[[], str | None] = lambda: None,
+        run_of: Callable[[], Any] = lambda: None,
     ) -> None:
         super().__init__(wrapped)
         self._endpoint, self._slots = endpoint, slots
@@ -52,7 +52,7 @@ def gated_models(
     resolve: Callable[[str], Any],
     slots: ModelSlots | None,
     pauses: RunPauses | None = None,
-    run_of: Callable[[], str | None] = lambda: None,
+    run_of: Callable[[], Any] = lambda: None,
 ) -> Callable[[str], Any]:
     """``resolve`` with each registry endpoint's model gated; a bare model id stays as is."""
     if slots is None:
