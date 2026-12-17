@@ -14,17 +14,18 @@ Consumer: arbora ARBORA-OPS-R995.7
 
 ## Wire shape
 
-Arbora reaches the host only through the fleet call path. Each `workspace.*` operation maps to one connector tool of the same name, with the verified principal and tenant as call context. The tenant is never a request field. A write carries the file revision as a precondition. The host answers the closed record of `contracts/workspace-ops.md` or one refusal.
+Arbora reaches the host only through the fleet call path. Arbora never dials into a client machine. A `local` workspace on a desktop registers through a reverse tunnel of the existing tunnel connector, or through the desktop's own door. Each `workspace.*` operation maps to one connector tool of the same name, with the verified principal and tenant as call context. The tenant is never a request field. A write carries the file revision as a precondition. The host answers the closed record of `contracts/workspace-ops.md` or one refusal.
 
 The host declares its channel kinds in the connector handshake through `SCION-CONNECTOR-CONTROL-R962.1`. Arbora opens a channel with the kind, the workspace id and the principal, and relays frames both ways.
 
 ## Refusal codes
 
 - `WORKSPACE_NOT_FOUND`, `WORKSPACE_STATE_ILLEGAL`, `WORKSPACE_LOCATION_UNREACHABLE`, `ENVIRONMENT_UNRESOLVED`: workspace lifecycle refusals. Arbora passes them through.
-- `PATH_ESCAPES_ROOT`, `FILE_NOT_FOUND`, `FILE_CONFLICT`, `FILE_TOO_LARGE`: file refusals. A write that holds a stale revision answers `FILE_CONFLICT`.
+- `PATH_ESCAPE`, `FILE_NOT_FOUND`, `FILE_CONFLICT`, `FILE_TOO_LARGE`: file refusals. A write that holds a stale `rev` answers `FILE_CONFLICT`. The host rows must say `PATH_ESCAPE`, the code that `ARBORA-OPS-R910` already serves.
 - `WORKSPACE_TRUST_REQUIRED`: a process start in an `Untrusted` workspace.
 - `PORT_NOT_FORWARDED`: the port is not forwarded for this principal.
 - `CHANNEL_KIND_UNKNOWN`: the host does not declare the requested kind.
+- `WORKSPACE_LOCATION_UNREACHABLE`: no host is registered for the workspace, or its tunnel is down.
 
 ## Authoritative types
 

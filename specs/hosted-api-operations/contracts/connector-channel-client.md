@@ -9,7 +9,7 @@ Consumer: arbora ARBORA-OPS-R995.10
 
 ## Wire shape
 
-Arbora opens one SDK channel per admitted client channel. The SDK client adapter sends the kind, the workspace id and the principal. Frames carry a sequence number and a payload. The adapter resumes from a sequence number. The wire contract is `contracts/connector-channels.md` in `specs/scion-connector-control` of the SDK repository.
+Arbora opens one SDK channel per admitted client channel. The SDK answers a `session_id` that arbora returns in `ChannelOpen`. A resume presents the `session_id` and the last sequence number. The SDK refuses a session of another principal as `CHANNEL_RESUME_EXPIRED`. The SDK client adapter sends the kind, the workspace id and the principal. Frames carry a sequence number and a payload. The adapter resumes from a sequence number. The wire contract is `contracts/connector-channels.md` in `specs/scion-connector-control` of the SDK repository.
 
 ## Refusal codes
 
@@ -17,6 +17,7 @@ Arbora opens one SDK channel per admitted client channel. The SDK client adapter
 - `CHANNEL_RESUME_EXPIRED`: the sequence number left the replay ring.
 - `CHANNEL_MESSAGE_TOO_LARGE`: a frame exceeds the declared limit.
 - `CHANNEL_BACKPRESSURE`: the bounded queue of 256 frames is full.
+- `CHANNEL_STATE_ILLEGAL`: an event is not legal in the session state.
 
 ## Authoritative types
 

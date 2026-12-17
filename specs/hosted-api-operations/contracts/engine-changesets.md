@@ -1,7 +1,8 @@
 # Engine changesets for the workspace
 
-Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-SCM-R020.2` and `MEDULLA-SCM-R020.3` in the medulla repository, and `ARBORA-OPS-R995.1` and `.8` in this repository.
+Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-SCM-R020.1`, `MEDULLA-SCM-R020.2` and `MEDULLA-SCM-R020.3` in the medulla repository, and `ARBORA-OPS-R995.1` and `.8` in this repository.
 
+Provider: medulla MEDULLA-SCM-R020.1
 Provider: medulla MEDULLA-SCM-R020.2
 Provider: medulla MEDULLA-SCM-R020.3
 Consumer: arbora ARBORA-OPS-R995.1
@@ -11,9 +12,10 @@ Consumer: arbora ARBORA-OPS-R995.8
 
 | Operation | Engine method | Answer |
 |---|---|---|
-| `workspace.changeset.accept_hunks` | `AcceptHunks{draft_id, hunk_ids}` | the committed changeset receipt and the remaining open hunks |
-| `workspace.changeset.impact` | `PreviewImpact{draft_id}` or `PreviewImpact{diff}` | callers, covering tests, spec rows touched and the gate selection |
-| `workspace.tasks.run_affected` | `PreviewImpact`, then host tasks | one `CheckRun` per matched task |
+| `workspace.changeset.list` | one UQL read of `:DraftChangeset` nodes where `author_principal` is the caller and `state` is Open | at most 100 summaries without path or line text |
+| `workspace.changeset.accept_hunks` | `AcceptHunks{draft_id, hunk_ids, message, idempotency_key}` | the committed changeset receipt and the remaining open hunks |
+| `workspace.changeset.impact` | `PreviewImpact{draft_id, hunk_ids?}` | callers, covering tests, spec rows touched and the gate selection |
+| `workspace.tasks.run_affected` | `PreviewImpact{draft_id, hunk_ids?}`, then host tasks | one `CheckRun` per matched task |
 
 The tenant is the verified tenant and is never a request field. Arbora sends the caller's own claims. A pinned engine release without the method makes arbora refuse `UNAVAILABLE` and send nothing.
 
@@ -23,6 +25,7 @@ The tenant is the verified tenant and is never a request field. Arbora sends the
 - `DRAFT_NOT_FOUND`: the draft is missing, discarded or another principal's. The answer is the same for all three.
 - `DRAFT_STATE_ILLEGAL`: the draft is not open.
 - `PATH_WRITE_DENIED`: a hunk path has no write grant. Arbora passes the engine code through unchanged.
+- `CHANGESET_INVALID` and `SOURCE_CONFLICT`: an empty or unknown `hunk_ids` list, or a conflicting accept. Arbora passes both through.
 
 ## Authoritative types
 
