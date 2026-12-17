@@ -3,7 +3,7 @@
 Seam between `ARBORA-OPS` and the connector SDK. Owner row: `SCION-CONNECTOR-CONTROL-R025.10` in the SDK repository. Arbora cites it and holds no copy of the list.
 
 Provider: scion-sdk SCION-CONNECTOR-CONTROL-R025.10
-Consumer: arbora ARBORA-OPS-R995.1
+Consumer: arbora ARBORA-OPS-R946.1
 
 ## Wire shape
 
@@ -11,7 +11,7 @@ The registry is one packaged document of entries `{code, owner, meaning, class}`
 
 ## Refusal codes
 
-Every code in a `Refuses:` line of `ARBORA-OPS-R995.1` to `.10` is an entry of the registry. The owner of a code is the one repository that defines it. Arbora owns `INVALID_ARGUMENT`, the `WORKSPACE_*` codes and the `FILE_*` codes. It owns the draft codes that it passes through. `CONFIGURATION_MISSING` and `CAPABILITY_ABSENT` are SDK registry codes. The registry lists their emitters.
+Every code in a `Refuses:` line of `ARBORA-OPS-R946.1` to `.10` is an entry of the registry. The owner of a code is the one repository that defines it. Arbora owns `INVALID_ARGUMENT`, the `WORKSPACE_*` codes and the `FILE_*` codes. It owns the draft codes that it passes through. `CONFIGURATION_MISSING` and `CAPABILITY_ABSENT` are SDK registry codes. The registry lists their emitters.
 
 ## Authoritative types
 

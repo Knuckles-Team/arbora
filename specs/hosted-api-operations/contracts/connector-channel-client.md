@@ -1,11 +1,11 @@
 # Connector channel client
 
-Seam between `ARBORA-OPS` and the connector SDK. Owner rows: `SCION-CONNECTOR-CONTROL-R962.3` and `.4` in the SDK repository, and `ARBORA-OPS-R995.2` and `.10` in this repository.
+Seam between `ARBORA-OPS` and the connector SDK. Owner rows: `SCION-CONNECTOR-CONTROL-R962.3` and `.4` in the SDK repository, and `ARBORA-OPS-R946.2` and `.10` in this repository.
 
 Provider: scion-sdk SCION-CONNECTOR-CONTROL-R962.3
 Provider: scion-sdk SCION-CONNECTOR-CONTROL-R962.4
-Consumer: arbora ARBORA-OPS-R995.2
-Consumer: arbora ARBORA-OPS-R995.10
+Consumer: arbora ARBORA-OPS-R946.2
+Consumer: arbora ARBORA-OPS-R946.10
 
 ## Wire shape
 

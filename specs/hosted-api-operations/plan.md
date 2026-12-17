@@ -1212,9 +1212,9 @@ Format of the description (golden file `tests/fixtures/inventory/golden/describe
 | Architecture | x86_64 |
 | Memory | 64.0 GiB |
 
-### Workspace served operations and channels (ARBORA-OPS-R995)
+### Workspace served operations and channels (ARBORA-OPS-R946)
 
-Pre-untangled design for the rollup `ARBORA-OPS-R995`.
+Pre-untangled design for the rollup `ARBORA-OPS-R946`.
 
 - Owner. Arbora owns the door: names, scopes, admission, relay and refusals. The workspace host owns files, processes and trust. The engine owns changesets.
 - Cohesion. One module `arbora/api/ops/workspace.py` holds every `workspace.*` entry. One route module holds the channel endpoint and one holds the preview proxy.
@@ -1223,7 +1223,7 @@ Pre-untangled design for the rollup `ARBORA-OPS-R995`.
 - Special cases. None. Anonymous mode and a foreign workspace use the existing admission and the existing elevation operations.
 - State. Arbora stores one context snapshot per principal (60 s). The host holds the workspace lifecycle and trust machines.
 - Environment. The preview origin and the channel caps are settings of the rows that read them.
-- The editor-context route family is served by `workspace.context.set` and `workspace.context.get` (`ARBORA-OPS-R995.5`). It is no longer a browser-local answer.
+- The editor-context route family is served by `workspace.context.set` and `workspace.context.get` (`ARBORA-OPS-R946.5`). It is no longer a browser-local answer.
 
 ## Processors
 

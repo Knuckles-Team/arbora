@@ -1,11 +1,11 @@
 # Workspace operations
 
-Seam between `ARBORA-OPS` and the interfaces that host the editor package. Owner rows: `ARBORA-OPS-R995.1`, `.2`, `.5` and `.6` in this repository. The consumers are the editor package transport and the three interfaces.
+Seam between `ARBORA-OPS` and the interfaces that host the editor package. Owner rows: `ARBORA-OPS-R946.1`, `.2`, `.5` and `.6` in this repository. The consumers are the editor package transport and the three interfaces.
 
-Provider: arbora ARBORA-OPS-R995.1
-Provider: arbora ARBORA-OPS-R995.2
-Provider: arbora ARBORA-OPS-R995.5
-Provider: arbora ARBORA-OPS-R995.6
+Provider: arbora ARBORA-OPS-R946.1
+Provider: arbora ARBORA-OPS-R946.2
+Provider: arbora ARBORA-OPS-R946.5
+Provider: arbora ARBORA-OPS-R946.6
 Consumer: arbora-ide IDE-PACKAGE-R002.1
 Consumer: overstory OVERSTORY-IDE-R001.1
 Consumer: axil AXIL-CLIENT-R030.2
@@ -29,11 +29,11 @@ The channel endpoint is `GET /api/v1/workspaces/{id}/channel/{kind}`, upgraded t
 - `WORKSPACE_NOT_FOUND`: the id is missing or belongs to another tenant. The answer is the same for both.
 - `WORKSPACE_FORBIDDEN`: the caller has no grant on the workspace.
 - `WORKSPACE_ANONYMOUS_REFUSED`: an anonymous caller asked for a write, an exec or a channel.
-- `WORKSPACE_TRUST_REQUIRED` and `TERMINAL_ELEVATION_REQUIRED`: the exec rights of `ARBORA-OPS-R995.3` are missing.
-- `CHANNEL_KIND_UNKNOWN`, `CHANNEL_LIMIT`, `CHANNEL_RESUME_EXPIRED`, `CHANNEL_MESSAGE_TOO_LARGE`, `CHANNEL_BACKPRESSURE`: the channel bounds of `ARBORA-OPS-R995.2`.
+- `WORKSPACE_TRUST_REQUIRED` and `TERMINAL_ELEVATION_REQUIRED`: the exec rights of `ARBORA-OPS-R946.3` are missing.
+- `CHANNEL_KIND_UNKNOWN`, `CHANNEL_LIMIT`, `CHANNEL_RESUME_EXPIRED`, `CHANNEL_MESSAGE_TOO_LARGE`, `CHANNEL_BACKPRESSURE`: the channel bounds of `ARBORA-OPS-R946.2`.
 - `CHANNEL_STATE_ILLEGAL`: a `channel_id` that is used, expired or bound to another principal, workspace or kind.
 - `HOST_CONTRACT_UNSUPPORTED` and `RECORD_INVALID`: a host without the tool, or a host answer that breaks its closed model.
-- `CONTEXT_TOO_LARGE` and `CONTEXT_WITHHELD`: the context rules of `ARBORA-OPS-R995.5`.
+- `CONTEXT_TOO_LARGE` and `CONTEXT_WITHHELD`: the context rules of `ARBORA-OPS-R946.5`.
 - `SCOPE_REQUIRED` and `CONFIRMATION_REQUIRED`: the existing invoke refusals of `ARBORA-OPS-R009`.
 - Host refusals such as `PATH_ESCAPE` and `FILE_CONFLICT` pass through unchanged. The root variant of `ARBORA-OPS-R910` answers the same codes. With no `workspace.root` set it refuses `CONFIGURATION_MISSING`, and the detail names that setting.
 
