@@ -31,7 +31,7 @@ Consumer: arbora ARBORA-OPS-R995.8
 - `PATH_WRITE_DENIED`: a hunk path has no write grant. Arbora passes the engine code through unchanged.
 - `PATH_READ_DENIED`: the caller has no read grant on a path of the draft tree. `RunDraftGates` and `ReadTree` refuse it. `PreviewImpact` leaves such hunks out and counts them as `withheld`.
 - `REVISION_NOT_ON_CHAIN`: the `base_rev` of a `paths` request is not on the branch chain. `PreviewImpact` refuses it.
-- `CAPABILITY_ABSENT`: the pinned engine release lacks the method. Arbora sends nothing.
+- `CAPABILITY_ABSENT`: the pinned engine release lacks the method. The SDK registry owns the code (`SCION-CONNECTOR-CONTROL-R025.10`). Arbora sends nothing.
 - `SOURCE_CONFLICT`: the accept conflicts with the source head. Arbora passes it through.
 - `CHANGESET_INVALID`: a request bound is broken. Arbora passes it through. The engine contract lists the conditions per method:
   - `AcceptHunks` refuses an empty, repeated, unknown or Applied `hunk_ids`. It refuses a list over `draft_max_hunks`. It refuses an empty `message` or one over 65536 bytes. A Stale hunk is `HUNK_STALE`, not `CHANGESET_INVALID`.

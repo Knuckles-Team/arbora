@@ -35,7 +35,7 @@ The channel endpoint is `GET /api/v1/workspaces/{id}/channel/{kind}`, upgraded t
 - `HOST_CONTRACT_UNSUPPORTED` and `RECORD_INVALID`: a host without the tool, or a host answer that breaks its closed model.
 - `CONTEXT_TOO_LARGE` and `CONTEXT_WITHHELD`: the context rules of `ARBORA-OPS-R995.5`.
 - `SCOPE_REQUIRED` and `CONFIRMATION_REQUIRED`: the existing invoke refusals of `ARBORA-OPS-R009`.
-- Host refusals such as `PATH_ESCAPE` and `FILE_CONFLICT` pass through unchanged. The root variant of `ARBORA-OPS-R910` answers the same codes.
+- Host refusals such as `PATH_ESCAPE` and `FILE_CONFLICT` pass through unchanged. The root variant of `ARBORA-OPS-R910` answers the same codes. With no `workspace.root` set it refuses `CONFIGURATION_MISSING`, and the detail names that setting.
 
 ## Authoritative types
 

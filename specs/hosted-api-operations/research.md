@@ -237,6 +237,7 @@ The readiness clauses follow the code. These rows state behaviour that differs f
 - R-41: `INVALID_ARGUMENT` is registered with owner arbora, so R995.1 keeps it. `NOT_FOUND`, `PAYLOAD_TOO_LARGE` and `WRITE_CONFLICT` are registered as legacy file codes. No R995.x row emits them, and R910 uses the `FILE_*` codes. `PATH_ESCAPES_ROOT` appears only in historical notes here. Closed by: ARBORA-OPS-R910
 - R-42: Nothing ran the registry conformance command over the arbora specs. Task T828 adds `python -m scion_sdk.refusals.conformance specs` to the spec gate. Closed by: ARBORA-OPS-R995
 - R-43: The wording pass found sentences over 20 words in our rows and contracts. They are now split. Lists of identifiers and caller chains stay as written. Closed by: decided D-14
+- R-44: R910 answered an unset root `UNAVAILABLE`, and R995.8 owned no source for `CAPABILITY_ABSENT`. R910 now refuses the registered `CONFIGURATION_MISSING` with the setting named. The SDK registry owns both codes. Closed by: ARBORA-OPS-R910
 
 ## Observer events: the served operation id (rows R960.1, R960.12, R975, R976)
 
