@@ -1,7 +1,7 @@
 """What is running now: connector versions and offered built-in agents.
 
 The use-case prompts are served against two live facts (ARBORA-FLEET-R099.3,
-R101): the version each admitted connector reported at its last handshake, and
+R127): the version each admitted connector reported at its last handshake, and
 the built-in agents whose capabilities have admitted providers.
 """
 

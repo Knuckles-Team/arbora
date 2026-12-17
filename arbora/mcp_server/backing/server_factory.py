@@ -851,6 +851,9 @@ def create_mcp_server(
         # registered with `task=True`, so there is nothing for a per-tool
         # default to apply to yet.
         tasks=False,
+        # ARBORA-FLEET-R102: the door lists carry every admitted connector's
+        # prompts and resources, so each list answers in pages, never whole.
+        list_page_size=100,
     )
     _mount_tasks_extension_if_available(
         mcp, name, config, engine_provider, token_signer

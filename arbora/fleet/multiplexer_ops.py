@@ -490,6 +490,16 @@ class MultiplexerOps:
         error = child.get("catalog_refresh_error") or child.get("error")
         return str(error) if error else None
 
+    async def admitted_signature(self) -> tuple[tuple[str, int], ...]:
+        """The admitted connectors with their tool counts, sorted.
+
+        ARBORA-FLEET-R102: two reads that differ mean admission or withdrawal
+        changed what the door lists, so a list-changed notice is due. It reads
+        the catalog snapshot only; nothing is fetched from a connector."""
+        counts = await self.catalog.tool_counts()
+        unadmitted = set(self._unadmitted_servers())
+        return tuple(sorted((n, c) for n, c in counts.items() if n not in unadmitted))
+
     async def census(
         self, caller: Any, *, cursor: str | None = None, limit: int = 50
     ) -> dict[str, Any]:

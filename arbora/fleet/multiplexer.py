@@ -1320,6 +1320,20 @@ class MCPMultiplexer:
                 counts[entry[0]] = counts.get(entry[0], 0) + 1
         return counts
 
+    def admitted_connectors(self) -> frozenset[str]:
+        """The connectors the engine admitted and the registry keeps enabled.
+
+        ARBORA-FLEET-R127: ``load_catalog`` is the mountable set, and the registry
+        overlay adds registered servers the engine never admitted (a pending or
+        external server, a connector not yet onboarded). A use case may name only
+        what is admitted, so this is the engine's own catalog read intersected
+        with the mountable set; before the first read it is empty."""
+        catalog = self._fleet_catalog
+        if catalog is None:
+            return frozenset()
+        named = {s.registration.name for s in catalog.servers if s.registration}
+        return frozenset(named & set(self.load_catalog()))
+
     def _unadmitted_servers(self) -> list[str]:
         """Live registrations the last EG catalog read could not admit."""
         catalog = self._fleet_catalog

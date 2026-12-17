@@ -11,7 +11,7 @@ The page publishes one versioned document (``usecase-catalogue/2``) and the JSON
 Schema that describes it. The document is validated against that schema as
 fetched at the pin, then cross-checked (step graph, approvals, connector and
 agent references), and arbora's own agents are checked against it from this side
-(ARBORA-FLEET-R099.4, R102): a built-in agent no case names, or a case that names
+(ARBORA-FLEET-R099.4, R128): a built-in agent no case names, or a case that names
 an arbora agent that does not exist, fails the build with ``CATALOGUE_INVALID``.
 A pin whose version has not published the contract fails the same way, by name.
 The release workflow's build job runs this before ``uv build``.

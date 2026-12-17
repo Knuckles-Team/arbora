@@ -42,6 +42,11 @@ def _dependency(component_id: str, kind: str, *content: Any) -> dict[str, str]:
     }
 
 
+def _summary(outcomes: list[str]) -> str:
+    """The one word an ensure over several agents answers with."""
+    return next((o for o in ("created", "withdrawn") if o in outcomes), "unchanged")
+
+
 class BuiltinAgentRegistrar:
     """Registers the catalog's definitions for each tenant that runs on them."""
 
@@ -76,9 +81,10 @@ class BuiltinAgentRegistrar:
         }
 
     async def _ensure_one(self, context: Any, agent_id: str) -> str:
-        # ARBORA-BUILTIN-R017: an agent is registered only while it is offered.
+        # ARBORA-BUILTIN-R017: an agent is registered only while it is offered,
+        # and its entry is withdrawn when the last provider of a class goes.
         if not self._offered(context, agent_id):
-            return "unchanged"
+            return await self._withdraw(context, agent_id)
         return await self._ensure_published(context, agent_id)
 
     def _offered(self, context: Any, agent_id: str) -> bool:
@@ -87,20 +93,60 @@ class BuiltinAgentRegistrar:
         declarations = context.services.get("fleet_declarations")
         return offerings((self._agents[agent_id],), declarations)[agent_id].offered
 
-    async def _ensure_published(self, context: Any, agent_id: str) -> str:
-        from arbora.api.ops.agent_library import current_entry, publish_entry
+    def _published_by_arbora(self, head: dict[str, Any], agent_id: str) -> bool:
+        """The head is the entry this registrar published, untouched by an operator."""
+        wanted = self.item(agent_id)
+        return all(
+            head.get(key) == wanted[key]
+            for key in ("actor_scope", "purpose_id", "source_revision_digest")
+        )
+
+    async def _head(self, context: Any, agent_id: str) -> dict[str, Any] | None:
+        from arbora.api.ops.agent_library import current_entry
 
         try:
-            await current_entry(context, agent_id)
+            return await current_entry(context, agent_id)
         except OperationRefused as refused:
             if refused.code != "NOT_FOUND":
                 raise
-            await publish_entry(context, self.item(agent_id))
-            return "created"
-        return "unchanged"
+            return None
+
+    async def _withdraw(self, context: Any, agent_id: str) -> str:
+        from arbora.api.ops.agent_library import retire_entry
+
+        head = await self._head(context, agent_id)
+        if (
+            head is None
+            or head.get("lifecycle") == "retired"
+            or not self._published_by_arbora(head, agent_id)
+        ):
+            return "unchanged"
+        await retire_entry(context, agent_id, expected_revision=head["entry_revision"])
+        return "withdrawn"
+
+    def _retired_by_arbora(self, head: dict[str, Any], agent_id: str) -> bool:
+        return head.get("lifecycle") == "retired" and self._published_by_arbora(
+            head, agent_id
+        )
+
+    async def _publish(
+        self, context: Any, agent_id: str, head: dict[str, Any] | None
+    ) -> None:
+        from arbora.api.ops.agent_library import publish_entry
+
+        revision = None if head is None else head["entry_revision"]
+        await publish_entry(context, self.item(agent_id), expected_revision=revision)
+
+    async def _ensure_published(self, context: Any, agent_id: str) -> str:
+        head = await self._head(context, agent_id)
+        if head is not None and not self._retired_by_arbora(head, agent_id):
+            return "unchanged"
+        await self._publish(context, agent_id, head)
+        return "created"
 
     async def ensure(self, context: Any, agent_id: str | None = None) -> str:
-        """``created`` when an entry was published, else ``unchanged``.
+        """``created`` when an entry was published, ``withdrawn`` when one was
+        retired because its last provider went, else ``unchanged``.
 
         Without an ``agent_id`` every catalog agent is ensured, once per
         tenant. An id outside the catalog is a no-op: the engine is queried
@@ -112,7 +158,7 @@ class BuiltinAgentRegistrar:
                 return "unchanged"
             return await self._ensure_one(context, agent_id)
         outcomes = [await self._ensure_one(context, aid) for aid in self._agents]
-        return "created" if "created" in outcomes else "unchanged"
+        return _summary(outcomes)
 
 
 __all__ = ["BuiltinAgentRegistrar"]

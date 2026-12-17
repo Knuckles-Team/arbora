@@ -1,7 +1,7 @@
 """The use-case catalogue served as prompts and run through the served plan operation.
 
 ARBORA-FLEET-R099 serves every use case of the catalogue as a native MCP prompt
-``usecase/<id>`` when it can run (ARBORA-FLEET-R099.2, R099.3, R101).
+``usecase/<id>`` when it can run (ARBORA-FLEET-R099.2, R099.3, R127).
 ARBORA-FLEET-R100 compiles a case to the served ``agents.plan_run`` requests,
 one per approval phase, so independent steps run at once and every approval is
 arbora's own preview-then-confirm gate.

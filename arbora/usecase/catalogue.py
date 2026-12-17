@@ -328,11 +328,19 @@ def served_agent_prompts(prompts_dir: Path | None = None) -> tuple[str, ...]:
     return tuple(sorted(spec.prompt for spec in BUILTIN_AGENTS))
 
 
+def _agents_of_servable_cases(catalogue: UsecaseCatalogue) -> set[str]:
+    servable = (c for c in catalogue.cases if c.availability != "planned")
+    return {agent for case in servable for agent in case.agents}
+
+
 def uncovered_builtin_agents(
     catalogue: UsecaseCatalogue, served: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """The served built-in agents no case of the catalogue names (ARBORA-FLEET-R099.4)."""
-    named = {agent for case in catalogue.cases for agent in case.agents}
+    """The served built-in agents no servable case names (ARBORA-FLEET-R099.4).
+
+    A ``planned`` case is never served, so it does not cover an agent that ships:
+    only ``works_today`` and ``next_release`` cases count."""
+    named = _agents_of_servable_cases(catalogue)
     return tuple(
         stem for stem in served if f"{ARBORA_OWNER}/prompts/{stem}" not in named
     )
