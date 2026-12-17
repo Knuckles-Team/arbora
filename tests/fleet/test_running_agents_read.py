@@ -158,6 +158,7 @@ async def test_one_read_lists_every_running_agent_with_run_stage_and_budget(
         "run-w1",
         "running",
     )
+    assert (first["state"], first["controls"]) == ("running", ["pause", "stop"])
     assert first["budget_draw"] == {
         "slots": 1,
         "cost_budget_micros": 500,
@@ -179,7 +180,12 @@ async def test_an_empty_fleet_answers_the_empty_set(monkeypatch) -> None:
     context, sent = _context(
         monkeypatch, tenant="t1", owner="carol", rows=ROWS, leases=LEASES
     )
-    assert await _read(context) == {"schema_version": "1", "count": 0, "agents": []}
+    assert await _read(context) == {
+        "schema_version": "1",
+        "count": 0,
+        "agents": [],
+        "model_limits": [],
+    }
     assert sent == []
 
 
@@ -225,3 +231,88 @@ def test_the_read_is_registered_and_the_host_composes_its_port() -> None:
     assert op.scopes == {"capacity:read"} and op.params.model_fields == {}
     assert "capacity.agents.running" in {o.id for o in get_registry()}
     assert isinstance(build_operation_ports().running_agents, EngineRunningAgents)
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R755")
+async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
+    from arbora.fleet.run_pauses import RunPauses
+
+    context, _ = _context(
+        monkeypatch, tenant="t1", owner="alice", rows=ROWS, leases=LEASES
+    )
+    pauses = RunPauses()
+    context.services["run_pauses"] = pauses
+    pauses.pause("run-w2")
+    value = await _read(context)
+    states = {a["run_id"]: (a["state"], a["controls"]) for a in value["agents"]}
+    assert states == {
+        "run-w1": ("running", ["pause", "stop"]),
+        "run-w2": ("paused", ["resume", "stop"]),
+    }
+    # Nothing the engine admission decides (class, queue position, queued state) is served.
+    assert all(
+        set(a)
+        == {
+            "agent_id",
+            "run_id",
+            "work_item_id",
+            "stage",
+            "state",
+            "controls",
+            "budget_draw",
+        }
+        for a in value["agents"]
+    )
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752")
+async def test_the_read_names_each_endpoint_limit_and_its_source(
+    monkeypatch, tmp_path
+) -> None:
+    import json
+
+    from arbora.api.domain.fleet.throttle_service import ModelCapacity
+    from arbora.core.settings import RuntimeConfig
+    from arbora.fleet.model_slots import ModelObservations, ModelSlots
+
+    declared = {
+        "group": "gpu",
+        "initial": 2,
+        "min": 1,
+        "ceiling": 16,
+        "cell_ceiling": 16,
+        "group_slots": 16,
+    }
+    monkeypatch.setenv(
+        "CHAT_MODELS",
+        json.dumps(
+            [
+                {"id": "local", "base_url": "http://m/v1", "capacity": declared},
+                {"id": "bare", "base_url": "http://n/v1"},
+                {"id": "fresh", "base_url": "http://o/v1", "capacity": declared},
+            ]
+        ),
+    )
+    config = RuntimeConfig()
+
+    class Gate:
+        async def limit_for(self, endpoint):
+            return ModelCapacity(12, "closed", 16, "engine")
+
+    slots = ModelSlots(Gate(), ModelObservations())
+    async with slots.slot("local"):
+        pass
+    context, _ = _context(
+        monkeypatch, tenant="t1", owner="carol", rows=ROWS, leases=LEASES
+    )
+    context.services.update({"config": config, "model_slots": slots})
+    limits = {m["endpoint"]: m for m in (await _read(context))["model_limits"]}
+    assert limits["local"] == {
+        "endpoint": "local",
+        "limit": 12,
+        "source": "engine",
+        "reason": None,
+    }
+    assert limits["bare"]["limit"] == 1 and limits["bare"]["source"] == "fallback"
+    assert limits["bare"]["reason"] == "no capacity declared"
+    assert limits["fresh"]["source"] == "unasked"

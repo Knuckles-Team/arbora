@@ -232,3 +232,39 @@ async def test_the_host_models_port_gates_registry_endpoints_only() -> None:
 
     served = SimpleNamespace(runtime=SimpleNamespace(bindings={"model_slots": slots}))
     assert _model_slots(served) is slots and _model_slots(None) is None
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752")
+def test_an_endpoint_without_declared_capacity_warns_once_at_start(caplog) -> None:
+    import logging
+
+    from arbora.fleet.model_slots import warn_undeclared_endpoints
+
+    declared = {
+        k: 1 for k in ("initial", "min", "ceiling", "cell_ceiling", "group_slots")
+    } | {"group": "g"}
+    entries = {"a": {"capacity": declared}, "b": {}, "c": {"base_url": "x"}}
+    with caplog.at_level(logging.WARNING):
+        assert warn_undeclared_endpoints(entries) == ["b", "c"]
+    messages = [
+        r.getMessage()
+        for r in caplog.records
+        if "declares no capacity" in r.getMessage()
+    ]
+    assert len(messages) == 2 and "b" in messages[0] and "c" in messages[1]
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752")
+def test_the_registry_carries_the_declared_capacity_of_an_endpoint(monkeypatch) -> None:
+    import json
+
+    from arbora.core.model_registry import model_entries
+    from arbora.core.settings import RuntimeConfig
+
+    capacity = {"group": "g", "initial": 2}
+    monkeypatch.setenv(
+        "CHAT_MODELS",
+        json.dumps([{"id": "m", "base_url": "http://x/v1", "capacity": capacity}]),
+    )
+    config = RuntimeConfig()
+    assert model_entries(config)["m"]["capacity"] == capacity

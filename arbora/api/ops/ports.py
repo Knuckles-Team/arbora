@@ -155,6 +155,10 @@ class RunningAgents(Protocol):
 
     async def running(self, context: Any, *, identity: Any) -> list[Any]: ...
 
+    def limits(self, context: Any) -> list[dict[str, Any]]:
+        """The limit of each configured model endpoint and where it comes from."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class OperationPorts:

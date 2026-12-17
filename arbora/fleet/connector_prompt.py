@@ -3,7 +3,8 @@
 The prompt is read through the served relay operations ``fleet.prompts.list`` and
 ``fleet.prompts.get`` (the R040.1 relay), invoked as the run's owner through the one invoke
 pipeline, so the connector's admission, scopes and audit apply unchanged. The prompt text is
-the rendered message text, joined in order: the bytes ``prompts/get`` returns. A connector
+the rendered message texts, concatenated in order with no byte added: the bytes
+``prompts/get`` returns. A connector
 without a system prompt, an unserved connector, or a refused read leaves the host default
 instructions in place and logs the missing surface; the run is never refused for it.
 """
@@ -18,6 +19,7 @@ from typing import Any
 from arbora.api.invoke.pipeline import invoke
 from arbora.api.registry import Surface
 from arbora.fleet.catalog_graph import prompt_targets
+from arbora.observability.gateway_metrics import DELEGATED_PROMPT_GAPS
 from arbora.security.operation_result import OpError
 
 logger = logging.getLogger(__name__)
@@ -38,13 +40,13 @@ def _takes_no_required_argument(row: Mapping[str, Any]) -> bool:
 
 
 def rendered_text(rendered: Mapping[str, Any]) -> str:
-    """The text of a rendered prompt: its text messages in order, as ``prompts/get`` sent them."""
+    """The text of a rendered prompt: its text messages in order, joined with no added byte."""
     texts = [
         message["text"]
         for message in rendered.get("messages") or ()
         if isinstance(message, Mapping) and isinstance(message.get("text"), str)
     ]
-    return "\n\n".join(texts)
+    return "".join(texts)
 
 
 async def _call(
@@ -96,6 +98,7 @@ async def connector_system_prompt(
     )
     name = _system_prompt_name(listed, server)
     if name is None:
+        DELEGATED_PROMPT_GAPS.labels(server=server).inc()
         logger.info(
             "connector %s serves no system prompt (surface_gap: prompts)", server
         )

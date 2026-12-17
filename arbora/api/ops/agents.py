@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.api.contracts.provisioning_capacity import ProvisionRequest
+from arbora.api.contracts.running_agents import RunControlParams, RunControlResult
 from arbora.api.invoke.certification_gate import MAX_RUN_SKILLS, SkillRef
 from arbora.api.ops._common import Params, bound_service
 from arbora.api.ops.engine_calls import engine_send
@@ -453,6 +454,39 @@ async def handle_agent(
     return {"value": result.model_dump(mode="json", by_alias=True)}
 
 
+_CONTROL_FROM: Mapping[str, str] = MappingProxyType(
+    {"agents.tasks.pause": "running", "agents.tasks.resume": "paused"}
+)
+
+
+async def handle_run_control(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Pause or resume one agent the caller owns and that is running (ARBORA-CAPACITY-R756).
+
+    The agent is found through the caller's own running-agents read, so a run of
+    another owner answers ``NOT_FOUND`` exactly like one that no longer runs. A
+    transition the agent's state does not allow is ``CONFLICT``.
+    """
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    agents = await port_of(context, "running_agents").running(
+        context, identity=port_of(context, "run_identity")
+    )
+    agent = next((a for a in agents if a.run_id == params["run_id"]), None)
+    pauses = bound_service(context, "run_pauses", reason="run pauses are not composed")
+    if agent is None:
+        raise OperationRefused("NOT_FOUND", {"resource": "agent"})
+    if agent.state != _CONTROL_FROM[op.id]:
+        raise OperationRefused("CONFLICT", {"state": agent.state})
+    if op.id == "agents.tasks.pause":
+        pauses.pause(agent.run_id)
+    else:
+        pauses.resume(agent.run_id)
+    state = "paused" if pauses.is_paused(agent.run_id) else "running"
+    return {"value": {"run_id": agent.run_id, "state": state}}
+
+
 @contextlib.asynccontextmanager
 async def _source_grant_scope(context: Any) -> AsyncIterator[None]:
     """Bind the verified caller's source grant for one admission; none when not composed."""
@@ -506,6 +540,26 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 
 
+def _run_control_ops() -> tuple[OpSpec, ...]:
+    """The pause and resume operations of one running agent (ARBORA-CAPACITY-R756)."""
+    return tuple(
+        OpSpec(
+            id=f"agents.tasks.{action}",
+            verb=Verb.ACT,
+            summary=f"{action.capitalize()} one running agent the caller owns",
+            examples=(f"{action} this running agent",),
+            params=RunControlParams,
+            result=RunControlResult,
+            binding=Composite(handler="arbora.api.ops.agents.handle_run_control"),
+            scopes=frozenset({"kg:write"}),
+            effect=Effect.WRITE,
+            idempotency=Idempotency.KEY_REQUIRED,
+            audit=AuditClass.EVENT,
+        )
+        for action in ("pause", "resume")
+    )
+
+
 def operations() -> tuple[OpSpec, ...]:
     """Operation records consumed by the central registry and all projections."""
     handler = Composite(handler="arbora.api.ops.agents.handle_agent")
@@ -544,6 +598,7 @@ def operations() -> tuple[OpSpec, ...]:
             binding=handler,
             scopes=frozenset({"kg:read"}),
         ),
+        *_run_control_ops(),
         OpSpec(
             id="agents.tasks.cancel",
             verb=Verb.ACT,

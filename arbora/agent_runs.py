@@ -31,7 +31,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from operator import attrgetter
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
@@ -40,6 +39,7 @@ from arbora.api.contracts.agent_control_contracts import (
     AgentExecutionResult,
 )
 from arbora.core.environment import read_reference
+from arbora.core.model_registry import model_registry as _registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import GraphSession
@@ -59,7 +59,6 @@ __all__ = [
     "keep_plan",
     "record_run_event",
     "native_run_scope",
-    "model_entry",
     "resolve_model",
     "run_config",
 ]
@@ -331,59 +330,6 @@ def current_native_run(request: Any) -> NativeRunContext | None:
     return owner
 
 
-def _chat_models_registry(raw: Any) -> dict[str, Any]:
-    """The registry shape of the configured ``CHAT_MODELS`` list, or ``{}``.
-
-    ``CHAT_MODELS`` (config.json) is the deployment's model registry: a list of
-    ``{"id", "base_url", "provider", ...}`` entries. The first entry is the
-    default; ``api_key_env`` defaults to ``OPENAI_API_KEY``.
-    """
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw) if raw.strip() else []
-        except ValueError:
-            return {}
-    if not isinstance(raw, list):
-        return {}
-    models: dict[str, Any] = {}
-    for entry in raw:
-        if not isinstance(entry, Mapping):
-            continue
-        model_id = str(entry.get("id") or "").strip()
-        if not model_id or not entry.get("base_url"):
-            continue
-        models.setdefault(
-            model_id,
-            {
-                "base_url": str(entry["base_url"]),
-                "model": str(entry.get("model") or model_id),
-                "api_key_env": str(entry.get("api_key_env") or "OPENAI_API_KEY"),
-            },
-        )
-    if not models:
-        return {}
-    return {"default": next(iter(models)), "models": models}
-
-
-def _registry(config: RuntimeConfig) -> dict[str, Any]:
-    """The model registry: ``MODEL_REGISTRY_PATH``, else ``CHAT_MODELS``, else ``{}``.
-
-    Shape: ``{"default": "<model id>", "models": {"<model id>": {"base_url":
-    ..., "model": ..., "api_key_env": ...}}}`` in JSON or YAML.
-    """
-    path = str(config.model_registry_path or "").strip()
-    if not path:
-        return _chat_models_registry(getattr(config, "chat_models", None))
-    text = Path(path).expanduser().read_text(encoding="utf-8")
-    if path.endswith((".yaml", ".yml")):
-        import yaml
-
-        document = yaml.safe_load(text)
-    else:
-        document = json.loads(text)
-    return document if isinstance(document, dict) else {}
-
-
 def run_config(config: RuntimeConfig) -> dict[str, Any]:
     """Harness config for one run: the registry's default model, when named."""
     default = str(_registry(config).get("default") or "").strip()
@@ -424,12 +370,6 @@ def decide_run(
             resolve_model=resolve_model,
         )
     return plan
-
-
-def model_entry(model_id: str, *, config: RuntimeConfig) -> Mapping[str, Any] | None:
-    """The registry entry of ``model_id``, or ``None`` when it names no registry endpoint."""
-    entry = (_registry(config).get("models") or {}).get(model_id)
-    return entry if isinstance(entry, Mapping) else None
 
 
 def resolve_model(model_id: str, *, config: RuntimeConfig) -> Any:

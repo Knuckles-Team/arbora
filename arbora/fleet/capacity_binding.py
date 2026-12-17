@@ -28,6 +28,7 @@ from arbora.api.domain.fleet.throttle_service import (
 )
 from arbora.core.capacity_leases import held_amount
 from arbora.fleet.model_slots import ModelObservations, ModelSlots
+from arbora.fleet.run_pauses import RunPauses
 
 #: ``(method, params, tenant) -> engine result``.
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
@@ -278,6 +279,7 @@ def with_capacity(
             **bindings,
             "model_observations": observations,
             "model_slots": ModelSlots(model_gate, observations),
+            "run_pauses": RunPauses(),
             "throttle_registry": registry,
             "outcome_recorder": recorder,
             "partition_limiter": PartitionLimiter(registry),

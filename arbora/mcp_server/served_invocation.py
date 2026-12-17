@@ -407,7 +407,7 @@ def _with_capacity(
         feature_schema=tenant_pin,
         principal=lambda: str(session().actor.actor_id),
     )
-    from arbora.agent_runs import model_entry
+    from arbora.core.model_registry import model_entry
     from arbora.fleet.capacity_binding import model_capacity_ask
     from arbora.fleet.model_slots import ModelObservations, declared_bounds
 
@@ -443,6 +443,10 @@ def _with_capacity(
     )
 
     async def startup() -> None:
+        from arbora.core.model_registry import model_entries
+        from arbora.fleet.model_slots import warn_undeclared_endpoints
+
+        warn_undeclared_endpoints(model_entries(config))
         await capacity_startup()
 
     return capacity_bindings, startup

@@ -42,8 +42,9 @@ class Relay:
             {
                 "name": params["name"],
                 "messages": [
-                    {"role": "user", "text": "Guidance one."},
-                    {"role": "user", "text": "Guidance two."},
+                    {"role": "user", "text": "Guidance one.\n"},
+                    {"role": "user", "content": {"type": "image"}},
+                    {"role": "user", "text": "Guidance two. "},
                 ],
             }
         )
@@ -110,7 +111,7 @@ async def test_a_delegated_task_runs_with_the_connector_prompt_as_system_prompt(
     ]
     relay = Relay(rows)
     owner, instructions = await _run(monkeypatch, relay)
-    assert instructions == owner.system_prompt == "Guidance one.\n\nGuidance two."
+    assert instructions == owner.system_prompt == "Guidance one.\nGuidance two. "
     assert relay.calls == [
         ("fleet.prompts.list", {"servers": ["triage"], "limit": 100}),
         ("fleet.prompts.get", {"server": "triage", "name": "b-system"}),
@@ -121,11 +122,18 @@ async def test_a_delegated_task_runs_with_the_connector_prompt_as_system_prompt(
 async def test_a_prompt_less_or_refused_connector_keeps_the_host_default(
     monkeypatch,
 ) -> None:
+    from arbora.observability import gateway_metrics as gm
+
+    def gaps() -> float:
+        return gm.DELEGATED_PROMPT_GAPS.labels(server="triage")._value.get()
+
     for relay in (
         Relay([{"name": "p", "server": "triage", "_meta": {}}]),
         Relay([], refuse=True),
     ):
+        before = gaps()
         owner, instructions = await _run(monkeypatch, relay)
+        assert gaps() == before + 1  # the surface_gap: prompts count is recorded
         assert owner.system_prompt is None
         assert instructions == HOST_DEFAULT
         assert all(op == "fleet.prompts.list" for op, _ in relay.calls)

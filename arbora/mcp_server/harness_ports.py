@@ -26,10 +26,23 @@ def shaped_run_plan(plan: Any, owner: Any) -> Any:
     return plan_with_system_prompt(plan, owner)  # ARBORA-FLEET-R040.4
 
 
+def _bound(services: Any, name: str) -> Any:
+    """A capacity binding of the served composition, or ``None`` without it."""
+    runtime = getattr(services, "runtime", None)
+    return (getattr(runtime, "bindings", None) or {}).get(name)
+
+
 def _model_slots(services: Any) -> Any:
     """The inference gateway slots the capacity composition bound, or ``None`` without them."""
-    runtime = getattr(services, "runtime", None)
-    return (getattr(runtime, "bindings", None) or {}).get("model_slots")
+    return _bound(services, "model_slots")
+
+
+def _current_run_id() -> str | None:
+    """The run the calling task executes under, or ``None`` outside a native run."""
+    from arbora.agent_runs import NATIVE_RUN
+
+    scope = NATIVE_RUN.get()
+    return None if scope is None else scope.ownership.run_id
 
 
 def build_host_ports(
@@ -78,7 +91,10 @@ def build_host_ports(
     base: dict[str, Any] = {
         "decide": partial(decide_run, config=host.config, shape_plan=shaped_run_plan),
         "models": gated_models(
-            partial(resolve_model, config=host.config), _model_slots(services)
+            partial(resolve_model, config=host.config),
+            _model_slots(services),
+            _bound(services, "run_pauses"),
+            _current_run_id,
         ),
         "scaffold_publication": publication_scope,
         "native": NativeToolsetProvider(

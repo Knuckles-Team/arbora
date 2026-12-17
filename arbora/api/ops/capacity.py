@@ -221,14 +221,14 @@ async def handle_running_agents(
     from arbora.api.contracts.running_agents import SCHEMA_VERSION
     from arbora.api.ops.ports import port_of
 
-    agents = await port_of(context, "running_agents").running(
-        context, identity=port_of(context, "run_identity")
-    )
+    port = port_of(context, "running_agents")
+    agents = await port.running(context, identity=port_of(context, "run_identity"))
     return {
         "value": {
             "schema_version": SCHEMA_VERSION,
             "count": len(agents),
             "agents": [agent.model_dump(mode="json") for agent in agents],
+            "model_limits": port.limits(context),
         }
     }
 

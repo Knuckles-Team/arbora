@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.api.contracts.running_agents import RunningAgent
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.run_capacity import RUN_CELL_ID
 from arbora.core.capacity_leases import held_amount
+from arbora.core.model_registry import model_entries
+from arbora.fleet.model_slots import model_limits
 from arbora.security.session import use_session
 
 __all__ = ["RUNNING_STATUSES", "EngineRunningAgents"]
@@ -46,8 +48,23 @@ def _optional_int(value: Any) -> int | None:
     return value if type(value) is int else None
 
 
+def _paused_of(context: Any) -> Callable[[str], bool]:
+    """Whether a run is paused, by the host's pause registry; nothing is paused without one."""
+    pauses = context.services.get("run_pauses")
+    return (lambda run_id: False) if pauses is None else pauses.is_paused
+
+
+def controls_of(state: str) -> list[str]:
+    """The served controls that apply to an agent in ``state`` (ARBORA-CAPACITY-R756)."""
+    return ["resume", "stop"] if state == "paused" else ["pause", "stop"]
+
+
 def project(
-    items: list[Mapping[str, Any]], leases: list[Mapping[str, Any]], *, tenant: str
+    items: list[Mapping[str, Any]],
+    leases: list[Mapping[str, Any]],
+    *,
+    tenant: str,
+    paused: Callable[[str], bool] = lambda run_id: False,
 ) -> list[RunningAgent]:
     """The running agents among ``items`` with the budget each draws from ``leases``."""
     by_item: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
@@ -61,29 +78,38 @@ def project(
         if item.get("status") not in RUNNING_STATUSES or item_id in seen:
             continue
         seen.add(item_id)
-        metadata = item.get("metadata")
-        metadata = metadata if isinstance(metadata, Mapping) else {}
-        held = by_item.get(item_id, [])
-        agents.append(
-            RunningAgent.model_validate(
-                {
-                    "agent_id": _agent_of(metadata),
-                    "run_id": str(
-                        metadata.get("a2a_run_id") or item_id.removeprefix("work-item:")
-                    ),
-                    "work_item_id": item_id,
-                    "stage": str(item["status"]),
-                    "budget_draw": {
-                        "slots": held_amount(held),
-                        "cost_budget_micros": _first_int(held, "cost_budget_micros"),
-                        "token_budget": _first_int(held, "token_budget"),
-                        "declared_budget": _declared(metadata, "run_budget"),
-                        "declared_usage": _declared(metadata, "run_usage"),
-                    },
-                }
-            )
-        )
+        agents.append(_agent(item, by_item.get(item_id, []), paused))
     return agents
+
+
+def _agent(
+    item: Mapping[str, Any],
+    held: list[Mapping[str, Any]],
+    paused: Callable[[str], bool],
+) -> RunningAgent:
+    """One running agent: its identity, state, controls and budget draw."""
+    item_id = str(item.get("work_item_id") or "")
+    metadata = item.get("metadata")
+    metadata = metadata if isinstance(metadata, Mapping) else {}
+    run_id = str(metadata.get("a2a_run_id") or item_id.removeprefix("work-item:"))
+    state = "paused" if paused(run_id) else "running"
+    return RunningAgent.model_validate(
+        {
+            "agent_id": _agent_of(metadata),
+            "run_id": run_id,
+            "work_item_id": item_id,
+            "stage": str(item["status"]),
+            "state": state,
+            "controls": controls_of(state),
+            "budget_draw": {
+                "slots": held_amount(held),
+                "cost_budget_micros": _first_int(held, "cost_budget_micros"),
+                "token_budget": _first_int(held, "token_budget"),
+                "declared_budget": _declared(metadata, "run_budget"),
+                "declared_usage": _declared(metadata, "run_usage"),
+            },
+        }
+    )
 
 
 def _first_int(leases: list[Mapping[str, Any]], key: str) -> int | None:
@@ -93,6 +119,12 @@ def _first_int(leases: list[Mapping[str, Any]], key: str) -> int | None:
 
 class EngineRunningAgents:
     """``RunningAgents`` over the WorkItem registry and the engine's capacity status."""
+
+    def limits(self, context: Any) -> list[dict[str, Any]]:
+        """Each configured model endpoint's limit and its source (ARBORA-CAPACITY-R752)."""
+        config = context.services.get("config")
+        entries = {} if config is None else model_entries(config)
+        return model_limits(entries, context.services.get("model_slots"))
 
     async def running(self, context: Any, *, identity: Any) -> list[RunningAgent]:
         caller = context.caller
@@ -106,7 +138,7 @@ class EngineRunningAgents:
             self._owned_running, engine, session, tenant, owner_ref, identity
         )
         leases = await self._leases(context, tenant) if items else []
-        return project(items, leases, tenant=tenant)
+        return project(items, leases, tenant=tenant, paused=_paused_of(context))
 
     @staticmethod
     def _owned_running(
