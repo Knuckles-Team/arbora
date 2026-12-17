@@ -1,0 +1,86 @@
+"""The model registry: the configured model endpoints and their declared settings.
+
+``MODEL_REGISTRY_PATH`` names a JSON or YAML file; without it the ``CHAT_MODELS`` list is
+the registry. An endpoint entry may carry a ``capacity`` section: the bounds the engine
+decides the endpoint's concurrency inside (ARBORA-CAPACITY-R752).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from arbora.core.settings import RuntimeConfig
+
+__all__ = ["model_entries", "model_entry", "model_registry"]
+
+
+def _list_of(raw: Any) -> list[Any]:
+    """The ``CHAT_MODELS`` value as a list; a malformed value is the empty list."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw) if raw.strip() else []
+        except ValueError:
+            return []
+    return raw if isinstance(raw, list) else []
+
+
+def _chat_entry(entry: Mapping[str, Any], model_id: str) -> dict[str, Any]:
+    """One registry entry of a ``CHAT_MODELS`` item; the capacity section travels along."""
+    built: dict[str, Any] = {
+        "base_url": str(entry["base_url"]),
+        "model": str(entry.get("model") or model_id),
+        "api_key_env": str(entry.get("api_key_env") or "OPENAI_API_KEY"),
+    }
+    if isinstance(entry.get("capacity"), Mapping):
+        built["capacity"] = dict(entry["capacity"])
+    return built
+
+
+def _chat_models_registry(raw: Any) -> dict[str, Any]:
+    """The registry shape of the configured ``CHAT_MODELS`` list, or ``{}``.
+
+    ``CHAT_MODELS`` (config.json) is the deployment's model registry: a list of
+    ``{"id", "base_url", "provider", ...}`` entries. The first entry is the
+    default; ``api_key_env`` defaults to ``OPENAI_API_KEY``.
+    """
+    models: dict[str, Any] = {}
+    for entry in _list_of(raw):
+        model_id = (
+            str(entry.get("id") or "").strip() if isinstance(entry, Mapping) else ""
+        )
+        if model_id and entry.get("base_url"):
+            models.setdefault(model_id, _chat_entry(entry, model_id))
+    return {"default": next(iter(models)), "models": models} if models else {}
+
+
+def model_registry(config: RuntimeConfig) -> dict[str, Any]:
+    """The model registry: ``MODEL_REGISTRY_PATH``, else ``CHAT_MODELS``, else ``{}``.
+
+    Shape: ``{"default": "<model id>", "models": {"<model id>": {"base_url":
+    ..., "model": ..., "api_key_env": ..., "capacity": {...}}}}`` in JSON or YAML.
+    """
+    path = str(config.model_registry_path or "").strip()
+    if not path:
+        return _chat_models_registry(getattr(config, "chat_models", None))
+    text = Path(path).expanduser().read_text(encoding="utf-8")
+    if path.endswith((".yaml", ".yml")):
+        import yaml
+
+        document = yaml.safe_load(text)
+    else:
+        document = json.loads(text)
+    return document if isinstance(document, dict) else {}
+
+
+def model_entries(config: RuntimeConfig) -> Mapping[str, Mapping[str, Any]]:
+    """Every configured model endpoint of the registry, by model id."""
+    models = model_registry(config).get("models") or {}
+    return {k: v for k, v in models.items() if isinstance(v, Mapping)}
+
+
+def model_entry(model_id: str, *, config: RuntimeConfig) -> Mapping[str, Any] | None:
+    """The registry entry of ``model_id``, or ``None`` when it names no registry endpoint."""
+    return model_entries(config).get(model_id)
