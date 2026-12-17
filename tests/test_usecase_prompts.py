@@ -151,6 +151,7 @@ async def _listed(mcp: FastMCP) -> set[str]:
         return {prompt.name for prompt in await client.list_prompts()}
 
 
+@pytest.mark.spec("ARBORA-FLEET-R099")
 @pytest.mark.spec("ARBORA-FLEET-R099.1")
 async def test_a_use_case_is_a_prompt_carrying_its_whole_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -38,7 +38,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T028 [P] [US4] ARBORA-BUILTIN-R029 Inbox & Message Triage.
 - [ ] T029 [P] [US4] ARBORA-BUILTIN-R030 Research Analyst.
 - [ ] T030 [P] [US4] ARBORA-BUILTIN-R031 Studio agent: visual, video, 3D and content.
-- [ ] T031 [P] [US4] ARBORA-BUILTIN-R032 Dev Copilot.
+- [ ] T031 [P] [US4] ARBORA-BUILTIN-R032 Developer assistant.
 - [ ] T032 [P] [US4] ARBORA-BUILTIN-R033 Job Scout & Career Ops.
 - [ ] T033 [P] [US4] ARBORA-BUILTIN-R034 Legal, Claims & Benefits Counsel.
 - [ ] T034 [P] [US4] ARBORA-BUILTIN-R035 Money Sentinel.
@@ -74,3 +74,6 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T067 [P] [US4] ARBORA-BUILTIN-R073 Provide the voice capability.
 - [ ] T068 [P] [US4] ARBORA-BUILTIN-R074 Restore the privacy guardian when a provider can file removal forms.
 - [ ] T069 [P] [US4] ARBORA-BUILTIN-R060 Infrastructure agent: one catalog row.
+- [ ] T070 [P] [US4] ARBORA-BUILTIN-R028 Restore the `privacy-guardian` agent when its providers exist.
+- [ ] T071 [P] [US4] ARBORA-BUILTIN-R031 Restore the `studio` agent when its providers exist.
+- [ ] T072 [P] [US4] ARBORA-BUILTIN-R037 Restore the `seller-growth` agent when its providers exist.

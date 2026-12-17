@@ -640,6 +640,7 @@ def test_the_allowed_private_host_belongs_to_one_registration(registry) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.real_release_gate
+@pytest.mark.spec("ARBORA-FLEET-R101")
 @pytest.mark.spec("ARBORA-FLEET-R101.13")
 async def test_both_classes_side_by_side_through_one_door(
     registry, monkeypatch
