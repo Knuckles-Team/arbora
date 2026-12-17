@@ -104,7 +104,7 @@ def _venue(monkeypatch: pytest.MonkeyPatch, price: str = "250.00") -> list[Any]:
 
     async def fleet(_context: Any, op_id: str, arguments: Any, **_k: Any) -> Any:
         calls.append((arguments["tool"], dict(arguments["arguments"])))
-        if arguments["tool"] == "emerald_market_data":
+        if arguments["tool"] == "emerald_exchange_get_quote":
             return {"value": {"symbol": "VTI", "last": float(price)}}
         return {"value": {"status": "FILLED", "order_id": "o1", "mode": "paper"}}
 
@@ -152,15 +152,15 @@ async def test_the_door_prices_the_notional_into_a_quantity_and_names_the_price(
         answer = await door(plan(), ORDER, "dca:k")
     (quote_tool, quote_args), (order_tool, order_args) = calls
     assert (quote_tool, quote_args) == (
-        "emerald_market_data",
-        {"action": "quote", "symbol": "VTI"},
+        "emerald_exchange_get_quote",
+        {"symbol": "VTI"},
     )
-    assert order_tool == "emerald_orders"
+    assert order_tool == "emerald_orders_submit"
     # 25.50 / 250.00 = 0.102 units: the notional is never the quantity.
     assert order_args["qty"] == 0.102 and order_args["qty"] != 25.5
     assert "notional" not in order_args
     assert answer["price_reference"] == {
-        "source": "emerald-exchange:emerald_market_data.quote",
+        "source": "emerald-exchange:emerald_exchange_get_quote.quote",
         "symbol": "VTI",
         "price": "250.0",
         "read_at": NOW.isoformat(),

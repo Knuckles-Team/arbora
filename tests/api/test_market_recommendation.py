@@ -54,8 +54,8 @@ def test_recommendation_cites_evidence_abstains_and_has_no_order_field(
     }  # fmt: skip
     assert market.mcp("market.recommendation.get", body)["ok"] is True
     assert seen[0] == {
-        "server": "emerald-exchange",
-        "tool": "emerald_strategy",
+        "server": "fixture-venue-extras-mcp",
+        "tool": "fixture_strategy",
         "arguments": {
             "action": "recommend",
             "listing_id": "lst-1",

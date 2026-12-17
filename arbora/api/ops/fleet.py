@@ -596,6 +596,16 @@ async def require_step_decision(
         raise OperationRefused("POLICY_DENIED", {"reason": "step_decision_mismatch"})
 
 
+def _guard_money_call(context: Any, params: Mapping[str, Any]) -> None:
+    """Refuse a call that would move money outside the paper door."""
+    guard_child_call(
+        context.services.get("tool_declarations"),
+        str(params.get("server") or ""),
+        str(params.get("tool") or ""),
+        params.get("arguments"),
+    )
+
+
 async def handle_fleet_call(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -610,12 +620,7 @@ async def handle_fleet_call(
     gateway = context.services.get("fleet_gateway")
     if gateway is None:
         raise RuntimeError("fleet gateway is not bound")
-    guard_child_call(
-        context.services.get("tool_declarations"),
-        params.get("server"),
-        params.get("tool"),
-        params.get("arguments"),
-    )
+    _guard_money_call(context, params)
     await require_step_decision(context, params, op)
     with _plan_confirmation(context, params, op):
         return await _gateway_call(gateway, context, params, op)

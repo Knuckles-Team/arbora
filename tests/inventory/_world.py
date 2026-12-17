@@ -179,7 +179,7 @@ def bundle(
             "orchestrator",
             None,
             "container-manager-mcp",
-            "cm_k8s_cluster",
+            "cm_k8s_cluster_membership",
             membership or membership_payload(),
         ),
     ]

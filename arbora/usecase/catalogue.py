@@ -431,12 +431,11 @@ def catalogue_from_document(
             raise CatalogueInvalidError("CASE_INVALID", f"{case_id}: {exc}") from exc
         _check_case(case)
         cases.append(case)
+    systems = document.get("systems")
     return UsecaseCatalogue(
         tuple(cases),
         upstream=upstream,
-        systems=document.get("systems")
-        if isinstance(document.get("systems"), Mapping)
-        else {},
+        systems=systems if isinstance(systems, Mapping) else {},
         source=source,
     )
 

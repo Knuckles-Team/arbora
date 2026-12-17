@@ -105,8 +105,8 @@ async def test_probes_call_the_named_tools_with_the_named_arguments() -> None:
             "fan_manager_ipmi_inventory",
             {"host": "bmc-beta.example.org", "credential_ref": "openbao://kv/bm"},
         ),
-        ("container-manager-mcp", "cm_swarm_operations", {"action": "membership"}),
-        ("container-manager-mcp", "cm_k8s_cluster", {"action": "membership"}),
+        ("container-manager-mcp", "cm_swarm_operations_membership", {}),
+        ("container-manager-mcp", "cm_k8s_cluster_membership", {}),
     ]
     assert bundle.prior == {"alpha": "active"}
     assert all(p.digest == digest_of(p.payload) for p in bundle.probes)

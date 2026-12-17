@@ -87,9 +87,9 @@ class RunPauses:
 
     def _is_paused(self, run: Any, item: Mapping[str, Any] | None) -> bool:
         """Whether the read ``item`` holds ``run`` paused; ``PausedRunEnded`` when it ended."""
-        held = item is not None and item.get("status") in ("leased", "running")
-        paused = held and work_items.paused_at(item) is not None
-        if paused:
+        record = item or {}
+        held = record.get("status") in ("leased", "running")
+        if held and work_items.paused_at(record) is not None:
             self._known.add(run.run_id)
             return True
         self._known.discard(run.run_id)

@@ -35,6 +35,7 @@ from arbora.usecase import (
     compile_run,
     load_usecase_catalogue,
     run_priority,
+    serve_builtin_agents,
     step_graph_for,
     usecase_run_plan,
 )
@@ -247,6 +248,26 @@ async def test_onboarding_adds_removal_withdraws_and_next_release_follows_versio
     assert (await controller.refresh_and_notify()).withdrawn == ("ticket-to-code",)
     assert await _listed(mcp) == {"usecase/native-check"}
     assert not (await controller.refresh_and_notify()).any
+
+
+@pytest.mark.spec("ARBORA-FLEET-R099.2")
+@pytest.mark.spec("ARBORA-FLEET-R099.4")
+async def test_the_first_start_serves_native_cases_and_names_uncovered_agents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    mcp: FastMCP = FastMCP("first-start")
+    with caplog.at_level("WARNING", logger="arbora.usecase.prompts"):
+        controller = serve_builtin_agents(
+            mcp,
+            _catalogue(tmp_path, monkeypatch),
+            lambda: (),
+            offered_builtins=lambda: {"fleet-ops"},
+        )
+    assert await _listed(mcp) == {"usecase/native-check"}
+    uncovered = controller.uncovered_agents()
+    assert uncovered
+    assert "builtin-fleet-ops" not in uncovered
+    assert all(f"arbora/prompts/{stem}" in caplog.text for stem in uncovered)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.4")
