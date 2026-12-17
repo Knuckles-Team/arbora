@@ -22,6 +22,7 @@ from tests.api.test_finance_import_served import (
     sdk,
 )
 from tests.api.test_finance_receipts_list import VIEWS
+from tests.finance import _venue_declared as venue
 from tests.mcp_server._read_port_double import FakeReadPort
 from tests.test_served_operation_api import _value, served  # noqa: F401
 
@@ -101,6 +102,7 @@ def composed(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Sink, Nodes, list[An
             "finance_read_port": FakeReadPort(),
             "finance_import_source": Source(),
             "finance_activity_sink": sink,
+            "fleet_declarations": venue.declarations(),
         },
     )
     monkeypatch.setattr(imp, "engine_send", nodes.send)

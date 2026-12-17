@@ -15,7 +15,6 @@ to the configured default channel:
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -23,7 +22,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from arbora.api.domain.fleet.fleet_tool_call import call_fleet_tool
+from arbora.api.domain.fleet.fleet_tool_call import call_capability
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.registry import AuditClass, Composite, Effect, HttpShape, OpSpec, Verb
 from arbora.core.environment import read_env
@@ -31,9 +30,8 @@ from arbora.messaging.alert_intake import emit_alerts, extract_alert_text
 
 logger = logging.getLogger(__name__)
 
-#: The fleet server and tool that post a Mattermost message.
-MATTERMOST_SERVER_SETTING = "MESSAGING_MATTERMOST_FLEET_SERVER"
-MATTERMOST_TOOL_SETTING = "MESSAGING_MATTERMOST_FLEET_TOOL"
+#: The capability whose provider posts a Mattermost message (ARBORA-FLEET-R121).
+MATTERMOST_POST_CAPABILITY = "messaging.post.mattermost"
 _MAX_TEXT = 4_000
 _MAX_ALERTS = 100
 
@@ -98,17 +96,13 @@ def _accept_alert(context: Any, params: Mapping[str, Any]) -> str:
 
 
 async def _post_to_mattermost(context: Any, channel: str, text: str) -> str:
-    """Post through the fleet's mattermost connector under the caller's authority."""
+    """Post through the fleet's provider of the Mattermost post capability, as the caller."""
     gateway = context.services.get("fleet_gateway")
     if gateway is None:
         raise _refused("UNAVAILABLE", "fleet gateway is not bound")
-    server = str(read_env(MATTERMOST_SERVER_SETTING, "mattermost-mcp"))
-    tool = str(read_env(MATTERMOST_TOOL_SETTING, "mattermost_mcp_posts"))
-    arguments = {
-        "action": "create_post",
-        "params_json": json.dumps({"channel_id": channel, "message": text}),
-    }
-    result = await call_fleet_tool(context, server, tool, arguments)
+    _binding, result = await call_capability(
+        context, MATTERMOST_POST_CAPABILITY, {"channel": channel, "text": text}
+    )
     if isinstance(result, Mapping) and (result.get("error") or result.get("isError")):
         raise _refused("UPSTREAM_FAILED", "the mattermost connector refused the post")
     post_id = result.get("id", "") if isinstance(result, Mapping) else ""

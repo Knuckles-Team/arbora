@@ -3,16 +3,16 @@
 ARBORA-OPS-R067. One served operation composes the web-ingest pipeline under the
 caller's own authority, inside one engine work item (``research_web``):
 
-1. **Search** -- ``fleet.call`` to the searxng connector yields the candidate set. It
+1. **Search** -- a provider of the ``web.search`` capability yields the candidate set. It
    is a short-lived source carrying query, engine, rank and time provenance; it is not
    ingested.
 2. **Select** -- the engine decides which candidates to fetch (``SelectWebPages``,
    MEDULLA-DECISION-ENGINE-R802.3). Arbora computes no ranking and no de-duplication.
-3. **Fetch** -- ``fleet.call`` to the webarchiver connector (``web_extract``), which
-   enforces robots.txt, rate, size and content-type policy. ArchiveBox is the secondary
-   backend: selectable with ``backend="archivebox"`` and the automatic fallback when
-   webarchiver fails on a URL. Each call is first admitted by the engine's conformance
-   evidence for the connector (ARBORA-OPS-R067.10).
+3. **Fetch** -- a provider of the ``web.extract`` capability, which enforces robots.txt,
+   rate, size and content-type policy. Another provider is selectable with ``backend``
+   (its server id) and is the automatic fallback when the first fails on a URL. Each call
+   is first admitted by the engine's conformance evidence for the connector
+   (ARBORA-OPS-R067.10).
 4. **Ingest** -- each page is committed through ``SourceIngest`` as a Document with
    provenance (query, rank, engine, backend, fetch time).
 5. **Enrich** -- the engine splits, embeds and links each Document (``EnrichDocument``,
@@ -34,7 +34,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
@@ -51,15 +51,14 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.capability_binding import Binding
 
 logger = logging.getLogger(__name__)
 
-SEARCH_SERVER = "searxng-mcp"
-SEARCH_TOOL = "web_search"
-WEBARCHIVER_SERVER = "webarchiver-mcp"
-#: The SDK web-source contract tool both backends serve.
-WEB_EXTRACT = "web_extract"
-ARCHIVEBOX_SERVER = "archivebox-mcp"
+#: The capabilities this operation asks the fleet for (ARBORA-FLEET-R121). Core
+#: code names no connector: whichever admitted connectors declare them serve it.
+SEARCH_CAPABILITY = "web.search"
+EXTRACT_CAPABILITY = "web.extract"
 
 #: The SourceIngest streams pages and chunks are committed under. Each record
 #: is bound to the fleet connector that fetched it. The Document and Chunk
@@ -72,30 +71,26 @@ PAGE_STREAM = "web_page"
 WORK_ITEM_KIND = "research_web"
 #: The caller scope the operation's writes need; checked again before any engine effect.
 INGEST_SCOPE = "ingest:write"
-BACKEND_SERVERS = MappingProxyType(
-    {"webarchiver": WEBARCHIVER_SERVER, "archivebox": ARCHIVEBOX_SERVER}
-)
 
 _TRACKING_PARAMS = re.compile(r"^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$")
 
 
-#: webarchiver failures that are retried once through ArchiveBox; every other
-#: refusal (robots_disallowed, policy_refused, egress_denied, ...) is final.
+#: Failures retried once through another provider of the capability; every
+#: other refusal (robots_disallowed, policy_refused, egress_denied, ...) is final.
 FALLBACK_REASONS = frozenset({"upstream_failed", "unreachable", "timeout"})
 #: The bound on one backend's ``web_extract`` call (ARBORA-OPS-R067.9). A
 #: backend that does not answer in time is a ``timeout`` failure, never a hang.
 PAGE_TIMEOUT_S = 30.0
-#: The other backend tried once after a fallback-eligible failure.
-_FALLBACK_BACKEND = MappingProxyType(
-    {"webarchiver": "archivebox", "archivebox": "webarchiver"}
-)
 
 
 class ResearchWebParams(Params):
     query: str | None = Field(default=None, min_length=1, max_length=512)
     urls: tuple[str, ...] = Field(default=(), max_length=32)
     max_pages: int = Field(default=5, ge=1, le=32)
-    backend: Literal["webarchiver", "archivebox"] = "webarchiver"
+    #: A provider of ``web.extract`` to fetch through first; absent, the best one.
+    backend: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    )
     freshness_window_s: int = Field(default=86_400, ge=0, le=31_536_000)
     deadline_s: int = Field(default=60, ge=1, le=300)
 
@@ -275,38 +270,40 @@ def _is_error(value: Any) -> str:
     return ""
 
 
-async def _admitted_extract(fleet: FleetCaller, server: str, url: str) -> Any:
-    """One ``web_extract`` call, after the engine's conformance evidence admits it."""
+async def _admitted_extract(fleet: FleetCaller, binding: Binding, url: str) -> Any:
+    """One extract call, after the engine's conformance evidence admits the provider."""
     from arbora.api.domain.fleet.conformance import require_current_evidence
 
-    await require_current_evidence(fleet.context, server)
-    return await fleet.call(server, WEB_EXTRACT, {"request": {"url": url}})
+    await require_current_evidence(fleet.context, binding.server)
+    return await fleet.call(
+        binding.server, binding.tool, binding.call_arguments({"url": url})
+    )
 
 
 async def _fetch_web_source(
     fleet: FleetCaller,
-    backend: str,
-    server: str,
+    binding: Binding,
     hit: SearchHit,
     timeout_s: float = PAGE_TIMEOUT_S,
 ) -> WebPage:
-    """One page through a connector's SDK web-source contract ``web_extract``.
+    """One page through a provider of ``web.extract`` (the SDK web-source contract).
 
     The argument is ``{"request": WebFetchRequest}``; the answer is a
     ``WebPageResult`` (``kind: page``) or a ``WebFetchRefusal`` (``kind:
     refusal``) of ``scion_sdk.ports.web_source``.
     """
+    backend = binding.server
     if timeout_s <= 0:
         raise FetchFailed(backend, "timeout")
     try:
         raw = await asyncio.wait_for(
-            _admitted_extract(fleet, server, hit.url),
+            _admitted_extract(fleet, binding, hit.url),
             timeout=timeout_s,
         )
     except OperationRefused:
         raise
     except TimeoutError as exc:
-        logger.warning("research.web %s web_extract timed out", backend)
+        logger.warning("research.web %s extract timed out", backend)
         raise FetchFailed(backend, "timeout") from exc
     except Exception as exc:  # a child that cannot answer is unreachable
         raise FetchFailed(backend, "unreachable") from exc
@@ -338,22 +335,6 @@ async def _fetch_web_source(
     )
 
 
-async def fetch_webarchiver(
-    fleet: FleetCaller, hit: SearchHit, timeout_s: float = PAGE_TIMEOUT_S
-) -> WebPage:
-    return await _fetch_web_source(
-        fleet, "webarchiver", WEBARCHIVER_SERVER, hit, timeout_s
-    )
-
-
-async def fetch_archivebox(
-    fleet: FleetCaller, hit: SearchHit, timeout_s: float = PAGE_TIMEOUT_S
-) -> WebPage:
-    return await _fetch_web_source(
-        fleet, "archivebox", ARCHIVEBOX_SERVER, hit, timeout_s
-    )
-
-
 def _clock() -> float:
     """The operation clock: the running loop's monotonic time (tests replace it)."""
     return asyncio.get_running_loop().time()
@@ -367,31 +348,51 @@ def _page_timeout(deadline: float | None) -> float:
     return min(PAGE_TIMEOUT_S, max(0.0, remaining))
 
 
+async def _extract_providers(fleet: FleetCaller, named: str | None) -> list[Binding]:
+    """The ``web.extract`` providers, the named one first; a non-provider is refused."""
+    providers = await fleet.providers(EXTRACT_CAPABILITY)
+    if named is None:
+        return providers
+    primary = [b for b in providers if b.server == named]
+    if not primary:
+        raise OperationRefused(
+            "INVALID_ARGUMENT",
+            {"field": "backend", "providers": sorted({b.server for b in providers})},
+        )
+    return primary + [b for b in providers if b.server != named]
+
+
 async def fetch_page(
     fleet: FleetCaller,
     hit: SearchHit,
     params: Mapping[str, Any],
     deadline: float | None = None,
 ) -> tuple[WebPage, str]:
-    """Fetch through the chosen backend (ARBORA-OPS-R067.3).
+    """Fetch through a provider of ``web.extract`` (ARBORA-OPS-R067.3, ARBORA-FLEET-R121).
 
-    webarchiver is primary. A page the chosen backend fails on upstream
-    (unreachable, a ``web_extract`` call past ``PAGE_TIMEOUT_S``, HTTP or
-    render failure) is fetched once more through the other backend; a policy
-    refusal such as ``robots_disallowed`` is final and never retried. Every
-    call is bounded by the page timeout and the operation deadline
-    (ARBORA-OPS-R067.9).
+    The named ``backend`` (a provider's server id), else the best provider, is
+    primary. A page it fails on upstream (unreachable, an extract call past
+    ``PAGE_TIMEOUT_S``, HTTP or render failure) is fetched once more through
+    the next provider; a policy refusal such as ``robots_disallowed`` is final
+    and never retried. Every call is bounded by the page timeout and the
+    operation deadline (ARBORA-OPS-R067.9).
     """
-    fetchers = {"webarchiver": fetch_webarchiver, "archivebox": fetch_archivebox}
-    chosen = str(params["backend"])
+    providers = await _extract_providers(fleet, params.get("backend"))
     try:
-        return await fetchers[chosen](fleet, hit, _page_timeout(deadline)), ""
+        return await _fetch_web_source(
+            fleet, providers[0], hit, _page_timeout(deadline)
+        ), ""
     except FetchFailed as failed:
-        if failed.reason not in FALLBACK_REASONS:
-            raise
-        other = _FALLBACK_BACKEND[chosen]
-        page = await fetchers[other](fleet, hit, _page_timeout(deadline))
+        other = _fallback_provider(failed, providers[1:])
+        page = await _fetch_web_source(fleet, other, hit, _page_timeout(deadline))
         return page, failed.reason
+
+
+def _fallback_provider(failed: FetchFailed, others: Sequence[Binding]) -> Binding:
+    """The next provider for an upstream failure; a policy refusal is final."""
+    if failed.reason not in FALLBACK_REASONS or not others:
+        raise failed
+    return others[0]
 
 
 # ------------------------------------------------------------ ingest / enrich
@@ -420,7 +421,7 @@ class SourceIngestWriter:
         affected = relationships = 0
         for backend in sorted({doc.page.backend for doc in documents}):
             batch = [doc for doc in documents if doc.page.backend == backend]
-            connector = BACKEND_SERVERS[backend]
+            connector = backend
             _require_declared_mappings(self.declarations, connector)
             digest, revision = _resolve_ingest_contract(self.declarations, connector)
             records = [_page_document(Document, doc) for doc in batch]
@@ -699,8 +700,6 @@ def _work_item_key(tenant: str, subject: str, freshness_window_s: int) -> str:
 
 def _research_precheck(context: Any, params: Mapping[str, Any]) -> None:
     """Refuse before any search, fetch or ingest (ARBORA-OPS-R067.4, R067.5)."""
-    if params.get("backend", "webarchiver") not in BACKEND_SERVERS:
-        raise OperationRefused("INVALID_ARGUMENT", {"field": "backend"})
     if INGEST_SCOPE not in set(context.caller.effective_scopes):
         raise OperationRefused("SCOPE_REQUIRED", {"missing": INGEST_SCOPE})
     if context.client is None:
@@ -827,21 +826,29 @@ def _document_entry(doc: IngestedDocument) -> dict[str, Any]:
     }
 
 
+async def _candidates(
+    fleet: FleetCaller, params: Mapping[str, Any], query: str
+) -> tuple[Binding | None, list[SearchHit]]:
+    """The given URLs, or the hits of the best ``web.search`` provider."""
+    if params.get("urls"):
+        return None, url_hits(params["urls"])
+    searched_by, raw = await fleet.call_capability(SEARCH_CAPABILITY, {"query": query})
+    return searched_by, search_hits(raw)
+
+
 async def handle_research_web(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Search, select (engine), fetch, ingest and enrich (engine); return cited Documents."""
     _research_precheck(context, params)
     fleet = FleetCaller(context)
+    # A backend that is no provider is refused before any search, fetch or ingest.
+    await _extract_providers(fleet, params.get("backend"))
     enrich: EgEnrich = context.services.get("eg_enrich") or EngineEnrich(context)
     query = params.get("query") or ""
     subject = query or " ".join(params["urls"])
     searched_at = _now()
-    if params.get("urls"):
-        candidates = url_hits(params["urls"])
-    else:
-        raw = await fleet.call(SEARCH_SERVER, SEARCH_TOOL, {"query": query})
-        candidates = search_hits(raw)
+    searched_by, candidates = await _candidates(fleet, params, query)
     engine, item_id, claim = await _open_work_item(
         context,
         _work_item_key(
@@ -889,7 +896,7 @@ async def handle_research_web(
             "state": state,
             "query": query,
             "search": {
-                "server": SEARCH_SERVER,
+                "server": searched_by.server if searched_by else "",
                 "searched_at": searched_at,
                 "results": len(candidates),
             },

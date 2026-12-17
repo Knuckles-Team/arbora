@@ -57,7 +57,7 @@ from arbora.api.errors import not_served
 # a named MCP server's tool once, synchronously, decoded) is the SAME primitive the
 # governed ``fleet.write_record`` ontology Action uses
 # (``meristem/knowledge_graph/actions/fleet_writeback.py``) — reused here,
-# not reinvented, so ``graph_mine_deep`` reaches data-science-mcp exactly like every
+# not reinvented, so ``graph_mine_deep`` reaches the deep-training provider exactly like every
 # other fleet-delegation call site. Neither module imports torch/transformers.
 from arbora.mcp_server.backing.tools.deep_tools import register_deep_tools
 from arbora.mcp_server.backing.tools.engine_surface_common import (

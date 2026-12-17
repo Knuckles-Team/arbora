@@ -15,6 +15,7 @@ from arbora.finance.wallet_port import (
     reservation_id,
 )
 from arbora.mcp_server.served_finance import _with_finance_change_ports
+from tests.finance import _venue_declared as venue_declared
 
 PROJECTION = {
     "tenant_id": "t1",
@@ -134,7 +135,7 @@ async def test_the_change_door_cancels_an_owned_order_and_refuses_what_the_venue
         async def account_binding(self, _c: Any, _t: str) -> str:
             return "acct-1"
 
-    context = SimpleNamespace(services={"finance_read_port": Reads()})
+    context = venue_declared.context(finance_read_port=Reads())
     change = {
         "tenant_id": "t1",
         "account_id": "acct-1",

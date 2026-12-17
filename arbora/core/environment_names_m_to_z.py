@@ -400,22 +400,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "MESSAGING_MATTERMOST_FLEET_SERVER",
-        "string",
-        "mattermost-mcp",
-        "ARBORA-IDENTITY-R026.8",
-        ("arbora.api.ops.messaging",),
-        False,
-    ),
-    (
-        "MESSAGING_MATTERMOST_FLEET_TOOL",
-        "string",
-        "mattermost_mcp_posts",
-        "ARBORA-IDENTITY-R026.8",
-        ("arbora.api.ops.messaging",),
-        False,
-    ),
-    (
         "MESSAGING_SENDER_PRINCIPALS",
         "string",
         "",

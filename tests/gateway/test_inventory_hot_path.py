@@ -19,6 +19,7 @@ import pytest
 
 from tests import test_served_operation_api
 from tests.api._served_support import McpAsk, person, route_methods
+from tests.inventory import _declared
 from tests.inventory._doubles import MACHINE_DOUBLES
 from tests.inventory._world import HOSTS_YAML
 from tests.test_served_operation_api import _call, _value
@@ -110,6 +111,7 @@ def _capturing(
         bindings = dict(kwargs.get("bindings") or {})
         if gateway is not None:
             bindings["fleet_gateway"] = gateway
+            bindings["fleet_declarations"] = _declared.declarations()
         kwargs["bindings"] = bindings
         captured["invocation"] = compose(**kwargs)
         return captured["invocation"]

@@ -10,15 +10,18 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from arbora.core.capability_binding import Binding
 from arbora.inventory.records import digest_of
 from arbora.inventory.refusal import InventoryRefused
 from arbora.inventory.snapshot import InventoryBundle, ProbeRecord, sorted_probes
 
 logger = logging.getLogger(__name__)
-SYSTEM_SERVER, SYSTEM_TOOL = "tunnel-manager-mcp", "tm_system_get_hardware"
-MANAGEMENT_SERVER, MANAGEMENT_TOOL = "fan-manager-mcp", "fan_manager_ipmi_inventory"
-ORCHESTRATOR_SERVER = "container-manager-mcp"
-ORCHESTRATOR_TOOLS = ("cm_swarm_operations", "cm_k8s_cluster")
+#: The capabilities a probe asks the fleet for (ARBORA-FLEET-R121). Core code names no
+#: connector: the connector that declares one serves it. The core argument names are
+#: ``address`` and ``credential_ref``; the declaration maps them onto the tool's own.
+SYSTEM_CAPABILITY = "host.hardware"
+MANAGEMENT_CAPABILITY = "host.management_inventory"
+ORCHESTRATOR_CAPABILITIES = ("cluster.swarm.membership", "cluster.k8s.membership")
 
 __all__ = [
     "ManagementProbe",
@@ -182,7 +185,7 @@ def payload_model(kind: str) -> type[BaseModel]:
 class Fleet(Protocol):
     async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any: ...
 
-    async def server_present(self, server: str) -> bool: ...
+    async def providers(self, capability: str) -> list[Binding]: ...
 
 
 def _data(result: Any) -> dict[str, Any]:
@@ -209,12 +212,14 @@ async def _probe(
     fleet: Fleet,
     kind: str,
     host: str | None,
-    server: str,
-    tool: str,
+    binding: Binding,
     arguments: dict[str, Any],
 ) -> ProbeRecord | None:
+    server, tool = binding.server, binding.tool
     try:
-        payload = _data(await fleet.call(server, tool, arguments))
+        payload = _data(
+            await fleet.call(server, tool, binding.call_arguments(arguments))
+        )
     except Exception as failed:
         if isinstance(getattr(failed, "code", None), str):
             raise  # a typed refusal (scope, gateway) is not a transport failure
@@ -243,25 +248,32 @@ async def _probe(
     )
 
 
-_PROBE_SERVERS: Mapping[str, str] = MappingProxyType(
+_PROBE_CAPABILITIES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
-        "system": SYSTEM_SERVER,
-        "management": MANAGEMENT_SERVER,
-        "orchestrator": ORCHESTRATOR_SERVER,
+        "system": (SYSTEM_CAPABILITY,),
+        "management": (MANAGEMENT_CAPABILITY,),
+        "orchestrator": ORCHESTRATOR_CAPABILITIES,
     }
 )
 
 
-async def _require_servers(fleet: Fleet, wanted: set[str]) -> None:
-    """Every selected kind's connector is served before any call is made."""
+async def _bind_probes(fleet: Fleet, wanted: set[str]) -> dict[str, Binding]:
+    """Every selected kind's capability is provided before any call is made.
+
+    A capability nobody declares is the typed ``CAPABILITY_UNAVAILABLE``.
+    """
+    bound: dict[str, Binding] = {}
     for kind in sorted(wanted):
-        server = _PROBE_SERVERS[kind]
-        if not await fleet.server_present(server):
-            raise InventoryRefused("CONNECTOR_MISSING", {"server": server})
+        for capability in _PROBE_CAPABILITIES[kind]:
+            bound[capability] = (await fleet.providers(capability))[0]
+    return bound
 
 
 async def _host_probes(
-    fleet: Fleet, host: Mapping[str, Any], wanted: set[str]
+    fleet: Fleet,
+    host: Mapping[str, Any],
+    wanted: set[str],
+    bound: Mapping[str, Binding],
 ) -> list[ProbeRecord | None]:
     """The host's own system and management probes, each only when its inputs exist."""
     name = host["name"]
@@ -273,9 +285,8 @@ async def _host_probes(
                 fleet,
                 "system",
                 name,
-                SYSTEM_SERVER,
-                SYSTEM_TOOL,
-                {"remote_host": host["addresses"][0], "credential_ref": creds["ssh"]},
+                bound[SYSTEM_CAPABILITY],
+                {"address": host["addresses"][0], "credential_ref": creds["ssh"]},
             )
         )
     if (
@@ -288,10 +299,9 @@ async def _host_probes(
                 fleet,
                 "management",
                 name,
-                MANAGEMENT_SERVER,
-                MANAGEMENT_TOOL,
+                bound[MANAGEMENT_CAPABILITY],
                 {
-                    "host": host["management_address"],
+                    "address": host["management_address"],
                     "credential_ref": creds["management"],
                 },
             )
@@ -299,18 +309,13 @@ async def _host_probes(
     return found
 
 
-async def _orchestrator_records(fleet: Fleet) -> list[ProbeRecord]:
+async def _orchestrator_records(
+    fleet: Fleet, bound: Mapping[str, Binding]
+) -> list[ProbeRecord]:
     """The cluster-level membership probes, once each."""
     records: list[ProbeRecord] = []
-    for tool in ORCHESTRATOR_TOOLS:
-        record = await _probe(
-            fleet,
-            "orchestrator",
-            None,
-            ORCHESTRATOR_SERVER,
-            tool,
-            {"action": "membership"},
-        )
+    for capability in ORCHESTRATOR_CAPABILITIES:
+        record = await _probe(fleet, "orchestrator", None, bound[capability], {})
         if record is not None:
             records.append(record)
     return records
@@ -327,12 +332,12 @@ async def collect_bundle(
 ) -> InventoryBundle:
     """Collect the selected probes one at a time, in sorted host order."""
     wanted = set(probes)
-    await _require_servers(fleet, wanted)
+    bound = await _bind_probes(fleet, wanted)
     records: list[ProbeRecord] = []
     unreachable: list[str] = []
     for host in sorted(hosts, key=lambda h: h["name"]):
         name = host["name"]
-        for record in await _host_probes(fleet, host, wanted):
+        for record in await _host_probes(fleet, host, wanted, bound):
             if record is None:
                 continue
             records.append(record)
@@ -341,7 +346,7 @@ async def collect_bundle(
     if unreachable and not allow_unreachable:
         raise InventoryRefused("HOST_UNREACHABLE", {"hosts": sorted(set(unreachable))})
     if "orchestrator" in wanted:
-        records.extend(await _orchestrator_records(fleet))
+        records.extend(await _orchestrator_records(fleet, bound))
     return InventoryBundle(
         collected_at=now(),
         hosts_digest=hosts_digest,

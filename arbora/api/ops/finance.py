@@ -20,9 +20,11 @@ from pydantic import Field, field_validator
 
 from arbora.api.domain.finance import guides, read_models
 from arbora.api.domain.finance.fleet_read_port import ReadRequest
+from arbora.api.domain.finance.venue_capabilities import GUIDE, ORDERS, PORTFOLIO
+from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
-from arbora.api.ops.nested_invoke import invoke_registered
+from arbora.api.ops.nested_invoke import invoke_capability, invoke_registered
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -36,11 +38,9 @@ from arbora.api.registry import (
     SubjectSource,
     Verb,
 )
+from arbora.core.capability_binding import Binding
 
 #: The venue connector server and its tools, reached through ``fleet.call``.
-VENUE_SERVER = "emerald-exchange"
-ORDERS_TOOL = "emerald_orders"
-PORTFOLIO_TOOL = "emerald_portfolio"
 READ_SCOPE = "finance:read"
 PAPER_SCOPE = "finance:propose-order"
 #: Replay owner of the paper order: the effect journal settles it once per request.
@@ -163,12 +163,18 @@ class FinanceReply(Params):
 
 
 async def venue_call(
-    context: Any, tool: str, arguments: dict[str, Any]
+    context: Any, capability: str, arguments: dict[str, Any]
 ) -> dict[str, Any]:
-    reply = await invoke_registered(
-        context,
-        "fleet.call",
-        {"server": VENUE_SERVER, "tool": tool, "arguments": arguments},
+    """The venue's answer to one capability call (ARBORA-FLEET-R121)."""
+    return (await venue_call_bound(context, capability, arguments))[1]
+
+
+async def venue_call_bound(
+    context: Any, capability: str, arguments: dict[str, Any]
+) -> tuple[Binding, dict[str, Any]]:
+    """The provider that answered and its answer, as an object."""
+    binding, reply = await invoke_capability(
+        context, capability, arguments, invoke_registered
     )
     value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
     if isinstance(value, str):
@@ -180,16 +186,16 @@ async def venue_call(
         value = {"items": value}
     if not isinstance(value, Mapping) or set(value) == {"error"}:
         raise OperationRefused(
-            "UNAVAILABLE", {"reason": f"the venue did not answer {tool}"}
+            "UNAVAILABLE", {"reason": f"the venue did not answer {capability}"}
         )
-    return dict(value)
+    return binding, dict(value)
 
 
 async def handle_positions_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """The open positions of one owned account."""
-    answer = await venue_call(context, PORTFOLIO_TOOL, {"action": "positions"})
+    answer = await venue_call(context, PORTFOLIO, {"action": "positions"})
     return {"value": {"account_id": params["account_id"], **answer}}
 
 
@@ -207,7 +213,7 @@ async def handle_orders_paper_submit(
         "order_type": params.get("order_type", "market"),
         "limit_price": params.get("limit_price", 0.0),
     }
-    answer = await venue_call(context, ORDERS_TOOL, arguments)
+    answer = await venue_call(context, ORDERS, arguments)
     return {"value": {"account_id": params["account_id"], **answer}}
 
 
@@ -435,10 +441,11 @@ async def handle_guide_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """The finance guide's revision header and body digest, from the venue's skill resource."""
+    binding = (await capability_providers(context, GUIDE))[0]
     resource = await invoke_registered(
         context,
         "fleet.resources.read",
-        {"server": guides.GUIDE_SERVER, "uri": guides.GUIDE_URI},
+        {"server": binding.server, "uri": binding.uri},
     )
     return guides.project_guide(resource)
 

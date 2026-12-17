@@ -75,10 +75,26 @@ class Declarations:
         with self._lock:
             self._deployed[connector] = deployed
 
+    def forget(self, connector: str) -> None:
+        """Drop everything held for a removed connector: its declaration and its pack.
+
+        ARBORA-FLEET-R123. Nothing else is touched, so the other connectors keep
+        serving; a capability only that connector provided answers the typed
+        ``NO_PROVIDER`` from then on.
+        """
+        with self._lock:
+            self._declarations.pop(connector, None)
+            self._deployed.pop(connector, None)
+
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""
         with self._lock:
             return self._deployed.get(connector)
+
+    def connectors(self) -> tuple[str, ...]:
+        """The connectors whose declaration is held now, by name."""
+        with self._lock:
+            return tuple(sorted(self._declarations))
 
     def declaration_of(self, connector: str) -> Mapping[str, Any] | None:
         with self._lock:

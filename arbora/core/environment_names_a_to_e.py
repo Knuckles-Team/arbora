@@ -216,14 +216,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "ARBORA_CONTAINER_MANAGER_FLEET_SERVER",
-        "string",
-        "container-manager-mcp",
-        "ARBORA-FLEET-R024.12",
-        ("arbora.fleet.scaling.fleet_actuator",),
-        False,
-    ),
-    (
         "ARBORA_CURATOR_TICK_S",
         "string",
         "300",
