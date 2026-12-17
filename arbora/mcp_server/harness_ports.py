@@ -26,6 +26,12 @@ def shaped_run_plan(plan: Any, owner: Any) -> Any:
     return plan_with_system_prompt(plan, owner)  # ARBORA-FLEET-R040.4
 
 
+def _model_slots(services: Any) -> Any:
+    """The inference gateway slots the capacity composition bound, or ``None`` without them."""
+    runtime = getattr(services, "runtime", None)
+    return (getattr(runtime, "bindings", None) or {}).get("model_slots")
+
+
 def build_host_ports(
     host: HostContext,
     *,
@@ -51,6 +57,7 @@ def build_host_ports(
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
+    from arbora.fleet.gated_model import gated_models
     from arbora.pin_lag.meristem import emit_run_event
 
     slot = host.runs.ports
@@ -70,7 +77,9 @@ def build_host_ports(
     )
     base: dict[str, Any] = {
         "decide": partial(decide_run, config=host.config, shape_plan=shaped_run_plan),
-        "models": partial(resolve_model, config=host.config),
+        "models": gated_models(
+            partial(resolve_model, config=host.config), _model_slots(services)
+        ),
         "scaffold_publication": publication_scope,
         "native": NativeToolsetProvider(
             available_tools=partial(harness_host.available_tools, host.caches.tools),

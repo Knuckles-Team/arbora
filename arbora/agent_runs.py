@@ -59,6 +59,7 @@ __all__ = [
     "keep_plan",
     "record_run_event",
     "native_run_scope",
+    "model_entry",
     "resolve_model",
     "run_config",
 ]
@@ -423,6 +424,12 @@ def decide_run(
             resolve_model=resolve_model,
         )
     return plan
+
+
+def model_entry(model_id: str, *, config: RuntimeConfig) -> Mapping[str, Any] | None:
+    """The registry entry of ``model_id``, or ``None`` when it names no registry endpoint."""
+    entry = (_registry(config).get("models") or {}).get(model_id)
+    return entry if isinstance(entry, Mapping) else None
 
 
 def resolve_model(model_id: str, *, config: RuntimeConfig) -> Any:

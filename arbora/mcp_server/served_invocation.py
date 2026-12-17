@@ -374,6 +374,7 @@ def _with_capacity(
     graph: str,
     connect_context: Callable[[str], Any],
     session: Callable[[], Any],
+    config: RuntimeConfig,
 ) -> tuple[Mapping[str, Any], Callable[[], Coroutine[Any, Any, Any]]]:
     """Bind the throttle controller, its limiter and the engine verdict sender.
 
@@ -406,8 +407,37 @@ def _with_capacity(
         feature_schema=tenant_pin,
         principal=lambda: str(session().actor.actor_id),
     )
+    from arbora.agent_runs import model_entry
+    from arbora.fleet.capacity_binding import model_capacity_ask
+    from arbora.fleet.model_slots import ModelObservations, declared_bounds
+
+    observations = ModelObservations()
+
+    async def model_ask(endpoint: str) -> Any:
+        """One engine ``model_capacity`` question for one configured endpoint (R752)."""
+        tenant = str(session().tenant)
+
+        async def decide(request: dict[str, Any]) -> Any:
+            return await send("Decide", {"request": request}, tenant)
+
+        async def observed(name: str) -> Any:
+            bounds = declared_bounds(
+                model_entry(name, config=config),
+                now_ms=observations.clock_ms(),
+            )
+            return observations.recorded(name), bounds
+
+        return await model_capacity_ask(
+            decide, observed, tenant=tenant, feature_schema=tenant_pin(tenant)
+        )(endpoint)
+
     capacity_bindings, capacity_startup = with_capacity(
-        {"capacity_ask": ask, **bindings},
+        {
+            "capacity_ask": ask,
+            "model_capacity_ask": model_ask,
+            "model_observations": observations,
+            **bindings,
+        },
         send,
         aimd_section=read_env("ARBORA_CAPACITY_AIMD"),
     )
@@ -771,7 +801,7 @@ def compose_served_invocation(
         if loop_startup is not None:
             thread_starters.append(loop_startup)
         bindings, capacity_startup = _with_capacity(
-            bindings, pool, graph, connect_context, session
+            bindings, pool, graph, connect_context, session, config
         )
         process_startup = _chained_startup(process_startup, capacity_startup)
         bindings, drain_startup = _with_observer_drain(
