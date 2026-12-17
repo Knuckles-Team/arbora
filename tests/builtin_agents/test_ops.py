@@ -9,7 +9,7 @@ from arbora.api.ops import builtin_agents
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Effect
 from arbora.security.operation_result import OpError
-from tests.api.test_agent_library_ops import _context
+from tests.builtin_agents.providers import context_providing as _context
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R005")
 

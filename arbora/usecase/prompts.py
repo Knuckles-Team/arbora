@@ -1,38 +1,47 @@
-"""The catalogue's questions served as native fastmcp prompts (ARBORA-FLEET-R099).
+"""The catalogue's use cases served as native fastmcp prompts (ARBORA-FLEET-R099).
 
-Each question becomes a native prompt named ``usecase/<question-id>`` in the
+Each use case becomes a native prompt named ``usecase/<id>`` in the
 ARBORA-FLEET-R044.2 shape: a title, tags, and ``_meta`` under
-``team.knuckles/usecase`` carrying the id, class, required connectors, agent
-prompts, hop graph and approval steps (ARBORA-FLEET-R099.1). ``prompts/get``
-returns the directive that drives the named agent prompts through the hop graph
-and stops at each approval step.
+``team.knuckles/usecase`` carrying the id, availability, required connectors with
+their minimum versions, agent ids, the step graph and the compiled run phases
+(ARBORA-FLEET-R099.1). ``prompts/get`` returns the directive that drives a real
+run: the agents named by the case, through arbora's served ``agents.plan_run``
+(ARBORA-FLEET-R100), independent steps at once, one phase per approval, the
+answer in the catalogue's form.
 
-Questions with no required connector are listed from the first start of a fresh
-install (ARBORA-FLEET-R099.2). A connector question is listed only when every
-connector it requires is admitted to the multiplexer; onboarding a connector
-adds the questions it completes, removal withdraws the questions that need it,
-and each change sends the prompts list-changed notification
-(ARBORA-FLEET-R099.3). The controller adds no agent the catalogue does not
-name (``contracts/usecase-agent-coverage.md``).
+What is served, and when (ARBORA-FLEET-R099.2, R099.3, R101):
+
+- ``planned`` cases are never served.
+- A case that needs no connector is served from the first start.
+- A connector case is served when every connector it requires is admitted and
+  its agents exist; a ``next_release`` case additionally only when every
+  connector's running version satisfies its minimum version.
+- An arbora built-in agent a case names counts only while the built-in is
+  offered, that is while its capabilities have providers.
+- Onboarding a connector adds the cases it completes, removal withdraws the
+  cases that need it, and each change sends the prompts list-changed
+  notification.
 """
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any
 
 from fastmcp.prompts import Prompt
+from packaging.version import InvalidVersion, Version
 
 from arbora.usecase.catalogue import (
     ARBORA_OWNER,
+    UsecaseCase,
     UsecaseCatalogue,
-    UsecaseQuestion,
     uncovered_builtin_agents,
 )
-from arbora.usecase.hop_graph import UsecaseHopGraph, hop_graph_for
+from arbora.usecase.plan import compile_run
+from arbora.usecase.step_graph import step_graph_for
 
 logger = logging.getLogger(__name__)
 
@@ -43,177 +52,166 @@ __all__ = [
     "UsecasePromptController",
     "build_usecase_prompt",
     "render_usecase_directive",
+    "serve_builtin_agents",
+    "servable",
     "usecase_prompt_name",
 ]
 
-#: The reverse-DNS ``_meta`` key carrying a use-case prompt's contract
-#: (the ARBORA-FLEET-R044.2 pattern, under this prompt family's own key).
+#: The reverse-DNS ``_meta`` key carrying a use-case prompt's contract.
 USECASE_META_KEY = "team.knuckles/usecase"
 
-#: Every served prompt of this family is named ``usecase/<question-id>``.
+#: Every served prompt of this family is named ``usecase/<id>``.
 USECASE_PROMPT_PREFIX = "usecase/"
 
-_JOIN_READS = MappingProxyType(
-    {
-        "EXISTS": "connected",
-        "INFERRABLE": "inferred",
-        "MISSING": "Not connected yet",
-    }
-)
+#: The built-in agent prompts are ``builtin-<agent id>`` under arbora.
+_BUILTIN_PREFIX = "builtin-"
 
 
-def usecase_prompt_name(question_id: str) -> str:
-    """The prompt name of one question (ARBORA-FLEET-R099.1)."""
-    return f"{USECASE_PROMPT_PREFIX}{question_id}"
+def usecase_prompt_name(case_id: str) -> str:
+    """The prompt name of one case (ARBORA-FLEET-R099.1)."""
+    return f"{USECASE_PROMPT_PREFIX}{case_id}"
 
 
-def _approval_step_text(action: Any) -> str:
-    if isinstance(action, str):
-        return action
-    if isinstance(action, dict):
-        parts = []
-        for key in ("action", "name", "step", "description", "approval"):
-            value = action.get(key)
-            if isinstance(value, str) and value.strip():
-                parts.append(value.strip())
-                break
-        gate = action.get("approval")
-        if isinstance(gate, str) and gate.strip() and gate.strip() not in parts:
-            parts.append(f"approval: {gate.strip()}")
-        return " · ".join(parts) if parts else str(action)
-    return str(action)
+def _satisfies(running: str | None, minimum: str) -> bool:
+    if not minimum:
+        return False
+    try:
+        return running is not None and Version(running) >= Version(minimum)
+    except InvalidVersion:
+        return False
 
 
-def _directive_opening(question: UsecaseQuestion) -> list[str]:
-    lines = [
-        question.title or question.id,
-        "",
-        question.question or f"Run use case {question.id}.",
-        "",
-    ]
-    if question.role:
-        lines += [f"Who asks: {question.role}.", ""]
-    return lines
+def _builtins_offered(case: UsecaseCase, offered: frozenset[str] | None) -> bool:
+    if offered is None:
+        return True
+    stems = (agent.rsplit("/", 1)[1] for agent in case.agent_refs(ARBORA_OWNER))
+    return all(
+        stem.removeprefix(_BUILTIN_PREFIX) in offered
+        for stem in stems
+        if stem.startswith(_BUILTIN_PREFIX)
+    )
 
 
-def _directive_agents(question: UsecaseQuestion) -> list[str]:
-    if not question.agents:
+def _versions_satisfy(case: UsecaseCase, versions: Mapping[str, str]) -> bool:
+    if case.availability != "next_release":
+        return True
+    return all(_satisfies(versions.get(c.id), c.min_version) for c in case.connectors)
+
+
+def servable(
+    case: UsecaseCase,
+    admitted: frozenset[str],
+    versions: Mapping[str, str],
+    offered_builtins: frozenset[str] | None,
+) -> bool:
+    """True when this case may be served now (ARBORA-FLEET-R099.2, R099.3, R101)."""
+    return (
+        case.availability != "planned"
+        and all(connector in admitted for connector in case.connector_ids)
+        and _versions_satisfy(case, versions)
+        and _builtins_offered(case, offered_builtins)
+    )
+
+
+def _directive_inputs(run: dict[str, Any]) -> list[str]:
+    if not run["inputs"]:
         return []
+    lines = ["Ask the person first, and do not guess:"]
+    for item in run["inputs"]:
+        where = f"{item['from']} {item['ref']}".strip()
+        lines.append(f"- {item['label'] or item['step']} (comes from: {where})")
+    return [*lines, ""]
+
+
+def _directive_phase(phase: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if phase["approvals"]:
+        lines += [
+            "Approval first. For each change below call `act` on `fleet.call` with the "
+            "server and tool shown; arbora previews it and returns a `plan_ref`. "
+            "Resubmit with `execute=true` only after the person approved:"
+        ]
+        lines += [
+            f"- {a['label'] or a['step']}: {a['call']['server']}/{a['call']['tool']} "
+            f"(who approves: {a['who'] or 'the person'})"
+            for a in phase["approvals"]
+        ]
     return [
-        "Run it with these agents (each is a served prompt):",
-        *(f"- {agent}" for agent in question.agents),
-        "",
-        "Ask each agent through its own prompt; an agent this catalogue does",
-        "not name is not yours to invent.",
+        *lines,
+        f"Phase {phase['phase']} request:",
+        json.dumps(phase["request"], sort_keys=True),
         "",
     ]
 
 
-def _directive_stages(question: UsecaseQuestion, graph: UsecaseHopGraph) -> list[str]:
-    lines = [
-        f"Drive the hops in dependency order ({len(graph.stages)} parallel stages,"
-        f" critical path {graph.critical_path_length} hops):"
-    ]
-    for stage_number, stage in enumerate(graph.stages, start=1):
-        rendered = ", ".join(
-            f"{node} ({question.hops[int(node.removeprefix('hop-')) - 1].node})"
-            for node in stage
-        )
-        lines.append(f"- Stage {stage_number}: {rendered}")
-    lines += [
-        "A hop starts only after every hop it depends on has finished.",
-        "",
-    ]
-    return lines
-
-
-def _directive_joins(question: UsecaseQuestion) -> list[str]:
-    connected: list[str] = []
-    not_connected: list[str] = []
-    for position, hop in enumerate(question.hops, start=1):
-        read = _JOIN_READS.get(hop.join_state, hop.join_state or "unmarked")
-        label = f"hop {position} {hop.node} [{read}]"
-        if hop.join_ref:
-            label += f" ({hop.join_ref})"
-        if hop.join_state == "MISSING":
-            not_connected.append(label)
-        else:
-            connected.append(label)
-    lines: list[str] = []
-    if connected:
-        lines += ["Works today:", *(f"- {item}" for item in connected), ""]
-    if not_connected:
+def _opening_lines(case: UsecaseCase) -> list[str]:
+    lines = [case.title or case.id, "", case.question, ""]
+    if case.agents:
         lines += [
-            "Not connected yet (each names its proposed row in the catalogue's gap ledger):",
-            *(f"- {item}" for item in not_connected),
+            "Agents (each is a served prompt):",
+            *(f"- {a}" for a in case.agents),
             "",
         ]
     return lines
 
 
-def _directive_closing(question: UsecaseQuestion) -> list[str]:
-    lines: list[str] = []
-    if question.actions:
-        lines += [
-            "Stop at each approval step and hand it to the operator:",
-            *(f"- {_approval_step_text(action)}" for action in question.actions),
-            "",
-        ]
-    if question.competency_question is not None:
-        lines += ["Competency query:", str(question.competency_question), ""]
-    lines += [
-        "Read with `ask`, locate tools with `find`, run admitted connectors with",
-        "`act`; the agents run through the run loop. Report what the runs proved,",
-        "and report a refusal code instead of working around the door.",
-    ]
-    return lines
+def render_usecase_directive(case: UsecaseCase) -> str:
+    """The prompt text: drive the named agents through the compiled run.
 
-
-def render_usecase_directive(question: UsecaseQuestion) -> str:
-    """The prompt text: drive the agent prompts through the hop graph.
-
-    The text is derived only from the question block — never invents a name —
-    and reads the joins the way ORG-CATALOGUE-R010 does: what works today
-    first, then what is Not connected yet with its proposed row.
+    Derived only from the case; it names no agent, tool or step the catalogue
+    does not hold, and embeds each phase's exact ``agents.plan_run`` request.
     """
-    graph: UsecaseHopGraph = hop_graph_for(question)
-    parts = [
-        _directive_opening(question),
-        _directive_agents(question),
-        _directive_stages(question, graph),
-        _directive_joins(question),
-        _directive_closing(question),
+    run = compile_run(case)
+    width = step_graph_for(case).width
+    lines = _opening_lines(case) + _directive_inputs(run)
+    lines += [
+        f"Run each phase with `act` on `agents.plan_run`: {len(run['phases'])} phase(s); "
+        f"in a phase, steps that do not wait for each other run at the same time "
+        f"(up to {width} at once).",
+        "",
     ]
-    return "\n".join(line for part in parts for line in part)
+    for phase in run["phases"]:
+        lines += _directive_phase(phase)
+    lines += [
+        "Pass the earlier phase's findings to the next phase as context.",
+        "Answer in this form, and report a refusal code instead of working around the door:",
+        run["answer"],
+    ]
+    return "\n".join(lines)
 
 
-def build_usecase_prompt(question: UsecaseQuestion) -> Prompt:
-    """One question as a native prompt (the ARBORA-FLEET-R044.2 shape)."""
-    graph = hop_graph_for(question)
+def _usecase_meta(case: UsecaseCase) -> dict[str, Any]:
+    run = compile_run(case)
+    return {
+        "id": case.id,
+        "availability": case.availability,
+        "connectors": [c.model_dump() for c in case.connectors],
+        "agents": list(case.agents),
+        "step_graph": step_graph_for(case).as_task_graph(),
+        "approvals": [
+            {"step": a["step"], "who": a["who"], "call": a["call"]}
+            for p in run["phases"]
+            for a in p["approvals"]
+        ],
+        "phases": [
+            {"phase": p["phase"], "request": p["request"]} for p in run["phases"]
+        ],
+    }
+
+
+def build_usecase_prompt(case: UsecaseCase) -> Prompt:
+    """One case as a native prompt (the ARBORA-FLEET-R044.2 shape)."""
 
     def render() -> str:
-        return render_usecase_directive(question)
+        return render_usecase_directive(case)
 
-    tags = {"prompt", "usecase", question.class_}
-    meta = {
-        USECASE_META_KEY: {
-            "id": question.id,
-            "class": question.class_,
-            "required_connectors": list(question.required_connectors),
-            "agents": list(question.agents),
-            "hop_graph": graph.as_task_graph(),
-            "approval_steps": [
-                _approval_step_text(action) for action in question.actions
-            ],
-        }
-    }
     return Prompt.from_function(
         render,
-        name=usecase_prompt_name(question.id),
-        title=question.title or question.id,
-        description=question.question or f"Use case {question.id}.",
-        tags=tags,
-        meta=meta,
+        name=usecase_prompt_name(case.id),
+        title=case.title or case.id,
+        description=case.question,
+        tags={"prompt", "usecase", "native" if case.is_native else "connector"},
+        meta={USECASE_META_KEY: _usecase_meta(case)},
     )
 
 
@@ -245,10 +243,14 @@ class UsecasePromptController:
         mcp: Any,
         catalogue: UsecaseCatalogue,
         admitted_servers: Callable[[], Iterable[str]],
+        versions: Callable[[], Mapping[str, str]] = dict,
+        offered_builtins: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         self._mcp = mcp
         self._catalogue = catalogue
         self._admitted = admitted_servers
+        self._versions = versions
+        self._offered = offered_builtins
         self._served: dict[str, Prompt] = {}
 
     @property
@@ -262,16 +264,18 @@ class UsecasePromptController:
     def refresh(self) -> UsecasePromptChange:
         """Align the served prompts with the admitted set; return the change."""
         admitted = frozenset(self._admitted())
+        versions = dict(self._versions())
+        offered = None if self._offered is None else frozenset(self._offered())
         wanted = {
-            question.id
-            for question in self._catalogue.questions
-            if question.is_native or self._catalogue.unlocks_when(question, admitted)
+            case.id
+            for case in self._catalogue.cases
+            if servable(case, admitted, versions, offered)
         }
         added: list[str] = []
         withdrawn: list[str] = []
         for question_id in sorted(wanted - self._served.keys()):
-            question = self._catalogue.question(question_id)
-            prompt = build_usecase_prompt(question)
+            case = self._catalogue.case(question_id)
+            prompt = build_usecase_prompt(case)
             self._mcp.add_prompt(prompt)
             self._served[question_id] = prompt
             added.append(question_id)
@@ -326,7 +330,11 @@ class UsecasePromptController:
 
 
 def serve_builtin_agents(
-    mcp: Any, catalogue: UsecaseCatalogue, admitted: Callable[[], Iterable[str]]
+    mcp: Any,
+    catalogue: UsecaseCatalogue,
+    admitted: Callable[[], Iterable[str]],
+    versions: Callable[[], Mapping[str, str]] = dict,
+    offered_builtins: Callable[[], Iterable[str]] | None = None,
 ) -> UsecasePromptController:
     """Bind the controller and serve the native questions at once.
 
@@ -335,12 +343,14 @@ def serve_builtin_agents(
     coverage of ARBORA-FLEET-R099.4 is reported by name when the catalogue
     leaves one of arbora's own prompts without a question.
     """
-    controller = UsecasePromptController(mcp, catalogue, admitted)
+    controller = UsecasePromptController(
+        mcp, catalogue, admitted, versions, offered_builtins
+    )
     controller.refresh()
     uncovered = controller.uncovered_agents()
     if uncovered:
         logger.warning(
-            "use-case catalogue leaves built-in agents without a question: %s",
+            "use-case catalogue leaves built-in agents without a use case: %s",
             ", ".join(f"{ARBORA_OWNER}/prompts/{stem}" for stem in uncovered),
         )
     return controller

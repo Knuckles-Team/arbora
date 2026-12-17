@@ -10,7 +10,8 @@ from arbora.api.domain.agent_host.builtin_agent import BuiltinAgentRegistrar
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agent_library
 from arbora.builtin_agents import BUILTIN_AGENTS
-from tests.api.test_agent_library_ops import FakeLibrary, _context
+from tests.api.test_agent_library_ops import FakeLibrary
+from tests.builtin_agents.providers import context_providing as _context
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R002")
 

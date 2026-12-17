@@ -338,7 +338,7 @@ def _register_resident_surface(
     asyncio.run(register_mcp_tools(mcp, fleet_mux, binding))
 
 
-def _bind_usecase_prompts(mcp: Any, fleet_mux: Any) -> Any:
+def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
     """Serve the bundled use-case catalogue as prompts (ARBORA-FLEET-R099).
 
     The catalogue data is bundled at build time from its pinned version
@@ -365,7 +365,15 @@ def _bind_usecase_prompts(mcp: Any, fleet_mux: Any) -> Any:
         catalogue = load_usecase_catalogue(bundle)
     except Exception as exc:
         raise RuntimeError(f"the bundled use-case catalogue is invalid: {exc}") from exc
-    return serve_builtin_agents(mcp, catalogue, lambda: set(fleet_mux.load_catalog()))
+    from arbora.usecase.running import offered_builtin_agents, running_versions
+
+    return serve_builtin_agents(
+        mcp,
+        catalogue,
+        lambda: set(fleet_mux.load_catalog()),
+        lambda: running_versions(fleet_mux),
+        lambda: offered_builtin_agents(declarations),
+    )
 
 
 def _usecase_after_pass(controller: Any) -> Any:
@@ -600,7 +608,9 @@ def mcp_server(
     # ARBORA-FLEET-R099: the use-case questions are native prompts from the
     # first start; the controller re-evaluates its gating after every
     # onboarding pass (the after_pass hook below).
-    usecase_prompts = _bind_usecase_prompts(mcp, fleet_mux)
+    usecase_prompts = _bind_usecase_prompts(
+        mcp, fleet_mux, host_context.fleet.declarations
+    )
     # The harness's thin client host fails closed until arbora registers
     # its native toolset, fleet catalog and session keepalive bindings.
     from arbora.mcp_server.harness_ports import bind_host_ports_of

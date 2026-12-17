@@ -25,6 +25,7 @@ from arbora.builtin_agents import (
     BuiltinAgentSpec,
     ForgeTemplate,
 )
+from arbora.core.builtin_offering import Offering, offerings
 
 READ_SCOPE = "agent:library-read"
 
@@ -52,6 +53,14 @@ def _agent_record(spec: BuiltinAgentSpec) -> dict[str, Any]:
     }
 
 
+def _offer_fields(offer: Offering) -> dict[str, Any]:
+    """Whether the agent is offered now, and the capability classes it lacks."""
+    return {
+        "offered": offer.offered,
+        "missing_capabilities": list(offer.missing),
+    }
+
+
 def _template_record(template: ForgeTemplate) -> dict[str, Any]:
     """One forge template seed with its public directory provenance."""
     return {
@@ -75,8 +84,9 @@ async def handle_builtin_agents_list(
 ) -> dict[str, Any]:
     """The catalog as data; no engine call and no caller state is read."""
     tier = params.get("tier")
+    offers = offerings(BUILTIN_AGENTS, context.services.get("fleet_declarations"))
     agents = [
-        _agent_record(spec)
+        {**_agent_record(spec), **_offer_fields(offers[spec.agent_id])}
         for spec in BUILTIN_AGENTS
         if tier is None or spec.tier == tier
     ]

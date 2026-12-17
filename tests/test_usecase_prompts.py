@@ -1,21 +1,16 @@
-"""The use-case catalogue is served as prompts and run as prioritised fan-out.
+"""The use-case catalogue is served as prompts and run through the served plan operation.
 
-Spec: ARBORA-FLEET-R099 (rollup) with R099.1 to R099.5 and ARBORA-FLEET-R100.
-Each question of the bundled catalogue is a native fastmcp prompt named
-``usecase/<question-id>`` (the ARBORA-FLEET-R044.2 shape, ``_meta`` under
-``team.knuckles/usecase``): the native ones from the first start, each
-connector question once its connectors are admitted to the multiplexer. A run
-is admitted with a priority (declared urgency, then critical-path length) and
-hands its hop graph to the run loop's dependency-ordered fan-out.
+Spec: ARBORA-FLEET-R099 (rollup) with R099.1 to R099.5, R100, R101 and R102.
+Each use case of the bundled catalogue is a native fastmcp prompt named
+``usecase/<id>`` when it can run: the native ones from the first start, each
+connector one once its connectors are admitted (and, for a case that needs the
+next release, once the running versions satisfy it); ``planned`` ones never.
+The prompt's run is the served ``agents.plan_run`` per approval phase, with
+independent steps at once and each approval arbora's own preview-then-confirm.
 
 The tests are hermetic: the catalogue under test is bundled from the fixture
-double of the provider's questions document and schema
-(``tests/fixtures/usecase``) through the real build-time bundler, so what is
-proved here is the bundling contract (ARBORA-FLEET-R099.5), the prompt serving
-(ARBORA-FLEET-R099.1 to R099.4) and the run admission (ARBORA-FLEET-R100).
-The production fan-out is a named refusal (UPGRADE_REQUIRED, MERISTEM-RUN-R021)
-until the run loop ships its task-graph fan-out; the run test injects the port
-and proves the graph's stages run in parallel with dependencies honoured.
+double of the page's published document and schema (``tests/fixtures/usecase``)
+through the real build-time bundler.
 """
 
 from __future__ import annotations
@@ -24,86 +19,84 @@ import asyncio
 import importlib.util
 import json
 import re
-import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastmcp import Client, FastMCP
 from mcp.shared.exceptions import MCPError
 
-from arbora import work_items
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.usecase import (
     UsecaseCatalogue,
     UsecasePromptController,
-    UsecaseQuestion,
-    hop_graph_for,
+    compile_run,
     load_usecase_catalogue,
     run_priority,
-    start_usecase_run,
-    task_graph_fanout,
+    step_graph_for,
     usecase_run_plan,
 )
 from arbora.usecase.catalogue import (
     CatalogueInvalidError,
     builtin_agent_prompts,
     bundle_path,
+    catalogue_from_document,
     uncovered_builtin_agents,
+    unknown_arbora_agents,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "usecase"
 
-# The build-time bundler, loaded from the script the release build runs.
 _SPEC = importlib.util.spec_from_file_location(
-    "bundle_usecase_catalogue",
-    REPO_ROOT / "scripts" / "bundle_usecase_catalogue.py",
+    "bundle_usecase_catalogue", REPO_ROOT / "scripts" / "bundle_usecase_catalogue.py"
 )
 assert _SPEC is not None and _SPEC.loader is not None
 bundler = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(bundler)
 
-
-def _fixture_pin(tmp_path: Path) -> Path:
-    pin = tmp_path / "catalogue-pin.json"
-    pin.write_text(
-        (FIXTURES / "catalogue-pin.json").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    return pin
+#: The arbora prompts the fixture catalogue names (the double of the package's own).
+_FIXTURE_PROMPTS = ("builtin-fleet-ops", "builtin-code-cartographer", "builtin-studio")
 
 
-def _serve_fixtures(
-    monkeypatch: pytest.MonkeyPatch, *, questions: str | None = None
-) -> None:
+def _document() -> dict[str, Any]:
+    return json.loads((FIXTURES / "catalogue.json").read_text(encoding="utf-8"))
+
+
+def _prompts_dir(tmp_path: Path, stems: tuple[str, ...] = _FIXTURE_PROMPTS) -> Path:
+    directory = tmp_path / "prompts"
+    directory.mkdir(exist_ok=True)
+    for stem in stems:
+        (directory / f"{stem}.json").write_text("{}", encoding="utf-8")
+    return directory
+
+
+def _serve_fixtures(monkeypatch: pytest.MonkeyPatch, *, document: Any = None) -> None:
     """Serve the fixture catalogue in place of the pinned upstream version."""
-    schema_text = (FIXTURES / "usecase-question.schema.json").read_text(
-        encoding="utf-8"
-    )
-    questions_text = (
-        questions
-        if questions is not None
-        else (FIXTURES / "questions.md").read_text(encoding="utf-8")
-    )
+    schema_text = (FIXTURES / "catalogue.schema.json").read_text(encoding="utf-8")
+    document_text = json.dumps(_document() if document is None else document)
 
     def fake_fetch(_base_url: str, pin: dict[str, Any], path: str) -> str:
-        if path == pin["question_schema_path"]:
+        if path == pin["schema_path"]:
             return schema_text
-        if path == pin["questions_path"]:
-            return questions_text
+        if path == pin["catalogue_path"]:
+            return document_text
         raise AssertionError(f"unexpected fetch of {path}")
 
     monkeypatch.setattr(bundler, "fetch", fake_fetch)
 
 
 def _build_bundle(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, questions: str | None = None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, document: Any = None
 ) -> Path:
-    _serve_fixtures(monkeypatch, questions=questions)
+    _serve_fixtures(monkeypatch, document=document)
+    pin = tmp_path / "catalogue-pin.json"
+    pin.write_text((FIXTURES / "catalogue-pin.json").read_text(encoding="utf-8"))
     return bundler.bundle(
-        pin_path=_fixture_pin(tmp_path),
+        pin_path=pin,
         out_path=tmp_path / "usecase-catalogue.json",
+        prompts_dir=_prompts_dir(tmp_path),
     )
 
 
@@ -111,340 +104,453 @@ def _catalogue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> UsecaseCatalo
     return load_usecase_catalogue(_build_bundle(tmp_path, monkeypatch))
 
 
-def _prompt_texts(result: Any) -> str:
-    texts: list[str] = []
-
-    def collect(block: Any) -> None:
-        text = getattr(block, "text", None)
-        if text is not None:
-            texts.append(str(text))
-
+def _text(result: Any) -> str:
+    out: list[str] = []
     for message in result.messages:
         content = getattr(message, "content", message)
-        if isinstance(content, list):
-            for block in content:
-                collect(block)
-        else:
-            collect(content)
-    return "\n".join(texts)
+        for block in content if isinstance(content, list) else [content]:
+            if getattr(block, "text", None) is not None:
+                out.append(str(block.text))
+    return "\n".join(out)
+
+
+class _Fleet:
+    """The multiplexer's admitted set, the handshake versions and the built-ins on offer."""
+
+    def __init__(self) -> None:
+        self.admitted: set[str] = set()
+        self.versions: dict[str, str] = {}
+        self.offered: set[str] = {"fleet-ops", "code-cartographer"}
+
+    def controller(
+        self, mcp: FastMCP, catalogue: UsecaseCatalogue
+    ) -> UsecasePromptController:
+        return UsecasePromptController(
+            mcp,
+            catalogue,
+            lambda: set(self.admitted),
+            lambda: dict(self.versions),
+            lambda: set(self.offered),
+        )
+
+
+async def _listed(mcp: FastMCP) -> set[str]:
+    async with Client(mcp) as client:
+        return {prompt.name for prompt in await client.list_prompts()}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.1")
-@pytest.mark.asyncio
-async def test_question_is_served_as_prompt_with_meta(
+async def test_a_use_case_is_a_prompt_carrying_its_whole_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A question is a native prompt whose _meta carries the run contract."""
     catalogue = _catalogue(tmp_path, monkeypatch)
+    fleet = _Fleet()
+    fleet.admitted = {"ticket-mcp", "code-mcp"}
     mcp = FastMCP("usecase")
-    controller = UsecasePromptController(
-        mcp, catalogue, lambda: {"github-agent", "openbao-mcp"}
-    )
-    controller.refresh()
+    fleet.controller(mcp, catalogue).refresh()
 
     async with Client(mcp) as client:
-        listed = {prompt.name: prompt for prompt in await client.list_prompts()}
-        question = listed["usecase/UC-Q1"]
-        assert question.title == "Did last night's ingest land, and what does it prove"
-        # fastmcp carries the prompt's tags to clients under its own meta key.
-        assert {"prompt", "usecase", "native"} <= set(question.meta["fastmcp"]["tags"])
-        meta = question.meta["team.knuckles/usecase"]
-        assert meta["id"] == "UC-Q1"
-        assert meta["class"] == "native"
-        assert meta["required_connectors"] == []
-        assert "arbora/prompts/builtin-fleet-ops" in meta["agents"]
-        assert meta["hop_graph"] == {
-            "question_id": "UC-Q1",
-            "nodes": [
-                {"id": "hop-1", "after": []},
-                {"id": "hop-2", "after": ["hop-1"]},
-                {"id": "hop-3", "after": ["hop-1"]},
-                {"id": "hop-4", "after": ["hop-2", "hop-3"]},
-            ],
-            "stages": [["hop-1"], ["hop-2", "hop-3"], ["hop-4"]],
-            "critical_path": ["hop-1", "hop-2", "hop-4"],
-        }
-        assert meta["approval_steps"] == [
-            "seal the verdict · approval: operator confirms the digest"
+        listed = {p.name: p for p in await client.list_prompts()}
+        meta = listed["usecase/ticket-to-code"].meta["team.knuckles/usecase"]
+        assert meta["id"] == "ticket-to-code"
+        assert meta["connectors"] == [
+            {"id": "ticket-mcp", "min_version": "1.0.0"},
+            {"id": "code-mcp", "min_version": "1.0.0"},
         ]
-
-        got = await client.get_prompt("usecase/UC-Q1")
-        assert got.meta["team.knuckles/usecase"]["id"] == "UC-Q1"
-        text = _prompt_texts(got)
-        assert "arbora/prompts/builtin-fleet-ops" in text
-        assert "Stage 1: hop-1" in text
-        assert "seal the verdict" in text
-        assert "operator confirms the digest" in text
-
+        assert "ticket-mcp/prompts/responder" in meta["agents"]
+        assert meta["step_graph"]["stages"][0] == ["projects", "ticket"]
+        assert [a["step"] for a in meta["approvals"]] == ["link"]
+        assert [p["phase"] for p in meta["phases"]] == [0, 1]
+        got = await client.get_prompt("usecase/ticket-to-code")
+        text = _text(got)
+        assert (
+            "the ticket number" in text and "who approves: the person who asked" in text
+        )
+        assert "code-mcp/link_project" in text and "agents.plan_run" in text
+        assert "One project matches." in text
         with pytest.raises(MCPError):
-            await client.get_prompt("usecase/UC-Q404")
-
+            await client.get_prompt("usecase/nothing")
     with pytest.raises(OperationRefused) as refused:
-        usecase_run_plan(catalogue, "UC-Q404")
+        usecase_run_plan(catalogue, "nothing")
     assert refused.value.code == "USECASE_UNKNOWN"
 
 
-@pytest.mark.spec("ARBORA-FLEET-R099")
 @pytest.mark.spec("ARBORA-FLEET-R099.2")
-@pytest.mark.asyncio
-async def test_native_questions_listed_on_fresh_install(
+@pytest.mark.spec("ARBORA-FLEET-R101")
+async def test_native_cases_are_served_from_first_start_and_planned_never(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A fresh install lists every native question from its first start."""
     catalogue = _catalogue(tmp_path, monkeypatch)
+    fleet = _Fleet()
     mcp = FastMCP("usecase")
-    controller = UsecasePromptController(mcp, catalogue, lambda: set())
-    controller.refresh()
-
-    async with Client(mcp) as client:
-        names = {prompt.name for prompt in await client.list_prompts()}
-    assert names == {"usecase/UC-Q1", "usecase/UC-Q3"}
+    fleet.controller(mcp, catalogue).refresh()
+    # The planned case is not served; the studio case waits for its built-in agent.
+    assert await _listed(mcp) == {"usecase/native-check"}
+    fleet.offered.add("studio")
+    fleet.admitted = {"ticket-mcp", "code-mcp"}
+    fleet.controller(mcp, catalogue)  # a second controller must not add planned either
+    mcp2 = FastMCP("usecase2")
+    fleet.controller(mcp2, catalogue).refresh()
+    names = await _listed(mcp2)
+    assert "usecase/not-built" not in names
+    assert "usecase/needs-a-studio" in names
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.3")
-@pytest.mark.asyncio
-async def test_onboarding_adds_and_removal_withdraws_questions(
+@pytest.mark.spec("ARBORA-FLEET-R101")
+async def test_onboarding_adds_removal_withdraws_and_next_release_follows_versions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Onboarding a connector adds its questions; removal withdraws them.
-
-    Every change sends the prompts list-changed notification; the listed
-    questions are exactly those whose connectors are all admitted.
-    """
     catalogue = _catalogue(tmp_path, monkeypatch)
-    admitted: set[str] = set()
+    fleet = _Fleet()
     mcp = FastMCP("usecase")
-    controller = UsecasePromptController(mcp, catalogue, lambda: set(admitted))
+    controller = fleet.controller(mcp, catalogue)
     controller.refresh()
-
     notices: list[str] = []
 
-    async def record_notice() -> None:
+    async def notice() -> None:
         notices.append("prompts")
 
-    monkeypatch.setattr(mcp, "notify_prompts_changed", record_notice)
+    monkeypatch.setattr(mcp, "notify_prompts_changed", notice)
+    assert await _listed(mcp) == {"usecase/native-check"}
 
-    async def listed() -> set[str]:
-        async with Client(mcp) as client:
-            return {prompt.name for prompt in await client.list_prompts()}
+    fleet.admitted.add("ticket-mcp")
+    assert not (await controller.refresh_and_notify()).any and notices == []
 
-    assert await listed() == {"usecase/UC-Q1", "usecase/UC-Q3"}
-
-    # One connector of the two: the question stays closed.
-    admitted.add("github-agent")
+    fleet.admitted.add("code-mcp")
+    fleet.versions = {"ticket-mcp": "1.2.0", "code-mcp": "1.5.0"}
     change = await controller.refresh_and_notify()
-    assert not change.any
-    assert notices == []
-    assert await listed() == {"usecase/UC-Q1", "usecase/UC-Q3"}
+    assert change.added == ("ticket-to-code",) and notices == ["prompts"]
+    # The next-release case waits until the running version satisfies it.
+    assert "usecase/needs-new-code" not in await _listed(mcp)
 
-    # The last connector lands: the question is added, and clients are told.
-    admitted.add("openbao-mcp")
-    change = await controller.refresh_and_notify()
-    assert change.added == ("UC-Q2",)
-    assert notices == ["prompts"]
-    assert await listed() == {"usecase/UC-Q1", "usecase/UC-Q2", "usecase/UC-Q3"}
+    fleet.versions["code-mcp"] = "2.0.1"
+    assert (await controller.refresh_and_notify()).added == ("needs-new-code",)
+    fleet.versions.pop("code-mcp")
+    assert (await controller.refresh_and_notify()).withdrawn == ("needs-new-code",)
+    fleet.versions["code-mcp"] = "1.5.0"
 
-    # Withdrawing one connector withdraws the questions that need it.
-    admitted.remove("github-agent")
-    change = await controller.refresh_and_notify()
-    assert change.withdrawn == ("UC-Q2",)
-    assert notices == ["prompts", "prompts"]
-    assert await listed() == {"usecase/UC-Q1", "usecase/UC-Q3"}
-
-    # A refresh that changes nothing notifies nobody.
-    change = await controller.refresh_and_notify()
-    assert not change.any
-    assert len(notices) == 2
+    fleet.admitted.remove("ticket-mcp")
+    assert (await controller.refresh_and_notify()).withdrawn == ("ticket-to-code",)
+    assert await _listed(mcp) == {"usecase/native-check"}
+    assert not (await controller.refresh_and_notify()).any
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.4")
-def test_every_builtin_agent_has_a_question(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.spec("ARBORA-FLEET-R102")
+def test_every_agent_has_a_use_case_and_every_use_case_names_existing_agents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Every prompt under arbora/prompts/ is a catalogue agent with a question."""
     catalogue = _catalogue(tmp_path, monkeypatch)
-    stems = builtin_agent_prompts()
-    assert stems, "the package ships built-in agent prompts"
-    assert stems == tuple(
-        sorted(path.stem for path in (REPO_ROOT / "arbora/prompts").glob("*.json"))
-    )
-
-    # The catalogue names every built-in agent, and only served prompts.
-    named = {
-        agent
-        for question in catalogue.questions
-        for agent in question.agents
-        if agent.startswith("arbora/prompts/")
+    prompts = _prompts_dir(tmp_path)
+    assert uncovered_builtin_agents(catalogue, prompts) == ()
+    assert unknown_arbora_agents(catalogue, prompts) == ()
+    # Arbora's own prompts: the fixture catalogue leaves most uncovered and the build says so.
+    shipped = builtin_agent_prompts()
+    assert shipped and set(uncovered_builtin_agents(catalogue)) == set(shipped) - {
+        "builtin-fleet-ops",
+        "builtin-code-cartographer",
+        "builtin-studio",
     }
-    assert named == {f"arbora/prompts/{stem}" for stem in stems}
-    assert uncovered_builtin_agents(catalogue) == ()
-
-    # A catalogue that names none reports every built-in agent by name.
-    empty = UsecaseCatalogue((), upstream={})
-    assert uncovered_builtin_agents(empty) == stems
+    # The build fails on an agent no case names ...
+    (prompts / "builtin-orphan.json").write_text("{}", encoding="utf-8")
+    pin = tmp_path / "pin.json"
+    pin.write_text((FIXTURES / "catalogue-pin.json").read_text())
+    with pytest.raises(SystemExit):
+        bundler.bundle(pin_path=pin, out_path=tmp_path / "o.json", prompts_dir=prompts)
+    assert "builtin-orphan" in capsys.readouterr().err
+    (prompts / "builtin-orphan.json").unlink()
+    # ... and on a case that names an arbora agent that does not exist.
+    (prompts / "builtin-studio.json").unlink()
+    with pytest.raises(SystemExit):
+        bundler.bundle(pin_path=pin, out_path=tmp_path / "o.json", prompts_dir=prompts)
+    assert "needs-a-studio" in capsys.readouterr().err
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.5")
-def test_bundled_catalogue_is_pinned_and_valid(
+def test_the_catalogue_is_one_pinned_versioned_schema_and_the_old_form_is_gone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The catalogue is built from a pinned version and never committed."""
-    pin = json.loads(
-        (REPO_ROOT / "arbora/usecase/catalogue-pin.json").read_text(encoding="utf-8")
-    )
-    assert pin["pin_schema"] == "knuckles-ecosystem/usecase-catalogue/pin-v1"
-    assert pin["repository"] == "Knuckles-Team/.github"
-    assert re.fullmatch(r"[0-9a-f]{40}", str(pin["ref"]))
-    assert pin["question_schema_path"] == "contracts/usecase-question.schema.json"
-    assert pin["questions_path"] == "catalogue/questions.md"
-    assert pin["bundle_path"] == "arbora/usecase/data/usecase-catalogue.json"
+    pin = json.loads((REPO_ROOT / "arbora/usecase/catalogue-pin.json").read_text())
+    assert pin["pin_schema"] == "knuckles-ecosystem/usecase-catalogue/pin-v2"
+    assert re.fullmatch(r"[0-9a-f]{40}", pin["ref"])
     assert bundle_path().relative_to(REPO_ROOT).as_posix() == pin["bundle_path"]
+    assert "arbora/usecase/data/" in (REPO_ROOT / ".gitignore").read_text()
+    for gone in ("questions.md", "usecase-question.schema.json"):
+        assert not (FIXTURES / gone).exists()
+    for module in ("hop_graph.py", "fanout.py"):
+        assert not (REPO_ROOT / "arbora/usecase" / module).exists()
 
-    # The generated bundle is gitignored: no committed copy exists.
-    gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
-    assert "arbora/usecase/data/" in gitignore
-
-    # The build bundles the pinned version and validates every question.
     bundle = _build_bundle(tmp_path, monkeypatch)
     catalogue = load_usecase_catalogue(bundle)
-    assert [question.id for question in catalogue.questions] == [
-        "UC-Q1",
-        "UC-Q2",
-        "UC-Q3",
+    assert [c.id for c in catalogue.cases] == [
+        "native-check",
+        "ticket-to-code",
+        "needs-new-code",
+        "not-built",
+        "needs-a-studio",
     ]
     assert catalogue.upstream["ref"] == pin["ref"]
 
-    # A catalogue that fails the provider's schema fails the build.
-    broken = (
-        "```json\n"
-        '{"id": "UC-Q9", "title": "T", "question": "Q?", "class": "connector",'
-        ' "required_connectors": [], "agents": [], "competency_question": null,'
-        ' "hops": [{"node": "a"}], "actions": []}\n```'
-    )
+    refusals: list[tuple[str, str]] = []
+    # The earlier question form, an unknown schema id, and a schema-violating case.
+    for mutate, expected in (
+        (lambda d: d.update(schema="usecase-catalogue/1"), "usecase-catalogue/1"),
+        (lambda d: d["use_cases"][0].pop("question"), "question"),
+        (lambda d: d["use_cases"][1]["steps"][4].update(after=["ghost"]), "TASK_GRAPH"),
+        (lambda d: d["use_cases"][1].update(approvals=[]), "no approval"),
+        (
+            lambda d: d["use_cases"][0]["steps"][0].update(after=["verdict"]),
+            "TASK_GRAPH_CYCLE",
+        ),
+        (
+            lambda d: d["use_cases"][2]["connectors"][0].update(min_version=""),
+            "minimum version",
+        ),
+        (
+            lambda d: d["use_cases"][1]["steps"][1].update(connector="stranger"),
+            "stranger",
+        ),
+    ):
+        broken = _document()
+        mutate(broken)
+        _serve_fixtures(monkeypatch, document=broken)
+        pin_file = tmp_path / "p.json"
+        pin_file.write_text((FIXTURES / "catalogue-pin.json").read_text())
+        try:
+            bundler.bundle(
+                pin_path=pin_file,
+                out_path=tmp_path / "x.json",
+                prompts_dir=_prompts_dir(tmp_path),
+            )
+        except (SystemExit, OperationRefused) as exc:
+            err = capsys.readouterr().err + str(getattr(exc, "code", ""))
+            refusals.append((expected, err))
+    assert len(refusals) == 7
+    for expected, err in refusals:
+        assert expected in err, (expected, err)
+
+    short = tmp_path / "short.json"
+    short.write_text(json.dumps({**pin, "ref": "main"}))
     with pytest.raises(SystemExit):
-        _build_bundle(tmp_path, monkeypatch, questions=broken)
+        bundler.bundle(pin_path=short, out_path=tmp_path / "other.json")
     assert "CATALOGUE_INVALID" in capsys.readouterr().err
 
-    # A pin that is not a version fails the same way.
-    short_pin = tmp_path / "short-pin.json"
-    short_pin.write_text(json.dumps({**pin, "ref": "main"}), encoding="utf-8")
-    with pytest.raises(SystemExit):
-        bundler.bundle(pin_path=short_pin, out_path=tmp_path / "other.json")
-    assert "CATALOGUE_INVALID" in capsys.readouterr().err
-
-    # And a bundle that fails validation on read serves nothing.
-    document = json.loads(bundle.read_text(encoding="utf-8"))
-    document["questions"][0]["class"] = "connector"
-    broken_bundle = tmp_path / "broken-bundle.json"
-    broken_bundle.write_text(json.dumps(document), encoding="utf-8")
-
+    document = json.loads(bundle.read_text())
+    document["catalogue"]["use_cases"][0]["availability"] = "someday"
+    bad = tmp_path / "bad-bundle.json"
+    bad.write_text(json.dumps(document))
     with pytest.raises(CatalogueInvalidError) as invalid:
-        load_usecase_catalogue(broken_bundle)
-    assert invalid.value.code == "QUESTION_METADATA_INVALID"
-    assert "UC-Q1" in invalid.value.detail
-
-
-class _ParallelFanout:
-    """The run loop's fan-out as a test double: stages run in parallel.
-
-    Each hop records its start and end; a stage's hops are gathered, so the
-    recorded spans prove which hops ran at once and which waited.
-    """
-
-    def __init__(self) -> None:
-        self.spans: dict[str, tuple[float, float]] = {}
-
-    async def submit(self, graph: Any, *, run_ref: str) -> dict[str, Any]:
-        for stage in graph.stages:
-
-            async def hop(node: str) -> None:
-                start = time.monotonic()
-                await asyncio.sleep(0.02)
-                self.spans[node] = (start, time.monotonic())
-
-            await asyncio.gather(*(hop(node) for node in stage))
-        return {"ran": sorted(self.spans), "run_ref": run_ref}
+        load_usecase_catalogue(bad)
+    assert invalid.value.code == "CATALOGUE_INVALID"
 
 
 @pytest.mark.spec("ARBORA-FLEET-R100")
-@pytest.mark.asyncio
-async def test_run_is_prioritised_and_stages_run_in_parallel(
+def test_a_case_compiles_to_parallel_phases_with_approvals_outside_the_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A use-case run is admitted by priority; its stages run in parallel."""
     catalogue = _catalogue(tmp_path, monkeypatch)
-    question = catalogue.question("UC-Q1")
-    graph = hop_graph_for(question)
-    assert graph.stages == (("hop-1",), ("hop-2", "hop-3"), ("hop-4",))
-
-    captured: list[dict[str, Any]] = []
-
-    def fake_submit(_engine: Any, **kwargs: Any) -> tuple[str, bool]:
-        captured.append(kwargs)
-        return ("wi-usecase-1", True)
-
-    monkeypatch.setattr(work_items, "submit_work_item_atomic", fake_submit)
-
-    fanout = _ParallelFanout()
-    result = await start_usecase_run(None, catalogue, "UC-Q1", fanout=fanout)
-    assert result["work_item_id"] == "wi-usecase-1"
-    assert result["created"] is True
-
-    # The run is admitted with its priority, kind and graph binding.
-    assert captured[0]["kind"] == "usecase.run"
-    assert captured[0]["priority"] == run_priority(question, graph) == 3
-    assert captured[0]["idempotency_key"].startswith("usecase-run:UC-Q1:")
-    assert captured[0]["metadata"]["usecase_question"] == "UC-Q1"
-
-    # Dependent hops wait only for what they need.
-    spans = fanout.spans
-    assert spans["hop-2"][0] >= spans["hop-1"][1]
-    assert spans["hop-3"][0] >= spans["hop-1"][1]
-    assert spans["hop-4"][0] >= max(spans["hop-2"][1], spans["hop-3"][1])
-    # The independent hops of one stage run at once.
-    assert max(spans["hop-2"][0], spans["hop-3"][0]) < min(
-        spans["hop-2"][1], spans["hop-3"][1]
-    )
-
-    # The priority packs the declared urgency above the critical path.
-    def shaped(**overrides: Any) -> UsecaseQuestion:
-        base: dict[str, Any] = {
-            "id": "UC-P1",
-            "title": "P",
-            "question": "Q?",
-            "class": "native",
-            "required_connectors": [],
-            "agents": [],
-            "hops": [
-                {"node": "a", "after": []},
-                {"node": "b", "after": [1]},
-                {"node": "c", "after": [2]},
-            ],
-            "actions": [],
+    case = catalogue.case("ticket-to-code")
+    graph = step_graph_for(case)
+    assert graph.stages == (("projects", "ticket"), ("match",), ("link",), ("report",))
+    assert graph.width == 2 and graph.critical_path_length == 4
+    assert run_priority(case, graph) == graph.critical_path_length
+    run = compile_run(case)
+    assert run["inputs"] == [
+        {
+            "step": "which",
+            "label": "which",
+            "from": "person",
+            "ref": "the ticket number",
         }
-        return UsecaseQuestion.model_validate({**base, **overrides})
-
-    plain = shaped()
-    urgent = shaped(id="UC-P2", urgency=2)
-    shorter = shaped(id="UC-P3", hops=shaped().hops[:2])
-    assert run_priority(plain, hop_graph_for(plain)) == 3
-    assert run_priority(urgent, hop_graph_for(urgent)) == 2 * 41 + 3
-    assert run_priority(urgent, hop_graph_for(urgent)) > run_priority(
-        plain, hop_graph_for(plain)
+    ]
+    first, second = run["phases"]
+    tasks = {t["task_id"]: t for t in first["request"]["plan"]["tasks"]}
+    assert tasks["ticket"]["depends_on"] == [] and tasks["projects"]["depends_on"] == []
+    assert sorted(tasks["match"]["depends_on"]) == ["projects", "ticket"]
+    assert first["request"]["plan"]["max_concurrency"] == 2
+    assert first["approvals"] == []
+    # The change is never a task: it is a handoff that arbora previews.
+    assert "link" not in tasks
+    assert [a["call"] for a in second["approvals"]] == [
+        {"op": "fleet.call", "server": "code-mcp", "tool": "link_project", "agent": ""}
+    ]
+    assert {"server": "code-mcp", "tool": "link_project"} not in (
+        first["request"]["fleet_tools"] + second["request"]["fleet_tools"]
     )
-    assert run_priority(plain, hop_graph_for(plain)) > run_priority(
-        shorter, hop_graph_for(shorter)
+    final = second["request"]["plan"]["tasks"][-1]
+    assert final["task_id"] == "answer" and "One project matches." in final["prompt"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R100")
+def test_a_broken_graph_is_refused_before_anything_runs() -> None:
+    document = _document()
+    document["use_cases"][0]["steps"][0]["after"] = ["verdict"]
+    with pytest.raises(OperationRefused) as cyclic:
+        catalogue_from_document(document, upstream={})
+    assert cyclic.value.code == "TASK_GRAPH_CYCLE"
+    document = _document()
+    document["use_cases"][0]["steps"][0]["after"] = ["ghost"]
+    with pytest.raises(OperationRefused) as unknown:
+        catalogue_from_document(document, upstream={})
+    assert unknown.value.code == "TASK_GRAPH_DEPENDENCY_UNKNOWN"
+
+
+# ---- the proof: onboarding, one prompt, one whole run ---------------------------------
+
+TENANT = "tenant-a"
+
+
+class _Pipeline:
+    """The invoke pipeline's effect journal for governed ``fleet.call`` steps."""
+
+    def __init__(self) -> None:
+        self.effects: list[tuple[str, str]] = []
+        self.journal: dict[str, Any] = {}
+
+    async def __call__(self, op_id: str, params: Any, caller: Any, key: str) -> Any:
+        from arbora.security.operation_result import OpResult
+
+        assert op_id == "fleet.call"
+        if key not in self.journal:
+            self.effects.append((params["server"], params["tool"]))
+            self.journal[key] = {"value": {"tool": params["tool"], "ok": True}}
+        return OpResult(value=self.journal[key])
+
+
+def _scripted_agents(started: list[str], both_started: asyncio.Event) -> Any:
+    """The recorded model: each step calls its named tool once, then answers.
+
+    The two steps that wait for nothing meet at a barrier inside the model call:
+    a run that did not start them together never leaves it.
+    """
+    from pydantic_ai.messages import (
+        ModelResponse,
+        TextPart,
+        ToolCallPart,
+        ToolReturnPart,
+    )
+    from pydantic_ai.models.function import FunctionModel
+
+    async def respond(messages: Any, info: Any) -> ModelResponse:
+        parts = [p for m in messages for p in getattr(m, "parts", ())]
+        prompt = str(next(p.content for p in parts if p.part_kind == "user-prompt"))
+        match = re.search(r"Use the tool (\S+)/(\S+)\.", prompt)
+        if not match or any(isinstance(p, ToolReturnPart) for p in parts):
+            return ModelResponse(parts=[TextPart(content="done")])
+        if match[2] in ("get_ticket", "list_projects"):
+            started.append(match[2])
+            if len(started) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=10)
+        args = {"server": match[1], "tool": match[2], "arguments": {}}
+        return ModelResponse(parts=[ToolCallPart("fleet_call", args)])
+
+    return FunctionModel(respond)
+
+
+async def _run_phase(
+    request: dict[str, Any], model: Any, pipeline: _Pipeline
+) -> dict[str, Any]:
+    from arbora.api.ops import plans
+    from tests.api.test_plan_run_ops import (
+        FakeEngine,
+        FakeGateway,
+        RecordingModel,
+        _context,
     )
 
-    # While MERISTEM-RUN-R021 is unmerged the production binding refuses by
-    # name, and no run is admitted against a fan-out that cannot run it.
-    with pytest.raises(OperationRefused) as refused:
-        task_graph_fanout()
-    assert refused.value.code == "UPGRADE_REQUIRED"
-    assert refused.value.details["row"] == "MERISTEM-RUN-R021"
+    context = _context(FakeEngine(), RecordingModel())
+    context.services["task_plan_model"] = model
+    context.services["fleet_gateway"] = FakeGateway()
+    context.services["plan_step_invoke"] = pipeline
+    context.caller = SimpleNamespace(
+        principal="user:alice",
+        tenant=TENANT,
+        effective_scopes=frozenset(),
+        request_id=("b" * 63) + str(len(pipeline.effects)),
+    )
+    context.service_identity = False
+    context.owner = "user:alice"
+    context.registry_digest = ""
+    (op,) = plans.operations()
+    result = await plans.handle_plan_run(context, dict(request), op)
+    return result["value"]["run"]
 
-    captured.clear()
-    with pytest.raises(OperationRefused) as refused:
-        await start_usecase_run(None, catalogue, "UC-Q1")
-    assert refused.value.code == "UPGRADE_REQUIRED"
-    assert captured == []
+
+@pytest.mark.spec("ARBORA-FLEET-R099.3")
+@pytest.mark.spec("ARBORA-FLEET-R100")
+async def test_one_whole_run_over_a_fixture_fleet_with_parallel_steps_and_an_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_invoke_contract import operation, setup_services
+    from test_invoke_contract import run as invoke_run
+    from test_invoke_governance import fleet_decision
+
+    from arbora.api.registry import Effect
+
+    catalogue = _catalogue(tmp_path, monkeypatch)
+    fleet = _Fleet()
+    mcp = FastMCP("usecase")
+    controller = fleet.controller(mcp, catalogue)
+    controller.refresh()
+
+    # Before: only the native case. After onboarding the two fixture connectors: the case.
+    assert await _listed(mcp) == {"usecase/native-check"}
+    fleet.admitted = {"ticket-mcp", "code-mcp"}
+    fleet.versions = {"ticket-mcp": "1.0.0", "code-mcp": "1.0.0"}
+    assert (await controller.refresh_and_notify()).added == ("ticket-to-code",)
+    assert "usecase/ticket-to-code" in await _listed(mcp)
+
+    async with Client(mcp) as client:
+        prompt = await client.get_prompt("usecase/ticket-to-code")
+    phases = prompt.meta["team.knuckles/usecase"]["phases"]
+    assert [p["phase"] for p in phases] == [0, 1]
+
+    started: list[str] = []
+    model = _scripted_agents(started, asyncio.Event())
+    pipeline = _Pipeline()
+
+    # Phase 0: the ticket and the projects are read at the same time, then matched.
+    first = await _run_phase(phases[0]["request"], model, pipeline)
+    assert first["status"] == "completed"
+    assert sorted(started) == ["get_ticket", "list_projects"]
+    assert sorted(pipeline.effects) == [
+        ("code-mcp", "list_projects"),
+        ("ticket-mcp", "get_ticket"),
+    ]
+
+    # The approval: the change waits for arbora's own preview-then-confirm.
+    async def decide(op: Any, params: Any, supplied: Any) -> Any:
+        return fleet_decision(effect=Effect.WRITE)
+
+    services, runtime, _, _, _ = setup_services(
+        operation(id="fleet.call"), fleet_effect=decide
+    )
+    preview = await asyncio.to_thread(
+        invoke_run,
+        services,
+        op_id="fleet.call",
+        idempotency_key="link-1",
+        require_plan=True,
+    )
+    assert preview.code == "CONFIRMATION_REQUIRED" and not runtime.calls
+    executed = await asyncio.to_thread(
+        invoke_run,
+        services,
+        op_id="fleet.call",
+        plan_ref=preview.details["plan_ref"],
+        require_plan=True,
+    )
+    assert executed.code == "OK" and len(runtime.calls) == 1
+
+    # Phase 1 runs only after that: the closing step answers in the catalogue's form.
+    second = await _run_phase(phases[1]["request"], model, pipeline)
+    assert second["status"] == "completed"
+    assert second["output"] == "done" and second["started_order"][-1] == "answer"
+    assert ("code-mcp", "link_project") not in pipeline.effects
+
+    # Removing a connector withdraws the prompt.
+    fleet.admitted.remove("code-mcp")
+    assert (await controller.refresh_and_notify()).withdrawn == ("ticket-to-code",)
+    assert "usecase/ticket-to-code" not in await _listed(mcp)
