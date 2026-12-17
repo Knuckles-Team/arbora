@@ -2,8 +2,8 @@
 
 A recommendation reaches an order only as a staged proposal (``market.order.stage``, R007.7)
 that a human confirms (R070). A tool that moves money is known by what the admitted connector declares it to be (a money
-capability), never by a name. The host admits exactly two calls to it: a paper submit made
-by the paper order door, and a cancel. Any other call through the governed fleet call refuses ``ORDER_OUTLET_CLOSED``. A new path that places an order
+capability), never by a name. The host admits exactly one call to it: a paper submit made
+by the paper order door. A cancel is a write capability of its own. Any other call through the governed fleet call refuses ``ORDER_OUTLET_CLOSED``. A new path that places an order
 therefore fails closed instead of bypassing the stage door.
 """
 
@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from arbora.api.domain.finance.venue_capabilities import ORDERS_SUBMIT
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.capability_definitions import MONEY_CAPABILITIES
 
@@ -32,9 +33,6 @@ class OrderOutletClosed(OperationRefused):
         super().__init__("ORDER_OUTLET_CLOSED", {"reason": reason})
 
 
-#: Cancelling an open order places nothing; the venue publishes it on the same tool.
-_ALWAYS_ADMITTED = frozenset({"cancel"})
-_PAPER_ACTION = "submit"
 _in_paper_door: ContextVar[bool] = ContextVar("paper_order_door", default=False)
 
 
@@ -78,13 +76,17 @@ def moves_money(declarations: Any, server: str, tool: str) -> bool:
 
 
 def guard_child_call(declarations: Any, server: str, tool: str, arguments: Any) -> None:
-    """Refuse a money tool call that is neither a cancel nor the paper door's submit."""
+    """Refuse a money tool call that is not the paper door's own submit.
+
+    A cancel places nothing: its connector declares it as the order-cancel
+    capability, which is not a money capability, so it is never refused here.
+    The submit is admitted only inside the paper door, by what the connector
+    declared the tool to be, never by an argument the caller sends.
+    """
     if not moves_money(declarations, server, tool):
         return
-    action = arguments.get("action") if isinstance(arguments, Mapping) else None
-    if action in _ALWAYS_ADMITTED:
-        return
-    if action == _PAPER_ACTION and _in_paper_door.get():
+    declared = _declared_capabilities(declarations, server).get(tool)
+    if declared == ORDERS_SUBMIT and _in_paper_door.get():
         return
     raise OrderOutletClosed(
         "an order is staged with market.order.stage and confirmed by a human"

@@ -211,7 +211,11 @@ def test_an_unclassified_capability_is_treated_as_sensitive() -> None:
 def test_the_money_set_is_the_money_capabilities_the_definitions_name() -> None:
     from arbora.core.capability_definitions import MONEY_CAPABILITIES
 
-    assert MONEY_CAPABILITIES == {"venue.orders", "venue.portfolio", "venue.strategy"}
+    assert MONEY_CAPABILITIES == {
+        "venue.orders.submit",
+        "venue.portfolio",
+        "venue.strategy",
+    }
 
 
 def test_every_class_a_builtin_agent_may_require_is_a_defined_capability() -> None:

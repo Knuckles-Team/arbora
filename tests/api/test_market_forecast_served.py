@@ -101,7 +101,7 @@ async def test_sample_is_stored_with_probabilistic_flag(
     ]
     assert (
         called[0][0] == "fleet.call"
-        and called[0][1]["tool"] == "emerald_forecast_sample"
+        and called[0][1]["tool"] == "fixture_forecast_sample"
     )
 
 

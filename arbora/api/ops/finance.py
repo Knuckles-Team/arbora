@@ -21,7 +21,7 @@ from pydantic import Field, field_validator
 from arbora.api.domain.finance import guides, read_models
 from arbora.api.domain.finance.fleet_read_port import ReadRequest
 from arbora.api.domain.finance.order_outlet import paper_order_scope
-from arbora.api.domain.finance.venue_capabilities import GUIDE, ORDERS, PORTFOLIO
+from arbora.api.domain.finance.venue_capabilities import GUIDE, ORDERS_SUBMIT, PORTFOLIO
 from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
@@ -196,7 +196,7 @@ async def handle_positions_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """The open positions of one owned account."""
-    answer = await venue_call(context, PORTFOLIO, {"action": "positions"})
+    answer = await venue_call(context, PORTFOLIO, {})
     return {"value": {"account_id": params["account_id"], **answer}}
 
 
@@ -223,7 +223,6 @@ async def handle_orders_paper_submit(
     if params.get("mode", "paper") != "paper":
         raise OperationRefused("POLICY_DENIED", {"reason": "paper mode only"})
     arguments = {
-        "action": "submit",
         "mode": "paper",
         "symbol": params["symbol"],
         "side": params["side"],
@@ -232,7 +231,7 @@ async def handle_orders_paper_submit(
         "limit_price": params.get("limit_price", 0.0),
     }
     with paper_order_scope():
-        answer = await venue_call(context, ORDERS, arguments)
+        answer = await venue_call(context, ORDERS_SUBMIT, arguments)
     _paper_proof(answer)
     return {"value": {"account_id": params["account_id"], **answer}}
 
