@@ -620,6 +620,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T349 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
 - [ ] T350 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
 - [ ] T351 [US1] ARBORA-FLEET-R126 Sensitive capabilities, operator choice and declared environment prefixes. Size: M, 1 PR, 4 hours.
+- [ ] T620 [US1] ARBORA-FLEET-R129 `secrets.sync` composes `secrets.get` and `secrets.set`, writes only missing keys and returns no value. Size: M, 1 PR, 4 hours.
 - [ ] T352 [US1] ARBORA-FLEET-R127 A case is served exactly when it can run. Size: M, 1 PR.
 - [ ] T353 [US1] ARBORA-FLEET-R128 Every agent has a use case and every use case names existing agents. Size: S, 1 PR.
 

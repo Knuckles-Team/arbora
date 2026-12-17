@@ -51,3 +51,4 @@ specs/*/status.json
 # The use-case catalogue is bundled at build time from its pinned version
 # (ARBORA-FLEET-R099.5); the generated bundle is never committed.
 arbora/usecase/data/
+arbora/deployment/data/

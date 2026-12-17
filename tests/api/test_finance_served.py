@@ -203,12 +203,11 @@ async def test_an_unknown_mode_is_refused_before_the_venue(
         assert refused.value.code == "POLICY_DENIED"
 
 
-def test_the_paper_door_waits_for_a_mode_the_order_tool_does_not_take_yet() -> None:
-    """The venue's order tool takes no ``mode`` today, so the paper proof cannot be met.
-
-    The paper door sends ``mode`` and refuses an answer that does not prove paper
-    (the connector gap is filed in the other-repos rows). When the connector's tool
-    takes ``mode``, this fails and the door's call is checked like every other.
-    """
-    params, _required = venue.SERVED["emerald_orders_submit"]
-    assert "mode" not in params
+def test_the_venue_order_tool_requires_the_mode_the_paper_door_sends() -> None:
+    """The venue's order tool requires ``mode`` (no default), and the paper door sends it."""
+    params, required = venue.SERVED["emerald_orders_submit"]
+    assert "mode" in params and "mode" in required
+    venue.check_call(
+        "emerald_orders_submit",
+        {"mode": "paper", "symbol": "AAPL", "side": "buy", "qty": 2.0},
+    )
