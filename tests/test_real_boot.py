@@ -686,8 +686,7 @@ def _do_booted_stack(
             "MEDULLA_REQUIRE_OIDC": "false",
             "MEDULLA_SECURITY_STATE_DIR": str(root / "security"),
             # Arbora imports its own semantic packs as its process principal.
-            "MEDULLA_CONNECTOR_PACK_IMPORTERS": "*=principal:sha256:"
-            + hashlib.sha256(PROCESS_SUBJECT.encode()).hexdigest(),
+            "MEDULLA_CONNECTOR_PACK_IMPORTERS": f"*={PROCESS_SUBJECT}",
             "MEDULLA_SIGNER_KEYS_JSON": json.dumps(
                 {
                     PROCESS_SUBJECT: {

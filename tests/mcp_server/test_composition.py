@@ -438,9 +438,7 @@ def test_the_anonymous_engine_env_binds_every_required_connector_to_the_no_auth_
     from arbora.semantic_content import required_content_connectors
 
     configured = _anonymous_importer_env()["MEDULLA_CONNECTOR_PACK_IMPORTERS"]
-    no_auth_importer = (
-        f"principal:sha256:{hashlib.sha256(PRINCIPAL.encode()).hexdigest()}"
-    )
+    no_auth_importer = PRINCIPAL
 
     def bootstrap_importer(connector: str) -> str | None:
         # The engine's lookup rule, in the form its bootstrap reads it.

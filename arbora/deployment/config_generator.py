@@ -381,7 +381,6 @@ def generate_engine_admission(
     Returns ``{"engine_environment": ..., "arbora_config": ...,
     "process_identity_roles": ..., "first_start": ...}``.
     """
-    import hashlib
 
     for name, value in (
         ("principal", principal),
@@ -394,7 +393,9 @@ def generate_engine_admission(
     hosts = [host.strip() for host in allowed_private_hosts]
     if any(not host for host in hosts):
         raise ValueError("allowed_private_hosts entries must be non-empty")
-    importer = "principal:sha256:" + hashlib.sha256(principal.encode()).hexdigest()
+    # The engine binds a pack importer to the verified agent id (the process
+    # identity's agent id is its principal), never to a persistence hash.
+    importer = principal
     return {
         "engine_environment": {
             "GRAPH_SERVICE_AUTH_SECRET": "secret://arbora/GRAPH_SERVICE_AUTH_SECRET",  # nosec B105 - a reference
