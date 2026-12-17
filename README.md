@@ -93,9 +93,9 @@ The boundary is deliberate: Arbora authenticates, composes, routes,
 supervises, and projects. Each sibling remains the source of truth for its own
 domain.
 
-[![Knuckles platform runtime architecture](https://raw.githubusercontent.com/Knuckles-Team/medulla/main/docs/assets/runtime-architecture.svg)](https://knuckles-team.github.io/architecture/#arbora)
+[![Knuckles platform runtime architecture](https://raw.githubusercontent.com/Knuckles-Team/medulla/main/docs/assets/runtime-architecture.svg)](https://knuckles-team.github.io/architecture/#node=arbora)
 
-[Explore the live architecture](https://knuckles-team.github.io/architecture/#arbora)
+[Explore the live architecture](https://knuckles-team.github.io/architecture/#node=arbora)
 
 ## Quick Start
 
