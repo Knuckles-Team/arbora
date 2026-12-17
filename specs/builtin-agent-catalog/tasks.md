@@ -32,3 +32,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T025 [P] [US4] ARBORA-BUILTIN-R022 Provide the maps capability.
 - [ ] T026 [P] [US4] ARBORA-BUILTIN-R023 Provide the image and video generation capabilities.
 - [ ] T027 [P] [US4] ARBORA-BUILTIN-R024 Provide the voice capability.
+- [ ] T028 [P] [US4] ARBORA-BUILTIN-R026 Restore the privacy guardian when a provider can file removal forms.

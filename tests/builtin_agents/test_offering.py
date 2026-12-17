@@ -37,22 +37,10 @@ def test_an_agent_with_a_capability_nobody_provides_is_not_offered_and_says_whic
 ):
     from arbora.builtin_agents import ALLOWED_REQUIRES
 
-    providing = set(ALLOWED_REQUIRES) - {
-        "marketplace",
-        "maps",
-        "image-gen",
-        "video-gen",
-        "voice",
-    }
+    providing = set(ALLOWED_REQUIRES) - {"maps"}
     offered = offerings(BUILTIN_AGENTS, declarations_providing(providing))
-    assert not offered["seller-growth"].offered and offered[
-        "seller-growth"
-    ].missing == ("marketplace",)
-    assert not offered["studio"].offered
-    assert set(offered["studio"].missing) == {"image-gen", "video-gen"}
-    assert not offered["life-admin"].offered and offered["life-admin"].missing == (
-        "maps",
-    )
+    assert not offered["life-admin"].offered
+    assert offered["life-admin"].missing == ("maps",)
     assert offered["fleet-ops"].offered
 
 
@@ -75,5 +63,5 @@ async def test_the_served_list_says_which_agents_are_offered() -> None:
     )["value"]
     by_id = {a["agent_id"]: a for a in value["agents"]}
     assert by_id["code-cartographer"]["offered"] is True
-    assert by_id["studio"]["offered"] is False
-    assert "image-gen" in by_id["studio"]["missing_capabilities"]
+    assert by_id["life-admin"]["offered"] is False
+    assert "maps" in by_id["life-admin"]["missing_capabilities"]

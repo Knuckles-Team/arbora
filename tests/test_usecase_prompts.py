@@ -59,7 +59,7 @@ bundler = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(bundler)
 
 #: The arbora prompts the fixture catalogue names (the double of the package's own).
-_FIXTURE_PROMPTS = ("builtin-fleet-ops", "builtin-code-cartographer", "builtin-studio")
+_FIXTURE_PROMPTS = ("builtin-fleet-ops", "builtin-code-cartographer", "builtin-forge")
 
 
 def _document() -> dict[str, Any]:
@@ -196,16 +196,16 @@ async def test_native_cases_are_served_from_first_start_and_planned_never(
     fleet = _Fleet()
     mcp = FastMCP("usecase")
     fleet.controller(mcp, catalogue).refresh()
-    # The planned case is not served; the studio case waits for its built-in agent.
+    # The planned case is not served; the forge case waits for its built-in agent.
     assert await _listed(mcp) == {"usecase/native-check"}
-    fleet.offered.add("studio")
+    fleet.offered.add("forge")
     fleet.admitted = {"ticket-mcp", "code-mcp"}
     fleet.controller(mcp, catalogue)  # a second controller must not add planned either
     mcp2 = FastMCP("usecase2")
     fleet.controller(mcp2, catalogue).refresh()
     names = await _listed(mcp2)
     assert "usecase/not-built" not in names
-    assert "usecase/needs-a-studio" in names
+    assert "usecase/needs-an-unoffered-agent" in names
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.3")
@@ -267,7 +267,7 @@ def test_every_agent_has_a_use_case_and_every_use_case_names_existing_agents(
     assert set(uncovered_builtin_agents(catalogue, served)) == set(served) - {
         "builtin-fleet-ops",
         "builtin-code-cartographer",
-        "builtin-studio",
+        "builtin-forge",
     }
     # The build fails on an agent no case names ...
     (prompts / "builtin-orphan.json").write_text("{}", encoding="utf-8")
@@ -277,10 +277,10 @@ def test_every_agent_has_a_use_case_and_every_use_case_names_existing_agents(
     assert "builtin-orphan" in capsys.readouterr().err
     (prompts / "builtin-orphan.json").unlink()
     # ... and on a case that names an arbora agent that does not exist.
-    (prompts / "builtin-studio.json").unlink()
+    (prompts / "builtin-forge.json").unlink()
     with pytest.raises(SystemExit):
         bundler.bundle(pin_path=pin, out_path=tmp_path / "o.json", prompts_dir=prompts)
-    assert "needs-a-studio" in capsys.readouterr().err
+    assert "needs-an-unoffered-agent" in capsys.readouterr().err
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.5")
@@ -305,7 +305,7 @@ def test_the_catalogue_is_one_pinned_versioned_schema_and_the_old_form_is_gone(
         "ticket-to-code",
         "needs-new-code",
         "not-built",
-        "needs-a-studio",
+        "needs-an-unoffered-agent",
     ]
     assert (
         catalogue.upstream["catalogue_sha256"]

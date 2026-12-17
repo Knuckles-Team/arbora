@@ -35,8 +35,8 @@ async def test_ensure_creates_every_entry_once_and_is_idempotent(
     registrar = BuiltinAgentRegistrar()
     context = _context()
     assert await registrar.ensure(context) == "created"
-    assert len(library.heads) == len(BUILTIN_AGENTS) == 23
-    assert len(_publishes(library)) == 23
+    assert len(library.heads) == len(BUILTIN_AGENTS) == 20
+    assert len(_publishes(library)) == 20
     head = library.heads["fleet-ops"]
     assert head["tenant_id"] == "tenant:one"
     assert head["role"] == "builtin-agent"
@@ -47,7 +47,7 @@ async def test_ensure_creates_every_entry_once_and_is_idempotent(
     assert head["system_prompt"]["kind"] == "system_prompt"
     assert head["skills"] == []
     assert await registrar.ensure(context) == "unchanged"
-    assert len(_publishes(library)) == 23
+    assert len(_publishes(library)) == 20
 
 
 @pytest.mark.spec("ARBORA-BUILTIN-R002")

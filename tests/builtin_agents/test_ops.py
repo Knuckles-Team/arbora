@@ -54,7 +54,7 @@ async def test_the_handler_returns_agents_and_templates_by_tier() -> None:
     full = await builtin_agents.handle_builtin_agents_list(context, {"tier": None}, _OP)
     value = full["value"]
     assert value["catalog_version"]
-    assert len(value["agents"]) == 23
+    assert len(value["agents"]) == 20
     assert len(value["forge_templates"]) == 20
     assert {record["tier"] for record in value["agents"]} == {1, 2}
     for record in value["agents"]:

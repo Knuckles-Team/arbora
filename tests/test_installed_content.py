@@ -183,7 +183,7 @@ def test_engine_without_ontology_data_serves_none_and_says_so(
 
 
 EXPECTED_GROUPS = {
-    "builtin-agent": 23,
+    "builtin-agent": 20,
     "cross-connector-proof": 3,
     "competency-question": 10,
     "cmdb-trm": 10,

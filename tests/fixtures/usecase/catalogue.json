@@ -222,13 +222,13 @@
    }
   },
   {
-   "id": "needs-a-studio",
+   "id": "needs-an-unoffered-agent",
    "title": "Make a clip",
    "question": "Make a clip?",
    "availability": "works_today",
    "connectors": [],
    "agents": [
-    "arbora/prompts/builtin-studio"
+    "arbora/prompts/builtin-forge"
    ],
    "steps": [
     {
@@ -240,7 +240,7 @@
    ],
    "approvals": [],
    "answer": {
-    "intro": "Answer of needs-a-studio.",
+    "intro": "Answer of needs-an-unoffered-agent.",
     "statements": []
    }
   }

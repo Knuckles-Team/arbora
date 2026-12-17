@@ -199,33 +199,6 @@
       ]
     },
     {
-      "agent_id": "privacy-guardian",
-      "tier": 2,
-      "role": "Privacy Guardian",
-      "mission": "Remove the operator's personal data from people-search sites, data brokers and voter rolls using free opt-outs only, manage a private alias address, and report spam calls and texts.",
-      "prompt": "builtin-privacy-guardian",
-      "requires": [
-        "browser",
-        "email"
-      ],
-      "triggers": [
-        "on demand enrollment",
-        "monthly re-check sweep"
-      ],
-      "guardrails": [
-        "free opt-outs only; paid removal services are refused",
-        "an opt-out ledger records every request and its status",
-        "the alias address keeps the real address out of databases",
-        "nothing is sold, shared or paid for"
-      ],
-      "evidence": [
-        "public directory #3 Ghost · Privacy Scrubber - 4,558 installs (snapshot 2026-12-06)",
-        "public directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
-        "public directory #50 Privacy Scrubber - 166 installs (snapshot 2026-12-06)",
-        "public directory #198 Spam-Call Scrubber - 20 installs (snapshot 2026-12-06)"
-      ]
-    },
-    {
       "agent_id": "inbox-triage",
       "tier": 2,
       "role": "Inbox & Message Triage",
@@ -278,35 +251,6 @@
         "public directory #30 Product Idea Stress Test - 340 installs (snapshot 2026-12-06)",
         "public directory #39 Market Researcher - 252 installs (snapshot 2026-12-06)",
         "public directory #155 Devil - 27 installs (snapshot 2026-12-06)"
-      ]
-    },
-    {
-      "agent_id": "studio",
-      "tier": 2,
-      "role": "Studio - visual, video, 3D and content",
-      "mission": "Run the asset pipeline: animation, 3D scenes and models, explainer videos, short-form clips, social graphics and brand bibles, with a humanizer pass on copy and rights-checked source material only.",
-      "prompt": "builtin-studio",
-      "requires": [
-        "blender",
-        "image-gen",
-        "video-gen",
-        "docs"
-      ],
-      "triggers": [
-        "on demand asset request",
-        "a channel publishing cadence"
-      ],
-      "guardrails": [
-        "source material is rights-checked before it ships",
-        "the humanizer pass never fabricates authorship",
-        "long render jobs state their budget first",
-        "every asset records the prompt and the tools that made it"
-      ],
-      "evidence": [
-        "public directory #595 Animator - 4 installs (snapshot 2026-12-06)",
-        "public directory #13 Copy Humanizer - 826 installs (snapshot 2026-12-06)",
-        "public directory #15 3D Animation Bot - 674 installs (snapshot 2026-12-06)",
-        "public directory #27 Faceless Video Channel Runner - 401 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -451,36 +395,6 @@
         "public directory #16 Chef - 649 installs (snapshot 2026-12-06)",
         "public directory #47 Travel Guru - 195 installs (snapshot 2026-12-06)",
         "public directory #123 Home Inventory Keeper - 37 installs (snapshot 2026-12-06)"
-      ]
-    },
-    {
-      "agent_id": "seller-growth",
-      "tier": 2,
-      "role": "Seller & Growth",
-      "mission": "Run the operator's commerce and growth motion: marketplace listings grounded in real product facts, seller ops, B2B lead finding and outbound, social account growth and campaign marketing.",
-      "prompt": "builtin-seller-growth",
-      "requires": [
-        "marketplace",
-        "social",
-        "crm",
-        "web"
-      ],
-      "triggers": [
-        "a listing draft is requested",
-        "a lead-list refresh",
-        "a campaign window opens"
-      ],
-      "guardrails": [
-        "listings are grounded in real product facts - no invented specs or claims",
-        "outbound respects platform rules and opt-outs",
-        "growth numbers cite platform analytics",
-        "no campaign spends without a stated budget approval"
-      ],
-      "evidence": [
-        "public directory #18 Marketplace Bot - 585 installs (snapshot 2026-12-06)",
-        "public directory #45 Marketplace Seller - 221 installs (snapshot 2026-12-06)",
-        "public directory #36 Social Media Manager - 278 installs (snapshot 2026-12-06)",
-        "public directory #38 Sales & Marketing - 252 installs (snapshot 2026-12-06)"
       ]
     },
     {

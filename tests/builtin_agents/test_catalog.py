@@ -34,9 +34,9 @@ def _cites_evidence(lines: Any) -> bool:
 @pytest.mark.spec("ARBORA-BUILTIN-R001")
 def test_the_catalog_loads_with_unique_valid_definitions() -> None:
     catalog = load_catalog()
-    assert len(catalog.agents) == 23
+    assert len(catalog.agents) == 20
     assert sum(1 for spec in catalog.agents if spec.tier == 1) == 5
-    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 18
+    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 15
     assert len(catalog.forge_templates) == 20
     agent_ids = [spec.agent_id for spec in catalog.agents]
     assert len(set(agent_ids)) == len(agent_ids)
