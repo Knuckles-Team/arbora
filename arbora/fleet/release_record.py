@@ -86,9 +86,9 @@ class SourceCommit:
     """The source commit one wheel's own METADATA names (ARBORA-HOST-R037.1).
 
     ``digest`` is the 40 or 64 lowercase hex commit the ``Commit`` Project-URL
-    names; ``repository`` is the ``Source`` Project-URL, or the distribution
-    when the wheel names no repository; ``tag`` is the ``Tag`` Project-URL when
-    the wheel has one, empty when it has none; ``timestamp_ms`` is the
+    (``<Source>/commit/<digest>``) names; ``repository`` is the ``Source``
+    Project-URL; ``tag`` is the tag the ``Tag`` Project-URL
+    (``<Source>/releases/tag/<tag>``) names, empty when the wheel has none; ``timestamp_ms`` is the
     release's publish time in milliseconds — the wheel names no commit time,
     so the index's upload time stands in for the engine's ``IndexCommit``
     timestamp.
@@ -112,25 +112,44 @@ def _project_urls(metadata: str) -> dict[str, list[str]]:
 def source_commit(metadata: str, distribution: str, published_at: int) -> SourceCommit:
     """The source commit a wheel's METADATA names; anything else refuses.
 
-    The ``Commit`` Project-URL must name exactly one 40 or 64 lowercase hex
-    digest; a missing, malformed or ambiguous value refuses
-    ``RELEASE_SOURCE_UNKNOWN`` — a release is never recorded headless. The
-    ``Source`` Project-URL names the repository (the distribution stands in
-    when the wheel names none) and the ``Tag`` Project-URL the release tag.
+    The index only accepts a Project-URL whose value is a URL, so the wheel
+    carries exactly one ``Source`` (the repository), exactly one ``Commit``
+    equal to ``<Source>/commit/<digest>`` with a 40 or 64 lowercase hex
+    digest, and optionally a ``Tag`` equal to ``<Source>/releases/tag/<tag>``.
+    A missing, malformed, foreign or ambiguous entry refuses
+    ``RELEASE_SOURCE_UNKNOWN`` -- a release is never recorded headless.
     """
     entries = _project_urls(metadata)
     commits = entries.get("commit", [])
-    digest = commits[0] if len(commits) == 1 else ""
-    if not _COMMIT.fullmatch(digest):
-        raise ReleaseRecordRefused("RELEASE_SOURCE_UNKNOWN")
     sources = entries.get("source", [])
     tags = entries.get("tag", [])
+    if len(commits) != 1 or len(sources) != 1 or len(tags) > 1:
+        raise ReleaseRecordRefused("RELEASE_SOURCE_UNKNOWN")
+    repository = sources[0]
     return SourceCommit(
-        digest=digest,
-        repository=sources[0] if sources else distribution,
-        tag=tags[0] if tags else "",
+        digest=_commit_digest(commits[0], repository),
+        repository=repository,
+        tag=_tag_name(tags, repository),
         timestamp_ms=published_at * 1000,
     )
+
+
+def _commit_digest(commit_url: str, repository: str) -> str:
+    """The digest of ``<repository>/commit/<digest>``; anything else refuses."""
+    prefix, separator, digest = commit_url.rpartition("/commit/")
+    if not separator or prefix != repository or not _COMMIT.fullmatch(digest):
+        raise ReleaseRecordRefused("RELEASE_SOURCE_UNKNOWN")
+    return digest
+
+
+def _tag_name(tags: list[str], repository: str) -> str:
+    """The tag of ``<repository>/releases/tag/<tag>``, or empty when absent."""
+    if not tags:
+        return ""
+    tag_prefix = f"{repository}/releases/tag/"
+    if not tags[0].startswith(tag_prefix) or len(tags[0]) == len(tag_prefix):
+        raise ReleaseRecordRefused("RELEASE_SOURCE_UNKNOWN")
+    return tags[0][len(tag_prefix) :]
 
 
 def _wheel_metadata(wheel: Path) -> str:
