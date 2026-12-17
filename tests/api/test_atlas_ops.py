@@ -65,63 +65,6 @@ def test_credentials_are_references_only() -> None:
         )
 
 
-@pytest.mark.spec("ARBORA-OPS-R911")
-@pytest.mark.parametrize(
-    ("op_id", "handler", "params", "method"),
-    [
-        (
-            "ingest.sources.connections.list",
-            "handle_connections_list",
-            {"limit": 5},
-            "SourceConnectionList",
-        ),
-        (
-            "ingest.sources.connections.get",
-            "handle_connections_get",
-            {"connection_id": "c"},
-            "SourceConnectionGet",
-        ),
-        (
-            "ingest.sources.connections.create",
-            "handle_connections_create",
-            {
-                "provider": "p",
-                "label": "l",
-                "settings": {},
-                "credential_ref": "env://K",
-            },
-            "SourceConnectionGet",
-        ),
-        (
-            "ingest.sources.mapping.get",
-            "handle_mapping_get",
-            {"connection_id": "c"},
-            "SourceMappingGet",
-        ),
-        (
-            "ingest.sources.mapping.approve",
-            "handle_mapping_approve",
-            {"connection_id": "c", "mapping_digest": _DIGEST},
-            "SourceMappingControl",
-        ),
-        (
-            "ingest.sources.runs.get",
-            "handle_runs_get",
-            {"run_id": "r"},
-            "ConnectorRunGet",
-        ),
-        ("ingest.sources.runs.list", "handle_runs_list", {"limit": 5}, "ConnectorRuns"),
-    ],
-)
-async def test_a_pinned_engine_without_the_method_refuses_naming_it(
-    op_id: str, handler: str, params: dict[str, Any], method: str
-) -> None:
-    with pytest.raises(OperationRefused) as refused:
-        await getattr(atlas, handler)(context(), params, _OPS[op_id])
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] in _METHODS
-
-
 class Atlas:
     """The engine records and the provider connector, as structural doubles."""
 

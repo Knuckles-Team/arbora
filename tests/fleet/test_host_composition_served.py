@@ -56,7 +56,6 @@ def booted(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> dict[str, Any]:
         return {}
 
     monkeypatch.setattr("medulla.generated.send_by_id", send_by_id)
-    monkeypatch.setattr("arbora.pin_lag.medulla.require_methods", lambda *m: None)
     monkeypatch.setattr("arbora.fleet.data_prep.data_prep_path", lambda: path)
     monkeypatch.setenv("GRAPH_SERVICE_ENDPOINTS", "tcp://engine:7000")
     started: list[Any] = []

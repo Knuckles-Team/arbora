@@ -11,12 +11,11 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any
 
 import pytest
 
 from arbora.api.domain.agent_host import host_port_adapters as adapters
-from arbora.pin_lag import meristem as guard
 from tests.pin_lag.decide_double import answered_branch, serve_control_kinds
 from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
 
@@ -127,22 +126,4 @@ def test_a_float_input_has_no_typed_form_and_sends_nothing(
             engine.decide("BranchSelect", {"inputs": {"ratio": 0.5}}, run_ref="run:1")
         )
     assert refused.value.code == "decide_param_untyped"  # type: ignore[attr-defined]
-    assert seen == []
-
-
-@pytest.mark.spec("ARBORA-HOST-R001.2.5")
-def test_a_pin_that_lacks_the_question_kind_refuses_naming_it(
-    main_shape: None,  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    monkeypatch.setattr(models, "QuestionKind", Literal["route"] | Literal["rank"])
-    seen: list[tuple[str, Any, str]] = []
-    port = adapters.decision_port(
-        _recorder(seen), tenant_of=lambda _: "tenant:one", schema_of=_schema_of
-    )
-    with pytest.raises(guard.PinLagUnavailable) as refused:
-        asyncio.run(port("BranchSelect", {}, "t1"))  # type: ignore[arg-type]
-    assert refused.value.missing == "QuestionKind.branch_select"
     assert seen == []

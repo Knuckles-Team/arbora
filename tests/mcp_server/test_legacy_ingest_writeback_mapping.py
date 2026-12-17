@@ -78,7 +78,7 @@ class _WorkItems:
 
     def cancel(self, **kw: Any) -> dict[str, str]:
         self.items[kw["work_item_id"]]["status"] = "cancelled"
-        return {"status": "cancelled"}
+        return {"outcome": "cancelled"}
 
     def cas_metadata(self, **kw: Any) -> dict[str, Any]:
         self.calls.append(("cas", kw))

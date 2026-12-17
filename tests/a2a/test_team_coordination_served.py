@@ -242,13 +242,3 @@ def test_a2a_dispatch_runs_the_team_coordinator_and_status_survives_restart(
     # Task status lives only in the engine graph: it is there after the restart.
     assert graph.nodes[f"team:{down_id}:task:{down_id}"]["taskStatus"] == "working"
     assert graph.nodes[f"team:{up_id}:task:{up_id}"]["taskStatus"] == "submitted"
-
-
-@pytest.mark.spec("ARBORA-OPS-R877")
-def test_host_binds_no_team_hook_until_the_contract_names_the_question() -> None:
-    class Authority:
-        team = None
-
-    authority = Authority()
-    assert not _bind(authority, _Graph())
-    assert authority.team is None

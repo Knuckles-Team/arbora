@@ -28,11 +28,6 @@ PROJECTION = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _engine_declares_the_grant_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("arbora.pin_lag.medulla.require_methods", lambda *_n: None)
-
-
 class Engine:
     def __init__(self, allow: bool = True) -> None:
         self.allow = allow

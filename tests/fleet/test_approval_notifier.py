@@ -123,31 +123,6 @@ def test_notice_per_approver_without_preview_and_retries_from_outbox(
 
 
 # spec: ARBORA-OPS-R918.6
-def test_outbox_pull_refuses_unavailable_on_an_engine_without_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    monkeypatch.delattr(models, "MutationOutboxOpAck", raising=False)
-    monkeypatch.setattr(models, "MutationOutboxOpPull", object, raising=False)
-    engine = Engine([EVENT])
-
-    async def attempt() -> None:
-        await consume_topic(
-            engine.send,
-            graph="g",
-            consumer="c",
-            topic=APPROVALS_TOPIC,
-            handle=approval_handler(role_holders(engine.send), Notifier()),
-        )
-
-    with pytest.raises(OperationRefused) as refused:
-        asyncio.run(attempt())
-    assert refused.value.code == "UNAVAILABLE" and engine.acked == []
-    assert refused.value.details["missing"] == "MutationOutboxOpAck"
-    assert len(engine.leases) == 1  # nothing was pulled or acknowledged
-
-
 class _Leases:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows

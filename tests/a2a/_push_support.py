@@ -89,7 +89,7 @@ class PushWorkItems:
         row = self.rows[kw["work_item_id"]]
         row["status"] = kw["outcome"]
         row["error_ref"] = kw.get("error_ref")
-        return {"status": kw["outcome"]}
+        return {"outcome": kw["outcome"]}
 
     def defer(self, **kw: Any) -> dict[str, Any]:
         row = self.rows[kw["work_item_id"]]

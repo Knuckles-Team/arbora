@@ -25,6 +25,7 @@ from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
 from tests._support import bound_authority
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import SCOPES
 
 TENANT = "tenant:one"
@@ -325,7 +326,7 @@ def two_tenant_served(
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={},
+        bindings={"task_plan_schema_pins": SchemaPins()},
         fleet_effect=refused_fleet_effect,
     )
     leases, journal = FixtureLeases(), FixtureJournal()

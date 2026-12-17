@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import certification, pin_guards
 from arbora.api.registry import Effect
 from tests.api._engine_double import EngineDouble, context
@@ -45,18 +44,3 @@ async def test_certify_stamps_the_verified_tenant_and_key_and_forwards_one_job(
     assert job["request"]["tenant_id"] == "tenant:one"
     assert job["request"]["idempotency_key"] == "idem-1"
     assert job["request"]["skill"] == {"component_id": "s1"}
-
-
-@pytest.mark.spec("ARBORA-OPS-R872")
-async def test_a_pin_without_the_request_shape_refuses_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    monkeypatch.delattr(models, "LocalCertificationRequest", raising=False)
-    with pytest.raises(OperationRefused) as refused:
-        await certification.handle_agents_certify(
-            context(), {"request": dict(_REQUEST)}, _OP
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "LocalCertificationRequest"

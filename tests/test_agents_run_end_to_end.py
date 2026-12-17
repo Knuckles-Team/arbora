@@ -121,7 +121,7 @@ class FakeWorkItems:
     def commit_result(self, **request: Any) -> dict[str, Any]:
         self.rows[request["work_item_id"]]["status"] = request["outcome"]
         self.outcomes.append(request["outcome"])
-        return {"status": request["outcome"]}
+        return {"outcome": request["outcome"]}
 
 
 class FakeEngine:

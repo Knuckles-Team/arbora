@@ -99,23 +99,3 @@ def test_bad_requests_and_foreign_sources_make_no_engine_call_or_read_as_absent(
     denied = _served(captured, served, monkeypatch, lambda _p, _u: _answer(), scopes=())
     assert denied.http("schema.context", BODY).status_code == 403
     assert denied.engine.calls == []
-
-
-@pytest.mark.spec("ARBORA-DATA-MARKET-R005")
-def test_an_engine_without_the_method_refuses_unavailable(
-    captured: Any,
-    served: Any,
-    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
-) -> None:
-    import medulla.generated as generated
-    from medulla.generated import _runtime
-
-    ask = _served(captured, served, monkeypatch, {})
-    kept = frozenset(generated.METHOD_IDS) - {"SchemaContext"}
-    monkeypatch.setattr(generated, "METHOD_IDS", kept)
-    monkeypatch.setattr(_runtime, "METHOD_IDS", kept)
-    refused = ask.http("schema.context", BODY)
-    assert (
-        refused.status_code == 503 and refused.json()["error"]["code"] == "UNAVAILABLE"
-    )
-    assert ask.engine.calls == []

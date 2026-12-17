@@ -121,6 +121,7 @@ class _Engine:
                     "snapshot_digest": "d" * 64,
                 },
                 "committed_at_ms": 1,
+                "content_digest": HEAD_DIGEST,
                 "pack_digest": HEAD_DIGEST,
                 "record_id": "rec-1",
                 "server_package_version": "1.0.0",

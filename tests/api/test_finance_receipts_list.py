@@ -125,26 +125,3 @@ def test_bad_arguments_are_refused_and_the_mcp_twin_reads(app: Any) -> None:
     answer = ask("ask", "finance.receipts.list", {"limit": 1})
     assert answer["ok"] is True, answer
     assert [i["receipt_id"] for i in answer["result"]["items"]] == ["r1"]
-
-
-@pytest.mark.spec("ARBORA-DATA-MARKET-R009.4")
-def test_engine_without_the_method_refuses_unavailable(
-    served: Any,  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    app, client = served
-    route_methods(
-        client,
-        {},
-        monkeypatch,
-        {"fixture-verified": person("one", extra_scopes=("finance:read",))},
-    )
-    import medulla.generated as generated
-    from medulla.generated import _runtime
-
-    kept = frozenset(generated.METHOD_IDS) - {"FinanceReceiptList"}
-    monkeypatch.setattr(generated, "METHOD_IDS", kept)
-    monkeypatch.setattr(_runtime, "METHOD_IDS", kept)
-    refused = _call(app, "finance.receipts.list", {})
-    assert refused.status_code == 503
-    assert refused.json()["error"]["code"] == "UNAVAILABLE"

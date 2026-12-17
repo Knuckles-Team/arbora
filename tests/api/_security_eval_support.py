@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from arbora.api.ops import question_round as _question
 from arbora.api.ops.security_eval import (
     EngineSecurityEvaluation,
     EvaluationCatalog,
@@ -84,8 +83,6 @@ def evaluation_context(
 ) -> tuple[Any, EngineDouble, Runner]:
     """A served context with the engine double and a recording harness runner."""
     import medulla.generated as generated
-
-    monkeypatch.setattr(_question, "require_question_kind", lambda _kind: None)
 
     async def send(client: Any, method: str, params: Any, graph: str, **kw: Any) -> Any:
         return await client._send(method, params, graph, **kw)

@@ -182,4 +182,4 @@ class ReclaimWorkItems(FakeWorkItems):
     def cancel(self, **request: Any) -> dict[str, Any]:
         self.cancels.append(request)
         self.rows[request["work_item_id"]]["status"] = "cancelled"
-        return {"status": "cancelled"}
+        return {"outcome": "cancelled"}

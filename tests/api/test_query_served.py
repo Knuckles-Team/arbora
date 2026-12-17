@@ -210,22 +210,6 @@ def test_schema_reads_refuse_without_owl_read_before_the_engine(
     assert client.sent == []
 
 
-@pytest.mark.spec("ARBORA-OPS-R018.1")
-def test_schema_get_is_unavailable_on_an_engine_without_the_method(
-    served: Any,  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import medulla.generated as generated
-
-    app, client = served
-    _route_extra(client, monkeypatch, {"GraphSchemaList": SOURCES}, "owl:read")
-    declared = frozenset(generated.METHOD_IDS) - {"GraphSchemaGet"}
-    monkeypatch.setattr(generated, "METHOD_IDS", declared)
-    refused = _call(app, "ontology.schema.graph", {"source_id": "operator"})
-    assert refused.status_code == 503, refused.text
-    assert refused.json()["error"]["code"] == "UNAVAILABLE"
-
-
 BUDGET = {"max_rows": 10_000_000, "max_visits": 10_000_000, "max_cost_units": 10**12}
 COST = {
     "applied_budget": {"max_rows": 100, "max_visits": 200, "max_cost_units": 300},

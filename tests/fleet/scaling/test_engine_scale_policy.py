@@ -93,28 +93,6 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Engine:
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-FLEET-R024.16")
-async def test_a_pinned_release_without_the_question_refuses_before_any_send(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    engine = Engine()
-    monkeypatch.setattr("arbora.api.ops.engine_calls.engine_send", engine)
-    monkeypatch.delattr("medulla.decision_client.scale_intent_request", raising=False)
-    reconciler = ScaleIntentReconciler(
-        MemoryScaleIntentLedger(),
-        actuator := Actuator([]),
-        policy=EngineScalePolicy(),
-        clock=lambda: NOW,
-    )
-    with bind_request(_context()):
-        with pytest.raises(OperationRefused) as refused:
-            await reconciler.reconcile(intent(), controller_id="writer-1")
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "decision_client.scale_intent_request"
-    assert engine.sent == [] and actuator.calls == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-FLEET-R024.16")
 async def test_an_engine_allow_is_the_decision_and_names_the_sent_question(
     served: Engine,
 ) -> None:

@@ -28,6 +28,7 @@ from arbora.mcp_server.served_invocation import (
 )
 from arbora.security import request_identity
 from arbora.security.key_cache import JwksCache
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool, _actor
 
 READ = ("sparql:read",)
@@ -61,7 +62,7 @@ class _EffectItems:
 
     async def commit_result(self, **request: Any) -> dict[str, Any]:
         self.rows[request["work_item_id"]]["status"] = request["outcome"]
-        return {"status": request["outcome"]}
+        return {"outcome": request["outcome"]}
 
 
 class _RecordingEngine(FakeClient):
@@ -118,7 +119,7 @@ def _app(monkeypatch: pytest.MonkeyPatch, roles: tuple[str, ...]) -> Any:
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={},
+        bindings={"task_plan_schema_pins": SchemaPins()},
         fleet_effect=refused_fleet_effect,
     )
     app = FastAPI()
@@ -457,32 +458,6 @@ def test_graph_store_refusals_use_engine_codes(monkeypatch: pytest.MonkeyPatch) 
     from arbora.api.engine_errors import ENGINE_ERRORS
 
     assert ENGINE_ERRORS["RDF_MEDIA_TYPE_UNSUPPORTED"][0] == 415
-
-
-@pytest.mark.spec("ARBORA-OPS-R857.3")
-def test_a_pinned_engine_without_graph_media_type_refuses_the_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    if "graph_media_type" in models.MethodSparqlParams.model_fields:
-        pytest.skip("the pin carries graph_media_type")
-    engine = _GraphEngine()
-
-    async def authenticate(_request: Any) -> Any:
-        return SimpleNamespace(request_id="req-1", session=None)
-
-    app = FastAPI()
-    sparql_http.mount_sparql_protocol(
-        app,
-        services=SimpleNamespace(registry=SimpleNamespace(digest="digest")),
-        authenticate=authenticate,
-        invoke=engine.invoke,
-        max_result_bytes=1_000_000,
-    )
-    read = _go(app, "GET", "/sparql/graphs?default")
-    assert read.json()["error"]["code"] == "UNAVAILABLE"
-    assert engine.calls == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R857.5")

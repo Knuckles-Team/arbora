@@ -45,7 +45,6 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
         }
 
     monkeypatch.setattr(detail, "engine_send", send)
-    monkeypatch.setattr(detail, "guard", lambda *_a, **_k: None)
     return calls
 
 

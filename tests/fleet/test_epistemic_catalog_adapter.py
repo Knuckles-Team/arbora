@@ -227,31 +227,6 @@ def _install_search_shape(monkeypatch: pytest.MonkeyPatch, shape: type) -> list[
 
 @pytest.mark.spec("ARBORA-FLEET-R073.1")
 @pytest.mark.asyncio
-async def test_search_by_server_and_name_is_unavailable_on_the_pinned_release(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """ARBORA-FLEET-R073: a filtered search never falls back to a process copy."""
-    from arbora.pin_lag.medulla import (
-        PinLagUnavailable,
-        require_component_search_filters,
-    )
-
-    sent = _install_search_shape(monkeypatch, _search_request_shape(with_filters=False))
-    port = make_port()
-    unfiltered = ComponentSearchRequest(tenant_id="tenant-a", kinds=("tool",), limit=8)
-    await port.search_components(unfiltered)  # the unfiltered read is unchanged
-    filtered = ComponentSearchRequest(
-        tenant_id="tenant-a", kinds=("tool",), limit=8, server_name="github"
-    )
-    with pytest.raises(PinLagUnavailable, match="server_name"):
-        require_component_search_filters()
-    with pytest.raises(PinLagUnavailable):
-        await port.search_components(filtered)
-    assert len(sent) == 1  # nothing reached the engine
-
-
-@pytest.mark.spec("ARBORA-FLEET-R073.1")
-@pytest.mark.asyncio
 async def test_search_by_server_and_name_reaches_the_engine_on_the_main_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

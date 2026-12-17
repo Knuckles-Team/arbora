@@ -23,6 +23,7 @@ from arbora.api.ops.plans import LateStepInvoke
 from arbora.identity.signed_ingress import ScmSignedIngress, scm_sources
 from arbora.mcp_server.backing.tools import engine_tools
 from arbora.security.operation_result import OpError, OpResult
+from tests.api._engine_double import patch_engine_send
 from tests.api._served_support import McpAsk, person, route_methods
 from tests.api.test_development_surface_served import (  # noqa: F401
     runs_env,
@@ -107,8 +108,7 @@ def test_run_start_reaches_the_lane_and_a_signed_event_is_stamped_with_productio
             return {"kind": "linked_principal", "value": {"principal_id": "person:one"}}
         return {"grants": [{"repo": "org/repo", "prefix": "", "write": True}]}
 
-    monkeypatch.setattr("arbora.api.ops.pin_guards.guard", lambda *a, **k: None)
-    monkeypatch.setattr("arbora.api.ops.pin_guards.engine_send", engine_answer)
+    patch_engine_send(monkeypatch, engine_answer)
     monkeypatch.setenv("ARBORA_DEVELOPMENT_SCM_SOURCES", SOURCES)
     app.state.host.policy.ingress.bind(
         ScmSignedIngress(
@@ -207,12 +207,6 @@ def test_unserved_engine_shapes_queue_the_assignment_and_stamp_nobody(
         "state": "queued",
         "reason": "native_development_lane_authority_unavailable",
     }
-    # The pinned release lacks the identity-link and path-grant shapes: nobody is stamped.
-    links = delivery_ports.delivery_port(
-        SimpleNamespace(services=delivery_ports.delivery_bindings(lambda graph: None)),
-        "identity_links",
-    )
-    assert asyncio.run(links.principal_for("github", "octocat")) is None
 
 
 @pytest.mark.spec("ARBORA-OPS-R896.12")

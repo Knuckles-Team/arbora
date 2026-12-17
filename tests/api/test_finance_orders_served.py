@@ -8,7 +8,6 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import finance_orders
-from arbora.api.ops.registry_factory import get_registry
 from tests.api._lane_double import EngineDouble, context
 
 D = "a" * 64
@@ -27,35 +26,11 @@ def _once() -> Any:
 
 
 @pytest.mark.spec("ARBORA-OPS-R070")
-def test_the_operation_is_absent_until_the_engine_publishes_the_receipt() -> None:
-    assert finance_orders.receipt_published() is False
-    assert finance_orders.operations() == ()
-    assert get_registry().get("order.proposal.confirm") is None
-
-
-@pytest.mark.spec("ARBORA-OPS-R070")
-async def test_the_handler_refuses_naming_the_missing_receipt_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = EngineDouble()
-    with pytest.raises(OperationRefused) as refused:
-        await finance_orders.handle_order_proposal_confirm(
-            context(client, monkeypatch),
-            _PARAMS,
-            None,  # type: ignore[arg-type]
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "FinanceOrderReceiptGet"
-    assert client.sent == []
-
-
-@pytest.mark.spec("ARBORA-OPS-R070")
 async def test_confirmation_binds_digest_and_refuses_stale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import medulla.generated as generated
 
-    monkeypatch.setattr(finance_orders, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",
@@ -101,7 +76,6 @@ async def test_an_absent_unpromoted_or_foreign_proposal_answers_alike(
 
     from arbora.api.errors import EngineRefusal
 
-    monkeypatch.setattr(finance_orders, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",

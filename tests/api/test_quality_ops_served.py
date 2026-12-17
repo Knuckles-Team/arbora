@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import require_scopes
 from arbora.api.ops import governance, pin_guards
 from arbora.api.registry import Composite, Effect
@@ -47,27 +46,6 @@ def test_registry_lists_quality_operations() -> None:
     for op_id in ("quality.scores", "lineage.columns"):
         assert _OPS[op_id].effect is Effect.READ
         assert _OPS[op_id].scopes == frozenset({"kg:read"})
-
-
-@pytest.mark.spec("ARBORA-OPS-R856.1")
-async def test_a_pinned_engine_without_the_method_refuses_naming_it() -> None:
-    from medulla.generated import METHOD_IDS, models
-
-    for handler, params, missing in (
-        ("handle_quality_rule_put", _RULE, "QualityRulePut"),
-        ("handle_lineage_columns", {"column": "c"}, "ColumnLineage"),
-        ("handle_quality_evaluate", {"target": "t"}, "JobKindQualityEvaluate"),
-        ("handle_profile_run", {"dataset": "d"}, "JobKindDatasetProfile"),
-    ):
-        if missing in METHOD_IDS or hasattr(models, missing):
-            continue
-        op_id = next(
-            i for i, op in _OPS.items() if _composite_handler(op).endswith(handler)
-        )
-        with pytest.raises(OperationRefused) as refused:
-            await getattr(governance, handler)(context(), params, _OPS[op_id])
-        assert refused.value.code == "UNAVAILABLE"
-        assert refused.value.details["missing"] == missing
 
 
 @pytest.mark.spec("ARBORA-OPS-R856", "ARBORA-OPS-R856.2")

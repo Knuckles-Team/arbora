@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 import threading
 import time
-import types
 from types import SimpleNamespace
 from typing import Any
 
@@ -126,6 +124,7 @@ class _Registry(FakeEgEngine):
                 "binding_revision": 1,
                 "catalog": catalog,
                 "committed_at_ms": 1,
+                "content_digest": digest,
                 "pack_digest": digest,
                 "record_id": f"record:{connector}",
                 "server_package_version": "1.0.0",
@@ -702,43 +701,6 @@ def test_service_wires_the_authority_renew_hook_into_the_pass(
     assert hook.near_expiry() is True
     asyncio.run(hook.renew())
     assert renewed == ["renewed"]
-
-
-@pytest.mark.asyncio
-async def test_native_source_approval_missing_stays_pending(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for name in (
-        "medulla.generated.connector_pack",
-        "medulla.generated.models",
-        "medulla.generated.storage",
-    ):
-        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-
-    from arbora.fleet.access_contracts import SourceApprovalDecision
-
-    onboarding = FleetOnboarding(
-        engine=None,
-        session=None,
-        surfaces={"tickets-mcp": {}},
-        declarations=Declarations(),
-        action_policies=ActionPolicies(),
-    )
-    decision = SourceApprovalDecision(
-        connector="tickets-mcp",
-        contract_iri="urn:ac:read",
-        mapping_iri="urn:ac:read",
-        outcome="approved",
-        policy_id="test.policy",
-        reason="test policy intent",
-    )
-
-    await onboarding.approve_contracts(
-        FleetEndpoint("tickets-mcp", "http://tickets/mcp"), object(), (decision,)
-    )
-
-    assert onboarding.source_receipts["tickets-mcp"] == ()
-    assert "approve_source" in onboarding.surfaces["tickets-mcp"]["sources_pending"]
 
 
 def test_cli_runs_one_full_pass_and_fails_on_any_server(

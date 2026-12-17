@@ -19,7 +19,6 @@ from tests.fleet._certified_support import (
     attestation,
     certification,
     h,
-    no_pin_lag,
     workflow_metadata,
 )
 
@@ -60,11 +59,6 @@ class Sources(CatalogAdmissionSources):
         grants = await super().grants(caller)
         self.revision = grants["revision"]
         return grants
-
-
-@pytest.fixture(autouse=True)
-def _pin_lag(monkeypatch: pytest.MonkeyPatch) -> None:
-    no_pin_lag(monkeypatch)
 
 
 def _world(gateway: Gateway) -> tuple[World, Sources]:

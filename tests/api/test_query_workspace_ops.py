@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import governance
 
 
@@ -75,36 +73,6 @@ def test_workspace_operations_map_one_to_one_onto_the_stored_query_methods(
 
 
 # spec: ARBORA-OPS-R855.3
-def test_a_method_the_pinned_engine_lacks_refuses_unavailable_and_sends_nothing() -> (
-    None
-):
-    from medulla.generated import METHOD_IDS
-
-    missing = [
-        method
-        for method in ("StoredQueryGet", "StoredQueryList", "StoredQueryRetire")
-        if method not in METHOD_IDS
-    ]
-    if not missing:
-        pytest.skip("the pinned engine serves the stored-query reads")
-    context = SimpleNamespace(client=None, caller=None, idempotency_key=None)
-    ops = _ops()
-    calls = {
-        "StoredQueryGet": (governance.handle_workspace_get, {"name": "q"}, "get"),
-        "StoredQueryList": (governance.handle_workspace_list, {}, "list"),
-        "StoredQueryRetire": (
-            governance.handle_workspace_delete,
-            {"name": "q", "reason": "unsafe"},
-            "delete",
-        ),
-    }
-    for method in missing:
-        handler, params, name = calls[method]
-        with pytest.raises(OperationRefused) as refused:
-            asyncio.run(handler(context, params, ops[f"query.workspace.{name}"]))
-        assert refused.value.code == "UNAVAILABLE"
-
-
 # spec: ARBORA-OPS-R855.3
 @pytest.mark.parametrize("case", ["missing", "retired", "foreign", "out_of_scope"])
 def test_get_and_delete_pass_the_engines_not_found_through_unchanged(

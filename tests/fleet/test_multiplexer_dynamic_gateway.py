@@ -223,7 +223,10 @@ async def _call_after_schema_recovery(mux, prefixed_name, recovered):
 async def _list_session_tool_names(client: Any, session_id: str) -> set[str]:
     """List tool names visible to ``client`` under ``session_id`` -- shared
     by the session-visibility dynamic-gateway tests below."""
-    from mcp.types import PaginatedRequestParams, RequestParamsMeta  # type: ignore[attr-defined]
+    from mcp.types import (  # type: ignore[attr-defined]
+        PaginatedRequestParams,
+        RequestParamsMeta,
+    )
 
     # ``RequestParamsMeta`` is declared ``extra_items=Any`` (an open map per  # type: ignore[attr-defined]
     # the MCP spec); mypy does not yet implement PEP 728's ``extra_items``,

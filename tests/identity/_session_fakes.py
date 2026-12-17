@@ -83,8 +83,9 @@ class Engine:
         return True
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Engine:
-        monkeypatch.setattr("arbora.api.ops.engine_calls.engine_send", self.send)
-        monkeypatch.setattr("arbora.api.ops.pin_guards.send_main", self.send_main)
+        from tests.api._engine_double import patch_engine_send
+
+        patch_engine_send(monkeypatch, self.send)
         return self
 
     async def send_main(

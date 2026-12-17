@@ -17,7 +17,7 @@ _caller = make_verified_caller("decide:commit")
 
 
 def _op():
-    (op,) = decide.operations()
+    (op,) = [o for o in decide.operations() if o.id == "decide.commit"]
     return op
 
 
@@ -80,16 +80,10 @@ def test_absent_engine_client_refuses_unavailable() -> None:
 async def test_approval_commits_once_and_scope_refusal_precedes_engine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from medulla.generated import models
-
     from arbora.api.ops import _decide
     from tests.api._engine_double import EngineDouble
     from tests.api._engine_double import context as engine_context
 
-    # Until the pinned contract publishes the receipt, the registry omits the op.
-    monkeypatch.delattr(models, "RecommendationApproval", raising=False)
-    assert "decide.recommendation.approve" not in {o.id for o in decide.operations()}
-    monkeypatch.setattr(models, "RecommendationApproval", object, raising=False)
     (approve,) = [
         o for o in decide.operations() if o.id == "decide.recommendation.approve"
     ]

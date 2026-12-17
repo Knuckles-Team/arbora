@@ -171,7 +171,6 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr("scion_sdk.sinks.medulla.MedullaSink", _Sink)
     # The structural double stands in for an engine that carries SeedPart entries; the
     # pin-lag refusal itself is proven in tests/fleet/test_connect_contract.py.
-    monkeypatch.setattr("arbora.pin_lag.medulla.require_seed_parts", lambda: None)
 
     async def verify(**kwargs: Any) -> None:
         from arbora.semantic_content import SemanticContentNotReadyError

@@ -14,7 +14,7 @@ import pytest
 from arbora.api.domain.fleet.admission import AdmissionGate
 from arbora.api.domain.fleet.engine_admission import EngineAdmission
 from tests._support import unwrap_decide
-from tests.fleet._certified_support import World, h, no_pin_lag
+from tests.fleet._certified_support import World, h
 from tests.fleet.test_admission_wiring import GOOD  # noqa: F401
 
 
@@ -98,7 +98,6 @@ def _upgrade(
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UpgradeEngine]:
-    no_pin_lag(monkeypatch)
     built = World()
     engine = UpgradeEngine()
     gate = AdmissionGate(port=EngineAdmission(engine.send, lambda _t: {}))
@@ -136,27 +135,3 @@ def test_compatible_breaking_and_migrated_upgrades(world) -> None:
 
     equal = served.call(_upgrade("1.0.0", "1.0.0"), key="d")
     assert equal.code == "DEFINITION_VERSION_CONFLICT"  # same version, changed digest
-
-
-@pytest.mark.spec("ARBORA-FLEET-R034.13")
-def test_pinned_engine_without_the_shape_refuses_naming_it(monkeypatch) -> None:
-    from arbora.pin_lag import medulla as pin_lag
-    from arbora.pin_lag.unavailable import PinLagUnavailable
-
-    def missing(names):
-        raise PinLagUnavailable("SkillUpgradeRequest")
-
-    monkeypatch.setattr(pin_lag, "require_models", missing)
-    built = World()
-    engine = UpgradeEngine()
-    fields = {
-        f: getattr(built.services, f) for f in built.services.__dataclass_fields__
-    }
-    fields["admission"] = AdmissionGate(
-        port=EngineAdmission(engine.send, lambda _t: {})
-    )
-    built.services = type(built.services)(**fields)
-    refused = built.call(_upgrade("1.0.0", "1.1.0"))
-    assert refused.code == "PRODUCER_UNAVAILABLE"
-    assert refused.details["missing"] == "SkillUpgradeRequest"
-    assert engine.requests == [] and built.runtime.calls == []

@@ -187,7 +187,7 @@ def test_native_commit_port_sends_snapshot_without_addition(monkeypatch):
 
     sent = []
     namespace = SimpleNamespace(
-        commit_result=lambda **kwargs: sent.append(kwargs) or {"status": "failed"}
+        commit_result=lambda **kwargs: sent.append(kwargs) or {"outcome": "failed"}
     )
     monkeypatch.setattr(work_items, "_session", lambda: SESSION)
     completion = {"schema_version": 1, "run_id": "run", "usage": COUNTS}

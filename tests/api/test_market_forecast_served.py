@@ -83,7 +83,6 @@ async def test_sample_is_stored_with_probabilistic_flag(
     monkeypatch.setattr(pin, "require_forecast", structural_sdk)
     monkeypatch.setattr(detail, "engine_send", engine)
     monkeypatch.setattr(detail, "invoke_registered", fleet)
-    monkeypatch.setattr(detail, "guard", lambda *_a, **_k: None)
     context = venue.context(SimpleNamespace(tenant="tenant:one"))
     out = (await detail.handle_market_forecast_sample(context, PARAMS, NO_OP))["value"]
     # The caller gets the stored digest and the flag, never a raw sample.

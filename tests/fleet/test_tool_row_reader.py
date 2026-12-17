@@ -184,20 +184,14 @@ async def test_the_engine_reader_pages_one_server_by_name_and_reads_schemas_on_d
 
 
 @pytest.mark.spec("ARBORA-FLEET-R073.2")
-def test_the_pin_lag_guard_picks_the_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_engine_reader_is_built_for_a_bound_port() -> None:
     from arbora.fleet import tool_rows
-    from arbora.pin_lag import medulla
 
-    def pick() -> Any:
-        return tool_rows.tool_row_reader(
-            _Port({}), tenant_id="t", scope=contextlib.nullcontext
-        )
-
-    monkeypatch.setattr(medulla, "component_search_filters_served", lambda: False)
-    assert isinstance(pick(), ProbeToolRows)
-    monkeypatch.setattr(medulla, "component_search_filters_served", lambda: True)
-    assert isinstance(pick(), EngineToolRows)
-    assert isinstance(pick(), ToolRowReader)
+    reader = tool_rows.tool_row_reader(
+        _Port({}), tenant_id="t", scope=contextlib.nullcontext
+    )
+    assert isinstance(reader, EngineToolRows)
+    assert isinstance(reader, ToolRowReader)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R073.2")

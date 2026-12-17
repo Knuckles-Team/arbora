@@ -130,20 +130,6 @@ def test_engine_refusals_pass_through_unchanged(env: Any) -> None:
     assert refused.json()["error"]["code"] == "ACCESS_DENIED"
 
 
-@pytest.mark.spec("ARBORA-OPS-R848.2")
-@pytest.mark.asyncio
-async def test_revert_refuses_unavailable_naming_the_missing_method() -> None:
-    op = _write_ops()["source.revert"]
-    with pytest.raises(OperationRefused) as caught:
-        await source_ops.handle_source_revert(
-            service_context(tenant="tenant:one"),
-            {"repository": "r", "branch": "b", "changeset": "c"},
-            op,
-        )
-    assert caught.value.code == "UNAVAILABLE"
-    assert caught.value.details["missing"] == "RevertChangeset"
-
-
 # --- landing -------------------------------------------------------------
 
 
@@ -237,14 +223,3 @@ async def test_landing_needs_a_runner_and_a_bounded_timeout(recorded) -> None:
     with pytest.raises(OperationRefused) as bad:
         await _land(runner, source_land_fast_gate_timeout_s=5)
     assert bad.value.code == "INVALID_ARGUMENT" and runner.calls == 0
-
-
-@pytest.mark.spec("ARBORA-OPS-R849")
-@pytest.mark.asyncio
-async def test_pinned_engine_refuses_landing_before_any_gate_runs() -> None:
-    runner = _Runner([_gate(g) for g in FAST_GATES])
-    with pytest.raises(OperationRefused) as caught:
-        await _land(runner)
-    assert caught.value.code == "UNAVAILABLE"
-    assert caught.value.details["missing"] == "RecordGateVerdict"
-    assert runner.calls == 0

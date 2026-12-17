@@ -426,20 +426,3 @@ def test_reclaim_refuses_a_host_without_the_delegate_scope(
     assert out["effects"] == []
     assert out["sessions"] == []
     assert out["status"] == "cancelled"
-
-
-@pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
-def test_reclaim_refuses_on_a_release_without_the_acting_delegation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def pinned_claims(*_: Any) -> None:
-        from tests.a2a._agent_run_delegation import install_pinned_claims
-
-        install_pinned_claims(monkeypatch)
-
-    out = _reclaim_after_expiry(monkeypatch, pinned_claims)
-
-    assert out["outcomes"] == ["failed"]
-    assert out["effects"] == []
-    assert out["sessions"] == []
-    assert out["status"] == "cancelled"

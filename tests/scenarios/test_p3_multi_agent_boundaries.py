@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from arbora.pin_lag.unavailable import PinLagUnavailable
 from arbora.security.actor_context import ActorType
 from arbora.testing.scenario_stack import (
     CONTRADICTION_UNRECORDED,
@@ -172,10 +171,3 @@ def test_a_leak_or_an_unrecorded_contradiction_fails_the_scenario() -> None:
     with pytest.raises(ScenarioRefused) as dropped:
         check_contradiction(record, pair, [pair[0]])
     assert dropped.value.code == CONTRADICTION_UNRECORDED
-
-    # PIN-LAG: the pinned release lacks the engine's contradiction record shape.
-    from arbora.pin_lag.medulla import require_models
-
-    with pytest.raises(PinLagUnavailable) as lagging:
-        require_models(("ContradictionRecord", "HiddenCount"))
-    assert lagging.value.missing == "ContradictionRecord"

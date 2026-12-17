@@ -7,9 +7,7 @@ from typing import Any
 import pytest
 
 from arbora.api.errors import EngineRefusal
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import goals
-from arbora.api.registry.pending_scopes import load_pending_engine_scopes
 from tests.api._engine_double import EngineDouble, context
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R912")
@@ -25,27 +23,8 @@ def test_goal_scopes_follow_the_engine_catalog() -> None:
         "agents.goals.cancel",
     }
     assert _BY_ID["agents.goals.run"].scopes == frozenset({"runs:control"})
-    assert "runs:control" in load_pending_engine_scopes()
     assert _BY_ID["agents.goals.list"].scopes == frozenset({"agent:library-read"})
     assert set(goals.NATIVE_IDEMPOTENCY) == {"agents.goals.run", "agents.goals.cancel"}
-
-
-@pytest.mark.parametrize(
-    ("handler", "params", "method"),
-    [
-        ("handle_goals_run", {"goal_id": "g"}, "GoalControl"),
-        ("handle_goals_cancel", {"goal_id": "g"}, "GoalControl"),
-        ("handle_goals_list", {"limit": 5}, "GoalList"),
-        ("handle_goals_iterations", {"goal_id": "g"}, "GoalIterations"),
-    ],
-)
-async def test_a_pinned_engine_without_the_method_refuses_naming_it(
-    handler: str, params: dict[str, Any], method: str
-) -> None:
-    with pytest.raises(OperationRefused) as refused:
-        await getattr(goals, handler)(context(), params, _NO_OP)
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == method
 
 
 async def test_cancel_goal_uses_the_run_machine(

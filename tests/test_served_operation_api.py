@@ -51,6 +51,7 @@ from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
 from tests._support import run_events
+from tests.schema_pins import SchemaPins
 from tests.test_agents_run_end_to_end import FakeEngine
 
 SCOPES = (
@@ -134,7 +135,39 @@ class FakeClient(FakeEngine):
             return {"rows": [{"id": "node:one"}]}
         if method == "GetNodesByLabel":
             return [{"id": "node:one", "labels": ["Agent"]}]
+        if method == "Decide":
+            return self._autonomy_allow(params["request"])
         raise AssertionError(f"unexpected engine method {method}")
+
+    #: The host service principal the sealed autonomy receipt names (the harness mints
+    #: its process session for this person).
+    service_principal = "person:one"
+
+    def _autonomy_allow(self, request: dict[str, Any]) -> dict[str, Any]:
+        """The sealed record that clears the autonomy gate for every operation (R867).
+
+        The served harness exercises the operations, not the gate: the engine fake answers
+        the typed ``autonomy_verdict`` question ``allow``. The gate itself is exercised by
+        ``tests/test_autonomy_served.py``.
+        """
+        import hashlib
+
+        digest = hashlib.sha256(self.service_principal.encode()).hexdigest()
+        reading = {"verdict": "allow", "clean_outcomes": 3, "code": None}
+        return {
+            "records": [
+                {
+                    "caller_principal": f"principal:sha256:{digest}",
+                    "tenant_id": request["tenant_id"],
+                    "question": request["question"],
+                    "inputs": {"params": request["params"]},
+                    "record_id": "r1",
+                    "record_digest": "d1",
+                    "outcome": {"outcome": "advisory"},
+                    "answer": {"type": "autonomy", "value": reading},
+                }
+            ]
+        }
 
     def _kv(self, method: str, params: Any) -> Any:
         """EG KV semantics: versioned entries, CAS, prefix scan, delete."""
@@ -248,7 +281,11 @@ def _served(
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={"a2a": a2a, "engine": lambda: client},
+        bindings={
+            "a2a": a2a,
+            "engine": lambda: client,
+            "task_plan_schema_pins": SchemaPins(),
+        },
         fleet_effect=refused_fleet_effect,
     )
     host = build_host_context()

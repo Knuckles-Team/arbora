@@ -28,12 +28,10 @@ def _discover_models():
 @pytest.mark.spec("ARBORA-OPS-R924")
 @pytest.mark.spec("ARBORA-OPS-R924.2")
 def test_seeds_and_hop_filter_reach_the_engine() -> None:
-    fields = _discover_models().model_fields
-    if "seed_ids" not in fields:
-        pytest.skip("the pinned contract predates MEDULLA-FEDERATED-QUERY-R741")
     request = _discover_models()(
         k=3,
         keywords=["x"],
+        query_embedding=[0.0],
         seed_ids=["n1", "n2"],
         hop_filter={"edge_labels": ["depends_on"]},
     )

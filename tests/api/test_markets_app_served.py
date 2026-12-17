@@ -12,7 +12,6 @@ import pytest
 
 from arbora.api.ops import finance_import as imp
 from arbora.api.ops import market_compute
-from arbora.api.ops import market_detail as detail
 from tests.api._market_support import MarketServed, capture_with_bindings, plain
 from tests.api.test_finance_import_served import (
     DIGEST,
@@ -107,7 +106,6 @@ def composed(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Sink, Nodes, list[An
     )
     monkeypatch.setattr(imp, "engine_send", nodes.send)
     monkeypatch.setattr(imp, "require_csv_preview", lambda: sdk())
-    monkeypatch.setattr(detail, "guard", lambda *_a, **_k: None)
 
     async def fleet(_context: Any, op_id: str, arguments: Any, **_k: Any) -> Any:
         fleet_calls.append((op_id, dict(arguments)))

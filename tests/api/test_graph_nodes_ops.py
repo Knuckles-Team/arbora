@@ -9,6 +9,7 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import graph_limits
+from tests.api._engine_double import patch_engine_send
 
 
 def _ops() -> dict[str, Any]:
@@ -41,7 +42,7 @@ async def test_nodes_carry_provenance_source_and_stats_group_by_source(
         sent.append((method, params))
         return stats if method == graph_limits.STATS_METHOD else nodes
 
-    monkeypatch.setattr(graph_limits, "engine_send", send)
+    patch_engine_send(monkeypatch, send)
     context = SimpleNamespace()
     page = (
         await graph_limits.handle_graph_nodes_list(
