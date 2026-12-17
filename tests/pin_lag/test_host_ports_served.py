@@ -77,8 +77,7 @@ def test_engine_decision_seam_reaches_the_engine_as_the_run_principal(
             question_schema=lambda tenant, qid: {"component_id": f"decide.schema.{qid}"}
         ),
     )
-    assert binding.refusal is None and binding.ports is not None
-    ports = binding.ports
+    ports = binding
 
     async def scenario() -> Any:
         answered = await ports.engine_decision.decide(
@@ -104,23 +103,14 @@ def test_engine_decision_seam_reaches_the_engine_as_the_run_principal(
 
 
 @pytest.mark.spec("ARBORA-OPS-R890")
-def test_served_start_composes_the_record_or_names_the_pin_gap(
+def test_served_start_composes_the_record(
     captured: Any,
     served: Any,  # noqa: F811
 ) -> None:
-    from meristem import host_ports
-
     from arbora.mcp_server.harness_ports import bind_host_ports_of
     from arbora.mcp_server.host_context import build_host_context
 
     host = build_host_context()
     bind_host_ports_of(host, services=captured["invocation"].services)
-    binding = host.runs.ports.binding
-    assert binding is not None
-    if hasattr(host_ports, "HostPorts"):
-        assert binding.refusal is None
-        assert binding.ports is not None and binding.ports.engine_decision is not None
-    else:
-        assert binding.ports is None
-        assert binding.refusal is not None
-        assert binding.refusal.missing == "meristem.host_ports.HostPorts"
+    ports = host.runs.ports.ports
+    assert ports is not None and ports.engine_decision is not None

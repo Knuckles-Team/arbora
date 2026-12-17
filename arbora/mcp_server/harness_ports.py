@@ -52,7 +52,7 @@ def build_host_ports(
     seams: Any = None,
     multiplexer: Any = None,
 ) -> Any:
-    """The ``HostPorts`` of the served host, or raise the ``PinLagUnavailable`` naming the gap.
+    """The ``HostPorts`` of the served host.
 
     ``services`` and ``seams`` compose the engine-backed ports (decision, checkpoint,
     approval, changeset); without ``services`` only the harness-local providers bind.
@@ -72,12 +72,13 @@ def build_host_ports(
     from arbora.fleet import client_toolsets
     from arbora.fleet.gated_model import gated_models
     from arbora.fleet.run_pauses import RunPauses
-    from arbora.pin_lag.meristem import emit_run_event
 
     slot = host.runs.ports
 
     def emit(event: dict[str, Any]) -> None:
-        emit_run_event(event, slot.binding)
+        ports = slot.ports
+        if ports is not None:
+            ports.emit_run_event(event)
 
     def build_toolset(tool_names: list[str], toolset_id: str) -> Any:
         return harness_host.build_toolset(
@@ -113,11 +114,11 @@ def build_host_ports(
         "probe": HostProbeProvider(slot.current),
     }
     if services is None:
-        binding = bind_host_ports(**base, checkpoint_store=store, events=record_events)
+        return bind_host_ports(**base, checkpoint_store=store, events=record_events)
     else:
         from arbora.agent_host.host_port_composition import compose_host_ports
 
-        binding = compose_host_ports(
+        return compose_host_ports(
             services,
             wait=asyncio.sleep,
             checkpoint_store=store,
@@ -125,19 +126,8 @@ def build_host_ports(
             seams=seams,
             base=base,
         )
-    if binding.refusal is not None:
-        raise binding.refusal
-    return binding.ports
 
 
 def bind_host_ports_of(host: HostContext, **composition: Any) -> None:
-    """Build the record and hold it on ``host.runs.ports``; a refusal is held, not raised."""
-    from arbora.api.domain.agent_host.host_port_adapters import HostPortsBinding
-    from arbora.pin_lag.meristem import PinLagUnavailable
-
-    try:
-        ports = build_host_ports(host, **composition)
-    except PinLagUnavailable as refusal:
-        host.runs.ports.bind(HostPortsBinding(None, refusal))
-        return
-    host.runs.ports.bind(HostPortsBinding(ports, None))
+    """Build the record and hold it on ``host.runs.ports``."""
+    host.runs.ports.bind(build_host_ports(host, **composition))

@@ -6,16 +6,14 @@ from arbora.run_origin import RunOriginRegistry
 from types import SimpleNamespace
 
 import pytest
+from meristem.host_ports import PlanState
 
 from arbora import agent_runs, work_items
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.mcp_server.task_plan import TaskPlanConfig
-from arbora.pin_lag.meristem import plan_types
 from tests.a2a.test_operation_bridge import session as Session
 from tests.test_current_plan_publication import claim, engine, publication_ports
 from tests.test_current_plan_publication import transport as transport
-
-PlanState = plan_types().PlanState
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2")
 

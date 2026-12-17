@@ -15,28 +15,13 @@ from arbora.api.domain.a2a.media_refs import (
     MediaRefRefused,
     MediaStoreUnavailable,
 )
-from arbora.pin_lag import meristem as guard
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
 NOW = datetime(2026, 11, 26, tzinfo=UTC)
 
 
-def _pinned_has_media() -> bool:
-    try:
-        guard.media_methods()
-    except guard.PinLagUnavailable:
-        return False
-    return True
 
 
-@pytest.mark.skipif(_pinned_has_media(), reason="the pin carries the media methods")
-def test_pinned_engine_without_media_methods_refuses_naming_the_method() -> None:
-    store = EngineMediaRefStore(object(), "graph", 3600)
-    with pytest.raises(guard.PinLagUnavailable) as record:
-        asyncio.run(store.put("t:a", "image/png", PNG, NOW))
-    assert record.value.missing == "medulla.generated.METHOD_IDS.MediaPut"
-    with pytest.raises(guard.PinLagUnavailable):
-        asyncio.run(store.get("t:a", "0" * 64, NOW))
 
 
 @pytest.mark.pin_lag

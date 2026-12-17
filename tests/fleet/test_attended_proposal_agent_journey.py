@@ -25,7 +25,6 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.access.approval import ApprovalDecisions
 from arbora.agent_runs import AgentRunPort
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
-from arbora.api.domain.agent_host.host_port_adapters import HostPortsBinding
 from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
 from arbora.browser_control.browser_control_client import (
     ControlConfirmMessage,
@@ -160,15 +159,12 @@ async def _served(
     # journey observes in place of the engine-backed ones.
     ports = build_host_ports(host, multiplexer=mux)
     host.runs.ports.bind(
-        HostPortsBinding(
-            replace(
-                ports,
-                decide=lambda request: default_run_plan(
-                    request, {"agent_model": "synthetic"}
-                ),
-                events=events.append,
+        replace(
+            ports,
+            decide=lambda request: default_run_plan(
+                request, {"agent_model": "synthetic"}
             ),
-            None,
+            events=events.append,
         )
     )
     global _PORTS, _BROWSER
@@ -291,11 +287,7 @@ async def _assert_replays(
 async def _journey(session: Any, label: str, mutation: bool, cancel: bool) -> None:
     service, connection, engine, sent, tool = await _setup(session, mutation=mutation)
     model = _Model(_request(session, tool).model_dump(mode="json"), label, not cancel)
-    _PORTS.bind(
-        HostPortsBinding(
-            replace(_PORTS.current(), models=lambda _id: FunctionModel(model)), None
-        )
-    )
+    _PORTS.bind(replace(_PORTS.current(), models=lambda _id: FunctionModel(model)))
     run_id = "journey-" + label
     with _registered(service):
         task = asyncio.create_task(_run(session, run_id))

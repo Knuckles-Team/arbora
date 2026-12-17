@@ -23,7 +23,6 @@ from arbora.agent_host.harness_cycle import (
 )
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.core.settings import RuntimeConfig
@@ -90,7 +89,7 @@ class _Cycle:
 
 def _slot(cycle: _Cycle) -> HostPortsSlot:
     slot = HostPortsSlot()
-    slot.bind(HostPortsBinding(HostPorts(cycle=cycle), None))
+    slot.bind(HostPorts(cycle=cycle))
     return slot
 
 

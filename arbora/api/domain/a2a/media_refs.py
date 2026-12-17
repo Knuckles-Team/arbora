@@ -95,9 +95,6 @@ class EngineMediaRefStore:
     async def put(
         self, owner: str, media_type: str, data: bytes, now: datetime
     ) -> MediaReceipt:
-        from arbora.pin_lag.meristem import media_methods
-
-        media_methods()
         from medulla.generated import storage
 
         digest = _hex(data)
@@ -133,9 +130,6 @@ class EngineMediaRefStore:
         return MediaReceipt(f"sha256:{digest}", media_type, len(data), expires_at)
 
     async def get(self, owner: str, digest: str, now: datetime) -> StoredMedia:
-        from arbora.pin_lag.meristem import media_methods
-
-        media_methods()
         from medulla.generated import storage
 
         try:

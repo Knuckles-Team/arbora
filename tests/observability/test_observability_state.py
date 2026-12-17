@@ -116,7 +116,6 @@ async def test_the_evidence_store_writes_the_window_under_the_process_session(
         return "sha256:abc"
 
     monkeypatch.setattr(storage, "send_media_put", send_media_put, raising=False)
-    monkeypatch.setattr("arbora.pin_lag.meristem.media_methods", lambda: ())
     client = object()
     engine = SimpleNamespace(
         graph_compute=SimpleNamespace(

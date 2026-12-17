@@ -25,7 +25,6 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.api.invoke import OpResult, invoke
@@ -190,13 +189,10 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("MODEL_REGISTRY_PATH", str(registry))
     fake = FakeEngine()
     PORTS.bind(
-        HostPortsBinding(
-            HostPorts(
-                decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
-                models=partial(agent_runs.resolve_model, config=RuntimeConfig()),
-                events=run_events(fake),
-            ),
-            None,
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
+            models=partial(agent_runs.resolve_model, config=RuntimeConfig()),
+            events=run_events(fake),
         )
     )
     return fake
@@ -373,13 +369,10 @@ def test_served_process_runs_an_agent_over_its_http_a2a_route(
 
     host = bind_route_to_host(compose_host_context(FixedEngineHandles(engine)))
     host.runs.ports.bind(
-        HostPortsBinding(
-            HostPorts(
-                decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
-                models=lambda _id: streaming_model(model),
-                events=run_events(engine),
-            ),
-            None,
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
+            models=lambda _id: streaming_model(model),
+            events=run_events(engine),
         )
     )
     _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False, host=host)

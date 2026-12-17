@@ -19,7 +19,6 @@ from pydantic_ai.usage import RequestUsage
 from arbora import agent_runs, current_plan_publication, work_items
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.api.domain.mcp_server import task_plan_runtime
@@ -48,7 +47,7 @@ def chain_ports(**extra):
 def chain_slot(**extra):
     """A host slot carrying :func:`chain_ports`."""
     slot = HostPortsSlot()
-    slot.bind(HostPortsBinding(chain_ports(**extra), None))
+    slot.bind(chain_ports(**extra))
     return slot
 
 

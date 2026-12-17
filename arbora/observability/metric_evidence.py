@@ -36,9 +36,6 @@ class EngineMetricEvidence:
         source: str,
     ) -> str:
         """Write the window and return its engine digest; refuse without a session."""
-        from arbora.pin_lag.meristem import media_methods
-
-        media_methods()
         from medulla.generated import storage
 
         session = self._process_session()
