@@ -85,17 +85,13 @@ async def test_completion_race_gives_one_explicit_outcome(
 
 
 @pytest.mark.spec("ARBORA-RELEASE-R003.4.12")
-def test_trace_step_is_not_a_child_target_and_pinned_fields_are_guarded() -> None:
+def test_trace_step_is_not_a_child_target() -> None:
     from arbora.api.ops.agents import ChildMessageParams, operations
 
     ids = {op.id for op in operations()}
     assert {"agents.tasks.message", "agents.tasks.continue"} <= ids
     with pytest.raises(ValueError):
         ChildMessageParams(conversation_target="", expected_revision=0, content="x")
-    from arbora.pin_lag.meristem import require_submit_field
-
-    require_submit_field("child_input")
-    require_submit_field("conversation")
 
 
 @pytest.fixture

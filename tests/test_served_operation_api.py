@@ -32,7 +32,6 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.access.approval import ApprovalDecisions
 from arbora.agent_runs import AgentRunPort
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.api.invoke.privacy import mask_persisted_arguments
@@ -253,13 +252,10 @@ def _served(
     monkeypatch.setattr("arbora.api.ops.agent_library.current_entry", library_entry)
     ports = HostPortsSlot()
     ports.bind(
-        HostPortsBinding(
-            HostPorts(
-                decide=partial(agent_runs.decide_run, config=config),
-                models=partial(agent_runs.resolve_model, config=config),
-                events=run_events(client),
-            ),
-            None,
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=config),
+            models=partial(agent_runs.resolve_model, config=config),
+            events=run_events(client),
         )
     )
     process = request_identity.mint_graph_session(_actor(), config)

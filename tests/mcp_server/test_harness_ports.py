@@ -4,23 +4,19 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import dataclasses
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from meristem.host_ports import HostPorts
 
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import harness_ports
 from arbora.mcp_server.host_context import build_host_context
-from arbora.pin_lag.meristem import PinLagUnavailable
 
 ROOT = Path(__file__).resolve().parents[2]
 REMOVED = {
@@ -44,7 +40,7 @@ REMOVED = {
 
 def _slot(**fields: Any) -> HostPortsSlot:
     slot = HostPortsSlot()
-    slot.bind(HostPortsBinding(HostPorts(**fields), None))
+    slot.bind(HostPorts(**fields))
     return slot
 
 
@@ -104,58 +100,6 @@ def test_build_host_ports_sets_every_named_provider_on_the_real_record() -> None
     ):
         assert getattr(ports, name) is not None, name
     assert ports.fleet is None  # no multiplexer is served
-
-
-@pytest.mark.spec("ARBORA-HOST-R040.2")
-def test_a_structural_double_of_the_record_receives_the_same_providers(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    @dataclasses.dataclass(frozen=True)
-    class Double:
-        decide: Any = None
-        models: Any = None
-        events: Any = None
-        native: Any = None
-        fleet: Any = None
-        remote: Any = None
-        tool_client: Any = None
-        keepalive: Any = None
-        scaffold_publication: Any = None
-        checkpoint_store: Any = None
-        probe: Any = None
-
-    from arbora.pin_lag import meristem as lag
-
-    monkeypatch.setattr(lag, "host_ports_type", lambda: Double)
-    monkeypatch.setattr(
-        lag, "_host_ports_module", lambda: SimpleNamespace(HostPorts=Double)
-    )
-    ports = harness_ports.build_host_ports(build_host_context())
-    assert isinstance(ports, Double)
-    assert callable(ports.decide)
-    assert ports.native is not None
-
-
-@pytest.mark.spec("ARBORA-HOST-R040.2")
-def test_a_record_without_a_field_refuses_naming_it_and_the_slot_holds_the_refusal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    @dataclasses.dataclass(frozen=True)
-    class Short:
-        decide: Any = None
-
-    from arbora.pin_lag import meristem as lag
-
-    monkeypatch.setattr(
-        lag, "_host_ports_module", lambda: SimpleNamespace(HostPorts=Short)
-    )
-    host = build_host_context()
-    with pytest.raises(PinLagUnavailable) as raised:
-        harness_ports.build_host_ports(host)
-    assert raised.value.missing == "meristem.host_ports.HostPorts.models"
-    harness_ports.bind_host_ports_of(host)
-    with pytest.raises(PinLagUnavailable):
-        host.runs.ports.current()
 
 
 @pytest.mark.spec("ARBORA-HOST-R040.2")

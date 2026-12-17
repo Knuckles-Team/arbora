@@ -169,16 +169,16 @@ def test_production_seams_read_the_run_owner_and_bind_both_ports(
         wait=wait,
         backends=PortBackends(changeset=built, sandbox_verified=lambda: True),
     )
-    assert bound.ports.changeset_submitter("run:1") is not None  # type: ignore[union-attr]
-    assert bound.ports.changeset_submitter("run:2") is None  # type: ignore[union-attr]
-    assert bound.ports.gate_runner("run:1") is not None  # type: ignore[union-attr]
-    assert bound.ports.gate_runner("run:2") is None  # type: ignore[union-attr]
+    assert bound.changeset_submitter("run:1") is not None  # type: ignore[union-attr]
+    assert bound.changeset_submitter("run:2") is None  # type: ignore[union-attr]
+    assert bound.gate_runner("run:1") is not None  # type: ignore[union-attr]
+    assert bound.gate_runner("run:2") is None  # type: ignore[union-attr]
     unverified = compose_host_ports(
         object(),
         wait=wait,
         backends=PortBackends(changeset=built, sandbox_verified=lambda: False),
     )
-    assert unverified.ports.changeset_submitter("run:1") is None  # type: ignore[union-attr]
+    assert unverified.changeset_submitter("run:1") is None  # type: ignore[union-attr]
 
 
 @pytest.mark.spec("ARBORA-OPS-R894")

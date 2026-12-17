@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 import pytest
+from arbora.pin_lag.meristem import knowledge_tools as _harness_contract
 
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.harness_host import available_tools
@@ -14,7 +15,6 @@ from arbora.mcp_server.native_knowledge_tools import (
     KNOWLEDGE_TOOL_NAMES,
     knowledge_tool_functions,
 )
-from arbora.pin_lag.meristem import knowledge_tools as _harness_contract
 from arbora.security.process_authority import ProcessAuthority
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R950.1")

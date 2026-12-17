@@ -264,9 +264,9 @@ def _sdk_export() -> tuple[Iterable[Any], str]:
 
 
 def _meristem_export() -> tuple[Iterable[Any], str]:
-    from arbora.pin_lag.meristem import environment_declarations
+    from meristem.host_ports import environment_declarations
 
-    return environment_declarations(), ""
+    return tuple(environment_declarations()), ""
 
 
 _Export = Callable[[], tuple[Iterable[Any], str]]

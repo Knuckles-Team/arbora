@@ -26,7 +26,7 @@ dependencies = [
     # server/ or api/ packages. arbora owns the MCP/REST serving surface
     # (arbora/mcp_server/backing, arbora/api/contracts), so the former
     # `[mcp]` extra's requirements are declared directly below.
-    "meristem>=6.0.0,<7.0.0",
+    "meristem>=6.1.2,<7.0.0",
     "eunomia-core>=0.3.10",
     "pyjwt>=2.15.1",
     # arbora.security.auth verifies bearer JWTs against the issuer's JWKS.
@@ -36,7 +36,7 @@ dependencies = [
     # SDK owns source transport and runner construction; Arbora supplies its
     # authenticated medulla client through the SDK's public injection
     # seam and never imports connector implementations.
-    "scion-sdk[a2a,mcp]>=0.15.0",
+    "scion-sdk[a2a,mcp]>=0.18.0",
     # The messaging channel layer's HTTP alert intake (arbora/messaging/alert_intake.py)
     # imports aiohttp.web directly for its small webhook listener; platform-agnostic,
     # so unlike the chat-platform SDKs below this is not conditioned on a messaging extra.
@@ -135,7 +135,7 @@ vault = ["hvac>=2.4.0"]
 # the FUSE binding and its version; arbora names the extra and pins nothing.
 # The binding builds from source against the libfuse 3 headers, so hosts
 # without those headers install every other extra unchanged.
-fuse = ["scion-sdk[fuse]>=0.15.0"]
+fuse = ["scion-sdk[fuse]>=0.18.0"]
 messaging-telegram = []
 messaging-mattermost = ["mattermostdriver>=7.3.2"]
 messaging-discord = ["discord.py>=2.7.1"]
@@ -251,7 +251,7 @@ no-build-package = ["medulla"]
 # The optional overstory extra still declares `meristem<6` (it imports only
 # `meristem.core.paths`); the lock resolves it on the adopted harness release
 # until overstory re-pins (filed in the overstory gaps list).
-override-dependencies = ["meristem>=6.0.0,<7.0.0"]
+override-dependencies = ["meristem>=6.1.2,<7.0.0"]
 
 [tool.uv.sources]
 # The engine always resolves from the package index, never from a git or

@@ -15,13 +15,6 @@ from typing import Any
 import pytest
 
 from arbora.api.domain.agent_host import host_port_adapters as adapters
-from arbora.pin_lag import meristem as guard
-
-
-def _pinned_has_host_ports() -> bool:
-    from meristem import host_ports
-
-    return hasattr(host_ports, "HostPorts")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -120,61 +113,10 @@ def main_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(host_ports, name, value, raising=False)
 
 
-@pytest.mark.spec("ARBORA-OPS-R890")
-@pytest.mark.spec("ARBORA-OPS-R894")
-@pytest.mark.skipif(_pinned_has_host_ports(), reason="the pin carries HostPorts")
-def test_pinned_release_refuses_every_host_port_binding_naming_the_gap() -> None:
-    with pytest.raises(guard.PinLagUnavailable) as record:
-        guard.host_ports_type()
-    assert record.value.code == "UNAVAILABLE"
-    assert record.value.missing == "meristem.host_ports.HostPorts"
-    with pytest.raises(guard.PinLagUnavailable) as types:
-        guard.port_types()
-    assert types.value.missing == "meristem.host_ports.EngineAnswer"
-    binding = adapters.bind_host_ports(
-        engine_decision=object(), checkpoint_store=object()
-    )
-    assert binding.ports is None and binding.refusal is not None
-    assert binding.refusal.missing == "meristem.host_ports.HostPorts"
-
-    async def call(
-        op: str, params: Mapping[str, Any], run_ref: str
-    ) -> Mapping[str, Any]:
-        return {"outcome": "advisory"}
-
-    with pytest.raises(guard.PinLagUnavailable):
-        asyncio.run(
-            adapters.EngineDecisionAdapter(call).log("Evaluate", {}, run_ref="r")
-        )
-    with pytest.raises(ValueError):
-        guard.build_host_ports(nonexistent=1)
 
 
-def test_a_missing_field_names_that_field(monkeypatch: pytest.MonkeyPatch) -> None:
-    from meristem import host_ports
-
-    @dataclasses.dataclass
-    class Old:
-        decision: Any = None
-
-    monkeypatch.setattr(host_ports, "HostPorts", Old, raising=False)
-    with pytest.raises(guard.PinLagUnavailable) as record:
-        guard.build_host_ports(decision=object(), approval=object())
-    assert record.value.missing == "meristem.host_ports.HostPorts.approval"
 
 
-def test_media_symbols_refuse_when_the_pinned_engine_lacks_them(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import medulla.generated as generated
-
-    monkeypatch.setattr(generated, "METHOD_IDS", frozenset(), raising=False)
-    with pytest.raises(guard.PinLagUnavailable) as record:
-        guard.media_methods()
-    assert record.value.missing == "medulla.generated.METHOD_IDS.MediaPut"
-    with pytest.raises(guard.PinLagUnavailable) as model_input:
-        guard.assembly_model_input(object())
-    assert model_input.value.missing == "medulla AssemblyResult.model_input"
 
 
 @pytest.mark.pin_lag
@@ -275,6 +217,5 @@ def test_real_path_binds_every_port_through_the_main_shape(
 
     asyncio.run(scenario())
     rows = adapters.bind_host_ports(engine_decision=object(), gate_runner=object())
-    assert rows.refusal is None and rows.ports is not None
-    assert rows.ports.engine_decision is not None
+    assert rows.engine_decision is not None
     assert adapters.gate_runner_factory(object(), lambda: False)("run") is None  # type: ignore[arg-type]

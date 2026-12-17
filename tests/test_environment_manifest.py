@@ -206,12 +206,3 @@ def test_owner_exports_compose_without_arbora_adding_their_names() -> None:
     assert "OWNER_ONLY" not in {d.name for d in em.arbora_declarations()}
 
 
-@pytest.mark.spec("ARBORA-HOST-R010.8")
-def test_the_pinned_release_names_the_missing_owner_export() -> None:
-    from arbora.pin_lag import meristem
-    from arbora.pin_lag.unavailable import PinLagUnavailable
-
-    try:
-        meristem.environment_declarations()
-    except PinLagUnavailable as exc:
-        assert "environment_declarations" in exc.missing

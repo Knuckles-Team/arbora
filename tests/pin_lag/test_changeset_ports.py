@@ -20,16 +20,7 @@ import pytest
 
 from arbora.agent_host.host_port_composition import PortBackends, compose_host_ports
 from arbora.api.domain.agent_host import host_port_adapters as adapters
-from arbora.pin_lag import meristem as guard
 from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
-
-
-def _pinned_has_changeset_loop() -> bool:
-    try:
-        from meristem.harness import changeset_loop  # noqa: F401
-    except ImportError:
-        return False
-    return True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -149,19 +140,6 @@ def _seams(
     )
 
 
-@pytest.mark.spec("ARBORA-OPS-R894")
-@pytest.mark.skipif(_pinned_has_changeset_loop(), reason="the pin carries the cycle")
-def test_pinned_release_refuses_the_submitter_naming_the_cycle_module() -> None:
-    with pytest.raises(guard.PinLagUnavailable) as record:
-        guard.changeset_types()
-    assert record.value.missing == "meristem.harness.changeset_loop"
-
-    async def call(op: str, params: Mapping[str, Any], ref: str) -> Mapping[str, Any]:
-        raise AssertionError("nothing may reach the door")
-
-    submitter = adapters.ChangesetSubmitter(call, _seams(), "run:1", TARGET)
-    with pytest.raises(guard.PinLagUnavailable):
-        asyncio.run(submitter.submit(_Pending("h", (), "run:1", (("a", "x"),))))
 
 
 @pytest.mark.spec("ARBORA-OPS-R894")
@@ -299,15 +277,12 @@ def test_host_composition_registers_both_ports_only_with_the_seams(
         return None
 
     bare = compose_host_ports(object(), wait=wait, backends=PortBackends())
-    assert bare.refusal is None
-    assert bare.ports is not None
-    assert bare.ports.changeset_submitter is None and bare.ports.gate_runner is None
+    assert bare.changeset_submitter is None and bare.gate_runner is None
     bound = compose_host_ports(
         object(),
         wait=wait,
         backends=PortBackends(changeset=_seams(), sandbox_verified=lambda: True),
     )
-    assert bound.ports is not None
-    assert bound.ports.changeset_submitter("run:1") is not None
-    assert isinstance(bound.ports.gate_runner("run:1"), adapters.SandboxGateRunner)
-    assert bound.ports.gate_runner("run:2") is None
+    assert bound.changeset_submitter("run:1") is not None
+    assert isinstance(bound.gate_runner("run:1"), adapters.SandboxGateRunner)
+    assert bound.gate_runner("run:2") is None

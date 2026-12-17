@@ -5,9 +5,7 @@ with the SDK interchange codec (:mod:`scion_sdk.ontology.interchange`,
 SCION-CONNECTOR-CONTROL-R936.1) and admits the Turtle it produces through the
 engine ``GraphSchema`` ``ImportOntology`` op; ``ontology.portable.export``
 reads one schema source's stored documents through ``GraphSchemaGet`` and
-converts them back. The codec is the only converter: no codec code lives here,
-and while the pinned SDK lacks the module both operations refuse ``UNAVAILABLE``
-naming it (:func:`arbora.pin_lag.scion_sdk.require_interchange`).
+converts them back. The codec is the only converter: no codec code lives here.
 
 The codec's own verdicts (``ONTOLOGY_CODEC_INVALID``,
 ``ONTOLOGY_CODEC_UNSUPPORTED``, ``ONTOLOGY_CODEC_LOSSY``) and the engine's
@@ -31,6 +29,7 @@ from types import MappingProxyType
 from typing import Any
 
 from pydantic import Field
+from scion_sdk.ontology import interchange as codec
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
@@ -100,12 +99,6 @@ async def handle_portable_import(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Convert with the SDK codec, then admit the Turtle through ``GraphSchema``."""
-    from arbora.pin_lag.scion_sdk import PinLagUnavailable, require_interchange
-
-    try:
-        codec = require_interchange()
-    except PinLagUnavailable as missing:
-        raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
     request = PortableImportParams.model_validate(dict(params))
     converted = _codec_call(codec.from_portable, request.document)
     ontology_ttl = _codec_field(converted, "turtle")
@@ -159,12 +152,6 @@ async def handle_portable_export(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Read one source's stored documents and convert them back with the codec."""
-    from arbora.pin_lag.scion_sdk import PinLagUnavailable, require_interchange
-
-    try:
-        codec = require_interchange()
-    except PinLagUnavailable as missing:
-        raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
     request = PortableExportParams.model_validate(dict(params))
     documents = await engine_send(
         context, "GraphSchemaGet", {"source_id": request.source_id}

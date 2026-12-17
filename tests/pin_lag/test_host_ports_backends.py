@@ -328,7 +328,7 @@ def test_composition_binds_each_port_that_has_a_backend(
 
     bare = compose_host_ports(
         services, wait=lambda s: asyncio.sleep(0), backends=PortBackends()
-    ).ports
+    )
     assert bare is not None
     assert bare.summary_provider is not None and bare.study_content is not None
     assert bare.technique_measure is not None
@@ -351,6 +351,6 @@ def test_composition_binds_each_port_that_has_a_backend(
             terminal_extension=lambda ref: {},
             encode=lambda value: b"x",
         ),
-    ).ports
+    )
     for name in ("approval", "sandbox_processes", "confirm", "run_trace"):
         assert getattr(full, name) is not None, name

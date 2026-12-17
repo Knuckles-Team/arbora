@@ -239,9 +239,6 @@ def submit_work_item_atomic(
         ("conversation", conversation),
     ):
         if admission is not None:
-            from arbora.pin_lag.meristem import require_submit_field
-
-            require_submit_field(name)
             request[name] = dict(admission)
     if run_id is not None:
         from arbora.native_run_admission import submit

@@ -83,9 +83,9 @@ def test_the_record_binds_native_tools_fleet_and_keepalive(monkeypatch):
 
 
 @pytest.mark.spec("ARBORA-HOST-R001.2")
-def test_an_unbound_host_slot_carries_no_binding():
+def test_an_unbound_host_slot_carries_no_ports():
     context = build_host_context()
-    assert context.runs.ports.binding is None
+    assert context.runs.ports.ports is None
     ports = context.runs.ports.current()
     assert ports.fleet_catalog() == {}
     with pytest.raises(RuntimeError):
@@ -100,8 +100,7 @@ def test_an_unbound_host_slot_carries_no_binding():
 def test_binding_the_host_holds_the_record_on_its_slot():
     context = build_host_context()
     bind_host_ports_of(context, multiplexer=SimpleNamespace(load_catalog=dict))
-    assert context.runs.ports.binding.refusal is None
-    assert context.runs.ports.current() is context.runs.ports.binding.ports
+    assert context.runs.ports.current() is context.runs.ports.ports
     assert context.runs.ports.current().fleet_catalog() == {}
 
 

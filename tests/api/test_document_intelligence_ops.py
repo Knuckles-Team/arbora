@@ -565,7 +565,7 @@ class WireClient:
 
 
 def _kinship_codec() -> Any:
-    """The SDK interchange double of the journey (the module is in flight)."""
+    """The SDK interchange double of the journey ."""
 
     def from_portable(document: str, *, lossless: bool = False) -> Any:
         assert document == PORTABLE_DOCUMENT
@@ -754,7 +754,7 @@ def test_document_questions_are_answered_through_the_door(
     import medulla.generated as generated
     import medulla.generated._runtime as runtime_ids
 
-    from arbora.pin_lag import scion_sdk as pin
+    from arbora.api.ops import ontology_portable
 
     carried = frozenset(generated.METHOD_IDS) | {"ExplainFact"}
     monkeypatch.setattr(generated, "METHOD_IDS", carried)
@@ -764,7 +764,7 @@ def test_document_questions_are_answered_through_the_door(
     registry = _journey_registry(tmp_path)
     client = WireClient(ENGINE_ANSWERS)
     projection = _why_projection(registry, _door_invoke(registry, client))
-    monkeypatch.setattr(pin, "require_interchange", _kinship_codec)
+    monkeypatch.setattr(ontology_portable, "codec", _kinship_codec())
     _import_kinship(projection, client)
     _replay_batches(projection, client)
     sisters, children = _ask_and_why(projection, client)

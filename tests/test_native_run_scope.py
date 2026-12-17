@@ -13,7 +13,6 @@ from meristem.host_ports import HostPorts
 from arbora import agent_runs, work_items
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 
@@ -89,7 +88,7 @@ async def test_real_a2a_run_exposes_claim_only_to_host_planning(
         return agent_runs.decide_run(request, config=RuntimeConfig())
 
     slot = HostPortsSlot()
-    slot.bind(HostPortsBinding(HostPorts(decide=decide, events=events.append), None))
+    slot.bind(HostPorts(decide=decide, events=events.append))
     origins = RunOriginRegistry()
     result = await WorkItemA2AAuthority(
         lambda: object(),

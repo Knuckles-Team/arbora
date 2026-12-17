@@ -28,7 +28,6 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.api.domain.mcp_server import task_plan_runtime
@@ -258,13 +257,10 @@ async def central(http_server, chain, monkeypatch):
     controlled = FunctionModel(model)
     monkeypatch.setattr(agent_runs, "resolve_model", lambda name, config: controlled)
     slot.bind(
-        HostPortsBinding(
-            HostPorts(
-                native=native,
-                models=lambda name: controlled,
-                scaffold_publication=publication_scope,
-            ),
-            None,
+        HostPorts(
+            native=native,
+            models=lambda name: controlled,
+            scaffold_publication=publication_scope,
         )
     )
     http.headers["authorization"] = "Bearer " + app.state.test_token(
