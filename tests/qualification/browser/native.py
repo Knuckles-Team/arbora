@@ -46,7 +46,7 @@ def require_installed() -> dict[str, str]:
     versions = {}
     for package, module, expected in (
         ("arbora", "arbora", None),
-        ("medulla", "medulla", "3.3.5"),
+        ("medulla", "medulla", "3.3.6"),
         ("meristem", "meristem", "6.1.2"),
         ("scion-sdk", "scion_sdk", "0.15.1"),
         ("overstory", "overstory", None),
