@@ -9,7 +9,7 @@ from arbora.api.ops import builtin_agents
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Effect
 from arbora.security.operation_result import OpError
-from tests.api.test_agent_library_ops import _context
+from tests.builtin_agents.providers import context_providing as _context
 from tests.builtin_agents.test_catalog import sourced
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R005")
@@ -50,7 +50,7 @@ async def test_the_handler_returns_agents_and_templates_by_tier() -> None:
     full = await builtin_agents.handle_builtin_agents_list(context, {"tier": None}, _OP)
     value = full["value"]
     assert value["catalog_version"]
-    assert len(value["agents"]) == 18
+    assert len(value["agents"]) == 21
     assert len(value["forge_templates"]) == 20
     assert {record["tier"] for record in value["agents"]} == {1, 2}
     for record in value["agents"]:

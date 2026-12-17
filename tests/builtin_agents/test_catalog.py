@@ -29,9 +29,9 @@ def _document() -> dict[str, Any]:
 @pytest.mark.spec("ARBORA-BUILTIN-R001")
 def test_the_catalog_loads_with_unique_valid_definitions() -> None:
     catalog = load_catalog()
-    assert len(catalog.agents) == 18
+    assert len(catalog.agents) == 21
     assert sum(1 for spec in catalog.agents if spec.tier == 1) == 5
-    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 13
+    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 16
     assert len(catalog.forge_templates) == 20
     agent_ids = [spec.agent_id for spec in catalog.agents]
     assert len(set(agent_ids)) == len(agent_ids)
@@ -135,5 +135,8 @@ def test_the_home_infra_agent_is_a_catalog_entry_with_a_served_prompt() -> None:
 
 
 def sourced(line: str) -> bool:
-    """An evidence line names its public directory listing or the owner use case."""
-    return "public directory" in line or line.startswith("owner use case")
+    """An evidence line names its public directory listing or a use case."""
+    return any(
+        mark in line
+        for mark in ("public directory", "ecosystem use case", "owner use case")
+    )

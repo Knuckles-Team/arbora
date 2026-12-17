@@ -10,7 +10,8 @@ from arbora.api.domain.agent_host.builtin_agent import BuiltinAgentRegistrar
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agent_library
 from arbora.builtin_agents import BUILTIN_AGENTS
-from tests.api.test_agent_library_ops import FakeLibrary, _context
+from tests.api.test_agent_library_ops import FakeLibrary
+from tests.builtin_agents.providers import context_providing as _context
 
 pytestmark = pytest.mark.spec("ARBORA-BUILTIN-R002")
 
@@ -34,8 +35,8 @@ async def test_ensure_creates_every_entry_once_and_is_idempotent(
     registrar = BuiltinAgentRegistrar()
     context = _context()
     assert await registrar.ensure(context) == "created"
-    assert len(library.heads) == len(BUILTIN_AGENTS) == 18
-    assert len(_publishes(library)) == 18
+    assert len(library.heads) == len(BUILTIN_AGENTS) == 21
+    assert len(_publishes(library)) == 21
     head = library.heads["fleet-ops"]
     assert head["tenant_id"] == "tenant:one"
     assert head["role"] == "builtin-agent"
@@ -46,7 +47,7 @@ async def test_ensure_creates_every_entry_once_and_is_idempotent(
     assert head["system_prompt"]["kind"] == "system_prompt"
     assert head["skills"] == []
     assert await registrar.ensure(context) == "unchanged"
-    assert len(_publishes(library)) == 18
+    assert len(_publishes(library)) == 21
 
 
 @pytest.mark.spec("ARBORA-BUILTIN-R002")

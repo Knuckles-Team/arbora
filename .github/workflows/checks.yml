@@ -296,6 +296,12 @@ jobs:
       - *release-checkout
       - *release-uv
 
+      # ARBORA-FLEET-R099.5: the use-case catalogue is fetched from its pinned
+      # version and bundled into the package here; a catalogue that fails the
+      # provider's schema validation fails the build (CATALOGUE_INVALID).
+      - name: Bundle the use-case catalogue
+        run: uv run python scripts/bundle_usecase_catalogue.py
+
       - name: Build wheel and sdist
         run: uv build --out-dir dist
 

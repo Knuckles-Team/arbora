@@ -590,7 +590,9 @@ class MultiplexerOps:
             "next_cursor": page[-1]["name"] if more else None,
         }
 
-    async def _server_names_and_statuses(self) -> tuple[list[str], dict[str, str]]:
+    async def _server_names_and_statuses(
+        self,
+    ) -> tuple[builtins.list[str], dict[str, str]]:
         """Every fleet server name and its pack status, registered servers included."""
         names, statuses = await self._pack_statuses()
         every = sorted({*names, *registered_names()})

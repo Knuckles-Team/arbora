@@ -76,6 +76,18 @@ class BuiltinAgentRegistrar:
         }
 
     async def _ensure_one(self, context: Any, agent_id: str) -> str:
+        # ARBORA-BUILTIN-R017: an agent is registered only while it is offered.
+        if not self._offered(context, agent_id):
+            return "unchanged"
+        return await self._ensure_published(context, agent_id)
+
+    def _offered(self, context: Any, agent_id: str) -> bool:
+        from arbora.core.builtin_offering import offerings
+
+        declarations = context.services.get("fleet_declarations")
+        return offerings((self._agents[agent_id],), declarations)[agent_id].offered
+
+    async def _ensure_published(self, context: Any, agent_id: str) -> str:
         from arbora.api.ops.agent_library import current_entry, publish_entry
 
         try:

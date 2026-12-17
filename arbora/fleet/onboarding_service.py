@@ -8,7 +8,7 @@ import json
 import logging
 import random
 import threading
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -88,6 +88,10 @@ class FleetOnboardingService:
     stop: threading.Event = field(default_factory=threading.Event)
     #: The scheduled smoke sweep, ticked beside each pass (ARBORA-FLEET-R053).
     smoke: FleetSmokeService | None = None
+    #: Called after every successful pass (ARBORA-FLEET-R099.3): the admitted
+    #: set may have grown, so the pass's last act re-evaluates whatever listens
+    #: to admission. A listener failure is logged, never a pass failure.
+    after_pass: Callable[[], Awaitable[None]] | None = None
 
     def endpoints(self) -> tuple[FleetEndpoint, ...]:
         exclude = {*self_served_connectors(), *self._skipped()}
@@ -139,6 +143,20 @@ class FleetOnboardingService:
             except Exception as exc:  # a failed sweep never stops onboarding
                 logger.warning("fleet smoke sweep failed: %s", exc, exc_info=True)
 
+    async def _fire_after_pass(self) -> None:
+        """The pass's last act (ARBORA-FLEET-R099.3): re-evaluate listeners.
+
+        The admitted set may have grown, so whatever listens to admission
+        runs after the pass; a listener failure is logged, never a pass
+        failure.
+        """
+        if self.after_pass is None:
+            return
+        try:
+            await self.after_pass()
+        except Exception as exc:
+            logger.warning("post-pass listener failed: %s", exc, exc_info=True)
+
     async def _run_pass_scoped(self) -> OnboardingReport:
         from arbora.epistemic import temporary_client_scope
 
@@ -146,7 +164,9 @@ class FleetOnboardingService:
         # transports are scoped to it, so they never displace the serving
         # loop's pool clients or outlive the loop (ARBORA-FLEET-R041.18).
         async with temporary_client_scope():
-            return await self.run_pass()
+            report = await self.run_pass()
+            await self._fire_after_pass()
+            return report
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(
@@ -678,6 +698,7 @@ def start_fleet_onboarding(
     spawn_worker: Callable[[tuple[str, ...]], Any] | None = None,
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
     renew_authority: Any = None,
+    after_pass: Callable[[], Awaitable[None]] | None = None,
 ) -> threading.Thread | None:
     """Start the background onboarding service; never raise into boot.
 
@@ -685,7 +706,8 @@ def start_fleet_onboarding(
     self-served registrations renew at their live URL. ``renew_authority`` is
     the host's renewing hook (``near_expiry()`` and ``async renew()``) the
     long pass renews between imports (ARBORA-FLEET-R041.20.1); without it the
-    pass never renews.
+    pass never renews. ``after_pass`` runs after every successful pass
+    (ARBORA-FLEET-R099.3); its failures are logged, never a pass failure.
     """
 
     if getattr(engine, "graph_compute", None) is None or multiplexer is None:
@@ -719,6 +741,7 @@ def start_fleet_onboarding(
         multiplexer=multiplexer,
         served_url=configured_served_url() if served_url is None else served_url,
         smoke=smoke_service,
+        after_pass=after_pass,
     )
     onboarder = HandshakeOnboarder(
         onboarding=service.onboarding,
