@@ -26,7 +26,8 @@ from arbora.access.approval_leases import (
 from arbora.api.invoke.gate_class import GATE_CLASSES, GateClass
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.registry import OpSpec
+from arbora.api.ops.single_operator import single_operator_reauth
+from arbora.api.registry import OpSpec, PrincipalRule
 
 State = Literal["pending", "approved", "denied", "expired"]
 _STATUS_OF: Mapping[str, str] = MappingProxyType(
@@ -90,6 +91,8 @@ class ApprovalsDecideParams(Params):
 class ApprovalsDecideResult(Params):
     item: dict[str, Any]
     changed: bool
+    #: The sole human operator approved their own proposal after a fresh sign-in.
+    single_operator_reauth: bool = False
 
 
 def _now_ms(context: Any) -> int:
@@ -279,8 +282,10 @@ async def handle_approvals_decide(
     if not set(item["approver_roles"]) & _caller_roles(caller):
         # A foreign or unauthorised item answers exactly like an absent one.
         raise OperationRefused("NOT_FOUND", {"approval_id": params["approval_id"]})
+    reauthenticated = False
     if item["proposer"] == caller.principal:
-        raise OperationRefused("SELF_APPROVAL", {"approval_id": params["approval_id"]})
+        await single_operator_reauth(context, item)
+        reauthenticated = True
     if item["plan_digest"] != params["plan_digest"]:
         raise OperationRefused("PLAN_MISMATCH", {"approval_id": params["approval_id"]})
     target = _DECISION_STATUS[params["decision"]]
@@ -301,7 +306,11 @@ async def handle_approvals_decide(
         raise OperationRefused(
             "REVISION_CONFLICT", {"approval_id": params["approval_id"]}
         )
-    return {"item": {**item, "state": _STATE_OF_STATUS[target]}, "changed": True}
+    return {
+        "item": {**item, "state": _STATE_OF_STATUS[target]},
+        "changed": True,
+        "single_operator_reauth": reauthenticated,
+    }
 
 
 #: Writes the engine replays by the idempotency key the pipeline forwards.
@@ -358,6 +367,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=ApprovalsDecideResult,
             handler="arbora.api.ops.approvals.handle_approvals_decide",
             scope="approvals:decide",
+            principals=PrincipalRule.HUMAN_UNDELEGATED,
         ),
     )
 

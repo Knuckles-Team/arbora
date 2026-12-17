@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
@@ -316,13 +317,24 @@ class EgPlanStore:
             return None, OpError("PLAN_MISMATCH")
         return lease, None
 
-    async def consume(self, plan_ref: str, binding: PlanBinding) -> OpError | None:
+    async def consume(
+        self, plan_ref: str, binding: PlanBinding, *, own_confirmation: bool = False
+    ) -> OpError | None:
+        """Consume a confirmed plan.
+
+        ``own_confirmation`` says the confirming caller is the person themselves: a
+        human, undelegated, on the console with a fresh second factor. It stands for
+        the approval of a single-approver destructive plan that is not a money plan,
+        and never for anything else.
+        """
         now_ms = self._clock_ms()  # one clock read per consume (R918.4)
         lease, refusal = await self.validate(plan_ref, binding, now_ms)
         if refusal is not None:
             return refusal
         assert lease is not None
-        refusal = await self._approval_refusal(plan_ref, lease, binding, now_ms)
+        refusal = await self._approval_refusal(
+            plan_ref, lease, binding, now_ms, own_confirmation
+        )
         if refusal is not None:
             return refusal
         answer = await self._leases.transition(
@@ -355,17 +367,84 @@ class EgPlanStore:
         lease: Mapping[str, Any],
         binding: PlanBinding,
         now_ms: int,
+        own_confirmation: bool = False,
     ) -> OpError | None:
         """A plan the engine gated runs only after an approver approved its item."""
         grant = lease.get("grant")
         if not isinstance(grant, Mapping) or grant.get("gate_source") != "engine":
-            # No gate came back: only a plan that cannot lose anything or move money
-            # continues. Irreversible loss and money need an approver's decision.
-            return OpError("APPROVAL_REQUIRED") if _needs_approval(binding) else None
+            return _ungated_refusal(binding)
         item = await self._leases.get(
             tenant=binding.tenant, lease_id=approval_id_for(plan_ref)
         )
-        return _item_refusal(item, now_ms)
+        return _gated_refusal(
+            item, now_ms, (plan_ref, binding, grant), own_confirmation
+        )
+
+
+def _gated_refusal(
+    item: Any,
+    now_ms: int,
+    plan: tuple[str, PlanBinding, Mapping[str, Any]],
+    own_confirmation: bool,
+) -> OpError | None:
+    """The item's refusal, unless the person's own confirmation stands for it."""
+    plan_ref, binding, grant = plan
+    refusal = _item_refusal(item, now_ms)
+    if own_confirmation and _own_may_approve(binding, grant, refusal):
+        return None
+    return _with_approvers(refusal, plan_ref, grant)
+
+
+def _ungated_refusal(binding: PlanBinding) -> OpError | None:
+    """No gate came back: only a plan that cannot lose anything or move money continues."""
+    return _no_gate_refusal(binding) if _needs_approval(binding) else None
+
+
+def _own_may_approve(
+    binding: PlanBinding, grant: Mapping[str, Any], refusal: OpError | None
+) -> bool:
+    """The person's own console confirmation approves a plan still waiting for approval.
+
+    Only a destructive plan that is not a money plan, under a single-approver gate.
+    A denied or expired item is never lifted.
+    """
+    return (
+        refusal is not None
+        and refusal.code == "APPROVAL_REQUIRED"
+        and binding.op_id not in MONEY_OPERATIONS
+        and binding.effect in {"destructive", "admin"}
+        and grant.get("gate_two_person") is not True
+    )
+
+
+def _approvers(plan_ref: str, grant: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Who can approve a plan and where, for a refusal that stops it."""
+    roles = (grant or {}).get("approver_roles") or [OPERATOR_ROLE]
+    return {
+        "approver_roles": list(roles),
+        "approval_id": approval_id_for(plan_ref),
+        "where": "approvals.decide, or the console approvals inbox",
+    }
+
+
+def _with_approvers(
+    refusal: OpError | None, plan_ref: str, grant: Mapping[str, Any]
+) -> OpError | None:
+    if refusal is None or refusal.code != "APPROVAL_REQUIRED":
+        return refusal
+    return OpError(refusal.code, _approvers(plan_ref, grant))
+
+
+def _no_gate_refusal(binding: PlanBinding) -> OpError:
+    return OpError(
+        "APPROVAL_REQUIRED",
+        {
+            "reason": "no approval rule covers this operation",
+            "approver_roles": [OPERATOR_ROLE],
+            "where": "an operator adds an ApprovalRule for the operation",
+            "op": binding.op_id,
+        },
+    )
 
 
 def _item_refusal(item: Any, now_ms: int) -> OpError | None:
@@ -437,4 +516,6 @@ class PlanStore(Protocol):
         self, plan_ref: str, binding: PlanBinding
     ) -> tuple[Mapping[str, Any] | None, OpError | None]: ...
 
-    async def consume(self, plan_ref: str, binding: PlanBinding) -> OpError | None: ...
+    async def consume(
+        self, plan_ref: str, binding: PlanBinding, *, own_confirmation: bool = False
+    ) -> OpError | None: ...

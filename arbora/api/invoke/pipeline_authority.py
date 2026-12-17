@@ -135,7 +135,9 @@ async def _effect_plan(
     if op.confirm == Confirm.CONSOLE and not _console_ready(caller, surface):
         return OpError("PRINCIPAL_NOT_ALLOWED")
     try:
-        return await services.plans.consume(plan_ref, binding)
+        return await services.plans.consume(
+            plan_ref, binding, own_confirmation=_console_ready(caller, surface)
+        )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})

@@ -45,6 +45,8 @@ class GateResolution:
     approver_roles: tuple[str, ...]
     expires_in_ms: int
     source: GateSource
+    #: The rule names two distinct approvers, so no single confirmation stands for it.
+    two_person: bool = False
 
     def as_grant(self) -> dict[str, Any]:
         return {
@@ -52,6 +54,7 @@ class GateResolution:
             "approver_roles": list(self.approver_roles),
             "gate_expires_in_ms": self.expires_in_ms,
             "gate_source": self.source,
+            "gate_two_person": self.two_person,
             "decide_scope": DECIDE_SCOPE,
         }
 
@@ -100,6 +103,7 @@ def engine_gate_reader(send: GateSend) -> GateReader:
             "gate_class": answer.get("gate_class"),
             "approver_roles": answer.get("approver_roles"),
             "expires_in_ms": DEFAULT_EXPIRY_MS if expiry is None else expiry,
+            "two_person": answer.get("gate") == "two_person",
         }
 
     return read
@@ -121,7 +125,13 @@ def _parse(answer: Mapping[str, Any]) -> GateResolution | None:
         return None
     if not 0 < expiry <= MAX_EXPIRY_MS:
         return None
-    return GateResolution(str(gate_class), tuple(roles), expiry, "engine")
+    return GateResolution(
+        str(gate_class),
+        tuple(roles),
+        expiry,
+        "engine",
+        two_person=answer.get("two_person") is True,
+    )
 
 
 async def resolve_gate(reader: GateReader, op_id: str, tenant: str) -> GateResolution:
