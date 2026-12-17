@@ -978,6 +978,19 @@ def compose_served_invocation(
         process_startup,
         gate_inactive_startup(EgAuditAdapter(audit_client), session),
     )
+    from arbora.mcp_server.process_identity import process_identity_startup
+
+    # The process writes every governance record as itself; the engine takes those from
+    # a System identity only, so a deployment that does not hold one refuses here, not at
+    # the first approval (ARBORA-OPS-R918.10).
+    process_startup = _chained_startup(
+        process_startup,
+        process_identity_startup(
+            service_client,
+            str(minted.actor.actor_id),
+            anonymous=config.arbora_auth_mode == "none",
+        ),
+    )
     for starter in thread_starters:
         process_startup = _chained_startup(process_startup, starter)
 
