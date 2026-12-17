@@ -436,7 +436,7 @@ def build_doc(config: DeployConfig, ports: Ports, workdir: Path) -> int:
         "GRAPH_SERVICE_AUTH_SECRET": engine["GRAPH_SERVICE_AUTH_SECRET"],
         "EPISTEMIC_GRAPH_SIGNER_KEYS_JSON": json.dumps({principal: entry}),
         "EPISTEMIC_GRAPH_TENANT": engine["EPISTEMIC_GRAPH_TENANT"],
-        "EPISTEMIC_GRAPH_CONNECTOR_PACK_IMPORTERS": f"*={principal}",
+        "MEDULLA_CONNECTOR_PACK_IMPORTERS": f"*={principal}",
         "EPISTEMIC_GRAPH_TXN_RECOVERY_KEY": engine["EPISTEMIC_GRAPH_TXN_RECOVERY_KEY"],
         "EPISTEMIC_GRAPH_KVCACHE_TOKEN": cache["EPISTEMIC_GRAPH_KVCACHE_TOKEN"],
         "GRAPH_OS_PROCESS_PRINCIPAL": principal,
