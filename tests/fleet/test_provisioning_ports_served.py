@@ -2,7 +2,7 @@
 
 The host composes both ports (ARBORA-FLEET-R024.12, R024.13). The connector is a
 structural double of the container-manager connector's served tools
-(``cm_k8s_workloads`` and ``cm_multi_context``) behind the request's fleet gateway.
+(``k8s_scale_deployment``, ``k8s_scale_statefulset`` and ``k8s_rollout_undo``) behind the request's fleet gateway.
 """
 
 from __future__ import annotations
@@ -89,13 +89,8 @@ async def test_a_failed_deploy_watch_dispatches_rollout_undo_through_fleet_call(
     assert gateway.calls == [
         (
             "container-manager-mcp",
-            "cm_k8s_workloads",
-            {
-                "action": "rollout_undo",
-                "resource_type": "deployment",
-                "resource_name": "api",
-                "namespace": "shop",
-            },
+            "k8s_rollout_undo",
+            {"resource_type": "deployment", "name": "api", "namespace": "shop"},
         )
     ]
     quiet = await fleet_deploy_watch.handle_fleet_deploy_watch_dispatch(
@@ -127,6 +122,11 @@ def _reconcile(context: Any, ledger: MemoryScaleIntentLedger, **update: Any) -> 
     return fleet_scaling.handle_fleet_reconcile_run(context, params, op)
 
 
+def _all_served(calls: list[Any]) -> bool:
+    """Whether every call sends only parameters the connector's live tool list serves."""
+    return all(set(args) <= _declared.SERVED[tool] for _server, tool, args in calls)
+
+
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-FLEET-R024.13")
 async def test_the_scale_actuator_scales_through_fleet_call_and_replays_once() -> None:
@@ -136,12 +136,12 @@ async def test_the_scale_actuator_scales_through_fleet_call_and_replays_once() -
     target = {"runtime_id": "deployment", "workload_id": "shop/api"}
     first = await _reconcile(context, ledger, **target)
     assert first["value"]["scaled"] is True
+    assert _all_served(gateway.calls)
     assert gateway.calls == [
         (
             "container-manager-mcp",
-            "cm_multi_context",
+            "k8s_scale_deployment",
             {
-                "action": "scale_deployment",
                 "name": "api",
                 "namespace": "shop",
                 "replicas": 3,
@@ -160,12 +160,12 @@ async def test_the_scale_actuator_scales_through_fleet_call_and_replays_once() -
         workload_id="data/db",
     )
     assert sts.services["fleet_gateway"].calls[0][1:] == (
-        "cm_k8s_workloads",
+        "k8s_scale_statefulset",
         {
-            "action": "scale_statefulset",
             "name": "db",
             "namespace": "data",
             "replicas": 3,
+            "context": "cluster-1",
         },
     )
 

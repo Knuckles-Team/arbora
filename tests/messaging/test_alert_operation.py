@@ -7,7 +7,6 @@ composition rule that lets the served network host own intake.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
 from operator import attrgetter
 from types import SimpleNamespace
@@ -154,10 +153,8 @@ def _declared() -> Any:
             "capabilities": [
                 {
                     "id": "messaging.post.mattermost",
-                    "tool": "mattermost_mcp_posts",
-                    "fixed": {"action": "create_post"},
+                    "tool": "mattermost_create_post",
                     "arguments": {"channel": "channel_id", "text": "message"},
-                    "json_into": "params_json",
                 }
             ]
         },
@@ -193,12 +190,9 @@ async def test_mattermost_alerts_go_through_the_fleet_connector(
     )
     assert result["message_id"] == "post-9"
     ((server, tool, arguments),) = gateway.calls
-    assert (server, tool) == ("mattermost-mcp", "mattermost_mcp_posts")
-    assert arguments["action"] == "create_post"
-    assert json.loads(arguments["params_json"]) == {
-        "channel_id": "chan-1",
-        "message": "backup failed",
-    }
+    assert (server, tool) == ("mattermost-mcp", "mattermost_create_post")
+    # The live tool takes exactly these parameters (channel_id and message required).
+    assert arguments == {"channel_id": "chan-1", "message": "backup failed"}
 
     refused = _FleetGateway({"error": "Operation failed"})
     with pytest.raises(OperationRefused) as failure:

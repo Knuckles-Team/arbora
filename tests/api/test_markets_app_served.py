@@ -189,7 +189,7 @@ def _no_order_step(market: MarketServed, fleet_calls: list[Any]) -> None:
     sent = [name for name, *_ in market.engine.calls]
     assert not [n for n in sent if "Order" in n]
     tools = [arguments.get("tool") for _op, arguments in fleet_calls]
-    assert "emerald_orders" not in tools
+    assert not {"emerald_orders_submit", "emerald_orders_cancel"} & set(tools)
     projected = [
         plain(p) for n, p, _u in market.engine.calls if n == "FinanceAccountProject"
     ]

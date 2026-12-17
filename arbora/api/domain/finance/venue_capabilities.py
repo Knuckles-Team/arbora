@@ -17,14 +17,16 @@ __all__ = [
     "FORECAST_SAMPLE",
     "GUIDE",
     "MARKET_DATA",
-    "ORDERS",
+    "ORDERS_CANCEL",
+    "ORDERS_SUBMIT",
     "PORTFOLIO",
     "READS",
     "STRATEGY",
 ]
 
 ACCOUNT_BINDING = "venue.account.binding"
-ORDERS = "venue.orders"
+ORDERS_SUBMIT = "venue.orders.submit"
+ORDERS_CANCEL = "venue.orders.cancel"
 PORTFOLIO = "venue.portfolio"
 STRATEGY = "venue.strategy"
 MARKET_DATA = "venue.market_data"

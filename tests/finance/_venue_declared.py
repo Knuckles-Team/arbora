@@ -14,30 +14,78 @@ from arbora.fleet.declarations import Declarations
 VENUE = "emerald-exchange"
 GUIDE_URI = "skill://emerald-exchange-leveraged-trading/SKILL.md"
 
-_READS = {
-    "venue.markets.list": "emerald_exchange_list_markets",
-    "venue.markets.search": "emerald_exchange_search_markets",
-    "venue.markets.get": "emerald_exchange_get_market",
-    "venue.events.list": "emerald_exchange_list_events",
-    "venue.events.search": "emerald_exchange_search_events",
-    "venue.events.get": "emerald_exchange_get_event",
-    "venue.orders.list": "emerald_exchange_list_orders",
-    "venue.orders.search": "emerald_exchange_search_orders",
-    "venue.orders.get": "emerald_exchange_get_order",
-    "venue.ledger.list": "emerald_exchange_list_ledger",
-}
-_TOOLS = {
-    "venue.account.binding": "emerald_exchange_account_binding",
-    "venue.orders": "emerald_orders",
-    "venue.portfolio": "emerald_portfolio",
-    "venue.strategy": "emerald_strategy",
-    "venue.market_data": "emerald_market_data",
-    "venue.corporate_actions": "emerald_exchange_corporate_actions",
-    "venue.forecast_sample": "emerald_forecast_sample",
-}
+#: The claims the venue connector declares today, with the parameters its served
+#: tools take (``SERVED``); a capability it does not serve is simply absent.
+_IGNORED = ["account", "position", "snapshot"]
 CAPABILITIES: list[dict[str, Any]] = [
-    *({"id": cap, "tool": tool} for cap, tool in {**_READS, **_TOOLS}.items()),
+    {"id": "venue.account.binding", "tool": "emerald_exchange_get_account_snapshot"},
+    {"id": "venue.orders.submit", "tool": "emerald_orders_submit"},
+    {"id": "venue.orders.cancel", "tool": "emerald_orders_cancel"},
+    {"id": "venue.portfolio", "tool": "emerald_exchange_get_positions"},
+    {"id": "venue.market_data", "tool": "emerald_exchange_get_quote"},
+    {
+        "id": "venue.orders.list",
+        "tool": "emerald_exchange_list_orders",
+        "ignore": _IGNORED,
+    },
+    {
+        "id": "venue.orders.search",
+        "tool": "emerald_exchange_search_orders",
+        "ignore": _IGNORED,
+    },
+    {
+        "id": "venue.orders.get",
+        "tool": "emerald_exchange_get_order",
+        "arguments": {"resource_id": "order_id"},
+        "ignore": _IGNORED,
+    },
+    {
+        "id": "venue.ledger.list",
+        "tool": "emerald_payments_list_payments",
+        "ignore": [*_IGNORED, "query"],
+    },
     {"id": "venue.guide", "uri": GUIDE_URI},
+]
+
+#: Tool -> (parameters, required) as the connector's live tool list serves them.
+SERVED: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "emerald_exchange_get_account_snapshot": (frozenset(), frozenset()),
+    "emerald_exchange_get_positions": (frozenset(), frozenset()),
+    "emerald_exchange_get_quote": (frozenset({"symbol"}), frozenset({"symbol"})),
+    "emerald_exchange_list_orders": (frozenset({"status", "limit"}), frozenset()),
+    "emerald_exchange_search_orders": (
+        frozenset({"query", "status", "limit"}),
+        frozenset({"query"}),
+    ),
+    "emerald_exchange_get_order": (frozenset({"order_id"}), frozenset({"order_id"})),
+    "emerald_payments_list_payments": (frozenset({"limit"}), frozenset()),
+    "emerald_orders_submit": (
+        frozenset({"symbol", "side", "qty", "order_type", "limit_price", "order_id"}),
+        frozenset(),
+    ),
+    "emerald_orders_cancel": (
+        frozenset({"symbol", "side", "qty", "order_type", "limit_price", "order_id"}),
+        frozenset(),
+    ),
+}
+
+
+def check_call(tool: str, arguments: dict[str, Any]) -> None:
+    """Fail unless the live tool list serves ``tool`` and accepts exactly these arguments."""
+    assert tool in SERVED, f"{tool} is not served"
+    params, required = SERVED[tool]
+    assert set(arguments) <= params, f"{tool} does not take {set(arguments) - params}"
+    assert required <= set(arguments), f"{tool} needs {required - set(arguments)}"
+
+
+#: A provider of the functions the venue connector does not serve yet (a strategy
+#: recommendation, a forecast sample, corporate actions): a fixture so
+#: arbora's handling of them stays covered; it is not any real connector.
+FIXTURE = "fixture-venue-extras-mcp"
+FIXTURE_CAPABILITIES: list[dict[str, Any]] = [
+    {"id": "venue.strategy", "tool": "fixture_strategy"},
+    {"id": "venue.forecast_sample", "tool": "fixture_forecast_sample"},
+    {"id": "venue.corporate_actions", "tool": "fixture_corporate_actions"},
 ]
 
 
@@ -46,6 +94,8 @@ def declarations() -> Declarations:
     held = Declarations()
     held.remember(VENUE, {"capabilities": CAPABILITIES})
     held.remember_deployed(VENUE, DeployedPack(1, "a" * 64, {}))
+    held.remember(FIXTURE, {"capabilities": FIXTURE_CAPABILITIES})
+    held.remember_deployed(FIXTURE, DeployedPack(1, "b" * 64, {}))
     return held
 
 

@@ -78,9 +78,8 @@ async def test_paper_action_requires_account_ownership(
     assert answer["value"]["order_id"] == "o1" and runtime.seen == ["acct-1"]
     assert calls == [
         (
-            "emerald_orders",
+            "emerald_orders_submit",
             {
-                "action": "submit",
                 "mode": "paper",
                 "symbol": "AAPL",
                 "side": "buy",
@@ -118,7 +117,8 @@ async def test_positions_list_checks_ownership_and_reads_the_portfolio(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def fleet(_context: Any, _op: str, arguments: Any, **_k: Any) -> Any:
-        assert arguments["tool"] == "emerald_portfolio"
+        venue.check_call(arguments["tool"], arguments["arguments"])
+        assert arguments["tool"] == "emerald_exchange_get_positions"
         return {"value": [{"symbol": "AAPL", "qty": 2}]}
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
@@ -201,3 +201,14 @@ async def test_an_unknown_mode_is_refused_before_the_venue(
                 None, {**PAPER, "mode": mode}, OPS["orders.paper_submit"]
             )
         assert refused.value.code == "POLICY_DENIED"
+
+
+def test_the_paper_door_waits_for_a_mode_the_order_tool_does_not_take_yet() -> None:
+    """The venue's order tool takes no ``mode`` today, so the paper proof cannot be met.
+
+    The paper door sends ``mode`` and refuses an answer that does not prove paper
+    (the connector gap is filed in the other-repos rows). When the connector's tool
+    takes ``mode``, this fails and the door's call is checked like every other.
+    """
+    params, _required = venue.SERVED["emerald_orders_submit"]
+    assert "mode" not in params

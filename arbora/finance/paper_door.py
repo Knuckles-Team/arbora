@@ -104,7 +104,7 @@ class LatePaperDoor:
             return None
         notional = Decimal(str(params.pop("notional")))
         binding, quote = await venue_call_bound(
-            context, MARKET_DATA, {"action": "quote", "symbol": params["symbol"]}
+            context, MARKET_DATA, {"symbol": params["symbol"]}
         )
         price = _price(quote)
         try:
