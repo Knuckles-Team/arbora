@@ -77,6 +77,7 @@ class ProcessAuthority:
     __slots__ = (
         "_lock",
         "config",
+        "_door_session",
         "_session",
         "_thread",
         "keys",
@@ -99,6 +100,7 @@ class ProcessAuthority:
         self.signer = RunTokenSigner(token_secret)
         self._lock = threading.Lock()
         self._session: Any = None
+        self._door_session: Any = None
         self._thread: threading.Thread | None = None
         self.refresh_lock = threading.Lock()
         self.stop = threading.Event()
@@ -107,6 +109,21 @@ class ProcessAuthority:
         """The bound process session, or ``None`` when none is bound."""
         with self._lock:
             return self._session
+
+    def door_session(self) -> Any:
+        """The door's own session on every transport, for the door's reads only.
+
+        Unlike :meth:`session` this slot is bound on a network transport too. It
+        is never a request identity: only the door's own scoped reads take it
+        (ARBORA-OPS-R021.4.5.1.2.1), and no request path falls back to it.
+        """
+        with self._lock:
+            return self._door_session
+
+    def bind_door_session(self, session: Any) -> None:
+        """Bind (or with ``None`` clear) the door's own session."""
+        with self._lock:
+            self._door_session = session
 
     def bind_session(self, session: Any) -> None:
         """Bind (or with ``None`` clear) the process session."""

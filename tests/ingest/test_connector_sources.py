@@ -174,7 +174,7 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> Any:
             fleet=fleet,
             data_client=client,
             control_client=client,
-            ingest_for=lambda _client: ingest,
+            ingest_for=lambda _client, _tenant: ingest,
         )
 
     return SimpleNamespace(engine=engine, ingest=ingest, build=build)

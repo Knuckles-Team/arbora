@@ -579,6 +579,9 @@ def mcp_server(
     host_context.authority.bind_session(
         bootstrap_session if transport == "stdio" else None
     )
+    # The door's own reads (ARBORA-OPS-R021.4.5.1.2.1) need the process
+    # identity on a network transport too; no request path falls back to it.
+    host_context.authority.bind_door_session(bootstrap_session)
     health = host_context.observability.health
     runtime._start_process_authority_supervisor(
         host_context.authority, bootstrap_session, health
@@ -687,8 +690,6 @@ def mcp_server(
                 getattr(invocation, "decision_feature_schema", None),
             )
 
-            from arbora.mcp_server.agent_control import register_graph_rlm
-
             graph_compute = host_context.engine.served().graph_compute
 
             def client_for_session(session: Any) -> Any:
@@ -712,17 +713,6 @@ def mcp_server(
 
             background_host = start_host_processes(
                 invocation, host_context.observability.errors
-            )
-
-            from arbora.mcp_server.backing.arbora_surface import backing_server
-
-            # An ``act`` operation on the backing server, not a listed tool.
-            register_graph_rlm(
-                backing_server(mcp),
-                host_context.caches.tools,
-                client_for_session=client_for_session,
-                origins=host_context.runs.origins,
-                run_port=host_context.runs.run_port,
             )
 
             # Self-composing co-services, phase 2: messaging now that a real engine
@@ -773,6 +763,7 @@ def mcp_server(
         if co_service_supervisor is not None:
             co_service_supervisor.stop_all()
         host_context.authority.bind_session(None)
+        host_context.authority.bind_door_session(None)
         runtime._stop_process_authority_supervisor(
             host_context.authority, health, close_lease=True
         )

@@ -255,6 +255,12 @@ Hot-path proof for `ARBORA-FLEET-R037`: `tests/fleet/test_job_loads_served.py::t
 | Refusal | `ARBORA-FLEET-R029.1` | `tests/api/test_fleet_effect.py::test_unscoped_search_without_query_is_invalid_argument`: an empty unscoped search raises `INVALID_ARGUMENT` with `field: query`, mapped to HTTP 400, and the gateway never runs. |
 | Admission | `ARBORA-FLEET-R029.1` | `tests/api/test_fleet_effect.py::test_query_browse_or_server_scope_reaches_the_gateway`: a query, `browse: true` or a `servers` filter reaches the gateway. |
 
+## ARBORA-FLEET-R029.2 acceptance
+
+| Case | Row | Proving test and observation |
+|---|---|---|
+| Boundary | `ARBORA-FLEET-R029.2` | `tests/mcp_server/test_agent_control.py::test_the_rlm_operation_is_served_outside_the_tool_table`: the start-up-registered RLM operation is a backing-server tool absent from the tool table and its routes, stays outside the ToolSpec universe, and remains the declared external skill dependency. |
+
 ## ARBORA-FLEET-R015.1 acceptance
 
 | Case | Row | Proving test and observation |
@@ -681,6 +687,7 @@ Each test below is named by its requirement row, has no running implementation y
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
+| `ARBORA-FLEET-R029.2` | ARBORA-FLEET-R029.2 (a table member without packaged authority fails the candidate build) | ARBORA-FLEET-R029 | n/a: the table is built once per server | n/a: candidates are built whole or the dispatch fails | n/a: building is a pure read | n/a: the build has no deadline of its own | ARBORA-FLEET-R029.2 (the table holds exactly the ToolSpec families) | n/a: no migration; the table is derived at build time |
 | `ARBORA-FLEET-R099.1` | `ARBORA-FLEET-R099.1` (an unknown question id refuses USECASE_UNKNOWN) | `ARBORA-FLEET-R099.5` (the bundled catalogue the prompt reads) | n/a: the listing reads immutable package data | n/a: one question serves one prompt; nothing is written | n/a: a prompt get is a pure read of the bundle | n/a: no new limit; the served read carries the one door deadline | `ARBORA-FLEET-R019` (the listing chokepoint still applies) | `ARBORA-FLEET-R099.5` (a catalogue pin moves with the build; no stored state migrates) |
 | `ARBORA-FLEET-R099.2` | `ARBORA-FLEET-R099.1` (a malformed question never reaches the listing) | n/a: a native question names no connector, so no admission is missing | n/a: the first listing reads immutable package data | n/a: the listing answers whole; no question is listed half-way | n/a: a repeat list returns the same native set | n/a: no new limit; the served read carries the one door deadline | `ARBORA-FLEET-R019` (the listing chokepoint still applies) | `ARBORA-FLEET-R099.5` (a new bundle changes the native set at the next build) |
 | `ARBORA-FLEET-R099.3` | `ARBORA-FLEET-R099.3` (a question naming an unknown connector stays withdrawn) | `ARBORA-FLEET-R041` (the onboarding pass admits the connector; without it the question stays withdrawn) | n/a: the filter reads the admitted set as one snapshot per list call | n/a: a removal withdraws the dependent questions whole | n/a: replaying an admission change recomputes the same listed set | n/a: no new limit on the listing | `ARBORA-FLEET-R019` (the listing chokepoint still applies) | n/a: no stored question state; the admitted set decides |

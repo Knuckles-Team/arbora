@@ -61,6 +61,7 @@ Check a task only after its linked code and tests land. A checked source task is
 - T21 (ARBORA-FLEET-R029): Retire `MCP_ALWAYS_LOAD` and `MCP_ALWAYS_LOAD_TOOLS` and the eager-mount path in `arbora/fleet/multiplexer.py`. A fleet call mounts what it needs.
 - T22 (ARBORA-FLEET-R029): Rename the internal `find_tools`/`load_tools`/`unload_tools`/`multiplexer_status` methods and comments in `arbora/fleet/` and `arbora/api/ops/fleet.py` to the intent operation names.
 - **ARBORA-FLEET-R029.1:** Refuse an empty unscoped `fleet.catalog.search` as `INVALID_ARGUMENT` (HTTP 400), not an internal error.
+- **ARBORA-FLEET-R029.2:** Keep the served tool table exact for the intent router's fail-closed coverage gates: serve the start-up-registered RLM operation (`graph_rlm`) only as a backing-server `act` tool (build-time registration, engine client resolved on first use), never into the tool table or its routes, while it stays the declared external skill dependency outside the ToolSpec universe.
 - **ARBORA-FLEET-R015.1:** Classify a failed `fleet.call` by the cause inside the task group. Log that cause. Keep a remote tracing-service child in the catalog without keys.
 - **ARBORA-FLEET-R015.3:** Deny an unreadable policy ledger as `ledger_unreadable` with its cause, never as a spent rate budget.
 - **ARBORA-FLEET-R015.5:** Refuse an allowed decision whose audit write failed with that cause, and log the failure at WARNING.
@@ -585,12 +586,13 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T315 [US1] ARBORA-FLEET-R097 The fleet-catalog writer citation names a module that exists. Size: S, 1 PR, 2 hours.
 - [ ] T316 [US1] ARBORA-FLEET-R098 Skill graphs become a catalog kind served from the engine's skill rows. Size: M, 2 PRs, 8 hours.
 - [ ] T317 ARBORA-FLEET-R041.20.1 The production passes wire the renewing host's authority into the pass: lease-backed renewing hook beside `ProcessAuthority`, wired at the one-shot and warm-up construction sites, bound to the three tests in test-spec.md.
-- [ ] T318 [US1] ARBORA-FLEET-R099 Use cases are served as prompts, out of the box (rollup). Size: S, 1 PR, 2 hours.
-- [ ] T319 [US1] ARBORA-FLEET-R099.1 Each question is a prompt. Size: M, 1 PR, 4 hours.
-- [ ] T320 [US1] ARBORA-FLEET-R099.2 Native questions are enabled at first start. Size: S, 1 PR, 2 hours.
-- [ ] T321 [US1] ARBORA-FLEET-R099.3 Connector questions follow onboarding. Size: M, 1 PR, 4 hours.
-- [ ] T322 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
-- [ ] T323 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
-- [ ] T324 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
-- [ ] T325 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
-- [ ] T326 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
+- [ ] T318 ARBORA-FLEET-R029.2 Prove the served tool table holds exactly the ToolSpec families, serve the RLM operation outside the table through act, and keep its declared external-dependency citation outside the ToolSpec universe, bound to the tests in test-spec.md.
+- [ ] T319 [US1] ARBORA-FLEET-R099 Use cases are served as prompts, out of the box (rollup). Size: S, 1 PR, 2 hours.
+- [ ] T320 [US1] ARBORA-FLEET-R099.1 Each question is a prompt. Size: M, 1 PR, 4 hours.
+- [ ] T321 [US1] ARBORA-FLEET-R099.2 Native questions are enabled at first start. Size: S, 1 PR, 2 hours.
+- [ ] T322 [US1] ARBORA-FLEET-R099.3 Connector questions follow onboarding. Size: M, 1 PR, 4 hours.
+- [ ] T323 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
+- [ ] T324 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
+- [ ] T325 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
+- [ ] T326 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
+- [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.

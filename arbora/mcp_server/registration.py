@@ -92,6 +92,35 @@ def make_fleet_tool(name: str, projection: MCPProjection) -> FunctionTool:
     )
 
 
+async def _visible_names_for(
+    projection: MCPProjection,
+    ops: MultiplexerOps,
+    session_key_for: Callable[[Any], str | None],
+) -> frozenset[str]:
+    """The caller's loaded fleet tools, or none when this request names no
+    admitted caller.
+
+    The visibility middleware only routes and raises no denial of its own
+    (ARBORA-OPS-R035.1): a list request whose caller is not admitted — a
+    network transport binds no ambient session for a list — routes to the
+    resident and host tools, and authorization happens in the invocation
+    pipeline, never here. The dispatch path keeps the strict
+    :meth:`FleetMCPBinding.request_context`.
+    """
+    caller = projection.caller_for_request()
+    if not surface_caller_admitted(caller):
+        return frozenset()
+    key = session_key_for(caller)
+    if not isinstance(key, str) or not key:
+        return frozenset()
+    # Stored pins re-check under the current scopes and policy and reload
+    # what passes, before invisible grants are revoked (R059.4).
+    await ops.restore_pins(caller, key)
+    await ops.revoke_invisible(caller, key)
+    await ops.redeliver_pending(key)
+    return frozenset(ops.sessions.loaded(key))
+
+
 @dataclass(frozen=True, slots=True)
 class FleetMCPBinding:
     """Request-local identity and the one catalog/session service supplied by E.
@@ -114,13 +143,10 @@ class FleetMCPBinding:
         return caller, key
 
     async def visible_names(self) -> frozenset[str]:
-        caller, key = self.request_context()
-        # Stored pins re-check under the current scopes and policy and reload
-        # what passes, before invisible grants are revoked (R059.4).
-        await self.ops.restore_pins(caller, key)
-        await self.ops.revoke_invisible(caller, key)
-        await self.ops.redeliver_pending(key)
-        return frozenset(self.ops.sessions.loaded(key))
+        """The caller's loaded fleet tools, or none when this request names no
+        admitted caller (:func:`_visible_names_for`).
+        """
+        return await _visible_names_for(self.projection, self.ops, self.session_key_for)
 
     def _dispatch_fence(self, grant: LoadGrant, caller: Any) -> Callable[..., None]:
         def fence(server: str, tool: str, current: Any, commit: bool) -> None:

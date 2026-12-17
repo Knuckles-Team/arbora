@@ -123,9 +123,11 @@ def test_a2a_admission_runs_from_clean_clone() -> None:
 @pytest.mark.spec("ARBORA-RELEASE-R001.4")
 def test_hooks_and_tests_run_as_serialized_jobs_and_the_hook_cache_is_pruned() -> None:
     jobs = _ci()["jobs"]
-    # Both jobs land on the same self-hosted runner, so tests wait for gates.
+    # The two jobs never run at once: tests waits for gates.
     assert jobs["tests"]["needs"] == ["changes", "freeze-gate-source", "gates"]
     assert "tests" not in jobs["gates"]["needs"]
+    # The sandbox tests need network namespaces: the job runs GitHub-hosted.
+    assert jobs["tests"]["runs-on"] == "ubuntu-latest"
     assert {"gates", "tests"} <= set(jobs["ci-required"]["needs"])
     assert (
         jobs["gates"]["timeout-minutes"] <= 40
@@ -150,3 +152,19 @@ def test_hooks_and_tests_run_as_serialized_jobs_and_the_hook_cache_is_pruned() -
         )
     # The pull request seeds its own pruned cache; its re-runs restore it.
     assert "Save pre-commit environments" in step_names(_ci()["jobs"]["gates"])
+    _assert_full_suite_job_is_github_hosted()
+
+
+def _assert_full_suite_job_is_github_hosted() -> None:
+    """The full-suite gates job (main, nightly, release tag) runs on
+    GitHub-hosted ubuntu-latest: the real-sandbox execution-run tests need
+    the network namespaces the self-hosted runner group does not provide
+    (ARBORA-RELEASE-R001.4)."""
+    checks_gates = _load("checks.yml")["jobs"]["gates"]
+    assert checks_gates["runs-on"] == "ubuntu-latest"
+    full_suite = [
+        step
+        for step in checks_gates["steps"]
+        if "Full test suite" in step.get("name", "")
+    ]
+    assert len(full_suite) == 1 and "pytest --hook-stage manual" in full_suite[0]["run"]

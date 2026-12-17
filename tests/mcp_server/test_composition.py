@@ -418,3 +418,43 @@ def test_public_mcp_serves_every_declared_provider_without_relabelling(
     assert len(calls) == 1
     assert calls[0][0] is mcp
     assert [provider() for provider in cast(Any, calls[0][1])] == [arbora, au]
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.9")
+def test_the_anonymous_engine_env_binds_every_required_connector_to_the_no_auth_principal() -> (
+    None
+):
+    """The no-auth engine binds connector-pack import to the no-auth
+    principal (ARBORA-DEPLOY-R018.9), and the provisioned connector set is
+    runtime-determined — one connector per installed content-declaring
+    package. Every connector the deployment requires at startup must
+    resolve to the no-auth principal under the engine's own lookup rule (an
+    exact name wins, a ``*`` entry is the fallback); a binding that names
+    one connector leaves every other pack import refused with
+    IMPORTER_MISMATCH.
+    """
+    from arbora.mcp_server.composition import _anonymous_importer_env
+    from arbora.security.anonymous import PRINCIPAL
+    from arbora.semantic_content import required_content_connectors
+
+    configured = _anonymous_importer_env()["MEDULLA_CONNECTOR_PACK_IMPORTERS"]
+    no_auth_importer = PRINCIPAL
+
+    def bootstrap_importer(connector: str) -> str | None:
+        # The engine's lookup rule, in the form its bootstrap reads it.
+        fallback: str | None = None
+        for entry in configured.split(","):
+            name, _, principal = entry.partition("=")
+            if name == connector:
+                return principal
+            if name == "*":
+                fallback = principal
+        return fallback
+
+    required = required_content_connectors()
+    assert required, "the deployment declares no content connector to bind"
+    for connector in required:
+        assert bootstrap_importer(connector) == no_auth_importer, (
+            f"the no-auth engine env leaves {connector!r} unbound; its pack "
+            "import would be refused IMPORTER_MISMATCH"
+        )

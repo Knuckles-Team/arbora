@@ -128,6 +128,8 @@ def test_an_admitted_alert_reaches_the_telegram_double(
     result = response.json()["result"]
     assert result["delivered"] is True
     assert result["channel_id"] == CHAT_ID
+    # The Bot API adapter sends the chat as the integer the Bot HTTP API takes
+    # (tests/messaging/test_telegram_backend.py binds the same wire form).
     assert [(m["chat_id"], m["text"]) for m in bot_api.sent] == [
-        (CHAT_ID, "[firing] boot alert")
+        (int(CHAT_ID), "[firing] boot alert")
     ]

@@ -130,6 +130,14 @@ _CHECK_TIMEOUT_OVERRIDES: Mapping[str, float] = MappingProxyType(
     }
 )
 
+# The wall a route gives one collection: the slowest probe's bound (5.0 s,
+# ``fleet_supervision``) plus scheduling headroom. "/health must never hang"
+# has to hold at the route too, even when the scheduler starves the
+# collector: past this wall a collection reports itself truthfully instead
+# of holding the route (ARBORA-HOST-R008.1007.1). If a probe bound ever
+# rises toward this wall, raise the wall with it.
+COLLECTION_WALL_TIMEOUT_S = 8.0
+
 
 class HealthCheck(TypedDict, total=False):
     """One non-secret, bounded runtime dependency check."""
@@ -650,21 +658,31 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
 )
 
 
-def _run_bounded(
-    name: str, fn: Callable[[], dict[str, Any]], *, timeout: float | None = None
-) -> dict[str, Any]:
-    """Run one check on the shared pool; NEVER let it read as healthy on
-    failure or hang the caller past its wall-clock bound.
-
-    ``timeout`` defaults to ``_CHECK_WALL_TIMEOUT_S``; pass an override (see
-    ``_CHECK_TIMEOUT_OVERRIDES``) for a check whose truthful worst case is
-    documented to exceed the generic default.
-    """
+def _submit_check(
+    fn: Callable[[], dict[str, Any]], timeout: float | None
+) -> tuple[Future, float, float]:
+    """Submit one check to the shared pool; return its future, bound and start."""
     bound = _CHECK_WALL_TIMEOUT_S if timeout is None else timeout
     started = time.monotonic()
     future: Future = _EXECUTOR.submit(carry_errors(fn))
+    return future, bound, started
+
+
+def _finish_check(
+    future: Future, name: str, bound: float, started: float, deadline: float
+) -> dict[str, Any]:
+    """Collect one submitted check; NEVER let it read as healthy on failure.
+
+    The wait is capped by the check's own bound AND by the collection's
+    shared ``deadline``: a check unfinished at the deadline has by
+    definition run past its own bound, so it reports unhealthy with that
+    reason. A collection that waits each bound in turn serialises the pool
+    and turns its wall-clock cost into the sum of the bounds instead of
+    the slowest single check (ARBORA-HOST-R008.1007.1).
+    """
+    wait = min(bound, max(deadline - time.monotonic(), 0.0))
     try:
-        result = future.result(timeout=bound)
+        result = future.result(timeout=wait)
     except _FutureTimeoutError:
         result = _unhealthy(name, f"probe exceeded its {bound:.1f}s bound")
     except Exception as exc:
@@ -678,6 +696,20 @@ def _run_bounded(
     return result
 
 
+def _run_bounded(
+    name: str, fn: Callable[[], dict[str, Any]], *, timeout: float | None = None
+) -> dict[str, Any]:
+    """Run one check on the shared pool; NEVER let it read as healthy on
+    failure or hang the caller past its wall-clock bound.
+
+    ``timeout`` defaults to ``_CHECK_WALL_TIMEOUT_S``; pass an override (see
+    ``_CHECK_TIMEOUT_OVERRIDES``) for a check whose truthful worst case is
+    documented to exceed the generic default.
+    """
+    future, bound, started = _submit_check(fn, timeout)
+    return _finish_check(future, name, bound, started, started + bound)
+
+
 def _health_config(health: HealthState) -> Any:
     """The settings the in-process checks read."""
     from types import SimpleNamespace
@@ -689,6 +721,31 @@ def _health_config(health: HealthState) -> Any:
         kafka_bootstrap_servers=read_env("KAFKA_BOOTSTRAP_SERVERS"),
         continuous_stardog_mirror=read_env("CONTINUOUS_STARDOG_MIRROR"),
     )
+
+
+def _collect_checks(cfg: Any) -> list[dict[str, Any]]:
+    """Submit every check before waiting on any result, under one shared
+    deadline.
+
+    Every check is submitted to the bounded pool BEFORE any result is
+    waited on, and one collection shares the deadline of the slowest
+    probe's bound: the pool runs the checks concurrently, so the
+    wall-clock cost of one collection is the slowest single check, never
+    their sum (ARBORA-HOST-R008.1007.1).
+    """
+
+    def _bind(fn: Callable[[Any], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
+        return lambda: fn(cfg)
+
+    submitted = [
+        (name, _submit_check(_bind(fn), _CHECK_TIMEOUT_OVERRIDES.get(name)))
+        for name, fn in _CHECKS
+    ]
+    deadline = time.monotonic() + max(bound for _, (_, bound, _) in submitted)
+    return [
+        _finish_check(future, name, bound, started, deadline)
+        for name, (future, bound, started) in submitted
+    ]
 
 
 def collect_health(health: HealthState) -> HealthReport:
@@ -735,13 +792,7 @@ def collect_health(health: HealthState) -> HealthReport:
             generated_at=_now_iso(),
         )
 
-    def _bind(fn: Callable[[Any], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
-        return lambda: fn(cfg)
-
-    checks = [
-        _run_bounded(name, _bind(fn), timeout=_CHECK_TIMEOUT_OVERRIDES.get(name))
-        for name, fn in _CHECKS
-    ]
+    checks = _collect_checks(cfg)
     overall = (
         "unhealthy" if any(c["status"] == "unhealthy" for c in checks) else "healthy"
     )
@@ -762,11 +813,49 @@ async def collect_health_async(health: HealthState) -> HealthReport:
     :func:`asyncio.to_thread`. The reserved collector pool keeps the control
     lane runnable while unrelated blocking work saturates the default pool;
     :func:`collect_health` retains the one truthful implementation and its
-    bounded per-check probe pool.
+    bounded per-check probe pool. The wait itself is bounded by
+    ``COLLECTION_WALL_TIMEOUT_S``: a collection unfinished at that wall
+    reports itself unhealthy with a named reason instead of holding the
+    route (ARBORA-HOST-R008.1007.1).
     """
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(
+    future = loop.run_in_executor(
         _COLLECTOR_EXECUTOR, carry_errors(collect_health), health
+    )
+    return await _within_collection_wall(future)
+
+
+async def _within_collection_wall(
+    future: asyncio.Future[HealthReport],
+) -> HealthReport:
+    """One collection's wait, bounded by the route's wall.
+
+    Past the wall the collection cannot prove readiness: it reports that
+    truthfully instead of holding the route. The executor call is bounded
+    by the collection's own deadline and drains on its own; this wait never
+    blocks past the wall (ARBORA-HOST-R008.1007.1).
+    """
+    try:
+        return await asyncio.wait_for(future, timeout=COLLECTION_WALL_TIMEOUT_S)
+    except TimeoutError:
+        return _wall_bound_report()
+
+
+def _wall_bound_report() -> HealthReport:
+    """The truthful report of a collection that ran past the route's wall."""
+    return cast(
+        HealthReport,
+        {
+            "status": "unhealthy",
+            "checks": [
+                _unhealthy(
+                    "collection",
+                    "collection exceeded its "
+                    f"{COLLECTION_WALL_TIMEOUT_S:.1f}s wall bound",
+                )
+            ],
+            "generated_at": _now_iso(),
+        },
     )
 
 
@@ -806,7 +895,11 @@ def not_served_authorities(report: Mapping[str, Any]) -> list[str]:
 
 
 #: The checks that decide readiness; the rest are reported, never gating.
-READINESS_ESSENTIAL = frozenset({"engine", "fleet_supervision"})
+#: ``collection`` is the wall-bound overshoot of the collection itself
+#: (ARBORA-HOST-R008.1007.1): a collection unfinished at the wall has not
+#: proven readiness, so it gates readiness fail-closed. No other report
+#: ever carries a ``collection`` check.
+READINESS_ESSENTIAL = frozenset({"engine", "fleet_supervision", "collection"})
 
 #: Closed vocabulary of process-authority renewal failures. Only these codes
 #: reach the unauthenticated readiness route, so it never echoes free text.
