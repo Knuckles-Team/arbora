@@ -496,3 +496,13 @@ tasks:
     op: design.agents.list
     params_match: {}
   budget: 3
+- id: capacity-agents
+  area: agents
+  family: capacity.agents
+  prompt: 'Show every agent that is running, with its state, controls and budget draw, and the
+    limit of each model endpoint. For example: which agents are running right now.'
+  expect:
+    kind: op_call
+    op: capacity.agents.running
+    params_match: {}
+  budget: 3

@@ -138,6 +138,8 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "agents.goals.cancel",
     "agents.goals.run",
     "agents.tasks.cancel",
+    "agents.tasks.pause",
+    "agents.tasks.resume",
     "browser.cancel_call",
     "browser.execute_call",
     "browser.issue_lease",

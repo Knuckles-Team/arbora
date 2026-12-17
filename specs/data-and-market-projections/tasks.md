@@ -42,3 +42,4 @@ Before a pull request, run `uvx pre-commit run --all-files` at both stages. Foll
 - [ ] T036 [P] [US3] ARBORA-DATA-MARKET-R009.7 Hot-path proof: the Markets reads over MCP and HTTP.
 - [x] T037 [P] [US3] ARBORA-DATA-MARKET-R009.8 Served read `payments.ledger.list`.
 - [x] T038 [P] [US3] ARBORA-DATA-MARKET-R009.9 Market items carry a class key.
+- [ ] T039 [US1] ARBORA-DATA-MARKET-R007.8 Deliver the outlet binding: every recommendation source enters the order path only through market.order.stage; prove no direct path exists.

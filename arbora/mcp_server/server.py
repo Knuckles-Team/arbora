@@ -258,6 +258,7 @@ def _served_invocation(
             "fleet_virtual_catalog": host.fleet.virtual_catalog,
             "fleet_declarations": host.fleet.declarations,
             "fleet_ranking": host.fleet.ranking,
+            "tool_declarations": host.fleet.declarations,
             "browser_control": partial(dispatch_browser_operation, host.browser),
             "current_plan_reader": NativeCurrentPlanReader(),
             "source_reader": NativeSourceReader(),
@@ -658,6 +659,15 @@ def mcp_server(
                 )
             )
             logger.info("Arbora base graphs ensured: %s", base_graphs)
+
+            # A fresh store holds no approval rule, so every destructive, admin and
+            # money plan would refuse for ever: seed the defaults once (R918.8).
+            from arbora.mcp_server.approval_seed import seed_approval_rules
+
+            seeded = seed_approval_rules(
+                host_context.engine.served(), bootstrap_session, invocation
+            )
+            logger.info("Arbora approval rules: %s", seeded)
 
             # Versioned data migrations of persisted records, under the process
             # authority, before any reader (the action-policy ledger) runs.

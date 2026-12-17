@@ -19,9 +19,30 @@ def shaped_run_plan(plan: Any, owner: Any) -> Any:
     """The decided plan with an A2A run's held-output block and enforced tool subset."""
     from arbora.a2a.held_output import plan_for_owner
     from arbora.a2a.tool_subset import plan_with_subset
+    from arbora.fleet.connector_prompt import plan_with_system_prompt
 
     plan = plan_for_owner(plan, owner)  # ARBORA-A2A-R022: the held-output block
-    return plan_with_subset(plan, owner)  # ARBORA-A2A-R002.2.1: the enforced subset
+    plan = plan_with_subset(plan, owner)  # ARBORA-A2A-R002.2.1: the enforced subset
+    return plan_with_system_prompt(plan, owner)  # ARBORA-FLEET-R040.4
+
+
+def _bound(services: Any, name: str) -> Any:
+    """A capacity binding of the served composition, or ``None`` without it."""
+    runtime = getattr(services, "runtime", None)
+    return (getattr(runtime, "bindings", None) or {}).get(name)
+
+
+def _model_slots(services: Any) -> Any:
+    """The inference gateway slots the capacity composition bound, or ``None`` without them."""
+    return _bound(services, "model_slots")
+
+
+def _current_run() -> Any:
+    """The native run the calling task executes under, or ``None`` outside one."""
+    from arbora.agent_runs import NATIVE_RUN
+
+    scope = NATIVE_RUN.get()
+    return None if scope is None else scope.ownership
 
 
 def build_host_ports(
@@ -49,6 +70,8 @@ def build_host_ports(
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
+    from arbora.fleet.gated_model import gated_models
+    from arbora.fleet.run_pauses import RunPauses
     from arbora.pin_lag.meristem import emit_run_event
 
     slot = host.runs.ports
@@ -68,7 +91,12 @@ def build_host_ports(
     )
     base: dict[str, Any] = {
         "decide": partial(decide_run, config=host.config, shape_plan=shaped_run_plan),
-        "models": partial(resolve_model, config=host.config),
+        "models": gated_models(
+            partial(resolve_model, config=host.config),
+            _model_slots(services),
+            RunPauses(lambda: _bound(services, "task_plan_work_engine")),
+            _current_run,
+        ),
         "scaffold_publication": publication_scope,
         "native": NativeToolsetProvider(
             available_tools=partial(harness_host.available_tools, host.caches.tools),

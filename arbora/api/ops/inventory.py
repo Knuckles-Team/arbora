@@ -108,6 +108,8 @@ class EndpointTransitionResult(Params):
     previous_state: str
     state_since: str
     inventory_digest: str
+    #: Whether the enabled host reached the machine graph (ARBORA-OPS-R959.14).
+    machine_ingest: dict[str, Any] | None = None
 
 
 def _inventory_path(context: Any) -> str | None:
@@ -235,7 +237,7 @@ async def handle_endpoint_transition(
             "ROUTING_RULE_BROKEN", {"violations": _violation_rows(broken)}
         )
     replace_atomically(Path(path), changed)
-    return {
+    result = {
         "host": model.host,
         "service": model.service,
         "state": target.value,
@@ -243,6 +245,50 @@ async def handle_endpoint_transition(
         "state_since": today(),
         "inventory_digest": inventory_digest(changed),
     }
+    return await _with_enablement(context, result, target, changed)
+
+
+async def _with_enablement(
+    context: Any, result: dict[str, Any], target: EndpointState, changed: bytes
+) -> dict[str, Any]:
+    """Land the host in the machine graph when the move enabled it (R959.14)."""
+    if target is not EndpointState.SERVING:
+        return result
+    ingest = await _ingest_enabled_host(context, changed.decode(), result["host"])
+    return {**result, "machine_ingest": ingest}
+
+
+async def _ingest_enabled_host(
+    context: Any, hosts_yaml: str, host: str
+) -> dict[str, Any]:
+    """Land an enabled host in the machine graph, as the operator who enabled it.
+
+    The trigger is the operator's own verified transition, never connector
+    onboarding. The ingest runs through the caller's own context, so the graph
+    write is theirs. A refusal never undoes the inventory record: it is returned as a
+    named gap, and the host stays enabled.
+    """
+    try:
+        built = await _build(
+            context,
+            {
+                "hosts_yaml": hosts_yaml,
+                "probes": ("system", "management", "orchestrator"),
+                "allow_unreachable": True,
+                "deadline_s": 60,
+            },
+        )
+    except (OperationRefused, BuildRefused) as refused:
+        return {
+            "status": "gap",
+            "host": host,
+            "code": refused.code,
+            "details": dict(refused.details),
+        }
+    named = [m for m in built["machines"] if m.get("name") == host]
+    if not named:
+        return {"status": "gap", "host": host, "code": "NO_MACHINE_IDENTITY"}
+    return {"status": "ingested", "host": host, "machine": named[0]}
 
 
 class InventoryDescribeParams(Params):

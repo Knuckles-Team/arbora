@@ -236,6 +236,9 @@ class WorkItemA2AAuthority:
         self.push: Any = None
         #: The provisioning service (ARBORA-FLEET-R024.6, R027.3); ``None`` provisions nothing.
         self.provisioning: Any = None
+        #: Reads the admitting connector's served system prompt for a delegated run
+        #: (ARBORA-FLEET-R040.4); ``None`` keeps the host default instructions.
+        self.connector_prompt: Any = None
         self._executor = executor
         self._origins = origins
         # Runs admitted by a non-blocking send (ARBORA-A2A-R001.6). The set
@@ -259,6 +262,7 @@ class WorkItemA2AAuthority:
             outputs=self.outputs,
             push=lambda: self.push,
             task_plan_config=lambda: self.task_plan_config,
+            connector_prompt=lambda: self.connector_prompt,
         )
         self.projection = TaskProjection(
             work_item_id=lambda *a, **k: self._work_item_id(*a, **k),

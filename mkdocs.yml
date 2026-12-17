@@ -39,6 +39,7 @@ nav:
       - Browser control: browser-control-service.md
   - Operate:
       - Deployment and configuration: deployment.md
+      - Model endpoint capacity: model-capacity.md
       - Release-qualification runbook: release-qualification-runbook.md
       - Identity and authentication: identity.md
       - Capability status: status.md

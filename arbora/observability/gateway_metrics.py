@@ -46,6 +46,7 @@ from arbora.observability.state import GatewayTrend, Metrics
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "DELEGATED_PROMPT_GAPS",
     "RANKING_TOTAL",
     "GATEWAY_IN_FLIGHT",
     "GATEWAY_RATE_LIMITED",
@@ -590,6 +591,12 @@ WORKITEM_IDLE_BACKOFF_SECONDS = _histogram(
 # aggregated child server (~50, bounded by mcp_config.json). The multiplexer
 # runs standalone; like every metric here these degrade to no-ops when
 # prometheus_client (the optional ``metrics`` extra) is absent.
+DELEGATED_PROMPT_GAPS = _counter(
+    "arbora_delegated_prompt_gap_total",
+    "Delegated runs that fell back to the host default instructions because the "
+    "admitting connector serves no system prompt (surface_gap: prompts).",
+    ("server",),
+)
 MCP_CHILD_CALLS = _counter(
     "arbora_mcp_child_calls_total",
     "Multiplexer tool calls per child server and outcome "
