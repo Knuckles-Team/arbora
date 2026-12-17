@@ -97,7 +97,11 @@ def build_host_context() -> HostContext:
     keys = JwksCache(config)
     authority = ProcessAuthority(keys, config=config)
     return compose_host_context_over(
-        EngineHandles(process_session=authority.session, config=config),
+        EngineHandles(
+            process_session=authority.session,
+            door_session=authority.door_session,
+            config=config,
+        ),
         HostCaches(tools=ToolTable(authority), jwks=keys),
     )
 
