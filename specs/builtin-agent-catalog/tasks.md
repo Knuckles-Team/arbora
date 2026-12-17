@@ -19,3 +19,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T012 [US1] ARBORA-BUILTIN-R001 Land: topic branch in the dedicated worktree, explicit-path commits with `Spec:` trailers, push, open the PR.
 - [ ] T013 [US1] ARBORA-BUILTIN-R006 Deliver the infrastructure built-in agent: catalog entry, graph record and served prompt document in the existing built-in shapes.
 - [ ] T014 [US1] ARBORA-BUILTIN-R007 Deliver the training-loop binding: eval runs feed the engine optimisation job; the prompt revision lands through the catalog cut.
+- [ ] T015 [US1] ARBORA-BUILTIN-R008 Add the fitness-coach catalog entry, its prompt document and the two plan journeys. Bound to tests/builtin_agents/test_catalog.py::test_the_fitness_coach_is_a_catalog_entry_with_a_served_prompt.

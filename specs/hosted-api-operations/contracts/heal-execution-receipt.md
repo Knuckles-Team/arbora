@@ -2,10 +2,11 @@
 
 Provider: medulla MEDULLA-DECISION-ENGINE-R704.8
 Consumer: arbora ARBORA-OPS-R070.1
+Consumer: arbora ARBORA-OPS-R070.2
 
 ## Wire shape
 
-A tested playbook's write step executes only with a confirmation receipt. The host serves one confirmation-receipt operation per proposed write (`ARBORA-OPS-R070.1`, the generalisation of `ARBORA-OPS-R070`'s `order.proposal.confirm`): the receipt digest binds the proposal, the operation and the approving principal in the R070 64-hex SHA-256 shape. `MEDULLA-DECISION-ENGINE-R704.8` reads the receipt state at the execution boundary: with a receipt the step executes; without one the step stays a proposal. The order path keeps its own operation unchanged; arbora never executes a write without a receipt.
+A destructive step of a tested playbook, and any destructive host operation (`ARBORA-OPS-R070.2`), executes only with a per-run confirmation receipt. The host serves one confirmation-receipt operation per proposed write (`ARBORA-OPS-R070.1`, the generalisation of `ARBORA-OPS-R070`'s `order.proposal.confirm`): the receipt digest binds the proposal, the operation and the approving principal in the R070 64-hex SHA-256 shape. `MEDULLA-DECISION-ENGINE-R704.8` reads the receipt state at the execution boundary: with a receipt the step executes; without one the step stays a proposal. The order path keeps its own operation unchanged; arbora never executes a write without a receipt.
 
 ## Refusal codes
 
