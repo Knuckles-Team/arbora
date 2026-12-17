@@ -648,13 +648,13 @@ def test_the_admitted_set_holds_only_engine_admitted_connectors(
     from tests.test_fleet_catalog_reader import (
         SERVER,
         FakeFleetCatalogPort,
-        FleetCatalogReader,
+        reconciled_reader,
         server_page,
     )
 
     bare = replace(SERVER, server_id="srv:bare-mcp", name="bare-mcp")
     port = FakeFleetCatalogPort(server_pages=[server_page(SERVER, bare)])
-    mux = MCPMultiplexer(FleetCatalogReader(port), fleet=FleetState())
+    mux = MCPMultiplexer(reconciled_reader(port), fleet=FleetState())
     assert mux.admitted_connectors() == frozenset()  # before the first read
 
     def overlay(raw: dict[str, dict[str, object]]) -> None:

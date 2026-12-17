@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -28,6 +30,10 @@ from arbora.api.domain.fleet.catalog_reader import (
     ReadReceipt,
     ServerPage,
     ServerRegistration,
+)
+from arbora.api.domain.fleet.mcp_resource_reconciliation import (
+    MCP_RESOURCE_FAMILIES,
+    ReconciliationReceipt,
 )
 from arbora.fleet.state import FleetState
 
@@ -179,6 +185,32 @@ class FakeFleetCatalogPort:
         return self.contents[component_id]
 
 
+def reconciled_reader(port: FakeFleetCatalogPort) -> FleetCatalogReader:
+    """A reader whose engine receipt acknowledges the generation it just read."""
+    reader = FleetCatalogReader(port)
+    read = reader.read
+    generations: list[Any] = []
+
+    async def read_and_note() -> Any:
+        catalog = await read()
+        generations.append(catalog.generation)
+        return catalog
+
+    async def engine_receipt() -> ReconciliationReceipt:
+        generation = generations[-1]
+        return ReconciliationReceipt(
+            tenant_id=generation.tenant,
+            catalog_generation=generation.generation,
+            snapshot_digest=generation.digest,
+            acknowledged_families=MCP_RESOURCE_FAMILIES,
+            issued_at_ms=int(time.time() * 1000),
+        )
+
+    reader.read = read_and_note  # type: ignore[method-assign]
+    port.reconciliation_receipt = engine_receipt  # type: ignore[attr-defined]
+    return reader
+
+
 def test_reader_joins_liveness_current_records_and_content_with_bounded_pages() -> None:
     port = FakeFleetCatalogPort(
         server_pages=[
@@ -325,7 +357,7 @@ def test_multiplexer_status_reports_unadmitted_servers_and_onboarding() -> None:
             server_page(SERVER, replace(SERVER, server_id="srv:b-mcp", name="b-mcp"))
         ]
     )
-    mux = MCPMultiplexer(FleetCatalogReader(port), fleet=FleetState())
+    mux = MCPMultiplexer(reconciled_reader(port), fleet=FleetState())
     assert mux.status_snapshot()["unadmitted_servers"] == []
 
     asyncio.run(mux.refresh_engine_catalog())
