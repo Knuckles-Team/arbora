@@ -1,21 +1,42 @@
-"""A pause on a real engine: pause, restart, still paused, resume, finish (ARBORA-CAPACITY-R756)."""
+"""A pause on a real engine: pause, restart, still paused, resume, finish (ARBORA-CAPACITY-R756).
+
+Only the engine is real here (the served stack's connector and pack provisioning are not
+part of a pause): the engine process is started as the booted-stack fixture starts it and
+the process principal is admitted as its system identity, then every call goes through the
+production WorkItem functions.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
 import uuid
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
 from tests.test_real_boot import (
+    _INHERITED_ENV,
+    _INHERITED_ENV_PREFIXES,
     AUDIENCE,
+    BOOT_TIMEOUT_S,
     HEAVY_BOOT_TEST_TIMEOUT_S,
-    ISSUER,
     POLICY_VERSION,
     PROCESS_SUBJECT,
     TENANT,
-    _booted_stack,
+    TENANT_GRAPH,
+    _admit_process_identity,
+    _heavy_engine_slot,
+    _server_binary,
+    _terminate,
+    _wait,
 )
 
 pytestmark = [
@@ -23,6 +44,85 @@ pytestmark = [
     pytest.mark.spec("ARBORA-CAPACITY-R756"),
     pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
 ]
+
+
+@contextlib.contextmanager
+def _engine_process() -> Iterator[dict[str, Any]]:
+    """One engine on a private socket and store, with a restart over the same store."""
+    import hashlib
+
+    secret, signer_key = uuid.uuid4().hex, uuid.uuid4().hex
+    root = Path(tempfile.mkdtemp(prefix="gos-pause-"))
+    socket_dir = Path(tempfile.mkdtemp(prefix="eg-", dir="/tmp"))
+    socket_path = socket_dir / "eg.sock"
+    (root / "store").mkdir()
+    log = (root / "eg.log").open("wb")
+    env = {
+        **{
+            k: v
+            for k, v in os.environ.items()
+            if k in _INHERITED_ENV or k.startswith(_INHERITED_ENV_PREFIXES)
+        },
+        "GRAPH_SERVICE_AUTH_SECRET": secret,
+        "MEDULLA_AUDIENCE": AUDIENCE,
+        "MEDULLA_TENANT": TENANT,
+        "MEDULLA_POLICY_VERSION": POLICY_VERSION,
+        "MEDULLA_REQUIRE_OIDC": "false",
+        "MEDULLA_SECURITY_STATE_DIR": str(root / "security"),
+        "MEDULLA_CONNECTOR_PACK_IMPORTERS": "*=principal:sha256:"
+        + hashlib.sha256(PROCESS_SUBJECT.encode()).hexdigest(),
+        "MEDULLA_SIGNER_KEYS_JSON": json.dumps(
+            {
+                PROCESS_SUBJECT: {
+                    "key": signer_key,
+                    "allowed_roles": [],
+                    "may_grant_system": True,
+                }
+            }
+        ),
+    }
+    command = [
+        _server_binary(),
+        "--socket-path",
+        str(socket_path),
+        "--persist-dir",
+        str(root / "store"),
+    ]
+    processes: list[subprocess.Popen[Any]] = []
+
+    def start() -> None:
+        processes[:] = [
+            subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+        ]
+        _wait(
+            lambda: socket_path.exists() and processes[0].poll() is None,
+            timeout=BOOT_TIMEOUT_S,
+            what="the medulla socket",
+            logs=lambda: (root / "eg.log").read_text(errors="replace"),
+        )
+
+    try:
+        with _heavy_engine_slot():
+            start()
+            asyncio.run(_admit_process_identity(socket_path, secret, signer_key))
+
+            def restart() -> None:
+                _terminate(processes[0])
+                socket_path.unlink(missing_ok=True)
+                start()
+
+            yield {
+                "socket_path": str(socket_path),
+                "secret": secret,
+                "restart_engine": restart,
+                "logs": lambda: (root / "eg.log").read_text(errors="replace")[-4000:],
+            }
+    finally:
+        for process in processes:
+            _terminate(process)
+        log.close()
+        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(socket_dir, ignore_errors=True)
 
 
 def _engine(stack: dict[str, Any]) -> tuple[Any, Any]:
@@ -40,32 +140,18 @@ def _engine(stack: dict[str, Any]) -> tuple[Any, Any]:
     return ServedEngine(pool), pool
 
 
-def test_a_pause_survives_an_engine_restart_and_ends_with_its_run(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
     from arbora import work_items
     from arbora.a2a.authority import WorkItemA2AAuthority
     from arbora.a2a.run_identity import A2ARunIdentity
-    from arbora.core.settings import RuntimeConfig
     from arbora.fleet.run_pauses import PausedRunEnded, RunPauses
     from arbora.fleet.running_agents import EngineRunningAgents
-    from arbora.security.key_cache import JwksCache
-    from arbora.security.request_identity import (
-        actor_from_bearer_token,
-        mint_graph_session,
-    )
     from arbora.security.session import use_session
-    from arbora.semantic_provisioning import CONTROL_GRAPH
+    from arbora.semantic_provisioning import ensure_base_graphs
+    from tests.a2a.test_tool_task_native import _session
 
-    with _booted_stack(extra_token_roles=("work:read", "work:write")) as stack:
-        monkeypatch.setenv("AUTH_JWT_JWKS_URI", str(stack["issuer_jwks_uri"]))
-        monkeypatch.setenv("AUTH_JWT_ISSUER", str(ISSUER))
-        monkeypatch.setenv("AUTH_JWT_AUDIENCE", str(AUDIENCE))
-        monkeypatch.setenv("KG_POLICY_VERSION", str(POLICY_VERSION))
-        actor = asyncio.run(
-            actor_from_bearer_token(stack["token"], keys=JwksCache(RuntimeConfig()))
-        )
-        session = mint_graph_session(actor, RuntimeConfig()).with_graph(CONTROL_GRAPH)
+    with _engine_process() as stack:
+        session = _session().with_graph(TENANT_GRAPH)
         run_id = f"pause-{uuid.uuid4().hex}"
         owner_ref = WorkItemA2AAuthority._owner_ref(session)
 
@@ -83,13 +169,14 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run(
         async def exercise() -> None:
             engine, pool = _engine(stack)
             with use_session(session):
+                # A fresh store has no graphs: the production boot step creates them.
+                await ensure_base_graphs(engine=engine, session=session)
                 item_id, _ = work_items.submit_work_item_atomic(
                     engine,
                     kind="orchestrator_task",
                     queue="orchestrator_task",
                     resource_class="agent_dispatch",
                     tenant=TENANT,
-                    run_id=run_id,
                     idempotency_key=run_id,
                     payload_ref=run_id,
                     description="pause acceptance",
