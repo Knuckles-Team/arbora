@@ -56,7 +56,13 @@ class Graph:
             for r in self.nodes.values()
             if r.get("type") == "ApprovalRule" and r["approvalActionKind"] == op_id
         ]
-        return {"gate": "single" if rules else "unresolved"}
+        if not rules:
+            return {"gate": "unresolved"}
+        return {
+            "gate": "single",
+            "gate_class": rules[0].get("approvalGateClass", "production_qa"),
+            "approver_roles": [rules[0].get("approvalRequiredRole", ROLE)],
+        }
 
 
 def _run(coro: Any) -> Any:
@@ -100,9 +106,74 @@ def test_a_second_start_writes_nothing_and_an_operators_edit_stays() -> None:
     )
     del graph.nodes[gone]
     again = _run(seed_default_rules(graph.send, "t1", operations))
-    assert again == {"seeded": False, "written": 0, "kept": 0}
+    assert again == {"seeded": True, "written": 0, "kept": 0, "retry": False}
     assert graph.nodes[some]["approvalQuorum"] == 2
     assert gone not in graph.nodes
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.8")
+def test_an_operation_a_later_version_adds_is_seeded_at_the_next_start() -> None:
+    operations = list(get_registry())
+    graph = Graph()
+    later = default_rules("t1", operations)[0][1]["approvalActionKind"]
+    older = [o for o in operations if o.id != later]
+    _run(seed_default_rules(graph.send, "t1", older))
+    assert later not in _rules(graph)
+    # An older rule the operator removed stays removed; only the new operation arrives.
+    removed = next(i for i in graph.nodes if i.startswith("approval-rule:default:"))
+    del graph.nodes[removed]
+    again = _run(seed_default_rules(graph.send, "t1", operations))
+    assert again["written"] == 1 and later in _rules(graph)
+    assert removed not in graph.nodes
+
+
+class _Failing(Graph):
+    """The gate question fails the first time, as an engine without it would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.broken = True
+
+    async def send(self, method: str, params: dict[str, Any]) -> Any:
+        if method == "ApprovalGateResolve" and self.broken:
+            raise RuntimeError("engine unavailable")
+        return await super().send(method, params)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.8")
+def test_a_failed_read_stops_the_seed_loudly_and_is_retried(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    operations = list(get_registry())
+    graph = _Failing()
+    stopped = _run(seed_default_rules(graph.send, "t1", operations))
+    assert stopped["seeded"] is False and stopped["retry"] is True
+    assert graph.nodes == {}  # no default beside a rule it could not see, no marker
+    assert any(r.levelname == "ERROR" for r in caplog.records)
+    graph.broken = False
+    assert _run(seed_default_rules(graph.send, "t1", operations))["seeded"] is True
+    assert _rules(graph)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.8")
+def test_a_tenant_created_later_is_seeded_when_its_gate_is_first_read() -> None:
+    from arbora.api.invoke.approval_rules import tenant_seeder
+    from arbora.api.invoke.gate_class import engine_gate_reader
+
+    operations = list(get_registry())
+    graphs: dict[str, Graph] = {}
+
+    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        return await graphs.setdefault(tenant, Graph()).send(method, params)
+
+    read = engine_gate_reader(send, tenant_seeder(send, operations))
+    answer = _run(read("deploy.manifest.apply", "later-tenant"))
+    assert answer is not None and answer["approver_roles"] == [ROLE]
+    assert set(graphs) == {"later-tenant"} and _rules(graphs["later-tenant"])
+    # The seed ran once for the tenant, not at every read.
+    count = len(graphs["later-tenant"].nodes)
+    _run(read("deploy.manifest.apply", "later-tenant"))
+    assert len(graphs["later-tenant"].nodes) == count
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.8")
@@ -171,12 +242,20 @@ async def _plan(
 
 
 async def _consume(
-    op_id: str, effect: str, gate: Any, *, own: bool, item: str | None = None
+    op_id: str,
+    effect: str,
+    gate: Any,
+    *,
+    own: bool,
+    item: str | None = None,
+    roles: tuple[str, ...] = (ROLE,),
 ) -> Any:
     store, leases, ref, binding = await _plan(op_id, effect, gate)
     if item is not None:
         leases.rows[f"action_approval:{ref.split(':', 1)[1]}"]["status"] = item
-    return await store.consume(ref, binding, own_confirmation=own)
+    return await store.consume(
+        ref, binding, own_confirmation=own, confirmer_roles=roles
+    )
 
 
 @pytest.mark.asyncio
@@ -201,6 +280,43 @@ async def test_the_persons_own_console_confirmation_approves_their_own_destructi
 ):
     assert await _consume("fleet.call", "destructive", _gate(), own=True) is None
     assert await _consume("deploy.manifest.apply", "admin", _gate(), own=True) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.9")
+async def test_the_own_confirmation_needs_a_role_the_gate_names() -> None:
+    for roles in ((), ("viewer",), ("security-admin",)):
+        refused = await _consume(
+            "fleet.call", "destructive", _gate(), own=True, roles=roles
+        )
+        assert refused.code == "APPROVAL_REQUIRED", roles
+        assert refused.details["approver_roles"] == [ROLE]
+    # Holding one of several named roles is enough.
+    gate = _gate(approver_roles=(ROLE, "second"))
+    assert (
+        await _consume("fleet.call", "destructive", gate, own=True, roles=("second",))
+        is None
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.9")
+async def test_the_own_confirmation_closes_the_open_approval_item_once() -> None:
+    store, leases, ref, binding = await _plan("fleet.call", "destructive", _gate())
+    item = leases.rows[f"action_approval:{ref.split(':', 1)[1]}"]
+    assert item["status"] == "active"
+    assert (
+        await store.consume(
+            ref, binding, own_confirmation=True, confirmer_roles=(ROLE,)
+        )
+        is None
+    )
+    assert item["status"] == "consumed"
+    # The plan is spent: a replay is refused, never run twice.
+    again = await store.consume(
+        ref, binding, own_confirmation=True, confirmer_roles=(ROLE,)
+    )
+    assert again is not None and again.code == "PLAN_CONSUMED"
 
 
 @pytest.mark.asyncio

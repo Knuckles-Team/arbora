@@ -7,11 +7,15 @@ would be refused for ever. The first start seeds these rules once:
 * a destructive or admin operation needs one human operator of the tenant to approve;
 * an operation that moves money needs one human who did not propose it.
 
-The seed is idempotent and never overwrites an operator's own policy. A marker node is
-created before anything else is read: only the start that creates the marker seeds, so
-a rule an operator later changes or removes stays as they left it. An operation that
-already has an operator's rule is skipped, and every rule is a create-if-absent write.
-Arbora keeps no table of its own: the rules are graph nodes the operator edits.
+The seed is idempotent and never overwrites an operator's own policy. It records each
+operation it has handled in a marker node of its own (``approval-rule-seeded``): a
+rule an operator later changes or removes stays as they left it, and a gated operation
+a later arbora version adds has no marker, so the next start seeds it. An operation that
+already has an operator's rule is marked and left alone, and every write is a
+create-if-absent. A read that fails stops the seed before any marker for the rest is
+written, loudly, and the next start retries. The same seed runs for any tenant the
+first time its gate is read, so a tenant created later is seeded too. Arbora keeps no
+table of its own: the rules are graph nodes the operator edits.
 """
 
 from __future__ import annotations
@@ -26,7 +30,9 @@ __all__ = [
     "OPERATOR_ROLE",
     "default_rules",
     "rule_node_id",
+    "SeedUnavailable",
     "seed_default_rules",
+    "tenant_seeder",
 ]
 
 logger = logging.getLogger(__name__)
@@ -85,59 +91,113 @@ def _pack(properties: Mapping[str, Any]) -> bytes:
     return msgpack.packb(dict(properties), use_bin_type=True)
 
 
+class SeedUnavailable(RuntimeError):
+    """The engine could not answer a question the seed needs; nothing more is marked."""
+
+
+def _marker_id(tenant: str, op_id: str) -> str:
+    return f"approval-rule-seeded:{tenant}:{op_id}"
+
+
 async def _has_operator_rule(send: Send, op_id: str) -> bool:
-    """Whether the graph already answers a gate for the operation (the operator's own)."""
+    """Whether the graph already answers a gate for the operation (the operator's own).
+
+    A failed read is not "no rule": it raises, so the seed never writes a default beside a
+    rule it could not see.
+    """
     try:
         answer = await send("ApprovalGateResolve", {"request": {"operation": op_id}})
-    except Exception:
-        logger.debug("approval gate question unavailable", exc_info=True)
-        return False
+    except Exception as error:
+        raise SeedUnavailable(f"the gate question for {op_id} failed") from error
     return isinstance(answer, Mapping) and answer.get("gate") not in (
         None,
         "unresolved",
     )
 
 
-async def _seeded(send: Send, tenant: str) -> bool:
+async def _marked(send: Send, markers: list[str]) -> set[str]:
     from arbora.api.ops.engine_calls import node_rows
 
-    marker = f"approval-rules-seeded:{tenant}"
-    answer = await send("GetNodePropertiesBatch", {"node_ids": [marker]})
-    return any(found == marker and props for found, props in node_rows(answer))
+    try:
+        answer = await send("GetNodePropertiesBatch", {"node_ids": markers})
+    except Exception as error:
+        raise SeedUnavailable("the seed markers could not be read") from error
+    return {found for found, props in node_rows(answer) if found in markers and props}
+
+
+async def _create(send: Send, node_id: str, properties: Mapping[str, Any]) -> bool:
+    answer = await send(
+        "CreateNodeIfAbsent",
+        {"node_id": node_id, "properties_msgpack": _pack(properties)},
+    )
+    return answer is True
+
+
+async def _seed_one(
+    send: Send, tenant: str, node_id: str, properties: dict[str, Any]
+) -> bool:
+    """Seed one operation: its rule unless the graph answers for it, then its marker."""
+    op_id = properties["approvalActionKind"]
+    wrote = False
+    if not await _has_operator_rule(send, op_id):
+        wrote = await _create(send, node_id, properties)
+    await _create(
+        send,
+        _marker_id(tenant, op_id),
+        {"type": "ApprovalRuleSeed", "node_type": "ApprovalRuleSeed", "tenant": tenant},
+    )
+    return wrote
 
 
 async def seed_default_rules(
     send: Send, tenant: str, operations: Iterable[Any]
 ) -> dict[str, Any]:
-    """Seed the default rules once; answer what was written and what was left alone.
+    """Seed the default rule of each gated operation not yet handled for the tenant.
 
-    The marker is written last, so a start that stopped half way seeds the rest on the
-    next one (each rule is a create-if-absent write), and a tenant that holds the marker
-    is never touched again, whatever the operator did to its rules.
+    Answers what was written, kept (the operator's own rule answers) and already handled.
+    An operation with a marker is never touched again, whatever the operator did to its
+    rule. A failed read stops the seed and is logged as an error; what was marked stays.
     """
-    if await _seeded(send, tenant):
-        return {"seeded": False, "written": 0, "kept": 0}
-    written = kept = 0
-    for node_id, properties in default_rules(tenant, operations):
-        if await _has_operator_rule(send, properties["approvalActionKind"]):
-            kept += 1
-            continue
-        created = await send(
-            "CreateNodeIfAbsent",
-            {"node_id": node_id, "properties_msgpack": _pack(properties)},
-        )
-        written += 1 if created is True else 0
-    await send(
-        "CreateNodeIfAbsent",
-        {
-            "node_id": f"approval-rules-seeded:{tenant}",
-            "properties_msgpack": _pack(
-                {
-                    "type": "ApprovalRulesSeed",
-                    "node_type": "ApprovalRulesSeed",
-                    "tenant": tenant,
-                }
-            ),
-        },
+    rules = default_rules(tenant, operations)
+    done = await _marked(
+        send, [_marker_id(tenant, r[1]["approvalActionKind"]) for r in rules]
     )
-    return {"seeded": True, "written": written, "kept": kept}
+    written = kept = 0
+    for node_id, properties in rules:
+        if _marker_id(tenant, properties["approvalActionKind"]) in done:
+            continue
+        try:
+            wrote = await _seed_one(send, tenant, node_id, properties)
+        except SeedUnavailable:
+            logger.exception("approval rule seed stopped for tenant %s", tenant)
+            return {"seeded": False, "written": written, "kept": kept, "retry": True}
+        written += wrote
+        kept += not wrote
+    return {"seeded": True, "written": written, "kept": kept, "retry": False}
+
+
+def tenant_seeder(
+    send: Callable[[str, dict[str, Any], str], Awaitable[Any]],
+    operations: Iterable[Any],
+) -> Callable[[str], Awaitable[None]]:
+    """``seed(tenant)``: seed a tenant the first time its gate is read, any tenant.
+
+    A tenant graph is created by whoever first uses the tenant, not by a start of this
+    process, so the seed cannot run only for the start-up tenant. A tenant whose seed
+    completed is remembered by this process; one that stopped is retried on the next read.
+    """
+    ops = tuple(operations)
+    complete: set[str] = set()
+
+    async def seed(tenant: str) -> None:
+        if tenant in complete:
+            return
+
+        async def bound(method: str, params: dict[str, Any]) -> Any:
+            return await send(method, params, tenant)
+
+        outcome = await seed_default_rules(bound, tenant, ops)
+        if outcome["seeded"]:
+            complete.add(tenant)
+
+    return seed

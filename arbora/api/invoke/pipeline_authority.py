@@ -136,7 +136,10 @@ async def _effect_plan(
         return OpError("PRINCIPAL_NOT_ALLOWED")
     try:
         return await services.plans.consume(
-            plan_ref, binding, own_confirmation=_console_ready(caller, surface)
+            plan_ref,
+            binding,
+            own_confirmation=_console_ready(caller, surface),
+            confirmer_roles=_roles_of(caller),
         )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -204,6 +207,13 @@ def _plan_gated(op: Any, resolved_from_intent: bool, require_plan: bool) -> bool
     return _requires_plan(op, resolved_from_intent) or (
         require_plan and op.effect != Effect.READ
     )
+
+
+def _roles_of(caller: RequestCaller) -> frozenset[str]:
+    """The roles a verified caller holds, from its roles and its engine claims."""
+    roles = set(getattr(caller, "roles", None) or ())
+    roles.update(caller.engine_claims.get("roles") or ())
+    return frozenset(str(role) for role in roles)
 
 
 def _console_ready(caller: RequestCaller, surface: Surface) -> bool:

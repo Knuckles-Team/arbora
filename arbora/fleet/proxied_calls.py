@@ -514,7 +514,12 @@ class ProxiedCalls:
         server_name, original_name, child_config, runtime = self._admit_proxied_call(
             prefixed_name
         )
-        guard_child_call(server_name, original_name, call_arguments)
+        guard_child_call(
+            getattr(self._fleet, "declarations", None),
+            server_name,
+            original_name,
+            call_arguments,
+        )
         if server_name in self._child_schema_refresh_errors:
             return _child_error_result("schema_refresh_failed")
 
@@ -563,7 +568,12 @@ class ProxiedCalls:
         The caller's own admission has already passed the invocation
         pipeline; the child capability is re-checked here.
         """
-        guard_child_call(server_name, original_name, arguments)
+        guard_child_call(
+            getattr(self._fleet, "declarations", None),
+            server_name,
+            original_name,
+            arguments,
+        )
         cfg = self.load_catalog().get(server_name)
         if cfg is not None and oauth_gated(cfg):
             return await self.call_oauth_gated_tool(

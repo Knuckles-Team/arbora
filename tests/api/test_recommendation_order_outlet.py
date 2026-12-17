@@ -27,6 +27,7 @@ from arbora.api.ops import finance
 from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect
+from arbora.fleet.declarations import Declarations
 from tests.finance.test_dca_served import Evaluator, Host, ReceiptMachine, plan
 
 ROOT = Path(__file__).resolve().parents[2] / "arbora"
@@ -124,10 +125,66 @@ def test_no_order_path_bypasses_the_stage_door() -> None:
     }
 
 
+def _venue(
+    server: str = VENUE_SERVER,
+    capabilities: Any = None,
+    effects: Any = None,
+    admitted: bool = True,
+) -> Declarations:
+    """An admitted connector's captured declaration, as onboarding stores it."""
+    held = Declarations()
+    held.remember(
+        server,
+        {
+            "capabilities": (
+                [{"id": "venue.orders", "tool": ORDERS_TOOL}]
+                if capabilities is None
+                else capabilities
+            )
+        },
+    )
+    held.remember_tool_effects(server, effects or {ORDERS_TOOL: "irreversible"})
+    if admitted:
+        held.remember_deployed(server, object())
+    return held
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+@pytest.mark.parametrize(
+    "server", [VENUE_SERVER, "venue-mcp", "venue-eu-2", "an-unknown-second-venue"]
+)
+def test_the_outlet_is_closed_by_what_the_tool_is_not_by_its_name(server: str) -> None:
+    held = _venue(server=server)
+    with pytest.raises(OrderOutletClosed):
+        guard_child_call(held, server, ORDERS_TOOL, {"action": "submit"})
+    guard_child_call(held, server, ORDERS_TOOL, {"action": "cancel"})
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_an_undeclared_write_tool_of_a_money_connector_counts_as_money() -> None:
+    held = _venue(effects={ORDERS_TOOL: "irreversible", "bulk": "irreversible"})
+    with pytest.raises(OrderOutletClosed):
+        guard_child_call(held, VENUE_SERVER, "bulk", {"action": "submit"})
+    # A tool the pack declares read-only, or a connector with no money capability, is not.
+    held = _venue(effects={ORDERS_TOOL: "irreversible", "look": "read_only"})
+    guard_child_call(held, VENUE_SERVER, "look", {"action": "submit"})
+    reads = _venue(capabilities=[{"id": "venue.guide", "tool": "g"}])
+    guard_child_call(reads, VENUE_SERVER, "anything", {"action": "submit"})
+    # An unadmitted server's own claim never makes or hides a money tool.
+    guard_child_call(_venue(admitted=False), VENUE_SERVER, ORDERS_TOOL, {"action": "x"})
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_the_paper_door_scope_admits_a_submit_on_a_renamed_server() -> None:
+    held = _venue(server="venue-mcp")
+    with paper_order_scope():
+        guard_child_call(held, "venue-mcp", ORDERS_TOOL, {"action": "submit"})
+
+
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
 def test_the_venue_order_tool_admits_only_a_cancel_and_the_paper_door() -> None:
     def call(arguments: Any) -> None:
-        guard_child_call(VENUE_SERVER, ORDERS_TOOL, arguments)
+        guard_child_call(_venue(), VENUE_SERVER, ORDERS_TOOL, arguments)
 
     call({"action": "cancel", "order_id": "o1"})
     for bad in (
@@ -146,8 +203,13 @@ def test_the_venue_order_tool_admits_only_a_cancel_and_the_paper_door() -> None:
     with pytest.raises(OrderOutletClosed):
         call({"action": "submit"})
     # Another venue tool or another server is not the order tool.
-    guard_child_call(VENUE_SERVER, "emerald_portfolio", {"action": "submit"})
-    guard_child_call("other", ORDERS_TOOL, {"action": "submit"})
+    guard_child_call(
+        _venue(effects={ORDERS_TOOL: "irreversible", "venue_guide": "read_only"}),
+        VENUE_SERVER,
+        "venue_guide",
+        {"action": "submit"},
+    )
+    guard_child_call(_venue(), "unadmitted", ORDERS_TOOL, {"action": "submit"})
 
 
 @pytest.mark.asyncio
@@ -155,7 +217,10 @@ def test_the_venue_order_tool_admits_only_a_cancel_and_the_paper_door() -> None:
 async def test_a_direct_fleet_call_cannot_place_an_order() -> None:
     gateway_calls: list[Any] = []
     context = SimpleNamespace(
-        services={"fleet_gateway": SimpleNamespace(call=gateway_calls.append)}
+        services={
+            "fleet_gateway": SimpleNamespace(call=gateway_calls.append),
+            "tool_declarations": _venue(),
+        }
     )
     for action in ("submit", "place", "market_buy"):
         params = {
@@ -178,7 +243,9 @@ async def test_the_paper_door_is_paper_only_and_the_only_submit(
 
     async def fleet_call(context: Any, op_id: str, params: dict[str, Any]) -> Any:
         # The real fleet.call applies the same guard before the child is reached.
-        guard_child_call(params["server"], params["tool"], params["arguments"])
+        guard_child_call(
+            _venue(), params["server"], params["tool"], params["arguments"]
+        )
         venue.append(params["arguments"])
         return {"value": {"order_id": "paper-1", "mode": "paper"}}
 

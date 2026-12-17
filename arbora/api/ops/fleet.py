@@ -522,7 +522,12 @@ async def handle_fleet_call(
     gateway = context.services.get("fleet_gateway")
     if gateway is None:
         raise RuntimeError("fleet gateway is not bound")
-    guard_child_call(params.get("server"), params.get("tool"), params.get("arguments"))
+    guard_child_call(
+        context.services.get("tool_declarations"),
+        params.get("server"),
+        params.get("tool"),
+        params.get("arguments"),
+    )
     await require_step_decision(context, params, op)
     with _plan_confirmation(context, params, op):
         return await _gateway_call(gateway, context, params, op)
