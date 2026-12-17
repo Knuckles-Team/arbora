@@ -55,6 +55,8 @@ Decisions and rejected options.
 - Client consumer: the phone app reads these results tolerantly until types are published (`UNDERSTORY-DOOR-R001.2`). Its Activity tab polls two reads to find changes (`UNDERSTORY-SURFACES-R007`).
 - Activity: the tenant run-trace stream `fleet.city.activity` lives in `arbora/api/ops/activity.py:153` (`ARBORA-OPS-R916`). `arbora/api/ops/access_service.py:95` reads elevations. The task store is `arbora/a2a/service.py:353`.
 - Per-principal record: `arbora/api/ops/preferences.py:25` keeps one engine KV record per principal (`ARBORA-OPS-R024.7`, `ARBORA-OPS-R847`). Rows `ARBORA-OPS-R990.1` and `ARBORA-OPS-R990.2` reuse that pattern.
+- Workspace rows `ARBORA-OPS-R995` to `ARBORA-OPS-R995.10`: file entries `arbora/api/ops/workspace_files.py:1` (`ARBORA-OPS-R910`); retired manifest `arbora/api/ops/workbench.py:1` (the deleted `ARBORA-HOST-R032`); fleet call path `arbora/api/ops/fleet.py:510` (`handle_fleet_call`); destructive write pattern `ARBORA-OPS-R848.2`; checkout stream `arbora/api/http/checkout.py:215` (`make_checkout_endpoint`); registry enums `arbora/api/registry/spec.py:26` (`Effect`), `:40` (`Confirm`), `:60` (`Idempotency`), `:73` (`AuditClass`); per-principal record `arbora/api/ops/preferences.py:25`; elevation `ARBORA-IDENTITY-R001`, `ARBORA-IDENTITY-R019`, share grants `ARBORA-IDENTITY-R651`; anonymous mode `ARBORA-IDENTITY-R004`; revocation `ARBORA-IDENTITY-R008.2`.
+- Cross-repository rows of the workspace rows: `CONN-WORKSPACE-CONNECTOR-HOST-R002.2`, `CONN-WORKSPACE-CONNECTOR-HOST-R005.5`, `CONN-WORKSPACE-CONNECTOR-PROCESSES-R005.2`, `CONN-WORKSPACE-CONNECTOR-PROCESSES-R006.1`, `SCION-CONNECTOR-CONTROL-R962.1`, `.3` and `.4`, `MEDULLA-SCM-R020.2` and `.3`. Contracts: `contracts/workspace-ops.md`, `contracts/workspace-host.md`, `contracts/engine-changesets.md`.
 
 ## Assumptions
 
@@ -65,6 +67,9 @@ Decisions and rejected options.
 - A-5: Push subscriptions are records of one principal. Status: decided D-4. Decision: one engine KV record per principal, namespace `push_subscriptions`, as `ARBORA-OPS-R024.7` does for preferences. Arbora keeps no copy.
 - A-6: Every served operation reaches its handler only through `invoke`. Status: resolved-by-fact `arbora/api/invoke/pipeline.py:1157`. Decision: failure-mode authz cells cite `ARBORA-OPS-R009` for rows without their own authz rule.
 - A-7: Refusal codes come from the closed `ArboraErrorCode` set or the engine contract. Status: resolved-by-fact `arbora/api/errors.py:17`. Decision: a row names only codes in that set, in the engine contract, or already in its own text.
+- A-8: A browser cannot set a header on a WebSocket upgrade. Status: decided D-11. Decision: `workspace.channel.open` returns a one-use `channel_id`, valid 30 s, and the upgrade presents it.
+- A-9: The open extension registry may limit automated installs. Status: decided D-12. Decision: the host throttles registry requests to 1 per second, and `ARBORA-OPS-R995.9` records the digest it admitted.
+- A-10: The four file operations of `ARBORA-OPS-R910` and the file entries of `ARBORA-OPS-R995.1` share names. Status: decided D-13. Decision: one registry entry per name; the R995.1 entry gains `workspace_id`.
 
 ## Gap sweep
 
@@ -78,6 +83,7 @@ Decisions and rejected options.
 - deploy: ARBORA-OPS-R004
 - non-goals: n/a: viewers, per-question operations and policy tables stay out, as constitution article R-I says
 - Rows `ARBORA-OPS-R989` to `ARBORA-OPS-R990.3`: crud ARBORA-OPS-R990.1; consumers ARBORA-OPS-R989.3; config ARBORA-OPS-R990.3; observability ARBORA-OPS-R990.3; security-privacy ARBORA-OPS-R990.1; performance ARBORA-OPS-R990; deploy ARBORA-OPS-R990.3.
+- Rows `ARBORA-OPS-R995` to `ARBORA-OPS-R995.10`: crud ARBORA-OPS-R995.1; consumers ARBORA-OPS-R995.6; config ARBORA-OPS-R995.7; observability ARBORA-OPS-R995.3; security-privacy ARBORA-OPS-R995.4; performance ARBORA-OPS-R995.2; deploy n/a: the rows add registry entries and two route modules to the served composition; non-goals n/a: arbora runs no process and holds no file.
 
 ## Contradictions
 
@@ -95,6 +101,9 @@ Decisions and rejected options.
 - cross-repo-index: C-12 rows `ARBORA-OPS-R039` and `ARBORA-OPS-R041` name replaced IDs `MERISTEM-BOUNDARY-R001.2` and `MERISTEM-BOUNDARY-R001.7`. Resolution: decided D-9
 - constitution: none found; every row serves through the registry and the one `invoke` chokepoint (article R-I)
 - ecosystem-boundaries: none found; arbora owns the served envelope and the engine keeps every record
+- same-repo: C-14 `ARBORA-OPS-R910` serves `workspace.files.*` from one configured root, and `ARBORA-OPS-R995.1` serves the same names through a host. Resolution: decided D-13
+- same-repo: C-15 the plan listed `editor-context` among the browser-local answers, and `ARBORA-OPS-R995.5` serves the context. Resolution: resolved ARBORA-OPS-R995.5
+- cross-repo-index: C-16 the deleted `ARBORA-HOST-R032` named the consumer `OVERSTORY-APPS-R001.4`. Resolution: resolved ARBORA-OPS-R995.6, with the alias in `.config/spec-aliases.toml` and the new consumer `OVERSTORY-IDE-R001.1` in `contracts/workspace-ops.md`
 
 ## Decisions
 
@@ -108,6 +117,9 @@ Decisions and rejected options.
 - D-8: A row that refuses only an outage or identity code writes `Refuses: none.` and names the code in its outcome or failure-mode cells.
 - D-9: Historical trace IDs stay as provenance. The rows bind no seam to them, so no contract needs them.
 - D-10: A row may name an engine refusal code that `ENGINE_ERRORS` does not yet list. The owning change registers the code before the row is built.
+- D-11: Admission by a one-use `channel_id` from `workspace.channel.open`, because a browser sets no upgrade header.
+- D-12: The host throttles registry requests and the admission record keeps the digest.
+- D-13: R910 and R995.1 share one registry entry per name. The R995.1 handlers replace the R910 handlers when the entry gains `workspace_id`.
 
 ## Alternatives
 
@@ -115,6 +127,10 @@ Decisions and rejected options.
 - A new `tasks.*` operation family with typed results. Rejected: the existing task operations already serve the record. Typing their results breaks no reader.
 - A stored activity log appended on every change. Rejected: both sources are already recorded, so a second log would be a copy.
 - An engine-owned push subscription table. Rejected: the per-principal KV record already serves this shape (`ARBORA-OPS-R024.7`).
+- A host-side interface for each interface. Rejected: the three interfaces would hold three admission paths. One door keeps one.
+- A second WebSocket server beside the door. Rejected: it would need a second admission mechanism. The channel route calls `invoke` for admission.
+- Keep the remote workbench manifest and add operations beside it. Rejected: two manifests describe one host. `workspace.capabilities.get` replaces it.
+- Arbora chooses the affected tasks. Rejected: the engine already holds the code graph and the gate selection (`MEDULLA-SCM-R020.3`).
 
 ## Row and code differences
 

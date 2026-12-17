@@ -96,7 +96,6 @@
 - [ ] T095 ARBORA-HOST-R009.10 Deliver every requirement in requirements.md.
 - [ ] T096 ARBORA-HOST-R022.1 Deliver every requirement in requirements.md.
 - [ ] T097 ARBORA-HOST-R010.8 Deliver every requirement in requirements.md.
-- [ ] T098 ARBORA-HOST-R032 Deliver every requirement in requirements.md.
 - [x] T099 ARBORA-HOST-R033 Route every unique-id record write through `create_record` (EG `CreateNodeIfAbsent`).
 - [x] T100 ARBORA-HOST-R033.1 Build every labelled body in `record_body`; one `ActionDecision` writer.
 - [x] T101 ARBORA-HOST-R033.2 Run recorded, idempotent data migrations at serving start; label type-only `ActionDecision` rows.

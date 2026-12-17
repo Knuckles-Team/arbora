@@ -1,0 +1,35 @@
+# Engine changesets for the workspace
+
+Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-SCM-R020.2` and `MEDULLA-SCM-R020.3` in the medulla repository, and `ARBORA-OPS-R995.1` and `.8` in this repository.
+
+Provider: medulla MEDULLA-SCM-R020.2
+Provider: medulla MEDULLA-SCM-R020.3
+Consumer: arbora ARBORA-OPS-R995.1
+Consumer: arbora ARBORA-OPS-R995.8
+
+## Wire shape
+
+| Operation | Engine method | Answer |
+|---|---|---|
+| `workspace.changeset.accept_hunks` | `AcceptHunks{draft_id, hunk_ids}` | the committed changeset receipt and the remaining open hunks |
+| `workspace.changeset.impact` | `PreviewImpact{draft_id}` or `PreviewImpact{diff}` | callers, covering tests, spec rows touched and the gate selection |
+| `workspace.tasks.run_affected` | `PreviewImpact`, then host tasks | one `CheckRun` per matched task |
+
+The tenant is the verified tenant and is never a request field. Arbora sends the caller's own claims. A pinned engine release without the method makes arbora refuse `UNAVAILABLE` and send nothing.
+
+## Refusal codes
+
+- `HUNK_STALE`: a chosen hunk no longer applies to the current head. The remaining hunks stay open.
+- `DRAFT_NOT_FOUND`: the draft is missing, discarded or another principal's. The answer is the same for all three.
+- `DRAFT_STATE_ILLEGAL`: the draft is not open.
+- `PATH_WRITE_DENIED`: a hunk path has no write grant. Arbora passes the engine code through unchanged.
+
+## Authoritative types
+
+- Medulla `DraftChangeset`, `AcceptHunksRequest` and `PreviewImpactRequest` (planned).
+- `arbora/api/ops/workspace.py` (planned): the handlers.
+
+## Test vectors
+
+- `tests/api/test_workspace_run_affected.py::test_run_affected_runs_only_the_engine_selected_tasks`.
+- `tests/api/test_workspace_ops.py::test_each_workspace_operation_registers_with_its_effect_confirm_idempotency_and_audit_class`.
