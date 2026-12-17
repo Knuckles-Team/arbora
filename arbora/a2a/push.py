@@ -343,6 +343,7 @@ class PushDeliveryWorker:
             claim,
             next_retry_at=self._clock() + self._backoff_s(attempt - 1),
             reason_ref="PUSH_DELIVERY_FAILED",
+            now=self._clock(),
         )
         return "deferred"
 
