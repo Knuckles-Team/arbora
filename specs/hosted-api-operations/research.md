@@ -108,6 +108,7 @@ Decisions and rejected options.
 - D-8: A row that refuses only an outage or identity code writes `Refuses: none.` and names the code in its outcome or failure-mode cells.
 - D-9: Historical trace IDs stay as provenance. The rows bind no seam to them, so no contract needs them.
 - D-10: A row may name an engine refusal code that `ENGINE_ERRORS` does not yet list. The owning change registers the code before the row is built.
+- D-95: A deployment is confirmed by a person through the one plan flow. The operation issues a receipt and deploys nothing. The device connector requires the receipt reference and the door holds the check.
 
 ## Alternatives
 

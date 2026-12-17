@@ -105,3 +105,7 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
 - R-3: the served read had no direct refusal test for a caller lacking `agent:library-read`; `tests/builtin_agents/test_ops.py` now proves the pipeline's `require_scopes` step refuses it with `SCOPE_REQUIRED` before any effect. Closed by: `ARBORA-BUILTIN-R005`.
 - R-4: the composition test docstring still said 29 prompts after the count grew to 46; updated. Closed by: `ARBORA-BUILTIN-R004`.
 - Verdict: the review verified ensure semantics (`NOT_FOUND` → create, existing entry untouched, other refusals propagate), the additive duck-typed run gate, handler naming, scope reuse and catalog consistency (17 agents, 20 templates, no id clashes, every prompt document present); the four items above were the only findings and all are closed.
+
+## Decisions
+
+- D-25: The cross-connector designer is a built-in agent. A connector prompt lists only that connector's own tools.
