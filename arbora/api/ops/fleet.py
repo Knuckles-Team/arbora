@@ -22,6 +22,7 @@ scope.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -62,6 +63,69 @@ class FleetCatalogParams(_Params):
     #: (ARBORA-FLEET-R037.3).
     job_text: str | None = Field(default=None, min_length=1, max_length=4_096)
     required_capabilities: tuple[str, ...] = ()
+
+
+#: The registry write is a create or a compare-and-set on the engine record, replayed by
+#: the record's revision; a repeated call finds the revision moved and refuses ``CONFLICT``.
+NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
+    {
+        f"fleet.server.{action}": "medulla:CompareAndSetNodeFields"
+        for action in ("register", "update", "disable", "enable", "remove", "admit")
+    }
+)
+
+
+class FleetServerAuth(_Params):
+    """The upstream auth an operator declares for one server: none, a header secret reference or OAuth."""
+
+    kind: str = Field(default="none", pattern="^(none|header|oauth)$")
+    header: str | None = Field(default=None, max_length=128)
+    secret_ref: str | None = Field(default=None, max_length=512)
+    oauth_provider: dict[str, Any] | None = None
+
+
+class FleetServerRegisterParams(_Params):
+    """``fleet.server.register``: add one server to a running arbora (ARBORA-FLEET-R101.10)."""
+
+    name: str = Field(min_length=1, max_length=128)
+    transport: str = Field(
+        default="streamable-http", pattern="^(streamable-http|sse|stdio)$"
+    )
+    url: str = Field(default="", max_length=8_192)
+    command: str = Field(default="", max_length=4_096)
+    args: tuple[str, ...] = Field(default=(), max_length=128)
+    env: dict[str, str] = Field(default_factory=dict, max_length=64)
+    auth: FleetServerAuth = Field(default_factory=FleetServerAuth)
+    allowed_private_hosts: tuple[str, ...] = Field(default=(), max_length=16)
+    kind: str = Field(default="pending", pattern="^(connector|pending)$")
+
+
+class FleetServerUpdateParams(_Params):
+    """``fleet.server.update``: change one registration; only the named fields change."""
+
+    name: str = Field(min_length=1, max_length=128)
+    transport: str | None = Field(default=None, pattern="^(streamable-http|sse|stdio)$")
+    url: str | None = Field(default=None, max_length=8_192)
+    command: str | None = Field(default=None, max_length=4_096)
+    args: tuple[str, ...] | None = Field(default=None, max_length=128)
+    env: dict[str, str] | None = Field(default=None, max_length=64)
+    auth: FleetServerAuth | None = None
+    allowed_private_hosts: tuple[str, ...] | None = Field(default=None, max_length=16)
+
+
+class FleetServerNameParams(_Params):
+    """``fleet.server.disable``, ``.enable`` and ``.remove``: one server by name."""
+
+    name: str = Field(min_length=1, max_length=128)
+
+
+class FleetServerAdmitParams(_Params):
+    """``fleet.server.admit``: approve one server as external, with the effect of each tool."""
+
+    name: str = Field(min_length=1, max_length=128)
+    definitions_digest: str = Field(min_length=1, max_length=128)
+    effects: dict[str, str] = Field(default_factory=dict, max_length=2_048)
+    unattended: tuple[str, ...] = Field(default=(), max_length=2_048)
 
 
 class FleetServersParams(_Params):
@@ -405,6 +469,30 @@ async def handle_fleet_operation(
     return {"value": result}
 
 
+async def handle_fleet_server_operation(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Register, change or admit one fleet server on the running process.
+
+    The registration service is bound by the host with the engine-backed
+    registry and the live multiplexer; without it the operation refuses.
+    """
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    service = context.services.get("server_admin")
+    if service is None:
+        raise OperationRefused("UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"})
+    data = _plain({k: v for k, v in params.items() if v is not None})
+    return {"value": await service.run(context.caller, op.id.rsplit(".", 1)[-1], data)}
+
+
+def _plain(value: Any) -> Any:
+    """Parameters as plain JSON data (the pipeline hands over frozen mappings)."""
+    from arbora.core.claims import claim_values
+
+    return claim_values(value)
+
+
 def _with_desired_status(context: Any, status: Any) -> Any:
     """Add each connector's ``desired_status`` as the control plane reads it (ARBORA-OPS-R973).
 
@@ -639,6 +727,64 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
         raise OperationRefused(refusal.code) from refusal
 
 
+def _server_operations() -> tuple[OpSpec, ...]:
+    """The ``fleet.server.*`` operations: register, update, disable, enable, remove, admit."""
+    return tuple(
+        OpSpec(
+            id=f"fleet.server.{action}",
+            verb=Verb.MANAGE,
+            summary=summary,
+            examples=(example,),
+            params=params_cls,
+            result=FleetResult,
+            binding=Composite(
+                handler="arbora.api.ops.fleet.handle_fleet_server_operation"
+            ),
+            scopes=frozenset({"fleet:control"}),
+            effect=Effect.WRITE,
+            audit=AuditClass.EVENT,
+        )
+        for action, params_cls, summary, example in (
+            (
+                "register",
+                FleetServerRegisterParams,
+                "Register an MCP server on the running arbora; it is pending until admitted",
+                "register this MCP server",
+            ),
+            (
+                "update",
+                FleetServerUpdateParams,
+                "Change one server's registration: endpoint, declared auth or allowed host",
+                "update the url of this server",
+            ),
+            (
+                "disable",
+                FleetServerNameParams,
+                "Disable a registered server without removing it",
+                "disable this server",
+            ),
+            (
+                "enable",
+                FleetServerNameParams,
+                "Enable a disabled server",
+                "enable this server",
+            ),
+            (
+                "remove",
+                FleetServerNameParams,
+                "Remove a registered server",
+                "remove this server",
+            ),
+            (
+                "admit",
+                FleetServerAdmitParams,
+                "Approve a pending server as external, with the effect of each tool",
+                "admit this pending server",
+            ),
+        )
+    )
+
+
 def operations() -> tuple[OpSpec, ...]:
     return (
         OpSpec(
@@ -802,6 +948,7 @@ def operations() -> tuple[OpSpec, ...]:
                 ),
             )
         ),
+        *_server_operations(),
         OpSpec(
             id="fleet.servers",
             verb=Verb.ASK,
@@ -903,6 +1050,11 @@ __all__ = [
     "FleetPromptGetParams",
     "FleetResourceReadParams",
     "FleetResult",
+    "NATIVE_IDEMPOTENCY",
+    "FleetServerAdmitParams",
+    "FleetServerNameParams",
+    "FleetServerRegisterParams",
+    "FleetServerUpdateParams",
     "FleetServersParams",
     "FleetStatusParams",
     "FleetToolsParams",
@@ -915,6 +1067,7 @@ __all__ = [
     "handle_fleet_acceptance",
     "handle_fleet_call",
     "handle_fleet_operation",
+    "handle_fleet_server_operation",
     "handle_pack_status",
     "operations",
     "specs",

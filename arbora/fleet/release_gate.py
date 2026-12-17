@@ -147,3 +147,39 @@ async def admit_release(
     if resolved is None:
         raise ReleaseVerificationError("RELEASE_PIN_UNAVAILABLE")
     return await resolved.admit(session, connector)
+
+
+async def _admit_claim_free(session: Any, label: str, policy: Any) -> Mapping[str, Any]:
+    """The check of a server that is not a connector: it must serve no connector resource."""
+    from arbora.fleet.server_class import refuse_connector_claim
+
+    listed = await _listed_resources(session)
+    refuse_connector_claim(label, policy, listed)
+    return {"state": "external", "verified": False}
+
+
+async def _listed_resources(session: Any) -> list[Any]:
+    """The resources a server lists; a server with no resource surface lists none."""
+    from mcp.shared.exceptions import MCPError
+
+    try:
+        listed = await session.list_resources()
+    except MCPError:
+        return []
+    return list(getattr(listed, "resources", listed))
+
+
+async def _admit_connector(session: Any, label: str, _policy: Any) -> Mapping[str, Any]:
+    return await admit_release(session, label)
+
+
+async def admit_connection(session: Any, label: str, policy: Any) -> Mapping[str, Any]:
+    """The one admission of a connection, by the server's class (ARBORA-FLEET-R101.1).
+
+    A connector passes the release gate and fails closed. An external server
+    passes the claim check instead; it never gains the connector class.
+    """
+    admit = {True: _admit_connector, False: _admit_claim_free}[
+        policy.sends_arbora_credentials
+    ]
+    return await admit(session, label, policy)

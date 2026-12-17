@@ -668,3 +668,15 @@ Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classe
 - `ARBORA-FLEET-R094.4` provides the first-try report that `PIPE-GATES-R107` reads. Contract: [contracts/first-try-report.md](contracts/first-try-report.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+
+## R101 serves two classes of MCP server
+
+The class of a server comes from the engine registry before any connection opens. A connector keeps the release gate unchanged. An external server is an operator-admitted registration with the credential it declared and no other.
+
+- **Registry.** `ServerRegistry` (`arbora/fleet/server_registry.py`) holds one generic engine node per server and an event node per change. The config file only seeds it.
+- **Class policy.** `policy_for` (`arbora/fleet/server_class.py`) is the one decision point. Transport, credential choice and gate choice all read it.
+- **Admission.** `ServerAdmin` (`arbora/fleet/server_admin.py`) backs the six `fleet.server.*` operations. The handler reaches it through the `server_admin` service, so `api/ops` imports no fleet module.
+- **Approval per call.** An external write tool not in the unattended list needs a plan approval for each call. `tool_needs_approval` decides. The gateway raises the confirm to a plan, and each direct path refuses without an approval reference.
+- **Inert content.** `_external_item` is the one place external items are composed. It marks descriptions, keeps no prompt-composing field and sets `attended_only`.
+- **Instructions.** The transport keeps the `initialize` instructions. The probe carries them into the digest, so a change holds the server.
+- **Planned.** The stdio sandbox (R101.14), the typed engine record (R101.15) and `DeregisterServer` (R101.16) land later. Until the sandbox exists, an external stdio command runs with the rights of arbora's process. The admit preview and the documentation say so.

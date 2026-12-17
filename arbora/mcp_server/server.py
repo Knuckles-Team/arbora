@@ -215,7 +215,7 @@ def _served_invocation(
     from arbora.core.agent_names import FLEET_AGENT_NAME
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.current_plan_reader import NativeCurrentPlanReader
-    from arbora.mcp_server.fleet_composition import LateFleetGateway
+    from arbora.mcp_server.fleet_composition import LateFleetGateway, LateServerAdmin
     from arbora.mcp_server.run_reader import NativeRunReader
     from arbora.mcp_server.served_invocation import served_invocation_from_settings
     from arbora.mcp_server.source_reader import NativeSourceReader
@@ -249,6 +249,7 @@ def _served_invocation(
             "health": host.observability.health,
             "config": host.config,
             "fleet_gateway": fleet,
+            "server_admin": LateServerAdmin(),
             "intent_verbs": host.caches.tools.verbs,
             "workflow_worker": WorkflowRunStarter(
                 host.engine.served,

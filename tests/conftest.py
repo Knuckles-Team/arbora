@@ -117,6 +117,20 @@ def _isolated_host_port_registrations() -> object:
 
 
 @pytest.fixture(autouse=True)
+def _no_server_registry_between_tests() -> Iterator[None]:
+    """A test that binds the server registry never leaves it for the next test.
+
+    A loaded registry makes every unregistered server pending (ARBORA-FLEET-R101.1).
+    """
+    yield
+    from arbora.fleet.server_admin import install_server_admin
+    from arbora.fleet.server_registry import install_registry_view
+
+    install_registry_view(None)
+    install_server_admin(None)
+
+
+@pytest.fixture(autouse=True)
 def _admitting_release_gate(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:

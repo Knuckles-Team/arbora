@@ -17,6 +17,7 @@ from arbora.core.action_names import is_destructive_action, is_read_name
 from arbora.core.fleet_errors import FleetServerNotFound
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
 from arbora.fleet.pin_store import PinRecord, PinStore, pinned_now_ms
+from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
 logger = logging.getLogger(__name__)
@@ -234,6 +235,7 @@ class MultiplexerOps:
         unadmitted_servers: UnadmittedServers | None = None,
         pack_rejections: Callable[[], Mapping[str, str]] | None = None,
         served_unadmitted: Callable[[], Iterable[str]] | None = None,
+        probe_for: Callable[[str], Mapping[str, Any] | None] = no_probe,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
     ) -> None:
@@ -267,6 +269,7 @@ class MultiplexerOps:
         self._pack_rejections = pack_rejections or (lambda: {})
         #: Servers served from a live probe without an admitted pack (R096).
         self._served_unadmitted = served_unadmitted or (lambda: ())
+        self._probe_for = probe_for
         #: The last registry failure logged, so a repeated status call does not
         #: repeat the warning (ARBORA-FLEET-R060.6).
         self._registry_warned: str | None = None
@@ -540,7 +543,7 @@ class MultiplexerOps:
         _require_discover_scope(caller)
         if not 1 <= limit <= 100:
             raise ValueError("limit must be in 1..100")
-        names, statuses = await self._pack_statuses()
+        names, statuses = await self._server_names_and_statuses()
         counts = await self.catalog.tool_counts()
         rejected = dict(self._pack_rejections())
         unadmitted = set(self._served_unadmitted())
@@ -566,6 +569,7 @@ class MultiplexerOps:
             }
             if error is not None:
                 row["probe_error"] = error
+            row.update(class_row(name, self._probe_for(name)))
             terms = query.lower().split()
             if terms and not any(
                 t in f"{name} {row['description']}".lower() for t in terms
@@ -584,6 +588,14 @@ class MultiplexerOps:
             "servers": page,
             "total": len(rows),
             "next_cursor": page[-1]["name"] if more else None,
+        }
+
+    async def _server_names_and_statuses(self) -> tuple[list[str], dict[str, str]]:
+        """Every fleet server name and its pack status, registered servers included."""
+        names, statuses = await self._pack_statuses()
+        every = sorted({*names, *registered_names()})
+        return every, {
+            name: statuses.get(name, PACK_REGISTERED_UNPUBLISHED) for name in every
         }
 
     async def _server_description(self, caller: Any, server: str, tools: int) -> str:

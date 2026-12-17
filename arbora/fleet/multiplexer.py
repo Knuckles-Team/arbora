@@ -780,6 +780,7 @@ class MCPMultiplexer:
             if server_name in raw_catalog:
                 raw_catalog[server_name]["call_timeout"] = call_timeout
         skip = getattr(self, "_skip_servers", None) or {"mcp-multiplexer"}
+        self._overlay_registry(raw_catalog)
         self._catalog = {}
         for server_name, config in raw_catalog.items():
             if not self._catalog_entry_admissible(server_name, config, skip):
@@ -792,6 +793,66 @@ class MCPMultiplexer:
         self._catalog_epoch += 1
         self._catalog_event(_catalog_machine.CatalogEvent.READ_OK)
         return self._catalog
+
+    async def apply_registration(
+        self, server_name: str, config: dict[str, _typing.Any] | None
+    ) -> bool:
+        """Add, replace or remove ONE server in the running catalog (ARBORA-FLEET-R101.10).
+
+        The registry of record changed at run time. Only the named server's
+        runtime, probe and exposed tools change: no other child is closed, no
+        catalog epoch moves and nothing restarts. ``config`` of ``None`` removes
+        the server. Returns whether the server is now mountable.
+        """
+        if not isinstance(server_name, str) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,128}", server_name
+        ):
+            raise ValueError("server name is invalid")
+        catalog = self.load_catalog()
+        runtime = self.children.pop(server_name, None)
+        if runtime is not None:
+            await runtime.aclose()
+        self._probe_cache.pop(server_name, None)
+        self._child_catalog_fingerprints.pop(server_name, None)
+        self._child_policy_admitted_tools.pop(server_name, None)
+        self.sessions.pop(server_name, None)
+        admitted = None
+        if config is not None:
+            skip = getattr(self, "_skip_servers", None) or {"mcp-multiplexer"}
+            if self._catalog_entry_admissible(server_name, config, skip):
+                admitted = self._admit_catalog_entry(server_name, config, False)
+        if admitted is None:
+            catalog.pop(server_name, None)
+        else:
+            catalog[server_name] = admitted
+        self._prefix_map = None
+        self._prefix_reverse.clear()
+        return admitted is not None
+
+    @staticmethod
+    def _overlay_registry(raw_catalog: dict[str, dict[str, _typing.Any]]) -> None:
+        """Apply the registry of record over the engine's catalog (ARBORA-FLEET-R101.10).
+
+        A disabled or removed server leaves the catalog. A server the engine
+        catalog does not hold (external or pending, or a connector not yet
+        onboarded) is mountable from its registration. A connector the engine
+        holds keeps its pack config and gains its own approved private hosts.
+        """
+        from arbora.fleet.server_registry import registry_view
+
+        view = registry_view()
+        if view is None or not view.loaded:
+            return
+        registered = {r.name: r for r in view.snapshot()}
+        for name, registration in registered.items():
+            if registration.desired != "enabled":
+                raw_catalog.pop(name, None)
+            elif name not in raw_catalog or registration.kind != "connector":
+                raw_catalog[name] = registration.child_config()
+            elif registration.allowed_private_hosts:
+                raw_catalog[name]["allowed_private_hosts"] = list(
+                    registration.allowed_private_hosts
+                )
 
     def _catalog_event(self, event: _catalog_machine.CatalogEvent) -> None:
         """Send one event to the catalog serving machine (ARBORA-FLEET-R081.4)."""

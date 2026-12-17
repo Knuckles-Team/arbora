@@ -231,7 +231,7 @@ def test_the_multiplexer_probe_cache_keeps_no_rows_once_the_engine_reader_is_bou
         fleet=SimpleNamespace(),
         children={},
         sessions={},
-        transport=SimpleNamespace(),
+        transport=SimpleNamespace(instruction_fields=lambda name: {}),
         probe_cache=probe_cache,
         probe_inflight={},
         probe_tasks=set(),

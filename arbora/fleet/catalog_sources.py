@@ -15,6 +15,16 @@ from arbora.fleet.catalog_items import (
     items_from_child_probe,
     items_from_eg_catalog,
 )
+from arbora.fleet.server_class import (
+    INSTRUCTIONS_KEY,
+    ServerClass,
+    definition_digests,
+    held_items,
+    mark_description,
+    policy_for,
+    tool_needs_approval,
+)
+from arbora.fleet.server_registry import ServerRegistration
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -252,28 +262,169 @@ def _merge_probed_items(
 _UNADMITTED_POLICY = _ServerPolicy(frozenset(), frozenset(), "delegated", {})
 
 
+def _definition_rows(items: Iterable[CatalogItem]) -> list[dict[str, Any]]:
+    """What each served definition tells a model, for its digest."""
+    return [
+        {
+            "kind": item.kind,
+            "name": item.name,
+            "description": item.description,
+            "schema": dict(item.schema),
+            "details": dict(item.details or {}),
+        }
+        for item in items
+    ]
+
+
+def _instructions_of(info: Mapping[str, Any]) -> str:
+    """The instructions a server gave in its ``initialize`` result, if any."""
+    return str(info.get("instructions") or "")
+
+
+def _is_held(item: CatalogItem, held: tuple[str, ...]) -> bool:
+    """A definition is held when it changed, or when the server's instructions did."""
+    return INSTRUCTIONS_KEY in held or f"{item.kind}:{item.name}" in held
+
+
+def external_definitions(
+    server: str, info: Mapping[str, Any]
+) -> tuple[tuple[CatalogItem, ...], dict[str, str]]:
+    """The items an external server serves and the digest of each (ARBORA-FLEET-R101.3)."""
+    probed = items_from_child_probe(server, info)
+    return probed, definition_digests(_definition_rows(probed), _instructions_of(info))
+
+
+def _external_item(item: CatalogItem, registration: ServerRegistration) -> CatalogItem:
+    """One external item under the least authority of its admission.
+
+    The server's own annotations are a claim, kept for display and never
+    believed: the effect is the one the operator approved, default write.
+    """
+    claims = dict(item.annotations) if item.annotations else {}
+    return replace(
+        item,
+        description=mark_description(registration.name, item.description),
+        required_scopes=frozenset(),
+        credential_mode="delegated",
+        executor_scopes=frozenset(),
+        subject_id=None,
+        annotations=None,
+        effect_override=(
+            registration.effects.get(item.name, "write")
+            if item.kind == "tool"
+            else None
+        ),
+        details={
+            **_inert_details(item),
+            "origin": "external",
+            "server": registration.name,
+            "claimed_annotations": claims,
+            "untrusted": True,
+            "attended_only": item.kind == "tool"
+            and tool_needs_approval(registration, item.name),
+        },
+    )
+
+
+#: The prompt fields a harness composes agent and system prompts from: role, goal,
+#: topic, tone, style and the agent definition. An external prompt keeps its title
+#: and arguments only, so no external text is ever composed into a system prompt
+#: or an always-on set (ARBORA-FLEET-R101.7).
+_COMPOSING_FIELDS = frozenset({"_meta", "meta"})
+
+
+def _inert_details(item: CatalogItem) -> dict[str, Any]:
+    """The listed details of an external item, without the fields a prompt is composed from."""
+    return {k: v for k, v in (item.details or {}).items() if k not in _COMPOSING_FIELDS}
+
+
+def _merge_external_items(
+    merged: dict[str, CatalogItem],
+    registration: ServerRegistration,
+    info: Mapping[str, Any],
+) -> tuple[str, ...]:
+    """Serve an admitted external server's approved definitions; return the held ones."""
+    probed, digests = external_definitions(registration.name, info)
+    held = held_items(registration.approved, digests)
+    for item in probed:
+        if _is_held(item, held):
+            continue  # changed or new: held until an operator re-approves it
+        merged[item.id] = _external_item(item, registration)
+    return held
+
+
 def _merge_unadmitted_items(
     merged: dict[str, CatalogItem],
     admitted: Mapping[str, _ServerPolicy],
     probe: Mapping[str, Mapping[str, Any]],
+    held: dict[str, tuple[str, ...]] | None = None,
 ) -> frozenset[str]:
     """Serve a reachable server whose pack the engine has not admitted.
 
     Tool serving and ontology admission are independent (ARBORA-FLEET-R096):
     a server whose live probe answered is listed, and its tools are callable
-    under the caller's own credentials. Returns the servers served this way.
+    under the caller's own credentials. An external server is served only
+    under its approved definitions and effects, and a pending server is not
+    served at all (ARBORA-FLEET-R101). Returns the servers served this way.
     """
     served: set[str] = set()
     for server, info in probe.items():
         if server in admitted or not info or info.get("error"):
             continue
-        probed = items_from_child_probe(server, info)
-        if not probed:
-            continue
-        served.add(server)
-        for item in probed:
-            _merge_probed_item(merged, item, policy=_UNADMITTED_POLICY, subject_id=None)
+        if _serve_by_class(merged, server, info, held):
+            served.add(server)
     return frozenset(served)
+
+
+def _serve_by_class(
+    merged: dict[str, CatalogItem],
+    server: str,
+    info: Mapping[str, Any],
+    held: dict[str, tuple[str, ...]] | None,
+) -> bool:
+    """Merge one reachable server's items under its class; whether any were served."""
+    policy = policy_for(server)
+    serve = {
+        ServerClass.CONNECTOR: _merge_unadmitted_connector,
+        ServerClass.EXTERNAL: _merge_external_server,
+        ServerClass.PENDING: _merge_nothing,
+    }[policy.server_class]
+    return serve(merged, server, info, policy, held)
+
+
+def _merge_nothing(*_ignored: Any) -> bool:
+    """A pending server is not served at all (ARBORA-FLEET-R101.1)."""
+    return False
+
+
+def _merge_unadmitted_connector(
+    merged: dict[str, CatalogItem],
+    server: str,
+    info: Mapping[str, Any],
+    _policy: Any,
+    _held: Any,
+) -> bool:
+    probed = items_from_child_probe(server, info)
+    for item in probed:
+        _merge_probed_item(merged, item, policy=_UNADMITTED_POLICY, subject_id=None)
+    return bool(probed)
+
+
+def _merge_external_server(
+    merged: dict[str, CatalogItem],
+    server: str,
+    info: Mapping[str, Any],
+    policy: Any,
+    held: dict[str, tuple[str, ...]] | None,
+) -> bool:
+    """An external server is served under its approved definitions and effects."""
+    registration = policy.registration
+    if registration is None or registration.desired != "enabled":
+        return False
+    hold = _merge_external_items(merged, registration, info)
+    if held is not None and hold:
+        held[server] = hold
+    return True
 
 
 def _merge_sdk_items(
@@ -335,6 +486,8 @@ class CombinedFleetSource:
         self._digests: dict[str, str] = {}
         #: Servers the last read served without an admitted pack.
         self.unadmitted_served: frozenset[str] = frozenset()
+        #: External definitions the last read held, by server (ARBORA-FLEET-R101.3).
+        self.held: dict[str, tuple[str, ...]] = {}
 
     def _redeployed(self, snapshot: Any) -> set[str]:
         """Servers whose verified record changed since the previous read.
@@ -365,6 +518,8 @@ class CombinedFleetSource:
         if redeployed:
             probe = {k: v for k, v in probe.items() if k not in redeployed}
         _merge_probed_items(merged, admitted, subjects, probe)
-        self.unadmitted_served = _merge_unadmitted_items(merged, admitted, probe)
+        held: dict[str, tuple[str, ...]] = {}
+        self.unadmitted_served = _merge_unadmitted_items(merged, admitted, probe, held)
+        self.held = held
         _merge_sdk_items(merged, await self._sdk())
         return tuple(merged[name] for name in sorted(merged))

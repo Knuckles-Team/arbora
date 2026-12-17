@@ -17,3 +17,11 @@ Defined in `arbora/fleet/pin_store.py`. Fields: `tenant`, `principal`, `item_id`
 Defined in `arbora/fleet/coverage.py`. Fields: `registered`, `covered`, `missing`, `zero_tools`, `ok`. Each `missing` entry holds a `server` and a `reason`.
 
 Planned state machine types: `OnboardingState` (`arbora/fleet/onboarding_machine.py`), `CatalogState` (`arbora/fleet/catalog_machine.py`) and `DesiredStatus` (`arbora/control_plane/connectors/machine.py`). Each holds one state field. Each has an event enum, a `transition` function and a typed illegal-transition error.
+
+## FleetServerRegistration
+
+A generic engine node with id `fleet-server:<name>`. It holds `body_json` and a `revision` that every write compares and sets. Fields of the body: `name`, `kind` (`connector`, `pending` or `external`), `desired` (`enabled`, `disabled` or `removed`), `transport`, `url`, `command`, `args`, `env` (references only for sensitive names), `auth` (`kind`, `header`, `secret_ref`, `oauth_provider`), `allowed_private_hosts`, `approved` (definition digests, including `instructions:`), `effects`, `unattended`, `approved_by`, `refused` (names of seed inputs refused as literal secrets) and `revision`. The body never holds a secret value.
+
+## FleetServerRegistrationEvent
+
+One generic engine node per change: the action, the actor, the revision and the name. A removal keeps the event and writes a tombstone (`desired=removed`) on the registration.

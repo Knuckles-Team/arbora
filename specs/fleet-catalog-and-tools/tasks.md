@@ -596,4 +596,21 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T325 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
 - [ ] T326 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
 - [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
-- [ ] T328 [US1] ARBORA-FLEET-R101 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
+- [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
+- [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
+- [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
+- [ ] T332 [US1] ARBORA-FLEET-R101.3 Behavior: a changed definition holds its tool.
+- [ ] T333 [US1] ARBORA-FLEET-R101.4 Behavior: the operator declares the upstream auth.
+- [ ] T334 [US1] ARBORA-FLEET-R101.5 Rule: no arbora or caller credential reaches a non-connector.
+- [ ] T335 [US1] ARBORA-FLEET-R101.6 Rule: an external server serves under least authority.
+- [ ] T336 [US1] ARBORA-FLEET-R101.7 Behavior: external text is marked untrusted.
+- [ ] T337 [US1] ARBORA-FLEET-R101.8 Rule: a stdio external server sees only its declared environment.
+- [ ] T338 [US1] ARBORA-FLEET-R101.9 Behavior: fleet.servers reports class, reason and the admit call.
+- [ ] T339 [US1] ARBORA-FLEET-R101.10 Behavior: servers change at run time through a served operation.
+- [ ] T340 [US1] ARBORA-FLEET-R101.11 Rule: the file only seeds the registry.
+- [ ] T341 [US1] ARBORA-FLEET-R101.12 Wiring: the registry and operations are bound at boot.
+- [ ] T342 [US1] ARBORA-FLEET-R101.13 Hot-path proof: both classes side by side.
+- [ ] T343 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
+- [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
+- [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
+- [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.

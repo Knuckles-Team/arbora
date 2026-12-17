@@ -231,6 +231,9 @@ class AdmittedTool:
     subject_id: str | None = None
     #: The tool's input schema declares a boolean ``confirm`` argument.
     confirm_argument: bool = False
+    #: An external tool whose call needs a person's approval each time: its
+    #: approved effect is not read and the operator did not list it as unattended.
+    attended_only: bool = False
 
 
 ToolFor = Callable[[str, str, Any], Awaitable[AdmittedTool]]
@@ -328,9 +331,22 @@ def tool_for_multiplexer_ops(ops: Any) -> ToolFor:
             # it is not a service-executor subject grant.
             subject_id=subject_id if mode == "service" else None,
             confirm_argument=_declares_confirm(getattr(item, "schema", None)),
+            attended_only=_attended_only(item),
         )
 
     return tool_for
+
+
+def _attended_only(item: Any) -> bool:
+    """Whether the admitted item is an external tool that needs approval per call."""
+    return (getattr(item, "details", None) or {}).get("attended_only") is True
+
+
+def _attended_confirm(descriptor: Any, confirm: Confirm) -> Confirm:
+    """A plan, approved by a person, gates each call of an attended-only external tool."""
+    if not descriptor.attended_only:
+        return confirm
+    return {Confirm.NONE: Confirm.PLAN}.get(confirm, confirm)
 
 
 #: Most (server, tool) pairs remembered as asking for a confirmation.
@@ -731,7 +747,7 @@ class FleetGateway:
             raise RuntimeError("owner-stamped service child adapter is unavailable")
         return FleetCallDecision(
             effect=effect,
-            confirm=confirm,
+            confirm=_attended_confirm(descriptor, confirm),
             principals=principal,
             executor=Executor.SERVICE if service else Executor.CALLER,
             required_scopes=descriptor.required_scopes,
