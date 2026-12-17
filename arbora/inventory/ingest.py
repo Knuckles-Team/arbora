@@ -26,6 +26,8 @@ class InventoryIngestWriter:
     client: Any
     #: The fleet's captured declarations (the ``fleet_declarations`` binding).
     declarations: Any = None
+    #: The tenant whose accepted connector pack the contract check reads.
+    tenant: str = ""
 
     def _require_declared(self) -> None:
         held = self.declarations
@@ -87,7 +89,9 @@ class InventoryIngestWriter:
             contract_iri=CONTRACT_IRI,
             contract_digest=CONTRACT_DIGEST,
         )
-        ingest = KnowledgeIngest(MedullaIngestTransport(self.client))
+        ingest = KnowledgeIngest(
+            MedullaIngestTransport(self.client, tenant_id=self.tenant)
+        )
         try:
             receipt = await ingest.submit(binding, change)
         except IngestError as refused:

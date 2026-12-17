@@ -171,9 +171,13 @@ def _payload(result: Any) -> Any:
     return result
 
 
-def _knowledge_ingest(client: Any) -> KnowledgeIngest:
-    """The SDK ingest service over one engine client (``SourceIngest``)."""
-    return KnowledgeIngest(MedullaIngestTransport(client))
+def _knowledge_ingest(client: Any, tenant: str) -> KnowledgeIngest:
+    """The SDK ingest service over one engine client (``SourceIngest``).
+
+    The transport carries the tenant: the contract check reads the tenant's
+    accepted connector pack head.
+    """
+    return KnowledgeIngest(MedullaIngestTransport(client, tenant_id=tenant))
 
 
 class _ObservedIngest:
@@ -266,7 +270,7 @@ class ConnectorIngestRunner:
         fleet: Any,
         data_client: ClientFactory,
         control_client: ClientFactory,
-        ingest_for: Callable[[Any], Any] | None = None,
+        ingest_for: Callable[[Any, str], Any] | None = None,
     ) -> None:
         self._fleet = fleet
         self._data_client = data_client
@@ -420,7 +424,9 @@ class ConnectorIngestRunner:
             connector=declaration.connector,
             server=server,
             session=FleetSourceSession(self._fleet, caller, server),
-            ingest=_ObservedIngest(self._ingest_for(client), self._last_runs, tenant),
+            ingest=_ObservedIngest(
+                self._ingest_for(client, tenant), self._last_runs, tenant
+            ),
             checkpoints=KvSourceCheckpoints(client),
             contract=ContractSource(digest=declaration.connector),
         )

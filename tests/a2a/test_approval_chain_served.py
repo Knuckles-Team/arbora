@@ -228,7 +228,39 @@ class Authenticator:
         self.caller = caller
 
     async def authenticate(self, request: Any, *, scope: str) -> Any:
-        return self.caller
+        return _with_session(self.caller)
+
+
+def _with_session(caller: Any) -> Any:
+    """The caller as the bearer flow serves it: carrying its verified session.
+
+    The unary route refreshes each caller from its session before dispatch, so a
+    caller without one is refused as unauthenticated; the session here names the
+    caller's own principal and tenant and its claims are the caller's claims.
+    """
+    from dataclasses import replace
+
+    from arbora.security.actor_context import ActorContext, ActorType, CredentialLease
+    from arbora.security.anonymous import session_context
+    from arbora.security.session import GraphSession
+
+    actor = ActorContext(
+        actor_id=caller.principal,
+        actor_type=ActorType.HUMAN,
+        roles=ROLES,
+        tenant_id=caller.tenant,
+        authenticated=True,
+        credential_lease=CredentialLease(int(time.time()) + 600),
+    )
+    session = GraphSession(
+        actor=actor,
+        tenant=caller.tenant,
+        scopes=caller.effective_scopes,
+        graph="__control__",
+        audience="arbora-boot-test",
+        policy_version=caller.policy_revision,
+    )
+    return replace(caller, session=session, engine_claims=session_context(session))
 
 
 def _post(

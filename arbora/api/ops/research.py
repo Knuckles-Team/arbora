@@ -404,6 +404,8 @@ class SourceIngestWriter:
     client: Any
     #: The fleet's captured declarations (the ``fleet_declarations`` binding).
     declarations: Any = None
+    #: The tenant whose accepted connector pack the contract check reads.
+    tenant: str = ""
 
     async def commit(self, documents: Sequence[IngestedDocument]) -> dict[str, Any]:
         from scion_sdk.ingest import (
@@ -416,7 +418,9 @@ class SourceIngestWriter:
             MedullaIngestTransport,
         )
 
-        ingest = KnowledgeIngest(MedullaIngestTransport(self.client))
+        ingest = KnowledgeIngest(
+            MedullaIngestTransport(self.client, tenant_id=self.tenant)
+        )
         affected = relationships = 0
         for backend in sorted({doc.page.backend for doc in documents}):
             batch = [doc for doc in documents if doc.page.backend == backend]
@@ -866,7 +870,9 @@ async def handle_research_web(
             writer: WebIngest = context.services.get(
                 "web_ingest"
             ) or SourceIngestWriter(
-                context.client, context.services.get("fleet_declarations")
+                context.client,
+                context.services.get("fleet_declarations"),
+                str(context.caller.tenant),
             )
             receipt = await writer.commit(documents)
             enriched = await _enrich_all(enrich, documents, deadline)

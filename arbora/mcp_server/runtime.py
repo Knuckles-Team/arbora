@@ -1195,6 +1195,7 @@ def ensure_tools_registered(caches: HostCaches) -> None:
     host = compose_host_context_over(
         EngineHandles(
             process_session=caches.tools.authority.session,
+            door_session=caches.tools.authority.door_session,
             config=caches.tools.authority.config,
         ),
         caches,

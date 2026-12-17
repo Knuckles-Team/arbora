@@ -1,0 +1,42 @@
+{
+  "topic": "Arbora repository onboarding video",
+  "voice": "af_heart",
+  "speed": 165,
+  "sentences": [
+    {
+      "beat": "hook",
+      "source": "README.md",
+      "text": "Arbora is the process the operator runs to open the agent platform."
+    },
+    {
+      "beat": "what",
+      "source": "README.md",
+      "text": "It serves MCP, REST and A2A with identity policy, fleet supervision and hosted interfaces."
+    },
+    {
+      "beat": "start",
+      "source": "README.md",
+      "text": "Start with one install: uv tool install arbora."
+    },
+    {
+      "beat": "start",
+      "source": "README.md",
+      "text": "Then generate the local profile: setup-config generate --profile tiny."
+    },
+    {
+      "beat": "start",
+      "source": "README.md",
+      "text": "The doctor command is the first observable result before a listener starts."
+    },
+    {
+      "beat": "connect",
+      "source": "README.md",
+      "text": "MCP clients can start the local transport directly."
+    },
+    {
+      "beat": "callback",
+      "source": "README.md",
+      "text": "One platform. Many surfaces. Every session governed."
+    }
+  ]
+}
