@@ -715,7 +715,7 @@ def operations() -> tuple[OpSpec, ...]:
             id="fleet.catalog.refresh",
             verb=Verb.MANAGE,
             summary="Re-read connector tool catalogs now, without an arbora restart",
-            examples=("refresh the tool catalog of craft-suite-api",),
+            examples=("refresh the tool catalog of one connector",),
             params=FleetCatalogRefreshParams,
             result=FleetResult,
             binding=Composite(handler="arbora.api.ops.fleet.handle_fleet_operation"),

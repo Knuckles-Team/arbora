@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
@@ -114,9 +114,22 @@ def _platforms() -> frozenset[str]:
     return frozenset(key.upper() for key in CAPABILITY_MATRIX) | _installed_backends()
 
 
+_CONNECTOR_PREFIX = re.compile(r"[A-Z][A-Z0-9]{0,31}(_[A-Z0-9]{1,32}){0,4}")
+
+
 def _slot_value(slot: str, value: str) -> bool:
-    """Whether ``value`` is one the slot enumerates: a messaging platform."""
-    return slot == "PLATFORM" and value in _platforms()
+    """Whether ``value`` is one the slot enumerates.
+
+    ``PLATFORM`` is an installed messaging platform. ``CONNECTOR`` is the environment
+    prefix a connector's own declared dashboard card names (ARBORA-FLEET-R122), so the
+    family is a prefix shape and no connector name is held here.
+    """
+    enumerators: dict[str, Callable[[], bool]] = {
+        "PLATFORM": lambda: value in _platforms(),
+        "CONNECTOR": lambda: _CONNECTOR_PREFIX.fullmatch(value) is not None,
+    }
+    check = enumerators.get(slot)
+    return check is not None and check()
 
 
 def _declaration(name: str) -> EnvironmentDeclaration:

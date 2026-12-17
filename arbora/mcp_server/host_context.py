@@ -135,6 +135,7 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
         modality=default_normalizer(fleet=NativeIntentFleet(caches.tools.verbs)),
     )
     fleet = FleetState(config=caches.tools.authority.config)
+    caches.tools.declarations = fleet.declarations
     gateway = GatewayState()
     from functools import partial
 

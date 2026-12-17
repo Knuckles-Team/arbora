@@ -177,6 +177,16 @@ repos:
     pass_filenames: false
     always_run: true
     stages: [manual]
+  # ARBORA-FLEET-R124: product code names no connector. The forbidden names are the
+  # server ids of the workspace manifest's connectors group, read at run time; there is
+  # no list of names and no exceptions file here. Stdlib plus PyYAML; a missing
+  # registry prints SKIPPED locally and CANNOT RUN (exit 2) under $CI.
+  - id: check-connector-names
+    name: Product code names no connector (capability, not name)
+    entry: python3 scripts/check_connector_names.py
+    language: system
+    pass_filenames: false
+    always_run: true
   - id: check-public-specs
     name: Public specs are self-contained and locally linked
     entry: python3 scripts/check_public_specs.py

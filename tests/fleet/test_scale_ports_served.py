@@ -34,6 +34,7 @@ from tests.fleet.scaling.test_scaling_authority_contract import INTENT as PLAN_I
 from tests.fleet.scaling.test_scaling_authority_contract import authority
 from tests.fleet.scaling.test_scaling_intent_reconciler import INTENT, NOW
 from tests.fleet.test_provisioning_ports_served import OPERATOR, FakeGateway
+from tests.inventory import _declared
 from tests.test_served_operation_api import served  # noqa: F401
 
 OPS = {op.id: op for op in fleet_scaling.operations()}
@@ -112,7 +113,11 @@ def host(
 def _context(bindings: dict[str, Any]) -> Any:
     return SimpleNamespace(
         caller=SCALER,
-        services={"deploy_feature_schema": SCHEMA, **bindings},
+        services={
+            "deploy_feature_schema": SCHEMA,
+            "fleet_declarations": _declared.declarations([_declared.ORCHESTRATOR]),
+            **bindings,
+        },
         service_identity=True,
         owner="owner",
         registry_digest="digest",
@@ -234,7 +239,11 @@ def loopback_bindings() -> dict[str, Any]:
     served_engine, fake = engine()
     gateway = ServedGateway()
     STACK.update(work_items=fake, gateway=gateway)
-    return {"task_plan_work_engine": served_engine, "fleet_gateway": gateway}
+    return {
+        "task_plan_work_engine": served_engine,
+        "fleet_gateway": gateway,
+        "fleet_declarations": _declared.declarations([_declared.ORCHESTRATOR]),
+    }
 
 
 def _decide(option: str) -> Any:

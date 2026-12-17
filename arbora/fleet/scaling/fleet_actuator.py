@@ -1,9 +1,10 @@
 """Provisioning ports that act through the fleet (ARBORA-FLEET-R024.12, R024.13).
 
 The engine makes no connector call, so a scale or a rollback is one governed
-``fleet.call`` to the container-manager connector. The tools are the connector's
-served ones: ``cm_multi_context`` (action ``scale_deployment``) and ``cm_k8s_workloads``
-(actions ``scale_statefulset`` and ``rollout_undo``). A target names its workload as
+``fleet.call`` to the connector that declares the capability (ARBORA-FLEET-R121):
+``workload.scale.deployment``, ``workload.scale.statefulset`` or ``workload.rollback``.
+The core arguments are ``name``, ``namespace``, ``replicas`` and ``cluster``; the
+declaration maps them onto its tool's own. A target names its workload as
 ``<namespace>/<name>``; the runtime id selects the workload kind. Replica counts are
 absolute, so a replay of one execution key converges on the same state.
 """
@@ -16,7 +17,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-from arbora.api.domain.fleet.fleet_tool_call import call_fleet_tool, refused_result
+from arbora.api.domain.fleet.fleet_tool_call import call_capability, refused_result
 from arbora.api.domain.fleet.scale_records import (
     ScaleActuationRequest,
     ScaleActuationResult,
@@ -24,21 +25,16 @@ from arbora.api.domain.fleet.scale_records import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.request_binding import bound_request
-from arbora.core.environment import read_env
 
-SERVER_SETTING = "ARBORA_CONTAINER_MANAGER_FLEET_SERVER"
-DEFAULT_SERVER = "container-manager-mcp"
-WORKLOADS_TOOL = "cm_k8s_workloads"
-MULTI_CONTEXT_TOOL = "cm_multi_context"
+ROLLBACK_CAPABILITY = "workload.rollback"
 
-#: The runtime ids an actuation target may carry, and the workload kind each scales.
+#: The runtime ids an actuation target may carry, and the capability that scales each.
 RUNTIMES = MappingProxyType(
-    {"deployment": "scale_deployment", "statefulset": "scale_statefulset"}
+    {
+        "deployment": "workload.scale.deployment",
+        "statefulset": "workload.scale.statefulset",
+    }
 )
-
-
-def _server() -> str:
-    return str(read_env(SERVER_SETTING, DEFAULT_SERVER))
 
 
 def split_workload(workload_id: str) -> tuple[str, str]:
@@ -48,39 +44,31 @@ def split_workload(workload_id: str) -> tuple[str, str]:
 
 
 def scale_call(request: ScaleActuationRequest) -> tuple[str, dict[str, Any]]:
-    """The connector tool and arguments that set one target's replica count."""
+    """The capability and core arguments that set one target's replica count."""
     namespace, name = split_workload(request.target.workload_id)
-    action = RUNTIMES.get(request.target.runtime_id)
-    if action is None:
-        raise ValueError(f"no scale tool for runtime {request.target.runtime_id}")
+    capability = RUNTIMES.get(request.target.runtime_id)
+    if capability is None:
+        raise ValueError(f"no scale capability for runtime {request.target.runtime_id}")
     arguments: dict[str, Any] = {
-        "action": action,
         "name": name,
         "namespace": namespace,
         "replicas": request.desired_replicas,
+        "cluster": request.target.cluster_id,
     }
-    if action == "scale_deployment":
-        arguments["context"] = request.target.cluster_id
-        return MULTI_CONTEXT_TOOL, arguments
-    return WORKLOADS_TOOL, arguments
+    return capability, arguments
 
 
 def rollback_call(service: str) -> tuple[str, dict[str, Any]]:
-    """The connector tool and arguments that undo the last rollout of one service."""
+    """The capability and core arguments that undo the last rollout of one service."""
     namespace, name = split_workload(service)
-    return WORKLOADS_TOOL, {
-        "action": "rollout_undo",
-        "resource_type": "deployment",
-        "resource_name": name,
-        "namespace": namespace,
-    }
+    return ROLLBACK_CAPABILITY, {"name": name, "namespace": namespace}
 
 
 async def deploy_rollback(context: Any, service: str, detail: str) -> None:
     """Roll one service back through ``fleet.call``; a refusing connector refuses."""
     del detail
-    tool, arguments = rollback_call(service)
-    result = await call_fleet_tool(context, _server(), tool, arguments)
+    capability, arguments = rollback_call(service)
+    _binding, result = await call_capability(context, capability, arguments)
     if refused_result(result):
         raise OperationRefused(
             "UPSTREAM_FAILED", {"reason": "the rollback was refused"}
@@ -118,7 +106,7 @@ class FleetScaleActuator:
 
     def __init__(
         self,
-        dispatch: Callable[[str, str, Mapping[str, Any]], Any] | None = None,
+        dispatch: Callable[[str, Mapping[str, Any]], Any] | None = None,
     ) -> None:
         self._dispatch = dispatch or _dispatch_on_request_loop
 
@@ -132,11 +120,11 @@ class FleetScaleActuator:
                 detail="dry run: no connector call was made",
             )
         try:
-            tool, arguments = scale_call(request)
+            capability, arguments = scale_call(request)
         except ValueError as exc:
             return _failed(request, "unsupported_runtime", str(exc), retryable=False)
         try:
-            result = self._dispatch(_server(), tool, arguments)
+            result = self._dispatch(capability, arguments)
         except OperationRefused as exc:
             return _failed(
                 request, exc.code.lower(), "the fleet refused", retryable=False
@@ -165,12 +153,10 @@ class FleetScaleActuator:
         )
 
 
-def _dispatch_on_request_loop(
-    server: str, tool: str, arguments: Mapping[str, Any]
-) -> Any:
-    """Run one fleet call on the loop of the request that started this reconcile."""
+def _dispatch_on_request_loop(capability: str, arguments: Mapping[str, Any]) -> Any:
+    """Run one capability call on the loop of the request that started this reconcile."""
     context, loop = bound_request()
     future = asyncio.run_coroutine_threadsafe(
-        call_fleet_tool(context, server, tool, arguments), loop
+        call_capability(context, capability, arguments), loop
     )
-    return future.result()
+    return future.result()[1]

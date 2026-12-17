@@ -508,7 +508,7 @@ def register_deep_tools(mcp, tools: ToolTable) -> None:
             "model, ...}. "
             "Structural features: common-neighbors, Jaccard, Adamic-Adar, preferential "
             "attachment, PageRank-product, neighbor-cosine, 1-hop-aggregated node-feature "
-            "dot. Heavy multi-layer KAN-GNN training stays a data-science-mcp/torch job. "
+            "dot. Heavy multi-layer KAN-GNN training stays a deep-training connector (torch) job. "
             "REST twins: POST /api/graphlearn/{fit,predict} (same _execute_tool core). "
             "Degrades cleanly on a no-graphlearn engine build."
         ),
@@ -596,7 +596,7 @@ def register_deep_tools(mcp, tools: ToolTable) -> None:
             "diff}. "
             "Node classification: 'source' selects the subgraph, an 'embedding' feature "
             "step builds structural node vectors (fastrp/node2vec), 'label_property' is "
-            "the per-node integer class. Heavy/deep training stays a data-science-mcp "
+            "the per-node integer class. Heavy/deep training stays a deep-training connector "
             "job. REST twins: POST /api/pipeline/{train,eval,serve,predict,compare}. "
             "Degrades cleanly on a no-ml-pipeline engine build."
         ),
