@@ -16,6 +16,7 @@ through the real build-time bundler.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib.util
 import json
 import re
@@ -42,6 +43,7 @@ from arbora.usecase.catalogue import (
     builtin_agent_prompts,
     bundle_path,
     catalogue_from_document,
+    served_agent_prompts,
     uncovered_builtin_agents,
     unknown_arbora_agents,
 )
@@ -72,15 +74,26 @@ def _prompts_dir(tmp_path: Path, stems: tuple[str, ...] = _FIXTURE_PROMPTS) -> P
     return directory
 
 
+def _write_pin(path: Path, document: Any = None) -> Path:
+    """A pin over the fixture schema and the served document, by content digest."""
+    pin = json.loads((FIXTURES / "catalogue-pin.json").read_text(encoding="utf-8"))
+    schema_text = (FIXTURES / "catalogue.schema.json").read_text(encoding="utf-8")
+    document_text = json.dumps(_document() if document is None else document)
+    pin["schema_sha256"] = hashlib.sha256(schema_text.encode()).hexdigest()
+    pin["catalogue_sha256"] = hashlib.sha256(document_text.encode()).hexdigest()
+    path.write_text(json.dumps(pin), encoding="utf-8")
+    return path
+
+
 def _serve_fixtures(monkeypatch: pytest.MonkeyPatch, *, document: Any = None) -> None:
     """Serve the fixture catalogue in place of the pinned upstream version."""
     schema_text = (FIXTURES / "catalogue.schema.json").read_text(encoding="utf-8")
     document_text = json.dumps(_document() if document is None else document)
 
-    def fake_fetch(_base_url: str, pin: dict[str, Any], path: str) -> str:
-        if path == pin["schema_path"]:
+    def fake_fetch(_site: str, path: str) -> str:
+        if path.endswith("schema.json"):
             return schema_text
-        if path == pin["catalogue_path"]:
+        if path.endswith("v2.json"):
             return document_text
         raise AssertionError(f"unexpected fetch of {path}")
 
@@ -91,8 +104,7 @@ def _build_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, document: Any = None
 ) -> Path:
     _serve_fixtures(monkeypatch, document=document)
-    pin = tmp_path / "catalogue-pin.json"
-    pin.write_text((FIXTURES / "catalogue-pin.json").read_text(encoding="utf-8"))
+    pin = _write_pin(tmp_path / "catalogue-pin.json", document)
     return bundler.bundle(
         pin_path=pin,
         out_path=tmp_path / "usecase-catalogue.json",
@@ -243,19 +255,23 @@ def test_every_agent_has_a_use_case_and_every_use_case_names_existing_agents(
 ) -> None:
     catalogue = _catalogue(tmp_path, monkeypatch)
     prompts = _prompts_dir(tmp_path)
-    assert uncovered_builtin_agents(catalogue, prompts) == ()
+    assert uncovered_builtin_agents(catalogue, served_agent_prompts(prompts)) == ()
     assert unknown_arbora_agents(catalogue, prompts) == ()
-    # Arbora's own prompts: the fixture catalogue leaves most uncovered and the build says so.
-    shipped = builtin_agent_prompts()
-    assert shipped and set(uncovered_builtin_agents(catalogue)) == set(shipped) - {
+    # The agents a person talks to are the catalogue's entries, not every prompt file:
+    # internal prompts need no use case, and the fixture leaves most entries uncovered.
+    from arbora.builtin_agents import BUILTIN_AGENTS
+
+    served = served_agent_prompts()
+    assert set(served) == {spec.prompt for spec in BUILTIN_AGENTS}
+    assert set(builtin_agent_prompts()) > set(served)
+    assert set(uncovered_builtin_agents(catalogue, served)) == set(served) - {
         "builtin-fleet-ops",
         "builtin-code-cartographer",
         "builtin-studio",
     }
     # The build fails on an agent no case names ...
     (prompts / "builtin-orphan.json").write_text("{}", encoding="utf-8")
-    pin = tmp_path / "pin.json"
-    pin.write_text((FIXTURES / "catalogue-pin.json").read_text())
+    pin = _write_pin(tmp_path / "pin.json")
     with pytest.raises(SystemExit):
         bundler.bundle(pin_path=pin, out_path=tmp_path / "o.json", prompts_dir=prompts)
     assert "builtin-orphan" in capsys.readouterr().err
@@ -272,8 +288,9 @@ def test_the_catalogue_is_one_pinned_versioned_schema_and_the_old_form_is_gone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pin = json.loads((REPO_ROOT / "arbora/usecase/catalogue-pin.json").read_text())
-    assert pin["pin_schema"] == "knuckles-ecosystem/usecase-catalogue/pin-v2"
-    assert re.fullmatch(r"[0-9a-f]{40}", pin["ref"])
+    assert pin["pin_schema"] == "knuckles-ecosystem/usecase-catalogue/pin-v3"
+    assert "ref" not in pin
+    assert "repository" not in pin
     assert bundle_path().relative_to(REPO_ROOT).as_posix() == pin["bundle_path"]
     assert "arbora/usecase/data/" in (REPO_ROOT / ".gitignore").read_text()
     for gone in ("questions.md", "usecase-question.schema.json"):
@@ -290,7 +307,12 @@ def test_the_catalogue_is_one_pinned_versioned_schema_and_the_old_form_is_gone(
         "not-built",
         "needs-a-studio",
     ]
-    assert catalogue.upstream["ref"] == pin["ref"]
+    assert (
+        catalogue.upstream["catalogue_sha256"]
+        == json.loads(_write_pin(tmp_path / "again.json").read_text())[
+            "catalogue_sha256"
+        ]
+    )
 
     refusals: list[tuple[str, str]] = []
     # The earlier question form, an unknown schema id, and a schema-violating case.
@@ -315,8 +337,7 @@ def test_the_catalogue_is_one_pinned_versioned_schema_and_the_old_form_is_gone(
         broken = _document()
         mutate(broken)
         _serve_fixtures(monkeypatch, document=broken)
-        pin_file = tmp_path / "p.json"
-        pin_file.write_text((FIXTURES / "catalogue-pin.json").read_text())
+        pin_file = _write_pin(tmp_path / "p.json", broken)
         try:
             bundler.bundle(
                 pin_path=pin_file,
@@ -329,12 +350,6 @@ def test_the_catalogue_is_one_pinned_versioned_schema_and_the_old_form_is_gone(
     assert len(refusals) == 7
     for expected, err in refusals:
         assert expected in err, (expected, err)
-
-    short = tmp_path / "short.json"
-    short.write_text(json.dumps({**pin, "ref": "main"}))
-    with pytest.raises(SystemExit):
-        bundler.bundle(pin_path=short, out_path=tmp_path / "other.json")
-    assert "CATALOGUE_INVALID" in capsys.readouterr().err
 
     document = json.loads(bundle.read_text())
     document["catalogue"]["use_cases"][0]["availability"] = "someday"
@@ -567,3 +582,32 @@ def test_a_change_made_by_a_served_operation_is_an_approval_handoff() -> None:
     (approval,) = run["phases"][1]["approvals"]
     assert approval["call"] == {"op": "work.items.create", "agent": ""}
     assert run["phases"][1]["request"]["fleet_tools"] == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R099.5")
+def test_a_published_file_that_is_not_the_pinned_content_fails_by_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _serve_fixtures(monkeypatch)
+    drifted = json.loads(_write_pin(tmp_path / "drift.json").read_text())
+    drifted["catalogue_sha256"] = "1" * 64
+    (tmp_path / "drift.json").write_text(json.dumps(drifted))
+    with pytest.raises(SystemExit):
+        bundler.bundle(
+            pin_path=tmp_path / "drift.json",
+            out_path=tmp_path / "drift-out.json",
+            prompts_dir=_prompts_dir(tmp_path),
+        )
+    assert "the pin says" in capsys.readouterr().err
+
+
+@pytest.mark.spec("ARBORA-FLEET-R099.5")
+def test_a_pin_that_is_not_a_digest_fails_the_build(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pin = json.loads((FIXTURES / "catalogue-pin.json").read_text())
+    short = tmp_path / "short.json"
+    short.write_text(json.dumps({**pin, "catalogue_sha256": "main"}))
+    with pytest.raises(SystemExit):
+        bundler.bundle(pin_path=short, out_path=tmp_path / "other.json")
+    assert "CATALOGUE_INVALID" in capsys.readouterr().err

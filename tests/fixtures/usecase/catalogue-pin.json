@@ -1,8 +1,9 @@
 {
-  "pin_schema": "knuckles-ecosystem/usecase-catalogue/pin-v2",
-  "repository": "Knuckles-Team/.github",
-  "ref": "b7cb134add784ee7ab3f97ad80d8306751ef4f70",
+  "pin_schema": "knuckles-ecosystem/usecase-catalogue/pin-v3",
+  "site": "https://example.invalid/use-cases",
   "catalogue_path": "catalogue/usecases.v2.json",
   "schema_path": "catalogue/usecases.v2.schema.json",
+  "catalogue_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "schema_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "bundle_path": "arbora/usecase/data/usecase-catalogue.json"
 }

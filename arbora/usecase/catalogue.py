@@ -44,6 +44,7 @@ __all__ = [
     "builtin_agent_prompts",
     "bundle_path",
     "load_usecase_catalogue",
+    "served_agent_prompts",
     "uncovered_builtin_agents",
     "unknown_arbora_agents",
 ]
@@ -312,15 +313,28 @@ def builtin_agent_prompts(prompts_dir: Path | None = None) -> tuple[str, ...]:
     return tuple(sorted(path.stem for path in directory.glob("*.json")))
 
 
+def served_agent_prompts(prompts_dir: Path | None = None) -> tuple[str, ...]:
+    """The prompt stems of the agents a person talks to: the built-in catalogue's.
+
+    The internal prompt files under ``arbora/prompts`` that no catalogue entry
+    serves (configuration and competency-question prompts) are not agents and
+    need no use case. With ``prompts_dir`` (a test double of the package's own
+    prompts) every prompt in it counts.
+    """
+    if prompts_dir is not None:
+        return builtin_agent_prompts(prompts_dir)
+    from arbora.builtin_agents import BUILTIN_AGENTS
+
+    return tuple(sorted(spec.prompt for spec in BUILTIN_AGENTS))
+
+
 def uncovered_builtin_agents(
-    catalogue: UsecaseCatalogue, prompts_dir: Path | None = None
+    catalogue: UsecaseCatalogue, served: tuple[str, ...]
 ) -> tuple[str, ...]:
-    """The built-in agents no case of the catalogue names (ARBORA-FLEET-R099.4)."""
+    """The served built-in agents no case of the catalogue names (ARBORA-FLEET-R099.4)."""
     named = {agent for case in catalogue.cases for agent in case.agents}
     return tuple(
-        stem
-        for stem in builtin_agent_prompts(prompts_dir)
-        if f"{ARBORA_OWNER}/prompts/{stem}" not in named
+        stem for stem in served if f"{ARBORA_OWNER}/prompts/{stem}" not in named
     )
 
 
