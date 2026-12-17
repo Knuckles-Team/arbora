@@ -7,7 +7,6 @@ from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import guard
 from arbora.control_plane.admission import (
     AdmissionError,
     AdmissionIntent,
@@ -15,7 +14,6 @@ from arbora.control_plane.admission import (
     plan_admission,
 )
 from arbora.control_plane.admission.engine import (
-    SOURCE_METHODS,
     EngineAdmissionGovernance,
     EngineAdmissionSources,
     EngineAdmissionStore,
@@ -48,8 +46,6 @@ def _run(context: Any) -> AdmissionRun:
         return bound
 
     async def send(method: str, params: dict[str, Any]) -> Any:
-        if method in SOURCE_METHODS:
-            guard(method)
         return await engine_send(context, method, params)
 
     return AdmissionRun(

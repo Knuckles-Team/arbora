@@ -283,7 +283,7 @@ async def handle_inbox_send(
     answers ``INBOX_SEND_DENIED``. Either refusal enqueues nothing.
     """
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import send_main
+    from arbora.api.ops.engine_calls import engine_send
 
     caller = context.caller
     recipient = await _session_props(context, params["recipient_session_id"])
@@ -292,7 +292,7 @@ async def handle_inbox_send(
     own = str(recipient.get("principal")) == str(caller.principal)
     if not own and "identity:admin" not in caller.effective_scopes:
         raise OperationRefused("INBOX_SEND_DENIED")
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "TopicAppend",
         {
@@ -322,7 +322,7 @@ async def handle_inbox_read(
 ) -> dict[str, Any]:
     """Read only the caller's own inbox; a foreign session answers as absent."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import send_main
+    from arbora.api.ops.engine_calls import engine_send
 
     caller = context.caller
     session = await _session_props(context, params["session_id"])
@@ -334,7 +334,7 @@ async def handle_inbox_read(
     }
     if params.get("cursor"):
         request["cursor"] = params["cursor"]
-    answer = await send_main(context, "TopicRead", request)
+    answer = await engine_send(context, "TopicRead", request)
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 
 

@@ -115,9 +115,9 @@ class _BoundForeignSources:
         self._context = context
 
     async def _send(self, method: str, params: dict[str, Any], **kw: Any) -> Any:
-        from arbora.api.ops.pin_guards import send_main
+        from arbora.api.ops.engine_calls import engine_send
 
-        return await send_main(self._context, method, params, **kw)
+        return await engine_send(self._context, method, params, **kw)
 
     @staticmethod
     def _record(name: str, value: Any) -> dict[str, Any]:

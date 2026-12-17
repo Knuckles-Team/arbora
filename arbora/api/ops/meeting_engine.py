@@ -21,8 +21,6 @@ from typing import Any
 from arbora.api.domain.fleet.fleet_tool_call import call_fleet_tool, refused_result
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import engine_send, unavailable
-from arbora.api.ops.pin_guards import refusal
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods, require_symbol
 
 READ_METHOD = "MeetingTranscriptRead"
 READ_SENDER = ("medulla.generated.ingestion", "send_meeting_transcript_read")
@@ -40,10 +38,6 @@ def _digest(value: Any) -> str:
 
 
 async def _read_page(request: Any, meeting_id: str, after: int, limit: int) -> Any:
-    try:
-        require_symbol(*READ_SENDER)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from None
     answer = await engine_send(
         request,
         READ_METHOD,
@@ -255,10 +249,6 @@ class FleetPolicyAdmission:
     async def _decision(
         request: Any, principal: str, provider: str, operation: str
     ) -> Mapping[str, Any]:
-        try:
-            require_methods(GRANT_METHOD)
-        except PinLagUnavailable as missing:
-            raise refusal(missing) from None
         answer = await engine_send(
             request,
             GRANT_METHOD,

@@ -12,7 +12,6 @@ from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
 from arbora.fleet.credential_authority import CredentialAuthority, CredentialDenied
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 
 class CredentialRefusal(Exception):
@@ -64,5 +63,3 @@ async def credentialed_call(
             yield
     except CredentialDenied as denied:
         raise CredentialRefusal(denied.reason) from None
-    except PinLagUnavailable:
-        raise CredentialRefusal("authority_unavailable") from None

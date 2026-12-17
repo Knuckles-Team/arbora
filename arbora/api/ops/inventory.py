@@ -69,7 +69,6 @@ from arbora.inventory.observations import build_observations
 from arbora.inventory.probes import collect_bundle
 from arbora.inventory.refusal import InventoryRefused as BuildRefused
 from arbora.inventory.snapshot import InventoryBundle, verify_bundle
-from arbora.pin_lag.medulla import PinLagUnavailable, require_machine_functions
 
 
 class EndpointCheckParams(Params):
@@ -456,10 +455,6 @@ async def handle_inventory_build(
 
 async def _build(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     """Build the machine records of a hosts file and reconcile them into the tenant graph."""
-    try:
-        require_machine_functions()
-    except PinLagUnavailable as missing:
-        raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
     yaml = params["hosts_yaml"]
     hosts = normalized_hosts(yaml)
     try:

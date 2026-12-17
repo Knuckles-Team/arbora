@@ -306,7 +306,6 @@ async def _provision_for_run(
 
     from arbora.api.invoke.pipeline import OperationRefused
     from arbora.core.provision_errors import ProvisionRefused
-    from arbora.pin_lag.unavailable import PinLagUnavailable
 
     if request.tenant != str(context.caller.tenant):
         raise OperationRefused("PROVISION_GRANT_DENIED", {})
@@ -314,8 +313,6 @@ async def _provision_for_run(
         result = await asyncio.to_thread(service.authority.provision_capacity, request)
     except ProvisionRefused as refused:
         raise OperationRefused(refused.code, dict(refused.details)) from None
-    except PinLagUnavailable as lag:
-        raise OperationRefused("UNAVAILABLE", {"missing": lag.missing}) from None
     return {
         **message,
         "metadata": {

@@ -26,9 +26,7 @@ from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, rfc3339
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.nested_invoke import invoke_registered
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import Effect, OpSpec, Verb
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 READ_SCOPE = "ingest:read"
 WRITE_SCOPE = "ingest:write"
@@ -105,17 +103,9 @@ _MAPPING = "SourceMappingControl"
 _RUN_RECORD = "ConnectorRunRecord"
 
 
-def _need(*methods: str) -> None:
-    try:
-        require_methods(*methods)
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
-
-
 async def _engine(
     context: Any, method: str, params: dict[str, Any], *, write: bool = False
 ) -> dict[str, Any]:
-    _need(method)
     answer = await engine_send(context, method, params, idempotent=write)
     return dict(answer) if isinstance(answer, Mapping) else {}
 

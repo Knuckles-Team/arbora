@@ -159,14 +159,13 @@ def _write_prefixes(grants: Any) -> dict[str, set[str]]:
 async def read_engine_grant(context: Any, *, branch: str) -> dict[str, Any] | None:
     """List the verified principal's path grants; a release without the method is no grant."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import send_main
+    from arbora.api.ops.engine_calls import engine_send
 
     try:
-        answer = await send_main(
+        answer = await engine_send(
             context,
             "ListPathGrants",
             {"request": {"principal": str(context.caller.principal)}},
-            models=LIST_PATH_GRANTS_MODELS,
         )
     except OperationRefused as refused:
         if refused.code == "UNAVAILABLE":

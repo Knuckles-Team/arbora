@@ -33,9 +33,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.nested_invoke import invoke_capability, invoke_registered
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
 READ_SCOPE = "finance:read"
 #: The strategy capability is served through the governed fleet call (ARBORA-FLEET-R121).
@@ -141,10 +139,6 @@ def _validated(model: str, payload: Any) -> None:
     """Check ``payload`` against the engine's request shape; refuse with no cell contents."""
     from medulla.generated import models
 
-    try:
-        require_models((model,))
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     try:
         TypeAdapter(getattr(models, model)).validate_python(payload)
     except ValidationError as error:

@@ -8,7 +8,7 @@ validates the typed ``LocalCertificationRequest`` (``MEDULLA-DECISION-ENGINE-R14
 and stores the attestation. Arbora stamps the verified tenant and the idempotency key and
 forwards one ``DecisionEval`` ``certify_local_skill`` job. The request shape is an engine
 ``main`` shape the pinned release may lack, so the call goes through
-:func:`arbora.api.ops.pin_guards.send_main` and refuses ``UNAVAILABLE`` naming the shape.
+:func:`arbora.api.ops.pin_guards.engine_send` and refuses ``UNAVAILABLE`` naming the shape.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import Field
 
 from arbora.api.ops._common import Params, build_write_op
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import OpSpec, Verb
 
 SCOPE = "admin:decision-eval"
@@ -43,12 +43,11 @@ async def handle_agents_certify(
         "tenant_id": str(context.caller.tenant),
         "idempotency_key": str(context.idempotency_key),
     }
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "DecisionEval",
         {"op": {"op": "certify_local_skill", "request": stamped}},
         idempotent=True,
-        models=("LocalCertificationRequest",),
     )
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 

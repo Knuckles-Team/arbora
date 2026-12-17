@@ -19,8 +19,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params
-from arbora.api.ops.engine_calls import unavailable
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.source import _read_op
 from arbora.api.registry import OpSpec
 
@@ -68,11 +67,10 @@ async def handle_git_refs(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """The refs of one repository, as the engine lists them."""
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "GitRefsList",
         {"request": {"repo": params["repository"]}},
-        models=("GitRefsListRequest",),
     )
     rows = answer.get("refs") if isinstance(answer, Mapping) else answer
     if not isinstance(rows, list):
@@ -91,7 +89,7 @@ async def handle_git_pack(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Export the wants beyond the haves; the whole request is refused on one denied path."""
-    receipt = await send_main(
+    receipt = await engine_send(
         context,
         "GitExportPack",
         {
@@ -102,7 +100,6 @@ async def handle_git_pack(
                 "haves": list(params["haves"]),
             }
         },
-        models=("GitExportPackRequest", "GitExportPackReceipt"),
     )
     try:
         result: dict[str, Any] = {

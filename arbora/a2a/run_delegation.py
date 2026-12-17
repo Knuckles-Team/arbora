@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
-from arbora.pin_lag.medulla import (
-    agent_run_delegation_served,
-    require_agent_run_delegation,
-)
+
+#: The service-only host scope that lets a host act under an engine delegation
+#: (MEDULLA-IDENTITY-R744).
+DELEGATE_SCOPE = "identity:delegate"
 
 __all__ = [
     "AGENT_RUN_KIND",
@@ -193,7 +193,6 @@ class EngineRunDelegations:
         operations: Sequence[str],
     ) -> str:
         """Record the run's delegation and answer its id; refuse on the pinned release."""
-        require_agent_run_delegation()
         if not operations:
             raise ValueError("an agent-run delegation names at least one operation")
         delegation_id = run_delegation_id(task_id)
@@ -249,10 +248,8 @@ def engine_run_delegations(
     *,
     clock: Callable[[], float],
     lease_s: float,
-) -> EngineRunDelegations | None:
-    """The delegation recorder, or ``None`` while the installed engine lacks the kind."""
-    if not agent_run_delegation_served():
-        return None
+) -> EngineRunDelegations:
+    """The delegation recorder over the engine's agent-run delegation kind."""
     return EngineRunDelegations(
         engine_identity_sender(engine_provider), clock=clock, lease_s=lease_s
     )
@@ -302,17 +299,9 @@ def acting_session(session: Any, delegation: ResolvedRunDelegation) -> Any:
     """The session a reclaimed run acts under: the host's, carrying the run's delegation.
 
     The engine then runs every call of the run as the delegation's principal, the run's
-    owner (``MEDULLA-IDENTITY-R744``). A release that cannot carry the claim, or a host
-    session without the service-only ``identity:delegate`` scope, refuses: the run must
-    not fall back to acting as the host.
+    owner (``MEDULLA-IDENTITY-R744``). A host session without the service-only
+    ``identity:delegate`` scope refuses: the run must not fall back to acting as the host.
     """
-    from arbora.api.ops.pin_guards import DELEGATE_SCOPE, require_delegated_identity
-    from arbora.pin_lag.medulla import PinLagUnavailable
-
-    try:
-        require_delegated_identity()
-    except PinLagUnavailable as unavailable:
-        raise RunDelegationRefused(f"unavailable:{unavailable.missing}") from None
     if DELEGATE_SCOPE not in session.scopes:
         raise RunDelegationRefused("host_scope")
     return session.with_delegation(delegation.delegation_id)

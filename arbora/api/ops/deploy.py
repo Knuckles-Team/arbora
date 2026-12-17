@@ -339,14 +339,7 @@ async def handle_ontology_import(
     ontology store (ARBORA-DEPLOY-R009.3).
     """
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
-    try:
-        # PIN-LAG: remove after the re-pin that carries the import op.
-        require_models(["GraphSchemaOpImportOntology"])
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
     if _sha256(params["ontology_ttl"]) != params["sha256"]:
         raise OperationRefused(
             "INVALID_ARGUMENT",

@@ -15,7 +15,6 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.ops.run_graph import (
     GRAPH_SCHEMA,
     MAX_GRAPH_EVENTS,
@@ -47,7 +46,6 @@ from arbora.api.ops.runs import (
 from arbora.core.claims import claim_values
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.current_plan_reader import _project, read_native_snapshot
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.anonymous import client_scope
 from arbora.security.session import use_session
@@ -248,10 +246,6 @@ class NativeRunReader:
         PIN-LAG: the pinned engine release lacks the method; the guard refuses
         ``UNAVAILABLE`` naming it until the re-pin.
         """
-        try:
-            require_methods("RunMetrics")
-        except PinLagUnavailable as missing:
-            raise refusal(missing) from None
         graph = await caller_dispatch_graph(context)
         if "telemetry:read" not in context.caller.effective_scopes:
             raise OperationRefused(

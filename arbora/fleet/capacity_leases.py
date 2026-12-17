@@ -4,7 +4,7 @@ The engine decides and records every transition: the pool, the fair queue, the p
 table and the lease state are its own. This module only shapes the engine request from the
 holder and tenant the handler derived from the verified caller, and returns the lease the
 engine answered. ``StartCapacity`` and ``RevokeCapacity`` are engine ``main`` methods the
-pinned release lacks (PIN-LAG), so every send goes through ``send_main``, which refuses
+pinned release lacks (PIN-LAG), so every send goes through ``engine_send``, which refuses
 ``UNAVAILABLE`` naming the missing method.
 """
 
@@ -15,8 +15,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.engine_calls import unavailable
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send, unavailable
 
 __all__ = ["EngineCapacityLeases"]
 
@@ -48,7 +47,7 @@ class EngineCapacityLeases:
     async def request(
         self, context: Any, *, owner: str, tenant: str, params: Mapping[str, Any]
     ) -> dict[str, Any]:
-        answer = await send_main(
+        answer = await engine_send(
             context,
             "AcquireCapacity",
             {
@@ -95,7 +94,7 @@ class EngineCapacityLeases:
     ) -> dict[str, Any]:
         if method not in _MUTATIONS:
             raise ValueError(f"{method} is not a lease mutation")
-        answer = await send_main(
+        answer = await engine_send(
             context,
             method,
             {
@@ -122,7 +121,7 @@ class EngineCapacityLeases:
     async def revoke(
         self, context: Any, *, tenant: str, params: Mapping[str, Any]
     ) -> dict[str, Any]:
-        answer = await send_main(
+        answer = await engine_send(
             context,
             "RevokeCapacity",
             {
@@ -141,7 +140,7 @@ class EngineCapacityLeases:
     async def status(
         self, context: Any, *, tenant: str, lease_id: str
     ) -> dict[str, Any]:
-        answer = await send_main(
+        answer = await engine_send(
             context,
             "CapacityStatus",
             {

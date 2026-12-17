@@ -304,17 +304,7 @@ async def engine_index_knob(context: Any) -> int | None:
     host grant alone bounds the tenant. The engine still refuses a job past its own knob.
     """
     from arbora.api.ops.engine_calls import engine_send
-    from arbora.pin_lag.medulla import (
-        PinLagUnavailable,
-        require_enum_member,
-        require_methods,
-    )
 
-    try:
-        require_methods("Introspect")
-        require_enum_member("IntrospectSection", "knobs")
-    except PinLagUnavailable:
-        return None
     cursor: str | None = None
     for _ in range(_KNOB_PAGES):
         params: dict[str, Any] = {"section": "knobs", "limit": _KNOB_PAGE}

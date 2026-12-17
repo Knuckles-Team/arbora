@@ -960,13 +960,7 @@ def compose_served_invocation(
         from medulla.generated import send_by_id
 
         from arbora.api.ops.engine_calls import decode
-        from arbora.api.ops.pin_guards import refusal
-        from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
-        try:
-            require_methods(method)
-        except PinLagUnavailable as missing:
-            raise refusal(missing) from missing
         client = await pool.connected_client(connect_context(tenant), graph)
         return decode(await send_by_id(client, method, params, graph))
 
@@ -1028,13 +1022,6 @@ def compose_served_invocation(
         tenant=minted.tenant,
         audit_adapter=EgAuditAdapter(audit_client),
         current_session=current_session,
-    )
-    from arbora.mcp_server.gate_audit import gate_inactive_startup
-
-    # A gate the pinned engine cannot serve is on the audit record once per process.
-    process_startup = _chained_startup(
-        process_startup,
-        gate_inactive_startup(EgAuditAdapter(audit_client), session),
     )
     from arbora.mcp_server.process_identity import process_identity_startup
 

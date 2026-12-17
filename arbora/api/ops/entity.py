@@ -19,7 +19,7 @@ from typing import Any
 from pydantic import Field
 
 from arbora.api.ops._common import Params, build_write_op
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import AuditClass, Confirm, Effect, OpSpec, Verb
 
 SCOPE = "query:write"
@@ -44,7 +44,7 @@ async def handle_entity_approve_link(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Forward the pair; the engine answers the receipt or its own refusal."""
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "ApproveEntityLink",
         {"left": dict(params["left"]), "right": dict(params["right"])},

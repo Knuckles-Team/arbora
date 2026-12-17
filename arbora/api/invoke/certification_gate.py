@@ -66,10 +66,10 @@ def engine_attestation_reader(context: Any) -> Any:
     id and definition digest, and the revision the attestation completed at. Pinned
     releases that lack the read refuse ``UNAVAILABLE`` naming it.
     """
-    from arbora.api.ops.pin_guards import send_main
+    from arbora.api.ops.engine_calls import engine_send
 
     async def read(skill: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        answer = await send_main(
+        answer = await engine_send(
             context,
             "DecisionEval",
             {
@@ -82,11 +82,6 @@ def engine_attestation_reader(context: Any) -> Any:
                     },
                 }
             },
-            models=(
-                "CertificationReadRequest",
-                "CertificationReadAnswer",
-                "DecisionEvalOpCertification",
-            ),
         )
         return _attestation_view(answer)
 
@@ -138,7 +133,6 @@ async def definition_skills(
     """
     from arbora.api.errors import EngineRefusal
     from arbora.api.ops.engine_calls import engine_send
-    from arbora.pin_lag.medulla import PinLagUnavailable
 
     services = getattr(context, "services", None) or {}
     required: list[dict[str, str]] = []
@@ -157,7 +151,7 @@ async def definition_skills(
                 context, "WorkflowRegistry", {"op": "read", "identity": dict(workflow)}
             )
             required += _component_skills(record)
-    except (OperationRefused, EngineRefusal, PinLagUnavailable) as failure:
+    except (OperationRefused, EngineRefusal) as failure:
         if isinstance(failure, OperationRefused) and failure.code == "POLICY_DENIED":
             raise
         raise _denied(SOURCE_UNAVAILABLE) from None

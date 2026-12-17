@@ -82,13 +82,6 @@ class RecommendationApproveResult(_Params):
 APPROVE_SCOPE = "approvals:decide"
 
 
-def _approval_published() -> bool:
-    """Whether the pinned engine contract declares the approval receipt (R019.100.2)."""
-    from medulla.generated import models
-
-    return hasattr(models, "RecommendationApproval")
-
-
 async def handle_recommendation_approve(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -121,29 +114,25 @@ async def handle_recommendation_approve(
 
 
 def operations() -> tuple[OpSpec, ...]:
-    approve = (
-        (
-            OpSpec(
-                id="decide.recommendation.approve",
-                verb=Verb.ACT,
-                summary="Approve one committed recommendation by its record digest",
-                examples=("approve this recommendation",),
-                params=RecommendationApproveParams,
-                result=RecommendationApproveResult,
-                binding=Composite(
-                    handler="arbora.api.ops.decide.handle_recommendation_approve"
-                ),
-                scopes=frozenset({APPROVE_SCOPE}),
-                effect=Effect.WRITE,
-                idempotency=Idempotency.KEY_REQUIRED,
-                audit=AuditClass.IDENTITY_CHAIN,
-                principals=PrincipalRule.HUMAN,
+    return (
+        OpSpec(
+            id="decide.recommendation.approve",
+            verb=Verb.ACT,
+            summary="Approve one committed recommendation by its record digest",
+            examples=("approve this recommendation",),
+            params=RecommendationApproveParams,
+            result=RecommendationApproveResult,
+            binding=Composite(
+                handler="arbora.api.ops.decide.handle_recommendation_approve"
             ),
-        )
-        if _approval_published()
-        else ()
+            scopes=frozenset({APPROVE_SCOPE}),
+            effect=Effect.WRITE,
+            idempotency=Idempotency.KEY_REQUIRED,
+            audit=AuditClass.IDENTITY_CHAIN,
+            principals=PrincipalRule.HUMAN,
+        ),
+        *_commit_operations(),
     )
-    return (*approve, *_commit_operations())
 
 
 def _commit_operations() -> tuple[OpSpec, ...]:

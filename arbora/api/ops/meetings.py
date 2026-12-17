@@ -29,9 +29,7 @@ from arbora.api.ops._common import (
     build_write_op,
 )
 from arbora.api.ops.engine_calls import engine_send, unavailable
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import Confirm, OpSpec, Verb
-from arbora.pin_lag.medulla import PinLagUnavailable, require_symbol
 
 #: The refusals of a provider admission, in the order they are checked.
 ADMISSION_CODES = frozenset(
@@ -374,10 +372,6 @@ async def handle_summary_get(
 ) -> dict[str, Any]:
     """The stored summary, read by the engine (``ingestion.send_meeting_summary_get``)."""
     request = MeetingSummaryGetParams.model_validate(dict(params))
-    try:
-        require_symbol(*SUMMARY_GET_SENDER)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from None
     answer = await engine_send(
         context,
         "MeetingSummaryGet",
@@ -467,10 +461,6 @@ async def handle_transcript_subscribe(
 ) -> dict[str, Any]:
     """One page behind the cursor; the route repeats it (``ingestion.send_meeting_transcript_read``)."""
     request = TranscriptSubscribeParams.model_validate(dict(params))
-    try:
-        require_symbol(*TRANSCRIPT_READ_SENDER)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from None
     answer = await engine_send(
         context,
         "MeetingTranscriptRead",

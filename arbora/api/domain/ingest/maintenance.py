@@ -14,7 +14,7 @@ from typing import Any
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send
 
 
 def _record(answer: Any) -> Mapping[str, Any]:
@@ -33,14 +33,14 @@ async def run_maintenance(
             "POLICY_DENIED", {"reason": "owner_authorization_missing"}
         )
     measured = _record(
-        await send_main(
+        await engine_send(
             context,
             "MeasureIngestThroughput",
             {"corpus": params["corpus"], "window_end_ms": params["window_end_ms"]},
         )
     )
     decision = _record(
-        await send_main(
+        await engine_send(
             context,
             "Decide",
             {
@@ -64,7 +64,7 @@ async def run_maintenance(
         if cost > remaining:
             raise OperationRefused("POLICY_DENIED", {"reason": "cost_ceiling"})
         remaining -= cost
-        await send_main(
+        await engine_send(
             context,
             str(action["method"]),
             {

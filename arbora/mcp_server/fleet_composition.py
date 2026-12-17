@@ -261,17 +261,12 @@ def tool_ranker_for(
 ) -> Any:
     """The engine tool ranker of the host, or ``None`` (ARBORA-OPS-R866).
 
-    Tool search orders by the engine ranking once the pinned contract names the
-    ``tool_relevance`` question; without a send, the tenant feature-schema pin, the
-    service principal or the question the catalog order stands (the inactive gate is
-    reported by ``arbora.pin_lag.gates``).
+    Tool search orders by the engine ranking; without a send, the tenant feature-schema
+    pin or the service principal the catalog order stands.
     """
     from arbora.fleet.tool_ranking import engine_tool_order
-    from arbora.pin_lag.medulla import question_kind_served
 
     if None in (engine_send, feature_schema, principal):
-        return None
-    if not question_kind_served("tool_relevance"):
         return None
     return engine_tool_order(
         engine_send, feature_schema=feature_schema, principal=principal

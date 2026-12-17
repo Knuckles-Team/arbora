@@ -820,11 +820,6 @@ def _build_server(
             body["not_served"] = not_served
         # Always reported, never gating (ARBORA-IDENTITY-R030.4.3, .8).
         body["identity"] = identity_readiness(health)
-        from arbora.pin_lag.gates import ready_report
-
-        # A gate the pinned engine cannot serve is named, never silent; it never gates
-        # readiness, because refusing every call on the pin would halt the system.
-        body.update(ready_report())
         catalog = host.caches.warmup.state()
         if catalog is not None:
             # Reported, never gating (ARBORA-FLEET-R078): arbora serves while

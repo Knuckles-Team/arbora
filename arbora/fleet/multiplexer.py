@@ -73,7 +73,6 @@ from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState
 from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
 from arbora.fleet.workflow_binding import WorkflowBindings
-from arbora.pin_lag.unavailable import PinLagUnavailable
 from arbora.security.log_redaction import redact_for_log
 from arbora.security.run_token import RunTokenSigner
 
@@ -744,16 +743,12 @@ class MCPMultiplexer:
 
         The receipt is fetched from the engine (ARBORA-FLEET-R051.2.2). An
         unreconciled candidate raises ``PublicationRefusedError`` and the
-        last-known-good generation keeps serving. PIN-LAG: a pinned engine that
-        cannot issue the receipt installs the read unpublished and logs it.
+        last-known-good generation keeps serving.
         """
         publish = getattr(reader, "publish_from_engine", None)
         if publish is None or catalog.generation is None:
             return
-        try:
-            await publish(catalog, now_ms=int(time.time() * 1000))
-        except PinLagUnavailable as unavailable:
-            logger.warning("catalog generation not published: %s", unavailable)
+        await publish(catalog, now_ms=int(time.time() * 1000))
 
     async def refresh_engine_catalog(self) -> dict[str, dict[str, _typing.Any]]:
         """Read and publish the authoritative EG fleet catalog.

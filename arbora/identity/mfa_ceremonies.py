@@ -27,8 +27,6 @@ from urllib.parse import urlsplit
 
 from starlette.responses import JSONResponse
 
-from arbora.pin_lag.medulla import PinLagUnavailable, require_models
-
 from .mfa_totp import BODY_LIMIT, MfaBodyInvalid, public_refusal, refusal_response
 from .webauthn import (
     Assertion,
@@ -44,13 +42,6 @@ BEGIN, FINISH, RECOVERY = (
     "/auth/mfa/recovery",
 )
 CEREMONY_ROUTES = frozenset({BEGIN, FINISH, RECOVERY})
-WEBAUTHN_MODELS = (
-    "IdentityOpMfaWebauthnCredentials",
-    "IdentityOpMfaIssueChallenge",
-    "IdentityOpMfaConsumeChallenge",
-    "IdentityOpMfaVerifyWebauthn",
-)
-RECOVERY_MODELS = ("IdentityOpMfaConsumeRecoveryCode",)
 #: Recovery codes are 10 characters, each valid once.
 RECOVERY_CODE_LENGTH = 10
 #: A challenge lives five minutes at the engine; the interim cookie lives as long.
@@ -162,10 +153,6 @@ class MfaCeremonies:
         from medulla import EngineResponseError
 
         try:
-            require_models(WEBAUTHN_MODELS)
-        except PinLagUnavailable as missing:
-            return _unavailable(missing.missing)
-        try:
             credentials = await self._mfa(
                 "webauthn_credentials", {"session_token": token}
             )
@@ -211,10 +198,6 @@ class MfaCeremonies:
         """Verify one assertion (R006.2.2); ``None`` when the engine recorded the success."""
         from medulla import EngineResponseError
 
-        try:
-            require_models(WEBAUTHN_MODELS)
-        except PinLagUnavailable as missing:
-            return _unavailable(missing.missing)
         try:
             counter, credential = await self._assert(token, body)
             await self._mfa(
@@ -286,10 +269,6 @@ class MfaCeremonies:
             return JSONResponse(
                 {"error": public_refusal("MFA_CODE_INVALID")}, status_code=400
             )
-        try:
-            require_models(RECOVERY_MODELS)
-        except PinLagUnavailable as missing:
-            return _unavailable(missing.missing)
         try:
             await self._mfa(
                 "consume_recovery_code", {"code": code, "session_token": token}

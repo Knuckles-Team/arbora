@@ -26,8 +26,6 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import decode
-from arbora.api.ops.pin_guards import refusal
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 from arbora.security.error_surface import carry_errors
 
 __all__ = [
@@ -181,10 +179,6 @@ class LoopWorker:
 
     async def run_once(self) -> WorkerTick:
         """One tick: register, take a grant, claim, run the body, acknowledge."""
-        try:
-            require_methods(*TASK_METHODS)
-        except PinLagUnavailable as missing:
-            raise refusal(missing) from missing
         await self._register()
         grant = await self._grant()
         if grant is None:

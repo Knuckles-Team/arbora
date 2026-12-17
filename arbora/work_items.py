@@ -380,7 +380,7 @@ def commit_result(
         if refusal.reason == "terminal_state":
             return "noop"
         raise refusal from exc
-    status = str(result.get("status"))
+    status = str(result.get("outcome"))
     return "committed" if status == outcome else status
 
 
@@ -428,7 +428,7 @@ def cancel_work_item(
         now_ms=_now_ms(now),
         reason_ref=reason,
     )
-    return result.get("status") == "cancelled"
+    return result.get("outcome") == "cancelled"
 
 
 def list_work_items(

@@ -23,7 +23,6 @@ import msgpack
 
 from arbora.api.domain.finance.delegation import DELEGATION_PROTOCOL
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.pin_guards import guard
 from arbora.api.ops.pin_guards import refusal as pin_refusal
 from arbora.pin_lag.unavailable import PinLagUnavailable
 
@@ -99,7 +98,6 @@ class EngineWalletOperations:
             change_set_id=request.nonce,
             idempotency_key=request.idempotency_key,
         )
-        guard("WalletKeyTrustGet")
         verifier = WalletSignatureVerifier(
             trust.EngineWalletKeyResolver(await self._client())
         )
@@ -116,10 +114,6 @@ class EngineWalletOperations:
 
     async def authorize(self, projection: Mapping[str, str]) -> Mapping[str, Any]:
         """The engine's resource grant ledger decides; a verified signature is not enough."""
-        try:
-            guard("CheckResourceAccess")
-        except PinLagUnavailable as missing:
-            raise pin_refusal(missing) from missing
         answer = await self._wire(
             "CheckResourceAccess",
             {

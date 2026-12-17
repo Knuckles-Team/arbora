@@ -19,13 +19,11 @@ from typing import Any
 import msgpack
 
 from arbora.api.ops.engine_calls import decode
-from arbora.api.ops.pin_guards import refusal
 from arbora.messaging.action_dispatch import (
     NotificationSpec,
     Notifier,
     send_notification,
 )
-from arbora.pin_lag.medulla import OUTBOX_MODELS, PinLagUnavailable, require_models
 from arbora.security.error_surface import carry_errors
 
 __all__ = [
@@ -96,10 +94,6 @@ def _event(lease: Mapping[str, Any]) -> OutboxEvent:
 
 def _require_pull_served() -> None:
     """Refuse ``UNAVAILABLE`` naming the outbox shape the pinned engine lacks."""
-    try:
-        require_models(OUTBOX_MODELS)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
 
 
 async def consume_topic(

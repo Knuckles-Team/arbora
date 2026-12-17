@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from importlib import import_module
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -43,7 +42,6 @@ from arbora.api.domain.fleet.catalog_reader import (
     ServerRegistration,
 )
 from arbora.api.domain.fleet.mcp_resource_reconciliation import receipt_from_engine
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 _KINDS = MappingProxyType(
     {
@@ -67,9 +65,8 @@ def _search_filters(request: ComponentSearchRequest) -> dict[str, Any]:
     }
     named = {key: value for key, value in wanted.items() if value}
     if named:
-        from arbora.pin_lag.medulla import require_component_search_filters
+        pass
 
-        require_component_search_filters()
     return named
 
 
@@ -207,22 +204,14 @@ class GeneratedFleetCatalogPort:
         )
 
     async def reconciliation_receipt(self) -> Any:
-        """The engine's catalog reconciliation receipt for the verified tenant.
+        """The engine's catalog reconciliation receipt for the verified tenant."""
+        from medulla.generated.connector_pack import (
+            McpCatalogReconciliationReceiptRequest as request_type,
+        )
+        from medulla.generated.storage import (
+            send_connector_pack_catalog_reconciliation_receipt,
+        )
 
-        PIN-LAG: a pinned engine without ``ConnectorPack.catalog_reconciliation_receipt``
-        refuses ``UNAVAILABLE`` naming it; nothing fabricates a receipt.
-        """
-        try:
-            request_type = import_module(
-                "medulla.generated.connector_pack"
-            ).McpCatalogReconciliationReceiptRequest
-            from medulla.generated.storage import (
-                send_connector_pack_catalog_reconciliation_receipt,
-            )
-        except (ImportError, AttributeError) as exc:
-            raise PinLagUnavailable(
-                "ConnectorPack.catalog_reconciliation_receipt"
-            ) from exc
         with self._bind_graph(self._tenant_graph):
             wire = await send_connector_pack_catalog_reconciliation_receipt(
                 self._tenant,
