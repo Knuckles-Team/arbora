@@ -21,11 +21,12 @@ Governing spec: [spec.md](spec.md).
 | T-015 | `ARBORA-BUILTIN-R014` | Unit | `tests/builtin_agents/test_domain_agents.py::test_the_evolution_steward_proposes_and_never_approves` | The record, the directive sections, the stated boundaries and every named operation are present and served; no product name appears | |
 | T-016 | `ARBORA-BUILTIN-R015` | Unit | `tests/builtin_agents/test_domain_agents.py::test_the_access_steward_proposes_and_never_prints_a_credential` | The record, the directive sections, the stated boundaries and every named operation are present and served; no product name appears | |
 | T-017 | `ARBORA-BUILTIN-R016` | Unit | `tests/builtin_agents/test_domain_agents.py::test_the_code_cartographer_reads_code_and_never_writes_it` | The record, the directive sections, the stated boundaries and every named operation are present and served; no product name appears | |
+| T-018 | `ARBORA-BUILTIN-R017` | Unit | `tests/builtin_agents/test_offering.py::test_an_agent_with_a_capability_nobody_provides_is_not_offered_and_says_which` | An agent is offered exactly when every class has an admitted provider; a missing class is named | |
 
 ## Failure modes
 
 One table line per requirement row. A cell is `n/a: <reason>` or names the row
-that owns the behaviour (`ARBORA-BUILTIN-R001` to `ARBORA-BUILTIN-R005` and `ARBORA-BUILTIN-R010` to `ARBORA-BUILTIN-R016`).
+that owns the behaviour (`ARBORA-BUILTIN-R001` to `ARBORA-BUILTIN-R005` and `ARBORA-BUILTIN-R010` to `ARBORA-BUILTIN-R017`).
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
@@ -41,6 +42,7 @@ that owns the behaviour (`ARBORA-BUILTIN-R001` to `ARBORA-BUILTIN-R005` and `ARB
 | `ARBORA-BUILTIN-R014` | A directive that names an unserved operation fails the test (`ARBORA-BUILTIN-R011`). | n/a: static package data | n/a: read-only data | n/a: no state | n/a: loading is repeatable | n/a: bounded static data | n/a: the agent carries no scope; every call is authorized by its own operation | n/a: removing the record and document restores the prior catalog |
 | `ARBORA-BUILTIN-R015` | A directive that names an unserved operation fails the test (`ARBORA-BUILTIN-R011`). | n/a: static package data | n/a: read-only data | n/a: no state | n/a: loading is repeatable | n/a: bounded static data | n/a: the agent carries no scope; every call is authorized by its own operation | n/a: removing the record and document restores the prior catalog |
 | `ARBORA-BUILTIN-R016` | A directive that names an unserved operation fails the test (`ARBORA-BUILTIN-R011`). | n/a: static package data | n/a: read-only data | n/a: no state | n/a: loading is repeatable | n/a: bounded static data | n/a: the agent carries no scope; every call is authorized by its own operation | n/a: removing the record and document restores the prior catalog |
+| `ARBORA-BUILTIN-R017` | A fleet with no declarations offers nothing (`ARBORA-BUILTIN-R017`, T-018). | A connector that does not declare the class leaves the agent unoffered, named by class (`ARBORA-BUILTIN-R017`). | n/a: the offering is computed per read | n/a: no state | n/a: the offering is repeatable | n/a: bounded by the catalog | n/a: listing carries the existing read scope (`ARBORA-BUILTIN-R005`) | n/a: removing the field restores the earlier list |
 
 ## Negative and boundary cases
 

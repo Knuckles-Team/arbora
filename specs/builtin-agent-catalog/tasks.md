@@ -24,3 +24,11 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T017 [P] [US4] ARBORA-BUILTIN-R014 Author the `evolution-steward` catalog record and prompt document and prove its operations, sections and boundaries.
 - [ ] T018 [P] [US4] ARBORA-BUILTIN-R015 Author the `access-steward` catalog record and prompt document and prove its operations, sections and boundaries.
 - [ ] T019 [P] [US4] ARBORA-BUILTIN-R016 Author the `code-cartographer` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T020 [P] [US4] ARBORA-BUILTIN-R017 Offer a built-in agent exactly when its capabilities have providers.
+- [ ] T021 [P] [US4] ARBORA-BUILTIN-R018 Specify the household planner.
+- [ ] T022 [P] [US4] ARBORA-BUILTIN-R019 Specify the compliance evidence agent.
+- [ ] T023 [P] [US4] ARBORA-BUILTIN-R020 Specify the formal-proof assistant.
+- [ ] T024 [P] [US4] ARBORA-BUILTIN-R021 Provide the marketplace capability.
+- [ ] T025 [P] [US4] ARBORA-BUILTIN-R022 Provide the maps capability.
+- [ ] T026 [P] [US4] ARBORA-BUILTIN-R023 Provide the image and video generation capabilities.
+- [ ] T027 [P] [US4] ARBORA-BUILTIN-R024 Provide the voice capability.
