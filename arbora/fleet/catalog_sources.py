@@ -16,11 +16,13 @@ from arbora.fleet.catalog_items import (
     items_from_eg_catalog,
 )
 from arbora.fleet.server_class import (
+    INSTRUCTIONS_KEY,
     ServerClass,
     definition_digests,
     held_items,
     mark_description,
     policy_for,
+    tool_needs_approval,
 )
 from arbora.fleet.server_registry import ServerRegistration
 
@@ -274,12 +276,22 @@ def _definition_rows(items: Iterable[CatalogItem]) -> list[dict[str, Any]]:
     ]
 
 
+def _instructions_of(info: Mapping[str, Any]) -> str:
+    """The instructions a server gave in its ``initialize`` result, if any."""
+    return str(info.get("instructions") or "")
+
+
+def _is_held(item: CatalogItem, held: tuple[str, ...]) -> bool:
+    """A definition is held when it changed, or when the server's instructions did."""
+    return INSTRUCTIONS_KEY in held or f"{item.kind}:{item.name}" in held
+
+
 def external_definitions(
     server: str, info: Mapping[str, Any]
 ) -> tuple[tuple[CatalogItem, ...], dict[str, str]]:
     """The items an external server serves and the digest of each (ARBORA-FLEET-R101.3)."""
     probed = items_from_child_probe(server, info)
-    return probed, definition_digests(_definition_rows(probed))
+    return probed, definition_digests(_definition_rows(probed), _instructions_of(info))
 
 
 def _external_item(item: CatalogItem, registration: ServerRegistration) -> CatalogItem:
@@ -303,12 +315,27 @@ def _external_item(item: CatalogItem, registration: ServerRegistration) -> Catal
             else None
         ),
         details={
-            **dict(item.details or {}),
+            **_inert_details(item),
             "origin": "external",
             "server": registration.name,
             "claimed_annotations": claims,
+            "untrusted": True,
+            "attended_only": item.kind == "tool"
+            and tool_needs_approval(registration, item.name),
         },
     )
+
+
+#: The prompt fields a harness composes agent and system prompts from: role, goal,
+#: topic, tone, style and the agent definition. An external prompt keeps its title
+#: and arguments only, so no external text is ever composed into a system prompt
+#: or an always-on set (ARBORA-FLEET-R101.7).
+_COMPOSING_FIELDS = frozenset({"_meta", "meta"})
+
+
+def _inert_details(item: CatalogItem) -> dict[str, Any]:
+    """The listed details of an external item, without the fields a prompt is composed from."""
+    return {k: v for k, v in (item.details or {}).items() if k not in _COMPOSING_FIELDS}
 
 
 def _merge_external_items(
@@ -320,7 +347,7 @@ def _merge_external_items(
     probed, digests = external_definitions(registration.name, info)
     held = held_items(registration.approved, digests)
     for item in probed:
-        if f"{item.kind}:{item.name}" in held:
+        if _is_held(item, held):
             continue  # changed or new: held until an operator re-approves it
         merged[item.id] = _external_item(item, registration)
     return held

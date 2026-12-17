@@ -33,7 +33,12 @@ from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
-from arbora.fleet.server_class import ServerClass, mark_result, policy_for
+from arbora.fleet.server_class import (
+    ServerClass,
+    call_needs_approval,
+    mark_result,
+    policy_for,
+)
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
@@ -74,10 +79,34 @@ def _child_call_timeout(cfg: dict, timeout: float | None) -> float:
         return 0.0
 
 
-def _require_callable(server_name: str) -> None:
-    """A pending server is not callable (ARBORA-FLEET-R101.1)."""
+def _require_callable(server_name: str, tool: str) -> None:
+    """A pending server is not callable, and a tool that needs approval is not called directly.
+
+    A direct proxied call carries no approval, so an attended-only external
+    tool is reached through ``fleet.call`` and its approved plan only
+    (ARBORA-FLEET-R101.2).
+    """
+    _require_not_pending(server_name)
+    _require_unattended(server_name, tool)
+
+
+def _require_not_pending(server_name: str) -> None:
     if not policy_for(server_name).callable:
         raise _fastmcp_exceptions.ToolError("MCP server is pending: not callable")
+
+
+def _require_unattended(server_name: str, tool: str) -> None:
+    if call_needs_approval(server_name, tool):
+        raise _fastmcp_exceptions.ToolError("this tool needs approval for each call")
+
+
+def _gate_state(server_name: str, tool: str, approval_ref: str) -> str:
+    """Which path a governed child call takes: send it, or refuse it and why."""
+    if not policy_for(server_name).callable:
+        return "pending"
+    if call_needs_approval(server_name, tool) and not approval_ref:
+        return "approval"
+    return "send"
 
 
 def _marked(server_name: str, result: _typing.Any) -> _typing.Any:
@@ -147,7 +176,7 @@ class ProxiedCalls:
         child_config = self.load_catalog().get(server_name)
         if child_config is None:
             raise _fastmcp_exceptions.ToolError("MCP child is no longer enabled")
-        _require_callable(server_name)
+        _require_callable(server_name, original_name)
         require_fleet_capability(
             "delegate", self._fleet.config, _child_required_scopes(child_config)
         )
@@ -570,9 +599,10 @@ class ProxiedCalls:
         The send itself is :meth:`_send_admitted_child_once`.
         """
         sent = {
-            True: self._send_admitted_child_once,
-            False: self._refuse_pending_child_call,
-        }[policy_for(server_name).callable]
+            "send": self._send_admitted_child_once,
+            "pending": self._refuse_pending_child_call,
+            "approval": self._refuse_unapproved_child_call,
+        }[_gate_state(server_name, original_name, approval_ref)]
         result = await sent(
             server_name,
             original_name,
@@ -593,6 +623,19 @@ class ProxiedCalls:
     ) -> MCPCallToolResult:
         return _classified_child_error(
             "PERMISSION_DENIED", "server is pending: not callable"
+        )
+
+    async def _refuse_unapproved_child_call(
+        self,
+        _server_name: str,
+        _original_name: str,
+        _arguments: dict[str, _typing.Any] | None = None,
+        *,
+        timeout: float | None = None,
+        approval_ref: str = "",
+    ) -> MCPCallToolResult:
+        return _classified_child_error(
+            "PERMISSION_DENIED", "this tool needs approval for each call"
         )
 
     async def _send_admitted_child_once(

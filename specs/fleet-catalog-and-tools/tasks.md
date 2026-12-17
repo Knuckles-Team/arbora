@@ -608,3 +608,6 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T337 [US1] ARBORA-FLEET-R101.11 Rule: the file only seeds the registry.
 - [ ] T338 [US1] ARBORA-FLEET-R101.12 Wiring: the registry and operations are bound at boot.
 - [ ] T339 [US1] ARBORA-FLEET-R101.13 Hot-path proof: both classes side by side.
+- [ ] T340 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
+- [ ] T341 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
+- [ ] T342 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.

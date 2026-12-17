@@ -123,8 +123,9 @@ def load_config_toolsets(config_path: Path) -> list[Any]:
 class _HostToolClient:
     """A fastmcp client session that reports tool errors as ``HostToolError``."""
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, server: str = "") -> None:
         self._client = client
+        self._server = server
 
     async def list_tools(self) -> list[Any]:
         return list(await self._client.list_tools())
@@ -135,13 +136,39 @@ class _HostToolClient:
         from fastmcp.exceptions import ToolError
         from meristem.host_ports import HostToolError
 
+        self._require_unattended(name, HostToolError)
         try:
             return await self._client.call_tool(name, arguments or {}, **kwargs)
         except ToolError as exc:
             raise HostToolError(str(exc)) from exc
 
+    def _require_unattended(self, name: str, refusal: type[Exception]) -> None:
+        """A direct toolset call carries no approval, so an attended-only tool refuses."""
+        from arbora.fleet.server_class import call_needs_approval
+
+        if self._server and call_needs_approval(self._server, name):
+            raise refusal("this tool needs approval for each call")
+
     async def read_resource(self, uri: str) -> list[Any]:
         return list(await self._client.read_resource(uri))
+
+
+def _registered_name(policy: Any) -> str:
+    """The registered name of an external target, or empty for any other."""
+    return policy.registration.name if policy.registration is not None else ""
+
+
+def _refuse_external_toolset(policy: Any) -> None:
+    """A toolset hands every tool to a model with no per-call approval.
+
+    An external server is reached through ``fleet.call`` and its approved plan.
+    """
+    from arbora.fleet.server_class import ServerClass, ServerClassConflict
+
+    if policy.server_class is ServerClass.EXTERNAL:
+        raise ServerClassConflict(
+            "toolset", "an external server is reached through fleet.call"
+        )
 
 
 def _toolset_auth(url: str, config: RuntimeConfig) -> Any:
@@ -152,9 +179,11 @@ def _toolset_auth(url: str, config: RuntimeConfig) -> Any:
     """
     from arbora.fleet.server_class import policy_for_url
 
-    return {True: _service_auth, False: _no_auth}[
-        policy_for_url(url).sends_arbora_credentials
-    ](config)
+    policy = policy_for_url(url)
+    _refuse_external_toolset(policy)
+    return {True: _service_auth, False: _no_auth}[policy.sends_arbora_credentials](
+        config
+    )
 
 
 def _target_policy(target: Any) -> Any:
@@ -246,7 +275,7 @@ async def open_tool_client(
     """
     policy = _target_policy(target)
     async with _client_for(target, policy, config, timeout) as client:
-        yield _HostToolClient(client)
+        yield _HostToolClient(client, _registered_name(policy))
 
 
 def remote_toolset_provider(config: RuntimeConfig) -> Any:

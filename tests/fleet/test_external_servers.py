@@ -30,7 +30,6 @@ from arbora.fleet.server_class import (
 from arbora.fleet.server_registry import (
     RegistryRefused,
     ServerRegistration,
-    ServerRegistry,
     ServerRegistryView,
     install_registry_view,
 )
@@ -46,17 +45,6 @@ from tests.fleet.external_support import (
 )
 
 LOOPBACK = ("127.0.0.1",)
-
-
-@pytest.fixture
-def registry():
-    view = ServerRegistryView()
-    engine = FakeEngine()
-    reg = ServerRegistry(engine, view, reserved=lambda: frozenset({"keycloak-mcp"}))
-    reg.load()
-    install_registry_view(view)
-    yield reg
-    install_registry_view(None)
 
 
 def _reg(name: str = "ext", **fields: Any) -> ServerRegistration:
@@ -333,7 +321,7 @@ async def test_external_server_gets_only_its_declared_credential_on_every_reques
             actor="op",
         )
         registry.admit_external(
-            "ext", approved={}, effects={}, unattended=(), actor="op"
+            "ext", approved={}, effects={"echo": "read"}, unattended=(), actor="op"
         )
         actor = SimpleNamespace(actor_id="p", tenant_id="t")
         result = await call_fleet_tool(
@@ -363,7 +351,7 @@ async def test_auth_none_external_server_receives_no_credential_at_all(
     with serve(app) as base:
         registry.register(_reg(url=f"{base}/mcp"), actor="op")
         registry.admit_external(
-            "ext", approved={}, effects={}, unattended=(), actor="op"
+            "ext", approved={}, effects={"echo": "read"}, unattended=(), actor="op"
         )
         await call_fleet_tool(
             tool="echo",
@@ -399,7 +387,7 @@ async def test_redirect_never_carries_a_declared_credential_to_another_host(
                 actor="op",
             )
             registry.admit_external(
-                "ext", approved={}, effects={}, unattended=(), actor="op"
+                "ext", approved={}, effects={"echo": "read"}, unattended=(), actor="op"
             )
             with pytest.raises(Exception):  # noqa: B017 - the redirect is refused, whatever the SDK type
                 await call_fleet_tool(
@@ -451,7 +439,9 @@ async def test_stdio_external_sees_only_its_declared_environment(
         ),
         actor="op",
     )
-    registry.admit_external("local", approved={}, effects={}, unattended=(), actor="op")
+    registry.admit_external(
+        "local", approved={}, effects={"environment": "read"}, unattended=(), actor="op"
+    )
     result = await call_fleet_tool(
         tool="environment",
         server="local",
@@ -649,6 +639,7 @@ def test_the_allowed_private_host_belongs_to_one_registration(registry) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.real_release_gate
 @pytest.mark.spec("ARBORA-FLEET-R101.13")
 async def test_both_classes_side_by_side_through_one_door(
     registry, monkeypatch
@@ -656,6 +647,11 @@ async def test_both_classes_side_by_side_through_one_door(
     """A connector without release evidence is refused while an external server works."""
     from scion_sdk.runner.errors import ReleaseVerificationError
 
+    from arbora.fleet.release_gate import install_release_gate
+
+    install_release_gate(
+        None
+    )  # the real gate with no pin source: a connector is refused
     app_connector, app_external = (
         mcp_app(tool_server("echo")),
         mcp_app(tool_server("echo")),
@@ -690,7 +686,10 @@ async def test_both_classes_side_by_side_through_one_door(
             ]
         }
         digest = definitions_digest(external_definitions("ext", mux.info)[1])
-        await admin.admit(caller, {"name": "ext", "definitions_digest": digest})
+        await admin.admit(
+            caller,
+            {"name": "ext", "definitions_digest": digest, "effects": {"echo": "read"}},
+        )
         assert policy_for("conn").sends_arbora_credentials
         assert not policy_for("ext").sends_arbora_credentials
         ok = await call_fleet_tool(
@@ -702,15 +701,17 @@ async def test_both_classes_side_by_side_through_one_door(
             config=_config(),
         )
         assert "echo:x" in str(ok)
-        with pytest.raises((ReleaseVerificationError, FleetToolCallError)):
+        with pytest.raises(ReleaseVerificationError) as refusal:
             await call_fleet_tool(
                 tool="echo",
                 server="conn",
+                url=f"{conn_base}/mcp",
                 params={"text": "x"},
                 params_style="kwargs",
                 actor=SimpleNamespace(actor_id="p", tenant_id="t"),
                 config=_config(),
             )
+        assert refusal.value.code == "RELEASE_PIN_UNAVAILABLE"
     assert all("authorization" not in r for r in app_external.requests)
 
 
@@ -792,7 +793,7 @@ async def test_an_unauthenticated_caller_is_refused_at_the_door_for_an_auth_none
     with serve(app) as base:
         registry.register(_reg(url=f"{base}/mcp"), actor="op")
         registry.admit_external(
-            "ext", approved={}, effects={}, unattended=(), actor="op"
+            "ext", approved={}, effects={"echo": "read"}, unattended=(), actor="op"
         )
         assert policy_for("ext").server_class is ServerClass.EXTERNAL
         assert registry.get("ext").auth.kind == "none"

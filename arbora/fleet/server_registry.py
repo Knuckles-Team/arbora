@@ -23,6 +23,7 @@ removal is a tombstone (``desired`` = ``removed``).
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -34,6 +35,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.unique_records import create_record
+
+logger = logging.getLogger("arbora.fleet.server_registry")
 
 __all__ = [
     "RESERVED_SERVER_NAMES",
@@ -145,6 +148,9 @@ class ServerRegistration(_Closed):
     desired: Desired = "enabled"
     revision: int = 1
     approved_by: str = ""
+    #: Seed inputs that were not taken because they held a literal secret
+    #: (``env:NAME`` or ``header:NAME``). Names only, never a value.
+    refused: tuple[str, ...] = ()
 
     @field_validator("name")
     @classmethod
@@ -221,7 +227,9 @@ def _check_env(registration: ServerRegistration) -> None:
         if not _ENV_NAME.fullmatch(key):
             raise ValueError("environment name is invalid")
         if _SENSITIVE.search(key) and not _REF.fullmatch(value):
-            raise ValueError("a sensitive environment value must be a reference")
+            raise ValueError(
+                f"{key}: a sensitive environment value must be a reference"
+            )
 
 
 def _check_effects(registration: ServerRegistration) -> None:
@@ -363,6 +371,7 @@ class ServerRegistry:
         if "name" in changes or "kind" in changes or "revision" in changes:
             raise RegistryRefused("FIELD_NOT_UPDATABLE", "name, kind and revision")
         merged = {**current.model_dump(), **{k: v for k, v in changes.items()}}
+        merged["refused"] = _still_refused(current, changes)
         try:
             candidate = ServerRegistration.model_validate(merged)
         except (ValueError, ValidationError) as exc:
@@ -448,6 +457,7 @@ class ServerRegistry:
             ):
                 created.append(registration.name)
                 self._event("seed", registration, actor)
+                _log_refused(registration)
         if created:
             self.load()
         return tuple(created)
@@ -522,6 +532,24 @@ class ServerRegistry:
         )
 
 
+def _still_refused(
+    current: ServerRegistration, changes: Mapping[str, Any]
+) -> tuple[str, ...]:
+    """A new env or auth declaration answers the seed's refused inputs."""
+    return () if {"env", "auth"} & set(changes) else current.refused
+
+
+def _log_refused(registration: ServerRegistration) -> None:
+    """Say which seed inputs were refused and how to give them; never a value."""
+    if registration.refused:
+        logger.warning(
+            "server %s: %s held a literal secret and was not taken; give it as a "
+            "reference (env://NAME, vault://PATH or secret://NAME) with fleet.server.update",
+            registration.name,
+            ", ".join(registration.refused),
+        )
+
+
 def _from_file_entry(
     name: str, entry: Mapping[str, Any], connectors: frozenset[str]
 ) -> ServerRegistration | None:
@@ -537,6 +565,7 @@ def _from_file_entry(
                 "env": _entry_env(entry),
                 "auth": _entry_auth(entry),
                 "allowed_private_hosts": _entry_hosts(entry),
+                "refused": _entry_refused(entry),
                 "kind": "connector" if name in connectors else "pending",
                 "desired": "disabled" if entry.get("disabled") else "enabled",
             }
@@ -584,6 +613,35 @@ def _entry_auth(entry: Mapping[str, Any]) -> DeclaredAuth:
     if isinstance(value, str) and _REF.fullmatch(value):
         return DeclaredAuth(kind="header", header=str(header), secret_ref=value)
     return DeclaredAuth()
+
+
+def _entry_refused(entry: Mapping[str, Any]) -> tuple[str, ...]:
+    """The names of the secret-bearing inputs a file entry gave as literals.
+
+    A literal secret is never taken. Its name is kept so the server row and the
+    log can say what to give as a reference instead.
+    """
+    return tuple(sorted((*_refused_env(entry), *_refused_headers(entry))))
+
+
+def _is_reference(value: Any) -> bool:
+    return isinstance(value, str) and bool(_REF.fullmatch(value))
+
+
+def _refused_env(entry: Mapping[str, Any]) -> list[str]:
+    raw = entry.get("env") or {}
+    pairs = raw.items() if isinstance(raw, Mapping) else ()
+    return [
+        f"env:{k}"
+        for k, v in pairs
+        if _SENSITIVE.search(str(k)) and not _is_reference(v)
+    ]
+
+
+def _refused_headers(entry: Mapping[str, Any]) -> list[str]:
+    raw = entry.get("headers") or {}
+    pairs = raw.items() if isinstance(raw, Mapping) else ()
+    return [f"header:{k}" for k, v in pairs if not _is_reference(v)]
 
 
 def _entry_env(entry: Mapping[str, Any]) -> dict[str, str]:

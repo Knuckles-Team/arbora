@@ -108,6 +108,14 @@ async def call_fleet_tool(
     )
 
 
+def _require_unattended(server: str, tool: str) -> None:
+    """This path carries no approval, so an attended-only external tool is refused."""
+    from arbora.fleet.server_class import call_needs_approval
+
+    if call_needs_approval(server, tool):
+        raise FleetToolCallError("APPROVAL_REQUIRED")
+
+
 def _class_of(server: str, url: str) -> Any:
     """The class of the target, refusing a pending server before any I/O."""
     from arbora.fleet.server_class import policy_for, policy_for_url
@@ -164,6 +172,7 @@ async def _call_external(
 
     server, _url = target
     registration = policy.registration
+    _require_unattended(server, tool)
     async with external_transport(registration, config=caller[2]) as transport:
         # release-gate: covered by arbora.fleet_tool_call._gated_call
         client = Client(transport, timeout=timeout)

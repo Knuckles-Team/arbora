@@ -964,25 +964,26 @@ def _do_booted_stack(
             )
         entry = shutil.which("arbora", path=bindir)
         command = [entry] if entry else [sys.executable, "-m", "arbora.mcp_server"]
+        arbora_command = [
+            *command,
+            "--transport",
+            "streamable-http",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--auth-type",
+            "jwt",
+            "--token-jwks-uri",
+            issuer.jwks_uri,
+            "--token-issuer",
+            ISSUER,
+            "--token-audience",
+            AUDIENCE,
+        ]
         processes.append(
             subprocess.Popen(
-                [
-                    *command,
-                    "--transport",
-                    "streamable-http",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    str(port),
-                    "--auth-type",
-                    "jwt",
-                    "--token-jwks-uri",
-                    issuer.jwks_uri,
-                    "--token-issuer",
-                    ISSUER,
-                    "--token-audience",
-                    AUDIENCE,
-                ],
+                arbora_command,
                 env=gos_env,
                 stdout=gos_log,
                 stderr=subprocess.STDOUT,
@@ -1041,9 +1042,26 @@ def _do_booted_stack(
                     logs=lambda: (root / "eg.log").read_text(errors="replace"),
                 )
 
+        def restart_arbora() -> None:
+            """Stop and start the arbora process on the same engine and port."""
+            _terminate(processes[-1])
+            processes[-1] = subprocess.Popen(
+                arbora_command,
+                env=gos_env,
+                stdout=gos_log,
+                stderr=subprocess.STDOUT,
+            )
+            _wait(
+                ready,
+                timeout=BOOT_TIMEOUT_S,
+                what="arbora readiness after restart",
+                logs=gos_logs,
+            )
+
         booted = {
             "diagnostics": diagnostics,
             "restart_engine": restart_engine,
+            "restart_arbora": restart_arbora,
             "socket_path": str(socket_path),
             "secret": secret,
             "base_url": base_url,

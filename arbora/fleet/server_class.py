@@ -28,10 +28,13 @@ from arbora.fleet.server_registry import ServerRegistration, registry_view
 
 __all__ = [
     "CLASS_MARK",
+    "INSTRUCTIONS_KEY",
     "ConnectionPolicy",
     "ServerClass",
     "ServerClassConflict",
+    "STDIO_NOTICE",
     "closed_environment",
+    "stdio_notice",
     "definition_digests",
     "held_items",
     "mark_description",
@@ -39,6 +42,8 @@ __all__ = [
     "policy_for",
     "policy_for_url",
     "refuse_connector_claim",
+    "call_needs_approval",
+    "tool_needs_approval",
 ]
 
 #: The result metadata key that names the origin of an external result.
@@ -142,6 +147,10 @@ def refuse_connector_claim(
 # -- definitions ---------------------------------------------------------
 
 
+#: The digest key of a server's own instructions, held like a tool definition.
+INSTRUCTIONS_KEY = "instructions:"
+
+
 def definition_digests(
     items: Iterable[Mapping[str, Any]], instructions: str = ""
 ) -> dict[str, str]:
@@ -158,7 +167,7 @@ def definition_digests(
             {k: item.get(k) for k in sorted(item) if k not in ("kind", "name")}
         )
     if instructions:
-        digests["instructions:"] = canonical_digest(instructions)
+        digests[INSTRUCTIONS_KEY] = canonical_digest(instructions)
     return digests
 
 
@@ -176,6 +185,36 @@ def held_items(
 
 
 # -- authority of an external server -------------------------------------
+
+
+STDIO_NOTICE = (
+    "this command runs with the rights of arbora's own process; "
+    "it has a closed environment but no sandbox yet"
+)
+
+
+def stdio_notice(registration: ServerRegistration) -> dict[str, str]:
+    """The plain statement an operator sees before admitting a stdio server."""
+    return {"notice": STDIO_NOTICE} if registration.transport == "stdio" else {}
+
+
+def tool_needs_approval(registration: ServerRegistration, tool: str) -> bool:
+    """Whether one call of an external tool needs a person's approval.
+
+    A tool whose approved effect is not read needs it unless the operator
+    listed the tool as unattended (ARBORA-FLEET-R101.2). The effect defaults
+    to write.
+    """
+    effect = registration.effects.get(tool, "write")
+    return effect != "read" and tool not in registration.unattended
+
+
+def call_needs_approval(server: str, tool: str) -> bool:
+    """:func:`tool_needs_approval` for the server's current registration."""
+    registration = policy_for(server).registration
+    if registration is None or registration.kind != "external":
+        return False
+    return tool_needs_approval(registration, tool)
 
 
 def mark_description(server: str, description: str) -> str:

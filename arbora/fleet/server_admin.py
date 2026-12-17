@@ -11,6 +11,7 @@ server concerned, with no restart.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -18,7 +19,7 @@ from pydantic import ValidationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.fleet.catalog_sources import external_definitions
-from arbora.fleet.server_class import ServerClassConflict
+from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
     RegistryRefused,
     ServerRegistration,
@@ -27,6 +28,9 @@ from arbora.fleet.server_registry import (
 
 __all__ = ["ServerAdmin", "admit_call", "install_server_admin", "server_admin"]
 
+_EFFECTS = frozenset({"read", "write", "destructive", "admin"})
+#: Only these effects may run without a person's approval; a destructive or admin tool never.
+_UNATTENDED_EFFECTS = frozenset({"read", "write"})
 _FIELDS = (
     "transport",
     "url",
@@ -38,6 +42,8 @@ _FIELDS = (
 )
 
 _installed: ServerAdmin | None = None
+
+logger = logging.getLogger("arbora.fleet.server_admin")
 
 
 def install_server_admin(admin: ServerAdmin | None) -> None:
@@ -112,7 +118,21 @@ class ServerAdmin:
             self._registry.register, registration, actor=_actor(caller)
         )
         await self._apply(created)
+        await self._look_at(created)
         return self._report(created)
+
+    async def _look_at(self, registration: ServerRegistration) -> None:
+        """Read what a pending server serves now, so the operator sees its digest.
+
+        The probe sends no arbora credential. An unreachable server is listed
+        without a digest and never fails the registration (rule 6).
+        """
+        if registration.kind != "pending" or registration.desired != "enabled":
+            return
+        try:
+            await self._mux.probe_server(registration.name, force=True)
+        except (OSError, TimeoutError, RuntimeError):
+            logger.warning("first look at %s failed", registration.name, exc_info=True)
 
     async def update(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         changes = {k: params[k] for k in _FIELDS if params.get(k) is not None}
@@ -122,6 +142,7 @@ class ServerAdmin:
             self._registry.update, params["name"], changes, actor=_actor(caller)
         )
         await self._apply(updated)
+        await self._look_at(updated)
         return self._report(updated)
 
     async def set_desired(
@@ -177,17 +198,30 @@ class ServerAdmin:
             "revision": registration.revision,
             "transport": registration.transport,
             "auth": registration.auth.kind,
+            **stdio_notice(registration),
         }
         if registration.kind == "pending":
             info = self._mux._probe_cache.get(registration.name) or {}
-            if info and not info.get("error"):
-                _, digests = external_definitions(registration.name, info)
+            digests = dict(info.get("definition_digests") or {})
+            if digests:
                 report["admit"] = admit_call(
                     registration.name, definitions_digest(digests)
                 )
             else:
                 report["admit"] = admit_call(registration.name, "<probe first>")
         return report
+
+
+def _check_effects(
+    effects: Mapping[str, str], unattended: tuple[str, ...], name: str
+) -> None:
+    """Effects must be known, and only a read or write tool may run unattended."""
+    if not set(effects.values()) <= _EFFECTS:
+        raise RegistryRefused("REGISTRATION_INVALID", "effect is invalid")
+    if any(
+        effects.get(tool, "write") not in _UNATTENDED_EFFECTS for tool in unattended
+    ):
+        raise RegistryRefused("UNATTENDED_NOT_ALLOWED", name)
 
 
 def _approval(
@@ -201,6 +235,7 @@ def _approval(
     unattended = tuple(params.get("unattended") or ())
     if not (set(effects) <= tools and set(unattended) <= tools):
         raise RegistryRefused("TOOL_UNKNOWN", name)
+    _check_effects(effects, unattended, name)
     return effects, unattended
 
 

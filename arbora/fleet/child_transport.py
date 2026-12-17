@@ -285,6 +285,7 @@ class ChildTransport:
         self._handshake_listener: _typing.Callable[..., None] | None = None
         #: The typed refusal code of each child the gate last refused.
         self.release_refusals: dict[str, str] = {}
+        self._instructions: dict[str, str] = {}
 
     def _admit_runtime_policy_tools(
         self,
@@ -1090,6 +1091,21 @@ class ChildTransport:
             raise
         self.release_refusals.pop(server_name, None)
 
+    def _note_instructions(self, server_name: str, initialized: _typing.Any) -> None:
+        """Keep the instructions a server named in its ``initialize`` result."""
+        self._instructions[server_name] = str(
+            getattr(initialized, "instructions", None) or ""
+        )
+
+    def instruction_fields(self, server_name: str) -> dict[str, str]:
+        """``{"instructions": text}`` for a server that gave some; empty otherwise.
+
+        The text is never composed into a prompt. It exists so its digest can
+        hold the server when it changes (ARBORA-FLEET-R101.3).
+        """
+        text = self._instructions.get(server_name, "")
+        return {"instructions": text} if text else {}
+
     def set_handshake_listener(
         self, listener: _typing.Callable[..., None] | None
     ) -> None:
@@ -1239,7 +1255,12 @@ class ChildTransport:
         # (for example, a Python MCP child importing from a WSL-mounted volume).
         # Keep the handshake bounded, but honor the same per-child connect
         # budget rather than imposing a second, hidden fixed ceiling.
-        await asyncio.wait_for(session.initialize(), timeout=initialization_timeout)
+        self._note_instructions(
+            server_name,
+            await asyncio.wait_for(
+                session.initialize(), timeout=initialization_timeout
+            ),
+        )
         # Before any tool list or call: a connector passes the release gate; any
         # other server must not claim to be one.
         await self._admit_release(server_name, session, policy)
