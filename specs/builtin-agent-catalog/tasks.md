@@ -24,3 +24,40 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T017 [P] [US4] ARBORA-BUILTIN-R014 Author the `evolution-steward` catalog record and prompt document and prove its operations, sections and boundaries.
 - [ ] T018 [P] [US4] ARBORA-BUILTIN-R015 Author the `access-steward` catalog record and prompt document and prove its operations, sections and boundaries.
 - [ ] T019 [P] [US4] ARBORA-BUILTIN-R016 Author the `code-cartographer` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T020 [P] [US4] ARBORA-BUILTIN-R021 Fleet Ops agent: usage and health guardian.
+- [ ] T021 [P] [US4] ARBORA-BUILTIN-R022 Chief of Staff agent: one front door.
+- [ ] T022 [P] [US4] ARBORA-BUILTIN-R023 Forge agent: agent builder.
+- [ ] T023 [P] [US4] ARBORA-BUILTIN-R024 Context Steward agent: memory and privacy guard.
+- [ ] T024 [P] [US4] ARBORA-BUILTIN-R025 Rebuild Kit agent: config backup and restore.
+- [ ] T025 [P] [US4] ARBORA-BUILTIN-R026 Deal & Price Scout.
+- [ ] T026 [P] [US4] ARBORA-BUILTIN-R027 Radar agent: news and topic briefing.
+- [ ] T027 [P] [US4] ARBORA-BUILTIN-R028 Privacy Guardian.
+- [ ] T028 [P] [US4] ARBORA-BUILTIN-R029 Inbox & Message Triage.
+- [ ] T029 [P] [US4] ARBORA-BUILTIN-R030 Research Analyst.
+- [ ] T030 [P] [US4] ARBORA-BUILTIN-R031 Studio agent: visual, video, 3D and content.
+- [ ] T031 [P] [US4] ARBORA-BUILTIN-R032 Dev Copilot.
+- [ ] T032 [P] [US4] ARBORA-BUILTIN-R033 Job Scout & Career Ops.
+- [ ] T033 [P] [US4] ARBORA-BUILTIN-R034 Legal, Claims & Benefits Counsel.
+- [ ] T034 [P] [US4] ARBORA-BUILTIN-R035 Money Sentinel.
+- [ ] T035 [P] [US4] ARBORA-BUILTIN-R036 Life Admin & Household.
+- [ ] T036 [P] [US4] ARBORA-BUILTIN-R037 Seller & Growth.
+- [ ] T037 [P] [US4] ARBORA-BUILTIN-R040 Health & Fitness Coach template.
+- [ ] T038 [P] [US4] ARBORA-BUILTIN-R041 Language Tutor template.
+- [ ] T039 [P] [US4] ARBORA-BUILTIN-R042 Math Tutor template.
+- [ ] T040 [P] [US4] ARBORA-BUILTIN-R043 Scripture Guide template.
+- [ ] T041 [P] [US4] ARBORA-BUILTIN-R044 Daily Devotional template.
+- [ ] T042 [P] [US4] ARBORA-BUILTIN-R045 Fishing Conditions Buddy template.
+- [ ] T043 [P] [US4] ARBORA-BUILTIN-R046 Game Night Host template.
+- [ ] T044 [P] [US4] ARBORA-BUILTIN-R047 Voice Clone Studio template.
+- [ ] T045 [P] [US4] ARBORA-BUILTIN-R048 Deepfake & Voice-Clone Defense template.
+- [ ] T046 [P] [US4] ARBORA-BUILTIN-R049 Media Wiki Keeper template.
+- [ ] T047 [P] [US4] ARBORA-BUILTIN-R050 Settlement & Payout Finder template.
+- [ ] T048 [P] [US4] ARBORA-BUILTIN-R051 Benefits Navigator template.
+- [ ] T049 [P] [US4] ARBORA-BUILTIN-R052 Auto Claim Helper template.
+- [ ] T050 [P] [US4] ARBORA-BUILTIN-R053 Bill Advocate template.
+- [ ] T051 [P] [US4] ARBORA-BUILTIN-R054 Civic & Utility Reporter template.
+- [ ] T052 [P] [US4] ARBORA-BUILTIN-R055 Family Meal Planner template.
+- [ ] T053 [P] [US4] ARBORA-BUILTIN-R056 Travel Concierge template.
+- [ ] T054 [P] [US4] ARBORA-BUILTIN-R057 Resume Builder template.
+- [ ] T055 [P] [US4] ARBORA-BUILTIN-R058 Small Business Bookkeeper template.
+- [ ] T056 [P] [US4] ARBORA-BUILTIN-R059 Devil's Advocate template.
