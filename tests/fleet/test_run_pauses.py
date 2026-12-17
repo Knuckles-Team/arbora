@@ -56,11 +56,11 @@ class DurableStore(WorkItemStore):
 
     def cancel(self, **kw):
         self._row(kw["work_item_id"])["status"] = "cancelled"
-        return {"status": "cancelled"}
+        return {"outcome": "cancelled"}
 
     def commit_result(self, **kw):
         self._row(kw["work_item_id"])["status"] = kw["outcome"]
-        return {"status": kw["outcome"]}
+        return {"outcome": kw["outcome"]}
 
 
 def _run(item_id: str = "w1") -> Any:
@@ -202,10 +202,10 @@ async def test_a_run_reclaimed_after_its_lease_expired_stays_paused(store) -> No
 def test_a_commit_the_fence_refuses_leaves_the_pause_of_the_live_holder(store) -> None:
     class Fenced(DurableStore):
         def commit_result(self, **kw):
-            return {"status": "fenced"}
+            return {"outcome": "fenced"}
 
         def cancel(self, **kw):
-            return {"status": "refused"}
+            return {"outcome": "refused"}
 
     fenced = Fenced([_item("w1", "alice", "running")])
     engine = _engine(fenced)

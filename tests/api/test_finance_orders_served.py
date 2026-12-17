@@ -104,7 +104,6 @@ async def test_an_absent_unpromoted_or_foreign_proposal_answers_alike(
 def _published(monkeypatch: pytest.MonkeyPatch) -> None:
     import medulla.generated as generated
 
-    monkeypatch.setattr(finance_orders, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",

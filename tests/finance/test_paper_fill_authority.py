@@ -27,7 +27,6 @@ from tests.finance import _venue_declared as venue
 from tests.finance._receipt_engine import ReceiptMachine
 from tests.finance.test_schedule_host_served import (  # noqa: F401
     Engine,
-    _engine_declares_the_grant_check,
     schedule,
 )
 
