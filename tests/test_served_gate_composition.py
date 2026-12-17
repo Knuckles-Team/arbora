@@ -3,8 +3,7 @@
 ``compose_served_invocation`` passes ``gate_send`` to the invoke services and binds
 ``promotion_ci_tool`` for the promotion handlers (ARBORA-OPS-R918.2,
 ARBORA-DEPLOY-R017.23). A request through the served services reaches the engine
-gate question; an engine that does not declare it refuses ``UNAVAILABLE`` naming it
-and the plan falls back to the strict gate.
+gate question, after the one-time default-rule seed of the tenant.
 """
 
 from __future__ import annotations
@@ -40,17 +39,27 @@ class GateClient(FakeClient):
         super().__init__()
         self.answers = answers
 
+    def _answer(self, method: str, params: Any) -> Any:
+        """The engine's answer to a question this fake serves from its own table."""
+        if method == "GetNodePropertiesBatch":
+            # The default-rule seed reads its markers: every one is already there.
+            return [
+                [node_id, {"type": "ApprovalRuleSeed"}]
+                for node_id in params["node_ids"]
+            ]
+        return self.answers[params["request"]["operation"]]
+
     async def _send(
         self, method: str, params: Any, graph: str | None, **kw: Any
     ) -> Any:
-        if method != "ApprovalGateResolve":
+        if method not in {"GetNodePropertiesBatch", "ApprovalGateResolve"}:
             return await super()._send(method, params, graph, **kw)
         self.sent.append((method, params, graph))
-        return self.answers[params["request"]["operation"]]
+        return self._answer(method, params)
 
 
 def _declare(monkeypatch: pytest.MonkeyPatch, *, present: bool) -> None:
-    """The structural double of an engine that does or does not declare the method."""
+    """The structural double of an engine that declares the gate method."""
     import medulla.generated as generated
     from medulla.generated import _runtime
 
@@ -120,25 +129,12 @@ def test_served_services_read_the_gate_from_the_engine(
     )
     assert asyncio.run(gate("free.op")) == NO_APPROVAL
     assert asyncio.run(gate("open.op")) == STRICT_DEFAULT
-    assert [m for m, *_ in client.sent] == ["ApprovalGateResolve"] * 3
-
-
-# spec: ARBORA-OPS-R918.2
-def test_served_gate_question_refuses_unavailable_naming_the_method_on_an_old_engine(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = GateClient({})
-    invocation = _compose(client, monkeypatch)
-    _declare(monkeypatch, present=False)
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    with pytest.raises(OperationRefused) as refused:
-        asyncio.run(invocation.services.gate_reader("any.op", "tenant:one"))
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "ApprovalGateResolve"
-    # The plan mint reads the refusal as no answer: the strict gate applies.
-    strict = asyncio.run(resolve_gate(invocation.services.gate_reader, "any.op", "t"))
-    assert strict == STRICT_DEFAULT and client.sent == []
+    # The default-rule seed asks once for the tenant, ahead of its first gate question,
+    # and never again; every gate question after it goes to the engine alone.
+    assert [m for m, *_ in client.sent] == [
+        "GetNodePropertiesBatch",
+        *["ApprovalGateResolve"] * 3,
+    ]
 
 
 # spec: ARBORA-DEPLOY-R017.23

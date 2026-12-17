@@ -115,10 +115,15 @@ def weakens(
         return existing.two_person
     if set(existing.approver_roles) != {role}:
         return True
-    if gate_class in GATE_CLASSES and existing.gate_class in GATE_CLASSES:
-        if GATE_CLASSES.index(gate_class) > GATE_CLASSES.index(existing.gate_class):  # type: ignore[arg-type]
-            return True
+    if _looser_class(gate_class, existing.gate_class):
+        return True
     return expiry_ms is not None and expiry_ms > existing.expires_in_ms
+
+
+def _looser_class(new: str | None, held: str) -> bool:
+    """Whether ``new`` is a less strict gate class than ``held`` (the closed list, strictest first)."""
+    order = [str(name) for name in GATE_CLASSES]
+    return new in order and held in order and order.index(new) > order.index(held)
 
 
 async def gate_subject(

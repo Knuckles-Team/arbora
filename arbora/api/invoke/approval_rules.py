@@ -20,6 +20,7 @@ table of its own: the rules are graph nodes the operator edits.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
@@ -208,24 +209,30 @@ def tenant_seeder(
     send: Callable[[str, dict[str, Any], str], Awaitable[Any]],
     operations: Iterable[Any],
 ) -> Callable[[str], Awaitable[None]]:
-    """``seed(tenant)``: seed a tenant the first time its gate is read, any tenant.
+    """``seed(tenant)``: seed a tenant once per process, the first time its gate is read.
 
     A tenant graph is created by whoever first uses the tenant, not by a start of this
-    process, so the seed cannot run only for the start-up tenant. A tenant whose seed
-    completed is remembered by this process; one that stopped is retried on the next read.
+    process, so the seed cannot run only for the start-up tenant. The seed is attempted
+    once per tenant: a seed that stops is logged as an error and not repeated before every
+    later gate question, so a failure never hides behind a retry loop and a gate question
+    never waits on the seed again. Without the seed the strict default gate applies; the
+    next start of this process retries it.
     """
     ops = tuple(operations)
-    complete: set[str] = set()
+    attempted: set[str] = set()
+    locks: dict[str, asyncio.Lock] = {}
 
     async def seed(tenant: str) -> None:
-        if tenant in complete:
+        if tenant in attempted:
             return
+        async with locks.setdefault(tenant, asyncio.Lock()):
+            if tenant in attempted:
+                return
+            attempted.add(tenant)
 
-        async def bound(method: str, params: dict[str, Any]) -> Any:
-            return await send(method, params, tenant)
+            async def bound(method: str, params: dict[str, Any]) -> Any:
+                return await send(method, params, tenant)
 
-        outcome = await seed_default_rules(bound, tenant, ops)
-        if outcome["seeded"]:
-            complete.add(tenant)
+            await seed_default_rules(bound, tenant, ops)
 
     return seed
