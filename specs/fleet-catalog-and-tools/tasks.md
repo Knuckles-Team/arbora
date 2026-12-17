@@ -587,3 +587,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T316 [US1] ARBORA-FLEET-R098 Skill graphs become a catalog kind served from the engine's skill rows. Size: M, 2 PRs, 8 hours.
 - [ ] T317 ARBORA-FLEET-R041.20.1 The production passes wire the renewing host's authority into the pass: lease-backed renewing hook beside `ProcessAuthority`, wired at the one-shot and warm-up construction sites, bound to the three tests in test-spec.md.
 - [ ] T318 ARBORA-FLEET-R029.2 Prove the served tool table holds exactly the ToolSpec families, serve the RLM operation outside the table through act, and keep its declared external-dependency citation outside the ToolSpec universe, bound to the tests in test-spec.md.
+- [ ] T341 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
+- [ ] T342 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.
+- [ ] T343 [US1] ARBORA-FLEET-R123 A refused release leaves the last good declaration; removal drops one connector only. Size: S, 1 PR, 3 hours.
+- [ ] T344 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
+- [ ] T345 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
