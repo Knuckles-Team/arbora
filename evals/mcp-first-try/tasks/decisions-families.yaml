@@ -35,6 +35,33 @@ tasks:
     op: approvals.list
     params_match: {}
   budget: 3
+- id: approvals-receipt
+  area: decisions
+  family: approvals.receipt
+  prompt: 'Issue the confirmation receipt of an approved proposed write, or spend it before the write runs. For example: spend the receipt of this approved order.'
+  expect:
+    kind: op_call
+    op: approvals.receipt.spend
+    params_match: {}
+  budget: 4
+- id: approvals-rules
+  area: decisions
+  family: approvals.rules
+  prompt: 'Set or remove the approval rule of one operation. For example: require two approvers for this operation.'
+  expect:
+    kind: op_call
+    op: approvals.rules.set
+    params_match: {}
+  budget: 4
+- id: approvals-step
+  area: decisions
+  family: approvals.step
+  prompt: 'Admit one step of a playbook run, or report its outcome. For example: admit the next step of this playbook run.'
+  expect:
+    kind: op_call
+    op: approvals.step.admit
+    params_match: {}
+  budget: 4
 - id: decide-commit
   area: decisions
   family: decide.commit
