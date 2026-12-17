@@ -686,8 +686,7 @@ def _do_booted_stack(
             "MEDULLA_REQUIRE_OIDC": "false",
             "MEDULLA_SECURITY_STATE_DIR": str(root / "security"),
             # Arbora imports its own semantic packs as its process principal.
-            "MEDULLA_CONNECTOR_PACK_IMPORTERS": "*=principal:sha256:"
-            + hashlib.sha256(PROCESS_SUBJECT.encode()).hexdigest(),
+            "MEDULLA_CONNECTOR_PACK_IMPORTERS": f"*={PROCESS_SUBJECT}",
             "MEDULLA_SIGNER_KEYS_JSON": json.dumps(
                 {
                     PROCESS_SUBJECT: {
@@ -1851,13 +1850,24 @@ def test_a2a_answers_a_rejected_bearer_with_401(stack: dict[str, Any]) -> None:
     assert send.json()["error"]["message"] == "A2A authority refused"
 
 
-@pytest.mark.spec("ARBORA-OPS-R001")
-def test_message_stream_refuses_as_unsupported(stack: dict[str, Any]) -> None:
+@pytest.mark.spec("ARBORA-A2A-R014", "ARBORA-A2A-R001.4.1")
+def test_message_stream_serves_the_run_as_an_event_stream(
+    stack: dict[str, Any],
+) -> None:
+    """The card advertises streaming because the event log is wired (A2A-R014)."""
     response = _a2a(
         stack, "message/stream", {"message": _boot_message("hi")}, stack["token"]
     )
-    assert response.status_code == 501, response.text
-    assert response.json()["error"]["code"] == -32010
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert events, response.text
+    assert events[0]["result"]["kind"] == "task"
+    assert all("error" not in event for event in events), response.text
 
 
 @pytest.mark.spec("ARBORA-OPS-R001")

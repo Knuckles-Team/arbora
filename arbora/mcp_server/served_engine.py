@@ -65,6 +65,13 @@ def _session_context(session: Any) -> Any:
     )
 
 
+def _door_provider(
+    door: Callable[[], Any] | None, process: Callable[[], Any]
+) -> Callable[[], Any]:
+    """The provider of the door's own session; the process session when none."""
+    return process if door is None else door
+
+
 def _ambient_session(process_session: Callable[[], Any] = no_process_session) -> Any:
     """The request's verified session, else the stdio process session."""
     from arbora.security.session import SessionRequiredError, current_session
@@ -352,10 +359,15 @@ class ServedEngine:
     """The served process's engine handle over the one EG client pool."""
 
     def __init__(
-        self, pool: Any, process_session: Callable[[], Any] = no_process_session
+        self,
+        pool: Any,
+        process_session: Callable[[], Any] = no_process_session,
+        door_session: Callable[[], Any] | None = None,
     ) -> None:
         self.pool = pool
         self.process_session = process_session
+        #: The door's own session for its scoped reads; the process session when none.
+        self.door_session = _door_provider(door_session, process_session)
         self.graph_compute = _GraphCompute(pool, process_session)
 
     @property
@@ -394,7 +406,7 @@ class ServedEngine:
         with the tenant of the caller's verified session
         (ARBORA-OPS-R021.4.5.1.2.1).
         """
-        return _ProcessReadClient(self.pool, str(graph), self.process_session)
+        return _ProcessReadClient(self.pool, str(graph), self.door_session)
 
     @property
     def _work_item_engine(self) -> Any:
@@ -635,6 +647,7 @@ class EngineHandles:
         "_pool",
         "_pool_factory",
         "_process_session",
+        "_door_session",
         "attachments",
     )
 
@@ -644,9 +657,11 @@ class EngineHandles:
         process_session: Callable[[], Any] = no_process_session,
         *,
         config: RuntimeConfig,
+        door_session: Callable[[], Any] | None = None,
     ) -> None:
         self._lock = threading.Lock()
         self._process_session = process_session
+        self._door_session = door_session
         self._pool: Any = None
         self._engine: ServedEngine | None = None
         #: The local engines this host started or attached to.
@@ -665,7 +680,9 @@ class EngineHandles:
         pool = self.pool()
         with self._lock:
             if self._engine is None or self._engine.pool is not pool:
-                self._engine = ServedEngine(pool, self._process_session)
+                self._engine = ServedEngine(
+                    pool, self._process_session, self._door_session
+                )
             return self._engine
 
     def reset(self) -> None:

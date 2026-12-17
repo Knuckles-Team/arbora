@@ -436,7 +436,9 @@ async def _build(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         mode = "live"
     records, built = build_machines(str(context.caller.tenant), yaml, bundle)
     writer = context.services.get("inventory_ingest") or InventoryIngestWriter(
-        context.client, context.services.get("fleet_declarations")
+        context.client,
+        context.services.get("fleet_declarations"),
+        str(context.caller.tenant),
     )
     written = await writer.write(records)
     observed = await writer.write_observations(
