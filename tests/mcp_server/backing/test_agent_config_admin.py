@@ -43,7 +43,8 @@ def test_describe_reports_docstring_type_default_current_and_alias():
     assert field["key"] == "MCP_ALWAYS_LOAD"
     assert field["field"] == "mcp_always_load"
     assert field["type"] == "list"
-    assert "tunnel-manager-mcp" in field["default"]
+    # No server is eager by default: an operator names them, arbora names none.
+    assert field["default"] == []
     # The description is the field's OWN attribute docstring, not a second
     # hand-maintained table that could silently disagree with the model.
     assert "find_tools" in (field["description"] or "")
@@ -168,7 +169,7 @@ def test_diff_shows_only_fields_that_differ_from_their_default(monkeypatch):
 
     assert [e["key"] for e in result["changed"]] == ["MCP_ALWAYS_LOAD"]
     assert result["changed"][0]["effective"] == ["only-this-one-mcp"]
-    assert "container-manager-mcp" in result["changed"][0]["default"]
+    assert result["changed"][0]["default"] == []
 
 
 # --------------------------------------------------------------------------- #

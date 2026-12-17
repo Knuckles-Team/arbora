@@ -170,3 +170,18 @@ def test_platform_discovery_is_scanned_once_per_process_not_per_read(
         assert scans == 1
     finally:
         env._installed_backends.cache_clear()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R122")
+def test_a_connector_url_family_reads_by_prefix_shape_and_refuses_other_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.core.environment import read_env
+    from arbora.core.environment_manifest import EnvironmentRefusal
+
+    monkeypatch.setenv("FIXTURE_SERVICE_URL", "https://fixture.example.test")
+    assert read_env("FIXTURE_SERVICE_URL") == "https://fixture.example.test"
+    assert read_env("FIXTURE_UNSET_URL") == ""
+    for name in ("fixture_service_URL", "FIXTURE-SERVICE_URL", "NOT_DECLARED_ANYWHERE"):
+        with pytest.raises(EnvironmentRefusal):
+            read_env(name)
