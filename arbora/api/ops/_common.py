@@ -12,12 +12,13 @@ Behavior is unchanged: a module imports these instead of repeating them.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, create_model
 
+from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.registry import (
     AuditClass,
@@ -31,6 +32,7 @@ from arbora.api.registry import (
     Surface,
     Verb,
 )
+from arbora.core.capability_binding import Binding
 
 
 class Params(BaseModel):
@@ -218,20 +220,24 @@ class FleetCaller:
             )
         return decision
 
-    async def server_present(self, server: str) -> bool:
-        """Whether ``server`` is in the fleet catalog the caller may discover."""
-        gateway = self.context.services.get("fleet_gateway")
-        if gateway is None:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "fleet gateway is not bound"}
-            )
-        try:
-            catalog = await gateway.catalog(
-                self.context.caller, server=server, include_tools=False
-            )
-        except LookupError:
-            return False
-        return bool(catalog)
+    async def providers(
+        self, capability: str, *, exclude: Sequence[str] = ()
+    ) -> list[Binding]:
+        """The admitted providers of ``capability``, best first (ARBORA-FLEET-R121)."""
+        return await capability_providers(self.context, capability, exclude=exclude)
+
+    async def call_capability(
+        self,
+        capability: str,
+        arguments: Mapping[str, Any],
+        *,
+        exclude: Sequence[str] = (),
+    ) -> tuple[Binding, Any]:
+        """Call the best provider of ``capability``; its binding comes back with the result."""
+        binding = (await self.providers(capability, exclude=exclude))[0]
+        return binding, await self.call(
+            binding.server, binding.tool, binding.call_arguments(arguments)
+        )
 
     async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
         decision = await self.decision(server, tool, arguments)

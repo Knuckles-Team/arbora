@@ -13,6 +13,11 @@ from pydantic import Field
 
 from arbora.api.domain.mcp_server.backing.context_helpers import run_coro as _run_coro
 from arbora.api.errors import not_served
+from arbora.core.capability_binding import (
+    Binding,
+    CapabilityBinder,
+    CapabilityUnavailable,
+)
 from arbora.fleet_tool_call import call_fleet_tool, run_coroutine
 from arbora.mcp_server import runtime
 from arbora.mcp_server.backing.tools._surface_selection import (
@@ -66,26 +71,23 @@ _MINING_ACTION_ALIASES: Mapping[str, str] = MappingProxyType(
 
 
 # ══════════════════════════════════════════════════════════════════
-# graph_mine_deep — Phase-6 heavy-dep delegation to data-science-mcp
+# graph_mine_deep — Phase-6 heavy-dep delegation to the deep-training provider
 # ══════════════════════════════════════════════════════════════════
 # CONCEPT:MERISTEM-KG.mining.dsm-forecast-delegation — the data-mining plan's Phase 6: the engine
 # core stays pure-Rust (never torch/GPU); the deep-learning / heavy-Python family
 # (LSTM/RNN sequence forecasting, MLP/deep classifiers, autoencoders, an XGBoost-
-# family boosting classifier) is ORCHESTRATED over MCP to ``agents/data-science-mcp``
-# — this module ships features out, that service trains/infers, and the result
+# family boosting classifier) is ORCHESTRATED over MCP to whichever admitted connector
+# declares the ``mining.deep_train_predict`` capability (ARBORA-FLEET-R121) — this
+# module ships features out, that service trains/infers, and the result
 # folds back into the KG as typed nodes (CONCEPT:MERISTEM-KG.mining.foldback-typed-nodes). Word/text
 # embeddings are deliberately NOT re-homed here — they already live on the remote
 # vLLM embedder (``core/embedding_utilities``); the 'embed' action below embeds
 # arbitrary NUMERIC feature rows via a small neural autoencoder, a distinct
 # capability from text embedding.
-_DSM_SERVER_NAME = "data-science-mcp"
+_DEEP_CAPABILITY = "mining.deep_train_predict"
 
 
-_DSM_TOOL_NAME = "deep_train_predict"
-
-
-#: One delegated ``graph_mine_deep`` action → the data-science-mcp
-#: ``deep_train_predict`` algo it maps to.
+#: One delegated ``graph_mine_deep`` action → the provider's algo it maps to.
 _DEEP_ALGO_BY_ACTION: Mapping[str, str] = MappingProxyType(
     {
         "deep_forecast": "lstm_forecast",
@@ -178,7 +180,7 @@ def _gather_kg_feature_rows(
 
     Runs one read-only Cypher projection through the existing ``graph_query`` tool
     (compute-near-data — no bespoke second engine client) and returns
-    ``(node_ids, rows)`` so a caller can ship ``rows`` to data-science-mcp and fold
+    ``(node_ids, rows)`` so a caller can ship ``rows`` to the deep-training provider and fold
     the result back onto the SAME ``node_ids`` (CONCEPT:MERISTEM-KG.mining.dsm-forecast-delegation).
 
     The three validations run in their original order — label, then fields, then
@@ -361,24 +363,54 @@ def _deep_action_or_error(action: str) -> tuple[str, str | None]:
     return normalized, None
 
 
-def _deep_unavailable(action: str, error: str) -> str:
+def _deep_unavailable(
+    action: str, error: str, provider: str | None, **details: Any
+) -> str:
     """The structured 'delegated but unavailable' payload — never a crash."""
     return json.dumps(
         {
             "surface": "mining_deep",
             "action": action,
-            "provider": _DSM_SERVER_NAME,
+            "provider": provider,
             "delegated": True,
             "available": False,
             "error": error,
+            **details,
         }
     )
 
 
+def _deep_provider(tools: ToolTable, action: str) -> tuple[Binding | None, str | None]:
+    """The admitted provider of deep training, or the typed unavailable payload."""
+    try:
+        return CapabilityBinder(tools.declarations).bind(_DEEP_CAPABILITY), None
+    except CapabilityUnavailable as unavailable:
+        return None, _deep_unavailable(
+            action,
+            str(unavailable),
+            None,
+            error_code=unavailable.code,
+            capability=_DEEP_CAPABILITY,
+            reason=unavailable.reason,
+            fix=unavailable.details["fix"],
+        )
+
+
+def _deep_delegate(
+    tools: ToolTable, action: str, tool_params: dict[str, Any], config: Any = None
+) -> tuple[Any, str, str | None]:
+    """``(raw, provider server, None)`` or ``(None, provider or "", error_json)``."""
+    binding, unavailable = _deep_provider(tools, action)
+    if binding is None:
+        return None, "", unavailable
+    raw, error = _deep_call_delegate(action, tool_params, binding, config)
+    return raw, binding.server, error
+
+
 def _deep_call_delegate(
-    action: str, tool_params: dict[str, Any], config: Any = None
+    action: str, tool_params: dict[str, Any], binding: Binding, config: Any = None
 ) -> tuple[Any, str | None]:
-    """Call data-science-mcp once, synchronously, and normalize its response.
+    """Call the deep-training provider once, synchronously, and normalize its response.
 
     Returns ``(raw_dict, None)`` or ``(None, error_json)``.
 
@@ -392,9 +424,9 @@ def _deep_call_delegate(
     try:
         raw = run_coroutine(
             call_fleet_tool(
-                server=_DSM_SERVER_NAME,
-                tool=_DSM_TOOL_NAME,
-                params=tool_params,
+                server=binding.server,
+                tool=binding.tool,
+                params=binding.call_arguments(tool_params),
                 params_style="args",
                 actor=current_actor_or_none(),
                 config=config,
@@ -419,12 +451,14 @@ def _deep_call_delegate(
     if not isinstance(raw, dict):
         return None, _deep_unavailable(
             action,
-            f"unexpected data-science-mcp response shape: {type(raw).__name__}",
+            f"unexpected {binding.server} response shape: {type(raw).__name__}",
+            binding.server,
         )
     if not raw.get("available", True):
         return None, _deep_unavailable(
             action,
-            raw.get("error", "data-science-mcp reported the algo unavailable"),
+            raw.get("error", f"{binding.server} reported the algo unavailable"),
+            binding.server,
         )
     return raw, None
 
@@ -436,6 +470,7 @@ def _deep_writeback(
     node_ids: list[str],
     series_id: str,
     graph: str,
+    provider: str,
 ) -> list[str]:
     """Materialize a delegated result as typed KG nodes.
 
@@ -446,14 +481,14 @@ def _deep_writeback(
     node_type = _DEEP_NODE_TYPE[action]
     algo = _DEEP_ALGO_BY_ACTION[action]
     if action == "deep_forecast":
-        props = {"provider": _DSM_SERVER_NAME, "algo": algo, **result}
+        props = {"provider": provider, "algo": algo, **result}
         node_id = _deep_write_node(tools, node_type, props, graph)
         if series_id:
             _deep_write_edge(tools, node_id, series_id, "FORECAST_OF", graph)
         return [node_id]
     written: list[str] = []
     for i, row in enumerate(result.get("rows") or []):
-        props = {"provider": _DSM_SERVER_NAME, "algo": algo, **row}
+        props = {"provider": provider, "algo": algo, **row}
         node_id = _deep_write_node(tools, node_type, props, graph)
         if i < len(node_ids):
             _deep_write_edge(tools, node_id, node_ids[i], "DEEP_RESULT_OF", graph)
@@ -736,7 +771,7 @@ def register_mining_tools(
         )
 
     # ══════════════════════════════════════════════════════════════════
-    # graph_mine_deep — Phase-6 heavy-dep delegation to data-science-mcp
+    # graph_mine_deep — Phase-6 heavy-dep delegation to the deep-training provider
     # (CONCEPT:MERISTEM-KG.mining.dsm-forecast-delegation)
     # ══════════════════════════════════════════════════════════════════
     @conditional_tool_decorator(
@@ -747,7 +782,7 @@ def register_mining_tools(
         description=(
             "CONCEPT:MERISTEM-KG.mining.dsm-forecast-delegation — the deep-learning / heavy-Python family the "
             "engine core deliberately does NOT implement (no torch/GPU in the "
-            "pure-Rust engine): this tool DISPATCHES to agents/data-science-mcp over "
+            "pure-Rust engine): this tool DISPATCHES to the fleet connector that declares mining.deep_train_predict over "
             "MCP (the fleet tool-call helper, same one 'fleet.write_record' "
             "uses) and folds the result back into the KG as typed nodes "
             "(CONCEPT:MERISTEM-KG.mining.foldback-typed-nodes). Actions: 'deep_forecast' (LSTM sequence "
@@ -764,12 +799,12 @@ def register_mining_tools(
             "gathered from the KG as a RowSet via one read-only Cypher projection "
             "(compute-near-data — the row-gathering read and the delegated call are "
             "the only two round trips). writeback=true materializes the result as "
-            "typed nodes tagged provider='data-science-mcp': ':Forecast' (deep_forecast, "
+            "typed nodes tagged provider=<the declaring connector>: ':Forecast' (deep_forecast, "
             "linked FORECAST_OF a 'series_id' node when given), ':Classification' "
             "(deep_classify/xgboost), ':Anomaly' (autoencoder_anomaly), ':Embedding' "
             "(embed) — each row-level node linked DEEP_RESULT_OF its source node when "
             "a 'source' was used. Degrades cleanly (never crashes) when "
-            "data-science-mcp is unreachable or its [training] extra (torch) is not "
+            "the deep-training provider is unreachable or its [training] extra (torch) is not "
             "installed: returns {available:false, error:...}. "
             "REST twins: POST /api/mining/deep/{deep_forecast,deep_classify,"
             "autoencoder_anomaly,xgboost,embed} (same _execute_tool core)."
@@ -779,7 +814,6 @@ def register_mining_tools(
             "engine",
             "mining",
             "deep-learning",
-            "data-science-mcp",
             "delegation",
         ],
     )
@@ -805,7 +839,7 @@ def register_mining_tools(
             default="", description="Target graph (empty ⇒ deployment default)."
         ),
     ) -> str:
-        """Thin delegation adapter: ship features to data-science-mcp, fold predictions back (CONCEPT:MERISTEM-KG.mining.dsm-forecast-delegation)."""
+        """Thin delegation adapter: ship features to the deep-training provider, fold predictions back (CONCEPT:MERISTEM-KG.mining.dsm-forecast-delegation)."""
         action, rejection = _deep_action_or_error(action)
         if rejection is not None:
             return rejection
@@ -828,13 +862,15 @@ def register_mining_tools(
             )
             return _surface_error(exc, surface="mining_deep", action=action)
 
-        raw, delegate_error = _deep_call_delegate(action, tool_params, config)
+        raw, provider, delegate_error = _deep_delegate(
+            tools, action, tool_params, config
+        )
         if delegate_error is not None:
             return delegate_error
 
         result = raw.get("result") or {}
         written = (
-            _deep_writeback(tools, action, result, node_ids, series_id, graph)
+            _deep_writeback(tools, action, result, node_ids, series_id, graph, provider)
             if writeback
             else []
         )
@@ -842,7 +878,7 @@ def register_mining_tools(
             {
                 "surface": "mining_deep",
                 "action": action,
-                "provider": _DSM_SERVER_NAME,
+                "provider": provider,
                 "delegated": True,
                 "available": True,
                 "result": result,

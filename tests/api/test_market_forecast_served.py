@@ -10,6 +10,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import market_detail as detail
 from arbora.pin_lag import scion_sdk as pin
+from tests.finance import _venue_declared as venue
 
 NO_OP: Any = None
 PARAMS = {
@@ -83,7 +84,7 @@ async def test_sample_is_stored_with_probabilistic_flag(
     monkeypatch.setattr(detail, "engine_send", engine)
     monkeypatch.setattr(detail, "invoke_registered", fleet)
     monkeypatch.setattr(detail, "guard", lambda *_a, **_k: None)
-    context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"))
+    context = venue.context(SimpleNamespace(tenant="tenant:one"))
     out = (await detail.handle_market_forecast_sample(context, PARAMS, NO_OP))["value"]
     # The caller gets the stored digest and the flag, never a raw sample.
     assert out == {"record_digest": "sha256:" + "a" * 64, "probabilistic": True}
@@ -98,7 +99,10 @@ async def test_sample_is_stored_with_probabilistic_flag(
             },
         )
     ]
-    assert called[0][0] == "fleet.call" and called[0][1]["tool"] == detail.FORECAST_TOOL
+    assert (
+        called[0][0] == "fleet.call"
+        and called[0][1]["tool"] == "emerald_forecast_sample"
+    )
 
 
 @pytest.mark.asyncio

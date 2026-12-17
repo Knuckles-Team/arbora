@@ -23,6 +23,7 @@ from arbora.api.ops import finance
 from arbora.api.ops.registry_factory import get_registry
 from arbora.finance.paper_door import LatePaperDoor
 from arbora.finance.schedule_host import EngineFinanceScheduleHost, schedule_node_id
+from tests.finance import _venue_declared as venue
 from tests.finance._receipt_engine import ReceiptMachine
 from tests.finance.test_schedule_host_served import (  # noqa: F401
     Engine,
@@ -86,7 +87,7 @@ def _services(check: Any) -> Any:
 
     class Runtime:
         service_scopes = executor_scopes
-        bindings: dict[str, Any] = {}
+        bindings: dict[str, Any] = {"fleet_declarations": venue.declarations()}
 
         @asynccontextmanager
         async def as_service(self, tenant: str, *, required_scopes: Any) -> Any:

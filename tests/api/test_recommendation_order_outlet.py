@@ -16,13 +16,15 @@ from typing import Any
 import pytest
 
 from arbora.api.domain.finance.order_outlet import (
-    ORDERS_TOOL,
-    VENUE_SERVER,
     OrderOutletClosed,
     guard_child_call,
     paper_order_scope,
 )
 from arbora.api.invoke.pipeline import OperationRefused
+
+#: Test data: the venue connector as a fixture declares it.
+VENUE_SERVER = "emerald-exchange"
+ORDERS_TOOL = "emerald_orders"
 from arbora.api.ops import finance
 from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.registry_factory import get_registry
@@ -36,7 +38,8 @@ ROOT = Path(__file__).resolve().parents[2] / "arbora"
 VENUE_ORDER_TOOL_MODULES = {
     "api/ops/finance.py": "the paper submit (paper mode only) and the shared venue call",
     "finance/wallet_port.py": "cancel of an open order; places nothing",
-    "api/domain/finance/order_outlet.py": "the outlet guard that admits only those two",
+    "api/domain/finance/venue_capabilities.py": "the capability id the two above ask for",
+    "core/capability_definitions.py": "defines the capability as money, which the outlet guard reads",
 }
 #: Every module that sends an engine order-proposal method, and what it may send.
 ENGINE_ORDER_METHODS = {
@@ -80,13 +83,13 @@ def _strings_and_names(tree: ast.AST) -> tuple[set[str], set[str]]:
 
 
 def _scan_modules() -> tuple[set[str], dict[str, set[str]]]:
-    """The modules that name the venue order tool, and the engine order methods each sends."""
+    """The modules that name the venue order capability, and the engine order methods each sends."""
     named: set[str] = set()
     methods: dict[str, set[str]] = {}
     for path in _py_files():
         strings, names = _strings_and_names(ast.parse(path.read_text(encoding="utf-8")))
         rel = path.relative_to(ROOT).as_posix()
-        if ORDERS_TOOL in strings or names & {"ORDERS_TOOL", "_ORDERS_TOOL"}:
+        if "venue.orders" in strings or names & {"ORDERS"}:
             named.add(rel)
         found = {s for s in strings if s.startswith("FinanceOrder")}
         if found:
@@ -123,6 +126,11 @@ def test_no_order_path_bypasses_the_stage_door() -> None:
         "scan",
         "engine_recommendation",
     }
+
+
+def _context() -> Any:
+    """A request context whose fleet holds the admitted venue declaration."""
+    return SimpleNamespace(services={"fleet_declarations": _venue()}, caller=None)
 
 
 def _venue(
@@ -252,9 +260,11 @@ async def test_the_paper_door_is_paper_only_and_the_only_submit(
     monkeypatch.setattr(finance, "invoke_registered", fleet_call)
     params = {"account_id": "a1", "symbol": "X", "side": "buy", "qty": 1}
     with pytest.raises(OperationRefused) as live:
-        await finance.handle_orders_paper_submit(None, {**params, "mode": "live"}, None)  # type: ignore[arg-type]
+        await finance.handle_orders_paper_submit(
+            _context(), {**params, "mode": "live"}, None
+        )  # type: ignore[arg-type]
     assert live.value.code == "POLICY_DENIED" and venue == []
-    done = await finance.handle_orders_paper_submit(None, params, None)  # type: ignore[arg-type]
+    done = await finance.handle_orders_paper_submit(_context(), params, None)  # type: ignore[arg-type]
     assert done["value"]["order_id"] == "paper-1"
     assert [a["action"] for a in venue] == ["submit"]
     # Outside the paper door the same venue call is refused.

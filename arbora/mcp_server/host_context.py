@@ -137,6 +137,12 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
         modality=default_normalizer(fleet=NativeIntentFleet(caches.tools.verbs)),
     )
     fleet = FleetState(config=caches.tools.authority.config)
+    caches.tools.declarations = fleet.declarations
+    fleet.declarations.operator_choices = lambda: config.capability_providers
+    from arbora.core.environment import bind_connector_prefixes
+    from arbora.gateway.config import declared_env_prefixes
+
+    bind_connector_prefixes(lambda: declared_env_prefixes(fleet.declarations))
     gateway = GatewayState()
     from functools import partial
 

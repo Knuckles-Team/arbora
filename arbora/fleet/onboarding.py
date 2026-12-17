@@ -571,7 +571,6 @@ class FleetOnboarding:
                 "reason": trigger.reason,
                 "release_digest": trigger.release_digest,
             }
-        _remember_declaration(self.declarations, endpoint.name, pack)
         receipts = await self._admit_definitions(endpoint, pack)
         with onboarding_step("ConnectorPackStatus"):
             changed = not await self.pack_unchanged(endpoint, pack)
@@ -583,6 +582,9 @@ class FleetOnboarding:
         else:
             with onboarding_step("renew"):
                 await self.renew({endpoint.name: endpoint.url})
+        # The declaration binds only after the engine admitted this release
+        # (ARBORA-FLEET-R123): a refused release leaves the last good one.
+        _remember_declaration(self.declarations, endpoint.name, pack)
         # Keep the hook-compatible ``None`` return accepted for lightweight
         # callers that override the pre-approval registration step.
         with onboarding_step("contracts"):

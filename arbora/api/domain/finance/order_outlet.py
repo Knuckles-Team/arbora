@@ -18,8 +18,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.capability_definitions import MONEY_CAPABILITIES
 
 __all__ = [
-    "ORDERS_TOOL",
-    "VENUE_SERVER",
     "OrderOutletClosed",
     "guard_child_call",
     "moves_money",
@@ -34,8 +32,6 @@ class OrderOutletClosed(OperationRefused):
         super().__init__("ORDER_OUTLET_CLOSED", {"reason": reason})
 
 
-VENUE_SERVER = "emerald-exchange"
-ORDERS_TOOL = "emerald_orders"
 #: Cancelling an open order places nothing; the venue publishes it on the same tool.
 _ALWAYS_ADMITTED = frozenset({"cancel"})
 _PAPER_ACTION = "submit"

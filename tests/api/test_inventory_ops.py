@@ -20,6 +20,7 @@ from tests import test_served_operation_api
 from tests.api import _inventory_support, _loopback_engine
 from tests.api._inventory_support import write_inventory
 from tests.api._lane_double import EngineDouble, context
+from tests.inventory import _declared
 
 #: pytest discovers a fixture by the name it is bound to in the test module.
 #: The served rows drive the shared loopback stack under ``served_engine``;
@@ -648,8 +649,8 @@ class Fleet:
         )
         self.down = down or set()
 
-    async def server_present(self, server: str) -> bool:
-        return server in self.servers
+    async def providers(self, capability: str) -> list[Any]:
+        return await _declared.providers(self.servers, capability)
 
     async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
         self.calls.append((server, tool, arguments))
@@ -771,7 +772,7 @@ async def test_build_refuses_each_code_with_its_detail(
         "deadline_s": 1,
     }
     missing = await refused(live, fleet=Fleet(servers=set()))
-    assert missing.code == "CONNECTOR_MISSING"
+    assert missing.code == "CAPABILITY_UNAVAILABLE"
     down = await refused(live, fleet=Fleet(down={"alpha.example.org"}))
     assert down.code == "HOST_UNREACHABLE" and down.details == {"hosts": ["alpha"]}
 

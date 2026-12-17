@@ -1,6 +1,6 @@
 """Fail-closed TLS and native MCP configuration for Langfuse.
 
-The Langfuse Python SDK and ``requests``-based ``langfuse-agent`` client use
+The Langfuse Python SDK and the ``requests``-based provider client use
 different trust environment variables.  This module resolves one
 operator-supplied trust profile, validates its CA material, and projects it into
 those runtime-only variables. A bundle may contain one private root, a chain,
@@ -17,7 +17,7 @@ import warnings
 from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from importlib.metadata import PackageNotFoundError
+from importlib.metadata import PackageNotFoundError, packages_distributions
 from importlib.metadata import version as package_version
 from importlib.util import find_spec
 from pathlib import Path
@@ -134,7 +134,25 @@ _CREDENTIAL_SENTINELS = frozenset(
 )
 _SECRET_REF_RE = re.compile(r"^(?:vault|secret|env)://[A-Za-z0-9_./#-]+$")
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
-_LANGFUSE_SERVER_NAMES = frozenset({"langfuse-agent", "langfuse-mcp"})
+#: The provider's import package. Its distribution name is read from the installed
+#: metadata, so no connector id is held here (ARBORA-FLEET-R121).
+_PROVIDER_MODULE = "langfuse_agent"
+
+
+def _provider_version() -> str:
+    """The installed provider's version; absent is ``PackageNotFoundError``."""
+    provider = _provider_distribution()
+    if provider is None:
+        raise PackageNotFoundError(_PROVIDER_MODULE)
+    return package_version(provider)
+
+
+def _provider_distribution() -> str | None:
+    """The installed distribution that provides the Langfuse child, if any."""
+    owners = packages_distributions().get(_PROVIDER_MODULE)
+    return owners[0] if owners else None
+
+
 _MATERIALIZED_TRUST_FLAG = "LANGFUSE_TRUST_MATERIALIZED"
 _PARENT_KG_INGESTION_FLAG = "_arbora_parent_kg_ingestion"
 _CHILD_POLICY_KEYS = ("LANGFUSE_CAPTURE_CONTENT", "LANGFUSE_KG_AUTO_INGEST")
@@ -272,7 +290,7 @@ def langfuse_provider_contract_ready() -> bool:
     """
 
     try:
-        installed = Version(package_version("langfuse-agent"))
+        installed = Version(_provider_version())
         surfaces_ready = all(
             find_spec(module) is not None
             for module in (
@@ -1236,12 +1254,8 @@ def native_langfuse_mcp_config(
 
 def is_langfuse_server(name: str, config: dict[str, Any]) -> bool:
     """Recognize explicit Langfuse child entries without inspecting secrets."""
-    if name.casefold() in _LANGFUSE_SERVER_NAMES:
-        return True
+    # The product word, not a connector id: any child Arbora launches itself that is
+    # filed or launched as Langfuse gets the strict trust projection (fail closed).
     command = str(config.get("command") or "").casefold()
     args = " ".join(str(item) for item in config.get("args") or []).casefold()
-    return (
-        "langfuse-mcp" in command
-        or "langfuse-mcp" in args
-        or "langfuse_agent.mcp_server" in args
-    )
+    return any("langfuse" in text for text in (name.casefold(), command, args))

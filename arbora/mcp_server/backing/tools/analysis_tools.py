@@ -915,7 +915,7 @@ def register_analysis_tools(
             "enrichment_coverage | process_writeback | placement_plan | "
             "infra_sweep | security_scan | distill_memory (KG-2.316/2.318 — "
             "export consolidated/procedural memory to a SFT/DPO/GRPO corpus and "
-            "optionally submit=true to dispatch a live data-science-mcp train; "
+            "optionally submit=true to dispatch a live train on the deep-training connector; "
             "poll_job_id=<id> reads a submitted job's status back) | readiness "
             "(GOC-02 — the arbora.readiness.v1 truthful engine/identity/catalog/"
             "source-sync/index/synthetic-query snapshot; readiness is never "

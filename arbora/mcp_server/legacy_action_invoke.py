@@ -58,6 +58,39 @@ def operation_params(
     return params
 
 
+def bound_params(
+    resolved: ResolvedAction,
+    arguments: Mapping[str, Any],
+    spec: Any,
+    declarations: Any,
+) -> dict[str, Any]:
+    """The mapped call's parameters, with a capability named by the mapping bound.
+
+    A mapping that names a ``capability`` instead of a server gets the server and
+    tool of the admitted provider, or the typed refusal (ARBORA-FLEET-R121).
+    """
+    params = operation_params(resolved, arguments, spec)
+    capability = params.pop("capability", None)
+    if capability is not None:
+        params.update(_provider_params(str(capability), declarations, resolved.action))
+    return params
+
+
+def _provider_params(capability: str, declarations: Any, action: str) -> dict[str, str]:
+    """The server and tool of the admitted provider of a capability (ARBORA-FLEET-R121)."""
+    from arbora.core.capability_binding import CapabilityBinder, CapabilityUnavailable
+
+    try:
+        binding = CapabilityBinder(declarations).bind(capability)
+    except CapabilityUnavailable as unavailable:
+        raise ArboraRefusal(
+            code=ArboraErrorCode(unavailable.code),
+            message=str(unavailable),
+            details={**unavailable.details, "action": action},
+        ) from None
+    return {"server": binding.server, "tool": binding.tool}
+
+
 def _idempotency_key(spec: Any, caller: Any) -> str | None:
     """The request's own reference for a write that is not naturally idempotent.
 
@@ -121,7 +154,7 @@ async def invoke_legacy_action(
         projection,
         caller,
         operation,
-        operation_params(resolved, arguments, spec),
+        bound_params(resolved, arguments, spec, tools.declarations),
         plan_ref=None,
         idempotency_key=_idempotency_key(spec, caller),
         resolution=None,

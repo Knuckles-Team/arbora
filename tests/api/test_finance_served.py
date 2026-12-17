@@ -12,6 +12,7 @@ from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.pipeline_services import EXTERNAL_EFFECT_OPERATIONS
 from arbora.api.ops import finance
 from arbora.api.registry import Effect, Executor, PrincipalRule, SubjectSource
+from tests.finance import _venue_declared as venue
 
 OPS = {
     op.id: op
@@ -73,7 +74,7 @@ async def test_paper_action_requires_account_ownership(
     paper = OPS["orders.paper_submit"]
     # The owner passes the check, then the handler reaches the venue once.
     assert await prepare_executor(paper, PAPER, _caller("t1"), runtime) is None
-    answer = await finance.handle_orders_paper_submit(None, PAPER, paper)
+    answer = await finance.handle_orders_paper_submit(venue.context(), PAPER, paper)
     assert answer["value"]["order_id"] == "o1" and runtime.seen == ["acct-1"]
     assert calls == [
         (
@@ -105,7 +106,9 @@ async def test_paper_action_requires_account_ownership(
     from arbora.api.invoke.pipeline import OperationRefused
 
     with pytest.raises(OperationRefused) as refused:
-        await finance.handle_orders_paper_submit(None, {**PAPER, "mode": "live"}, paper)
+        await finance.handle_orders_paper_submit(
+            venue.context(), {**PAPER, "mode": "live"}, paper
+        )
     assert refused.value.code == "POLICY_DENIED" and len(calls) == 1
 
 
@@ -124,7 +127,9 @@ async def test_positions_list_checks_ownership_and_reads_the_portfolio(
         await prepare_executor(op, {"account_id": "a"}, _caller("t"), _runtime({"a"}))
         is None
     )
-    answer = await finance.handle_positions_list(None, {"account_id": "a"}, op)
+    answer = await finance.handle_positions_list(
+        venue.context(), {"account_id": "a"}, op
+    )
     assert answer["value"]["items"] == [{"symbol": "AAPL", "qty": 2}]
     stranger = await prepare_executor(
         op, {"account_id": "b"}, _caller("t"), _runtime(set())
@@ -145,7 +150,7 @@ async def test_an_unanswered_venue_refuses_unavailable(
     monkeypatch.setattr(finance, "invoke_registered", fleet)
     with pytest.raises(OperationRefused) as refused:
         await finance.handle_positions_list(
-            None, {"account_id": "a"}, OPS["positions.list"]
+            venue.context(), {"account_id": "a"}, OPS["positions.list"]
         )
     assert refused.value.code == "UNAVAILABLE"
 
@@ -173,7 +178,7 @@ async def test_a_venue_answer_that_does_not_prove_paper_is_refused(
         monkeypatch.setattr(finance, "invoke_registered", reply)
         with pytest.raises(OperationRefused) as refused:
             await finance.handle_orders_paper_submit(
-                None, PAPER, OPS["orders.paper_submit"]
+                venue.context(), PAPER, OPS["orders.paper_submit"]
             )
         assert refused.value.code == "UNAVAILABLE"
         assert "connector_change" in refused.value.details

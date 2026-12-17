@@ -142,6 +142,30 @@ async def test_a_refused_send_is_a_refusal_not_a_delivery(
     assert telegram.sent == []
 
 
+def _declared() -> Any:
+    """What the Mattermost connector declares (test data): its post tool and argument names."""
+    from arbora.api.domain.fleet.conformance import DeployedPack
+    from arbora.fleet.declarations import Declarations
+
+    declarations = Declarations()
+    declarations.remember(
+        "mattermost-mcp",
+        {
+            "capabilities": [
+                {
+                    "id": "messaging.post.mattermost",
+                    "tool": "mattermost_mcp_posts",
+                    "fixed": {"action": "create_post"},
+                    "arguments": {"channel": "channel_id", "text": "message"},
+                    "json_into": "params_json",
+                }
+            ]
+        },
+    )
+    declarations.remember_deployed("mattermost-mcp", DeployedPack(1, "a" * 64, {}))
+    return declarations
+
+
 class _FleetGateway:
     def __init__(self, result: Any) -> None:
         self.result = result
@@ -163,7 +187,9 @@ async def test_mattermost_alerts_go_through_the_fleet_connector(
     monkeypatch.setenv("MESSAGING_DEFAULT_CHANNEL", "chan-1")
     gateway = _FleetGateway({"id": "post-9"})
     result = await alert_ops.handle_messaging_alert(
-        _context(fleet_gateway=gateway), {"text": "backup failed"}, _op()
+        _context(fleet_gateway=gateway, fleet_declarations=_declared()),
+        {"text": "backup failed"},
+        _op(),
     )
     assert result["message_id"] == "post-9"
     ((server, tool, arguments),) = gateway.calls
@@ -177,7 +203,9 @@ async def test_mattermost_alerts_go_through_the_fleet_connector(
     refused = _FleetGateway({"error": "Operation failed"})
     with pytest.raises(OperationRefused) as failure:
         await alert_ops.handle_messaging_alert(
-            _context(fleet_gateway=refused), {"text": "x"}, _op()
+            _context(fleet_gateway=refused, fleet_declarations=_declared()),
+            {"text": "x"},
+            _op(),
         )
     assert failure.value.code == "UPSTREAM_FAILED"
     with pytest.raises(OperationRefused) as unbound:

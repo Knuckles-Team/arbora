@@ -614,3 +614,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
+- [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
+- [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.
+- [ ] T348 [US1] ARBORA-FLEET-R123 A refused release leaves the last good declaration; removal drops one connector only. Size: S, 1 PR, 3 hours.
+- [ ] T349 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
+- [ ] T350 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
+- [ ] T351 [US1] ARBORA-FLEET-R126 Sensitive capabilities, operator choice and declared environment prefixes. Size: M, 1 PR, 4 hours.

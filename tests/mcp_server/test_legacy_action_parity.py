@@ -93,7 +93,7 @@ def test_family_configure_mapped_and_resolvable() -> None:
     for action in ("set_secret", "vault_sync"):
         resolved = resolve_legacy_action(action, "graph_configure")
         assert resolved.operation == "fleet.call"
-        assert dict(resolved.params)["server"] == "openbao-mcp"
+        assert dict(resolved.params)["capability"].startswith("secrets.")
     assert _operation("install_hooks") == "ops.hooks.install"
     assert _operation("uninstall_hooks") == "ops.hooks.uninstall"
 
@@ -180,7 +180,8 @@ def test_family_mine_learn_mapped_and_resolvable() -> None:
     assert _operation("classify_fit", "graph_mine") == "eg.compute.MineClassifyFit"
     assert _operation("fit", "graph_learn") == "eg.compute.GraphLearnFit"
     deep = resolve_legacy_action("deep_forecast", "graph_mine_deep")
-    assert dict(deep.params)["server"] == "data-science-mcp"
+    assert dict(deep.params)["capability"] == "mining.deep_train_predict"
+    assert "server" not in dict(deep.params)
     # Evaluation verdicts are medulla choices.
     assert resolve_legacy_action("evaluate", "graph_evaluate").retired_by is not None
 
@@ -193,3 +194,29 @@ def test_family_governance_ops_mapped_and_resolvable() -> None:
     assert _operation("policy_status", "graph_governance") == "policy.read"
     assert _operation("posture", "graph_compliance") == "security.posture.read"
     assert _operation("send", "graph_bus") == "bus.send"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R121")
+def test_a_capability_mapped_action_binds_its_provider_or_refuses_typed() -> None:
+    """The legacy fleet.call mapping names a capability; the declaration names the server."""
+    from types import SimpleNamespace
+
+    from arbora.api.domain.fleet.conformance import DeployedPack
+    from arbora.api.errors import ArboraErrorCode, ArboraRefusal
+    from arbora.fleet.declarations import Declarations
+    from arbora.mcp_server.legacy_action_invoke import bound_params
+
+    resolved = resolve_legacy_action("set_secret", "graph_configure")
+    held = Declarations()
+    held.remember(
+        "vault-fixture-mcp",
+        {"capabilities": [{"id": "secrets.set", "tool": "put_secret"}]},
+    )
+    held.remember_deployed("vault-fixture-mcp", DeployedPack(1, "a" * 64, {}))
+    params = bound_params(resolved, {}, SimpleNamespace(params=object()), held)
+    assert (params["server"], params["tool"]) == ("vault-fixture-mcp", "put_secret")
+    assert "capability" not in params
+    with pytest.raises(ArboraRefusal) as refused:
+        bound_params(resolved, {}, SimpleNamespace(params=object()), Declarations())
+    assert refused.value.code == ArboraErrorCode.CAPABILITY_UNAVAILABLE
+    assert refused.value.details["capability"] == "secrets.set"
