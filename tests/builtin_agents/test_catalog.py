@@ -26,12 +26,17 @@ def _document() -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _cites_evidence(lines: Any) -> bool:
+    """True when every evidence line cites a public directory rank or an ecosystem use case."""
+    return all("public directory" in x or "ecosystem use case" in x for x in lines)
+
+
 @pytest.mark.spec("ARBORA-BUILTIN-R001")
 def test_the_catalog_loads_with_unique_valid_definitions() -> None:
     catalog = load_catalog()
-    assert len(catalog.agents) == 17
+    assert len(catalog.agents) == 23
     assert sum(1 for spec in catalog.agents if spec.tier == 1) == 5
-    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 12
+    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 18
     assert len(catalog.forge_templates) == 20
     agent_ids = [spec.agent_id for spec in catalog.agents]
     assert len(set(agent_ids)) == len(agent_ids)
@@ -46,7 +51,7 @@ def test_the_catalog_loads_with_unique_valid_definitions() -> None:
         assert spec.requires and set(spec.requires) <= ALLOWED_REQUIRES
         assert spec.triggers and spec.guardrails
         assert spec.evidence
-        assert all("public directory" in line for line in spec.evidence)
+        assert _cites_evidence(spec.evidence)
     for template in catalog.forge_templates:
         assert template.source.bot
         assert template.source.rank >= 1

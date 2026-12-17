@@ -17,3 +17,10 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T010 [US2] ARBORA-BUILTIN-R005 Prove the served read: registry declaration, tier filter, params refusal.
 - [ ] T011 [US1] ARBORA-BUILTIN-R001 Run the focused pytest set, the pre-commit files run and the spec hook; fix every finding.
 - [ ] T012 [US1] ARBORA-BUILTIN-R001 Land: topic branch in the dedicated worktree, explicit-path commits with `Spec:` trailers, push, open the PR.
+- [ ] T013 [P] [US4] ARBORA-BUILTIN-R010 Add the five capability classes to `ALLOWED_REQUIRES` and prove them.
+- [ ] T014 [P] [US4] ARBORA-BUILTIN-R011 Author the `incident-investigator` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T015 [P] [US4] ARBORA-BUILTIN-R012 Author the `research-loop` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T016 [P] [US4] ARBORA-BUILTIN-R013 Author the `market-strategist` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T017 [P] [US4] ARBORA-BUILTIN-R014 Author the `evolution-steward` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T018 [P] [US4] ARBORA-BUILTIN-R015 Author the `access-steward` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T019 [P] [US4] ARBORA-BUILTIN-R016 Author the `code-cartographer` catalog record and prompt document and prove its operations, sections and boundaries.
