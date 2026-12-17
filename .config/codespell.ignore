@@ -5,6 +5,9 @@ hass
 # Comparative statics is the economics term used by the provider's
 # PenaltyPolicy schema; preserve its digest-bound contract description.
 statics
+# INFERRABLE is the provider catalogue's join-state spelling (a join_state
+# value of the .github catalogue questions); the directive renders it "inferred".
+INFERRABLE
 # "deriver" is the real name of the derivation component (a thing that derives).
 deriver
 # LOD is the level-of-detail parameter (graph rendering term), not a typo of "load".
