@@ -1,0 +1,144 @@
+"""The connector-name gate derives its names from the registry and catches a planted name.
+
+ARBORA-FLEET-R124.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "check_connector_names.py"
+
+REGISTRY = """\
+subdirectories:
+  connectors:
+    repositories:
+      - url: https://example.invalid/org/{repo}.git
+      - url: https://example.invalid/org/other-repo.git
+        mcp_server: {server}
+"""
+
+
+def _gate() -> object:
+    spec = importlib.util.spec_from_file_location("check_connector_names", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _registry(tmp_path: Path, repo: str, server: str) -> Path:
+    path = tmp_path / "workspace.yml"
+    path.write_text(REGISTRY.format(repo=repo, server=server), encoding="utf-8")
+    return path
+
+
+def _run(registry: Path, *paths: str, ci: str = "") -> subprocess.CompletedProcess[str]:
+    import os
+
+    env = {**os.environ, "ARBORA_CONNECTOR_REGISTRY": str(registry), "CI": ci}
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *paths],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.spec("ARBORA-FLEET-R124")
+def test_a_planted_name_fails_and_the_name_comes_from_the_registry(
+    tmp_path: Path,
+) -> None:
+    probe = ROOT / "arbora" / "_planted_probe.py"
+    probe.write_text('SERVER = "zz-planted-mcp"\n"""not a docstring"""\n', "utf-8")
+    try:
+        registered = _run(
+            _registry(tmp_path, "zz-planted-mcp", "zz-other"),
+            str(probe.relative_to(ROOT)),
+        )
+        assert registered.returncode == 1
+        assert "'zz-planted-mcp'" in registered.stderr
+        assert "_planted_probe.py:1" in registered.stderr
+        # The same literal in a tree whose registry does not hold it is not a finding:
+        # the forbidden names are the registry's, not a list kept here.
+        unregistered = _run(
+            _registry(tmp_path, "zz-else-mcp", "zz-other"), str(probe.relative_to(ROOT))
+        )
+        assert unregistered.returncode == 0, unregistered.stderr
+        # A server id given by ``mcp_server`` is forbidden too.
+        renamed = _run(
+            _registry(tmp_path, "zz-else-mcp", "zz-planted-mcp"),
+            str(probe.relative_to(ROOT)),
+        )
+        assert renamed.returncode == 1
+    finally:
+        probe.unlink()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R124")
+def test_docstrings_and_longer_tokens_are_not_findings(tmp_path: Path) -> None:
+    gate = _gate()
+    names = gate.forbidden_names(["zz-planted-mcp"])  # type: ignore[attr-defined]
+    pattern = gate._matcher(names)  # type: ignore[attr-defined]
+    source = (
+        '"""zz-planted-mcp in the module docstring."""\n'
+        "def f():\n"
+        '    """zz-planted-mcp in a function docstring."""\n'
+        '    return ["zz-planted-mcp-extra", "azz-planted-mcp", "zz-planted-mcp"]\n'
+    )
+    hits = list(gate.findings(source, pattern, names))  # type: ignore[attr-defined]
+    assert hits == [(4, "zz-planted-mcp")]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R124")
+def test_a_missing_registry_cannot_run_and_never_passes_in_ci(tmp_path: Path) -> None:
+    missing = tmp_path / "absent.yml"
+    probe = "arbora/__init__.py"
+    # An explicit registry that does not exist falls through to the other locations;
+    # point the lookup at nothing by hiding every candidate.
+    import os
+
+    env = {
+        **os.environ,
+        "ARBORA_CONNECTOR_REGISTRY": str(missing),
+        "ARBORA_CONFIG_DIR": str(tmp_path),
+        "HOME": str(tmp_path),
+    }
+    local = subprocess.run(
+        [sys.executable, str(SCRIPT), probe],
+        cwd=ROOT,
+        env={**env, "CI": ""},
+        capture_output=True,
+        text=True,
+    )
+    assert local.returncode == 0 and "SKIPPED" in local.stderr
+    hosted = subprocess.run(
+        [sys.executable, str(SCRIPT), probe],
+        cwd=ROOT,
+        env={**env, "CI": "true"},
+        capture_output=True,
+        text=True,
+    )
+    assert hosted.returncode == 2 and "CANNOT RUN" in hosted.stderr
+
+
+@pytest.mark.spec("ARBORA-FLEET-R124")
+def test_a_registered_repository_name_forbids_its_served_forms() -> None:
+    gate = _gate()
+    names = gate.forbidden_names(["zz-planted", "zz-served-mcp"])  # type: ignore[attr-defined]
+    assert names == {
+        "zz-planted": "zz-planted",
+        "zz-planted-mcp": "zz-planted",
+        "zz-planted-agent": "zz-planted",
+        "zz-planted-api": "zz-planted",
+        "zz-served-mcp": "zz-served-mcp",
+    }
