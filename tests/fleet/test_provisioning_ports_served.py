@@ -2,7 +2,7 @@
 
 The host composes both ports (ARBORA-FLEET-R024.12, R024.13). The connector is a
 structural double of the container-manager connector's served tools
-(``cm_k8s_workloads`` and ``cm_multi_context``) behind the request's fleet gateway.
+(``k8s_scale_deployment``, ``k8s_scale_statefulset`` and ``k8s_rollout_undo``) behind the request's fleet gateway.
 """
 
 from __future__ import annotations

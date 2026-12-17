@@ -209,8 +209,8 @@ def test_served_build_twice_from_one_snapshot_writes_identical_records(
     assert {tool for _, tool, _ in fleet.calls} == {
         "tm_system_get_hardware",
         "fan_manager_ipmi_inventory",
-        "cm_swarm_operations",
-        "cm_k8s_cluster",
+        "cm_swarm_operations_membership",
+        "cm_k8s_cluster_membership",
     }
     assert [stream for stream, _ in batches] == ["machines", "machine-observations"]
     live_batches = list(batches)
