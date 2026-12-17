@@ -337,6 +337,43 @@ def _register_resident_surface(
     asyncio.run(register_mcp_tools(mcp, fleet_mux, binding))
 
 
+def _bind_usecase_prompts(mcp: Any, fleet_mux: Any) -> Any:
+    """Serve the bundled use-case catalogue as prompts (ARBORA-FLEET-R099).
+
+    The catalogue data is bundled at build time from its pinned version
+    (ARBORA-FLEET-R099.5, ``scripts/bundle_usecase_catalogue.py``); a source
+    tree that has not run the bundler serves no use-case prompts and says so
+    by name (the ARBORA-FLEET-R044.3 pattern). A bundle that is present but
+    fails the provider's schema is a packaging fault and aborts startup (the
+    ARBORA-FLEET-R044.2 pattern: malformed is an error). The controller's
+    admitted set is the multiplexer's own catalog — the same set the
+    onboarding pass admits connectors against (ARBORA-FLEET-R099.3).
+    """
+    from arbora.usecase.catalogue import bundle_path, load_usecase_catalogue
+    from arbora.usecase.prompts import serve_builtin_agents
+
+    bundle = bundle_path()
+    if not bundle.is_file():
+        logger.info(
+            "no bundled use-case catalogue at %s; no use-case prompts are served "
+            "(run scripts/bundle_usecase_catalogue.py to build one)",
+            bundle,
+        )
+        return None
+    try:
+        catalogue = load_usecase_catalogue(bundle)
+    except Exception as exc:
+        raise RuntimeError(f"the bundled use-case catalogue is invalid: {exc}") from exc
+    return serve_builtin_agents(mcp, catalogue, lambda: set(fleet_mux.load_catalog()))
+
+
+def _usecase_after_pass(controller: Any) -> Any:
+    """The onboarding pass's listener hook for the controller, or None."""
+    if controller is None:
+        return None
+    return controller.refresh_and_notify
+
+
 def _start_catalog_warmup(
     slot: WarmupSlot,
     engine: Any,
@@ -347,6 +384,7 @@ def _start_catalog_warmup(
     authority: ProcessAuthority,
     gateway: Any,
     feature_schema: Any = None,
+    usecase_prompts: Any = None,
 ) -> Any:
     """Compose the catalog authorities, then onboard the fleet, off boot.
 
@@ -360,6 +398,10 @@ def _start_catalog_warmup(
     from arbora.mcp_server.catalog_warmup import start_catalog_warmup
     from arbora.security.actor_context import use_actor
     from arbora.security.session import use_session
+
+    # ARBORA-FLEET-R099.3: every successful pass re-evaluates the use-case
+    # prompts against the admitted set it just changed.
+    after_pass = _usecase_after_pass(usecase_prompts)
 
     async def compose() -> None:
         from arbora.epistemic import temporary_client_scope
@@ -399,6 +441,7 @@ def _start_catalog_warmup(
                 renew_authority=LeaseRenewalAuthority(
                     session, lambda: _refresh_process_authority(authority, session)
                 ),
+                after_pass=after_pass,
             )
 
     def reestablish() -> None:
@@ -553,6 +596,10 @@ def mcp_server(
     fleet_mux = _attach_fleet_runtime(
         mcp, fleet_catalog_reader, host_context.fleet, host_context.authority
     )
+    # ARBORA-FLEET-R099: the use-case questions are native prompts from the
+    # first start; the controller re-evaluates its gating after every
+    # onboarding pass (the after_pass hook below).
+    usecase_prompts = _bind_usecase_prompts(mcp, fleet_mux)
     # The harness's thin client host fails closed until arbora registers
     # its native toolset, fleet catalog and session keepalive bindings.
     from arbora.mcp_server.harness_ports import bind_host_ports_of
@@ -678,6 +725,7 @@ def mcp_server(
                 host_context.authority,
                 host_context.gateway,
                 getattr(invocation, "decision_feature_schema", None),
+                usecase_prompts=usecase_prompts,
             )
 
             graph_compute = host_context.engine.served().graph_compute

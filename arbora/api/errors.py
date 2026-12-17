@@ -238,6 +238,11 @@ class ArboraErrorCode(StrEnum):
     CONFLICT = "CONFLICT"
     LISTING_NOT_FOUND = "LISTING_NOT_FOUND"
     CAPACITY_UNAVAILABLE = "CAPACITY_UNAVAILABLE"
+    # A use-case question the bundle does not hold, and a hop graph the run
+    # loop's fan-out refuses before any node runs (ARBORA-FLEET-R099.1, R100).
+    USECASE_UNKNOWN = "USECASE_UNKNOWN"
+    TASK_GRAPH_CYCLE = "TASK_GRAPH_CYCLE"
+    TASK_GRAPH_DEPENDENCY_UNKNOWN = "TASK_GRAPH_DEPENDENCY_UNKNOWN"
 
 
 # Wire status and retry posture are part of the closed Arbora vocabulary.
@@ -437,6 +442,9 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.MANIFEST_INPUT_MISSING: 400,
         ArboraErrorCode.MANIFEST_INVALID: 400,
         ArboraErrorCode.ROLLOUT_FAILED: 502,
+        ArboraErrorCode.USECASE_UNKNOWN: 404,
+        ArboraErrorCode.TASK_GRAPH_CYCLE: 400,
+        ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: 400,
     }
 )
 
@@ -1171,6 +1179,9 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.CONFLICT: -32009,
         ArboraErrorCode.LISTING_NOT_FOUND: -32002,
         ArboraErrorCode.CAPACITY_UNAVAILABLE: -32050,
+        ArboraErrorCode.USECASE_UNKNOWN: -32002,
+        ArboraErrorCode.TASK_GRAPH_CYCLE: -32602,
+        ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: -32602,
     }
 )
 
