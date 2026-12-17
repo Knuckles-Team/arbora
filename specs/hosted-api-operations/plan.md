@@ -1164,7 +1164,7 @@ Pre-untangled design for these rows, one line per answer.
 - Cohesion. Operations that change together share a module: documents, settings and models, ontology objects, chats, workspace files, Atlas, agent library and prompts, fleet administration, ecosystem widgets.
 - Dependency direction. Handlers call ports declared in `arbora/api/ops/ports.py` (`ARBORA-HOST-R038.1`); they import no subsystem.
 - Interface depth. Each operation is one id with a closed request and result shape. A handler under 60 lines delegates to an engine binding, UQL or a connector call.
-- Special cases. None. A route family takes a mapped operation or a new one; no route keeps a host-local answer except the allowed browser-local set (`info`, `agent-icon`, `download`, `sessions`, `mcp tools and apps`).
+- Special cases. None. A route family takes a mapped operation or a new one. No route keeps a host-local answer except the allowed browser-local set (`info`, `agent-icon`, `download`, `sessions`, `mcp tools and apps`).
 - State. Connection, mapping, change, goal and workflow states belong to the machines of their owners. No handler holds a status flag.
 - Environment. The workspace root and the specification repository are settings of the features that read them.
 

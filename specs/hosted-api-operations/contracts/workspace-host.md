@@ -1,6 +1,6 @@
 # Workspace host
 
-Seam between `ARBORA-OPS` and the workspace connector. Owner rows: `CONN-WORKSPACE-CONNECTOR-HOST-R002.2`, `HOST-R005.5`, `HOST-R001.2`, `HOST-R005.6`, `PROCESSES-R005.2` and `PROCESSES-R006.1` in the connector repository, and `ARBORA-OPS-R995.1`, `.2`, `.3`, `.6`, `.7` and `.9` in this repository, and `RM-GOVERNANCE-R040.2` in the repository manager.
+Seam between `ARBORA-OPS` and the workspace connector. Owner rows in the connector repository: `CONN-WORKSPACE-CONNECTOR-HOST-R002.2`, `HOST-R005.5`, `HOST-R001.2`, `HOST-R005.6`, `PROCESSES-R005.2` and `PROCESSES-R006.1`. Owner rows in this repository: `ARBORA-OPS-R995.1`, `.2`, `.3`, `.6`, `.7` and `.9`. Owner row in the repository manager: `RM-GOVERNANCE-R040.2`.
 
 Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-HOST-R002.2
 Provider: workspace-connector CONN-WORKSPACE-CONNECTOR-PROCESSES-R006.1
@@ -19,9 +19,9 @@ Consumer: arbora ARBORA-OPS-R995.9
 
 ## Wire shape
 
-Arbora reaches the host only through the fleet call path. Arbora never dials into a client machine. A `local` workspace on a desktop registers through a reverse tunnel of the existing tunnel connector, or through the desktop's own door. Each `workspace.*` operation maps to one connector tool of the same name, with the verified principal and tenant as call context. The tenant is never a request field. A write carries the file revision as a precondition. The host answers the closed record of `contracts/workspace-ops.md` or one refusal.
+Arbora reaches the host only through the fleet call path. Arbora never dials into a client machine. A `local` workspace on a desktop registers through a reverse tunnel of the tunnel connector. It can also register through the desktop's own door. Each `workspace.*` operation maps to one connector tool of the same name. The call context holds the verified principal and tenant. The tenant is never a request field. A write carries the file revision as a precondition. The host answers the closed record of `contracts/workspace-ops.md` or one refusal.
 
-The `workspace.vcs.*` operations do not reach the host. Arbora calls the repository-manager tool `rm_workspace_vcs` through `fleet.call` (`RM-GOVERNANCE-R040.2`) with `checkout_id` and `fence_token`. Before each call the door calls the host tool `workspace_checkout_ref{workspace_id}`, which answers `{checkout_id, fence_token}` to the door only and is `x-secret-bearing`. Arbora keeps the fence token server side and never returns, logs or traces it. The door pulls host audit events through the tool `workspace_audit_list` (`CONN-WORKSPACE-CONNECTOR-HOST-R005.3`) and writes the receipts of `ARBORA-OPS-R995.3` itself. For a tool pack, the door fetches and hashes the pack, then calls `workspace_packs_load{workspace_id, pack, version, digest, bytes}`, and the host stores and loads it by digest.
+The `workspace.vcs.*` operations do not reach the host. Arbora calls the repository-manager tool `rm_workspace_vcs` through `fleet.call` (`RM-GOVERNANCE-R040.2`) with `checkout_id` and `fence_token`. Before each call the door calls the host tool `workspace_checkout_ref{workspace_id}`, which answers `{checkout_id, fence_token}` to the door only and is `x-secret-bearing`. Arbora keeps the fence token server side and never returns, logs or traces it. The door pulls host audit events through the tool `workspace_audit_list` (`CONN-WORKSPACE-CONNECTOR-HOST-R005.3`) and writes the receipts of `ARBORA-OPS-R995.3` itself. For a tool pack, the door fetches and hashes the pack. It then calls `workspace_packs_load{workspace_id, pack, version, digest, bytes}`. The host stores and loads the pack by digest.
 
 The host declares its channel kinds in the connector handshake through `SCION-CONNECTOR-CONTROL-R962.1`. Arbora opens a channel with the kind, the workspace id and the principal, and relays frames both ways.
 

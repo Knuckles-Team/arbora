@@ -31,7 +31,13 @@ Consumer: arbora ARBORA-OPS-R995.8
 - `PATH_WRITE_DENIED`: a hunk path has no write grant. Arbora passes the engine code through unchanged.
 - `PATH_READ_DENIED`: the caller has no read grant on a path of the draft tree. `RunDraftGates` and `ReadTree` refuse it. `PreviewImpact` leaves such hunks out and counts them as `withheld`.
 - `REVISION_NOT_ON_CHAIN`: the `base_rev` of a `paths` request is not on the branch chain. `PreviewImpact` refuses it.
-- `CHANGESET_INVALID` and `SOURCE_CONFLICT`: an empty or unknown `hunk_ids` list, or a conflicting accept. Arbora passes both through. `PreviewImpact` also refuses `CHANGESET_INVALID` when both or neither of `draft_id` and `paths` are set.
+- `SOURCE_CONFLICT`: the accept conflicts with the source head. Arbora passes it through.
+- `CHANGESET_INVALID`: a request bound is broken. Arbora passes it through. The engine contract lists the conditions per method:
+  - `AcceptHunks` refuses an empty, repeated, unknown or Applied `hunk_ids`. It refuses a list over `draft_max_hunks`. It refuses an empty `message` or one over 65536 bytes. A Stale hunk is `HUNK_STALE`, not `CHANGESET_INVALID`.
+  - `PreviewImpact` takes exactly one of `draft_id` and `paths`. It refuses both or neither. It refuses `hunk_ids` with `paths`. It refuses a bad `base_rev` or a bad path.
+  - `ListDrafts` refuses a `limit` of 0 or over 200. `SubmitDraft` refuses a request over its name, path, mode, `draft_max_files` or `draft_max_hunks` bounds.
+
+Every code here is an entry of the refusal registry `SCION-CONNECTOR-CONTROL-R025.10`. That registry is the one list of codes.
 
 ## Authoritative types
 
