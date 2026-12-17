@@ -9,6 +9,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import skills_friction
 from tests.api._knowledge_support import NO_OP, caller_context, record_engine
+from tests.api._served_support import RecordingEngine, person
 from tests.test_served_operation_api import _call, served  # noqa: F401
 
 REPORT = {
@@ -67,14 +68,56 @@ async def test_approving_needs_its_own_grant(monkeypatch: pytest.MonkeyPatch) ->
     assert sent[1][1]["transition"]["to"] == "triaged"
 
 
+_FRICTION_OPS = (
+    ("skills.friction.report", REPORT),
+    ("skills.friction.transition", {"group_ref": "g", "to": "triaged", "at_ms": 3}),
+    ("skills.friction.group", {}),
+    ("skills.friction.get", {"group_ref": "g"}),
+)
+
+
 @pytest.mark.spec("ARBORA-OPS-R952")
-def test_friction_operations_are_served_unavailable_until_the_scope_is_pinned(
+@pytest.mark.parametrize(("op_id", "params"), _FRICTION_OPS)
+def test_friction_operations_refuse_a_caller_without_the_scope(
+    op_id: str,
+    params: dict[str, Any],
     served: Any,  # noqa: F811
 ) -> None:
     app, _client = served
-    reply = _call(app, "skills.friction.get", {"group_ref": "g"})
-    assert reply.status_code == 503, reply.text
-    assert reply.json()["error"]["code"] == "UNAVAILABLE"
+    reply = _call(app, op_id, params, **{"Idempotency-Key": "k1"})
+    assert reply.status_code == 403, reply.text
+    assert reply.json()["error"]["code"] == "SCOPE_REQUIRED"
+
+
+@pytest.mark.spec("ARBORA-OPS-R952")
+@pytest.mark.parametrize(
+    ("op_id", "params", "op"),
+    (
+        ("skills.friction.group", {}, "group"),
+        ("skills.friction.get", {"group_ref": "g"}, "get"),
+    ),
+)
+def test_friction_reads_are_served_to_a_caller_with_the_scope(
+    op_id: str,
+    params: dict[str, Any],
+    op: str,
+    served: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    app, client = served
+    caller = person("one")
+    engine = RecordingEngine().route(
+        client,
+        monkeypatch,
+        {"FrictionReport": {"groups": []}},
+        {"fixture-verified": replace(caller, roles=(*caller.roles, "knowledge:flag"))},
+    )
+    reply = _call(app, op_id, params)
+    assert reply.status_code == 200, reply.text
+    assert engine.names() == ["FrictionReport"]
+    assert engine.calls[0][1]["op"]["op"] == op
 
 
 class _Engine:
@@ -120,28 +163,7 @@ def op_ask(params: dict[str, Any]) -> dict[str, Any]:
     return dict(params["op"])
 
 
-@pytest.fixture
-def listed_scopes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Serve the friction operations as the pinned engine will, scopes present."""
-    from arbora.api.ops import registry_factory
-
-    monkeypatch.setattr(
-        registry_factory,
-        "apply_pending_scopes",
-        lambda curated, _scopes: (list(curated), []),
-    )
-    from arbora.security import request_identity
-
-    known = request_identity.session_scopes
-    monkeypatch.setattr(
-        request_identity,
-        "session_scopes",
-        lambda: frozenset(known()) | {"knowledge:flag"},
-    )
-
-
 @pytest.mark.spec("ARBORA-OPS-R952")
-@pytest.mark.usefixtures("listed_scopes")
 def test_group_through_the_door_lists_groups_by_skill_most_reports_first(
     served: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,

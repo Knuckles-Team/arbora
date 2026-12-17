@@ -57,15 +57,16 @@ def test_listed_scope_is_served_refusing_unavailable(
     assert errors == ["t.typo: unregistered curated EG scopes: kg:raed"]
     # The real registry serves a pending operation that refuses UNAVAILABLE.
     registry = get_registry()
-    op = registry.get("knowledge.flag.raise")
+    op = registry.get("process.run")
     assert op is not None
     assert isinstance(op.binding, Composite)
     assert op.binding.handler.endswith("refuse_unavailable")
     app, _client = served
     reply = _call(
         app,
-        "knowledge.flag.get",
-        {"flag_id": "flag-1"},
+        "process.run",
+        {"workflow_id": "w", "version": 1},
+        **{"Idempotency-Key": "k1"},
     )
     assert reply.status_code == 503, reply.text
     assert reply.json()["error"]["code"] == "UNAVAILABLE"

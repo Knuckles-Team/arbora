@@ -189,7 +189,7 @@ async def test_ask_and_card_return_citations_or_typed_refusals(
         assert refused.value.code == code
 
 
-def test_participant_operations_are_served_unavailable_until_the_scope_is_pinned(
+def test_participant_operations_refuse_a_caller_without_the_scope(
     served: Any,  # noqa: F811
 ) -> None:
     app, _client = served
@@ -198,8 +198,8 @@ def test_participant_operations_are_served_unavailable_until_the_scope_is_pinned
         ("participant.ask", {"subject": "ada", "question": "q"}),
     ):
         reply = _call(app, op_id, params)
-        assert reply.status_code == 503, reply.text
-        assert reply.json()["error"]["code"] == "UNAVAILABLE"
+        assert reply.status_code == 403, reply.text
+        assert reply.json()["error"]["code"] == "SCOPE_REQUIRED"
 
 
 class _Loopback:
