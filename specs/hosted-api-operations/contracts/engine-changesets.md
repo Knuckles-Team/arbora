@@ -1,10 +1,11 @@
 # Engine changesets for the workspace
 
-Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-SCM-R020.1`, `MEDULLA-SCM-R020.2` and `MEDULLA-SCM-R020.3` in the medulla repository, and `ARBORA-OPS-R995.1` and `.8` in this repository.
+Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-SCM-R020.1` to `MEDULLA-SCM-R020.4` in the medulla repository, and `ARBORA-OPS-R995.1` and `.8` in this repository.
 
 Provider: medulla MEDULLA-SCM-R020.1
 Provider: medulla MEDULLA-SCM-R020.2
 Provider: medulla MEDULLA-SCM-R020.3
+Provider: medulla MEDULLA-SCM-R020.4
 Consumer: arbora ARBORA-OPS-R995.1
 Consumer: arbora ARBORA-OPS-R995.8
 
@@ -12,10 +13,13 @@ Consumer: arbora ARBORA-OPS-R995.8
 
 | Operation | Engine method | Answer |
 |---|---|---|
-| `workspace.changeset.list` | one UQL read of `:DraftChangeset` nodes where `author_principal` is the caller and `state` is Open | at most 100 summaries without path or line text |
+| `workspace.changeset.propose` | `SubmitDraft` with blob digests, never file content | the stored draft |
+| `workspace.changeset.get` | `GetDraft{draft_id}` | the draft and its hunks |
+| `workspace.changeset.list` | `ListDrafts{workspace_id?, repo?, states?, limit, cursor?}` | at most 100 summaries without path or line text |
+| `workspace.changeset.discard` | `DiscardDraft{draft_id}` | the discarded draft state |
 | `workspace.changeset.accept_hunks` | `AcceptHunks{draft_id, hunk_ids, message, idempotency_key}` | the committed changeset receipt and the remaining open hunks |
 | `workspace.changeset.impact` | `PreviewImpact{draft_id, hunk_ids?}` | callers, covering tests, spec rows touched and the gate selection |
-| `workspace.tasks.run_affected` | `PreviewImpact{draft_id, hunk_ids?}`, then host tasks | one `CheckRun` per matched task |
+| `workspace.tasks.run_affected` | `PreviewImpact{draft_id, hunk_ids?}`, then `RunDraftGates{draft_id, hunk_ids?}`, then host tasks | one `CheckRun` per verdict and per matched task |
 
 The tenant is the verified tenant and is never a request field. Arbora sends the caller's own claims. A pinned engine release without the method makes arbora refuse `UNAVAILABLE` and send nothing.
 

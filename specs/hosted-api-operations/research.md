@@ -123,7 +123,8 @@ Decisions and rejected options.
 - D-14: The root variant of the file operations adopts the host's codes (`FILE_NOT_FOUND`, `FILE_CONFLICT`, `FILE_TOO_LARGE`), `PATH_ESCAPE` and the `if_match` precondition. One operation name then has one refusal set and one shape. This is a hard cutover with no alias.
 - D-15: The channel ticket travels as a WebSocket subprotocol, not in the URL, so access logs never hold it. A reused or expired ticket refuses `CHANNEL_STATE_ILLEGAL`.
 - D-17: The rows of other repositories keep their own text until their reviewers fix them. The orchestrator received the list in R-25.
-- D-16: `workspace.changeset.list` reads `:DraftChangeset` nodes through one engine UQL read. It adds no engine method and returns summaries only.
+- D-18: The door owns the tool-pack fetch and hash and the checkout reference. The connector rows that load an admitted pack by digest and hand the checkout reference to the door belong to the connector repository. The orchestrator received both in R-32 and R-34.
+- D-16: `workspace.changeset.list` calls the engine method `ListDrafts` of `MEDULLA-SCM-R020.1` and returns summaries only. It supersedes the earlier UQL read.
 
 ## Alternatives
 
@@ -219,6 +220,14 @@ The readiness clauses follow the code. These rows state behaviour that differs f
 - R-24: `SCION-CONNECTOR-CONTROL-R962.1` lacked `secret_bearing`, so terminal frames had no log rule. R995.2 now binds log and trace behaviour to it. Closed by: ARBORA-OPS-R995.2
 - R-25: The workspace connector host rows, its contract and the editor package contract still say `PATH_ESCAPES_ROOT`. The package contract still uses the singular `workspace` segment in the channel route, lacks `workspace.changeset.list` and `session_id`, and lists `registry_digest` in `WorkspaceCapabilities`, which R995.6 does not. Closed by: decided D-17
 - R-26: `MEDULLA-SCM-R020.1` has no list method, so R995.1 reads the draft nodes by UQL. A dedicated list method would also apply path grants. Closed by: decided D-16
+- R-27: R995.1 read the drafts by UQL, but `MEDULLA-SCM-R020.1` now serves `ListDrafts`, which also applies the author and path rules. R995.1 calls `ListDrafts` and the contract lists it. Closed by: ARBORA-OPS-R995.1
+- R-28: `workspace.changeset.accept_hunks` called `SubmitChangeset`. It now calls `AcceptHunks{draft_id, hunk_ids, message, idempotency_key}`. `contracts/engine-changesets.md` lists `SubmitDraft`, `GetDraft`, `ListDrafts`, `DiscardDraft`, `AcceptHunks`, `PreviewImpact` and `RunDraftGates`. Closed by: ARBORA-OPS-R995.1
+- R-29: R995.8 called `PreviewImpact` only and never `RunDraftGates` (`MEDULLA-SCM-R020.4`, S2). It now runs the native gates through `RunDraftGates` and the tests on the host. Closed by: ARBORA-OPS-R995.8
+- R-30: `workspace.vcs.*` had no route. They now call `rm_workspace_vcs` (`RM-GOVERNANCE-R040.2`) through `fleet.call`, with a contract line in `contracts/workspace-host.md`. The fence token stays server side. Closed by: ARBORA-OPS-R995.1
+- R-31: R995.3 wrote terminal receipts while `CONN-WORKSPACE-CONNECTOR-HOST-R005.3` serves events for a door pull. The door pulls `workspace_audit_list` and writes every receipt itself, keyed by event id. Closed by: ARBORA-OPS-R995.3
+- R-32: R995.9 said the host fetches and hashes a tool pack, and no host row owns that. The door now fetches and hashes, and writes the admission receipt. Closed by: decided D-18
+- R-33: R995.2 depended on a host file row for the channel declaration. It now depends on `CONN-WORKSPACE-CONNECTOR-PROCESSES-R006.1`. Closed by: ARBORA-OPS-R995.2
+- R-34: the repository-manager contract keeps `checkout_id` and `fence_token` with arbora, but the host allocates the checkout and its rows say the record holds no token. Closed by: decided D-18
 
 ## Observer events: the served operation id (rows R960.1, R960.12, R975, R976)
 
