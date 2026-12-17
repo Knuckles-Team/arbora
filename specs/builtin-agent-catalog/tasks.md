@@ -21,3 +21,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 ## Network designer
 
 - [ ] T013 [US1] ARBORA-BUILTIN-R080 A built-in agent designs networks for a device and asks before it deploys
+
+## Capability class of the network designer
+
+- [ ] T014 [US1] ARBORA-BUILTIN-R081 The class `ml_training` has a provider before the network designer is offered
