@@ -42,3 +42,5 @@
 - [ ] T032 ARBORA-CAPACITY-R754.4 Heartbeat while the child runs, and kill the child if the lease is lost.
 - [ ] T033 ARBORA-CAPACITY-R754.5 Release on exit and on signal.
 - [ ] T034 ARBORA-CAPACITY-R754.6 The child never inherits the lease handle; hot-path proof.
+- [ ] T035 [US1] ARBORA-CAPACITY-R750.756 Deliver the admission wiring: the fleet admission asks the engine through the R750.755 transport; apply admit/queue/refuse with the reserved chat share intact.
+- [ ] T036 [US1] ARBORA-CAPACITY-R755 Deliver the served running-agents read: one operation returning every running agent with run, stage and budget draw.
