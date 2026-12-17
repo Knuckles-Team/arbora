@@ -62,8 +62,8 @@ auto-hydrate before delegating rather than failing:
    workflow first, then run it).
 
 An **in-band alternative** exists when the caller is itself an MCP client of
-arbora: `find(action="tools", intent=...)` discovers a fleet tool and
-`act(action="fleet.call", params={...})` calls it directly. Use
+arbora: `find(intent=...)` discovers a fleet tool and
+`act(op="fleet.call", params={...})` calls it directly. Use
 `graph_orchestrate` for autonomous/headless delegation; use `fleet.call` when an
 interactive client calls the tool itself. Both share the same KG
 `Server -[:PROVIDES]-> CallableResource` substrate.

@@ -23,8 +23,6 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from arbora import skills as _own_skills_package
-
 logger = logging.getLogger(__name__)
 
 # The pseudo-"server" name this module's entries are filed under in the
@@ -161,23 +159,14 @@ def build_local_skill_catalog(
 
 
 def core_pack_names() -> list[str]:
-    """The always-offered skill names from ``arbora/skills/core-pack.txt``.
+    """The always-offered skill names: the always-on declaration, every group.
 
-    One name per line; blank lines and ``#``-prefixed comments are ignored.
+    The one declaration is ``arbora/core/always_on.toml``
+    (ARBORA-HARNESS-PLUGINS-R022.3); this list keeps no copy of it.
     """
-    import importlib.resources as _resources
+    from arbora.core import always_on
 
-    try:
-        text = (_resources.files(_own_skills_package) / "core-pack.txt").read_text(
-            "utf-8"
-        )
-    except OSError:
-        return []
-    return [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
+    return list(always_on.names())
 
 
 def missing_core_pack_names(

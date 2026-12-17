@@ -1,0 +1,47 @@
+# The one declaration of the always-on skills (ARBORA-HARNESS-PLUGINS-R022).
+# Every harness bundle, the first thing the door presents to an MCP client and the
+# engine's always-on tier read this file. Four groups, all on by default; every
+# other skill is found and loaded on demand through the door's `find`.
+# `repository` names the repository that owns the skill; it is the only copy.
+
+[[skill]]
+group = "use"
+name = "using-arbora"
+repository = "arbora"
+why = "The one skill that teaches the six intent tools, preview and approve, and fleet calls; without it an agent guesses the call shape."
+
+[[skill]]
+group = "build"
+name = "connector-builder"
+repository = "scion-sdk"
+why = "Builds a connector for one external system on the SDK contract; the most common build request."
+
+[[skill]]
+group = "build"
+name = "skill-builder"
+repository = "universal-skills"
+why = "Scaffolds one valid skill; every new capability starts here."
+
+[[skill]]
+group = "build"
+name = "agent-builder"
+repository = "arbora"
+why = "Creates, previews and runs an agent profile through the door."
+
+[[skill]]
+group = "research"
+name = "research-scanner"
+repository = "universal-skills"
+why = "Finds new papers for the topics the graph already holds; the entry to any literature question."
+
+[[skill]]
+group = "research"
+name = "graph-research-and-analysis"
+repository = "arbora"
+why = "Runs a scoped, reproducible study over the graph and records the report."
+
+[[skill]]
+group = "develop"
+name = "arbora-development"
+repository = "arbora"
+why = "Routes a change to the owning repository and names its development skill, so one entry covers every project."

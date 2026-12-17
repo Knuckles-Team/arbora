@@ -86,7 +86,7 @@ emit({ type: "session.tool.input.started", data: { sessionID: "oc-1", id: "t1", 
 emit({ type: "session.tool.called", data: { sessionID: "oc-1", id: "t1", input: { path: "x" } } })
 emit({ type: "session.tool.success", data: { sessionID: "oc-1", id: "t1" } })
 emit({ type: "session.tool.input.started", data: { sessionID: "oc-1", id: "t2", name: "skill" } })
-emit({ type: "session.tool.called", data: { sessionID: "oc-1", id: "t2", input: { name: "canopy", prompt: "private" } } })
+emit({ type: "session.tool.called", data: { sessionID: "oc-1", id: "t2", input: { name: "using-arbora", prompt: "private" } } })
 emit({ type: "session.tool.success", data: { sessionID: "oc-1", id: "t2" } })
 await drained()
 if (commands.resume) {

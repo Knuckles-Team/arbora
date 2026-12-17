@@ -4,9 +4,8 @@ skill_type: skill
 description: >-
   Run hypothesis-driven, scoped research, graph learning, and evaluation in
   Arbora. Use for reproducible multi-source studies, comparative analysis,
-  evaluation, feedback, report persistence, or grounded proposals. For one
-  bounded lookup or cited explanation, use
-  graph-query-and-explanation.
+  evaluation, feedback, report persistence, or grounded proposals. Not for
+  one bounded lookup or cited explanation (use graph-query-and-explanation).
 ---
 
 # Graph research and analysis

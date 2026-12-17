@@ -121,7 +121,7 @@ def test_core_pack_names_are_always_present_without_a_query(tmp_path: Path) -> N
     """A fixture catalog mirroring the real core-pack set reports nothing
     missing — the list is read unconditionally, never behind a search term."""
     names = core_pack_names()
-    assert names  # the real arbora/skills/core-pack.txt is non-empty
+    assert names  # the always-on declaration is non-empty
 
     fixture_providers = [
         ("fixture-provider", _write_skill(tmp_path, name)) for name in names

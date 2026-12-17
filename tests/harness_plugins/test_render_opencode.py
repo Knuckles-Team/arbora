@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from arbora.core import always_on
 from arbora.core.harness_profiles import profile
 from arbora.harness_plugins.compose import (
     DOOR_URL_PLACEHOLDER,
@@ -18,7 +19,7 @@ from arbora.harness_plugins.compose import (
     compose_bundle,
 )
 from arbora.harness_plugins.render import render
-from tests.harness_plugins.conftest import ENDPOINT
+from tests.harness_plugins.conftest import ENDPOINT, always_on_skill_files
 
 LOADER = Path(__file__).parent / "fixtures" / "opencode_loader.mjs"
 
@@ -83,8 +84,7 @@ def test_layout_matches_the_profile(skill_root: Path, tmp_path: Path) -> None:
         "connectors.md",
         "package.json",
         "server.ts",
-        "skills/canopy/SKILL.md",
-        "skills/session-handoff/SKILL.md",
+        *always_on_skill_files(),
     ]
     package = json.loads((tree / "package.json").read_text())
     assert package["main"] == "server.ts" and package["type"] == "module"
@@ -111,7 +111,7 @@ def test_setup_registers_door_skills_and_commands(
             },
         }
     }
-    assert [s["id"] for s in record["skills"]] == ["canopy", "session-handoff"]
+    assert [s["id"] for s in record["skills"]] == sorted(always_on.names())
     assert all(s["hasContent"] and s["description"] for s in record["skills"])
     assert record["commands"] == ["handoff", "resume"]
     # A command prompts the session with its template and the caller's text.
@@ -142,7 +142,7 @@ def test_hooks_call_workstream_operations_non_blocking(
     assert calls[3]["input"] == {
         "session_id": "oc-1",
         "tool_name": "Skill",
-        "tool_input": {"skill": "canopy"},
+        "tool_input": {"skill": "using-arbora"},
         "error": False,
     }
     assert calls[0]["input"] == {"session_id": "oc-1", "cwd": "/workspace/project"}

@@ -316,7 +316,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     )
 
     assert (registration.skills, registration.prompts, registration.resources) == (
-        15,
+        16,
         47,
         2,
     )
@@ -334,6 +334,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     (provider,) = skill_providers
     skills_root = Path(arbora.skills.__file__).resolve().parent
     assert sorted(path.parent.name for path in skills_root.glob("*/SKILL.md")) == [
+        "agent-builder",
         "arbora-deployment",
         "arbora-development",
         "arbora-evolution",
@@ -354,6 +355,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
         str(resource.uri) for resource in anyio.run(provider.list_resources)
     )
     assert skill_uris == [
+        "skill://agent-builder/SKILL.md",
+        "skill://agent-builder/_manifest",
         "skill://arbora-deployment/SKILL.md",
         "skill://arbora-deployment/_manifest",
         "skill://arbora-development/SKILL.md",
