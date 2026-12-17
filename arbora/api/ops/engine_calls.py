@@ -65,6 +65,35 @@ async def engine_send(
         return await send_on_client(context.client, method, params, graph, key=key)
 
 
+#: The scope the process identity holds for the approval records it writes.
+PROCESS_SCOPE = "approvals:decide"
+
+
+async def engine_send_as_process(
+    context: Any, method: str, params: dict[str, Any]
+) -> Any:
+    """Send one engine write as the process identity, whoever the caller is.
+
+    A governance record (a receipt, a confirmation, a re-authentication, a spent mark, a
+    playbook run, an approval rule) is written by the System identity only
+    (MEDULLA-IDENTITY-R760.8); a person or an agent never writes one through a generic
+    write. The caller's role check happens before the handler calls this.
+    """
+    _require_method(method)
+    graph = await caller_dispatch_graph(context)
+    if getattr(context, "service_identity", False):
+        # A service-executor operation already runs inside the process identity's claims
+        # (``BoundOperationRuntime.as_service``); do not re-scope it to the caller.
+        return await send_on_client(context.client, method, params, graph, key=None)
+    runtime = getattr(getattr(context, "operation_services", None), "runtime", None)
+    if runtime is None:
+        return await engine_send(context, method, params)
+    async with runtime.as_service(
+        context.caller.tenant, required_scopes=frozenset({PROCESS_SCOPE})
+    ) as client:
+        return await send_on_client(client, method, params, graph, key=None)
+
+
 async def engine_send_on(
     context: Any, method: str, params: dict[str, Any], graph: str
 ) -> Any:

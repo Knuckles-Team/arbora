@@ -631,3 +631,4 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T817 [US1] ARBORA-OPS-R991.3 model the door behaviour in the planned model file, prove `ops/single_destructive_operations_mechanism` under the pinned toolchain, and wire the bound test. Bound test: `tests/formal/test_single_destructive_mechanism.py::test_no_second_confirmation_path_exists` (planned).
 - [ ] T818 [US1] ARBORA-OPS-R070.1 Deliver the generic confirmation receipt: one receipt operation per proposed write; the heal execution path checks the receipt before the write step.
 - [ ] T819 [US1] ARBORA-OPS-R959.14 Deliver the enablement ingest: enabling a host ingests it into the machine graph with its probe snapshot bundle.
+- [ ] T820 [US1] ARBORA-OPS-R918.10 Approval rules change through an operation that writes as the process identity; governance writes use the service client

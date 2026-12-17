@@ -289,21 +289,6 @@ class BoundOperationRuntime:
         async with self.as_caller(caller) as client:
             return await self._check_access(client, caller, subject)
 
-    @staticmethod
-    def _refuse_reserved_write(
-        op: Any, params: Mapping[str, Any], context: ExecutionContext
-    ) -> None:
-        """Every generic engine write passes here: refuse one naming an arbora record."""
-        effect = getattr(op, "effect", None)
-        if getattr(effect, "value", effect) == "read":
-            return
-        from arbora.api.invoke.pipeline import OperationRefused
-        from arbora.api.invoke.reserved_writes import reserved_write_refusal
-
-        reason = reserved_write_refusal(params, context.caller)
-        if reason is not None:
-            raise OperationRefused("POLICY_DENIED", {"reason": reason})
-
     async def dispatch(
         self, op: Any, params: Mapping[str, Any], context: ExecutionContext
     ) -> Any:
@@ -313,7 +298,6 @@ class BoundOperationRuntime:
 
             from arbora.api.errors import EngineRefusal
 
-            self._refuse_reserved_write(op, params, context)
             try:
                 return await self._eg_dispatch(binding, params, context)
             except EngineResponseError as exc:

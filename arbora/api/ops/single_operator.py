@@ -17,7 +17,7 @@ from typing import Any
 import msgpack
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import engine_send_as_process
 from arbora.identity.engine_admin import IdentityRefused
 
 #: How recent the caller's second factor must be, in seconds.
@@ -87,7 +87,7 @@ async def single_operator_reauth(context: Any, item: Mapping[str, Any]) -> None:
     humans = await _human_principals(context)
     if humans != frozenset({str(caller.principal)}):
         raise _refuse(item)
-    await engine_send(
+    await engine_send_as_process(
         context,
         "CreateNodeIfAbsent",
         {

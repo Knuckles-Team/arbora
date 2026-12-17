@@ -30,6 +30,8 @@ __all__ = [
     "OPERATOR_ROLE",
     "default_rules",
     "rule_node_id",
+    "rule_properties",
+    "seed_marker",
     "SeedUnavailable",
     "seed_default_rules",
     "tenant_seeder",
@@ -58,6 +60,37 @@ def _gated(op: Any) -> str | None:
     return "production_qa" if effect in {"destructive", "admin"} else None
 
 
+def rule_properties(
+    tenant: str,
+    op_id: str,
+    *,
+    role: str,
+    quorum: int,
+    gate_class: str,
+    expiry_ms: int,
+) -> dict[str, Any]:
+    """The properties of one ``ApprovalRule`` node (the one shape seed and operator share)."""
+    return {
+        "type": "ApprovalRule",
+        "node_type": "ApprovalRule",
+        "tenant": tenant,
+        "approvalActionKind": op_id,
+        "approvalRequiredRole": role,
+        "approvalQuorum": quorum,
+        "approvalGateClass": gate_class,
+        "approvalExpiryMs": expiry_ms,
+    }
+
+
+def seed_marker(tenant: str, op_id: str) -> tuple[str, dict[str, Any]]:
+    """The marker node that says the seed has handled one operation for one tenant."""
+    return _marker_id(tenant, op_id), {
+        "type": "ApprovalRuleSeed",
+        "node_type": "ApprovalRuleSeed",
+        "tenant": tenant,
+    }
+
+
 def default_rules(
     tenant: str, operations: Iterable[Any]
 ) -> list[tuple[str, dict[str, Any]]]:
@@ -70,16 +103,14 @@ def default_rules(
         rules.append(
             (
                 rule_node_id(tenant, op.id),
-                {
-                    "type": "ApprovalRule",
-                    "node_type": "ApprovalRule",
-                    "tenant": tenant,
-                    "approvalActionKind": op.id,
-                    "approvalRequiredRole": OPERATOR_ROLE,
-                    "approvalQuorum": 1,
-                    "approvalGateClass": gate_class,
-                    "approvalExpiryMs": _EXPIRY_MS,
-                },
+                rule_properties(
+                    tenant,
+                    op.id,
+                    role=OPERATOR_ROLE,
+                    quorum=1,
+                    gate_class=gate_class,
+                    expiry_ms=_EXPIRY_MS,
+                ),
             )
         )
     return sorted(rules, key=lambda rule: rule[0])
@@ -141,11 +172,8 @@ async def _seed_one(
     wrote = False
     if not await _has_operator_rule(send, op_id):
         wrote = await _create(send, node_id, properties)
-    await _create(
-        send,
-        _marker_id(tenant, op_id),
-        {"type": "ApprovalRuleSeed", "node_type": "ApprovalRuleSeed", "tenant": tenant},
-    )
+    marker_id, marker = seed_marker(tenant, op_id)
+    await _create(send, marker_id, marker)
     return wrote
 
 
