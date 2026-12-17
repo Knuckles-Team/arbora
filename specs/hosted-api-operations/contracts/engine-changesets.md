@@ -21,7 +21,7 @@ Consumer: arbora ARBORA-OPS-R995.8
 | `workspace.changeset.impact` | `PreviewImpact{draft_id, hunk_ids?}` or `PreviewImpact{repo, branch, base_rev, paths[{path, op}]}` | callers, covering tests, spec rows touched and the gate selection |
 | `workspace.tasks.run_affected` | `PreviewImpact{draft_id, hunk_ids?}`, then `RunDraftGates{draft_id, hunk_ids?}`, then host tasks | one `CheckRun` per verdict and per matched task |
 
-`PreviewImpact` takes exactly one of `draft_id` and `paths`, with at most `draft_max_files` paths. The tenant is the verified tenant and is never a request field. Arbora sends the caller's own claims. A pinned engine release without the method makes arbora refuse `UNAVAILABLE` and send nothing.
+`PreviewImpact` takes exactly one of `draft_id` and `paths`, with at most `draft_max_files` paths. The tenant is the verified tenant and is never a request field. Arbora sends the caller's own claims. A pinned engine release without the method makes arbora refuse `CAPABILITY_ABSENT` and send nothing.
 
 ## Refusal codes
 
@@ -31,6 +31,7 @@ Consumer: arbora ARBORA-OPS-R995.8
 - `PATH_WRITE_DENIED`: a hunk path has no write grant. Arbora passes the engine code through unchanged.
 - `PATH_READ_DENIED`: the caller has no read grant on a path of the draft tree. `RunDraftGates` and `ReadTree` refuse it. `PreviewImpact` leaves such hunks out and counts them as `withheld`.
 - `REVISION_NOT_ON_CHAIN`: the `base_rev` of a `paths` request is not on the branch chain. `PreviewImpact` refuses it.
+- `CAPABILITY_ABSENT`: the pinned engine release lacks the method. Arbora sends nothing.
 - `SOURCE_CONFLICT`: the accept conflicts with the source head. Arbora passes it through.
 - `CHANGESET_INVALID`: a request bound is broken. Arbora passes it through. The engine contract lists the conditions per method:
   - `AcceptHunks` refuses an empty, repeated, unknown or Applied `hunk_ids`. It refuses a list over `draft_max_hunks`. It refuses an empty `message` or one over 65536 bytes. A Stale hunk is `HUNK_STALE`, not `CHANGESET_INVALID`.
