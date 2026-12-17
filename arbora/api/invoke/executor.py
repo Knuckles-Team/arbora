@@ -294,7 +294,8 @@ class BoundOperationRuntime:
         op: Any, params: Mapping[str, Any], context: ExecutionContext
     ) -> None:
         """Every generic engine write passes here: refuse one naming an arbora record."""
-        if getattr(op.effect, "value", op.effect) == "read":
+        effect = getattr(op, "effect", None)
+        if getattr(effect, "value", effect) == "read":
             return
         from arbora.api.invoke.pipeline import OperationRefused
         from arbora.api.invoke.reserved_writes import reserved_write_refusal

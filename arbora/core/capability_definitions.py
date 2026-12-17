@@ -13,7 +13,9 @@ here is a deliberate act; forgetting to classify a new write fails closed.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 
 __all__ = ["MONEY_CAPABILITIES", "Sensitivity", "is_sensitive", "sensitivity_of"]
 
@@ -35,39 +37,41 @@ _R, _W, _M, _C = (
     Sensitivity.CREDENTIAL,
 )
 
-_DEFINED: dict[str, Sensitivity] = {
-    "web.search": _R,
-    "web.extract": _R,
-    "host.hardware": _R,
-    "host.management_inventory": _R,
-    "cluster.swarm.membership": _R,
-    "cluster.k8s.membership": _R,
-    "workload.scale.deployment": _W,
-    "workload.scale.statefulset": _W,
-    "workload.rollback": _W,
-    "messaging.post.mattermost": _W,
-    "secrets.set": _C,
-    "secrets.sync": _C,
-    "mining.deep_train_predict": _C,
-    "venue.account.binding": _C,
-    "venue.orders": _M,
-    "venue.portfolio": _M,
-    "venue.strategy": _M,
-    "venue.market_data": _R,
-    "venue.corporate_actions": _R,
-    "venue.forecast_sample": _R,
-    "venue.guide": _R,
-    "venue.markets.list": _R,
-    "venue.markets.search": _R,
-    "venue.markets.get": _R,
-    "venue.events.list": _R,
-    "venue.events.search": _R,
-    "venue.events.get": _R,
-    "venue.orders.list": _R,
-    "venue.orders.search": _R,
-    "venue.orders.get": _R,
-    "venue.ledger.list": _R,
-}
+_DEFINED: Mapping[str, Sensitivity] = MappingProxyType(
+    {
+        "web.search": _R,
+        "web.extract": _R,
+        "host.hardware": _R,
+        "host.management_inventory": _R,
+        "cluster.swarm.membership": _R,
+        "cluster.k8s.membership": _R,
+        "workload.scale.deployment": _W,
+        "workload.scale.statefulset": _W,
+        "workload.rollback": _W,
+        "messaging.post.mattermost": _W,
+        "secrets.set": _C,
+        "secrets.sync": _C,
+        "mining.deep_train_predict": _C,
+        "venue.account.binding": _C,
+        "venue.orders": _M,
+        "venue.portfolio": _M,
+        "venue.strategy": _M,
+        "venue.market_data": _R,
+        "venue.corporate_actions": _R,
+        "venue.forecast_sample": _R,
+        "venue.guide": _R,
+        "venue.markets.list": _R,
+        "venue.markets.search": _R,
+        "venue.markets.get": _R,
+        "venue.events.list": _R,
+        "venue.events.search": _R,
+        "venue.events.get": _R,
+        "venue.orders.list": _R,
+        "venue.orders.search": _R,
+        "venue.orders.get": _R,
+        "venue.ledger.list": _R,
+    }
+)
 
 
 def sensitivity_of(capability: str) -> Sensitivity:
