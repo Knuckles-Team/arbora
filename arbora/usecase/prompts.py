@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from fastmcp.prompts import Prompt
@@ -52,11 +53,13 @@ USECASE_META_KEY = "team.knuckles/usecase"
 #: Every served prompt of this family is named ``usecase/<question-id>``.
 USECASE_PROMPT_PREFIX = "usecase/"
 
-_JOIN_READS = {
-    "EXISTS": "connected",
-    "INFERRABLE": "inferred",
-    "MISSING": "Not connected yet",
-}
+_JOIN_READS = MappingProxyType(
+    {
+        "EXISTS": "connected",
+        "INFERRABLE": "inferred",
+        "MISSING": "Not connected yet",
+    }
+)
 
 
 def usecase_prompt_name(question_id: str) -> str:
