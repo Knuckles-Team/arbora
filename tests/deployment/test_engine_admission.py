@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-
 import pytest
 
 from arbora.deployment.config_generator import (
@@ -23,10 +21,7 @@ def test_engine_admission_binds_one_principal_and_one_request_context() -> None:
     assert engine["MEDULLA_AUDIENCE"] == "arbora"
     assert engine["MEDULLA_TENANT"] == "acme"
     assert engine["MEDULLA_POLICY_VERSION"] == "policy-1"
-    digest = hashlib.sha256(b"arbora-process").hexdigest()
-    assert engine["MEDULLA_CONNECTOR_PACK_IMPORTERS"] == (
-        f"*=principal:sha256:{digest}"
-    )
+    assert engine["MEDULLA_CONNECTOR_PACK_IMPORTERS"] == "*=arbora-process"
     assert engine["GRAPH_SERVICE_AUTH_SECRET"].startswith("secret://")
     assert admission["arbora_config"] == {
         "AUTH_JWT_AUDIENCE": "arbora",

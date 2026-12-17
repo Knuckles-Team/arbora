@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import socket
@@ -48,7 +47,7 @@ def test_fresh_store_accepts_all_arbora_content(tmp_path: Path) -> None:
     # stack; the shared host-wide slot keeps the suite's peak at one engine.
     with _heavy_engine_slot():
         port = _free_port()
-        importer = "principal:sha256:" + hashlib.sha256(b"anonymous").hexdigest()
+        importer = "anonymous"
         engine = subprocess.Popen(  # noqa: S603 - the engine shipped in the locked wheel
             [
                 resolve_server_binary(),

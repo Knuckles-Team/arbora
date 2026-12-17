@@ -8,7 +8,6 @@ contract admission. The ordinary authenticated real-boot suite is separate.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import os
 import shutil
@@ -114,8 +113,7 @@ def anonymous_stack(tmp_path_factory):
             ],
             {
                 **base_env,
-                "MEDULLA_CONNECTOR_PACK_IMPORTERS": "arbora=principal:sha256:"
-                + hashlib.sha256(b"anonymous").hexdigest(),
+                "MEDULLA_CONNECTOR_PACK_IMPORTERS": "arbora=anonymous",
             },
         )
         _wait(
