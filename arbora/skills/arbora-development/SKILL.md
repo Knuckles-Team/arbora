@@ -140,6 +140,8 @@ tool or unsupported local stage. Do not invent a pass or a threshold.
 
 ## Release
 
+Release process: article XXXV of the [organization constitution](https://github.com/Knuckles-Team/pipelines/blob/main/.specify/memory/constitution.md) and the [release process](https://github.com/Knuckles-Team/pipelines/blob/main/reference/release-process.md) are the one statement. Build on our own build hosts, smoke the sealed files in a Kubernetes prerelease, take the owner's sign-off, and publish only the files whose sha256 the evidence lists. What differs for Arbora: one release publishes the wheel and the source distribution of one package, and the release-qualification runbook runs on the candidate before sign-off.
+
 Bump the version before tagging. A tag on a commit with the old version rebuilds the old version, and PyPI refuses it.
 
 1. Bump first on a topic branch: `uv run bump-my-version bump --new-version X.Y.Z --no-commit --no-tag`. It edits `arbora/version.py` and `CHANGELOG.md`. `uv.lock` holds no arbora version and no fixture embeds one. Confirm with `git grep -n "<old version>"`.
