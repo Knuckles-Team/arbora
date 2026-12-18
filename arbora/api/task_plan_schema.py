@@ -28,12 +28,14 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
+from arbora.access.shipped_publications import TASK_PLAN_PUBLISH_KIND
+
 logger = logging.getLogger(__name__)
 
 COMPONENT_ID = "arbora.agents.plan_run.feature_schema"
 KIND = "feature_schema"
 COMPONENT_VERSION = "1.0.0"
-PURPOSE_ID = "agent_library.task_plan_schema_publish"
+PURPOSE_ID = TASK_PLAN_PUBLISH_KIND
 EXPORT_NAME = "TASK_PLAN_FEATURE_SCHEMA"
 #: Where the engine exports the schema, searched in order. Confirm the exact
 #: module when medulla 2.27.5 publishes, then keep only that path.
@@ -282,6 +284,11 @@ async def publish_at_startup(
     return published
 
 
+#: The closed causes a refusal names when the task-plan schema pin is not in force.
+CAUSE_UNVERIFIED = "task_plan_schema_unverified"
+CAUSE_UNPUBLISHED = "task_plan_schema_unpublished"
+
+
 def published_pin(pins: TaskPlanSchemaPins | None, tenant: str) -> dict[str, Any]:
     """The caller tenant's published pin; read-only, never publishes.
 
@@ -292,13 +299,20 @@ def published_pin(pins: TaskPlanSchemaPins | None, tenant: str) -> dict[str, Any
 
     if pins is None:
         raise OperationRefused(
-            "UNAVAILABLE", {"reason": "no verified task-plan schema pin"}
+            "UNAVAILABLE",
+            {
+                "reason": "no verified task-plan schema pin",
+                "cause": CAUSE_UNVERIFIED,
+            },
         )
     pin = pins.pin_for(tenant)
     if pin is None:
         raise OperationRefused(
             "UNAVAILABLE",
-            {"reason": "the task-plan schema is not yet published for this tenant"},
+            {
+                "reason": "the task-plan schema is not yet published for this tenant",
+                "cause": CAUSE_UNPUBLISHED,
+            },
         )
     return pin
 
@@ -423,6 +437,36 @@ async def publish_all(
     return done
 
 
+def shipped_publication_digests() -> dict[str, str]:
+    """``component id -> content digest`` of every schema Arbora ships and publishes.
+
+    These are the installed engine's exports whose body hashes to its own digest:
+    the task-plan schema, the ranking schemas and the control-step schemas. The
+    action policy runs a publication unattended only at one of these digests.
+    """
+    digests: dict[str, str] = {}
+    try:
+        pin = generate_pin()
+    except Exception:
+        logger.warning("task-plan schema pin unreadable", exc_info=True)
+        pin = {"available": False}
+    if pin.get("available"):
+        digests[str(pin["component_id"])] = str(pin["content_digest"])
+    for published in (*catalog_rank_pins().values(), *process_schema_pins().values()):
+        digests[str(published.pin["component_id"])] = str(
+            published.pin["content_digest"]
+        )
+    return digests
+
+
+def is_shipped_schema(request: Any) -> bool:
+    """Whether ``request`` publishes a schema at the digest Arbora ships for its target."""
+    digest = request.params.get("content_digest")
+    return isinstance(digest, str) and (
+        shipped_publication_digests().get(request.target) == digest
+    )
+
+
 def startup_pins() -> TaskPlanSchemaPins | None:
     """Build and verify the pin from the installed engine at start-up.
 
@@ -504,6 +548,8 @@ def engine_publish(
 
 
 __all__ = [
+    "CAUSE_UNPUBLISHED",
+    "CAUSE_UNVERIFIED",
     "COMPONENT_ID",
     "EXPORT_MODULES",
     "EXPORT_NAME",
@@ -513,11 +559,13 @@ __all__ = [
     "engine_publish",
     "generate_pin",
     "idempotency_key",
+    "is_shipped_schema",
     "installed_export",
     "pin_bytes",
     "publication",
     "publish_at_startup",
     "published_pin",
+    "shipped_publication_digests",
     "startup_pins",
     "verify",
 ]

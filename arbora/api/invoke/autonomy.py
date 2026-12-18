@@ -26,6 +26,24 @@ REQUIRE_CONFIRMATION = "require_confirmation"
 QUESTION_KIND = "autonomy_verdict"
 
 
+REASON_UNAVAILABLE = "autonomy_verdict_unavailable"
+#: The closed causes a refusal may name beside the reason (ARBORA-OPS-R867.1).
+_CAUSES = frozenset({"task_plan_schema_unverified", "task_plan_schema_unpublished"})
+
+
+def _unavailable_details(exc: BaseException) -> dict[str, str]:
+    """The typed reason, plus the closed cause when the failed read named one.
+
+    The refusal is never bare: a caller learns that the verdict was unreadable and,
+    when the task-plan schema is not in force, that this is why.
+    """
+    details: dict[str, str] = {"reason": REASON_UNAVAILABLE}
+    cause = getattr(exc, "details", {}).get("cause")
+    if cause in _CAUSES:
+        details["cause"] = cause
+    return details
+
+
 async def require_autonomy_clearance(
     ask: AskVerdict | None,
     *,
@@ -40,16 +58,16 @@ async def require_autonomy_clearance(
         return None
     try:
         verdict = await ask(op_id, tenant, irreversible)
-    except Exception:
+    except Exception as exc:
         logging.getLogger(__name__).debug(
             "an unreadable verdict is never an allow", exc_info=True
         )
-        return OpError("UNAVAILABLE", {"reason": "autonomy_verdict_unavailable"})
+        return OpError("UNAVAILABLE", _unavailable_details(exc))
     if verdict == ALLOW:
         return None
     if verdict == REQUIRE_CONFIRMATION:
         return None if plan_approved else OpError("CONFIRMATION_REQUIRED")
-    return OpError("UNAVAILABLE", {"reason": "autonomy_verdict_unavailable"})
+    return OpError("UNAVAILABLE", {"reason": REASON_UNAVAILABLE})
 
 
 #: ``send(method, params, tenant)`` reaches the engine as the host service identity.

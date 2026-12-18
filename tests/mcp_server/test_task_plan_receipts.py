@@ -414,11 +414,14 @@ def test_schema_failed_audit_has_no_authorizing_receipt_or_publication(
         assert fixture.audit.existing == {"action_decision:collision"}
 
 
-def test_default_schema_action_stays_held(
+def test_an_authored_schema_action_stays_held_under_the_default_policy(
     fixture: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The shipped default runs only the digests Arbora ships (ARBORA-FLEET-R015.8);
+    # a schema at any other digest keeps the approval hold.
     monkeypatch.delenv("ACTION_POLICY_PATH")
     fixture.policies.invalidate()
+    fixture.pin["content_digest"] = "sha256:" + "e" * 64
     with pytest.raises(PermissionError, match="exact effect-authorizing receipt"):
         _publish(fixture)
     assert fixture.pool.sent == []

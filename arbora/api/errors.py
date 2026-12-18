@@ -847,6 +847,20 @@ def _load_cap_details(details: Mapping[str, Any]) -> dict[str, Any]:
 _COVERAGE_REASONS = frozenset({"no_endpoint", "not_admitted"})
 
 
+def _typed_reason(details: Mapping[str, Any]) -> dict[str, str]:
+    """The closed snake_case reason and cause the refusing gate named, never free text.
+
+    A refusal is never bare (ARBORA-OPS-R867.1): the reason and cause a caller can
+    act on reach the envelope, and any other text stays in the operator log.
+    """
+    typed: dict[str, str] = {}
+    for key in ("reason", "cause"):
+        value = details.get(key)
+        if isinstance(value, str) and _POLICY_REASON.fullmatch(value):
+            typed[key] = value
+    return typed
+
+
 def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     """Only the named offenders a strict coverage refusal carries.
 
@@ -876,6 +890,7 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     zero_tools = _short_names(details.get("zero_tools"))
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
+    projected.update(_typed_reason(details))
     return projected
 
 

@@ -16,9 +16,7 @@ from arbora.access.action_policy import (
     ActionPolicy,
     ActionRequest,
 )
-from arbora.api.task_plan_schema import COMPONENT_ID, PURPOSE_ID
 from arbora.deployment import sandbox
-from arbora.deployment.assembly_library import PURPOSE_ID as LIBRARY_PURPOSE_ID
 from arbora.deployment.sandbox_fleet import load_sandbox_profile
 
 
@@ -52,11 +50,12 @@ def test_the_sandbox_policy_authorizes_its_closed_fleet_and_nothing_else(
     assert written == policy_path
     policy = json.loads(written.read_text(encoding="utf-8"))
 
-    # Exactly three additions sit in front of every shipped rule, which is kept.
+    # Exactly one addition per declared connector sits in front of every shipped
+    # rule, which is kept; the shipped policy itself runs Arbora's own publications.
     shipped = list(DEFAULT_POLICY["rules"])
     additions = policy["rules"][: -len(shipped)]
     assert policy["rules"][len(additions) :] == shipped
-    assert len(additions) == len(profile.entries) + 2
+    assert len(additions) == len(profile.entries)
 
     fleet_size = len(profile.entries)
     for entry, rule in zip(profile.entries, additions[:fleet_size], strict=True):
@@ -66,16 +65,6 @@ def test_the_sandbox_policy_authorizes_its_closed_fleet_and_nothing_else(
             "tier": TIER_AUTO_NOTIFY,
             "blast_radius": {"max_targets": fleet_size, "window_s": 3600},
         }
-    assert additions[fleet_size] == {
-        "kind": PURPOSE_ID,
-        "target": COMPONENT_ID,
-        "tier": TIER_AUTO_NOTIFY,
-    }
-    assert additions[fleet_size + 1] == {
-        "kind": LIBRARY_PURPOSE_ID,
-        "target": "*",
-        "tier": TIER_AUTO_NOTIFY,
-    }
 
     # The shipped defaults are kept untouched, tier included.
     assert policy["defaults"] == DEFAULT_POLICY["defaults"]
@@ -91,16 +80,6 @@ def test_the_sandbox_policy_authorizes_its_closed_fleet_and_nothing_else(
         )
         assert decision.decision == DECISION_ALLOW_NOTIFY
     assert len(ledger.written) == fleet_size  # every allowing decision audits
-    assert (
-        gate.decide(ActionRequest(kind=PURPOSE_ID, target=COMPONENT_ID)).decision
-        == DECISION_ALLOW_NOTIFY
-    )
-    assert (
-        gate.decide(
-            ActionRequest(kind=LIBRARY_PURPOSE_ID, target="deployment:local")
-        ).decision
-        == DECISION_ALLOW_NOTIFY
-    )
     held = gate.decide(ActionRequest(kind=PACK_IMPORT_KIND, target="fixture-ghost"))
     assert not held.allowed
     assert held.decision != DECISION_ALLOW_NOTIFY

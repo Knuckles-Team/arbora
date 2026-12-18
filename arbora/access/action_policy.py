@@ -61,6 +61,13 @@ from typing import Any, ClassVar
 
 from arbora.access.approval_leases import file_approval, granted_approval
 from arbora.access.assurance import verify_action
+from arbora.access.shipped_publications import (
+    BUILTIN_CONTENT_PACKS,
+    PACK_IMPORT_KIND,
+    is_shipped_publication,
+    shipped_rule_fields,
+    spends_blast_budget,
+)
 from arbora.core.environment import read_env
 from arbora.unique_records import create_record
 
@@ -234,27 +241,6 @@ class PolicyReceipt:
     @property
     def authorizes_effect(self) -> bool:
         return self.disposition is PolicyDisposition.APPROVE
-
-
-#: The action kind of a connector-pack import.
-PACK_IMPORT_KIND = "connector_pack_import"
-
-#: The first-party content packs Arbora provisions at deploy time
-#: (``arbora-production-ops provision-semantic-content``): its own package,
-#: meristem, the connector SDK's builder skills and the universal skills library. Their imports are pre-authorized
-#: provisioning, run unattended by the default policy, and never spend or
-#: meet the blast-radius budget meant for fleet connector onboarding.
-BUILTIN_CONTENT_PACKS: tuple[str, ...] = (
-    "arbora",
-    "meristem",
-    "scion-sdk",
-    "universal-skills",
-)
-
-
-def _spends_blast_budget(kind: Any, target: Any) -> bool:
-    """Whether a decision for ``kind``/``target`` counts toward the target cap."""
-    return not (kind == PACK_IMPORT_KIND and target in BUILTIN_CONTENT_PACKS)
 
 
 # The conservative shipped policy (kept byte-for-byte in sync with
@@ -791,6 +777,13 @@ class ActionPolicy:
             file_rule = _coerce_rule(raw, origin="file")
             if file_rule is not None and file_rule.matches(request):
                 return file_rule, defaults
+        if is_shipped_publication(request):
+            return (
+                ActionRule(
+                    kind=request.kind, target=request.target, **shipped_rule_fields()
+                ),
+                defaults,
+            )
         tier = str(defaults.get("tier") or TIER_APPROVAL)
         return ActionRule(
             tier=tier if tier in _TIERS else TIER_APPROVAL, origin="default"
@@ -909,7 +902,7 @@ class ActionPolicy:
             return False
         if max_targets <= 0:
             return False
-        if not _spends_blast_budget(request.kind, request.target):
+        if not spends_blast_budget(request.kind, request.target):
             return False
         if recent is None:
             recent = self._recent_decisions(request.kind)
@@ -921,7 +914,7 @@ class ActionPolicy:
             for d in recent
             if d.get("decision") in _ALLOWING
             and float(d.get("ts") or 0) >= since
-            and _spends_blast_budget(request.kind, d.get("target"))
+            and spends_blast_budget(request.kind, d.get("target"))
         }
         targets.add(request.target)
         return len(targets) > max_targets

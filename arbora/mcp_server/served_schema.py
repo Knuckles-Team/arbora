@@ -176,7 +176,7 @@ async def _schema_publish_context(
     tenant: str,
     pin: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Require a new durable receipt; default policy still holds this action."""
+    """Require a new durable receipt; the shipped digest runs unattended, any other is held."""
     from arbora.api.task_plan_schema import PURPOSE_ID
 
     return await _receipted_publish_context(
@@ -232,12 +232,18 @@ def _task_plan_schema_publisher(
 def _library_action(session: Any, graph: str, tenant: str) -> Any:
     """The exact deployment-library intent considered by the action-policy owner."""
     from arbora.api.contracts import ActionRequest
-    from arbora.deployment.assembly_library import PURPOSE_ID, ROLES, TARGETS
+    from arbora.deployment.assembly_library import (
+        PURPOSE_ID,
+        ROLES,
+        TARGETS,
+        shipped_digest,
+    )
 
     return ActionRequest(
         kind=PURPOSE_ID,
         target=f"deployment:{tenant}",
         params={
+            "content_digest": shipped_digest(),
             "targets": list(TARGETS),
             "slots": list(ROLES),
             "tenant_id": session.tenant,

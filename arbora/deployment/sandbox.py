@@ -500,22 +500,21 @@ def _write_mcp_config(config_dir: Path, profile: SandboxFleetProfile) -> None:
 def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
     """The policy the sandbox renders for its own start-up work (ARBORA-DEPLOY-R019.11).
 
-    Built from the shipped default policy with exactly three additions: an
-    auto-notify ``connector_pack_import`` rule per declared fixture connector,
-    each carrying the declared fleet size as its rule-level blast-radius target
-    cap so the closed set fits one window, and the two digest-bound start-up
-    publications the serving process runs under the process authority. Every
-    shipped rule, the shipped rate limit, the shipped blast-radius caps of every
-    other kind and the approval-required default tier are kept, so any other
-    kind or target keeps the shipped hold for human approval.
+    Built from the shipped default policy with one addition: an auto-notify
+    ``connector_pack_import`` rule per declared fixture connector, each carrying
+    the declared fleet size as its rule-level blast-radius target cap so the
+    closed set fits one window. The start-up publications of Arbora's own
+    schemas and library need no rule: the shipped policy runs them at the
+    digests Arbora ships. Every shipped rule, the shipped rate limit, the
+    shipped blast-radius caps of every other kind and the approval-required
+    default tier are kept, so any other kind or target keeps the shipped hold
+    for human approval.
     """
     from arbora.access.action_policy import (
         DEFAULT_POLICY,
         PACK_IMPORT_KIND,
         TIER_AUTO_NOTIFY,
     )
-    from arbora.api.task_plan_schema import COMPONENT_ID, PURPOSE_ID
-    from arbora.deployment.assembly_library import PURPOSE_ID as LIBRARY_PURPOSE_ID
 
     fleet_size = len(profile.entries)
     return {
@@ -530,12 +529,6 @@ def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
                 }
                 for entry in profile.entries
             ),
-            {
-                "kind": PURPOSE_ID,
-                "target": COMPONENT_ID,
-                "tier": TIER_AUTO_NOTIFY,
-            },
-            {"kind": LIBRARY_PURPOSE_ID, "target": "*", "tier": TIER_AUTO_NOTIFY},
             *DEFAULT_POLICY["rules"],
         ],
     }
