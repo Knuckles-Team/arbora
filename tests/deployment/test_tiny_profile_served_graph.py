@@ -234,6 +234,17 @@ def test_tiny_profile_refuses_a_configured_external_endpoint(
         _tiny_config()
 
 
+def test_tiny_profile_names_why_an_unconfirmed_write_is_held(tiny_host: str) -> None:
+    held = _op(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
+
+    assert held.status_code == 428, held.text
+    assert held.json()["error"]["details"] == {
+        "reason": "autonomy_require_confirmation",
+        "hint": "preview_with_require_plan",
+        "cause": "uncalibrated",
+    }
+
+
 def test_tiny_profile_writes_and_reads_one_node(tiny_host: str) -> None:
     written = _op(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
     assert written.status_code == 200, written.text

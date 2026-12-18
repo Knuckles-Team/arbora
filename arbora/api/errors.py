@@ -757,6 +757,7 @@ def _public_details(
 
 
 _POLICY_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_PHRASE = re.compile(r"[a-z]{2,16}( [a-z]{2,16}){1,5}")
 
 
 def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:
@@ -854,10 +855,13 @@ def _typed_reason(details: Mapping[str, Any]) -> dict[str, str]:
     act on reach the envelope, and any other text stays in the operator log.
     """
     typed: dict[str, str] = {}
-    for key in ("reason", "cause"):
+    for key in ("reason", "cause", "hint"):
         value = details.get(key)
         if isinstance(value, str) and _POLICY_REASON.fullmatch(value):
             typed[key] = value
+        elif key == "reason" and isinstance(value, str) and _PHRASE.fullmatch(value):
+            # An Arbora-authored short phrase ("plan lease unavailable") is its code.
+            typed[key] = value.replace(" ", "_")
     return typed
 
 
@@ -960,6 +964,9 @@ def _confirmation_details(
     plan_ref = details.get("plan_ref")
     op = details.get("op")
     effect = details.get("effect")
+    if plan_ref is None:
+        # No plan exists yet: say why a plan is needed and how to get one.
+        return _typed_reason(details)
     if (
         not isinstance(plan_ref, str)
         or re.fullmatch(r"arbora_plan:[0-9a-f]{48}", plan_ref) is None

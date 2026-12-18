@@ -27,6 +27,27 @@ QUESTION_KIND = "autonomy_verdict"
 
 
 REASON_UNAVAILABLE = "autonomy_verdict_unavailable"
+REASON_CONFIRMATION = "autonomy_require_confirmation"
+#: The closed hint a confirmation refusal carries: preview the call, then confirm.
+HINT_PREVIEW = "preview_with_require_plan"
+CAUSE_UNCALIBRATED = "uncalibrated"
+
+
+class Verdict(str):
+    """An engine verdict that also names why, when the engine said so.
+
+    It compares and hashes as its plain value, so a reader that returns a bare
+    ``str`` stays valid.
+    """
+
+    cause: str | None = None
+
+    def __new__(cls, value: str, cause: str | None = None) -> Verdict:
+        self = super().__new__(cls, value)
+        self.cause = cause
+        return self
+
+
 #: The closed causes a refusal may name beside the reason (ARBORA-OPS-R867.1).
 _CAUSES = frozenset({"task_plan_schema_unverified", "task_plan_schema_unpublished"})
 
@@ -42,6 +63,15 @@ def _unavailable_details(exc: BaseException) -> dict[str, str]:
     if cause in _CAUSES:
         details["cause"] = cause
     return details
+
+
+def _needs_confirmation(verdict: str) -> OpError:
+    """The refusal of a verdict that needs a plan: never bare, it says how to proceed."""
+    details = {"reason": REASON_CONFIRMATION, "hint": HINT_PREVIEW}
+    cause = getattr(verdict, "cause", None)
+    if cause == CAUSE_UNCALIBRATED:
+        details["cause"] = cause
+    return OpError("CONFIRMATION_REQUIRED", details)
 
 
 async def require_autonomy_clearance(
@@ -66,7 +96,7 @@ async def require_autonomy_clearance(
     if verdict == ALLOW:
         return None
     if verdict == REQUIRE_CONFIRMATION:
-        return None if plan_approved else OpError("CONFIRMATION_REQUIRED")
+        return None if plan_approved else _needs_confirmation(verdict)
     return OpError("UNAVAILABLE", {"reason": REASON_UNAVAILABLE})
 
 
@@ -125,6 +155,14 @@ def verdict_of(record: Mapping[str, Any]) -> str:
     return str(getattr(answer.verdict, "value", answer.verdict))
 
 
+def uncalibrated_cause(record: Mapping[str, Any]) -> str | None:
+    """``uncalibrated`` when the engine has no clean outcome of the class to trust."""
+    answer = record.get("answer")
+    value = answer.get("value") if isinstance(answer, Mapping) else None
+    clean = value.get("clean_outcomes") if isinstance(value, Mapping) else None
+    return CAUSE_UNCALIBRATED if clean == 0 else None
+
+
 def engine_verdict(
     send: VerdictSend,
     *,
@@ -146,7 +184,7 @@ def engine_verdict(
         # The wire params are ``MethodDecideParams``: the request under ``request``.
         record = single_record(await send("Decide", {"request": request}, tenant))
         check_receipt(record, request, principal())
-        return verdict_of(record)
+        return Verdict(verdict_of(record), uncalibrated_cause(record))
 
     return ask
 
