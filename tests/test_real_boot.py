@@ -725,6 +725,12 @@ def _do_booted_stack(
             for key, value in os.environ.items()
             if key in _INHERITED_ENV or key.startswith(_INHERITED_ENV_PREFIXES)
         }
+        # The interpreter's own scripts come first, so a console script the stack
+        # starts (``ingest-worker``) is the one of the installed distribution, never
+        # a stale copy elsewhere on the inherited PATH.
+        base_env["PATH"] = os.pathsep.join(
+            (str(Path(sys.executable).parent), base_env.get("PATH", ""))
+        )
         eg_env = {
             **base_env,
             "GRAPH_SERVICE_AUTH_SECRET": secret,

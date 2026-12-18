@@ -25,7 +25,12 @@ CONNECTOR = "boot-ingest"
 #: The distribution the boot harness builds this file into and installs.
 DISTRIBUTION = "boot-ingest-mcp"
 connector = FastMCP(CONNECTOR)
-ITEMS = [{"id": f"item-{i}", "name": f"Item {i}"} for i in range(1, 4)]
+#: A document-class record carries its text (the mapped ``body``); the engine
+#: quarantines one without it as DOCUMENT_NORMALIZATION_FAILED.
+ITEMS = [
+    {"id": f"item-{i}", "name": f"Item {i}", "text": f"Item {i}, described in prose."}
+    for i in range(1, 4)
+]
 
 
 @connector.tool(
@@ -37,7 +42,7 @@ ITEMS = [{"id": f"item-{i}", "name": f"Item {i}"} for i in range(1, 4)]
         title_field="name",
         records_path="data",
         ontology_class="Document",
-        fields={"name": "label"},
+        fields={"name": "label", "text": "body"},
     ),
 )
 @tool_version("1.0.0")
