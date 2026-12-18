@@ -67,7 +67,7 @@ import arbora.api.domain.fleet.catalog_reader as _catalog_reader
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
-from arbora.fleet.admission_projection import Admission, admission
+from arbora.core.admission_projection import Admission, admission
 from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState

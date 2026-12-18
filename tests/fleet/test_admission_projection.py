@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from arbora.core.capability_binding import CapabilityBinder
-from arbora.fleet.admission_projection import Admission, admission
+from arbora.core.admission_projection import Admission, admission
 from arbora.fleet.multiplexer import MCPMultiplexer
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R127.2")

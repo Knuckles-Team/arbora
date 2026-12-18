@@ -53,11 +53,9 @@ def test_every_illegal_pair_is_refused() -> None:
         with pytest.raises(BuiltinEntryTransitionIllegal) as refused:
             transition(state, event)
         assert refused.value.code == BUILTIN_ENTRY_TRANSITION_ILLEGAL
-        assert (refused.value.machine, refused.value.from_state) == (
-            "BuiltinEntry",
-            state.value,
-        )
-        assert refused.value.event == event.value
+        assert refused.value.details["machine"] == "BuiltinEntry"
+        assert refused.value.details["from_state"] == state.value
+        assert refused.value.details["event"] == event.value
 
 
 def test_an_operator_retirement_fires_no_event() -> None:

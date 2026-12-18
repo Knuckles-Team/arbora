@@ -23,7 +23,6 @@ from typing import Any, Protocol
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.builtin_agents.catalog import BUILTIN_AGENTS, BuiltinAgentSpec
-from arbora.work_items import TransitionRefused
 
 #: The scope and purpose the builtin agents' library entries are published under.
 ACTOR_SCOPE = "arbora:builtin"
@@ -81,16 +80,18 @@ EDGES: Mapping[tuple[BuiltinEntryState, BuiltinEntryEvent], BuiltinEntryState] =
 )
 
 
-class BuiltinEntryTransitionIllegal(TransitionRefused):
+class BuiltinEntryTransitionIllegal(OperationRefused):
     """An event the entry's state does not accept; nothing is written."""
 
-    code = BUILTIN_ENTRY_TRANSITION_ILLEGAL
-
     def __init__(self, state: BuiltinEntryState, event: BuiltinEntryEvent) -> None:
-        super().__init__(MACHINE, state.value, event.value, "illegal edge")
-        self.args = (
-            f"{BUILTIN_ENTRY_TRANSITION_ILLEGAL}: state {state.value} "
-            f"does not accept event {event.value}",
+        super().__init__(
+            BUILTIN_ENTRY_TRANSITION_ILLEGAL,
+            {
+                "machine": MACHINE,
+                "from_state": state.value,
+                "event": event.value,
+                "reason": "illegal edge",
+            },
         )
 
 

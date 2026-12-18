@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from arbora.core.capability_definitions import is_sensitive
-from arbora.fleet.admission_projection import Admission, admission
+from arbora.core.admission_projection import Admission, admission
 
 __all__ = [
     "CAPABILITIES_KEY",
