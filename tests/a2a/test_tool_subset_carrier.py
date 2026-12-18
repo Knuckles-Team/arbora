@@ -60,7 +60,7 @@ def test_the_plan_carries_the_selected_subset_in_the_harness_field(
     assert selected_tools_of({"metadata": {}}) == ()
 
 
-@pytest.mark.spec("ARBORA-A2A-R002.2.1")
+@pytest.mark.spec("ARBORA-A2A-R002.1", "ARBORA-A2A-R002.2.1")
 def test_the_native_run_plan_is_planned_with_the_subset_of_its_owner(
     carrying_harness: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

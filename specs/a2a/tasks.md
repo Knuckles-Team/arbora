@@ -5,7 +5,7 @@ Governing spec: [spec.md](spec.md). Design: [plan.md](plan.md). Rows: [requireme
 Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task number and the row ID are required. Order is producer first; a checked box means the row's bound test exists in the tree.
 
 - [x] T001 ARBORA-A2A-R001.1 Fail-closed `tasks/resubscribe` stub on the A2A method table
-- [x] T002 ARBORA-A2A-R002.1 Fail-closed refusal when assembly selects a tool subset
+- [x] T002 ARBORA-A2A-R002.1 A selected tool subset is enforced by the harness, never dropped
 - [x] T003 ARBORA-A2A-R002.2.1 Carry the selected tool subset on the harness and refuse without the carrier
 - [x] T004 ARBORA-A2A-R002.2.2.1 Single-invocation worker contract
 - [x] T005 ARBORA-A2A-R002.2.2.2 Native WorkItem fence binding
