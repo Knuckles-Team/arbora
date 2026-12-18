@@ -45,18 +45,18 @@ Decisions behind the rows.
 - The song list keeps one matcher (the media connector's read tool) and one album resolver (the music manager connector's). A second matcher in arbora would drift.
 - A scheduled tick never executes. It advances reads and shows the previews that wait, so a standing job cannot spend an approval nobody gave.
 
-### Connector capability table (to fill when the connector rows are known; do not invent IDs)
+### Connector capability table
 
 | Step | Capability class | Tool or tool family | Connector row |
 |---|---|---|---|
-| P1 find, ensure, group add | `identity` | find user by email, ensure user, add to group | |
-| P2 generated secret | `secrets` | generated write to a new path, metadata list | |
-| P2 first-login or reset link | `identity` | execute-actions email | |
-| P3 source host account | `accounts` | federated create, add member | |
-| P3 media server account | `accounts` | ensure user, update policy | |
-| P3 genealogy, fitness, recipes | `accounts` | ensure user or access by group | |
-| P4 edge grant and revoke | `edge_access` | policy include add and remove | |
-| P5 verify | all | the read tools of each | |
-| Songs: match | `media_library` | match tool | |
-| Songs: request and progress | `music_acquisition` | album resolver, request album, progress | |
-| Songs: playlist | `media_library` | ordered playlist reconcile | |
+| P1 find, ensure, group add | `identity` | find user by email, ensure user, add to group | `CONN-KEYCLOAK-AGENT-CONNECTOR-IDENTITY-R007`, `R008`, `R010` |
+| P2 generated secret | `secrets` | generated write to a new path, metadata list | `CONN-OPENBAO-MCP-DATA-PLATFORM-OPERATIONS-R001.1`, `R001.2` |
+| P2 first-login or reset link | `identity` | execute-actions email | `CONN-KEYCLOAK-AGENT-CONNECTOR-IDENTITY-R012` |
+| P3 source host account | `accounts` | federated create, add member | the source-host connector rows R009.1 to R009.4 |
+| P3 media server account | `accounts` | ensure user, update policy | `CONN-JELLYFIN-MCP-R008`, `R009`, `R010` |
+| P3 genealogy, fitness, recipes | `accounts` | ensure user or access by group | `CONN-GRAMPS-MCP-CONNECTOR-CONTENT-R021` to `R023`, `CONN-WGER-AGENT-CONNECTOR-CONTENT-R021`, `R022`, `CONN-MEALIE-MCP-CONNECTOR-CONTENT-R021` to `R024` |
+| P4 edge grant and revoke | `edge_access` | policy include add and remove | `CONN-CLOUDFLARE-MCP-R018.1` to `R018.5` |
+| P5 verify | all | the read tools of each | the find and read rows above |
+| Songs: match | `media_library` | match tool | `CONN-JELLYFIN-MCP-R011` |
+| Songs: request and progress | `music_acquisition` | album resolver, request album, progress | `CONN-ARR-MCP-SUITE-R015` to `R018` |
+| Songs: playlist | `media_library` | ordered playlist reconcile | `CONN-JELLYFIN-MCP-R012` |
