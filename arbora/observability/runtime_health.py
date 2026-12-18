@@ -251,6 +251,11 @@ def _check_outbox_consumers(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "outbox_consumers", mandatory=False)
 
 
+def _check_approval_seed(cfg: Any) -> dict[str, Any]:
+    """The default approval rules the host seeds at start (ARBORA-OPS-R918.8.2)."""
+    return _bound_probe(cfg.health, "approval_seed", mandatory=False)
+
+
 def _check_messaging(cfg: Any) -> dict[str, Any]:
     """Messaging co-service (Telegram/Slack/Mattermost/...) — configured iff any
     platform has credentials in the environment; healthy iff every configured
@@ -652,6 +657,7 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("tool_task_consumer", _check_tool_task_consumer),
     ("messaging", _check_messaging),
     ("outbox_consumers", _check_outbox_consumers),
+    ("approval_seed", _check_approval_seed),
     ("state_store", _check_state_store),
     ("connector_components", _check_connector_components),
     ("fleet_supervision", _check_fleet_supervision),
@@ -905,7 +911,9 @@ def not_served_authorities(report: Mapping[str, Any]) -> list[str]:
 #: (ARBORA-HOST-R008.1007.1): a collection unfinished at the wall has not
 #: proven readiness, so it gates readiness fail-closed. No other report
 #: ever carries a ``collection`` check.
-READINESS_ESSENTIAL = frozenset({"engine", "fleet_supervision", "collection"})
+READINESS_ESSENTIAL = frozenset(
+    {"engine", "fleet_supervision", "collection", "approval_seed"}
+)
 
 #: Closed vocabulary of process-authority renewal failures. Only these codes
 #: reach the unauthenticated readiness route, so it never echoes free text.
@@ -964,6 +972,16 @@ def identity_readiness(health: HealthState) -> dict[str, Any]:
     return {
         "status": "checking" if read_env(IDENTITY_CONTRACT_KEY, "") else "unconfigured"
     }
+
+
+def approval_seed_state(report: Mapping[str, Any]) -> str | None:
+    """``seeded``, ``retry`` or ``failed`` from the ``approval_seed`` check, else ``None``."""
+    for check in report.get("checks") or ():
+        if isinstance(check, Mapping) and check.get("name") == "approval_seed":
+            detail = check.get("detail")
+            state = detail.get("approval_seed") if isinstance(detail, Mapping) else None
+            return state if state in ("seeded", "retry", "failed") else None
+    return None
 
 
 def failing_checks(report: Mapping[str, Any]) -> list[str]:

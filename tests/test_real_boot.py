@@ -1155,6 +1155,42 @@ def test_readiness_passes_against_the_real_engine(stack: dict[str, Any]) -> None
     assert body["status"] == "ready", f"{body}\n{stack['logs']()}"
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.8.2")
+def test_the_seeded_approval_rules_land_in_the_real_engine(
+    stack: dict[str, Any],
+) -> None:
+    """Every declared gated rule and marker is in the engine, and readiness says so."""
+    import re
+
+    import httpx
+
+    from arbora.api.invoke.approval_rules import _marker_id, default_rules
+    from arbora.api.ops.registry_factory import get_registry
+
+    declared = default_rules(TENANT, list(get_registry()))
+    want_rules = {node_id for node_id, _ in declared}
+    want_markers = {
+        _marker_id(TENANT, props["approvalActionKind"]) for _, props in declared
+    }
+    assert want_rules, "the registry declares no gated operation"
+
+    def _ids(label: str, prefix: str) -> set[str]:
+        answer = _post_op(
+            stack,
+            "eg.graph.GetNodesByLabel",
+            {"label": label, "limit": len(want_rules) + 50},
+        )
+        return set(re.findall(re.escape(prefix) + r"[A-Za-z0-9_.:\-]+", str(answer)))
+
+    rules = _ids("ApprovalRule", "approval-rule:default:")
+    markers = _ids("ApprovalRuleSeed", _marker_id(TENANT, ""))
+    assert rules >= want_rules, sorted(want_rules - rules)[:10]
+    assert markers >= want_markers, sorted(want_markers - markers)[:10]
+
+    body = httpx.get(f"{stack['base_url']}/health/ready", timeout=10).json()
+    assert body.get("approval_seed") == "seeded", body
+
+
 def test_a_service_principal_token_is_a_verified_caller(
     stack: dict[str, Any],
 ) -> None:

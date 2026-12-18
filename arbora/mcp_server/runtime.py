@@ -792,6 +792,7 @@ def _build_server(
     async def readiness_check(request: Request) -> JSONResponse:  # noqa: ARG001
         health = host.observability.health
         from arbora.observability.runtime_health import (
+            approval_seed_state,
             collect_health_async,
             failing_checks,
             identity_readiness,
@@ -814,6 +815,10 @@ def _build_server(
         reason = readiness_reason(health)
         if reason is not None:
             body["reason"] = reason
+        # ARBORA-OPS-R918.8.2: a refused seed reads ``retry``; it never passes silently.
+        seed_state = approval_seed_state(report)
+        if seed_state is not None:
+            body["approval_seed"] = seed_state
         not_served = not_served_authorities(report)
         if not_served:
             # Names only: authorities this release does not serve (not applicable).

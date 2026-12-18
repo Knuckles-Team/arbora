@@ -750,12 +750,18 @@ def mcp_server(
 
             # A fresh store holds no approval rule, so every destructive, admin and
             # money plan would refuse for ever: seed the defaults once (R918.8).
-            from arbora.mcp_server.approval_seed import seed_approval_rules
+            from arbora.mcp_server.approval_seed import (
+                approval_seed_probe,
+                seed_approval_rules,
+            )
 
             seeded = seed_approval_rules(
                 host_context.engine.served(), bootstrap_session, invocation
             )
             logger.info("Arbora approval rules: %s", seeded)
+            host_context.observability.health.probes.bind(
+                "approval_seed", approval_seed_probe(seeded)
+            )
             boot_mark("approval_rules_seeded")
 
             # Versioned data migrations of persisted records, under the process
