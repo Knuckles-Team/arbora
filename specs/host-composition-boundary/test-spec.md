@@ -246,7 +246,7 @@ Each row below has no test bound by a `spec` marker. `Existing` names a test in 
 | `ARBORA-HOST-R006.1` | `tests/test_package_layout.py::test_serving_packages_do_not_import_legacy_au_multiplexer` | Existing, not yet bound |
 | `ARBORA-HOST-R006.2` | `tests/mcp_server/test_transport_served.py::test_stdio_and_http_initialize_and_call_one_op` | Planned, not yet written |
 | `ARBORA-HOST-R007.1` | `tests/test_package_layout.py::test_forbidden_import_census_matches_owner_map` | Planned, not yet written |
-| `ARBORA-HOST-R007.2.1` | `tests/a2a/test_authority.py::test_selected_tool_subset_is_refused_before_durable_admission` | Existing, not yet bound |
+| `ARBORA-HOST-R007.2.1` | `tests/a2a/test_authority.py::test_router_routes_to_the_named_or_the_default_agent` | Existing, not yet bound |
 | `ARBORA-HOST-R007.2.2` | `tests/a2a/test_authority.py::test_router_routes_to_the_named_or_the_default_agent` | Existing, not yet bound |
 | `ARBORA-HOST-R007.2.3` | `tests/access/test_service_imports.py::test_service_imports_no_agent_runtime_module` | Planned, not yet written |
 | `ARBORA-HOST-R007.2.55` | `tests/mcp_server/test_browser_composition.py::test_packaged_console_injects_exact_identity_factory` | Existing, not yet bound |

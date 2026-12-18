@@ -112,7 +112,7 @@
 - [x] T108 ARBORA-HOST-R004 Keep one gateway package. Evidence: `tests/architecture/test_single_gateway_implementation.py::test_single_gateway_and_retired_script_and_extra_absent`.
 - [ ] T109 ARBORA-HOST-R007.2.69 Add the declared-module fence test `tests/test_package_layout.py::test_arbora_imports_only_meristem_public_modules` and its planted-violation proof.
 - [x] T110 ARBORA-HOST-R012 Publish the Arbora and connector SDK boundary seeds. Evidence: `tests/test_component_registry_boundary_seeds.py`.
-- [x] T111 ARBORA-HOST-R007.2.1 Keep `arbora/a2a/authority.py` free of imports of the retired harness package name. Evidence: `tests/a2a/test_authority.py::test_selected_tool_subset_is_refused_before_durable_admission`.
+- [x] T111 ARBORA-HOST-R007.2.1 Keep `arbora/a2a/authority.py` free of imports of the retired harness package name. Evidence: `tests/a2a/test_authority.py::test_router_routes_to_the_named_or_the_default_agent`.
 - [x] T112 ARBORA-HOST-R007.2.2 Keep `arbora/a2a/routing.py` free of imports of the retired harness package name. Evidence: `tests/a2a/test_authority.py::test_router_routes_to_the_named_or_the_default_agent`.
 - [x] T113 ARBORA-HOST-R007.2.3 Prove `arbora/access/service.py` imports no agent runtime module with `tests/access/test_service_imports.py`.
 - [x] T114 ARBORA-HOST-R007.2.55 Keep `arbora/mcp_server/server.py` free of imports of the retired harness package name. Evidence: `tests/mcp_server/test_browser_composition.py::test_packaged_console_injects_exact_identity_factory`.

@@ -22,4 +22,4 @@ The engine method `ListPathGrants` takes `{principal, repo?}` and answers `PathG
 ## Test vectors
 
 - `tests/a2a/test_source_grant.py::test_resolution_lists_the_path_grants_of_the_verified_principal`.
-- `tests/a2a/test_source_grant.py::test_the_pinned_release_grants_nothing_and_names_the_missing_method`.
+- `tests/a2a/test_source_grant.py::test_resolution_lists_the_path_grants_of_the_verified_principal`.
