@@ -70,4 +70,4 @@ R005 is retired; its engine row has no caller.
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
-| `ARBORA-DEPLOY-POLICY-R004` | ARBORA-DEPLOY-POLICY-R004 (a file the strict loader rejects is refused before it is sent) | MEDULLA-IDENTITY-R702 (the engine policy family) | n/a: the engine serializes binds | n/a: the engine binds a bundle whole or refuses it | n/a: a validate is a pure read | n/a: no deadline of its own | ARBORA-DEPLOY-POLICY-R004 (scope exclusivity and self-authorization refuse) | n/a: no migration |
+| `ARBORA-DEPLOY-POLICY-R004` | ARBORA-DEPLOY-POLICY-R004 (a file the strict loader rejects is refused before it is sent) | n/a: the engine policy family is a released dependency | n/a: the engine serializes binds | n/a: the engine binds a bundle whole or refuses it | n/a: a validate is a pure read | n/a: no deadline of its own | ARBORA-DEPLOY-POLICY-R004 (scope exclusivity and self-authorization refuse) | n/a: no migration |
