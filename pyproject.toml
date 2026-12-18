@@ -120,7 +120,7 @@ test = [
     "hvac>=2.4.0",
 ]
 overstory = [
-    "overstory>=3.0.0,<4.0.0",
+    "overstory>=3.2.0,<4.0.0",
     "uvicorn>=0.54.0",
 ]
 # Messaging channel adapters (CONCEPT:MERISTEM-ECO.messaging.native-backend-abstraction):
@@ -248,10 +248,6 @@ service = "arbora.messaging.reach:service_port"
 # The engine installs from its published wheels only; its sdist (a Rust
 # build) is never a candidate.
 no-build-package = ["medulla"]
-# The optional overstory extra still declares `meristem<6` (it imports only
-# `meristem.core.paths`); the lock resolves it on the adopted harness release
-# until overstory re-pins (filed in the overstory gaps list).
-override-dependencies = ["meristem>=6.1.2,<7.0.0"]
 
 [tool.uv.sources]
 # The engine always resolves from the package index, never from a git or
