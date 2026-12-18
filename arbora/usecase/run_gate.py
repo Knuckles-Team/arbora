@@ -16,10 +16,12 @@ from typing import Any, Protocol
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.plan import PlanState, plan_state
-from arbora.api.ops.usecase_phase import PhaseRequest
+from arbora.api.ops.usecase_phase import PhaseApproval, PhaseRequest
+from arbora.core.claims import params_digest
 from arbora.usecase.catalogue import UsecaseCatalogue
 from arbora.usecase.runs import (
     USECASE_APPROVAL_OPEN,
+    USECASE_APPROVAL_UNBOUND,
     USECASE_PHASE_OUT_OF_ORDER,
     UsecaseRunEvent,
     UsecaseRunRecord,
@@ -33,6 +35,7 @@ from arbora.usecase.runs import (
 __all__ = ["KvRunStore", "RunStore", "UsecaseRunGate"]
 
 RUN_NAMESPACE = "usecase-run"
+CLAIM_NAMESPACE = "usecase-run-plan"
 #: The memory handlers never read their operation argument.
 _NO_OP: Any = None
 _S, _E = UsecaseRunState, UsecaseRunEvent
@@ -43,7 +46,16 @@ class RunStore(Protocol):
 
     async def get(self, context: Any, run_id: str) -> UsecaseRunRecord | None: ...
 
-    async def put(self, context: Any, record: UsecaseRunRecord) -> None: ...
+    async def put(self, context: Any, record: UsecaseRunRecord) -> UsecaseRunRecord:
+        """Write ``record`` if the stored entry is still at ``record.revision``.
+
+        A stale writer is refused ``REVISION_CONFLICT``; the stored record stays.
+        """
+        ...
+
+    async def claim(self, context: Any, plan_ref: str, owner: str) -> bool:
+        """Bind a plan reference to one ``run/phase/step``; True if it is that owner's."""
+        ...
 
 
 class KvRunStore:
@@ -70,12 +82,13 @@ class KvRunStore:
                 int(k): {str(s): ref for s, ref in v.items()}
                 for k, v in raw.get("acts", {}).items()
             },
+            revision=int(value["version"]),
         )
 
-    async def put(self, context: Any, record: UsecaseRunRecord) -> None:
+    async def put(self, context: Any, record: UsecaseRunRecord) -> UsecaseRunRecord:
         from arbora.api.ops.memory import handle_memory_write
 
-        await handle_memory_write(
+        answer = await handle_memory_write(
             context,
             {
                 "namespace": RUN_NAMESPACE,
@@ -88,9 +101,39 @@ class KvRunStore:
                     "phase": record.phase,
                     "acts": {str(k): dict(v) for k, v in record.acts.items()},
                 },
+                # Version 0 is "only when absent"; a new record starts there.
+                "expected_version": record.revision,
             },
             _NO_OP,
         )
+        written = answer["value"]
+        if not written["swapped"]:
+            raise OperationRefused(
+                "REVISION_CONFLICT",
+                {"run_id": record.run_id, "expected": record.revision},
+            )
+        return replace(record, revision=int(written["version"]))
+
+    async def claim(self, context: Any, plan_ref: str, owner: str) -> bool:
+        from arbora.api.ops.memory import handle_memory_read, handle_memory_write
+
+        key = plan_ref.removeprefix("arbora_plan:")
+        written = await handle_memory_write(
+            context,
+            {
+                "namespace": CLAIM_NAMESPACE,
+                "key": key,
+                "value": {"owner": owner},
+                "expected_version": 0,
+            },
+            _NO_OP,
+        )
+        if written["value"]["swapped"]:
+            return True
+        held = await handle_memory_read(
+            context, {"namespace": CLAIM_NAMESPACE, "key": key}, _NO_OP
+        )
+        return bool(held["value"]["value"].get("owner") == owner)
 
 
 def _now_ms() -> int:
@@ -163,7 +206,9 @@ class UsecaseRunGate:
                     USECASE_APPROVAL_OPEN,
                     {"run_id": record.run_id, "step": approval.step},
                 )
-            state = await self._lease_state(context, record, approval.plan_ref)
+            lease = await self._lease(context, record, approval.plan_ref)
+            await self._bind(context, record, request, approval, lease)
+            state = plan_state(lease, self._now_ms())
             if state is PlanState.DONE:
                 held[approval.step] = approval.plan_ref
             elif state is PlanState.FAILED:
@@ -173,16 +218,58 @@ class UsecaseRunGate:
         record = replace(record, acts={**record.acts, request.phase: held})
         if event is None:
             return record
-        refused = advance(record, event)
-        await self._store.put(context, refused)
-        return refused
+        return await self._store.put(context, advance(record, event))
 
-    async def _lease_state(
+    async def _bind(
+        self,
+        context: Any,
+        record: UsecaseRunRecord,
+        request: PhaseRequest,
+        approval: PhaseApproval,
+        lease: Mapping[str, Any],
+    ) -> None:
+        """A lease counts for one step only: its call, its caller and its owner agree."""
+        op_id, params = self._expected_call(record, request.phase, approval)
+        grant = lease.get("grant")
+        bound = (
+            isinstance(grant, Mapping)
+            and grant.get("op_id") == op_id
+            and grant.get("params_digest") == params_digest(params)
+            and grant.get("tenant") == record.tenant
+        )
+        owner = f"{record.run_id}/{request.phase}/{approval.step}"
+        if not bound or not await self._store.claim(context, approval.plan_ref, owner):
+            raise OperationRefused(
+                USECASE_APPROVAL_UNBOUND,
+                {
+                    "run_id": record.run_id,
+                    "phase": request.phase,
+                    "step": approval.step,
+                },
+            )
+
+    def _expected_call(
+        self, record: UsecaseRunRecord, phase: int, approval: PhaseApproval
+    ) -> tuple[str, Mapping[str, Any]]:
+        """The served operation and arguments the case names for one act step."""
+        compiled = usecase_run_plan(self._catalogue, record.case_id).compiled
+        call = next(
+            a["call"]
+            for a in compiled["phases"][phase]["approvals"]
+            if a["step"] == approval.step
+        )
+        if call["op"] != "fleet.call":
+            return str(call["op"]), approval.arguments
+        return "fleet.call", {
+            "server": call["server"],
+            "tool": call["tool"],
+            "arguments": approval.arguments,
+        }
+
+    async def _lease(
         self, context: Any, record: UsecaseRunRecord, plan_ref: str
-    ) -> PlanState:
+    ) -> Mapping[str, Any]:
         lease = await context.client.control_leases.get(
             tenant=record.tenant, lease_id=plan_ref
         )
-        if not isinstance(lease, Mapping):
-            return PlanState.EXPIRED
-        return plan_state(lease, self._now_ms())
+        return lease if isinstance(lease, Mapping) else {}

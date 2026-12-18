@@ -122,6 +122,10 @@ class PhaseApprovalRef(Params):
 
     step: str = Field(min_length=1, max_length=128)
     plan_ref: str = Field(min_length=1, max_length=256)
+    arguments: dict[str, Any] = Field(
+        default_factory=dict,
+        description="The arguments the approved call was previewed with.",
+    )
 
 
 class PlanRunParams(Params):
@@ -870,7 +874,7 @@ async def handle_plan_run(
         parsed.run_id,
         parsed.case_id,
         parsed.phase,
-        tuple(PhaseApproval(a.step, a.plan_ref) for a in parsed.approvals),
+        tuple(PhaseApproval(a.step, a.plan_ref, a.arguments) for a in parsed.approvals),
     )
     await gate.begin(context, request)
     result = await _run_task_plan(context, parsed)

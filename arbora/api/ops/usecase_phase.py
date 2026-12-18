@@ -8,8 +8,8 @@ itself runs the plan as it always does.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
 from arbora.api.invoke.pipeline import OperationRefused
@@ -31,6 +31,8 @@ class PhaseApproval:
 
     step: str
     plan_ref: str
+    #: The arguments the approved call was previewed with (they bind the lease).
+    arguments: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

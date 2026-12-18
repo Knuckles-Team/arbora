@@ -26,6 +26,7 @@ __all__ = [
     "INITIAL",
     "USECASE_APPROVAL_DENIED",
     "USECASE_APPROVAL_OPEN",
+    "USECASE_APPROVAL_UNBOUND",
     "USECASE_PHASE_OUT_OF_ORDER",
     "USECASE_RUN_TRANSITION_ILLEGAL",
     "UsecaseRunEvent",
@@ -45,6 +46,7 @@ USECASE_RUN_TRANSITION_ILLEGAL = "USECASE_RUN_TRANSITION_ILLEGAL"
 USECASE_PHASE_OUT_OF_ORDER = "USECASE_PHASE_OUT_OF_ORDER"
 USECASE_APPROVAL_OPEN = "USECASE_APPROVAL_OPEN"
 USECASE_APPROVAL_DENIED = "USECASE_APPROVAL_DENIED"
+USECASE_APPROVAL_UNBOUND = "USECASE_APPROVAL_UNBOUND"
 
 
 class UsecaseRunState(StrEnum):
@@ -142,6 +144,8 @@ class UsecaseRunRecord:
     phase: int = 0
     #: Phase number to the act steps it holds and the plan reference each ran under.
     acts: Mapping[int, Mapping[str, str | None]] = field(default_factory=dict)
+    #: The stored entry's revision: a write holds only while it is still this.
+    revision: int = 0
 
     def acts_done(self, phase: int) -> bool:
         """Every act step of ``phase`` ran under an approved plan reference."""

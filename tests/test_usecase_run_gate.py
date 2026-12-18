@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +13,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import plans
 from arbora.api.ops.plans import PlanRunParams, handle_plan_run
+from arbora.core.claims import params_digest
 from arbora.usecase.run_gate import KvRunStore, UsecaseRunGate
 from arbora.usecase.runs import UsecaseRunRecord, UsecaseRunState
 from tests.test_usecase_prompts import _catalogue
@@ -22,27 +25,56 @@ _NOW = 1_000_000
 
 
 class MemoryRuns:
+    """Run records with the compare-and-set of the real store, and the plan claims."""
+
     def __init__(self) -> None:
         self.records: dict[str, UsecaseRunRecord] = {}
+        self.claims: dict[str, str] = {}
+        self.yield_on_get = False
 
     async def get(self, context: Any, run_id: str) -> UsecaseRunRecord | None:
-        return self.records.get(run_id)
+        record = self.records.get(run_id)
+        if self.yield_on_get:
+            await asyncio.sleep(0)  # let a second writer read the same revision
+        return record
 
-    async def put(self, context: Any, record: UsecaseRunRecord) -> None:
-        self.records[record.run_id] = record
+    async def put(self, context: Any, record: UsecaseRunRecord) -> UsecaseRunRecord:
+        held = self.records.get(record.run_id)
+        if (held.revision if held else 0) != record.revision:
+            raise OperationRefused("REVISION_CONFLICT", {"run_id": record.run_id})
+        stored = replace(record, revision=record.revision + 1)
+        self.records[record.run_id] = stored
+        return stored
+
+    async def claim(self, context: Any, plan_ref: str, owner: str) -> bool:
+        return self.claims.setdefault(plan_ref, owner) == owner
+
+
+LINK_ARGUMENTS = {"ticket": "T-1"}
+LINK_CALL = {"server": "code-mcp", "tool": "link_project", "arguments": LINK_ARGUMENTS}
 
 
 class Leases:
-    """The engine's plan leases: plan reference to its stored status."""
+    """The engine's plan leases: plan reference to its status and the call it was issued for."""
 
     def __init__(self, **status: str) -> None:
         self.status = status
+        self.grant: dict[str, Any] = {
+            "op_id": "fleet.call",
+            "params_digest": params_digest(LINK_CALL),
+            "tenant": "tenant:one",
+        }
 
     async def get(self, *, tenant: str, lease_id: str) -> dict[str, Any] | None:
         status = self.status.get(lease_id)
         if status is None:
             return None
-        return {"status": status, "hard_expires_at_ms": _NOW * 2, "revision": 1}
+        return {
+            "status": status,
+            "hard_expires_at_ms": _NOW * 2,
+            "revision": 1,
+            "grant": self.grant,
+        }
 
 
 def _run(
@@ -65,6 +97,14 @@ def _plan_runs_to_completion(monkeypatch: pytest.MonkeyPatch) -> None:
         return {"value": {"run": {"status": "completed"}}}
 
     monkeypatch.setattr(plans, "_run_task_plan", done)
+
+
+def _approval(plan_ref: str) -> dict[str, Any]:
+    return {
+        "approvals": [
+            {"step": "link", "plan_ref": plan_ref, "arguments": LINK_ARGUMENTS}
+        ]
+    }
 
 
 def _params(phase: int, **more: Any) -> dict[str, Any]:
@@ -93,7 +133,7 @@ async def test_a_run_goes_through_its_phases_and_ends_answered(
     assert (record.state, record.phase) == (S.AWAITING_APPROVAL, 0)
     # Phase 1 holds the act step "link": without its approved plan it is refused.
     assert await _refusal(context, _params(1)) == "USECASE_APPROVAL_OPEN"
-    approval = {"approvals": [{"step": "link", "plan_ref": "plan:link"}]}
+    approval = _approval("plan:link")
     await handle_plan_run(context, _params(1, **approval), None)  # type: ignore[arg-type]
     record = runs.records["run-1"]
     assert (record.state, record.phase) == (S.ANSWERED, 1)
@@ -107,7 +147,7 @@ async def test_a_denied_or_lapsed_or_open_approval_does_not_open_the_phase(
 ) -> None:
     context, runs = _run(tmp_path, monkeypatch, Leases(**{"plan:link": status}))
     await handle_plan_run(context, _params(0), None)  # type: ignore[arg-type]
-    approval = {"approvals": [{"step": "link", "plan_ref": "plan:link"}]}
+    approval = _approval("plan:link")
     code = await _refusal(context, _params(1, **approval))
     if status == "active":
         assert code == "USECASE_APPROVAL_OPEN"
@@ -147,33 +187,41 @@ def test_the_run_fields_come_together() -> None:
     PlanRunParams.model_validate({"plan": {}})
 
 
-async def test_the_record_round_trips_through_the_callers_memory(
+async def test_the_record_round_trips_and_a_stale_write_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from arbora.api.ops import memory
-    from arbora.usecase.runs import open_run
+    from arbora.usecase.runs import open_run, usecase_run_plan
 
-    kv: dict[str, Any] = {}
+    kv: dict[str, tuple[int, Any]] = {}
 
     async def read(context: Any, params: Any, op: Any) -> dict[str, Any]:
-        value = kv.get(params["key"])
-        return {"value": {"found": value is not None, "value": value}}
+        version, value = kv.get(f"{params['namespace']}/{params['key']}", (0, None))
+        return {"value": {"found": version > 0, "value": value, "version": version}}
 
     async def write(context: Any, params: Any, op: Any) -> dict[str, Any]:
-        kv[params["key"]] = params["value"]
-        return {"value": {}}
+        key = f"{params['namespace']}/{params['key']}"
+        version = kv.get(key, (0, None))[0]
+        if version != params["expected_version"]:
+            return {"value": {"swapped": False, "version": version}}
+        kv[key] = (version + 1, params["value"])
+        return {"value": {"swapped": True, "version": version + 1}}
 
     monkeypatch.setattr(memory, "handle_memory_read", read)
     monkeypatch.setattr(memory, "handle_memory_write", write)
     catalogue = _catalogue(tmp_path, monkeypatch)
-    from arbora.usecase.runs import usecase_run_plan
-
     compiled = usecase_run_plan(catalogue, "ticket-to-code").compiled
-    record = open_run("tenant:one", "run-9", compiled)
     store = KvRunStore()
     assert await store.get(None, "run-9") is None
-    await store.put(None, record)
-    assert await store.get(None, "run-9") == record
+    first = await store.put(None, open_run("tenant:one", "run-9", compiled))
+    assert first.revision == 1 and await store.get(None, "run-9") == first
+    second = await store.put(None, first)
+    with pytest.raises(OperationRefused) as stale:
+        await store.put(None, first)  # a writer still holding revision 1
+    assert stale.value.code == "REVISION_CONFLICT" and second.revision == 2
+    assert await store.claim(None, "arbora_plan:x", "run-9/1/link")
+    assert await store.claim(None, "arbora_plan:x", "run-9/1/link")
+    assert not await store.claim(None, "arbora_plan:x", "run-8/1/link")
 
 
 def test_every_phase_request_of_a_rendered_run_carries_its_run_and_phase(
@@ -198,3 +246,48 @@ def test_every_phase_request_of_a_rendered_run_carries_its_run_and_phase(
     assert {r["case_id"] for r in one} == {"ticket-to-code"}
     assert len({r["run_id"] for r in one}) == 1
     assert one[0]["run_id"] != two[0]["run_id"]
+
+
+async def test_a_lease_issued_for_another_call_or_tenant_or_run_is_unbound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context, runs = _run(tmp_path, monkeypatch, Leases(**{"plan:link": "done"}))
+    leases = context.client.control_leases
+    await handle_plan_run(context, _params(0), None)  # type: ignore[arg-type]
+    for grant in (
+        {**leases.grant, "op_id": "memory.delete"},  # another operation
+        {**leases.grant, "params_digest": params_digest({**LINK_CALL, "tool": "x"})},
+        {**leases.grant, "tenant": "tenant:two"},
+    ):
+        leases.grant = grant
+        assert await _refusal(context, _params(1, **_approval("plan:link"))) == (
+            "USECASE_APPROVAL_UNBOUND"
+        )
+        assert runs.records["run-1"].state is S.AWAITING_APPROVAL
+    # The same lease offered for the call it was issued for is accepted once...
+    leases.grant = Leases().grant
+    await handle_plan_run(context, _params(1, **_approval("plan:link")), None)  # type: ignore[arg-type]
+    assert runs.records["run-1"].state is S.ANSWERED
+    # ...and a second run cannot spend it.
+    second = {**_params(0), "run_id": "run-2"}
+    await handle_plan_run(context, second, None)  # type: ignore[arg-type]
+    other = {**_params(1, **_approval("plan:link")), "run_id": "run-2"}
+    assert await _refusal(context, other) == "USECASE_APPROVAL_UNBOUND"
+    assert runs.records["run-2"].state is S.AWAITING_APPROVAL
+
+
+async def test_a_second_concurrent_phase_writer_gets_a_revision_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context, runs = _run(tmp_path, monkeypatch, Leases(**{"plan:link": "done"}))
+    await handle_plan_run(context, _params(0), None)  # type: ignore[arg-type]
+    runs.yield_on_get = True
+    phase_one = _params(1, **_approval("plan:link"))
+    outcomes = await asyncio.gather(
+        handle_plan_run(context, phase_one, None),  # type: ignore[arg-type]
+        handle_plan_run(context, phase_one, None),  # type: ignore[arg-type]
+        return_exceptions=True,
+    )
+    refused = [o for o in outcomes if isinstance(o, OperationRefused)]
+    assert [r.code for r in refused] == ["REVISION_CONFLICT"]
+    assert len(outcomes) - len(refused) == 1
