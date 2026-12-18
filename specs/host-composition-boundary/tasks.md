@@ -208,3 +208,4 @@
 - [ ] T206 [US1] ARBORA-HOST-R043.1 Served operation `surfaces.hosted.list`
 - [ ] T207 [US1] ARBORA-HOST-R044 decide_run answers a named run plan from the engine's decision
 - [x] T208 ARBORA-HOST-R008.1007.1 One health collection is bounded by the slowest single probe, never their sum. Evidence: `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`, plus `::test_a_collection_past_the_route_wall_reports_itself_unhealthy`, `::test_the_readiness_route_answers_within_its_wall_bound`, `tests/gateway/test_dashboard_api.py::test_health_answers_within_its_wall_bound`.
+- [ ] T209 [US1] ARBORA-HOST-R045 Create the session graph so its tenant's principals can use it, and record the end-to-end check. Size: S, 1 PR, 4 hours.

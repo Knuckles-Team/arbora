@@ -74,6 +74,7 @@ def _sent_kinds() -> dict[str, str]:
     return {where: kind for where, kind in found.items() if kind is not None}
 
 
+@pytest.mark.spec("ARBORA-FLEET-R133")
 @pytest.mark.spec("ARBORA-OPS-R875")
 def test_every_kind_arbora_sends_is_in_the_engine_snake_case_set() -> None:
     sent = _sent_kinds()

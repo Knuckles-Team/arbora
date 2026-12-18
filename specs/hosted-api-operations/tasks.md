@@ -643,3 +643,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.
 - [ ] T9108 [US1] ARBORA-OPS-R993 Give the confirmation receipt one transition function. Size: S, 1 PR, 3 hours.
 - [ ] T9109 [US1] ARBORA-OPS-R993.1 Replace the approval item literal with one machine. Size: S, 1 PR, 3 hours.
+- [ ] T9110 [US1] ARBORA-OPS-R857.6 Carry typed SPARQL terms through the protocol answer, the inventory reads and the city reads. Size: S, 1 PR, 4 hours.
+- [ ] T9111 [US1] ARBORA-OPS-R868.1 Check `toc_digest` against the listed table until the engine accepts it. Size: S, 1 PR, 4 hours.
+- [ ] T9112 [US1] ARBORA-OPS-R994 Move the inbox from the retired topic log to the engine's stream log. Size: S, 1 PR, 4 hours.
+- [ ] T9113 [US1] ARBORA-OPS-R995 Ask the cross-source report with the method the engine serves. Size: S, 1 PR, 4 hours.
+- [ ] T9114 [US1] ARBORA-OPS-R996 Make the schema-context route use the operation's sender. Size: S, 1 PR, 4 hours.
+- [ ] T9115 [US1] ARBORA-OPS-R997 Bind the share and process operations to scopes the engine registers. Size: S, 1 PR, 4 hours.
