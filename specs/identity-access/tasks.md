@@ -272,6 +272,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T111 ARBORA-IDENTITY-R026 Hosted sessions are attributed to a client and segmented by principal (rollup).
 - [ ] T112 ARBORA-IDENTITY-R026.1 Client session record.
 - [ ] T113 ARBORA-IDENTITY-R026.2 Record at session open.
+- [ ] T197 [US1] ARBORA-IDENTITY-R026.9 First boot claims the engine identity store and provisions the agent runners. Bound to tests/skills/test_first_boot_identity_claim.py. Size: S, 1 PR, 1 hour.
 - [ ] T114 ARBORA-IDENTITY-R026.3 Runs carry the session id.
 - [ ] T115 ARBORA-IDENTITY-R026.4 Audit event per run.
 - [ ] T116 ARBORA-IDENTITY-R026.5 Caller-scoped client listing.
