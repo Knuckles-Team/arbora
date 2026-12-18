@@ -1930,7 +1930,10 @@ def test_a2a_answers_a_rejected_bearer_with_401(stack: dict[str, Any]) -> None:
 def test_message_stream_serves_the_run_as_an_event_stream(
     stack: dict[str, Any],
 ) -> None:
-    """The card advertises streaming because the event log is wired (A2A-R014)."""
+    """The card advertises streaming because the event log is wired (A2A-R014).
+
+    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
+    """
     response = _a2a(
         stack, "message/stream", {"message": _boot_message("hi")}, stack["token"]
     )
@@ -1948,6 +1951,10 @@ def test_message_stream_serves_the_run_as_an_event_stream(
 
 @pytest.mark.spec("ARBORA-OPS-R001")
 def test_a2a_message_send_completes_through_the_model(stack: dict[str, Any]) -> None:
+    """A message completes through the model.
+
+    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
+    """
     response = _a2a(
         stack, "message/send", {"message": _boot_message("hello")}, stack["token"]
     )
@@ -1967,7 +1974,10 @@ def test_a2a_message_send_completes_through_the_model(stack: dict[str, Any]) -> 
 
 @pytest.mark.spec("ARBORA-OPS-R001")
 def test_the_tui_headless_prompt_completes(stack: dict[str, Any]) -> None:
-    """The installed test dependency completes its headless prompt end to end."""
+    """The installed test dependency completes its headless prompt end to end.
+
+    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
+    """
     exe = shutil.which("tuig", path=str(Path(sys.executable).parent))
     assert exe is not None, "install the locked Tuig test extra for TUI acceptance"
     env = {

@@ -25,7 +25,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -185,6 +185,8 @@ class FleetOnboarding:
     release_recorder: Any = None
     #: Replaces :func:`open_release_session`, for example in tests.
     release_session: Any = None
+    #: Seconds since the epoch; replaced in tests.
+    clock: Callable[[], float] = time.time
 
     @property
     def tenant_client(self) -> Any:
@@ -582,6 +584,8 @@ class FleetOnboarding:
         else:
             with onboarding_step("renew"):
                 await self.renew({endpoint.name: endpoint.url})
+            with onboarding_step("receipt"):
+                await self.renew_stale_receipt(pack)
         # The declaration binds only after the engine admitted this release
         # (ARBORA-FLEET-R123): a refused release leaves the last good one.
         _remember_declaration(self.declarations, endpoint.name, pack)
@@ -661,6 +665,54 @@ class FleetOnboarding:
         changed = await self.onboard(endpoint, auth=auth, trigger=trigger)
         self.seen[endpoint.name] = key
         return "onboarded" if changed else "renewed"
+
+    async def renew_stale_receipt(self, pack: Any) -> bool:
+        """Ask EG for a fresh reconciliation receipt when the last one has aged out.
+
+        A restart with an unchanged catalog imports nothing, so no receipt is
+        issued and the last one only ages. Past the freshness bound the publication
+        gate (``ARBORA-MCP-RESOURCES-R003.2``) refuses it, as it must for a catalog
+        that was withdrawn. EG alone issues a receipt, and it does so on an attest,
+        so the unchanged pack is attested again, once per stale receipt
+        (``ARBORA-FLEET-R027.10``). Returns whether it attested.
+        """
+        from medulla.generated.connector_pack import (
+            McpCatalogReconciliationReceiptRequest,
+        )
+        from medulla.generated.storage import (
+            send_connector_pack_catalog_reconciliation_receipt,
+        )
+
+        from arbora.api.domain.fleet.catalog_reader import receipt_max_age_ms
+        from arbora.semantic_provisioning import (
+            attest_self_served_catalog,
+            bind_session_graph,
+        )
+
+        tenant_id = str(session_context(self.session)["tenant"])
+        graph = str(self.session.graph)
+        with bind_session_graph(graph):
+            receipt = await send_connector_pack_catalog_reconciliation_receipt(
+                self.tenant_client,
+                McpCatalogReconciliationReceiptRequest(tenant_id=tenant_id),
+                graph,
+            )
+        if receipt is not None and (
+            0 <= int(self.clock() * 1000) - receipt.issued_at_ms <= receipt_max_age_ms()
+        ):
+            return False
+        await attest_self_served_catalog(
+            self.tenant_client,
+            self.commons_client,
+            tenant_id=tenant_id,
+            graph=graph,
+            pack=pack,
+            bind_graph=bind_session_graph,
+            renews_receipt_issued_at_ms=(
+                0 if receipt is None else receipt.issued_at_ms
+            ),
+        )
+        return True
 
     async def pack_unchanged(self, endpoint: FleetEndpoint, pack: Any) -> bool:
         """True when EG already holds ``pack`` unchanged under its current head.

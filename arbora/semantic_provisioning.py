@@ -283,8 +283,14 @@ async def attest_self_served_catalog(
     graph: str,
     pack: Any,
     bind_graph: GraphBinder,
+    renews_receipt_issued_at_ms: int | None = None,
 ) -> Any:
-    """Ask EG for the binding of ``pack``'s catalog, fenced by the last generation."""
+    """Ask EG for the binding of ``pack``'s catalog, fenced by the last generation.
+
+    ``renews_receipt_issued_at_ms`` names the stale receipt this attest replaces. It
+    joins the idempotency key, so an unchanged pack is attested again under a new
+    key (and EG issues a new receipt) once per stale receipt, never once per call.
+    """
 
     from medulla.generated.connector_pack import (
         McpCatalogAuthorityStatusRequest,
@@ -334,7 +340,17 @@ async def attest_self_served_catalog(
     )
     # The key covers the published server component too: a moved component is a
     # new key, an unmoved one replays the same key (ARBORA-FLEET-R041.21).
-    digest = _sha256_json({**observed, "server_component": component})
+    digest = _sha256_json(
+        {
+            **observed,
+            "server_component": component,
+            **(
+                {}
+                if renews_receipt_issued_at_ms is None
+                else {"renews_receipt": renews_receipt_issued_at_ms}
+            ),
+        }
+    )
     key = f"mcp-catalog:self-served:{connector}:{digest[:32]}"
     request = McpSelfServedCatalogAttestRequest(
         context=shell_context(tenant_id, key), **observed

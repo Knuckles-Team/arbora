@@ -395,6 +395,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T126 ARBORA-FLEET-R021.1 Every workflow tool requires its declaration and grant binding.
 - [ ] T127 ARBORA-FLEET-R005.3 Integrated work-item distribution and provisioning use the R027 flow.
 - [ ] T128 ARBORA-FLEET-R027.9 Production CLI report stream.
+- [ ] T9110 [US1] ARBORA-FLEET-R027.10 An unchanged catalog renews a stale reconciliation receipt on start. Bound to tests/fleet/test_stale_receipt_renewal.py. Size: S, 1 PR, 2 hours.
 - [x] T129 ARBORA-FLEET-R003.5 Complete repository request binding.
 - [x] T130 ARBORA-FLEET-R003.6 Trusted composition through shared invoke.
 - [x] T131 ARBORA-FLEET-R003.7 Preview and approval bind the commit operation.

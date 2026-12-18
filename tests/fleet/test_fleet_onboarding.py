@@ -94,6 +94,23 @@ class _Registry(FakeEgEngine):
         self.leases[params["name"]] = NOW_MS + params["ttl_secs"] * 1000
         return "registered"
 
+    def _on_catalog_reconciliation_receipt(self, params: Any, _key: Any) -> Any:
+        """A receipt issued just now: the freshness bound holds, nothing re-attests."""
+        import time
+
+        return {
+            "tenant_id": params["op"]["request"]["tenant_id"],
+            "catalog_generation": 1,
+            "snapshot_digest": "0" * 64,
+            "acknowledged_families": [
+                "tools",
+                "prompts",
+                "resources",
+                "resource_templates",
+            ],
+            "issued_at_ms": int(time.time() * 1000),
+        }
+
     def _on_catalog_authority_status(self, _params: Any, _key: Any) -> Any:
         return None
 

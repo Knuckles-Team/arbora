@@ -61,6 +61,12 @@ async def _until(client: Any, name: str, count: int) -> list[dict[str, Any]]:
 async def test_scheduled_agent_run_fires_pauses_and_reports_over_mcp(
     stack: dict[str, Any],  # noqa: F811
 ) -> None:
+    """A scheduled agent run fires, pauses and reports.
+
+    Blocked on MEDULLA-PLACEMENT-R751.762.1 (schedule kind ``agent_run``): until a
+    medulla wheel carrying it is in the stack, the engine refuses the schedule
+    with INVALID_SCHEDULE.
+    """
     name = f"served-{int(time.time())}"
     _post_op_keyed(
         stack,
