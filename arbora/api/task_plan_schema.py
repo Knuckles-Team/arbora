@@ -20,9 +20,8 @@ Publication is process lifecycle only. A request reads the published pin
 
 from __future__ import annotations
 
-import functools
-
 import asyncio
+import functools
 import importlib
 import json
 import logging
