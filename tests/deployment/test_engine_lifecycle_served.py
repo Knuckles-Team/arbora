@@ -64,7 +64,11 @@ def test_unset_endpoints_start_one_loopback_engine_and_serve_a_call(
             return await client.health()
 
         reply = asyncio.run(call())
-        assert isinstance(reply, dict) and reply["status"] == "ok"
+        # The engine's health report carries its build, version and uptime; it
+        # has no "status" field, so a reply that names a version is a live engine.
+        assert isinstance(reply, dict)
+        assert isinstance(reply["version"], str) and reply["version"]
+        assert reply["uptime_s"] >= 0
     finally:
         handles.reset()
         composition._stand_down_all(handles.attachments)
