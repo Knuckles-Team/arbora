@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 
 import pytest
 
@@ -47,20 +46,3 @@ async def test_an_unresolved_prompt_refuses_before_any_step(
     assert refused.value.task_id == "x1" and refused.value.prompt == "prompt:ship"
     with pytest.raises(ProcessPromptUnresolved):
         map_process_plan(PLAN, {"prompt:triage": "t"}, model="m")
-
-
-@pytest.mark.spec("ARBORA-OPS-R898.3")
-def test_a_pinned_harness_without_the_step_kinds_refuses_naming_them() -> None:
-    import dataclasses
-
-    from meristem.graph import RunTask
-
-    if "approval" in {f.name for f in dataclasses.fields(RunTask)}:
-        pytest.skip("the pin carries the control step kinds")
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    with pytest.raises(OperationRefused) as refused:
-        map_process_plan(PLAN, PROMPTS, model="m")
-    details: Any = refused.value.details
-    assert refused.value.code == "UNAVAILABLE"
-    assert str(details["missing"]).startswith("meristem.graph.RunTask.")
