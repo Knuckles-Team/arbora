@@ -1,4 +1,4 @@
-"""Full-stack engine modules share one xdist worker, so none waits on the slot."""
+"""Full-stack engine modules carry the heavy_engine marker and run serially."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import pytest
 from tests.conftest import HEAVY_ENGINE_GROUP, boots_a_full_stack
 
 
-@pytest.mark.spec("ARBORA-RELEASE-R001.4")
-def test_a_module_with_its_own_boot_or_the_shared_stack_is_grouped() -> None:
+@pytest.mark.spec("ARBORA-RELEASE-R001.4", "ARBORA-RELEASE-R001.5")
+def test_a_module_with_its_own_boot_or_the_shared_stack_is_marked_heavy() -> None:
     from tests import test_real_boot
 
     own = {"_booted_stack": object()}
@@ -44,7 +44,7 @@ def test_the_real_boot_modules_collect_into_the_one_group(
             "tests/test_real_boot.py",
             "tests/api/test_schedule_served.py",
             "-m",
-            "xdist_group",
+            "heavy_engine",
         ],
         capture_output=True,
         text=True,
