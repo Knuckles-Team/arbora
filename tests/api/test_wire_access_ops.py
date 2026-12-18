@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import pin_guards, wire_access
+from arbora.api.ops import wire_access
 from arbora.api.registry import AuditClass, Confirm, Effect, PrincipalRule
 from tests.api._engine_double import EngineDouble, context
 
@@ -73,7 +73,7 @@ async def test_grant_returns_reference_not_password(
         return {"login": op["request"]["login"], "revoked_ms": 42}
 
     engine.serve("Identity", identity)
-    engine.install(pin_guards)
+    engine.install()
     secrets = _Secrets()
     ctx = _context(secrets)
 

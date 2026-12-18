@@ -52,6 +52,7 @@ def test_two_harnesses_share_one_workstream(
                 "GetNodesByLabel",
             )
         }
+        | {"CodeNavigation": lambda _params, _principal: {"items": []}}
     )
     one = two_tenant_served.mcp(TENANT)
     first = one(

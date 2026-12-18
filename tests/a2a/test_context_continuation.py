@@ -33,6 +33,7 @@ def row() -> dict[str, Any]:
         "updated_at_ms": 1,
         "kind": "orchestrator_task",
         "effect_phase": "unstarted",
+        "effect_receipt": None,
         "metadata": {
             "a2a_schema": "arbora-a2a-unary-v1",
             "a2a_owner_ref": "owner",

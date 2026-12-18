@@ -55,7 +55,6 @@ class Reviews:
 def _serve(loop: Loopback, reviews: Reviews, *, released: bool = True) -> None:
     loop.steps.journal_effects = True
     loop.serve_unreleased(
-        evolution,
         {"DecisionLog": reviews.review},
         *(("DecisionLogReview",) if released else ()),
     )

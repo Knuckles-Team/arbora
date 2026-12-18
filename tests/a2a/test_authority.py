@@ -3,32 +3,17 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 
 import pytest
 
 from arbora.a2a.application import _application_error
 from arbora.a2a.authority import (
     A2ATransitionHistoryUnavailable,
-    WorkItemA2AAuthority,
 )
 from arbora.a2a.routing import A2AAssemblyUnavailable, OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
-from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATextPart
+from arbora.api.domain.a2a.models import A2AMessage, A2ATextPart
 from arbora.core.settings import RuntimeConfig
-from arbora.run_origin import RunOriginRegistry
-
-
-@pytest.fixture
-def bare_harness(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A harness without the ``action_space`` field: it cannot enforce a tool subset."""
-    import meristem.graph.state as state
-
-    @dataclass(frozen=True)
-    class BareHarness:
-        response_format: str = "text"
-
-    monkeypatch.setattr(state, "HarnessConfig", BareHarness)
 
 
 def _message(text: str = "do work") -> A2AMessage:
@@ -37,29 +22,6 @@ def _message(text: str = "do work") -> A2AMessage:
         parts=[A2ATextPart(text=text)],
         message_id="message-1",
     )
-
-
-@pytest.mark.spec("ARBORA-HOST-R007.2.1")
-@pytest.mark.spec("ARBORA-A2A-R002.1")
-@pytest.mark.asyncio
-async def test_selected_tool_subset_is_refused_before_durable_admission(
-    bare_harness: None,
-) -> None:
-    authority = WorkItemA2AAuthority(
-        lambda: pytest.fail("engine was accessed"),
-        origins=RunOriginRegistry(),
-        config=RuntimeConfig(),
-    )
-    with pytest.raises(A2AAssemblyUnavailable, match="cannot yet enforce"):
-        await authority.dispatch(
-            message=_message(),
-            idempotency_key="key",
-            decision=A2ARouteDecision(
-                agent_name="expert",
-                selected_tools=("graph_query",),
-                selection_mode="agent-assemble",
-            ),
-        )
 
 
 @pytest.mark.asyncio

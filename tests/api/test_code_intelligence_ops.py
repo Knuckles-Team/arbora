@@ -107,20 +107,14 @@ def test_code_methods_are_read_only_and_found_by_intent(tmp_path: Path) -> None:
     assert asyncio.run(found("callers of a symbol")) >= set(GENERATED)
     assert asyncio.run(found("impact of a change")) >= set(GENERATED)
 
-    # Arbora adds no per-question operation of its own: the pinned registry
-    # holds none of the five while the wheel lacks them, and the exempted
-    # composed read stays. (DEVIATION: the row also asks for a
-    # ``pending_engine_scopes.yaml`` entry for ``ImpactOfChange``; its scope
-    # ``node:read`` is already in the pinned catalog, and the rot test
-    # ``test_no_listed_scope_is_in_the_pinned_catalog`` forbids listing it,
-    # so the entry would break the gate the row's own mechanism depends on.)
+    # Arbora adds no per-question operation of its own: the engine's own generated
+    # operations serve the code reads, and the composed read stays. The 3.3.6 catalogue
+    # carries four of the five; ``ImpactOfChange`` is not in it yet.
     from arbora.api.ops.registry_factory import get_registry
 
-    pinned = get_registry()
-    assert all(pinned.get(op_id) is None for op_id in GENERATED)
-    assert pinned.get("code.context.read") is not None
-    assert not any(
-        op.id.rsplit(".", 1)[1].startswith(("Code", "Impact"))
-        for op in pinned
-        if op.id.startswith("eg.")
-    )
+    registry_now = get_registry()
+    served = [op_id for op_id in GENERATED if registry_now.get(op_id) is not None]
+    assert served == [
+        op_id for op_id in GENERATED if not op_id.endswith("ImpactOfChange")
+    ]
+    assert registry_now.get("code.context.read") is not None

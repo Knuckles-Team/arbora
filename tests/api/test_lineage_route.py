@@ -49,7 +49,10 @@ def test_run_event_reaches_engine_under_caller_tenant(
 
     assert one.status_code == 200, one.text
     assert many.status_code == 200, many.text
-    sent = [(method, params) for method, params, _graph in client.sent]
+    # The autonomy verdict ask is not the operation's own call.
+    sent = [
+        (method, params) for method, params, _graph in client.sent if method != "Decide"
+    ]
     assert [method for method, _ in sent] == ["LineageIngest", "LineageIngest"]
     event = sent[0][1]["events"][0]
     assert event["run"]["run_id"] == "run-1"

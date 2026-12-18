@@ -18,7 +18,7 @@ import pytest
 
 from arbora.api.contracts.provisioning import opaque_principal
 from arbora.api.errors import EngineRefusal
-from arbora.api.ops import capacity_lease, pin_guards
+from arbora.api.ops import capacity_lease
 from arbora.api.ops.engine_calls import refusal_code
 from arbora.api.registry import Confirm, Registry
 from tests.api._loopback_engine import Loopback, loopback  # noqa: E402,F401
@@ -69,7 +69,7 @@ def _serve(loopback: Loopback, answers: dict[str, Any]) -> None:
 
         return handler
 
-    loopback.serve_unreleased(pin_guards, {m: answer(m) for m in answers})
+    loopback.serve_unreleased({m: answer(m) for m in answers})
     loopback.serve({}, *SCOPES)
 
 

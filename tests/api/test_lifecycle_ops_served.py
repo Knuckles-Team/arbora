@@ -9,7 +9,7 @@ import pytest
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.steps import require_scopes
-from arbora.api.ops import lifecycle, pin_guards
+from arbora.api.ops import lifecycle
 from arbora.api.registry import Effect
 from tests.api._engine_double import EngineDouble, context
 
@@ -84,7 +84,7 @@ async def test_defect_to_deployment_trace(monkeypatch: pytest.MonkeyPatch) -> No
             ]
         },
     )
-    engine.install(pin_guards)
+    engine.install()
     ctx = context()
 
     filed = await lifecycle.handle_defect_file(
@@ -178,7 +178,7 @@ async def test_triage_passes_the_engine_codes_through(
         raise EngineRefusal("DEFECT_CLOSED")
 
     engine.serve("TriageDefect", refuse)
-    engine.install(pin_guards)
+    engine.install()
     with pytest.raises(EngineRefusal) as refused:
         await lifecycle.handle_defect_triage(
             context(), {"defect_id": "d1"}, _OPS["defect.triage"]

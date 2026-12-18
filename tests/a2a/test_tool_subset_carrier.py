@@ -1,10 +1,8 @@
 """The tool subset rides the harness carrier or is refused (ARBORA-A2A-R002.2.1).
 
 The harness enforces ``HarnessConfig.action_space['tool_subset']`` itself (a call outside
-it refuses ``TOOL_NOT_ALLOWED`` before the tool runs). The pinned harness lacks the
-field, so ``pinned_harness`` is the real one and ``carrying_harness`` a structural double
-of the field the harness ``main`` adds. Admission, the plan and the durable route are the
-real ones.
+it refuses ``TOOL_NOT_ALLOWED`` before the tool runs). ``carrying_harness`` is a structural
+double of that config. The plan and the durable route are the real ones.
 """
 
 from __future__ import annotations
@@ -17,17 +15,11 @@ import pytest
 from meristem.graph.state import RunRequest
 
 from arbora import agent_runs
-from arbora.a2a.authority import WorkItemA2AAuthority
-from arbora.a2a.routing import A2AAssemblyUnavailable
 from arbora.a2a.tool_subset import (
-    carrier_available,
     selected_tools_of,
     with_tool_subset,
 )
-from arbora.api.domain.a2a.models import A2ARouteDecision
 from arbora.core.settings import RuntimeConfig
-from arbora.run_origin import RunOriginRegistry
-from tests.a2a.test_authority import _message
 from tests.test_native_run_scope import SESSION, scope
 
 
@@ -47,54 +39,14 @@ def carrying_harness(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @dataclass(frozen=True)
-class BareHarness:
-    """A harness without the ``action_space`` field: it cannot enforce a subset."""
-
-    response_format: str = "text"
-
-
-@pytest.fixture
-def bare_harness(monkeypatch: pytest.MonkeyPatch) -> None:
-    import meristem.graph.state as state
-
-    monkeypatch.setattr(state, "HarnessConfig", BareHarness)
-
-
-@dataclass(frozen=True)
 class Plan:
     harness: Any
-
-
-@pytest.mark.spec("ARBORA-A2A-R002.2.1")
-@pytest.mark.asyncio
-async def test_a_subset_is_refused_before_admission_while_the_harness_cannot_enforce_it(
-    bare_harness: None,
-) -> None:
-    assert not carrier_available()
-    authority = WorkItemA2AAuthority(
-        lambda: pytest.fail("engine was accessed"),
-        origins=RunOriginRegistry(),
-        config=RuntimeConfig(),
-    )
-    with pytest.raises(A2AAssemblyUnavailable, match="cannot yet enforce"):
-        await authority.dispatch(
-            message=_message(),
-            idempotency_key="key",
-            decision=A2ARouteDecision(
-                agent_name="expert",
-                selected_tools=("graph_query",),
-                selection_mode="agent-assemble",
-            ),
-        )
-    with pytest.raises(A2AAssemblyUnavailable):
-        with_tool_subset(Plan(BareHarness()), ("graph_query",))
 
 
 @pytest.mark.spec("ARBORA-A2A-R002.2.1")
 def test_the_plan_carries_the_selected_subset_in_the_harness_field(
     carrying_harness: None,
 ) -> None:
-    assert carrier_available()
     plan = Plan(CarryingHarness(action_space={"keep": 1}))
     carried = with_tool_subset(plan, ("graph_query", "graph_search"))
     assert carried.harness.action_space == {

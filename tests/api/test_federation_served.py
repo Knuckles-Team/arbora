@@ -75,11 +75,9 @@ class Catalog:
 
 
 def _serve(loop: Loopback, catalog: Catalog) -> None:
-    from arbora.api.ops import pin_guards
 
     loop.steps.journal_effects = True
     loop.serve_unreleased(
-        pin_guards,
         {
             "GetForeignSource": catalog.get,
             "ListForeignSources": catalog.list,

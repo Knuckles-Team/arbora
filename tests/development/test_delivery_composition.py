@@ -90,12 +90,18 @@ def test_run_start_reaches_the_lane_and_a_signed_event_is_stamped_with_productio
             "delivery_connector",
         )
     )
-    # The engine's identity link and path grants answer behind the pin-lag guard.
+    # The engine's identity link and path grants answer here; every other method is served.
     asked: list[tuple[str, dict[str, Any]]] = []
+
+    from arbora.api.ops import engine_calls
+
+    served_send = engine_calls.engine_send
 
     async def engine_answer(
         context: Any, method: str, params: dict[str, Any], **_k: Any
     ) -> Any:
+        if method not in ("Identity", "ListPathGrants"):
+            return await served_send(context, method, params, **_k)
         asked.append((method, params))
         if method == "Identity":
             assert params == {

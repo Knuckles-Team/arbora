@@ -274,13 +274,11 @@ def test_reconcile_served_through_invoke_acts_only_on_the_engine_verdict(
     loopback: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from arbora.api.ops import engine_calls as _engine
 
     monkeypatch.setattr(work_items, "_session", Session)
     declare_scale_builder(monkeypatch)
     verdict = {"option": "allow"}
     loopback.serve_unreleased(
-        _engine,
         {
             "Decide": lambda params, principal: _decide(verdict["option"])(
                 params, principal

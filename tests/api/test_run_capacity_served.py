@@ -120,10 +120,8 @@ def record_native_layer(monkeypatch: pytest.MonkeyPatch, seen: list[str]) -> Non
 
 
 def serve(loopback: Loopback, cell: Cell) -> None:
-    from arbora.api.ops import run_capacity
 
     loopback.serve_unreleased(
-        run_capacity,
         {"AcquireCapacity": cell.acquire, "ReleaseCapacity": cell.release},
     )
 
@@ -218,10 +216,8 @@ def test_a_failed_release_never_turns_a_committed_run_into_an_error(
     def broken(params: dict[str, Any], _principal: str) -> Any:
         raise RuntimeError("engine unreachable")
 
-    from arbora.api.ops import run_capacity
-
     loopback.serve_unreleased(
-        run_capacity, {"AcquireCapacity": cell.acquire, "ReleaseCapacity": broken}
+        {"AcquireCapacity": cell.acquire, "ReleaseCapacity": broken}
     )
     reply = loopback.call(OP, {"plan": BINDING_PLAN}, key="release-broken")
     assert reply.status_code == 200, reply.text

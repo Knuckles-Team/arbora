@@ -246,7 +246,11 @@ def test_protocol_query_and_update(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert put.status_code == 204, put.text
 
-    calls = [(method, params) for method, params, _graph in client.sent]
+    # Each write asks the engine for its autonomy verdict first; those asks are not
+    # the operation's own calls.
+    calls = [
+        (method, params) for method, params, _graph in client.sent if method != "Decide"
+    ]
     assert [method for method, _ in calls] == [
         "Sparql",
         "ApplyMutation",
