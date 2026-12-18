@@ -3385,3 +3385,209 @@ arbora:ChangeDeliveryMachine_Failed-session_closed-Idle a owl:Class ;
     :fromState arbora:ChangeDeliveryFailed ;
     :toState arbora:ChangeDeliveryIdle ;
     :firedBy arbora:ChangeDeliveryMachine_Event_session_closed .
+
+# ---------------------------------------------------------------------------
+# Served use case (ARBORA-FLEET-R127.1).
+# Python: ServedCaseState, ServedCaseEvent, EDGES, reconcile in arbora/usecase/prompts.py.
+# ---------------------------------------------------------------------------
+
+arbora:ServedCaseMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Served use case" ;
+    rdfs:comment "A use case prompt is Hidden or Served. Its state is the pure function servable of the admitted connectors, the reported versions and the offered built-in agents, read in one refresh. A case labelled planned never leaves Hidden. Every event keeps a state whose guard still agrees and sends no notice." ;
+    :initialState arbora:ServedCaseHidden ;
+    :hasState arbora:ServedCaseHidden ,
+        arbora:ServedCaseServed .
+
+arbora:ServedCaseState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Served use case state" .
+
+arbora:ServedCaseTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Served use case transition" .
+
+arbora:ServedCaseEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Served use case event" .
+
+arbora:ServedCaseTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Served use case transition refused" ;
+    rdfs:comment "Code SERVED_CASE_TRANSITION_ILLEGAL, fields machine (ServedCase), from_state and event. The state does not change and nothing is written." .
+
+arbora:CaseServable a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The case is servable" .
+
+arbora:CaseNotServable a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The case is not servable" .
+
+arbora:ServedCaseHidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseState ;
+    :storedForm "Hidden" .
+
+arbora:ServedCaseServed a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseState ;
+    :storedForm "Served" .
+
+arbora:ServedCaseMachine_Event_connector_admitted a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "connector_admitted" .
+
+arbora:ServedCaseMachine_Event_connector_withdrawn a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "connector_withdrawn" .
+
+arbora:ServedCaseMachine_Event_version_reported a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "version_reported" .
+
+arbora:ServedCaseMachine_Event_builtin_offered a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "builtin_offered" .
+
+arbora:ServedCaseMachine_Event_builtin_withdrawn a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "builtin_withdrawn" .
+
+arbora:ServedCaseMachine_Hidden-connector_admitted-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-connector_admitted-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-connector_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-connector_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-version_reported-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-version_reported-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_offered-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_offered-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-connector_admitted-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-connector_admitted-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-connector_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-connector_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-version_reported-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-version_reported-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-builtin_offered-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-builtin_offered-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-builtin_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-builtin_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseNotServable .

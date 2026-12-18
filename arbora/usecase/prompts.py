@@ -29,6 +29,8 @@ import json
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 
 from fastmcp.prompts import Prompt
@@ -49,6 +51,7 @@ from arbora.usecase.catalogue import (
 )
 from arbora.usecase.plan import compile_run
 from arbora.usecase.step_graph import step_graph_for
+from arbora.work_items import TransitionRefused
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +121,120 @@ def servable(
         and _versions_satisfy(case, versions)
         and _builtins_offered(case, offered_builtins)
     )
+
+
+MACHINE = "ServedCase"
+SERVED_CASE_TRANSITION_ILLEGAL = "SERVED_CASE_TRANSITION_ILLEGAL"
+
+
+class ServedCaseState(StrEnum):
+    """Whether a case is served as a prompt now; a cache of ``servable``, never stored."""
+
+    HIDDEN = "Hidden"
+    SERVED = "Served"
+
+
+class ServedCaseEvent(StrEnum):
+    """The facts of a refresh that can change whether a case is servable."""
+
+    CONNECTOR_ADMITTED = "connector_admitted"
+    CONNECTOR_WITHDRAWN = "connector_withdrawn"
+    VERSION_REPORTED = "version_reported"
+    BUILTIN_OFFERED = "builtin_offered"
+    BUILTIN_WITHDRAWN = "builtin_withdrawn"
+
+
+INITIAL = ServedCaseState.HIDDEN
+
+#: Every legal (state, event, servable) triple and the state it leads to. Every
+#: event keeps a state whose guard still agrees and sends no notice.
+EDGES: Mapping[tuple[ServedCaseState, ServedCaseEvent, bool], ServedCaseState] = (
+    MappingProxyType(
+        {
+            (state, event, servable): (
+                ServedCaseState.SERVED if servable else ServedCaseState.HIDDEN
+            )
+            for state in ServedCaseState
+            for event in ServedCaseEvent
+            for servable in (True, False)
+        }
+    )
+)
+
+
+class ServedCaseTransitionIllegal(TransitionRefused):
+    """A case state or event outside the closed machine; nothing changes."""
+
+    code = SERVED_CASE_TRANSITION_ILLEGAL
+
+    def __init__(self, state: object, event: object) -> None:
+        super().__init__(MACHINE, str(state), str(event), "illegal edge")
+        self.args = (
+            f"{SERVED_CASE_TRANSITION_ILLEGAL}: state {state} does not accept event {event}",
+        )
+
+
+def transition(
+    state: ServedCaseState, event: ServedCaseEvent, servable: bool
+) -> ServedCaseState:
+    """The state the case reaches when ``event`` is seen and ``servable`` is its guard."""
+    try:
+        return EDGES[(state, event, servable)]
+    except KeyError:
+        raise ServedCaseTransitionIllegal(state, event) from None
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshFacts:
+    """The facts of one refresh the served set is computed from."""
+
+    admitted: frozenset[str]
+    versions: Mapping[str, str]
+    offered_builtins: frozenset[str] | None
+
+
+def _cause(previous: RefreshFacts | None, facts: RefreshFacts) -> ServedCaseEvent:
+    """The event a refresh stands for, from what changed since the one before."""
+    if previous is None or previous.admitted != facts.admitted:
+        grew = previous is None or bool(facts.admitted - previous.admitted)
+        return (
+            ServedCaseEvent.CONNECTOR_ADMITTED
+            if grew
+            else ServedCaseEvent.CONNECTOR_WITHDRAWN
+        )
+    if previous.versions != facts.versions:
+        return ServedCaseEvent.VERSION_REPORTED
+    old, new = (
+        previous.offered_builtins or frozenset(),
+        facts.offered_builtins or frozenset(),
+    )
+    if new - old or (previous.offered_builtins is None) != (
+        facts.offered_builtins is None
+    ):
+        return ServedCaseEvent.BUILTIN_OFFERED
+    return ServedCaseEvent.BUILTIN_WITHDRAWN
+
+
+def reconcile(
+    cases: Iterable[UsecaseCase],
+    states: Mapping[str, ServedCaseState],
+    facts: RefreshFacts,
+    previous: RefreshFacts | None = None,
+) -> dict[str, ServedCaseState]:
+    """The state of every case after one refresh: the one function that decides the edges.
+
+    ``servable`` is the guard. A case labelled ``planned`` is never servable, so
+    it never leaves ``Hidden``.
+    """
+    event = _cause(previous, facts)
+    return {
+        case.id: transition(
+            states.get(case.id, INITIAL),
+            event,
+            servable(case, facts.admitted, facts.versions, facts.offered_builtins),
+        )
+        for case in cases
+    }
 
 
 def _directive_inputs(run: dict[str, Any]) -> list[str]:
@@ -267,6 +384,7 @@ class UsecasePromptController:
         self._versions = versions
         self._offered = offered_builtins
         self._served: dict[str, Prompt] = {}
+        self._facts: RefreshFacts | None = None
 
     @property
     def served_question_ids(self) -> frozenset[str]:
@@ -278,13 +396,22 @@ class UsecasePromptController:
 
     def refresh(self) -> UsecasePromptChange:
         """Align the served prompts with the admitted set; return the change."""
-        admitted = frozenset(self._admitted())
-        versions = dict(self._versions())
-        offered = None if self._offered is None else frozenset(self._offered())
+        facts = RefreshFacts(
+            admitted=frozenset(self._admitted()),
+            versions=dict(self._versions()),
+            offered_builtins=None
+            if self._offered is None
+            else frozenset(self._offered()),
+        )
+        states = reconcile(
+            self._catalogue.cases,
+            {qid: ServedCaseState.SERVED for qid in self._served},
+            facts,
+            self._facts,
+        )
+        self._facts = facts
         wanted = {
-            case.id
-            for case in self._catalogue.cases
-            if servable(case, admitted, versions, offered)
+            qid for qid, state in states.items() if state is ServedCaseState.SERVED
         }
         added: list[str] = []
         withdrawn: list[str] = []

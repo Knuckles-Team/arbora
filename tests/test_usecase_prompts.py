@@ -22,7 +22,7 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastmcp import Client, FastMCP
@@ -702,3 +702,68 @@ def test_a_planned_case_does_not_cover_an_agent_that_ships(
         held,
         ("builtin-a", "builtin-b", "builtin-c"),  # type: ignore[arg-type]
     ) == ("builtin-a",)
+
+
+# The served-case machine (ARBORA-FLEET-R127.1).
+from arbora.usecase.prompts import (  # noqa: E402
+    EDGES as SERVED_EDGES,
+)
+from arbora.usecase.prompts import (
+    RefreshFacts,
+    ServedCaseEvent,
+    ServedCaseState,
+    ServedCaseTransitionIllegal,
+    reconcile,
+    transition,
+)
+
+
+def _case(case_id: str, connectors: tuple[str, ...], availability: str) -> Any:
+    return SimpleNamespace(
+        id=case_id,
+        connector_ids=connectors,
+        availability=availability,
+        connectors=tuple(SimpleNamespace(id=c, min_version=None) for c in connectors),
+        agent_refs=lambda _owner: (),
+    )
+
+
+@pytest.mark.parametrize(
+    ("state", "event", "servable", "target"),
+    [
+        pytest.param(s, e, g, t, id=f"{s.value}-{e.value}-{g}")
+        for (s, e, g), t in SERVED_EDGES.items()
+    ],
+)
+@pytest.mark.spec("ARBORA-FLEET-R127.1")
+def test_each_serving_edge_changes_the_served_set_once(
+    state: ServedCaseState,
+    event: ServedCaseEvent,
+    servable: bool,
+    target: ServedCaseState,
+) -> None:
+    assert transition(state, event, servable) is target
+    assert target is (ServedCaseState.SERVED if servable else ServedCaseState.HIDDEN)
+    with pytest.raises(ServedCaseTransitionIllegal) as refused:
+        transition(state, cast(Any, "not-an-event"), servable)
+    assert refused.value.code == "SERVED_CASE_TRANSITION_ILLEGAL"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R127.1")
+def test_an_unchanged_refresh_sends_no_notice() -> None:
+    cases = [_case("a", ("crm",), "works_today")]
+    first = RefreshFacts(frozenset({"crm"}), {}, None)
+    once = reconcile(cases, {}, first)
+    assert once == {"a": ServedCaseState.SERVED}
+    again = reconcile(cases, once, first, first)
+    assert again == once
+    withdrawn = reconcile(cases, once, RefreshFacts(frozenset(), {}, None), first)
+    assert withdrawn == {"a": ServedCaseState.HIDDEN}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R127.1")
+def test_a_planned_case_never_leaves_hidden() -> None:
+    cases = [_case("p", ("crm",), "planned")]
+    for admitted in (frozenset(), frozenset({"crm"})):
+        facts = RefreshFacts(admitted, {"crm": "9.9.9"}, frozenset({"x"}))
+        assert reconcile(cases, {}, facts) == {"p": ServedCaseState.HIDDEN}
