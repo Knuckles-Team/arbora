@@ -18,7 +18,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.environment import read_env
 
 HOST_SERVER_DEFAULT = "glebe-connector"
-VCS_SERVER_DEFAULT = "repository-manager"
+VCS_SETTING = "workspace.vcs_server"
 
 
 class WorkspaceHost(Protocol):
@@ -98,7 +98,9 @@ class FleetWorkspaceHost:
     async def call_manager(
         self, tool: str, arguments: Mapping[str, Any]
     ) -> Mapping[str, Any]:
-        server = str(read_env("ARBORA_WORKSPACE_VCS_SERVER") or VCS_SERVER_DEFAULT)
+        server = str(read_env("ARBORA_WORKSPACE_VCS_SERVER") or "").strip()
+        if not server:
+            raise OperationRefused("CONFIGURATION_MISSING", {"setting": VCS_SETTING})
         return await self._call(server, tool, arguments)
 
 

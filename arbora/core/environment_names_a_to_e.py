@@ -658,7 +658,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
     (
         "ARBORA_WORKSPACE_VCS_SERVER",
         "string",
-        "repository-manager",
+        "",
         "ARBORA-OPS-R946.1",
         ("arbora.api.ops.workspace_host",),
         False,

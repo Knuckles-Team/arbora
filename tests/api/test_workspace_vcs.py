@@ -71,3 +71,15 @@ async def test_a_stale_fence_passes_workspace_forbidden_through_without_the_toke
     assert refused.code == "WORKSPACE_FORBIDDEN" and FENCE not in json.dumps(
         dict(refused.details)
     )
+
+
+async def test_an_unset_vcs_server_refuses_configuration_missing_naming_the_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.ops.workspace_host import FleetWorkspaceHost
+
+    monkeypatch.delenv("ARBORA_WORKSPACE_VCS_SERVER", raising=False)
+    with pytest.raises(OperationRefused) as refused:
+        await FleetWorkspaceHost(object()).call_manager("rm_workspace_vcs", {})
+    assert refused.value.code == "CONFIGURATION_MISSING"
+    assert refused.value.details == {"setting": "workspace.vcs_server"}

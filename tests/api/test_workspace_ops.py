@@ -236,3 +236,57 @@ async def test_changeset_impact_takes_exactly_one_of_draft_and_paths(
         assert refused.code == "INVALID_ARGUMENT"
     ok = await run(ctx, "workspace.changeset.impact", {"draft_id": "d"})
     assert ok["value"] == {"schema_version": 1}
+
+
+def test_a_tool_answer_is_read_from_its_structured_or_text_content() -> None:
+    from arbora.api.ops.workspace_host import tool_value
+
+    record = {"schema_version": 1, "workspace_id": "ws-1"}
+    assert tool_value({"structuredContent": record}) == record
+    assert tool_value(
+        {"content": [{"type": "text", "text": '{"schema_version": 1}'}]}
+    ) == {"schema_version": 1}
+    for broken in ({"content": [{"type": "text", "text": "not json"}]}, {}, "x"):
+        with pytest.raises(OperationRefused) as refused:
+            tool_value(broken)
+        assert refused.value.code == "RECORD_INVALID"
+
+
+async def test_the_fleet_client_passes_registry_codes_and_maps_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.errors import FleetRefusal
+    from arbora.api.ops import _common
+    from arbora.api.ops.workspace_host import FleetWorkspaceHost
+
+    outcomes: list[object] = [
+        FleetRefusal("FILE_CONFLICT", "host", "t"),
+        FleetRefusal("UNKNOWN_TOOL", "host", "t"),
+        ConnectionError("down"),
+        {"structuredContent": {"schema_version": 1}},
+    ]
+
+    class Caller:
+        def __init__(self, context: object) -> None:
+            pass
+
+        async def call(
+            self, server: str, tool: str, arguments: dict[str, object]
+        ) -> object:
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+    monkeypatch.setattr(_common, "FleetCaller", Caller)
+    monkeypatch.setenv("ARBORA_WORKSPACE_HOST_SERVER", "host")
+    client = FleetWorkspaceHost(object())
+    for code in (
+        "FILE_CONFLICT",
+        "HOST_CONTRACT_UNSUPPORTED",
+        "WORKSPACE_LOCATION_UNREACHABLE",
+    ):
+        with pytest.raises(OperationRefused) as refused:
+            await client.call("workspace_files_write", {})
+        assert refused.value.code == code
+    assert await client.call("workspace_get", {}) == {"schema_version": 1}
