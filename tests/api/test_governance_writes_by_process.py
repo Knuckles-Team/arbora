@@ -42,6 +42,8 @@ def stack(
 ) -> tuple[Any, EngineDouble, EngineDouble]:
     stored = {
         "type": "ApprovalRule",
+        "tenant": "t1",
+        "rule_state": "OperatorRule",
         "approvalRequiredRole": current[0] if current else None,
     }
     read = lambda p: [[i, stored if current else None] for i in p["node_ids"]]  # noqa: E731
@@ -50,6 +52,7 @@ def stack(
         AddNode=True,
         RemoveNode=True,
         CreateNodeIfAbsent=True,
+        CompareAndSetNodeFields=True,
     )
     ctx = context(caller_client, monkeypatch, tenant="t1")
     ctx.caller = SimpleNamespace(
@@ -60,6 +63,7 @@ def stack(
     return ctx, caller_client, process_client
 
 
+_WRITES = {"AddNode", "RemoveNode", "CreateNodeIfAbsent", "CompareAndSetNodeFields"}
 SET = {
     "action_kind": "restart.service",
     "required_role": "ops",
@@ -77,18 +81,14 @@ async def test_an_operator_sets_a_rule_and_the_write_is_the_process_identitys(
     ctx, caller_client, process_client = stack(monkeypatch, ("operator",), [])
     out = await admin.handle_rule_set(ctx, SET, None)  # type: ignore[arg-type]
     assert out["value"]["rule"]["approvalRequiredRole"] == "ops"
-    methods = sorted(sent[0] for sent in process_client.sent)
-    assert methods == ["AddNode", "CreateNodeIfAbsent"]
-    written = {
-        s[1]["node_id"]: msgpack.unpackb(s[1]["properties_msgpack"], raw=False)
-        for s in process_client.sent
-        if s[0] in {"AddNode", "CreateNodeIfAbsent"}
-    }
-    assert written[rule_node_id("t1", "restart.service")]["type"] == "ApprovalRule"
+    # A first rule is one create of the node, which carries its stored state.
+    assert [sent[0] for sent in process_client.sent] == ["CreateNodeIfAbsent"]
+    sent = process_client.sent[0][1]
+    written = msgpack.unpackb(sent["properties_msgpack"], raw=False)
+    assert sent["node_id"] == rule_node_id("t1", "restart.service")
+    assert (written["type"], written["rule_state"]) == ("ApprovalRule", "OperatorRule")
     # Nothing was written on the person's own client.
-    assert not [
-        s for s in caller_client.sent if s[0] in {"AddNode", "CreateNodeIfAbsent"}
-    ]
+    assert not [s for s in caller_client.sent if s[0] in _WRITES]
 
 
 @pytest.mark.asyncio
@@ -104,7 +104,7 @@ async def test_a_person_without_the_role_cannot_change_a_rule(
         with pytest.raises(OperationRefused) as refused:
             await handler(ctx, params, None)  # type: ignore[arg-type]
         assert refused.value.code == "POLICY_DENIED"
-    assert not [s for s in process_client.sent if s[0] in {"AddNode", "RemoveNode"}]
+    assert not [s for s in process_client.sent if s[0] in _WRITES]
 
 
 @pytest.mark.asyncio
@@ -121,7 +121,7 @@ async def test_an_approver_of_the_rule_without_the_operator_role_cannot_change_i
             await handler(ctx, params, None)  # type: ignore[arg-type]
         assert refused.value.code == "POLICY_DENIED"
         assert refused.value.details["approver_roles"] == ["operator"]
-    assert not [s for s in process_client.sent if s[0] in {"AddNode", "RemoveNode"}]
+    assert not [s for s in process_client.sent if s[0] in _WRITES]
 
 
 @pytest.mark.asyncio
@@ -129,8 +129,16 @@ async def test_an_approver_of_the_rule_without_the_operator_role_cannot_change_i
 async def test_an_operator_removes_a_rule(monkeypatch: pytest.MonkeyPatch) -> None:
     ctx, _caller, process_client = stack(monkeypatch, ("operator",), ["ops"])
     await admin.handle_rule_remove(ctx, {"action_kind": "restart.service"}, None)  # type: ignore[arg-type]
-    removed = [s[1]["node_id"] for s in process_client.sent if s[0] == "RemoveNode"]
-    assert removed == [rule_node_id("t1", "restart.service")]
+    # A removal keeps the node as ``Stripped``, by compare-and-set on the held state, so
+    # the engine reads no rule and the seed never writes again.
+    assert [s[0] for s in process_client.sent] == ["CompareAndSetNodeFields"]
+    sent = process_client.sent[0][1]
+    assert sent["node_id"] == rule_node_id("t1", "restart.service")
+    assert msgpack.unpackb(sent["conditions_msgpack"], raw=False) == {
+        "rule_state": "OperatorRule"
+    }
+    updates = msgpack.unpackb(sent["updates_msgpack"], raw=False)
+    assert (updates["rule_state"], updates["approvalActionKind"]) == ("Stripped", "")
 
 
 def _gate(

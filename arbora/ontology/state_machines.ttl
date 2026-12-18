@@ -3000,3 +3000,397 @@ arbora:ServiceEndpointMachine_E07 a owl:Class ;
     :fromState arbora:EndpointDraining ;
     :toState arbora:EndpointRetired ;
     :firedBy arbora:ServiceEndpointMachine_Event_retire .
+
+# ---------------------------------------------------------------------------
+# Approval rule, tenant seed, receipt and item (ARBORA-OPS-R992, R992.1, R992.2, R993, R993.1).
+# ---------------------------------------------------------------------------
+
+# Python: RuleState, RuleEvent, RULE_EDGES, transition in arbora/api/invoke/approval_rules.py.
+arbora:ApprovalRuleMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Approval rule" ;
+    rdfs:comment "The stored state of one approval rule of one tenant: seeded by default, set by an operator, or stripped by an operator so the seed never writes again." ;
+    :initialState arbora:ApprovalRuleUnseeded ;
+    :hasState arbora:ApprovalRuleUnseeded ,
+        arbora:ApprovalRuleSeededDefault ,
+        arbora:ApprovalRuleOperatorRule ,
+        arbora:ApprovalRuleStripped .
+
+arbora:ApprovalRuleState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Approval rule state" .
+
+arbora:ApprovalRuleTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleState, :TerminalState ;
+    rdfs:label "Approval rule terminal state" .
+
+arbora:ApprovalRuleTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Approval rule transition" .
+
+arbora:ApprovalRuleEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Approval rule event" .
+
+arbora:ApprovalRuleTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Approval rule transition refused" ;
+    rdfs:comment "ApprovalRuleTransitionIllegal, code APPROVAL_RULE_TRANSITION_ILLEGAL, fields machine (approval_rule), from_state and event. The stored state does not change." .
+
+arbora:OperatorRoleHeld a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "OperatorRoleHeld" ;
+    :storedForm "operator_role_held" .
+
+arbora:WeakeningApproved a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "WeakeningApproved" ;
+    :storedForm "weakening_approved" .
+
+arbora:ApprovalRuleUnseeded a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleState ;
+    :storedForm "Unseeded" .
+
+arbora:ApprovalRuleSeededDefault a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleState ;
+    :storedForm "SeededDefault" .
+
+arbora:ApprovalRuleOperatorRule a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleState ;
+    :storedForm "OperatorRule" .
+
+arbora:ApprovalRuleStripped a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleState ;
+    :storedForm "Stripped" .
+
+arbora:ApprovalRuleMachine_Event_seed a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleEvent ;
+    :storedForm "seed" .
+
+arbora:ApprovalRuleMachine_Event_set a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleEvent ;
+    :storedForm "set" .
+
+arbora:ApprovalRuleMachine_Event_remove a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleEvent ;
+    :storedForm "remove" .
+
+arbora:ApprovalRuleMachine_Unseeded-seed-SeededDefault a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleUnseeded ;
+    :toState arbora:ApprovalRuleSeededDefault ;
+    :firedBy arbora:ApprovalRuleMachine_Event_seed .
+
+arbora:ApprovalRuleMachine_Unseeded-set-OperatorRule a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleUnseeded ;
+    :toState arbora:ApprovalRuleOperatorRule ;
+    :firedBy arbora:ApprovalRuleMachine_Event_set ;
+    :guardedBy arbora:OperatorRoleHeld , arbora:WeakeningApproved .
+
+arbora:ApprovalRuleMachine_Unseeded-remove-Stripped a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleUnseeded ;
+    :toState arbora:ApprovalRuleStripped ;
+    :firedBy arbora:ApprovalRuleMachine_Event_remove ;
+    :guardedBy arbora:OperatorRoleHeld , arbora:WeakeningApproved .
+
+arbora:ApprovalRuleMachine_SeededDefault-set-OperatorRule a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleSeededDefault ;
+    :toState arbora:ApprovalRuleOperatorRule ;
+    :firedBy arbora:ApprovalRuleMachine_Event_set ;
+    :guardedBy arbora:OperatorRoleHeld , arbora:WeakeningApproved .
+
+arbora:ApprovalRuleMachine_SeededDefault-remove-Stripped a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleSeededDefault ;
+    :toState arbora:ApprovalRuleStripped ;
+    :firedBy arbora:ApprovalRuleMachine_Event_remove ;
+    :guardedBy arbora:OperatorRoleHeld , arbora:WeakeningApproved .
+
+arbora:ApprovalRuleMachine_OperatorRule-set-OperatorRule a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleOperatorRule ;
+    :toState arbora:ApprovalRuleOperatorRule ;
+    :firedBy arbora:ApprovalRuleMachine_Event_set ;
+    :guardedBy arbora:OperatorRoleHeld , arbora:WeakeningApproved .
+
+arbora:ApprovalRuleMachine_OperatorRule-remove-Stripped a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleOperatorRule ;
+    :toState arbora:ApprovalRuleStripped ;
+    :firedBy arbora:ApprovalRuleMachine_Event_remove ;
+    :guardedBy arbora:OperatorRoleHeld , arbora:WeakeningApproved .
+
+arbora:ApprovalRuleMachine_Stripped-set-OperatorRule a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalRuleTransition ;
+    :fromState arbora:ApprovalRuleStripped ;
+    :toState arbora:ApprovalRuleOperatorRule ;
+    :firedBy arbora:ApprovalRuleMachine_Event_set ;
+    :guardedBy arbora:OperatorRoleHeld , arbora:WeakeningApproved .
+
+# Python: SeedState, SeedEvent, SEED_EDGES, seed_transition in arbora/api/invoke/approval_rules.py.
+arbora:TenantSeedMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Tenant seed" ;
+    rdfs:comment "The default-rule seed of one tenant: attempted once per process run, stopped by a failed read, stored on the tenant seed node." ;
+    :initialState arbora:TenantSeedNotAttempted ;
+    :hasState arbora:TenantSeedNotAttempted ,
+        arbora:TenantSeedSeeding ,
+        arbora:TenantSeedSeeded ,
+        arbora:TenantSeedStopped .
+
+arbora:TenantSeedState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Tenant seed state" .
+
+arbora:TenantSeedTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedState, :TerminalState ;
+    rdfs:label "Tenant seed terminal state" .
+
+arbora:TenantSeedTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Tenant seed transition" .
+
+arbora:TenantSeedEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Tenant seed event" .
+
+arbora:TenantSeedTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Tenant seed transition refused" ;
+    rdfs:comment "TenantSeedTransitionIllegal, code TENANT_SEED_TRANSITION_ILLEGAL, fields machine (tenant_seed), from_state and event. The seed state does not change." .
+
+arbora:TenantSeedNotAttempted a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedState ;
+    :storedForm "NotAttempted" .
+
+arbora:TenantSeedSeeding a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedState ;
+    :storedForm "Seeding" .
+
+arbora:TenantSeedSeeded a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedState ;
+    :storedForm "Seeded" .
+
+arbora:TenantSeedStopped a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedState ;
+    :storedForm "Stopped" .
+
+arbora:TenantSeedMachine_Event_first_gate_read a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedEvent ;
+    :storedForm "first_gate_read" .
+
+arbora:TenantSeedMachine_Event_all_handled a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedEvent ;
+    :storedForm "all_handled" .
+
+arbora:TenantSeedMachine_Event_read_failed a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedEvent ;
+    :storedForm "read_failed" .
+
+arbora:TenantSeedMachine_Event_process_restart a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedEvent ;
+    :storedForm "process_restart" .
+
+arbora:TenantSeedMachine_NotAttempted-first_gate_read-Seeding a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedTransition ;
+    :fromState arbora:TenantSeedNotAttempted ;
+    :toState arbora:TenantSeedSeeding ;
+    :firedBy arbora:TenantSeedMachine_Event_first_gate_read .
+
+arbora:TenantSeedMachine_Seeding-all_handled-Seeded a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedTransition ;
+    :fromState arbora:TenantSeedSeeding ;
+    :toState arbora:TenantSeedSeeded ;
+    :firedBy arbora:TenantSeedMachine_Event_all_handled .
+
+arbora:TenantSeedMachine_Seeding-read_failed-Stopped a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedTransition ;
+    :fromState arbora:TenantSeedSeeding ;
+    :toState arbora:TenantSeedStopped ;
+    :firedBy arbora:TenantSeedMachine_Event_read_failed .
+
+arbora:TenantSeedMachine_Stopped-process_restart-NotAttempted a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedTransition ;
+    :fromState arbora:TenantSeedStopped ;
+    :toState arbora:TenantSeedNotAttempted ;
+    :firedBy arbora:TenantSeedMachine_Event_process_restart .
+
+arbora:TenantSeedMachine_Seeded-process_restart-NotAttempted a owl:Class ;
+    rdfs:subClassOf arbora:TenantSeedTransition ;
+    :fromState arbora:TenantSeedSeeded ;
+    :toState arbora:TenantSeedNotAttempted ;
+    :firedBy arbora:TenantSeedMachine_Event_process_restart .
+
+# Python: ReceiptState, ReceiptEvent, RECEIPT_EDGES, transition in arbora/api/ops/approval_receipts.py.
+arbora:ApprovalReceiptMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Approval receipt" ;
+    rdfs:comment "A confirmation receipt written only by the process identity and spent once; absent is the receipt that does not exist." ;
+    :initialState arbora:ApprovalReceiptAbsent ;
+    :hasState arbora:ApprovalReceiptAbsent ,
+        arbora:ApprovalReceiptIssued ,
+        arbora:ApprovalReceiptSpent .
+
+arbora:ApprovalReceiptState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Approval receipt state" .
+
+arbora:ApprovalReceiptTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptState, :TerminalState ;
+    rdfs:label "Approval receipt terminal state" .
+
+arbora:ApprovalReceiptTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Approval receipt transition" .
+
+arbora:ApprovalReceiptEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Approval receipt event" .
+
+arbora:ApprovalReceiptTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Approval receipt transition refused" ;
+    rdfs:comment "ReceiptTransitionIllegal, code RECEIPT_TRANSITION_ILLEGAL, fields machine (approval_receipt), from_state and event. The receipt does not change." .
+
+arbora:ApprovedItemHeld a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "ApprovedItemHeld" ;
+    :storedForm "approval_item_approved" .
+
+arbora:BindingDigestMatches a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "BindingDigestMatches" ;
+    :storedForm "binding_digest_matches" .
+
+arbora:ApprovalReceiptAbsent a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptState ;
+    :storedForm "absent" .
+
+arbora:ApprovalReceiptIssued a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptState ;
+    :storedForm "issued" .
+
+arbora:ApprovalReceiptSpent a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptTerminalState ;
+    :storedForm "spent" .
+
+arbora:ApprovalReceiptMachine_Event_issue a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptEvent ;
+    :storedForm "issue" .
+
+arbora:ApprovalReceiptMachine_Event_spend a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptEvent ;
+    :storedForm "spend" .
+
+arbora:ApprovalReceiptMachine_absent-issue-issued a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptTransition ;
+    :fromState arbora:ApprovalReceiptAbsent ;
+    :toState arbora:ApprovalReceiptIssued ;
+    :firedBy arbora:ApprovalReceiptMachine_Event_issue ;
+    :guardedBy arbora:ApprovedItemHeld .
+
+arbora:ApprovalReceiptMachine_issued-spend-spent a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptTransition ;
+    :fromState arbora:ApprovalReceiptIssued ;
+    :toState arbora:ApprovalReceiptSpent ;
+    :firedBy arbora:ApprovalReceiptMachine_Event_spend ;
+    :guardedBy arbora:BindingDigestMatches .
+
+arbora:ApprovalReceiptMachine_issued-issue-issued a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalReceiptTransition ;
+    :fromState arbora:ApprovalReceiptIssued ;
+    :toState arbora:ApprovalReceiptIssued ;
+    :firedBy arbora:ApprovalReceiptMachine_Event_issue ;
+    :guardedBy arbora:ApprovedItemHeld .
+
+# Python: ApprovalState, ApprovalEvent, APPROVAL_EDGES, transition in arbora/api/ops/approvals.py.
+arbora:ApprovalItemMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Approval item" ;
+    rdfs:comment "One approval item: pending until an approver decides or the deadline passes and the expire event is written; every decided state is terminal." ;
+    :initialState arbora:ApprovalItemPending ;
+    :hasState arbora:ApprovalItemPending ,
+        arbora:ApprovalItemApproved ,
+        arbora:ApprovalItemDenied ,
+        arbora:ApprovalItemExpired .
+
+arbora:ApprovalItemState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Approval item state" .
+
+arbora:ApprovalItemTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemState, :TerminalState ;
+    rdfs:label "Approval item terminal state" .
+
+arbora:ApprovalItemTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Approval item transition" .
+
+arbora:ApprovalItemEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Approval item event" .
+
+arbora:ApprovalItemTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Approval item transition refused" ;
+    rdfs:comment "ApprovalTransitionIllegal, code APPROVAL_TRANSITION_ILLEGAL, fields machine (approval_item), from_state and event. The item does not change." .
+
+arbora:ApproverNotProposer a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "ApproverNotProposer" ;
+    :storedForm "approver_not_proposer" .
+
+arbora:BeforeDeadline a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "BeforeDeadline" ;
+    :storedForm "before_deadline" .
+
+arbora:ApprovalItemPending a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemState ;
+    :storedForm "pending" .
+
+arbora:ApprovalItemApproved a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemTerminalState ;
+    :storedForm "approved" .
+
+arbora:ApprovalItemDenied a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemTerminalState ;
+    :storedForm "denied" .
+
+arbora:ApprovalItemExpired a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemTerminalState ;
+    :storedForm "expired" .
+
+arbora:ApprovalItemMachine_Event_approve a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemEvent ;
+    :storedForm "approve" .
+
+arbora:ApprovalItemMachine_Event_deny a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemEvent ;
+    :storedForm "deny" .
+
+arbora:ApprovalItemMachine_Event_expire a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemEvent ;
+    :storedForm "expire" .
+
+arbora:ApprovalItemMachine_pending-approve-approved a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemTransition ;
+    :fromState arbora:ApprovalItemPending ;
+    :toState arbora:ApprovalItemApproved ;
+    :firedBy arbora:ApprovalItemMachine_Event_approve ;
+    :guardedBy arbora:ApproverNotProposer , arbora:BeforeDeadline .
+
+arbora:ApprovalItemMachine_pending-deny-denied a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemTransition ;
+    :fromState arbora:ApprovalItemPending ;
+    :toState arbora:ApprovalItemDenied ;
+    :firedBy arbora:ApprovalItemMachine_Event_deny .
+
+arbora:ApprovalItemMachine_pending-expire-expired a owl:Class ;
+    rdfs:subClassOf arbora:ApprovalItemTransition ;
+    :fromState arbora:ApprovalItemPending ;
+    :toState arbora:ApprovalItemExpired ;
+    :firedBy arbora:ApprovalItemMachine_Event_expire .

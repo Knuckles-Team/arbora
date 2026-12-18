@@ -42,16 +42,31 @@ class GateClient(FakeClient):
     def _answer(self, method: str, params: Any) -> Any:
         """The engine's answer to a question this fake serves from its own table."""
         if method == "GetNodePropertiesBatch":
-            # The default-rule seed reads its markers: every one is already there.
-            return [
-                [node_id, {"type": "ApprovalRuleSeed"}]
-                for node_id in params["node_ids"]
-            ]
+            # The default-rule seed reads its tenant seed node and the state of every
+            # rule: each rule is already seeded.
+            return [[node_id, self._node(node_id)] for node_id in params["node_ids"]]
         return self.answers[params["request"]["operation"]]
+
+    @staticmethod
+    def _node(node_id: str) -> dict[str, Any]:
+        if node_id.startswith("approval-seed:"):
+            return {
+                "type": "ApprovalRuleSeed",
+                "tenant": "tenant:one",
+                "seed_state": "Seeded",
+            }
+        return {
+            "type": "ApprovalRule",
+            "tenant": "tenant:one",
+            "rule_state": "SeededDefault",
+        }
 
     async def _send(
         self, method: str, params: Any, graph: str | None, **kw: Any
     ) -> Any:
+        if method == "AddNode":
+            self.sent.append((method, params, graph))
+            return True
         if method not in {"GetNodePropertiesBatch", "ApprovalGateResolve"}:
             return await super()._send(method, params, graph, **kw)
         self.sent.append((method, params, graph))
@@ -129,10 +144,14 @@ def test_served_services_read_the_gate_from_the_engine(
     )
     assert asyncio.run(gate("free.op")) == NO_APPROVAL
     assert asyncio.run(gate("open.op")) == STRICT_DEFAULT
-    # The default-rule seed asks once for the tenant, ahead of its first gate question,
-    # and never again; every gate question after it goes to the engine alone.
+    # The default-rule seed runs once for the tenant, ahead of its first gate question,
+    # and never again: it reads the stored seed state, stores Seeding, reads the rules and
+    # stores Seeded. Every gate question after it goes to the engine alone.
     assert [m for m, *_ in client.sent] == [
         "GetNodePropertiesBatch",
+        "AddNode",
+        "GetNodePropertiesBatch",
+        "AddNode",
         *["ApprovalGateResolve"] * 3,
     ]
 

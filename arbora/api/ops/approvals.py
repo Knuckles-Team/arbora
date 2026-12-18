@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
+from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -29,27 +30,88 @@ from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.single_operator import single_operator_reauth
 from arbora.api.registry import OpSpec, PrincipalRule
 
-State = Literal["pending", "approved", "denied", "expired"]
-_STATUS_OF: Mapping[str, str] = MappingProxyType(
+
+
+class ApprovalState(StrEnum):
+    """The closed states of one approval item; all but ``PENDING`` are terminal."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    DENIED = "denied"
+    EXPIRED = "expired"
+
+
+class ApprovalEvent(StrEnum):
+    APPROVE = "approve"
+    DENY = "deny"
+    EXPIRE = "expire"
+
+
+_A, _E = ApprovalState, ApprovalEvent
+#: The three legal edges of the approval item machine (ARBORA-OPS-R993.1). ``approve``
+#: also needs the guards of :func:`handle_approvals_decide`: an approver who is not the
+#: proposer, holding an approver role, before the deadline.
+APPROVAL_EDGES: Mapping[tuple[ApprovalState, ApprovalEvent], ApprovalState] = (
+    MappingProxyType(
+        {
+            (_A.PENDING, _E.APPROVE): _A.APPROVED,
+            (_A.PENDING, _E.DENY): _A.DENIED,
+            (_A.PENDING, _E.EXPIRE): _A.EXPIRED,
+        }
+    )
+)
+INITIAL = _A.PENDING
+TERMINALS = (_A.APPROVED, _A.DENIED, _A.EXPIRED)
+#: The lease status each state is stored as; ``PENDING`` is the only live one.
+_STATUS_OF: Mapping[ApprovalState, str] = MappingProxyType(
     {
-        "pending": "active",
-        "expired": "active",
-        "approved": "consumed",
-        "denied": "revoked",
+        _A.PENDING: "active",
+        _A.EXPIRED: "expired",
+        _A.APPROVED: "consumed",
+        _A.DENIED: "revoked",
     }
 )
-_DECISION_STATUS: Mapping[str, str] = MappingProxyType(
-    {"approved": "consumed", "denied": "revoked"}
+_EVENT_STATUS: Mapping[ApprovalEvent, str] = MappingProxyType(
+    {
+        _E.APPROVE: "consumed",
+        _E.DENY: "revoked",
+        _E.EXPIRE: "expired",
+    }
 )
-_STATE_OF_STATUS: Mapping[str, str] = MappingProxyType(
-    {"consumed": "approved", "revoked": "denied"}
+_STATE_OF_STATUS: Mapping[str, ApprovalState] = MappingProxyType(
+    {status: state for state, status in _STATUS_OF.items()}
+)
+
+
+class ApprovalTransitionIllegal(RuntimeError):
+    """An event fired in a state with no edge for it; the item does not change."""
+
+    code = "APPROVAL_TRANSITION_ILLEGAL"
+    machine = "approval_item"
+
+    def __init__(self, state: ApprovalState, event: ApprovalEvent) -> None:
+        super().__init__(f"{self.code}: {state} --{event}-->")
+        self.from_state = state
+        self.event = event
+
+
+def transition(state: ApprovalState, event: ApprovalEvent) -> ApprovalState:
+    """The one function that decides every approval item edge."""
+    target = APPROVAL_EDGES.get((state, event))
+    if target is None:
+        raise ApprovalTransitionIllegal(state, event)
+    return target
+
+
+_DECISION_EVENT: Mapping[str, ApprovalEvent] = MappingProxyType(
+    {"approved": _E.APPROVE, "denied": _E.DENY}
 )
 _MAX_PAGES = 16
 
 
 class ApprovalsListParams(Params):
     gate_class: GateClass | None = None
-    state: State | None = None
+    state: ApprovalState | None = None
     approver_role: str | None = Field(default=None, min_length=1, max_length=128)
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=100)
@@ -111,22 +173,59 @@ def _caller_roles(caller: Any) -> frozenset[str]:
     return frozenset(str(role) for role in roles)
 
 
-def _state(lease: Mapping[str, Any], now_ms: int) -> str:
-    status = str(lease.get("status", ""))
-    if status in _STATE_OF_STATUS:
-        return _STATE_OF_STATUS[status]
-    deadline = min(
+def _deadline_ms(lease: Mapping[str, Any]) -> int:
+    return min(
         int(lease.get("expires_at_ms", 0) or 0),
         int(lease.get("hard_expires_at_ms", 0) or 0),
     )
-    return "expired" if status != "active" or now_ms >= deadline else "pending"
+
+
+def approval_state(lease: Mapping[str, Any], now_ms: int) -> ApprovalState:
+    """The machine state of an approval lease.
+
+    A settled lease states its own status. A lease still ``active`` past its deadline
+    reads as ``EXPIRED`` until the ``expire`` event is written (see
+    :func:`settle_expiry`); a status the machine does not name reads as ``EXPIRED``.
+    """
+    state = _STATE_OF_STATUS.get(str(lease.get("status", "")), ApprovalState.EXPIRED)
+    if state is ApprovalState.PENDING and now_ms >= _deadline_ms(lease):
+        return ApprovalState.EXPIRED
+    return state
+
+
+async def settle_expiry(
+    leases: Any, tenant: Any, lease: Mapping[str, Any], now_ms: int
+) -> Mapping[str, Any]:
+    """Write the ``expire`` event once when a read finds the deadline passed.
+
+    Answers the lease as it stands afterwards: the item is stored ``expired``, so later
+    reads need no clock. A concurrent decision that won the compare-and-set on the
+    revision is read back, never overwritten.
+    """
+    if (
+        str(lease.get("status")) != _STATUS_OF[ApprovalState.PENDING]
+        or approval_state(lease, now_ms) is not ApprovalState.EXPIRED
+    ):
+        return lease
+    target = transition(ApprovalState.PENDING, ApprovalEvent.EXPIRE)
+    approval_id = str(lease["lease_id"])
+    answer = await leases.transition(
+        tenant=tenant,
+        lease_id=approval_id,
+        expected_revision=int(lease["revision"]),
+        to=_STATUS_OF[target],
+        idempotency_key=f"expire:{approval_id}",
+    )
+    if answer.get("outcome") == "applied":
+        return {**lease, "status": _STATUS_OF[target]}
+    return await leases.get(tenant=tenant, lease_id=approval_id)
 
 
 def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
     props = approval_lease_to_props(lease)
     return {
         "approval_id": props.get("id"),
-        "state": _state(lease, now_ms),
+        "state": approval_state(lease, now_ms).value,
         "op": props.get("op_id"),
         "plan_digest": props.get("request_digest"),
         "proposer": props.get("proposer"),
@@ -158,13 +257,27 @@ async def read_approval(
     context: Any, approval_id: str
 ) -> tuple[Mapping[str, Any], dict[str, Any]]:
     """One approval lease of the caller's tenant and its projected item."""
-    lease = await _read(context, approval_id)
-    return lease, _item(lease, _now_ms(context))
+    now_ms = _now_ms(context)
+    lease = await settle_expiry(
+        _leases(context),
+        context.caller.tenant,
+        await _read(context, approval_id),
+        now_ms,
+    )
+    return lease, _item(lease, now_ms)
 
 
 def caller_roles(caller: Any) -> frozenset[str]:
     """The roles a verified caller holds, from its roles and engine claims."""
     return _caller_roles(caller)
+
+
+def _list_statuses(wanted: ApprovalState | None) -> list[str]:
+    """The lease statuses holding items of a state; an unsettled expiry is still ``active``."""
+    if wanted is None:
+        return ["active", "consumed", "revoked", "expired"]
+    stored = _STATUS_OF[wanted]
+    return ["active", stored] if wanted == ApprovalState.EXPIRED else [stored]
 
 
 async def handle_approvals_list(
@@ -174,7 +287,7 @@ async def handle_approvals_list(
     now_ms = _now_ms(context)
     roles = _caller_roles(context.caller)
     wanted = params.get("state")
-    statuses = [_STATUS_OF[wanted]] if wanted else ["active", "consumed", "revoked"]
+    statuses = _list_statuses(wanted)
     items: list[dict[str, Any]] = []
     cursor = params.get("cursor")
     for status in statuses:
@@ -271,6 +384,15 @@ async def handle_approvals_digest_send(
     }
 
 
+def _decision_refusal(
+    illegal: ApprovalTransitionIllegal, approval_id: str
+) -> OperationRefused:
+    """The refusal a decision on a settled item states (the machine refused the edge)."""
+    if illegal.from_state is ApprovalState.EXPIRED:
+        return OperationRefused("PLAN_EXPIRED", {"approval_id": approval_id})
+    return OperationRefused("ALREADY_DECIDED", {"state": illegal.from_state.value})
+
+
 async def handle_approvals_decide(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -288,18 +410,19 @@ async def handle_approvals_decide(
         reauthenticated = True
     if item["plan_digest"] != params["plan_digest"]:
         raise OperationRefused("PLAN_MISMATCH", {"approval_id": params["approval_id"]})
-    target = _DECISION_STATUS[params["decision"]]
-    if lease.get("status") == target:
+    event = _DECISION_EVENT[params["decision"]]
+    if lease.get("status") == _EVENT_STATUS[event]:
         return {"item": item, "changed": False}
-    if item["state"] == "expired":
-        raise OperationRefused("PLAN_EXPIRED", {"approval_id": params["approval_id"]})
-    if item["state"] != "pending":
-        raise OperationRefused("ALREADY_DECIDED", {"state": item["state"]})
+    try:
+        target = transition(ApprovalState(item["state"]), event)
+    except ApprovalTransitionIllegal as illegal:
+        await settle_expiry(_leases(context), caller.tenant, lease, now_ms)
+        raise _decision_refusal(illegal, params["approval_id"]) from illegal
     answer = await _leases(context).transition(
         tenant=caller.tenant,
         lease_id=params["approval_id"],
         expected_revision=int(lease["revision"]),
-        to=target,
+        to=_STATUS_OF[target],
         idempotency_key=f"decide:{params['approval_id']}:{params['decision']}",
     )
     if answer.get("outcome") != "applied":
@@ -307,7 +430,7 @@ async def handle_approvals_decide(
             "REVISION_CONFLICT", {"approval_id": params["approval_id"]}
         )
     return {
-        "item": {**item, "state": _STATE_OF_STATUS[target]},
+        "item": {**item, "state": target.value},
         "changed": True,
         "single_operator_reauth": reauthenticated,
     }
@@ -381,8 +504,15 @@ __all__ = [
     "handle_approvals_digest_send",
     "handle_approvals_get",
     "handle_approvals_list",
+    "APPROVAL_EDGES",
+    "ApprovalEvent",
+    "ApprovalState",
+    "ApprovalTransitionIllegal",
+    "approval_state",
     "caller_roles",
     "operations",
     "read_approval",
+    "settle_expiry",
     "specs",
+    "transition",
 ]

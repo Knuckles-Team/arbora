@@ -20,7 +20,9 @@ answers like an absent one. Nothing here executes a write or calls a provider.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Any, NoReturn
 
 import msgpack
 from pydantic import Field
@@ -66,6 +68,82 @@ class ReceiptSpendParams(ReceiptIssueParams):
 
 class ReceiptResult(_common.Params):
     value: dict[str, Any]
+
+
+class ReceiptState(StrEnum):
+    """The closed states of one receipt; a receipt that does not exist has no state."""
+
+    ISSUED = "issued"
+    SPENT = "spent"
+
+
+class ReceiptEvent(StrEnum):
+    ISSUE = "issue"
+    SPEND = "spend"
+
+
+_S, _V = ReceiptState, ReceiptEvent
+#: The three legal edges of the receipt machine (ARBORA-OPS-R993); ``None`` is the absent
+#: node. ``issue`` also needs the four guards of :func:`_approved_item`; ``spend`` needs the
+#: digest of the stored binding and a node of the caller's tenant.
+RECEIPT_EDGES: Mapping[tuple[ReceiptState | None, ReceiptEvent], ReceiptState] = (
+    MappingProxyType(
+        {
+            (None, _V.ISSUE): _S.ISSUED,
+            (_S.ISSUED, _V.SPEND): _S.SPENT,
+            (_S.ISSUED, _V.ISSUE): _S.ISSUED,
+        }
+    )
+)
+TERMINALS = (_S.SPENT,)
+
+
+class ReceiptTransitionIllegal(RuntimeError):
+    """An event fired in a state with no edge for it; the receipt does not change."""
+
+    code = "RECEIPT_TRANSITION_ILLEGAL"
+    machine = "approval_receipt"
+
+    def __init__(self, state: ReceiptState | None, event: ReceiptEvent) -> None:
+        super().__init__(f"{self.code}: {state} --{event}-->")
+        self.from_state = state
+        self.event = event
+
+
+def transition(state: ReceiptState | None, event: ReceiptEvent) -> ReceiptState:
+    """The one function that decides every receipt edge."""
+    target = RECEIPT_EDGES.get((state, event))
+    if target is None:
+        raise ReceiptTransitionIllegal(state, event)
+    return target
+
+
+def _fire(state: ReceiptState | None, event: ReceiptEvent) -> ReceiptState:
+    """The next state, or the refusal the illegal pair states."""
+    try:
+        return transition(state, event)
+    except ReceiptTransitionIllegal as illegal:
+        if state is None:
+            raise _refuse("APPROVAL_REQUIRED") from illegal
+        if state is _S.SPENT:
+            raise _refuse("PLAN_CONSUMED") from illegal
+        raise
+
+
+def _refuse_absent_spend() -> NoReturn:
+    """A spend of a receipt that does not exist: the table has no edge, so it refuses."""
+    _fire(None, _V.SPEND)
+    raise _refuse("APPROVAL_REQUIRED")
+
+
+def _stored_state(node: Mapping[str, Any] | None) -> ReceiptState | None:
+    """The machine state of a stored node; a state the machine does not name reads spent."""
+    if node is None:
+        return None
+    try:
+        return ReceiptState(node.get("state"))
+    except ValueError:
+        return _S.SPENT
 
 
 def receipt_node_id(tenant: str, approval_id: str) -> str:
@@ -139,39 +217,52 @@ async def _approved_item(context: Any, params: Mapping[str, Any]) -> dict[str, A
     return item
 
 
+def _issued_node(context: Any, params: Mapping[str, Any], state: ReceiptState) -> dict:
+    return {
+        "type": _NODE_TYPE,
+        "tenant_id": str(context.caller.tenant),
+        "approval_id": params["approval_id"],
+        "operation": params["operation"],
+        "proposal_digest": params["proposal_digest"],
+        "approver": str(context.caller.principal),
+        "state": state.value,
+    }
+
+
+def _same_binding(held: Mapping[str, Any], params: Mapping[str, Any]) -> bool:
+    return (held["operation"], held["proposal_digest"]) == (
+        params["operation"],
+        params["proposal_digest"],
+    )
+
+
+async def _repeated_issue(
+    context: Any, node_id: str, params: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A second issue of the same approval: the held receipt, or the refusal that names why."""
+    held = await _read_node(context, node_id)
+    if held is None:
+        raise _refuse("UNAVAILABLE", reason="the receipt node is unreadable")
+    if not _same_binding(held, params):
+        raise _refuse("PLAN_STALE", reason="proposal_changed")
+    _fire(_stored_state(held), _V.ISSUE)
+    return {"value": _receipt(held)}
+
+
 async def handle_receipt_issue(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Issue the one receipt of an approved proposal, bound to its approving principal."""
     await _approved_item(context, params)
-    tenant = str(context.caller.tenant)
-    node_id = receipt_node_id(tenant, params["approval_id"])
-    node = {
-        "type": _NODE_TYPE,
-        "tenant_id": tenant,
-        "approval_id": params["approval_id"],
-        "operation": params["operation"],
-        "proposal_digest": params["proposal_digest"],
-        "approver": str(context.caller.principal),
-        "state": "issued",
-    }
+    node_id = receipt_node_id(str(context.caller.tenant), params["approval_id"])
+    node = _issued_node(context, params, _fire(None, _V.ISSUE))
     created = await engine_send_as_process(
         context,
         "CreateNodeIfAbsent",
         {"node_id": node_id, "properties_msgpack": _pack(node)},
     )
     if created is not True:
-        held = await _read_node(context, node_id)
-        if held is None:
-            raise _refuse("UNAVAILABLE", reason="the receipt node is unreadable")
-        if (held["operation"], held["proposal_digest"]) != (
-            params["operation"],
-            params["proposal_digest"],
-        ):
-            raise _refuse("PLAN_STALE", reason="proposal_changed")
-        if held.get("state") == "spent":
-            raise _refuse("PLAN_CONSUMED")
-        node = held
+        return await _repeated_issue(context, node_id, params)
     return {"value": _receipt(node)}
 
 
@@ -182,28 +273,65 @@ async def handle_receipt_spend(
     node_id = receipt_node_id(str(context.caller.tenant), params["approval_id"])
     held = await _read_node(context, node_id)
     if held is None:
-        raise _refuse("APPROVAL_REQUIRED")
+        _refuse_absent_spend()
+    state = _stored_state(held)
     if (
         held.get("approval_id") != params["approval_id"]
-        or held.get("operation") != params["operation"]
-        or held.get("proposal_digest") != params["proposal_digest"]
+        or not _same_binding(held, params)
         or _receipt(held)["receipt_digest"] != params["receipt_digest"]
     ):
         raise _refuse("PLAN_STALE", reason="proposal_changed")
-    if held.get("state") != "issued":
-        raise _refuse("PLAN_CONSUMED")
+    target = _fire(state, _V.SPEND)
     spent = await engine_send_as_process(
         context,
         "CompareAndSetNodeFields",
         {
             "node_id": node_id,
-            "conditions_msgpack": _pack({"state": "issued"}),
-            "updates_msgpack": _pack({"state": "spent"}),
+            "conditions_msgpack": _pack({"state": _S.ISSUED.value}),
+            "updates_msgpack": _pack({"state": target.value}),
         },
     )
     if spent is not True:
         raise _refuse("PLAN_CONSUMED")
-    return {"value": {**_receipt(held), "state": "spent"}}
+    return {"value": {**_receipt(held), "state": target.value}}
+
+
+async def receipt_matches(
+    context: Any, approval_id: str, operation: str, digest: str, evidence: str
+) -> bool:
+    """Whether the stored receipt is issued and is, for exactly this binding, the evidence."""
+    held = await _read_node(
+        context, receipt_node_id(str(context.caller.tenant), approval_id)
+    )
+    return (
+        held is not None
+        and _stored_state(held) is _S.ISSUED
+        and held.get("approval_id") == approval_id
+        and (held.get("operation"), held.get("proposal_digest")) == (operation, digest)
+        and _receipt(held)["receipt_digest"] == evidence
+    )
+
+
+async def spend_receipt(context: Any, approval_id: str) -> bool:
+    """Spend the receipt of an approval once; ``False`` when absent or already spent."""
+    node_id = receipt_node_id(str(context.caller.tenant), approval_id)
+    state = _stored_state(await _read_node(context, node_id))
+    try:
+        target = transition(state, _V.SPEND)
+    except ReceiptTransitionIllegal:
+        return False
+    return (
+        await engine_send_as_process(
+            context,
+            "CompareAndSetNodeFields",
+            {
+                "node_id": node_id,
+                "conditions_msgpack": _pack({"state": _S.ISSUED.value}),
+                "updates_msgpack": _pack({"state": target.value}),
+            },
+        )
+        is True
+    )
 
 
 def _op(

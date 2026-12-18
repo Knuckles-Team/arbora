@@ -15,7 +15,11 @@ from typing import Any
 import msgpack
 import pytest
 
-from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
+from arbora.api.invoke.approval_rules import (
+    default_rules,
+    seed_default_rules,
+    stripped_properties,
+)
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import _console_ready
 from arbora.api.invoke.plan import EgPlanStore, PlanBinding
@@ -40,6 +44,11 @@ class Graph:
         if method == "CreateNodeIfAbsent":
             if params["node_id"] in self.nodes:
                 return False
+            self.nodes[params["node_id"]] = msgpack.unpackb(
+                params["properties_msgpack"], raw=False
+            )
+            return True
+        if method == "AddNode":
             self.nodes[params["node_id"]] = msgpack.unpackb(
                 params["properties_msgpack"], raw=False
             )
@@ -102,13 +111,16 @@ def test_a_second_start_writes_nothing_and_an_operators_edit_stays() -> None:
     some = next(i for i, n in graph.nodes.items() if n.get("type") == "ApprovalRule")
     graph.nodes[some]["approvalQuorum"] = 2
     gone = next(
-        i for i in graph.nodes if i.startswith("approval-rule:default:") and i != some
+        i
+        for i, n in graph.nodes.items()
+        if n.get("type") == "ApprovalRule" and i != some
     )
-    del graph.nodes[gone]
+    graph.nodes[gone] = stripped_properties("t1", graph.nodes[gone]["ruleActionKind"])
     again = _run(seed_default_rules(graph.send, "t1", operations))
     assert again == {"seeded": True, "written": 0, "kept": 0, "retry": False}
     assert graph.nodes[some]["approvalQuorum"] == 2
-    assert gone not in graph.nodes
+    assert graph.nodes[gone]["rule_state"] == "Stripped"
+    assert graph.nodes[gone]["approvalActionKind"] == ""
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.8")
@@ -120,11 +132,13 @@ def test_an_operation_a_later_version_adds_is_seeded_at_the_next_start() -> None
     _run(seed_default_rules(graph.send, "t1", older))
     assert later not in _rules(graph)
     # An older rule the operator removed stays removed; only the new operation arrives.
-    removed = next(i for i in graph.nodes if i.startswith("approval-rule:default:"))
-    del graph.nodes[removed]
+    removed = next(i for i, n in graph.nodes.items() if n.get("type") == "ApprovalRule")
+    graph.nodes[removed] = stripped_properties(
+        "t1", graph.nodes[removed]["ruleActionKind"]
+    )
     again = _run(seed_default_rules(graph.send, "t1", operations))
     assert again["written"] == 1 and later in _rules(graph)
-    assert removed not in graph.nodes
+    assert graph.nodes[removed]["rule_state"] == "Stripped"
 
 
 class _Failing(Graph):
@@ -207,7 +221,8 @@ def test_a_failed_seed_is_logged_once_per_tenant_and_the_strict_default_applies(
     assert asked.count("GetNodePropertiesBatch") == 1
     assert asked.count("ApprovalGateResolve") == 3
     assert [r for r in caplog.records if r.levelname == "ERROR"]
-    assert written == []
+    # Only the seed node is written: the stop is stored, no rule beside one it could not see.
+    assert written == ["AddNode"]
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.8")

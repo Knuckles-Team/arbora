@@ -11,8 +11,9 @@ replaces, through the ordinary plan approval gate: the plan files an approval it
 rule's approver roles, and a two-person rule needs a second person. The write is made
 with the process identity after those checks. ``approvals.rules.set`` replaces the operation's rule and
 ``approvals.rules.remove`` removes it, so the operation falls back to the strict default
-gate. Both mark the operation as handled by the seed, so the seed never writes its default
-beside an operator's choice or back over a removal.
+gate. Each is one edge of the rule machine of ``ARBORA-OPS-R992``: the state is stored on
+the rule's node, so the seed never writes its default beside an operator's choice or back
+over a removal, and a removal keeps the node as ``Stripped``.
 """
 
 from __future__ import annotations
@@ -25,9 +26,14 @@ from pydantic import Field
 
 from arbora.api.invoke.approval_rules import (
     OPERATOR_ROLE,
+    ApprovalRuleTransitionIllegal,
+    RuleEvent,
+    RuleState,
     rule_node_id,
     rule_properties,
-    seed_marker,
+    rule_state_of,
+    stripped_properties,
+    transition,
 )
 from arbora.api.invoke.gate_class import (
     GATE_CLASSES,
@@ -39,7 +45,7 @@ from arbora.api.invoke.gate_class import (
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.approvals import caller_roles
-from arbora.api.ops.engine_calls import engine_send_as_process
+from arbora.api.ops.engine_calls import engine_send, engine_send_as_process, node_rows
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -152,13 +158,76 @@ async def gate_subject(
     return kind if changed else op_id
 
 
-async def _mark_handled(context: Any, tenant: str, action_kind: str) -> None:
-    marker_id, marker = seed_marker(tenant, action_kind)
-    await engine_send_as_process(
-        context,
-        "CreateNodeIfAbsent",
-        {"node_id": marker_id, "properties_msgpack": _pack(marker)},
+async def _held_node(context: Any, node_id: str) -> Mapping[str, Any] | None:
+    """The stored rule node of the caller's tenant, or ``None`` when there is none."""
+    answer = await engine_send(context, "GetNodePropertiesBatch", {"node_ids": [node_id]})
+    for found, props in node_rows(answer):
+        if found == node_id and props:
+            return props
+    return None
+
+
+def _illegal(illegal: ApprovalRuleTransitionIllegal) -> OperationRefused:
+    return OperationRefused(
+        illegal.code,
+        {
+            "machine": illegal.machine,
+            "from_state": str(illegal.from_state),
+            "event": str(illegal.event),
+        },
     )
+
+
+async def _store_rule(
+    context: Any,
+    node_id: str,
+    held: Mapping[str, Any] | None,
+    state: RuleState,
+    properties: Mapping[str, Any],
+) -> None:
+    """Write the node of the edge: create when absent, else compare-and-set on the state.
+
+    One writer of two concurrent events wins; the other finds the state moved and
+    refuses ``REVISION_CONFLICT``. A node that predates the stored state is replaced.
+    """
+    if held is None:
+        won = await engine_send_as_process(
+            context,
+            "CreateNodeIfAbsent",
+            {"node_id": node_id, "properties_msgpack": _pack(properties)},
+        )
+    elif "rule_state" not in held:
+        won = await engine_send_as_process(
+            context,
+            "AddNode",
+            {"node_id": node_id, "properties_msgpack": _pack(properties)},
+        )
+    else:
+        won = await engine_send_as_process(
+            context,
+            "CompareAndSetNodeFields",
+            {
+                "node_id": node_id,
+                "conditions_msgpack": _pack({"rule_state": state.value}),
+                "updates_msgpack": _pack(properties),
+            },
+        )
+    if won is not True:
+        raise OperationRefused("REVISION_CONFLICT", {"node_id": node_id})
+
+
+async def _fire(
+    context: Any, kind: str, event: RuleEvent
+) -> tuple[str, Mapping[str, Any] | None, RuleState, RuleState]:
+    """The node, its held state and the state the event moves it to, or the refusal."""
+    tenant = str(context.caller.tenant)
+    node_id = rule_node_id(tenant, kind)
+    held = await _held_node(context, node_id)
+    state = rule_state_of(held, tenant)
+    try:
+        return node_id, held, state, transition(state, event)
+    except ApprovalRuleTransitionIllegal as illegal:
+        raise _illegal(illegal) from illegal
 
 
 async def handle_rule_set(
@@ -167,6 +236,9 @@ async def handle_rule_set(
     """Replace one operation's approval rule with the operator's choice."""
     tenant = str(context.caller.tenant)
     await _require_rule_authority(context, params["action_kind"])
+    node_id, held, state, target = await _fire(
+        context, params["action_kind"], RuleEvent.SET
+    )
     properties = rule_properties(
         tenant,
         params["action_kind"],
@@ -174,16 +246,9 @@ async def handle_rule_set(
         quorum=int(params["quorum"]),
         gate_class=params["gate_class"],
         expiry_ms=int(params["expiry_ms"]),
+        state=target,
     )
-    await engine_send_as_process(
-        context,
-        "AddNode",
-        {
-            "node_id": rule_node_id(tenant, params["action_kind"]),
-            "properties_msgpack": _pack(properties),
-        },
-    )
-    await _mark_handled(context, tenant, params["action_kind"])
+    await _store_rule(context, node_id, held, state, properties)
     return {"value": {"rule": properties, "changed_by": str(context.caller.principal)}}
 
 
@@ -193,11 +258,15 @@ async def handle_rule_remove(
     """Remove one operation's approval rule; the operation then needs the strict default."""
     tenant = str(context.caller.tenant)
     await _require_rule_authority(context, params["action_kind"])
-    await _mark_handled(context, tenant, params["action_kind"])
-    await engine_send_as_process(
+    node_id, held, state, _target = await _fire(
+        context, params["action_kind"], RuleEvent.REMOVE
+    )
+    await _store_rule(
         context,
-        "RemoveNode",
-        {"node_id": rule_node_id(tenant, params["action_kind"])},
+        node_id,
+        held,
+        state,
+        stripped_properties(tenant, params["action_kind"]),
     )
     return {
         "value": {

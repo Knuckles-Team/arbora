@@ -381,7 +381,16 @@ class EgPlanStore:
         item = await self._leases.get(
             tenant=binding.tenant, lease_id=approval_id_for(plan_ref)
         )
+        item = await self._settled(item, binding.tenant, now_ms)
         return await self._item_outcome(item, plan_ref, binding, grant, now_ms, own)
+
+    async def _settled(self, item: Any, tenant: str, now_ms: int) -> Any:
+        """The item after the ``expire`` event is written for a lapsed deadline (R993.1)."""
+        from arbora.api.ops.approvals import settle_expiry
+
+        if not isinstance(item, Mapping) or item.get("kind") != ACTION_APPROVAL_KIND:
+            return item
+        return await settle_expiry(self._leases, tenant, item, now_ms)
 
     async def _item_outcome(
         self,
@@ -485,18 +494,17 @@ def _no_gate_refusal(binding: PlanBinding) -> OpError:
 
 def _item_refusal(item: Any, now_ms: int) -> OpError | None:
     """The refusal an approval item states: absent, pending, denied or expired."""
+    from arbora.api.ops.approvals import ApprovalState, approval_state
+
     if not isinstance(item, Mapping) or item.get("kind") != ACTION_APPROVAL_KIND:
         return OpError("APPROVAL_REQUIRED")
-    status = item.get("status")
-    if status == "consumed":
-        return None
-    if status == "revoked":
-        return OpError("APPROVAL_DENIED")
-    deadline = min(
-        int(item.get("expires_at_ms", 0) or 0),
-        int(item.get("hard_expires_at_ms", 0) or 0),
-    )
-    return OpError("PLAN_EXPIRED" if now_ms >= deadline else "APPROVAL_REQUIRED")
+    code = {
+        ApprovalState.APPROVED: None,
+        ApprovalState.DENIED: "APPROVAL_DENIED",
+        ApprovalState.EXPIRED: "PLAN_EXPIRED",
+        ApprovalState.PENDING: "APPROVAL_REQUIRED",
+    }[approval_state(item, now_ms)]
+    return None if code is None else OpError(code)
 
 
 def _needs_approval(binding: PlanBinding) -> bool:
