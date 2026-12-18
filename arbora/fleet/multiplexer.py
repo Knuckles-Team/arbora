@@ -68,7 +68,7 @@ import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
 from arbora.fleet.oauth_brokers import oauth_gated
-from arbora.fleet.session_notifications import SessionCatalogNotifications
+from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState
 from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
 from arbora.fleet.workflow_binding import WorkflowBindings
@@ -298,7 +298,7 @@ class MCPMultiplexer:
         # ``tools/list_changed`` notification on that session's next request.
         # Entries are bounded by the existing per-session visibility state and
         # disappear with it, so an idle client cannot accumulate revisions.
-        self._session_notifications = SessionCatalogNotifications()
+        self._session_notifications = ListChangeLedger()
         # Incremented before a hot catalog reload tears down child runtimes so
         # a late callback from an old generation can never repopulate fresh
         # routing state with a stale declaration.

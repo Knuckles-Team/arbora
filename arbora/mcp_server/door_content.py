@@ -29,6 +29,12 @@ from pydantic import AnyUrl
 
 from arbora.api.invoke.steps import surface_caller_admitted
 from arbora.fleet.multiplexer_ops import resource_uri, template_matches
+from arbora.fleet.session_notifications import (
+    DOOR,
+    ChangeSurface,
+    ListChangeLedger,
+    publish,
+)
 
 __all__ = [
     "FLEET_NAME_SEPARATOR",
@@ -155,6 +161,8 @@ class ConnectorContentDoor(Middleware):
     def __init__(self, binding: Any) -> None:
         self._binding = binding
         self._signature: tuple[Any, ...] | None = None
+        #: Who is owed a prompts or resources notice (ARBORA-FLEET-R102.1).
+        self.ledger = ListChangeLedger()
 
     def _caller(self) -> Any | None:
         caller = self._binding.projection.caller_for_request()
@@ -270,18 +278,20 @@ class ConnectorContentDoor(Middleware):
         return await self._binding.ops.admitted_signature()
 
     async def refresh_and_notify(self, mcp: Any) -> bool:
-        """Send list-changed for prompts and resources when admission changed."""
+        """Owe the lists a notice when admission changed, and send what is owed.
+
+        The prompts and resources notices of this door and of the use-case
+        controller share one ledger; a notice that failed to send is sent again
+        by the next pass.
+        """
         signature = await self.admitted_signature()
         previous, self._signature = self._signature, signature
-        if previous == signature:
-            return False
-        for notify in (mcp.notify_prompts_changed, mcp.notify_resources_changed):
-            try:
-                await notify()
-            except Exception as exc:
-                logger.warning(
-                    "connector content list-changed publish failed: %s",
-                    type(exc).__name__,
-                    exc_info=True,
-                )
-        return True
+        changed = previous != signature
+        if changed:
+            self.ledger.changed([DOOR], ChangeSurface.PROMPTS)
+            self.ledger.changed([DOOR], ChangeSurface.RESOURCES)
+        await publish(self.ledger, ChangeSurface.PROMPTS, mcp.notify_prompts_changed)
+        await publish(
+            self.ledger, ChangeSurface.RESOURCES, mcp.notify_resources_changed
+        )
+        return changed

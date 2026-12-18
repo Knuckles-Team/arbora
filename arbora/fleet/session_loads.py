@@ -7,6 +7,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from arbora.fleet.session_notifications import ListChangeLedger
+
 
 class LoadCapExceeded(ValueError):
     def __init__(
@@ -25,8 +27,6 @@ class LoadCapExceeded(ValueError):
 class _Session:
     items: dict[str, float] = field(default_factory=dict)
     last_access: float = 0.0
-    pending_changed: bool = False
-    notification_sent: bool = False
     one_shot: set[str] = field(default_factory=set)
     generations: dict[str, object] = field(default_factory=dict)
     bindings: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -60,6 +60,7 @@ class SessionLoads:
         pinned_cap: int = 32,
         idle_ttl_seconds: int = 3600,
         clock: Callable[[], float] = time.monotonic,
+        changes: ListChangeLedger | None = None,
     ):
         if not 1 <= cap <= 256:
             raise ValueError("session cap must be in 1..256")
@@ -71,6 +72,8 @@ class SessionLoads:
         self.pinned_cap = pinned_cap
         self.idle_ttl_seconds = idle_ttl_seconds
         self._clock = clock
+        #: The list-changed notices each session is owed (ARBORA-FLEET-R102.1).
+        self.changes = changes or ListChangeLedger()
         self._sessions: dict[str, _Session] = {}
 
     def _session(self, key: str) -> _Session:
@@ -81,6 +84,7 @@ class SessionLoads:
             return current
         session = _Session(last_access=now)
         if current is not None:
+            self.changes.session_closed(key)
             # The idle expiry rebuilds the session; every pinned item stays
             # loaded with its old binding (ARBORA-FLEET-R059.2).
             for name in current.pinned:
@@ -152,8 +156,7 @@ class SessionLoads:
             binding = bindings[name] if bindings is not None else (name,)
             _mark_loaded(session, name, now, binding, auto_unload)
         if new or victims:
-            session.pending_changed = True
-            session.notification_sent = False
+            self.changes.changed([key])
         return {
             "loaded": requested,
             "evicted": victims,
@@ -166,8 +169,7 @@ class SessionLoads:
         for name in removed:
             self._remove(session, name)
         if removed:
-            session.pending_changed = True
-            session.notification_sent = False
+            self.changes.changed([key])
         return removed
 
     @staticmethod
@@ -246,8 +248,7 @@ class SessionLoads:
         if grant.claim is not None:
             session.items.pop(grant.item, None)
             session.one_shot.discard(grant.item)
-            session.pending_changed = True
-            session.notification_sent = False
+            self.changes.changed([grant.key])
         else:
             session.items[grant.item] = self._clock()
         return True
@@ -280,15 +281,28 @@ class SessionLoads:
         return True
 
     def notification(self, key: str, sent: bool) -> None:
-        session = self._session(key)
+        """Record a send of the owed notice: the client has not yet confirmed it."""
+        self._session(key)
         if sent:
-            session.notification_sent = True
+            self.changes.mark_sent(key)
+        else:
+            self.changes.send_failed(key)
 
     def redelivered(self, key: str, sent: bool) -> None:
-        session = self._session(key)
+        """Record the resend a request made; a delivered resend settles the notice."""
+        self._session(key)
+        owed = self.changes.owed_generation(key)
+        if owed is None:
+            return
         if sent:
-            session.notification_sent = True
-            session.pending_changed = False
+            self.changes.delivered(key, owed)
+        else:
+            self.changes.send_failed(key)
+
+    def requested(self, key: str) -> None:
+        """A request of the session: a notice that failed to send is owed again."""
+        self._session(key)
+        self.changes.session_requested(key)
 
     def status(self, key: str) -> dict[str, object]:
         session = self._session(key)
@@ -302,8 +316,8 @@ class SessionLoads:
                 {"id": name, "last_use": stamp}
                 for name, stamp in sorted(session.items.items())
             ],
-            "list_changed_pending": session.pending_changed,
-            "notification_sent": session.notification_sent,
+            "list_changed_pending": self.changes.has_pending(key),
+            "notification_sent": self.changes.was_sent(key),
         }
 
 

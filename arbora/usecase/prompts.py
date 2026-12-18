@@ -34,6 +34,12 @@ from typing import Any
 from fastmcp.prompts import Prompt
 from packaging.version import InvalidVersion, Version
 
+from arbora.fleet.session_notifications import (
+    DOOR,
+    ChangeSurface,
+    ListChangeLedger,
+    publish,
+)
 from arbora.usecase.catalogue import (
     ARBORA_OWNER,
     UsecaseCase,
@@ -254,6 +260,8 @@ class UsecasePromptController:
         offered_builtins: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         self._mcp = mcp
+        #: Who is owed a prompts notice (ARBORA-FLEET-R102.1).
+        self.ledger = ListChangeLedger()
         self._catalogue = catalogue
         self._admitted = admitted_servers
         self._versions = versions
@@ -325,15 +333,15 @@ class UsecasePromptController:
                 type(exc).__name__,
                 exc_info=True,
             )
-        try:
-            await self._mcp.notify_prompts_changed()
-        except Exception as exc:
-            logger.warning(
-                "use-case prompts changed publish failed: %s",
-                type(exc).__name__,
-                exc_info=True,
-            )
+        self.ledger.changed([DOOR], ChangeSurface.PROMPTS)
+        await publish(
+            self.ledger, ChangeSurface.PROMPTS, self._mcp.notify_prompts_changed
+        )
         return change
+
+    def use_ledger(self, ledger: ListChangeLedger) -> None:
+        """Share the door's ledger, so one notice covers both sources of change."""
+        self.ledger = ledger
 
 
 def serve_builtin_agents(

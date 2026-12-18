@@ -1147,6 +1147,7 @@ class MultiplexerOps(PinOperations):
 
     async def redeliver_pending(self, session_key: str) -> bool:
         """Resend on the next request for clients that missed list_changed."""
+        self.sessions.requested(session_key)
         if not self.sessions.status(session_key)["list_changed_pending"]:
             return True
         sent = await self._notify(session_key)

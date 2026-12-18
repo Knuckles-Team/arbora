@@ -389,6 +389,8 @@ def _after_pass(mcp: Any, usecase_prompts: Any, door: Any) -> Any:
     """
     listeners = []
     if usecase_prompts is not None:
+        if door is not None:
+            usecase_prompts.use_ledger(door.ledger)
         listeners.append(usecase_prompts.refresh_and_notify)
     if door is not None:
         listeners.append(lambda: door.refresh_and_notify(mcp))

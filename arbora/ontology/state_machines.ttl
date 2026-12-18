@@ -3263,3 +3263,125 @@ arbora:BuiltinEntryMachine_Published-offered-Published a owl:Class ;
     :fromState arbora:BuiltinEntryPublished ;
     :toState arbora:BuiltinEntryPublished ;
     :firedBy arbora:BuiltinEntryMachine_Event_offered .
+
+# ---------------------------------------------------------------------------
+# List-changed delivery (ARBORA-FLEET-R102.1).
+# Python: ChangeDeliveryState, ChangeDeliveryEvent, EDGES in arbora/fleet/session_notifications.py.
+# ---------------------------------------------------------------------------
+
+arbora:ChangeDeliveryMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "List-changed delivery" ;
+    rdfs:comment "The notice a session is owed when a list changed, per session and surface. A change makes it Owed, a confirmed delivery of the owed revision settles it, a send that did not go out makes it Failed and the next request of the session owes it again. Closing the session settles it." ;
+    :initialState arbora:ChangeDeliveryIdle ;
+    :hasState arbora:ChangeDeliveryIdle ,
+        arbora:ChangeDeliveryOwed ,
+        arbora:ChangeDeliveryFailed .
+
+arbora:ChangeDeliveryState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "List-changed delivery state" .
+
+arbora:ChangeDeliveryTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "List-changed delivery transition" .
+
+arbora:ChangeDeliveryEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "List-changed delivery event" .
+
+arbora:ChangeDeliveryTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "List-changed delivery transition refused" ;
+    rdfs:comment "Code CHANGE_DELIVERY_TRANSITION_ILLEGAL, fields machine (ChangeDelivery), from_state and event. The state does not change and nothing is written." .
+
+arbora:GenerationAcknowledged a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The acknowledged generation is the owed one" .
+
+arbora:ChangeDeliveryIdle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryState ;
+    :storedForm "Idle" .
+
+arbora:ChangeDeliveryOwed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryState ;
+    :storedForm "Owed" .
+
+arbora:ChangeDeliveryFailed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryState ;
+    :storedForm "Failed" .
+
+arbora:ChangeDeliveryMachine_Event_changed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "changed" .
+
+arbora:ChangeDeliveryMachine_Event_delivered a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "delivered" .
+
+arbora:ChangeDeliveryMachine_Event_send_failed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "send_failed" .
+
+arbora:ChangeDeliveryMachine_Event_session_requested a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "session_requested" .
+
+arbora:ChangeDeliveryMachine_Event_session_closed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "session_closed" .
+
+arbora:ChangeDeliveryMachine_Idle-changed-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryIdle ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_changed .
+
+arbora:ChangeDeliveryMachine_Owed-changed-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_changed .
+
+arbora:ChangeDeliveryMachine_Owed-delivered-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_delivered ;
+    :guardedBy arbora:GenerationAcknowledged .
+
+arbora:ChangeDeliveryMachine_Owed-send_failed-Failed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryFailed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_send_failed .
+
+arbora:ChangeDeliveryMachine_Failed-session_requested-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryFailed ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_requested .
+
+arbora:ChangeDeliveryMachine_Failed-changed-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryFailed ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_changed .
+
+arbora:ChangeDeliveryMachine_Idle-session_closed-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryIdle ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_closed .
+
+arbora:ChangeDeliveryMachine_Owed-session_closed-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_closed .
+
+arbora:ChangeDeliveryMachine_Failed-session_closed-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryFailed ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_closed .

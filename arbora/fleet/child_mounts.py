@@ -691,7 +691,7 @@ class ChildMounts:
 
     def _queue_tool_list_change_for_sessions(self, session_keys: list[str]) -> None:
         """Queue one list revision for explicitly identified live sessions."""
-        self._session_notifications.queue(session_keys)
+        self._session_notifications.changed(session_keys)
 
     async def notify_pending_tools_changed(self) -> bool:
         """Deliver this live session's queued ``tools/list_changed`` event.
@@ -702,14 +702,16 @@ class ChildMounts:
         older revision is acknowledged.
         """
         session_key = ambient_session_key()
-        revision = self._session_notifications.pending_generation(session_key)
+        self._session_notifications.session_requested(session_key)
+        revision = self._session_notifications.owed_generation(session_key)
         if revision is None:
             return True
         if self._host_mcp() is None or not await _notify_tools_changed(
             self._host_mcp()
         ):
+            self._session_notifications.send_failed(session_key)
             return False
-        self._session_notifications.acknowledge(session_key, revision)
+        self._session_notifications.delivered(session_key, revision)
         self.prune_session_visibility(session_key)
         return True
 
