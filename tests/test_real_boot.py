@@ -1631,14 +1631,29 @@ async def _check_foreign_native_mcp(
 
 
 def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
+    """One write of a cold engine: preview, confirm with the plan, execute once.
+
+    A fresh engine has no clean outcome of the action class, so its autonomy
+    verdict requires confirmation (ARBORA-OPS-R867.2): the preview answers
+    ``CONFIRMATION_REQUIRED`` with a ``plan_ref`` and the plan then executes.
+    """
     import httpx
 
+    url = f"{stack['base_url']}/api/v1/ops/{op_id}"
+    auth = {"Authorization": f"Bearer {stack['token']}"}
+    body = {**params, "require_plan": True}
+    preview = httpx.post(url, json=body, headers=auth, timeout=120)
+    assert preview.status_code == 428, (
+        f"{op_id} preview answered {preview.status_code}: {preview.text}"
+    )
+    plan_ref = preview.json()["error"]["details"]["plan_ref"]
     response = httpx.post(
-        f"{stack['base_url']}/api/v1/ops/{op_id}",
-        json=params,
+        url,
+        json=body,
         headers={
-            "Authorization": f"Bearer {stack['token']}",
+            **auth,
             "Idempotency-Key": f"boot-{uuid.uuid4().hex[:12]}",
+            "Arbora-Plan-Ref": plan_ref,
         },
         timeout=120,
     )

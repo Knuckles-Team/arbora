@@ -71,10 +71,33 @@ async def _intent(
 ) -> dict[str, Any]:
     arguments: dict[str, Any] = {"op": op, "params": params}
     if tool != "ask":
+        if not plan_ref:
+            # A cold engine holds every write until its plan is confirmed
+            # (ARBORA-OPS-R867.2): preview first, then execute under the plan.
+            preview = _structured(await client.call_tool(tool, dict(arguments)))
+            plan_ref = _find_plan_ref(preview)
         arguments.update(execute=True, idempotency_key=f"x-{uuid.uuid4().hex[:10]}")
         if plan_ref:
             arguments["plan_ref"] = plan_ref
     return _structured(await client.call_tool(tool, arguments))
+
+
+def _find_plan_ref(value: Any) -> str:
+    """The ``plan_ref`` a preview carries, wherever its envelope puts it."""
+    if isinstance(value, dict):
+        ref = value.get("plan_ref")
+        if isinstance(ref, str) and ref:
+            return ref
+        for item in value.values():
+            found = _find_plan_ref(item)
+            if found:
+                return found
+    elif isinstance(value, list):
+        for item in value:
+            found = _find_plan_ref(item)
+            if found:
+                return found
+    return ""
 
 
 def _payload(answer: dict[str, Any]) -> Any:
