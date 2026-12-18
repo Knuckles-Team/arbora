@@ -7,6 +7,7 @@ Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R033
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R035
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R036
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R032
+Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R034
 Consumer: arbora ARBORA-MONITORING-R021
 Consumer: arbora ARBORA-MONITORING-R023
 Consumer: arbora ARBORA-MONITORING-R027

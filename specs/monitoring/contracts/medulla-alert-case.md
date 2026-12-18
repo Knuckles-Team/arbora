@@ -1,8 +1,9 @@
 # Alert case and governed action seam
 
-Seam between `ARBORA-MONITORING` and Medulla. Owner rows: `MEDULLA-DECISION-ENGINE-R704` in the medulla repository (children `MEDULLA-DECISION-ENGINE-R704.12` to `R704.18` for heal execution, inventory targets and the declared policy, and `MEDULLA-DECISION-ENGINE-R911.1` to `R911.7` for the `AlertCase` machine, its case record and its timeout, acknowledge, close, age-out and reopen events) and `ARBORA-MONITORING-R006` in this repository.
+Seam between `ARBORA-MONITORING` and Medulla. Owner rows: `MEDULLA-DECISION-ENGINE-R704` in the medulla repository (children `MEDULLA-DECISION-ENGINE-R704.12` to `R704.18` for heal execution, inventory targets and the declared policy, and `MEDULLA-DECISION-ENGINE-R911.1` to `R911.8` for the `AlertCase` machine, its case record, its timeout, acknowledge, close, age-out and bounded reopen events, and the read lookup `case_exists_nonterminal`) and `ARBORA-MONITORING-R006` in this repository.
 
 Provider: medulla MEDULLA-DECISION-ENGINE-R704
+Provider: medulla MEDULLA-DECISION-ENGINE-R911.8
 Provider: medulla MEDULLA-DECISION-ENGINE-R704.13
 Provider: medulla MEDULLA-DECISION-ENGINE-R704.15
 Provider: medulla MEDULLA-DECISION-ENGINE-R704.17
@@ -19,6 +20,7 @@ Consumer: arbora ARBORA-MONITORING-R010
 Consumer: arbora ARBORA-MONITORING-R012
 Consumer: arbora ARBORA-MONITORING-R026
 Consumer: arbora ARBORA-MONITORING-R035
+Consumer: arbora ARBORA-MONITORING-R033
 
 ## Wire shape
 

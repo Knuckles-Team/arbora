@@ -52,7 +52,7 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 
 - Poll only. Rejected: a 5 minute floor on latency for a storage fault.
 - Webhook only. Rejected: it failed silently when the relay called retired tools.
-- Page through the loop only. Rejected: a faulted engine cannot page; the critical page goes through `owner-pager` and arbora notifies from its own state (`ARBORA-MONITORING-R030`).
+- Page through the loop only. Rejected: a faulted engine cannot page; the critical page goes through `owner-pager`, and arbora's own notices are best effort and need the engine (`ARBORA-MONITORING-R030`).
 - Auto-restart the engine store. Rejected: a cold start under load can exceed the startup budget.
 - Keep the case machine in arbora. Rejected: `ARBORA-OPS-R069` and the engine own incident state.
 - A second receiver beside the first. Rejected: hard cutover, no legacy support.
@@ -63,3 +63,4 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 - Reviewer: pending an independent `spec-red-team` pass by the orchestrator
 - R-1: the Depends clause of `ARBORA-MONITORING-R009` names `ARBORA-OPS-R901` because the governed-action rows are parked. Closed by: `ARBORA-MONITORING-R034`.
 - R-2: the red-team review found 10 blockers and the fixes are the rows `ARBORA-MONITORING-R030` to `R036` and the edits of `R001` to `R029`. Closed by: `ARBORA-MONITORING-R030`.
+- R-3: the second review found that the notice paths depend on the engine (AR-N1) and that the case verifier port had no provider (AR-N2). Closed by: `ARBORA-MONITORING-R005`, `ARBORA-MONITORING-R030` and `ARBORA-MONITORING-R033`.

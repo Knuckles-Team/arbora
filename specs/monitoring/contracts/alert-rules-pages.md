@@ -7,6 +7,8 @@ Provider: pipelines PIPE-ALERT-RULES-R002.1
 Provider: pipelines PIPE-ALERT-RULES-R002.2
 Consumer: arbora ARBORA-MONITORING-R011
 Consumer: arbora ARBORA-MONITORING-R017
+Consumer: arbora ARBORA-MONITORING-R005
+Consumer: arbora ARBORA-MONITORING-R030
 
 ## Wire shape
 
