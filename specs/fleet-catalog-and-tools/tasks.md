@@ -634,3 +634,14 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9102 [US1] ARBORA-FLEET-R127.1 Name the reconcile function and the serving edges of a use-case prompt. Size: S, 1 PR, 3 hours.
 - [ ] T9103 [US1] ARBORA-FLEET-R127.2 Replace the two admission readers with one projection. Size: M, 1 PR, 4 hours.
 - [ ] T9104 [US1] ARBORA-FLEET-R102.1 Merge the three list-changed trackers into one ledger. Size: M, 1 PR, 4 hours.
+- [ ] T9110 [US1] ARBORA-FLEET-R130 Compose a person lifecycle run from served connector calls. Size: S, 1 PR, 3 hours.
+- [ ] T9111 [US1] ARBORA-FLEET-R130.1 Make the lifecycle run and its steps explicit machines with a resumable failure. Size: L, 1 PR, 12 hours.
+- [ ] T9112 [US1] ARBORA-FLEET-R130.2 Read service profiles as data and refuse every administrator role. Size: M, 1 PR, 4 hours.
+- [ ] T9113 [US1] ARBORA-FLEET-R130.3 Keep every credential out of plans, logs and traces and write secrets to new paths only. Size: M, 1 PR, 5 hours.
+- [ ] T9114 [US1] ARBORA-FLEET-R130.4 Offboard by the reverse run and roll back by compensation. Size: M, 1 PR, 6 hours.
+- [ ] T9115 [US1] ARBORA-FLEET-R130.5 Serve the four lifecycle operations with a redacted audit trail. Size: M, 1 PR, 8 hours.
+- [ ] T9116 [US1] ARBORA-FLEET-R131 Turn a song list into a playlist through one resumable run. Size: S, 1 PR, 3 hours.
+- [ ] T9117 [US1] ARBORA-FLEET-R131.1 Make each song line an explicit machine that follows the list order. Size: L, 1 PR, 10 hours.
+- [ ] T9118 [US1] ARBORA-FLEET-R131.2 Re-run the song list as a standing job that completes the playlist. Size: M, 1 PR, 6 hours.
+- [ ] T9119 [US1] ARBORA-FLEET-R131.3 Fix the song list grammar and the five-part report. Size: M, 1 PR, 5 hours.
+- [ ] T9120 [US1] ARBORA-FLEET-R100.2 Serve the lifecycle and song-list cases as ordinary use-case prompts. Size: S, 1 PR, 3 hours.

@@ -31,3 +31,32 @@ Findings behind the two server classes.
 - A literal secret in the seed file is refused. Dropping it silently hid the cause. The row and the log now name the variable and the reference form, never the value.
 - A stdio command of an external server runs with the rights of arbora's process. The closed environment limits what it inherits and nothing more. A sandbox row is planned.
 - Medulla 3.3.5 has no `DeregisterServer` and no typed record for class, auth, host or command. The registry therefore uses a generic node with a tombstone.
+
+## R130 and R131: a person lifecycle and a song list as governed runs
+
+Decisions behind the rows.
+
+- Both runs reuse the use-case run gate (`ARBORA-FLEET-R100.1`), the plan lease (`ARBORA-OPS-R901`) and the capability binding (`ARBORA-FLEET-R121`, `R126`). No new approval or scheduling mechanism is added; the new code is two small machines per run and the profile and grammar data.
+- Governed action. The parked rows `ARBORA-OPS-R997` to `R997.6` (branch `spec/governed-actions`) define one record for every governed behaviour. When they land, a lifecycle run becomes an instance: kinds `person.onboard` and `person.offboard`, effect class `access_grant`, revocable, approver rule `proposer_confirm` today. The sole operator may approve with the declared self-approval `console_reauth` (fresh second factor, never for an agent or a delegated token). The rows here do not depend on them, so they stay valid before and after.
+- Order is identity, credentials, services, edge access, verify. A person cannot reach a service before the identity exists, and edge access is last so a half-built account is never reachable from outside.
+- Sign-in through the identity provider is the default. A local password is the exception, generated and written by the secrets provider and never read back; the person gets a link, not a password.
+- A service whose account appears at first sign-in cannot be verified at once. `AwaitingFirstLogin` is a legal resting state that does not block `Done`; `lifecycle.status` finishes it later.
+- Disable is the default offboarding. Delete needs its own destructive approval. A step that found its target already true is never undone by rollback.
+- The song list keeps one matcher (the media connector's read tool) and one album resolver (the music manager connector's). A second matcher in arbora would drift.
+- A scheduled tick never executes. It advances reads and shows the previews that wait, so a standing job cannot spend an approval nobody gave.
+
+### Connector capability table (to fill when the connector rows are known; do not invent IDs)
+
+| Step | Capability class | Tool or tool family | Connector row |
+|---|---|---|---|
+| P1 find, ensure, group add | `identity` | find user by email, ensure user, add to group | |
+| P2 generated secret | `secrets` | generated write to a new path, metadata list | |
+| P2 first-login or reset link | `identity` | execute-actions email | |
+| P3 source host account | `accounts` | federated create, add member | |
+| P3 media server account | `accounts` | ensure user, update policy | |
+| P3 genealogy, fitness, recipes | `accounts` | ensure user or access by group | |
+| P4 edge grant and revoke | `edge_access` | policy include add and remove | |
+| P5 verify | all | the read tools of each | |
+| Songs: match | `media_library` | match tool | |
+| Songs: request and progress | `music_acquisition` | album resolver, request album, progress | |
+| Songs: playlist | `media_library` | ordered playlist reconcile | |
