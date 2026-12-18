@@ -180,6 +180,29 @@ def _knowledge_ingest(client: Any, tenant: str) -> KnowledgeIngest:
     return KnowledgeIngest(MedullaIngestTransport(client, tenant_id=tenant))
 
 
+async def _accepted_contract_source(
+    client: Any, tenant: str, connector: str
+) -> ContractSource:
+    """The contract the engine accepted for ``connector``: its pack head.
+
+    A batch runs under the digest and revision of the accepted connector pack
+    head, which is what the engine compares and what its receipts name. A
+    connector with no accepted head is bound by its name, so the SDK refuses the
+    batch as ``contract_not_accepted`` and nothing is written.
+    """
+    from medulla.connector_pack import ConnectorPackClient
+
+    status = await ConnectorPackClient(client).status(
+        tenant_id=tenant, connector=connector
+    )
+    head = status.head
+    if head is None:
+        return ContractSource(digest=connector)
+    return ContractSource(
+        digest=str(head.pack_digest), revision=str(head.binding_revision)
+    )
+
+
 class _ObservedIngest:
     """An ingest service that reports changed pipeline run statuses after each commit.
 
@@ -221,13 +244,25 @@ class FleetSourceSession:
     async def call_tool(self, name: str, arguments: Mapping[str, Any]) -> Any:
         from arbora.api.registry import Effect
 
-        result = await self._fleet.call(
-            self._caller,
-            self._server,
-            name,
-            dict(arguments),
-            expected_effect=Effect.READ,
-        )
+        try:
+            result = await self._fleet.call(
+                self._caller,
+                self._server,
+                name,
+                dict(arguments),
+                expected_effect=Effect.READ,
+            )
+        except Exception as failure:
+            # The SDK reports only that the tool failed; the closed refusal code
+            # and the exception class say why (never the message text).
+            logger.warning(
+                "source tool %s/%s failed: %s code=%s",
+                self._server,
+                name,
+                type(failure).__name__,
+                getattr(failure, "code", None),
+            )
+            raise
         return _payload(result)
 
 
@@ -271,11 +306,14 @@ class ConnectorIngestRunner:
         data_client: ClientFactory,
         control_client: ClientFactory,
         ingest_for: Callable[[Any, str], Any] | None = None,
+        contract_for: Callable[[Any, str, str], Awaitable[ContractSource]]
+        | None = None,
     ) -> None:
         self._fleet = fleet
         self._data_client = data_client
         self._control_client = control_client
         self._ingest_for = ingest_for or _knowledge_ingest
+        self._contract_for = contract_for or _accepted_contract_source
         self._last_runs: dict[tuple[str, str, str], dict[str, str]] = {}
 
     async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
@@ -428,7 +466,7 @@ class ConnectorIngestRunner:
                 self._ingest_for(client, tenant), self._last_runs, tenant
             ),
             checkpoints=KvSourceCheckpoints(client),
-            contract=ContractSource(digest=declaration.connector),
+            contract=await self._contract_for(client, tenant, declaration.connector),
         )
         try:
             report: SourceSyncReport = await runner.sync(

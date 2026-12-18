@@ -21,7 +21,6 @@ import contextlib
 import hashlib
 import http.server
 import json
-import logging
 import os
 import platform
 import re
@@ -1735,46 +1734,6 @@ def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) ->
     return response.json()
 
 
-async def _direct_submit(stack: dict[str, Any], connector: str) -> str:
-    """Submit one record straight to the engine; return its refusal (diagnostics)."""
-    from medulla import MedullaClient
-    from scion_sdk.ingest.model import ChangeSet, Entity, IngestBinding
-    from scion_sdk.ingest.service import KnowledgeIngest
-    from scion_sdk.ingest.transport import MedullaIngestTransport
-
-    client = await MedullaClient.connect(
-        socket_path=stack["socket_path"],
-        auth_secret=stack["secret"],
-        graph_name=TENANT_GRAPH,
-        verified_context={
-            "principal": PROCESS_SUBJECT,
-            "tenant": TENANT,
-            "audience": AUDIENCE,
-            "agent_id": PROCESS_SUBJECT,
-            "roles": list(ROLES),
-            "scopes": list(ROLES),
-            "policy_version": POLICY_VERSION,
-            "delegation": [],
-        },
-    )
-    try:
-        await KnowledgeIngest(MedullaIngestTransport(client)).submit(
-            IngestBinding(
-                connector=connector,
-                stream="probe",
-                contract_iri="iri:contract:probe",
-                contract_digest="",
-            ),
-            ChangeSet(entities=(Entity(id="probe-1", node_type="FixtureItem"),)),
-        )
-        return "accepted"
-    except Exception as exc:  # diagnostics only
-        logging.getLogger(__name__).info("probe refused", exc_info=True)
-        return f"{type(exc).__name__}: {exc}"
-    finally:
-        await client.close()
-
-
 async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
     """The engine's ConnectorPack status for ``connector`` (diagnostics)."""
     from medulla import MedullaClient
@@ -1898,8 +1857,7 @@ def test_ingest_sources_list_sync_status(stack: dict[str, Any]) -> None:
     status = _post_op(stack, "ingest.sources.status", {"source_id": source_id})
     record = status["result"]["value"]
     if record.get("sync_reason") is not None:
-        direct = asyncio.run(_direct_submit(stack, INGEST_CONNECTOR))
-        raise AssertionError(f"{record}\nDIRECT SUBMIT: {direct}")
+        raise AssertionError(f"{record}\n{stack['logs']()}")
     assert record["last_job_id"] == receipt["job_id"], (status, stack["logs"]())
     assert receipt["status"] == "completed", (receipt, record, stack["logs"]())
     assert record["records"] == 3, record

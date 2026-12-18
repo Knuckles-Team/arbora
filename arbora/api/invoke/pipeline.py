@@ -682,11 +682,15 @@ async def _audit_preflight(call: _Call) -> str | OpError:
             op.audit,
             call.caller,
         )
-    except Exception:
+    except Exception as failure:
+        # The engine's wire code is a closed identifier, not free text, so it is
+        # logged beside the redacted exception (the cause of a refusal is otherwise
+        # unreadable in the log).
         _logger.warning(
-            "audit reservation failed for %s (%s)",
+            "audit reservation failed for %s (%s) engine_code=%s",
             op.id,
             call.caller.request_id,
+            getattr(failure, "code", None) or type(failure).__name__,
             exc_info=True,
         )
         return unavailable

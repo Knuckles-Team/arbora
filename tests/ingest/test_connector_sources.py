@@ -169,12 +169,18 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def client(_tenant: str) -> Any:
         return engine
 
+    async def _accepted(_client: Any, _tenant: str, _connector: str) -> Any:
+        from scion_sdk.ingest.model import ContractSource
+
+        return ContractSource(digest="accepted-pack-digest", revision="1")
+
     def build(fleet: Any) -> ConnectorIngestRunner:
         return ConnectorIngestRunner(
             fleet=fleet,
             data_client=client,
             control_client=client,
             ingest_for=lambda _client, _tenant: ingest,
+            contract_for=_accepted,
         )
 
     return SimpleNamespace(engine=engine, ingest=ingest, build=build)
@@ -369,3 +375,35 @@ async def test_a_completed_sync_has_no_reason(wired: Any) -> None:
     params = {"source_id": "fixture/items", "mode": "full"}
     receipt = (await service.sync_source(_context(runner), params, None))["value"]
     assert receipt["status"] == "completed" and receipt.get("reason") is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_a_batch_runs_under_the_engines_accepted_pack_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The contract is the pack head the engine accepted, not the connector's name."""
+    from arbora.ingest.connector_sources import _accepted_contract_source
+
+    seen: list[tuple[str, str]] = []
+
+    class _Pack:
+        def __init__(self, _client: Any) -> None: ...
+
+        async def status(self, *, tenant_id: str, connector: str) -> Any:
+            seen.append((tenant_id, connector))
+            head = (
+                None
+                if connector == "unaccepted"
+                else SimpleNamespace(pack_digest="d" * 64, binding_revision=7)
+            )
+            return SimpleNamespace(head=head)
+
+    monkeypatch.setattr("medulla.connector_pack.ConnectorPackClient", _Pack)
+
+    accepted = await _accepted_contract_source(object(), "tenant-a", "fixture-mcp")
+    assert (accepted.digest, accepted.revision) == ("d" * 64, "7")
+    # No accepted head: bound by name, so the SDK refuses the batch and writes nothing.
+    assert (
+        await _accepted_contract_source(object(), "tenant-a", "unaccepted")
+    ).digest == ("unaccepted")
+    assert seen == [("tenant-a", "fixture-mcp"), ("tenant-a", "unaccepted")]
