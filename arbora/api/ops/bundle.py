@@ -6,9 +6,9 @@
 (``arbora/api/http/bundles.py``) drive through the same invocation chokepoint. Arbora
 runs no export logic and holds no bundle bytes: each chunk is read from or staged into
 the engine blob store (``BlobFetchBegin``, ``BlobChunkGet``, ``BlobBegin``,
-``BlobChunkPut``, ``BlobCommit``). The bundle methods are engine ``main`` shapes the pinned
-release lacks, so they go through :func:`arbora.api.ops.pin_guards.engine_send` and refuse
-``UNAVAILABLE`` naming the missing method until the re-pin.
+``BlobChunkPut``, ``BlobCommit``). The bundle methods go through
+:func:`arbora.api.ops.engine_calls.engine_send`, which refuses ``UNAVAILABLE`` naming a
+method the installed engine does not declare.
 """
 
 from __future__ import annotations

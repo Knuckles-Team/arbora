@@ -17,12 +17,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import unavailable
 
 SOURCE_WRITE = "source:write"
-#: The engine shapes the identity-link read needs (``IdpOp::ResolveLink``, MEDULLA-IDENTITY-R752).
-LINK_RESOLVE_MODELS: tuple[str, ...] = (
-    "IdentityOpIdpResolveLink",
-    "IdentityReplyLinkedPrincipal",
-)
-PATH_GRANT_MODELS: tuple[str, ...] = ("ListPathGrantsRequest", "PathGrantList")
 
 
 class ContextPort:

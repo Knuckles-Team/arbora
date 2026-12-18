@@ -6,9 +6,9 @@
 the gate of ``arbora/api/invoke/certification_gate.py`` finds. The engine decides: it
 validates the typed ``LocalCertificationRequest`` (``MEDULLA-DECISION-ENGINE-R142.100``)
 and stores the attestation. Arbora stamps the verified tenant and the idempotency key and
-forwards one ``DecisionEval`` ``certify_local_skill`` job. The request shape is an engine
-``main`` shape the pinned release may lack, so the call goes through
-:func:`arbora.api.ops.pin_guards.engine_send` and refuses ``UNAVAILABLE`` naming the shape.
+forwards one ``DecisionEval`` ``certify_local_skill`` job. The call goes through
+:func:`arbora.api.ops.engine_calls.engine_send`, which refuses ``UNAVAILABLE`` naming a
+method the installed engine does not declare.
 """
 
 from __future__ import annotations

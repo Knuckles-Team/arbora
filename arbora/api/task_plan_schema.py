@@ -383,9 +383,8 @@ def catalog_rank_pins(
 ) -> dict[str, TaskPlanSchemaPins]:
     """One pin publisher per ranking question, from the engine's exported schemas.
 
-    PIN-LAG: the pinned engine release exports no ``CATALOG_RANK_FEATURE_SCHEMAS``
-    (``MEDULLA-DECISION-ENGINE-R829.4``); with none installed the result is empty,
-    nothing is published and ``find`` answers the floor. Delete the lag with the re-pin.
+    The engine exports ``CATALOG_RANK_FEATURE_SCHEMAS`` (``MEDULLA-DECISION-ENGINE-R829.4``);
+    a module that exports none contributes no pin.
     """
     return _export_pins(RANK_EXPORT_NAME, modules, stat)
 
@@ -407,9 +406,8 @@ def process_schema_pins(
     ``decide.schema.process.decision_table_eval`` itself (coordinator decision): the
     host publishes the engine's exported bodies once per tenant, as it does the
     catalog ranking schemas, and the control-step decision port pins each digest.
-    PIN-LAG: the pinned engine client exports no ``PROCESS_CONTROL_FEATURE_SCHEMAS``;
-    with none installed the result is empty, nothing is published and every control
-    step refuses ``decide_request_incomplete``. Delete the lag with the re-pin.
+    The engine client exports ``PROCESS_CONTROL_FEATURE_SCHEMAS``; with none exported
+    nothing is published and every control step refuses ``decide_request_incomplete``.
     """
     return _export_pins(PROCESS_EXPORT_NAME, modules, stat, PROCESS_QUESTION_IDS)
 
