@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -278,3 +278,21 @@ def principal_rule(op: Any, caller: RequestCaller) -> OpError | None:
 def require_scopes(op: Any, caller: RequestCaller) -> OpError | None:
     missing = sorted(set(op.scopes) - caller.effective_scopes)
     return OpError("SCOPE_REQUIRED", {"missing_scopes": missing}) if missing else None
+
+
+def require_tool_allowed(
+    op: Any, params: Mapping[str, Any], subset: Sequence[str], *, fleet_call: bool
+) -> OpError | None:
+    """Refuse a call outside the tool subset the run was admitted with (ARBORA-A2A-R002.2).
+
+    ``subset`` is the run's carried subset (empty means the routing decision selected
+    none: no restriction). A fleet call is named by its ``tool`` param, any other served
+    operation by its id. The refusal is ``POLICY_DENIED`` with reason ``tool_not_allowed``
+    and comes before any connector or engine call.
+    """
+    if not subset:
+        return None
+    name = str(params.get("tool") or "") if fleet_call else str(op.id)
+    if name in subset:
+        return None
+    return OpError("POLICY_DENIED", {"reason": "tool_not_allowed"})
