@@ -234,6 +234,30 @@ def test_tiny_profile_refuses_a_configured_external_endpoint(
         _tiny_config()
 
 
+def _confirmed_write(
+    base_url: str, op_id: str, params: dict[str, Any]
+) -> httpx.Response:
+    """The write flow of a cold engine: preview, confirm with the plan, execute.
+
+    A fresh engine has no clean outcome of the action class, so its autonomy
+    verdict requires confirmation (ARBORA-OPS-R867). The preview answers
+    ``CONFIRMATION_REQUIRED`` with the ``plan_ref``; the plan then executes once.
+    """
+    preview = _op(base_url, op_id, {**params, "require_plan": True})
+    assert preview.status_code == 428, preview.text
+    refusal = preview.json()["error"]
+    assert refusal["code"] == "CONFIRMATION_REQUIRED", preview.text
+    return httpx.post(
+        f"{base_url}/api/v1/ops/{op_id}",
+        json={**params, "require_plan": True},
+        headers={
+            "Idempotency-Key": f"tiny-{uuid.uuid4().hex[:12]}",
+            "Arbora-Plan-Ref": refusal["details"]["plan_ref"],
+        },
+        timeout=60,
+    )
+
+
 def test_tiny_profile_names_why_an_unconfirmed_write_is_held(tiny_host: str) -> None:
     held = _op(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
 
@@ -246,7 +270,7 @@ def test_tiny_profile_names_why_an_unconfirmed_write_is_held(tiny_host: str) -> 
 
 
 def test_tiny_profile_writes_and_reads_one_node(tiny_host: str) -> None:
-    written = _op(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
+    written = _confirmed_write(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
     assert written.status_code == 200, written.text
     assert written.json()["ok"] is True, written.text
     read = _op(tiny_host, "eg.graph.GetNodeProperties", {"node_id": NODE_ID})

@@ -403,6 +403,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T336 ARBORA-OPS-R865 Approve queued write-back proposals.
 - [ ] T337 ARBORA-OPS-R866 Serve tool search from the Medulla tool ranking.
 - [ ] T338 ARBORA-OPS-R867 Block an action until approval when medulla requires confirmation.
+- [ ] T826 ARBORA-OPS-R867.2 Every write can be previewed, confirmed and executed once, including the engine-replayed writes.
 - [ ] T825 ARBORA-OPS-R867.1 A refusal is never a bare UNAVAILABLE; it carries its typed reason and cause.
 - [ ] T339 ARBORA-OPS-R868 Carry the table-of-contents identity in space directory listings.
 - [ ] T340 ARBORA-OPS-R869 Gate generated-code materialization on a committed admission record.

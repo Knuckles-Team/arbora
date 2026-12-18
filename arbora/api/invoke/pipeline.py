@@ -299,7 +299,20 @@ class _Call:
 
     @property
     def external_replay(self) -> bool:
-        return self.op.id in self.services.external_effect_operations
+        """Whether the effect journal settles this call's replay.
+
+        An operation the engine replays by key keeps that owner for an ordinary call.
+        A plan-gated call needs the journal as well, because a consumed plan cannot
+        prove its effect completed (ARBORA-OPS-R867.2).
+        """
+        services = self.services
+        if self.op.id in services.external_effect_operations:
+            return True
+        return (
+            self.needs_plan
+            and services.effects is not None
+            and self.op.id in services.native_idempotency
+        )
 
     @property
     def native_replay(self) -> bool:
