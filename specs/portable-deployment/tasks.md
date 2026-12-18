@@ -420,16 +420,76 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9015 [US1] ARBORA-DEPLOY-R605.7 Provisioning applies the confirmed plan step by step and proves it.
   - Files: new: `arbora/deployment/provision/plan.py`, new: `arbora/deployment/provision/run.py`, new: `arbora/api/ops/provision.py`, `arbora/api/ops/registry_factory.py`, `arbora/api/errors.py`, new: `tests/api/test_provision_served.py`.
-  - Types: `ProvisionPlan` (frozen: `plan_digest: str`, `hosts_digest: str`, `certificate: str`, `steps: tuple[Step, ...]`); `Step` (`id: str`, `kind: Literal["preflight","repository","partition","service"]`, `host: str`); `ProvisionRun` (`plan_digest`, `status: Literal["running","done","failed"]`, `done: tuple[str, ...]`, `failed_step: str | None`, `receipts: dict[str, str]`).
+  - Types: `ProvisionPlan` (frozen: `plan_digest: str`, `hosts_digest: str`, `certificate: str`, `steps: tuple[Step, ...]`); `Step` (`id: str`, `kind: Literal["preflight","repository","partition","service"]`, `host: str`); `ProvisionRun` (`plan_digest`, `state` of the machine of `ARBORA-DEPLOY-R605.3`, `kind: Literal["provision","teardown"]`, `done: tuple[str, ...]`, `failed_step: str | None`, `receipts: dict[str, str]`).
   - Wire: operations `provision.plan` (verb ask, effect READ plus a stored plan under `Confirm.PLAN`) and `provision.apply` (verb act, effect WRITE, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`). Wire change: yes (two operations).
   - Refusal triggers: PROVISION_PLAN_STALE: the hosts digest or the placement certificate recomputed at apply differs from the stored plan (declared in `arbora/api/errors.py`)
-  - Machine: `ProvisionRun` states `running`, `done`, `failed`; events `step_ok`, `step_failed`, `all_done`; edges `running` + `step_ok` to `running`, `running` + `all_done` to `done`, `running` + `step_failed` to `failed`; `done` and `failed` are terminal; guard `plan_fresh` checked before the first step; no timeout of its own, each step has the deadline of its row.
+  - Machine: `ProvisionRun` is the machine of `ARBORA-DEPLOY-R605.3` (states `Planned`, `Previewed`, `Approved`, `Applying`, `Verified`, `Failed`, `RolledBack`); this row drives its `apply` and `fail` events and checks the guard `plan_fresh` before the first step; no timeout of its own, each step has the deadline of its row.
   - Storage: the run record is one engine KV record, namespace `provision_runs`, key the plan digest, value the JSON of `ProvisionRun`. Migration: none, the namespace is new.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: one run per plan digest (a second apply of a running plan returns the running record); idempotency: apply with the same plan digest resumes after the last done step; durability: the record is written after each step.
   - Limits: at most 500 steps per plan; at most 8 hosts in parallel; the plan lease lives 3600 s.
   - Observability: counter `arbora_provision_runs_total{status}` and trace events `provision_run_started`, `provision_step_done` and `provision_run_failed`.
   - Security: `provision.apply` needs scope `deploy:provision` and the plan confirmation of `ARBORA-OPS-R901`; the run and plan are tenant-scoped records; no step carries a credential.
-  - Out of scope: the steps themselves (R605.4 to R605.6), service deployment details of each host and rollback of applied steps (a failed run is repaired by a new plan).
+  - Out of scope: the steps themselves (R605.4 to R605.6), service deployment details of each host and the state machine and rollback (`ARBORA-DEPLOY-R605.3`).
   - Accept: `uv run pytest tests/api/test_provision_served.py -k test_apply_runs_the_steps_in_order_stops_at_the_first_failure_and_refuses_a_stale_plan`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9016 [US1] ARBORA-DEPLOY-R605.3 The provisioning run is one explicit state machine with persisted state and typed refusals.
+  - Files: new: `arbora/deployment/provision/machine.py`, `arbora/api/errors.py`, new: `tests/deployment/test_provision_machine.py`, new: `tests/ontology/test_provision_run_machine_description.py`.
+  - Types: `PROVISION_EDGES: Mapping[tuple[State, Event], State]`; `transition(run: ProvisionRun, event: Event, facts: Facts) -> ProvisionRun`; `State` is the seven states of the row and `Event` is `preview`, `approve`, `apply`, `verify`, `fail`, `rollback`.
+  - Wire: no operation of its own; the machine is driven by `provision.apply`, `provision.verify` and `provision.teardown`. Wire change: no.
+  - Refusal triggers: PROVISION_TRANSITION_ILLEGAL: the pair of state and event has no edge (declared in `arbora/api/errors.py`). PROVISION_NOT_APPROVED: `approve` without the confirmed `plan_ref` (declared in `arbora/api/errors.py`). PROVISION_PLAN_STALE: the plan digest or hosts digest differs at `approve` or `apply` (declared in `arbora/api/errors.py`). PROVISION_TARGET_CONFLICT: another run of the same environment on the same hosts is `Applying` (declared in `arbora/api/errors.py`). PROVISION_ROLLBACK_UNAVAILABLE: an applied step has no recorded inverse (declared in `arbora/api/errors.py`)
+  - Machine: states `Planned`, `Previewed`, `Approved`, `Applying`, `Verified`, `Failed`, `RolledBack`; events `preview`, `approve`, `apply`, `verify`, `fail`, `rollback`; edges `E01` Planned+preview to Previewed, `E02` Previewed+approve to Approved, `E03` Approved+apply to Applying, `E04` Applying+verify to Verified, `E05` Applying+fail to Failed, `E06` Failed+rollback to RolledBack; `Verified` and `RolledBack` are terminal; guards as stated in the row.
+  - Storage: the run record is one engine KV record in the namespace `provision_runs` of `ARBORA-DEPLOY-R605.7`, key the plan digest, value the JSON of `ProvisionRun`. Migration: none, the record is new with the machine.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one run per plan digest and one `Applying` run per environment and host set; idempotency: a re-run of an `Applying` run resumes after the last applied step; durability: the state is written once per accepted event, atomically with its history entry.
+  - Limits: at most 500 history entries per run; at most 500 applied steps per run.
+  - Observability: counter `arbora_provision_transitions_total{event,outcome}` and trace event `provision_transition`.
+  - Security: the run record is tenant-scoped and holds step ids and receipt digests only; the transition refuses a caller of another tenant as `PROVISION_RUN_UNKNOWN`.
+  - Out of scope: the steps themselves (`ARBORA-DEPLOY-R605.4` to `ARBORA-DEPLOY-R605.6`), the probes (`ARBORA-DEPLOY-R605.8`) and the teardown preview (`ARBORA-DEPLOY-R605.9`).
+  - Accept: `uv run pytest tests/deployment/test_provision_machine.py`.
+  - Docs: n/a: the operations and their refusals are documented by the generated registry and these rows
+- [ ] T9017 [US1] ARBORA-DEPLOY-R605.8 Verification probes decide `Verified`.
+  - Files: new: `arbora/deployment/provision/probes.py`, `arbora/api/errors.py`, new: `tests/deployment/test_provision_probes.py`.
+  - Types: `ProbeResult` (frozen: `probe: str`, `host: str`, `verdict: Literal["pass","fail","skipped"]`, `reason: str | None`); `run_probes(context, run) -> tuple[ProbeResult, ...]`.
+  - Wire: operation `provision.verify` (verb ask, effect READ, scope `ops:read`). Wire change: yes (one operation).
+  - Refusal triggers: PROVISION_RUN_UNKNOWN: the run id names no run of the caller's tenant (declared in `arbora/api/errors.py`). PROVISION_PROBE_FAILED: a probe that applies did not pass (declared in `arbora/api/errors.py`)
+  - Machine: n/a: the row drives the `E04` edge of `ARBORA-DEPLOY-R605.3` and holds no machine of its own.
+  - Storage: no stored state of its own; a result is written to the run history of `ARBORA-DEPLOY-R605.3`. Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: probes of one run run in parallel and read only; idempotency: a repeated call returns the current verdicts and changes nothing unless every probe passes; durability: the verdicts are written to the run history.
+  - Limits: nine probes per host; each probe has a 30 s deadline; at most 8 hosts in parallel.
+  - Observability: counter `arbora_provision_probe_total{probe,verdict}` and trace event `provision_probe_done`.
+  - Security: the call needs scope `ops:read`; a run of another tenant is `PROVISION_RUN_UNKNOWN`; a result names a probe and a host and never a value.
+  - Out of scope: starting or repairing anything: a failed probe leaves the run `Failed`; repair is a new plan.
+  - Accept: `uv run pytest tests/deployment/test_provision_probes.py`.
+  - Docs: n/a: the operations and their refusals are documented by the generated registry and these rows
+- [ ] T9018 [US1] ARBORA-DEPLOY-R605.9 Teardown removes one environment and proves the other is untouched.
+  - Files: `arbora/api/errors.py`, new: `tests/api/test_provision_teardown.py`.
+  - Types: `TeardownRequest` (frozen: `environment: Literal["dev","prod"]`, `keep_data: bool`); the run record gains `kind: Literal["provision","teardown"]` as in `ARBORA-DEPLOY-R605.3`.
+  - Wire: operation `provision.teardown` (verb act, effect ADMIN, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`). Wire change: yes (one operation).
+  - Refusal triggers: PROVISION_TEARDOWN_REFUSED: removing `prod` data without the destructive confirmation, or a host that still carries a `build` placement of the other environment (declared in `arbora/api/errors.py`). PROVISION_ROLLBACK_UNAVAILABLE: a rollback was asked of a teardown run (declared in `arbora/api/errors.py`)
+  - Machine: n/a: the row runs the machine of `ARBORA-DEPLOY-R605.3` with `kind` `teardown` and adds no state.
+  - Storage: no stored state of its own; the teardown run is a `ProvisionRun` record. Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one teardown per environment and host set; idempotency: a second teardown reports that nothing remains and a failed one repeats nothing it removed; durability: the record is written after each step.
+  - Limits: at most 500 steps per teardown; the preview lists every object to remove.
+  - Observability: counter `arbora_provision_teardown_total{environment,outcome}` and trace event `provision_teardown_done`.
+  - Security: the call needs scope `deploy:provision` and the plan confirmation of `ARBORA-OPS-R901`; `prod` data removal needs the one destructive-operation confirmation of the door; the run is tenant-scoped.
+  - Out of scope: removing the runtime of a host and removing both environments in one call (two calls, two previews).
+  - Accept: `uv run pytest tests/api/test_provision_teardown.py`.
+  - Docs: n/a: the operations and their refusals are documented by the generated registry and these rows
+- [ ] T9019 [US1] ARBORA-DEPLOY-R605.10 Wiring: the four operations are registered and the command is thin.
+  - Files: `arbora/api/ops/registry_factory.py`, `arbora/console.py`, new: `tests/api/test_provision_registered.py`, new: `tests/deployment/test_provision_cli.py`.
+  - Types: `register_provision_ops(registry) -> None`; the command `arbora deploy provision plan|apply|verify|teardown`.
+  - Wire: the four operations of the rows `ARBORA-DEPLOY-R605.7`, `ARBORA-DEPLOY-R605.8` and `ARBORA-DEPLOY-R605.9`. Wire change: no (the operations are declared by their own rows).
+  - Refusal triggers: none: the row adds no refusal; the command maps a refusal to exit code 1 and a bad argument to exit code 2
+  - Machine: n/a: no machine, the row only registers operations.
+  - Storage: no stored state. Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: registration runs once at startup; idempotency: registering twice is refused by the registry; durability: n/a.
+  - Limits: 4 operations registered; the command holds 0 lines of logic.
+  - Observability: trace event `provision_ops_registered`; the operations carry the metrics of their rows.
+  - Security: the command carries the caller's credentials to the door and authorizes nothing itself; every operation is tenant-scoped by its own row.
+  - Out of scope: the logic of the operations and any new operation family.
+  - Accept: `uv run pytest tests/api/test_provision_registered.py tests/deployment/test_provision_cli.py`.
+  - Docs: n/a: the operations and their refusals are documented by the generated registry and these rows

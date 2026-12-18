@@ -20,6 +20,8 @@ Consumer: arbora ARBORA-DEPLOY-R605.4
 Consumer: arbora ARBORA-DEPLOY-R605.5
 Consumer: arbora ARBORA-DEPLOY-R605.6
 Consumer: arbora ARBORA-DEPLOY-R605.7
+Consumer: arbora ARBORA-DEPLOY-R605.8
+Consumer: arbora ARBORA-DEPLOY-R605.9
 
 ## Wire shape
 
@@ -50,7 +52,8 @@ Consumer: arbora ARBORA-DEPLOY-R605.7
 - `ARBORA-DEPLOY-R605.4`: `RepositoryStepRequest` (`manifest_ref: str`, `environment_root: str`, `selector: list[str]`); `WorkspaceReceipt` (`root: str`, `repositories: list[str]`, `worktree_root: str`); `repository_step(context, request) -> WorkspaceReceipt`.
 - `ARBORA-DEPLOY-R605.5`: `PartitionReport` (`ports: list[int]`, `networks: list[str]`, `volumes: list[str]`, `names: list[str]`); `partition_step(context, stack_a, stack_b) -> PartitionReport`.
 - `ARBORA-DEPLOY-R605.6`: `Preflight` (`cores: int`, `memory_bytes: int`, `free_bytes: dict[str, int]`, `runtimes: list[str]`, `unit_manager: str`); `preflight_step(context, host, need) -> Preflight`.
-- `ARBORA-DEPLOY-R605.7`: `ProvisionPlan` (frozen: `plan_digest: str`, `hosts_digest: str`, `certificate: str`, `steps: tuple[Step, ...]`); `Step` (`id: str`, `kind: Literal["preflight","repository","partition","service"]`, `host: str`); `ProvisionRun` (`plan_digest`, `status: Literal["running","done","failed"]`, `done: tuple[str, ...]`, `failed_step: str | None`, `receipts: dict[str, str]`).
+- `ARBORA-DEPLOY-R605.7`: `ProvisionPlan` (frozen: `plan_digest: str`, `hosts_digest: str`, `certificate: str`, `steps: tuple[Step, ...]`); `Step` (`id: str`, `kind: Literal["preflight","repository","partition","service"]`, `host: str`); `ProvisionRun` (`plan_digest`, `state` of the machine of `ARBORA-DEPLOY-R605.3`, `kind: Literal["provision","teardown"]`, `done: tuple[str, ...]`, `failed_step: str | None`, `receipts: dict[str, str]`).
+- `ARBORA-DEPLOY-R605.8`: `ProbeResult` (frozen: `probe: str`, `host: str`, `verdict: Literal["pass","fail","skipped"]`, `reason: str | None`); `run_probes(context, run) -> tuple[ProbeResult, ...]`.
 
 ## Test vectors
 

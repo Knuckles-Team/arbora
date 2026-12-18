@@ -201,10 +201,30 @@ Each entry names the test that proves the row Outcome.
   - Asserts: the need of 4 cores and 8 GiB passes the first probe; the stored digest equals the SHA-256 of the answer.
   - Negative: a probe with 2 cores refuses PROVISION_PROBE_FAILED naming `cores`; an unreachable host surfaces PREFLIGHT_UNREACHABLE unchanged.
 - `ARBORA-DEPLOY-R605.7`: `tests/api/test_provision_served.py::test_apply_runs_the_steps_in_order_stops_at_the_first_failure_and_refuses_a_stale_plan` (new: `tests/api/test_provision_served.py`) (L3, planned) proves the Outcome.
-  - Tests: `tests/api/test_provision_served.py::test_apply_runs_the_steps_in_order_stops_at_the_first_failure_and_refuses_a_stale_plan`
+  - Tests: `tests/api/test_provision_served.py::test_apply_runs_the_steps_in_order_stops_at_the_first_failure_and_refuses_a_stale_plan`, `tests/api/test_provision_served.py::test_one_machine_both_and_three_hosts_plan_apply_verify_teardown`, `tests/api/test_provision_served.py::test_each_refusal_runs_no_effect`
   - Fixture: `fixture_connectors_three`, the three connector doubles of R605.4 to R605.6 and a hosts file whose digest is changed between plan and apply in the stale case.
   - Asserts: the confirmed plan runs preflight, repository, partition and service steps in order and ends `done`; the run record holds receipt digests only; a replay resumes after the last done step.
   - Negative: a hosts file changed after planning refuses PROVISION_PLAN_STALE before any step; a failing step ends the run `failed` and runs no later step.
+- `ARBORA-DEPLOY-R605.3`: `tests/deployment/test_provision_machine.py::test_every_edge_and_every_refused_pair` (new: `tests/deployment/test_provision_machine.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/deployment/test_provision_machine.py::test_every_edge_and_every_refused_pair`, `tests/ontology/test_provision_run_machine_description.py::test_ontology_matches_the_python_edges` (new: `tests/ontology/test_provision_run_machine_description.py`), `tests/deployment/test_provision_machine.py::test_a_resumed_run_repeats_no_applied_node`
+  - Fixture: a `ProvisionRun` in each of the seven states and the hosts digest of a stored plan.
+  - Asserts: each of the six edges moves the run to the state of the table, a resumed run repeats no applied step, and the ontology individuals equal the edge table.
+  - Negative: every pair of state and event outside the table refuses PROVISION_TRANSITION_ILLEGAL and leaves the run unchanged; `approve` without the confirmed plan_ref refuses PROVISION_NOT_APPROVED.
+- `ARBORA-DEPLOY-R605.8`: `tests/deployment/test_provision_probes.py::test_each_probe_reports_pass_fail_and_skipped_and_isolation_fails_on_one_shared_port` (new: `tests/deployment/test_provision_probes.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/deployment/test_provision_probes.py::test_each_probe_reports_pass_fail_and_skipped_and_isolation_fails_on_one_shared_port`
+  - Fixture: two environments on one fixture host, a partition report with no shared object and a variant with one shared port.
+  - Asserts: each of the nine probes returns pass, fail or skipped with a reason, and the run is Verified only when all that apply pass.
+  - Negative: one shared port makes `partition.isolated` fail and refuses PROVISION_PROBE_FAILED naming the probe and the host; an unknown run refuses PROVISION_RUN_UNKNOWN.
+- `ARBORA-DEPLOY-R605.9`: `tests/api/test_provision_teardown.py::test_dev_teardown_leaves_prod_probes_passing_and_prod_data_needs_the_destructive_confirmation` (new: `tests/api/test_provision_teardown.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_teardown.py::test_dev_teardown_leaves_prod_probes_passing_and_prod_data_needs_the_destructive_confirmation`
+  - Fixture: a verified pair of environments on fixture connectors.
+  - Asserts: tearing down `dev` removes only its objects, the removal proof passes, the probes of `prod` still pass, and a second teardown reports that nothing remains.
+  - Negative: removing `prod` data without the destructive confirmation refuses PROVISION_TEARDOWN_REFUSED; a rollback of a teardown run refuses PROVISION_ROLLBACK_UNAVAILABLE.
+- `ARBORA-DEPLOY-R605.10`: `tests/api/test_provision_registered.py::test_four_operations_are_registered_with_their_effects_scopes_and_confirmation` (new: `tests/api/test_provision_registered.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_registered.py::test_four_operations_are_registered_with_their_effects_scopes_and_confirmation`, `tests/deployment/test_provision_cli.py::test_exit_codes_match_the_replies_and_the_handler_holds_no_logic` (new: `tests/deployment/test_provision_cli.py`)
+  - Fixture: the generated registry of the running door.
+  - Asserts: `provision.plan`, `provision.apply`, `provision.verify` and `provision.teardown` are listed with the effects and scopes of their rows, and the command exits 0 for a reply, 1 for a refusal and 2 for a bad argument.
+  - Negative: a missing param is refused by the schema and the command holds no logic of its own.
 
 ## Failure modes
 
@@ -216,3 +236,7 @@ Each entry names the test that proves the row Outcome.
 | `ARBORA-DEPLOY-R605.5` | ARBORA-DEPLOY-R605.5 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.5 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.5 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.5 | n/a: no stored format of arbora changes |
 | `ARBORA-DEPLOY-R605.6` | ARBORA-DEPLOY-R605.6 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.6 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.6 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.6 | n/a: no stored format of arbora changes |
 | `ARBORA-DEPLOY-R605.7` | ARBORA-DEPLOY-R605.7 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.7 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.7 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.7 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.3` | ARBORA-DEPLOY-R605.3 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.3 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.3 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.8` | ARBORA-DEPLOY-R605.8 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.8 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.8 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.8 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.9` | ARBORA-DEPLOY-R605.9 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.9 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.9 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.9 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.10` | ARBORA-DEPLOY-R605.10 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.10 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.10 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.10 | n/a: no stored format of arbora changes |
