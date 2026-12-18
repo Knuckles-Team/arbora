@@ -636,3 +636,8 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T822 [US1] ARBORA-OPS-R918.10 Approval rules change through an operation that writes as the process identity; governance writes use the service client
 - [ ] T823 [US1] ARBORA-OPS-R918.8 Default approval rules are seeded once per tenant and a failed seed is logged. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
 - [ ] T824 [US1] ARBORA-OPS-R918.9 A deployment of one person approves its own proposal after a fresh sign-in. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
+- [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
+- [ ] T9106 [US1] ARBORA-OPS-R992.1 Bind the weakening theorem to the rule write path. Size: S, 1 PR, 3 hours.
+- [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.
+- [ ] T9108 [US1] ARBORA-OPS-R993 Give the confirmation receipt one transition function. Size: S, 1 PR, 3 hours.
+- [ ] T9109 [US1] ARBORA-OPS-R993.1 Replace the approval item literal with one machine. Size: S, 1 PR, 3 hours.
