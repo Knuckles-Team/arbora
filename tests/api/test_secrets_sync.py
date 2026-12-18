@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -22,7 +21,7 @@ async def test_a_stored_key_is_kept_and_only_a_missing_key_is_written(monkeypatc
     fake = store.FakeStore({"web/KEPT": "already"})
     monkeypatch.setattr(secrets_sync, "call_capability", fake.call)
     result = await secrets_sync.handle_secrets_sync(
-        SimpleNamespace(),
+        store.run_context(),
         {
             "service": "web",
             "env_keys": ["KEPT", "NEW", "ABSENT"],
@@ -41,7 +40,7 @@ async def test_no_secret_value_appears_in_any_result_or_refusal(monkeypatch):
     fake = store.FakeStore({"web/KEPT": SENTINEL})
     monkeypatch.setattr(secrets_sync, "call_capability", fake.call)
     result = await secrets_sync.handle_secrets_sync(
-        SimpleNamespace(),
+        store.run_context(),
         {
             "service": "web",
             "env_keys": ["KEPT", "NEW"],
@@ -54,7 +53,7 @@ async def test_no_secret_value_appears_in_any_result_or_refusal(monkeypatch):
     monkeypatch.setattr(secrets_sync, "call_capability", refusing.call)
     with pytest.raises(OperationRefused) as refused:
         await secrets_sync.handle_secrets_sync(
-            SimpleNamespace(),
+            store.run_context(),
             {"service": "web", "env_keys": ["A"], "values": {"A": SENTINEL}},
             None,
         )
@@ -72,7 +71,7 @@ async def test_a_store_failure_writes_nothing_more(monkeypatch):
     monkeypatch.setattr(secrets_sync, "call_capability", fake.call)
     with pytest.raises(OperationRefused) as refused:
         await secrets_sync.handle_secrets_sync(
-            SimpleNamespace(),
+            store.run_context(),
             {"service": "web", "env_keys": ["A", "B"], "values": {"A": "x", "B": "y"}},
             None,
         )
@@ -86,8 +85,8 @@ async def test_a_rerun_after_a_partial_write_finds_the_written_keys_present(
     fake = store.FakeStore({})
     monkeypatch.setattr(secrets_sync, "call_capability", fake.call)
     params = {"service": "web", "env_keys": ["A", "B"], "values": {"A": "x", "B": "y"}}
-    first = await secrets_sync.handle_secrets_sync(SimpleNamespace(), params, None)
-    again = await secrets_sync.handle_secrets_sync(SimpleNamespace(), params, None)
+    first = await secrets_sync.handle_secrets_sync(store.run_context(), params, None)
+    again = await secrets_sync.handle_secrets_sync(store.run_context(), params, None)
     assert first["written"] == ["A", "B"]
     assert again["written"] == [] and again["present"] == ["A", "B"]
 
@@ -96,7 +95,7 @@ async def test_a_rerun_after_a_partial_write_finds_the_written_keys_present(
 async def test_with_no_provider_the_operation_refuses_typed():
     from arbora.fleet.declarations import Declarations
 
-    context = SimpleNamespace(services={"fleet_declarations": Declarations()})
+    context = store.run_context(services={"fleet_declarations": Declarations()})
     with pytest.raises(OperationRefused) as refused:
         await secrets_sync.handle_secrets_sync(
             context, {"service": "web", "env_keys": ["A"], "values": {}}, None
@@ -105,7 +104,8 @@ async def test_with_no_provider_the_operation_refuses_typed():
 
 
 def test_the_operation_is_a_previewed_keyed_audited_write_for_an_undelegated_human():
-    (op,) = secrets_sync.operations()
+    read, op = secrets_sync.operations()
+    assert read.id == "secrets.sync_run" and read.effect == Effect.READ
     assert op.effect == Effect.WRITE and op.confirm == Confirm.PLAN
     assert op.idempotency == Idempotency.KEY_REQUIRED
     assert op.principals == PrincipalRule.HUMAN_UNDELEGATED

@@ -64,6 +64,14 @@ INITIAL = _P.ISSUED
 TERMINALS = (_P.DONE, _P.FAILED, _P.EXPIRED)
 
 
+@dataclass(frozen=True, slots=True)
+class PlanLease:
+    """The lease a confirmed call runs under: its id and the state the machine reads from it."""
+
+    id: str
+    state: PlanState
+
+
 class IllegalPlanTransition(RuntimeError):
     code = "PLAN_TRANSITION_ILLEGAL"
     machine = "plan_lease"
@@ -351,6 +359,13 @@ class EgPlanStore:
         )
         return None if answer.get("outcome") == "applied" else OpError("PLAN_EXPIRED")
 
+    async def lease(self, plan_ref: str, tenant: str) -> PlanLease | None:
+        """The lease ``plan_ref`` names with the state the machine reads, or ``None`` when absent."""
+        lease = await self._leases.get(tenant=tenant, lease_id=plan_ref)
+        if not lease or lease.get("kind") != self._lease_kind:
+            return None
+        return PlanLease(plan_ref, plan_state(lease, self._clock_ms()))
+
     async def approval_pending(self, plan_ref: str, tenant: str) -> bool:
         """True while an engine-gated plan waits for an approver (retriable, not journaled)."""
         lease = await self._leases.get(tenant=tenant, lease_id=plan_ref)
@@ -560,3 +575,5 @@ class PlanStore(Protocol):
         own_confirmation: bool = False,
         confirmer_roles: Collection[str] = (),
     ) -> OpError | None: ...
+
+    async def lease(self, plan_ref: str, tenant: str) -> PlanLease | None: ...

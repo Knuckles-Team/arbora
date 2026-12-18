@@ -153,6 +153,10 @@ class _FixtureJournal:
         self.rows[key] = (binding, EffectReservation(key, ReservationState("acquired")))
         return self.rows[key][1]
 
+    async def recorded(self, key: str) -> Any:
+        row = self.rows.get(key)
+        return row[1].outcome if row and row[1].state == "completed" else None
+
     async def complete(self, reference: str, outcome: Any) -> None:
         binding, _ = self.rows[reference]
         self.rows[reference] = (

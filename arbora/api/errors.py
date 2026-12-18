@@ -27,6 +27,7 @@ class ArboraErrorCode(StrEnum):
     STEP_UP_REQUIRED = "STEP_UP_REQUIRED"
     PLAN_EXPIRED = "PLAN_EXPIRED"
     PLAN_CONSUMED = "PLAN_CONSUMED"
+    PLAN_NOT_CONSUMED = "PLAN_NOT_CONSUMED"
     PLAN_MISMATCH = "PLAN_MISMATCH"
     PLAN_STALE = "PLAN_STALE"
     POLICY_DENIED = "POLICY_DENIED"
@@ -272,6 +273,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.STEP_UP_REQUIRED: 428,
         ArboraErrorCode.PLAN_EXPIRED: 409,
         ArboraErrorCode.PLAN_CONSUMED: 409,
+        ArboraErrorCode.PLAN_NOT_CONSUMED: 409,
         ArboraErrorCode.PLAN_MISMATCH: 409,
         ArboraErrorCode.PLAN_STALE: 409,
         ArboraErrorCode.POLICY_DENIED: 403,
@@ -1063,6 +1065,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.INVALID_ARGUMENT: -32602,
         ArboraErrorCode.PLAN_EXPIRED: -32009,
         ArboraErrorCode.PLAN_CONSUMED: -32009,
+        ArboraErrorCode.PLAN_NOT_CONSUMED: -32009,
         ArboraErrorCode.PLAN_MISMATCH: -32009,
         ArboraErrorCode.PLAN_STALE: -32009,
         ArboraErrorCode.POLICY_DENIED: -32003,

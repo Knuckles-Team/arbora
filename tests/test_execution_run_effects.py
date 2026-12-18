@@ -16,6 +16,7 @@ import pytest
 
 from arbora.api.domain.fleet.error_budget import Partition
 from arbora.api.invoke.pipeline import invoke
+from arbora.api.invoke.plan import PlanLease, PlanState
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
 from arbora.api.registry import Effect, Surface
@@ -166,14 +167,23 @@ class _StrictPlans:
         held = self.issued.pop(plan_ref, None)
         return None if held == binding else OpError("PLAN_MISMATCH")
 
+    async def lease(self, plan_ref: str, tenant: str) -> PlanLease | None:
+        return (
+            None if plan_ref in self.issued else PlanLease(plan_ref, PlanState.CONSUMED)
+        )
+
 
 def _door_pipeline(context: Any) -> Any:
     """The real invoke pipeline serving ``execution.run`` as well as ``fleet.call``."""
     inner = context.operation_services
     nested = inner.runtime.dispatch
 
+    leases: list[Any] = []
+    context.leases_seen = leases
+
     async def dispatch(op: Any, params: Any, request: Any) -> Any:
         if op.id == "execution.run":
+            leases.append(request.plan_lease)
             return await handle_execution_run(context, params, op)
         return await nested(op, params, request)
 
@@ -246,6 +256,12 @@ async def test_writes_run_only_from_the_approved_preview_list() -> None:
     )
     assert confirmed.code == "OK"
     assert confirmed.value["value"]["result"] == ["ok", "ok"]
+    # The pipeline handed the consumed lease of that plan to the handler's context.
+    # (the preview ran with no plan, so it held no lease).
+    assert context.leases_seen == [
+        None,
+        PlanLease(dry.details["plan_ref"], PlanState.CONSUMED),
+    ]
     assert writes_made() == [{"i": 0}, {"i": 1}]
 
     # The approved list cannot be manufactured: without a plan it only

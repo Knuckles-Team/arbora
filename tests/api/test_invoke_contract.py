@@ -88,6 +88,10 @@ class FixtureJournal:
         self.rows[key] = (binding, EffectReservation(key, "pending"))
         return EffectReservation(key, "acquired")
 
+    async def recorded(self, key):
+        row = self.rows.get(key)
+        return row[1].outcome if row and row[1].state == "completed" else None
+
     async def complete(self, reference, outcome):
         if self.fail_complete:
             raise RuntimeError("fixture completion unavailable")

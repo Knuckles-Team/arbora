@@ -41,7 +41,7 @@ from arbora.api.invoke.pipeline_services import (
     InvokeServices,
     _valid_key,
 )
-from arbora.api.invoke.plan import bind_plan
+from arbora.api.invoke.plan import PlanLease, bind_plan
 from arbora.api.invoke.privacy import mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
 from arbora.api.invoke.refusal_fix import names_the_fix
@@ -214,6 +214,7 @@ async def _dispatch(
     audit_ref: str = "",
     surface: str = "",
     envelope: Mapping[str, Any] = MappingProxyType({}),
+    plan_ref: str | None = None,
 ) -> Any:
     async with execution_context(
         op,
@@ -235,8 +236,18 @@ async def _dispatch(
             audit_ref=audit_ref,
             surface=surface,
             envelope=MappingProxyType(dict(envelope)),
+            plan_lease=await _plan_lease(op, plan_ref, caller, services),
         )
         return await services.runtime.dispatch(op, params, context)
+
+
+async def _plan_lease(
+    op: Any, plan_ref: str | None, caller: RequestCaller, services: InvokeServices
+) -> PlanLease | None:
+    """The consumed lease a plan-confirmed handler runs under, read from the lease store."""
+    if plan_ref is None or op.confirm != Confirm.PLAN:
+        return None
+    return await services.plans.lease(plan_ref, caller.tenant)
 
 
 def _journal_binding(
@@ -821,6 +832,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
                 audit_ref,
                 call.surface.value,
                 call.envelope,
+                call.plan_ref,
             ),
             timeout=DISPATCH_TIMEOUT_SECONDS,
         )

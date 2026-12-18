@@ -80,3 +80,57 @@ class FakeStore:
         self.held[path] = arguments["value"]
         self.creates.append(path)
         return None, {"data": {"version": 1}}
+
+
+class FakeJournal:
+    """The durable effect journal the run record is stored in: reserve, complete and read back."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, Any] = {}
+
+    async def reserve(self, key: str, binding: str) -> Any:
+        from arbora.api.invoke.audit import EffectReservation, ReservationState
+
+        if key in self.rows:
+            return self.rows[key]
+        self.rows[key] = EffectReservation(key, ReservationState.ACQUIRED)
+        return self.rows[key]
+
+    async def complete(self, reference: str, outcome: Any) -> None:
+        from arbora.api.invoke.audit import EffectReservation, ReservationState
+
+        self.rows[reference] = EffectReservation(
+            reference, ReservationState.COMPLETED, outcome
+        )
+
+    async def recorded(self, key: str) -> Any:
+        row = self.rows.get(key)
+        return row.outcome if row is not None and row.outcome is not None else None
+
+
+_LEASES = iter(range(1, 10_000))
+
+
+def run_context(
+    *,
+    lease_id: str | None = None,
+    state: Any = None,
+    journal: FakeJournal | None = None,
+    tenant: str = "t1",
+    **extra: Any,
+) -> Any:
+    """The context the pipeline hands a plan-confirmed handler: the consumed lease and the services."""
+    from types import SimpleNamespace
+
+    from arbora.api.invoke.plan import PlanLease, PlanState
+
+    lease = PlanLease(
+        lease_id or f"plan-{next(_LEASES)}",
+        PlanState.CONSUMED if state is None else state,
+    )
+    return SimpleNamespace(
+        plan_lease=lease,
+        caller=SimpleNamespace(tenant=tenant),
+        operation_services=SimpleNamespace(effects=journal or FakeJournal()),
+        **extra,
+    )

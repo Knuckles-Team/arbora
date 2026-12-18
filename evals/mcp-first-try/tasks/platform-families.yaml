@@ -186,6 +186,15 @@ tasks:
     op: secrets.sync
     params_match: {}
   budget: 3
+- id: secrets-sync-run
+  area: platform
+  family: secrets.sync_run
+  prompt: 'Read back the stored record of one secrets sync run by its run id. For example: show the secrets sync run for this plan.'
+  expect:
+    kind: op_call
+    op: secrets.sync_run
+    params_match: {}
+  budget: 3
 - id: profile-run
   area: platform
   family: profile.run

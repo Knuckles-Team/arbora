@@ -27,7 +27,9 @@ from pydantic import Field, field_validator, model_validator
 
 from arbora.api.domain.fleet.fleet_tool_call import call_capability, refused_result
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops._common import Params
+from arbora.api.invoke.plan import PlanState
+from arbora.api.ops._common import Params, build_read_op
+from arbora.api.ops.secrets_sync_record import read_run, store_run
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -76,10 +78,28 @@ class SecretsSyncParams(Params):
 
 class SecretsSyncResult(Params):
     service: str
+    run_id: str
+    state: str
     refs: dict[str, str]
     present: list[str]
     written: list[str]
     missing: list[str]
+
+
+class SecretsSyncRunParams(Params):
+    """The run to read back: the plan reference the run was confirmed under."""
+
+    run_id: str = Field(min_length=1, max_length=256)
+
+
+class SecretsSyncRunResult(Params):
+    """The stored record of one run: its state, the lease it held and one state per key."""
+
+    run_id: str
+    service: str
+    state: str
+    lease: dict[str, str]
+    keys: dict[str, str]
 
 
 class RunState(StrEnum):
@@ -220,7 +240,7 @@ async def _write_if_still_absent(context: Any, path: str, value: str) -> KeyStat
     again = await _read(context, path)
     if again is not KeyEvent.READ_ABSENT:
         return transition(KEY, KeyState.ABSENT, again)
-    held = frozenset({"value_supplied", "still_absent"})
+    held = frozenset({"still_absent"} | ({"value_supplied"} if value else set()))
     outcome = await _create(context, path, value)
     return transition(KEY, KeyState.ABSENT, outcome, held)
 
@@ -235,10 +255,12 @@ async def _settle(context: Any, path: str, value: str | None) -> KeyState:
     return await _write_if_still_absent(context, path, value)
 
 
-def _result(service: str, keys: list[str], run: SyncRun) -> dict[str, Any]:
+def _result(service: str, keys: list[str], run: SyncRun, run_id: str) -> dict[str, Any]:
     """The answer, read from the per-key outcomes of the run record."""
     return {
         "service": service,
+        "run_id": run_id,
+        "state": str(run.state),
         "refs": {key: f"vault://{service}/{key}" for key in keys},
         "present": run.keys_in(KeyState.PRESENT, keys),
         "written": run.keys_in(KeyState.WRITTEN, keys),
@@ -258,32 +280,72 @@ def _abort(service: str, keys: list[str], run: SyncRun) -> OperationRefused:
     )
 
 
+def _held_at_confirm(context: Any) -> frozenset[str]:
+    """The guards that hold when the run is confirmed: ``lease_consumed`` is read from the
+    lease the pipeline handed over, and holds only for a lease the machine reads as consumed."""
+    lease = getattr(context, "plan_lease", None)
+    consumed = lease is not None and lease.state is PlanState.CONSUMED
+    return frozenset({"lease_consumed"} if consumed else ())
+
+
+def _lease_data(context: Any) -> dict[str, str]:
+    lease = getattr(context, "plan_lease", None)
+    return {} if lease is None else {"id": lease.id, "state": str(lease.state)}
+
+
 async def handle_secrets_sync(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Write each supplied value whose key is absent; keep what is stored; return no value.
 
-    The pipeline runs a ``Confirm.PLAN`` handler only after it consumed the plan lease
-    (ARBORA-OPS-R901), so the ``confirm`` edge holds ``lease_consumed``.
+    The pipeline runs a ``Confirm.PLAN`` handler after it consumed the plan lease
+    (ARBORA-OPS-R901) and hands that lease to the context; the ``confirm`` edge holds
+    ``lease_consumed`` only when the lease is there and consumed. The finished or aborted
+    run is stored as data and read back by its run id (``secrets.sync_run``).
     """
     service: str = params["service"]
     keys: list[str] = list(params["env_keys"])
     supplied: Mapping[str, str] = params.get("values") or {}
     run = SyncRun(RunState.PREVIEWED, {})
-    run.fire(RunEvent.CONFIRM, frozenset({"lease_consumed"}))
+    try:
+        run.fire(RunEvent.CONFIRM, _held_at_confirm(context))
+    except SecretsSyncTransitionIllegal as refused:
+        raise OperationRefused(
+            "PLAN_NOT_CONSUMED", {"reason": "the confirmed plan lease is not consumed"}
+        ) from refused
+    run_id = context.plan_lease.id
     for key in keys:
         run.outcomes[key] = await _settle(
             context, f"{service}/{key}", supplied.get(key)
         )
         if run.outcomes[key] is KeyState.FAILED:
-            raise _abort(service, keys, run)
+            refusal = _abort(service, keys, run)
+            await store_run(context, run_id, service, run)
+            raise refusal
     clean = KeyState.FAILED not in run.outcomes.values()
     run.fire(RunEvent.FINISH, frozenset({"no_key_failed"} if clean else ()))
-    return _result(service, keys, run)
+    await store_run(context, run_id, service, run)
+    return _result(service, keys, run, run_id)
+
+
+async def handle_secrets_sync_run(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """The stored record of one run, by the run id its result named."""
+    return await read_run(context, params["run_id"])
 
 
 def operations() -> tuple[OpSpec, ...]:
     return (
+        build_read_op(
+            op_id="secrets.sync_run",
+            summary="Read back the stored record of one secrets.sync run by its run id",
+            examples=("show the secrets sync run for this plan",),
+            params=SecretsSyncRunParams,
+            result=SecretsSyncRunResult,
+            handler="arbora.api.ops.secrets_sync.handle_secrets_sync_run",
+            scope=SCOPE,
+        ),
         OpSpec(
             id=OP_ID,
             verb=Verb.ACT,
@@ -306,4 +368,10 @@ def operations() -> tuple[OpSpec, ...]:
 
 specs = operations
 
-__all__ = ["handle_secrets_sync", "operations", "specs", "transition"]
+__all__ = [
+    "handle_secrets_sync",
+    "handle_secrets_sync_run",
+    "operations",
+    "specs",
+    "transition",
+]

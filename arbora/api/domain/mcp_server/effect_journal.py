@@ -194,6 +194,17 @@ class EgEffectJournal:
         )
         return EffectReservation(reference, ReservationState.ACQUIRED)
 
+    async def recorded(self, key: str) -> OpResult | OpError | None:
+        """The outcome stored under ``key``, or ``None`` when none was completed; reserves nothing."""
+        client, claims = await self._items()
+        with client_scope(client, dict(claims)):
+            item = await client.work_items.get(
+                tenant=str(claims["tenant"]), work_item_id=effect_work_item_id(key)
+            )
+        if not item or str(item.get("status")) not in _TERMINAL:
+            return None
+        return _decode_outcome((item.get("metadata") or {}).get("outcome"))
+
     async def _existing(
         self, client: Any, tenant: str, item_id: str, binding: str
     ) -> EffectReservation:

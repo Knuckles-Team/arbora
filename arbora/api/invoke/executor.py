@@ -13,6 +13,7 @@ from importlib import import_module
 from types import MappingProxyType
 from typing import Any, Protocol
 
+from arbora.api.invoke.plan import PlanLease
 from arbora.api.invoke.steps import (
     FORBIDDEN_OWNER,
     RequestCaller,
@@ -73,6 +74,9 @@ class ExecutionContext:
     # The request-envelope fields the operation declares (``OpSpec.envelope``), separated
     # from the params before the plan was hashed; never part of the intent.
     envelope: Mapping[str, Any] = MappingProxyType({})
+    # The consumed plan lease a ``Confirm.PLAN`` handler runs under (its id and machine
+    # state), read after the pipeline consumed it; ``None`` for any call without a plan.
+    plan_lease: PlanLease | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "services", MappingProxyType(dict(self.services)))
