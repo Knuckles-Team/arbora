@@ -92,6 +92,7 @@ def _router(engine: Engine) -> OrchestratorA2ARouter:
     )
 
 
+@pytest.mark.spec("ARBORA-A2A-R002")
 @pytest.mark.spec("ARBORA-A2A-R023")
 def test_task_routes_through_a2a_route_decision() -> None:
     engine = Engine({"graph:known": {"model_profile_ref": "p", "task_class": "c"}})

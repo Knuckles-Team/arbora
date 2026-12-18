@@ -621,7 +621,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T349 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
 - [ ] T350 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
 - [ ] T351 [US1] ARBORA-FLEET-R126 Sensitive capabilities, operator choice and declared environment prefixes. Size: M, 1 PR, 4 hours.
-- [ ] T620 [US1] ARBORA-FLEET-R129 `secrets.sync` composes `secrets.get` and `secrets.set`, writes only missing keys and returns no value. Size: M, 1 PR, 4 hours.
+- [ ] T620 [US1] ARBORA-FLEET-R129 The operation `secrets.sync` composes `secrets.get` and `secrets.set`, writes only missing keys and returns no value. Size: M, 1 PR, 4 hours.
 - [ ] T352 [US1] ARBORA-FLEET-R127 A case is served exactly when it can run. Size: M, 1 PR.
 - [ ] T353 [US1] ARBORA-FLEET-R128 Every agent has a use case and every use case names existing agents. Size: S, 1 PR.
 
@@ -635,3 +635,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9102 [US1] ARBORA-FLEET-R127.1 Name the reconcile function and the serving edges of a use-case prompt. Size: S, 1 PR, 3 hours.
 - [ ] T9103 [US1] ARBORA-FLEET-R127.2 Replace the two admission readers with one projection. Size: M, 1 PR, 4 hours.
 - [ ] T9104 [US1] ARBORA-FLEET-R102.1 Merge the three list-changed trackers into one ledger. Size: M, 1 PR, 4 hours.
+- [ ] T9105 [US1] ARBORA-FLEET-R130 Drop or map the manifest actions the installed client does not serve. Size: S, 1 PR, 4 hours.
+- [ ] T9106 [US1] ARBORA-FLEET-R131 Re-anchor the city coverage fixture on classes the installed engine serves. Size: S, 1 PR, 4 hours.
+- [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.
+- [ ] T9108 [US1] ARBORA-FLEET-R133 Restore the three wire invariants the pin cutover removed as tests on the 3.3.6 path. Size: S, 1 PR, 4 hours.
+- [ ] T9109 [US1] ARBORA-FLEET-R134 Remove the pin-lag markers for capabilities the pinned engine serves. Size: S, 1 PR, 4 hours.

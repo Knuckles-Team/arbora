@@ -32,6 +32,7 @@ def _call_context() -> Any:
     return SimpleNamespace(surface="http", caller=SimpleNamespace(request_id="req-9"))
 
 
+@pytest.mark.spec("ARBORA-FLEET-R133")
 @pytest.mark.spec("ARBORA-OPS-R052.5")
 async def test_the_port_writes_and_reads_the_engine_operator_chain(
     monkeypatch: pytest.MonkeyPatch,

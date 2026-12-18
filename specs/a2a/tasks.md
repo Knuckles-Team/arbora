@@ -93,3 +93,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T085 ARBORA-A2A-R001.2.1 Durable event cursor and run-event publisher
 - [ ] T087 ARBORA-A2A-R001.2.2.1 A reclaimed run acts as its owner through the delegation claim
 - [x] T091 ARBORA-A2A-R001.3.1 Fork a conversation from an earlier own user turn
+- [ ] T092 [US1] ARBORA-A2A-R001.4.1 Stream task events on the served A2A route. Size: S, 1 PR, 4 hours.

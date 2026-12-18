@@ -24,6 +24,7 @@ from tests.test_agents_run_end_to_end import FakeEngine
 TASK = "a2a-" + "c" * 64
 
 
+@pytest.mark.spec("ARBORA-FLEET-R133")
 @pytest.mark.spec("ARBORA-A2A-R001.2.2")
 def test_a_first_run_records_one_agent_run_delegation() -> None:
     store = DelegationStore()
