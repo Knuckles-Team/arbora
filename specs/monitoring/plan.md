@@ -18,7 +18,7 @@ Ingest decision: push is primary because it is fast, and pull is the safety net 
 - **Project Type**: library and service (served operations, standing jobs and package data).
 - **Performance Goals**: a stored event reaches a case in under 5 seconds; a storage fault reaches a page in under 5 minutes.
 - **Constraints**: no incident state in arbora; no write outside a governed action; no host name in public files.
-- **Scale/Scope**: 256 alerts per request, 20 queries per case, 10 pages per tenant per hour.
+- **Scale/Scope**: 256 alerts per request, 20 queries per case, and the engine knob `alert.tenant_pages_per_hour` for pages.
 
 ## Constitution Check
 
@@ -32,7 +32,7 @@ Ingest decision: push is primary because it is fast, and pull is the safety net 
 
 ```
 specs/monitoring/                  (new)
-arbora/monitoring/                 (new: intake, reconcile, heartbeat, cases, dispatch, evidence, remediation, heal, verify, escalation, outcome, coverage, hostcheck, targets, schedules, review, signals)
+arbora/monitoring/                 (new: intake, reconcile, heartbeat, cases, dispatch, evidence, redact, remediation, heal, verify, escalation, outcome, coverage, hostcheck, targets, schedules, review, signals)
 arbora/gateway/fleet_events.py     (edit: new fields and lifecycle sources)
 arbora/observability/gateway_metrics.py (edit: three series)
 tests/monitoring/                  (new)
@@ -48,7 +48,7 @@ Unknowns and their resolutions are in [research.md](research.md): the ingest mod
 - **Cohesion:** one package `arbora/monitoring` holds the loop; the door edit stays in `fleet_events.py`.
 - **Dependency direction:** `arbora/monitoring` imports the fleet call helper and the record helper; nothing imports it except the host composition and the task worker.
 - **Interface depth:** each module holds one public function; the seams are the two contracts.
-- **Coverage:** the table is data in `arbora/monitoring/coverage.json` (`ARBORA-MONITORING-R014`). The rules live in the private rules repository and name a playbook id. The first set covers runtime, hosts, development and release, and evolution.
+- **Coverage:** the table is data in `arbora/monitoring/coverage.json` (`ARBORA-MONITORING-R014`). The rules live in the alert rules repository and name a playbook id; the table holds no policy. The first set covers runtime, hosts, development and release, and evolution.
 - **State:** the heartbeat machine only; everything else is engine state.
 - **Special cases:** an engine without the triage-case methods refuses `UNAVAILABLE` and the pull job keeps the events; a connector that is not served raises a degraded event.
 - **Environment:** the receiver token resolves through `FLEET_EVENTS_TOKEN_REF`; the schedules need `schedules.create` served.

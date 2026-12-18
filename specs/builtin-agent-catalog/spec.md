@@ -172,4 +172,4 @@ served writes.
 | FR-005 | `ARBORA-BUILTIN-R005` | Phase 1 | T-009, T-010 | |
 | FR-006 | `ARBORA-BUILTIN-R082` | Phase 1 | T-012, T-013 | |
 | FR-007 | `ARBORA-BUILTIN-R083` | Phase 1 | T-014, T-015 | |
-| FR-008 | `ARBORA-BUILTIN-R084` | Phase 1 | T-015, T-016 | |
+| FR-008 | `ARBORA-BUILTIN-R084` | Phase 1 | T-015, T-016, T-017 | |

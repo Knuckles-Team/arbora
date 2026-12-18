@@ -13,20 +13,24 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 - `ARBORA-BUILTIN-R001` to `ARBORA-BUILTIN-R005` — the built-in agent catalog this loop extends (`ARBORA-MONITORING-R007`, `ARBORA-MONITORING-R014`).
 - `MEDULLA-DECISION-ENGINE-R704` — playbook triage, evaluate-only; heal execution is the known gap (`ARBORA-MONITORING-R006`, `ARBORA-MONITORING-R009`).
 - `ARBORA-HOST-R033` — create-if-absent records (`ARBORA-MONITORING-R001`, `ARBORA-MONITORING-R012`).
-- Live finding of 2026-12-18: the earlier webhook relay called two retired tool names and no agent started; this is why `ARBORA-MONITORING-R001` is a hard cutover and `ARBORA-MONITORING-R003` and `ARBORA-MONITORING-R004` exist.
+- Live finding of an earlier outage: the webhook relay called two retired tool names and no agent started; this is why `ARBORA-MONITORING-R001` is a hard cutover and `ARBORA-MONITORING-R003`, `ARBORA-MONITORING-R004` and `ARBORA-MONITORING-R030` exist.
+- `PIPE-ALERT-RULES-R003.1` — the critical page route `owner-pager` and the 2 minute promise (`ARBORA-MONITORING-R005`, `ARBORA-MONITORING-R011`).
+- `MEDULLA-DECISION-ENGINE-R911.1` to `R911.5` and `R704.12` to `R704.16` — the case machine, the outcome record and the heal declaration (`ARBORA-MONITORING-R006`, `ARBORA-MONITORING-R010`, `ARBORA-MONITORING-R012`).
+- `CONN-LGTM-MCP-TELEMETRY-R008`, `R014`, `R015`, `R018` — the silence guard and the verify method (`ARBORA-MONITORING-R026`, `ARBORA-MONITORING-R033`).
+- `CONN-CONTAINER-MANAGER-MCP-R030` to `R035` — the restart, status, undo and rerun tools (`ARBORA-MONITORING-R021`, `ARBORA-MONITORING-R023`).
 
 ## Assumptions
 
 - A-1 Status: resolved-by-fact `arbora/gateway/fleet_events.py:1` Decision: extend the existing door; no second receiver.
 - A-2 Status: decided D-1 Decision: push is primary, pull is the safety net, and the heartbeat makes silence an event.
-- A-3 Status: decided D-2 Decision: a restart of the engine store is never auto-approved, because a cold start takes about 20 minutes; the closed low-risk list holds four classes only.
+- A-3 Status: decided D-2 Decision: a restart of the engine store is never auto-approved, because a cold start is long under load. The inventory marks the target class `engine_store`, and it never auto-approves. The closed low-risk list holds four classes only.
 - A-4 Status: resolved-by-fact `ARBORA-OPS-R069` Decision: the case machine and dedupe live in medulla; arbora drives them through served methods.
 
 ## Gap sweep
 
 - crud: `ARBORA-MONITORING-R001` creates events, `ARBORA-MONITORING-R012` creates outcomes; both are create-only records.
 - consumers: `ARBORA-MONITORING-R007` consumes events; `ARBORA-MONITORING-R017` and `ARBORA-MONITORING-R019` consume outcomes.
-- config: `ARBORA-MONITORING-R001` token reference and `ARBORA-MONITORING-R013` schedule cadence; the page limits are constants in `ARBORA-MONITORING-R011`.
+- config: `ARBORA-MONITORING-R001` token reference and `ARBORA-MONITORING-R013` schedule cadence; the page limits are engine knobs read by `ARBORA-MONITORING-R011`.
 - docs: `ARBORA-MONITORING-R013` is named in the use-case page for the standing job; `quickstart.md` shows the loop.
 - observability: `ARBORA-MONITORING-R015` exports the three signals; every transition is a trace event of the engine.
 - security-privacy: `ARBORA-MONITORING-R001` token boundary and `ARBORA-MONITORING-R002` no raw retention; coverage data holds no host names (`ARBORA-MONITORING-R014`).
@@ -37,7 +41,9 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 ## Contradictions
 
 - same-repo: none — `ARBORA-OPS-R069` says `fleet_events.py` stays observation only; `ARBORA-MONITORING-R002` adds fields and decides no state.
-- cross-repo-index: C-1 the `AlertCase` rows in medulla are written by another lane; ids pending. Resolution: decided D-3, the seam is named in `contracts/medulla-alert-case.md` without child ids until medulla lands them.
+- cross-repo-index: C-1 the `AlertCase` rows in medulla landed on their branch as `MEDULLA-DECISION-ENGINE-R911.1` to `R911.5`. Resolution: decided D-3, the seam names them in `contracts/medulla-alert-case.md`.
+- governed door: C-3 the rows `MEDULLA-ORCH-VOCAB-R821` and `ARBORA-OPS-R997` are parked on the governed actions branch. Resolution: decided D-5, a `Cross-repo:` sentence and the refusal `GOVERNED_DOOR_UNAVAILABLE` (`ARBORA-MONITORING-R034`).
+- page timing: C-4 the level 2 page at 60 minutes met the cap of one page per 60 minutes. Resolution: decided D-6, the page window is half open and runs per path (`ARBORA-MONITORING-R011`); the engine counts it per path.
 - constitution: none — additive package; no admission decision narrows.
 - ecosystem-boundaries: none — facts and case records stay in medulla, queries in the connector, harness in-run work in meristem.
 - builtin counts: C-2 `ARBORA-BUILTIN-R001` states five tier-1 agents; `ARBORA-BUILTIN-R082` adds a sixth. Resolution: decided D-4, row R001 is corrected in place to say the tier-1 count is six and the total is 18.
@@ -46,7 +52,8 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 
 - Poll only. Rejected: a 5 minute floor on latency for a storage fault.
 - Webhook only. Rejected: it failed silently when the relay called retired tools.
-- Auto-restart the engine store. Rejected: a 20 minute cold start under load can exceed the startup budget.
+- Page through the loop only. Rejected: a faulted engine cannot page; the critical page goes through `owner-pager` and arbora notifies from its own state (`ARBORA-MONITORING-R030`).
+- Auto-restart the engine store. Rejected: a cold start under load can exceed the startup budget.
 - Keep the case machine in arbora. Rejected: `ARBORA-OPS-R069` and the engine own incident state.
 - A second receiver beside the first. Rejected: hard cutover, no legacy support.
 
@@ -54,4 +61,5 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 
 - Author: the arbora lane of the native monitoring program
 - Reviewer: pending an independent `spec-red-team` pass by the orchestrator
-- R-1: the Depends clause of `ARBORA-MONITORING-R009` names `ARBORA-OPS-R901` because the governed-action rows are parked. Closed by: `ARBORA-MONITORING-R009`.
+- R-1: the Depends clause of `ARBORA-MONITORING-R009` names `ARBORA-OPS-R901` because the governed-action rows are parked. Closed by: `ARBORA-MONITORING-R034`.
+- R-2: the red-team review found 10 blockers and the fixes are the rows `ARBORA-MONITORING-R030` to `R036` and the edits of `R001` to `R029`. Closed by: `ARBORA-MONITORING-R030`.

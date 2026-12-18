@@ -1,13 +1,18 @@
 # Telemetry query seam
 
-Seam between `ARBORA-MONITORING` and the lgtm connector. Owner rows: `CONN-LGTM-MCP-CONNECTOR-CONTENT-R001` in the connector repository (the telemetry spec `CONN-LGTM-MCP-TELEMETRY` adds the query rows; ids pending) and `ARBORA-MONITORING-R008` in this repository.
+Seam between `ARBORA-MONITORING` and the lgtm connector. Owner rows: `CONN-LGTM-MCP-TELEMETRY-R001` to `CONN-LGTM-MCP-TELEMETRY-R018` in the connector repository and `ARBORA-MONITORING-R008` in this repository.
 
-Provider: lgtm-mcp CONN-LGTM-MCP-CONNECTOR-CONTENT-R001
+Provider: lgtm-mcp CONN-LGTM-MCP-TELEMETRY-R018
+Provider: lgtm-mcp CONN-LGTM-MCP-TELEMETRY-R008
+Provider: lgtm-mcp CONN-LGTM-MCP-TELEMETRY-R014
+Provider: lgtm-mcp CONN-LGTM-MCP-TELEMETRY-R015
 Consumer: arbora ARBORA-MONITORING-R008
+Consumer: arbora ARBORA-MONITORING-R026
+Consumer: arbora ARBORA-MONITORING-R033
 
 ## Wire shape
 
-Arbora calls the connector through `fleet.call`. The alert read is `lgtm_get_alerts`. The bound query tools take a query text, a window of at most 6 hours and a limit of at most 2000 lines or 5000 samples. A result carries the digest of its body. The verify method takes the alert fingerprint, a post-check query and a window of at least 60 seconds. It answers `clear`, `not_clear` or `unknown`; only `clear` resolves a case (`ARBORA-MONITORING-R026`).
+Arbora calls the connector through `fleet.call`. The alert read is `lgtm_get_alerts`. The typed tools are `lgtm_metrics` (methods `query`, `range`, `alert_history`, `verify`), `lgtm_logs`, `lgtm_traces`, `lgtm_rules`, `lgtm_alertmanager` (methods `status`, `receivers`, `evidence`, `create_silence`, `acknowledge`, `unsilence`, `propose_receiver`, `heartbeat`) and `lgtm_grafana` (methods `create_annotation`, `list_annotations`). Arbora bounds are a window of at most 6 hours and a limit of at most 2000 lines or 5000 samples, and these are tighter than the connector bounds. A result carries the digest of its body. The method `verify` takes `query`, `window_secs`, `comparison`, `threshold`, `for_secs` and the alert `fingerprint`. It answers `pass` or `fail` with `alert_state` and `evidence`. Only `pass` with `alert_state` `absent` resolves a case (`ARBORA-MONITORING-R026`). The silence methods refuse with `SILENCE_PROTECTED`, `SILENCE_CASE_UNKNOWN` and `SILENCE_BOUND_EXCEEDED`, and arbora keeps those codes (`ARBORA-MONITORING-R033`).
 
 ## Refusal codes
 
