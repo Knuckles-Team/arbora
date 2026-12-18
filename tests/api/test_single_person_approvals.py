@@ -44,11 +44,26 @@ class Graph:
                 params["properties_msgpack"], raw=False
             )
             return True
+        if method == "BatchUpdate":
+            return self.batch_update(
+                msgpack.unpackb(params["operations_msgpack"], raw=False)
+            )
         if method == "GetNodePropertiesBatch":
             return [[i, self.nodes.get(i)] for i in params["node_ids"]]
         if method == "ApprovalGateResolve":
             return self.resolve(params["request"]["operation"])
         raise AssertionError(method)
+
+    def batch_update(self, operations: list[dict[str, Any]]) -> dict[str, Any]:
+        """One transaction: a node that exists refuses the whole batch."""
+        self.batches = getattr(self, "batches", 0) + 1
+        ids = [op["id"] for op in operations]
+        if len(set(ids)) != len(ids) or any(i in self.nodes for i in ids):
+            raise RuntimeError("CONFLICT")
+        for op in operations:
+            assert op["op"] == "add_node"
+            self.nodes[op["id"]] = dict(op["properties"])
+        return {"errors": []}
 
     def resolve(self, op_id: str) -> dict[str, Any]:
         rules = [
