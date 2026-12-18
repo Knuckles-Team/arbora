@@ -1004,3 +1004,16 @@ class DeferredFleetCatalogReader:
                 {"reason": "catalog warming", "retry_after_s": FLEET_RETRY_AFTER_S},
             )
         return await self._reader.generation_status()
+
+    async def fetch_receipt(self) -> ReconciliationReceipt | None:
+        """The engine's reconciliation receipt, or ``None`` until the authority installs."""
+        if self._reader is None:
+            return None
+        return await self._reader.fetch_receipt()
+
+    async def active_generation(self) -> CatalogGeneration | None:
+        """The generation the published catalog was read at, or ``None`` while warming."""
+        if self._reader is None:
+            return None
+        published = self._reader.published
+        return None if published is None else published.generation

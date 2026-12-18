@@ -858,7 +858,11 @@ def _build_server(
 
     register_agent_surface(
         mcp,
-        deployed_surface(get_registry(), clock_ms=lambda: int(time.time() * 1000)),
+        deployed_surface(
+            get_registry(),
+            clock_ms=lambda: int(time.time() * 1000),
+            catalog=host.fleet.catalog_reader,
+        ),
     )
 
     @mcp.custom_route("/search", methods=["POST"])

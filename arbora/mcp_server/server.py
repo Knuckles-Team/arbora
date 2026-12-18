@@ -602,9 +602,7 @@ def mcp_server(
 
     validate_startup(args, host_context.config)
     _register_semantic_content(mcp)
-    from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
-
-    fleet_catalog_reader = DeferredFleetCatalogReader()
+    fleet_catalog_reader = host_context.fleet.catalog_reader
 
     # Apply the middleware stack assembled by the factory.
     for middleware in middlewares:
