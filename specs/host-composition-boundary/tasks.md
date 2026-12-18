@@ -219,7 +219,7 @@
   - Limits: `token_ceiling` 1000 to 10000000 with the workspace default 200000; one reservation per run; the engine round trip has a 5 s deadline.
   - Observability: counter `arbora_spend_reservations_total{result}` and trace event `spend_reserved` with the cell id and amount, never a credential.
   - Security: scope `capacity:lease` as the verified caller; the cell key holds the workstream key of the caller tenant only, so a foreign tenant cell reads as unset.
-  - Out of scope: the cap arithmetic, pricing and settlement (the engine), the stop at the ceiling (MERISTEM-HARNESS-CYCLE-R103.3) and raising a cap (ARBORA-OPS-R918.8).
+  - Out of scope: the cap arithmetic, pricing and settlement (the engine), the stop at the ceiling (MERISTEM-HARNESS-CYCLE-R103.3) and raising a cap (ARBORA-OPS-R918.11).
   - Accept: `uv run pytest tests/api/test_run_capacity_served.py -k test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9008 [US1] ARBORA-HOST-R031.3 A run that writes in a checkout holds the exclusive checkout lease.

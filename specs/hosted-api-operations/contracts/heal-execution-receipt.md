@@ -2,14 +2,14 @@
 
 Seam between `ARBORA` and the repositories named below. The medulla side of the seam is `decision-engine/contracts/arbora-heal-execution-receipt.md` in the medulla repository; this file is the arbora side and holds no second definition of the engine behaviour.
 
-Provider: arbora ARBORA-OPS-R070.1
-Provider: arbora ARBORA-OPS-R070.2
+Provider: arbora ARBORA-OPS-R070.8
+Provider: arbora ARBORA-OPS-R070.9
 Consumer: medulla MEDULLA-DECISION-ENGINE-R704.8
 
 ## Wire shape
 
-- `ARBORA-OPS-R070.1`: `receipt.confirm` (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.IDENTITY_CHAIN`) answers `ConfirmationReceipt`; `receipt.get` (verb ask, effect READ) answers `{state, receipt?}`. Wire change: yes (two operations).
-- `ARBORA-OPS-R070.2`: operation `operations.effects.get` (verb ask, effect READ, scope `kg:read`). Wire change: yes (one operation).
+- `ARBORA-OPS-R070.8`: `receipt.confirm` (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.IDENTITY_CHAIN`) answers `ConfirmationReceipt`; `receipt.get` (verb ask, effect READ) answers `{state, receipt?}`. Wire change: yes (two operations).
+- `ARBORA-OPS-R070.9`: operation `operations.effects.get` (verb ask, effect READ, scope `kg:read`). Wire change: yes (one operation).
 
 ## Refusal codes
 
@@ -21,8 +21,8 @@ Consumer: medulla MEDULLA-DECISION-ENGINE-R704.8
 
 ## Authoritative types
 
-- `ARBORA-OPS-R070.1`: `ConfirmationReceipt` (frozen: `receipt_id: str`, `operation: str`, `params_digest: str`, `run_id: str`, `step_id: str`, `approver: str`, `decided_at_ms: int`, `state: Literal["issued","spent","expired"]`); `ConfirmParams` (`operation`, `params_digest`, `run_id`, `step_id`); `GetParams` (same four fields).
-- `ARBORA-OPS-R070.2`: `OpSpec.heal_effect: Literal["recoverable","irreversible"] = "irreversible"`; `EffectsParams` (`operation_ids: list[str]`); answer `{effects: dict[str, Literal["recoverable","irreversible"]]}`.
+- `ARBORA-OPS-R070.8`: `ConfirmationReceipt` (frozen: `receipt_id: str`, `operation: str`, `params_digest: str`, `run_id: str`, `step_id: str`, `approver: str`, `decided_at_ms: int`, `state: Literal["issued","spent","expired"]`); `ConfirmParams` (`operation`, `params_digest`, `run_id`, `step_id`); `GetParams` (same four fields).
+- `ARBORA-OPS-R070.9`: `OpSpec.heal_effect: Literal["recoverable","irreversible"] = "irreversible"`; `EffectsParams` (`operation_ids: list[str]`); answer `{effects: dict[str, Literal["recoverable","irreversible"]]}`.
 
 ## Test vectors
 

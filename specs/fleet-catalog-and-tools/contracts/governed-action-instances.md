@@ -6,19 +6,19 @@ Provider: medulla MEDULLA-ORCH-VOCAB-R821
 Provider: medulla MEDULLA-ORCH-VOCAB-R821.14
 Provider: medulla MEDULLA-ORCH-VOCAB-R821.10
 Provider: medulla MEDULLA-ORCH-VOCAB-R821.3
-Consumer: arbora ARBORA-FLEET-R100.1
-Consumer: arbora ARBORA-FLEET-R101
-Consumer: arbora ARBORA-FLEET-R101.1
-Consumer: arbora ARBORA-FLEET-R101.2
-Consumer: arbora ARBORA-FLEET-R129
-Consumer: arbora ARBORA-FLEET-R129.1
+Consumer: arbora ARBORA-FLEET-R100.3
+Consumer: arbora ARBORA-FLEET-R135
+Consumer: arbora ARBORA-FLEET-R135.1
+Consumer: arbora ARBORA-FLEET-R135.2
+Consumer: arbora ARBORA-FLEET-R136
+Consumer: arbora ARBORA-FLEET-R136.1
 
 ## Wire shape
 
-- `ARBORA-FLEET-R100.1`: uses the three governed methods of the engine; params of `usecase.install`: `{usecase_id, version, covers: [{kind, bound_digest}]}`. Wire change: no.
-- `ARBORA-FLEET-R101.1`: declaration params of the engine declaration kind; Wire change: no.
-- `ARBORA-FLEET-R101.2`: operation `fleet.pack.admit` params `{pack_id, version, digest, parent_action_id?}`; answer `{action_id, state, imported}`. Wire change: yes (the old admit params map to these; no alias is kept).
-- `ARBORA-FLEET-R129.1`: operation `tenant.provision` params `{tenant, packs}`; the engine governed methods. Wire change: yes (new operation).
+- `ARBORA-FLEET-R100.3`: uses the three governed methods of the engine; params of `usecase.install`: `{usecase_id, version, covers: [{kind, bound_digest}]}`. Wire change: no.
+- `ARBORA-FLEET-R135.1`: declaration params of the engine declaration kind; Wire change: no.
+- `ARBORA-FLEET-R135.2`: operation `fleet.pack.admit` params `{pack_id, version, digest, parent_action_id?}`; answer `{action_id, state, imported}`. Wire change: yes (the old admit params map to these; no alias is kept).
+- `ARBORA-FLEET-R136.1`: operation `tenant.provision` params `{tenant, packs}`; the engine governed methods. Wire change: yes (new operation).
 
 ## Refusal codes
 
@@ -32,10 +32,10 @@ Consumer: arbora ARBORA-FLEET-R129.1
 
 ## Authoritative types
 
-- `ARBORA-FLEET-R100.1`: `propose_install(context, usecase_id: str, version: str, packs: list[PackRef]) -> InstallProposal` with `PackRef` (`pack_id: str`, `version: str`, `digest: str`) and `InstallProposal` (`parent_action_id: str`, `child_action_ids: list[str]`).
-- `ARBORA-FLEET-R101.1`: `ensure_kinds(context) -> list[str]` returning the kinds it proposed; declaration JSON keys are the fields of `GovernedActionKindDecl` (`kind`, `owner`, `effect_class`, `approver_rule`, `approver_scopes`, `pending_ttl_s`, `execute_deadline_s`, `revocable`, `self_approval`, `by_reference`).
-- `ARBORA-FLEET-R101.2`: `admit_pack(context, pack: PackRef, parent_action_id: str | None) -> AdmissionResult` with `AdmissionResult` (`action_id: str`, `state: str`, `imported: bool`).
-- `ARBORA-FLEET-R129.1`: `propose_tenant(context, tenant: str, packs: list[PackRef]) -> InstallProposal`.
+- `ARBORA-FLEET-R100.3`: `propose_install(context, usecase_id: str, version: str, packs: list[PackRef]) -> InstallProposal` with `PackRef` (`pack_id: str`, `version: str`, `digest: str`) and `InstallProposal` (`parent_action_id: str`, `child_action_ids: list[str]`).
+- `ARBORA-FLEET-R135.1`: `ensure_kinds(context) -> list[str]` returning the kinds it proposed; declaration JSON keys are the fields of `GovernedActionKindDecl` (`kind`, `owner`, `effect_class`, `approver_rule`, `approver_scopes`, `pending_ttl_s`, `execute_deadline_s`, `revocable`, `self_approval`, `by_reference`).
+- `ARBORA-FLEET-R135.2`: `admit_pack(context, pack: PackRef, parent_action_id: str | None) -> AdmissionResult` with `AdmissionResult` (`action_id: str`, `state: str`, `imported: bool`).
+- `ARBORA-FLEET-R136.1`: `propose_tenant(context, tenant: str, packs: list[PackRef]) -> InstallProposal`.
 
 ## Test vectors
 

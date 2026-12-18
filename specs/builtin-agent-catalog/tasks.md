@@ -17,7 +17,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T010 [US2] ARBORA-BUILTIN-R005 Prove the served read: registry declaration, tier filter, params refusal.
 - [ ] T011 [US1] ARBORA-BUILTIN-R001 Run the focused pytest set, the pre-commit files run and the spec hook; fix every finding.
 - [ ] T012 [US1] ARBORA-BUILTIN-R001 Land: topic branch in the dedicated worktree, explicit-path commits with `Spec:` trailers, push, open the PR.
-- [ ] T9005 [US1] ARBORA-BUILTIN-R020 The network designer is a built-in agent that reads the design record and proposes approvals.
+- [ ] T9005 [US1] ARBORA-BUILTIN-R085 The network designer is a built-in agent that reads the design record and proposes approvals.
   - Files: `arbora/builtin_agents/catalog.json`, new: `arbora/prompts/builtin-network-designer.json`, `tests/builtin_agents/test_catalog.py`.
   - Types: one `BuiltinAgentSpec` entry with the existing fields (`agent_id`, `tier`, `role`, `mission`, `prompt_document`, `capability_requirements`, `triggers`, `guardrails`, `directory_evidence`); no new type.
   - Wire: n/a: the entry is catalog data read by the existing list operation. Wire change: no.
@@ -29,6 +29,6 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Limits: the catalog holds 18 agents and 20 template seeds after this row; `mission` at most 500 characters; at most 8 capability requirements.
   - Observability: the existing `builtin_agents_loaded` log line reports the count 18.
   - Security: the agent runs under the caller scope; it holds no scope of its own and the approvals it proposes need the approver role of the plan class; every graph read is tenant-scoped.
-  - Out of scope: the design computation (the medulla network design spec), the approval operations (ARBORA-OPS-R995) and the connector tools that train or deploy a network.
+  - Out of scope: the design computation (the medulla network design spec), the approval operations (ARBORA-OPS-R943) and the connector tools that train or deploy a network.
   - Accept: `uv run pytest tests/builtin_agents/test_catalog.py -k test_the_network_designer_is_a_valid_tier_two_agent_with_a_served_prompt`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows

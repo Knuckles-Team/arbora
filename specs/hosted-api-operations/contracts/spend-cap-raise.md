@@ -4,11 +4,11 @@ Seam between `ARBORA` and the repositories named below. The medulla side of the 
 
 Provider: medulla MEDULLA-DURABLE-KERNEL-R867.1
 Provider: medulla MEDULLA-DURABLE-KERNEL-R867.1.4
-Consumer: arbora ARBORA-OPS-R918.8
+Consumer: arbora ARBORA-OPS-R918.11
 
 ## Wire shape
 
-- `ARBORA-OPS-R918.8`: operation `spend.cap.raise` (verb manage, effect WRITE, `Confirm.PLAN`, scope `capacity:admin` for the executing call, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`) forwarding `UpdateCapacityCell`. Wire change: yes (one operation).
+- `ARBORA-OPS-R918.11`: operation `spend.cap.raise` (verb manage, effect WRITE, `Confirm.PLAN`, scope `capacity:admin` for the executing call, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`) forwarding `UpdateCapacityCell`. Wire change: yes (one operation).
 
 ## Refusal codes
 
@@ -18,7 +18,7 @@ Consumer: arbora ARBORA-OPS-R918.8
 
 ## Authoritative types
 
-- `ARBORA-OPS-R918.8`: `SpendCapRaiseParams` (`workstream_key: str`, `new_capacity_tokens: int`, `reason: str`); answer `{cell_id: str, capacity: int, verdict: str}`.
+- `ARBORA-OPS-R918.11`: `SpendCapRaiseParams` (`workstream_key: str`, `new_capacity_tokens: int`, `reason: str`); answer `{cell_id: str, capacity: int, verdict: str}`.
 
 ## Test vectors
 

@@ -5,11 +5,11 @@ Seam between `ARBORA` and the repositories named below. The medulla side of the 
 Provider: medulla MEDULLA-CQ-NETWORK-R001.1
 Provider: medulla MEDULLA-CQ-NETWORK-R001.3
 Provider: overstory OVERSTORY-DECIDE-R012.1
-Consumer: arbora ARBORA-OPS-R995
+Consumer: arbora ARBORA-OPS-R943
 
 ## Wire shape
 
-- `ARBORA-OPS-R995`: `network.design.get` (verb ask, scope `reasoning:run`); the two approvals (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`). Wire change: yes (three operations).
+- `ARBORA-OPS-R943`: `network.design.get` (verb ask, scope `reasoning:run`); the two approvals (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`). Wire change: yes (three operations).
 
 ## Refusal codes
 
@@ -20,7 +20,7 @@ Consumer: arbora ARBORA-OPS-R995
 
 ## Authoritative types
 
-- `ARBORA-OPS-R995`: `DesignGetParams` (`machine: str`); `DesignApproveParams` (`record_id: str`, `candidate_digest: str`); `DeployApproveParams` (`record_id: str`, `artifact_digest: str`, `machine: str`); the read answer is the engine body.
+- `ARBORA-OPS-R943`: `DesignGetParams` (`machine: str`); `DesignApproveParams` (`record_id: str`, `candidate_digest: str`); `DeployApproveParams` (`record_id: str`, `artifact_digest: str`, `machine: str`); the read answer is the engine body.
 
 ## Test vectors
 

@@ -2,12 +2,12 @@
 
 Seam between `ARBORA` and the repositories named below. The medulla side of the seam is `orchestration-vocabulary/contracts/governed-actions.md` in the medulla repository; this file is the arbora side and holds no second definition of the engine behaviour.
 
-Provider: arbora ARBORA-OPS-R918.9
+Provider: arbora ARBORA-OPS-R918.12
 Consumer: medulla MEDULLA-ORCH-VOCAB-R821.13
 
 ## Wire shape
 
-- `ARBORA-OPS-R918.9`: operation `approvals.reauth` (verb act, effect WRITE, scope `identity:reauth`); the decide request gains the optional field `evidence`. Wire change: yes (one operation and one additive field).
+- `ARBORA-OPS-R918.12`: operation `approvals.reauth` (verb act, effect WRITE, scope `identity:reauth`); the decide request gains the optional field `evidence`. Wire change: yes (one operation and one additive field).
 
 ## Refusal codes
 
@@ -16,7 +16,7 @@ Consumer: medulla MEDULLA-ORCH-VOCAB-R821.13
 
 ## Authoritative types
 
-- `ARBORA-OPS-R918.9`: `ReauthEvidence` (frozen: `human: bool`, `delegated: bool`, `second_factor: bool`, `age_s: int`, `evidence_digest: str`); `build_evidence(session) -> ReauthEvidence`.
+- `ARBORA-OPS-R918.12`: `ReauthEvidence` (frozen: `human: bool`, `delegated: bool`, `second_factor: bool`, `age_s: int`, `evidence_digest: str`); `build_evidence(session) -> ReauthEvidence`.
 
 ## Test vectors
 
