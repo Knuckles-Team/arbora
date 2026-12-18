@@ -60,7 +60,8 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 ## Review
 
 - Author: the arbora lane of the native monitoring program
-- Reviewer: pending an independent `spec-red-team` pass by the orchestrator
+- Reviewer: independent spec red-team, 2026-12-18 (approved conditional on the landing order below)
+- Landing order after the 3.3.6 cut: medulla first, then scion-sdk (after release/0.18.0), then the connectors and pipelines, then arbora. The gate resolves medulla rows from the medulla main branch, so the rows `MEDULLA-DECISION-ENGINE-R704.13` and `MEDULLA-DECISION-ENGINE-R704.16` cited by `ARBORA-MONITORING-R027` become active rows only after medulla lands.
 - R-1: the Depends clause of `ARBORA-MONITORING-R009` names `ARBORA-OPS-R901` because the governed-action rows are parked. Closed by: `ARBORA-MONITORING-R034`.
 - R-2: the red-team review found 10 blockers and the fixes are the rows `ARBORA-MONITORING-R030` to `R036` and the edits of `R001` to `R029`. Closed by: `ARBORA-MONITORING-R030`.
 - R-3: the second review found that the notice paths depend on the engine (AR-N1) and that the case verifier port had no provider (AR-N2). Closed by: `ARBORA-MONITORING-R005`, `ARBORA-MONITORING-R030` and `ARBORA-MONITORING-R033`.

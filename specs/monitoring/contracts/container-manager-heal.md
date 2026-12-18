@@ -6,6 +6,7 @@ Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R030
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R033
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R035
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R036
+Provider: medulla MEDULLA-DECISION-ENGINE-R704.16
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R032
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R034
 Consumer: arbora ARBORA-MONITORING-R021
