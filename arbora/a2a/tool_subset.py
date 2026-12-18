@@ -23,6 +23,7 @@ __all__ = [
     "with_tool_subset",
 ]
 
+
 def with_tool_subset(plan: Any, subset: Sequence[str]) -> Any:
     """``plan`` with ``harness.action_space['tool_subset']`` set to ``subset``."""
     if not subset:

@@ -126,6 +126,7 @@ def _env(
         "_published_schema",
         lambda _c: lambda _t, q: {"component_id": f"decide.schema.{q}"},
     )
+
     def decide(params: dict[str, Any], who: str) -> Any:
         request = params["request"]
         if request["question"]["kind"] == "autonomy_verdict":
