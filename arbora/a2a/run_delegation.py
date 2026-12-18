@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from arbora.core.a2a_errors import A2ADelegationUnavailable
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
 
 #: The service-only host scope that lets a host act under an engine delegation
@@ -57,6 +58,23 @@ IdentitySender = Callable[[Mapping[str, Any]], Awaitable[Any]]
 #: when the engine answers ``DELEGATION_UNKNOWN`` (a foreign tenant answers the same).
 DelegationStateReader = Callable[[str], Awaitable[Mapping[str, Any] | None]]
 _OWNER_NAMESPACE = "a2a-owner"
+
+
+#: The engine refusals that mean the verified caller may not record a delegation.
+_RECORD_REFUSALS = frozenset(
+    {
+        "IDENTITY_NOT_AUTHORIZED",
+        "IDENTITY_NOT_INITIALIZED",
+        "IDENTITY_INVALID",
+        "ACCESS_DENIED",
+    }
+)
+
+
+def _refusal_reason(error: BaseException) -> str | None:
+    """The closed code of an engine refusal to record a delegation, else ``None``."""
+    code = str(getattr(error, "code", "") or "")
+    return code if code in _RECORD_REFUSALS else None
 
 
 class RunDelegationRefused(Exception):
@@ -196,6 +214,23 @@ class EngineRunDelegations:
         if not operations:
             raise ValueError("an agent-run delegation names at least one operation")
         delegation_id = run_delegation_id(task_id)
+        try:
+            await self._record(delegation_id, tenant, principal, run_id, operations)
+        except Exception as error:
+            code = _refusal_reason(error)
+            if code is None:
+                raise
+            raise A2ADelegationUnavailable(code) from None
+        return delegation_id
+
+    async def _record(
+        self,
+        delegation_id: str,
+        tenant: str,
+        principal: str,
+        run_id: str,
+        operations: Sequence[str],
+    ) -> None:
         await self._send(
             {
                 "family": "delegation",
@@ -214,7 +249,6 @@ class EngineRunDelegations:
                 },
             }
         )
-        return delegation_id
 
 
 def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender:

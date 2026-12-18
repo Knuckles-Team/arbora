@@ -28,7 +28,7 @@ from arbora.api.domain.a2a.tool_action_admission import (
     ConfirmRefusal,
 )
 from arbora.api.http.auth import HTTPAuthenticationError
-from arbora.core.a2a_errors import A2AIdempotencyConflict
+from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
 
@@ -444,6 +444,15 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
         # code and a fixed reason, never caller input.
         unavailable = error.arbora_code == "UNAVAILABLE"
         return _error(request_id, -32015, str(error), 503 if unavailable else 422)
+    if isinstance(error, A2ADelegationUnavailable):
+        # ARBORA-A2A-R001.2.2: the engine would not record the run's delegation.
+        return _error(
+            request_id,
+            -32019,
+            "DELEGATION_UNAVAILABLE",
+            403,
+            {"reason": error.reason},
+        )
     if isinstance(error, FilePartRefused):
         # ARBORA-A2A-R001.5: a closed reason, never caller input.
         return _error(
@@ -648,6 +657,7 @@ async def _unary_request(
         ConfirmRefusal,
         ConfirmationKindInvalid,
         A2AContextUnavailable,
+        A2ADelegationUnavailable,
         A2ATerminalEventUnavailable,
         A2AIdempotencyConflict,
         A2AAssemblyUnavailable,

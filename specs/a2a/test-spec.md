@@ -101,7 +101,7 @@ The served confirm fixture rejects missing, unknown and mixed confirmation_kind 
 
 - `ARBORA-A2A-R001.2`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-A2A-R001.2.2.1`: `tests/a2a/test_checkpoint_resume_served.py` reclaims a run and asserts the resumed run's session sends the claim's `delegation_id`, refuses a host without `identity:delegate` and a release without the claim, and that a first run sends none; `tests/security/test_session_delegation_claim.py` asserts the envelope shape.
-- `ARBORA-A2A-R001.2.2`: `tests/a2a/test_checkpoint_resume_served.py` interrupts a run, reclaims it on a restarted host and resubscribes (no repeated step, gap-free cursor), and fails a run whose delegation was revoked with a final `failed` frame. `tests/a2a/test_agent_run_delegation_served.py` covers the one `agent_run` delegation record.
+- `ARBORA-A2A-R001.2.2`: `tests/a2a/test_checkpoint_resume_served.py` interrupts a run, reclaims it on a restarted host and resubscribes (no repeated step, gap-free cursor), and fails a run whose delegation was revoked with a final `failed` frame. `tests/a2a/test_agent_run_delegation_served.py` covers the one `agent_run` delegation record and the coded `DELEGATION_UNAVAILABLE` refusal of an engine that will not record it.
 - `ARBORA-A2A-R001.2.1`: `tests/a2a/test_event_log.py` covers the sequence fence with two writers, replay from a cursor, the gap refusal and the redaction.
 
 ## Verified caller and shared invocation acceptance

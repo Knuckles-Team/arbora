@@ -58,3 +58,68 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
     assert record["operations"] == ["agent:helper"] and record["tool"] == ""
     assert record["tenant"] == "tenant:one" and record["principal"] == "person:one"
     assert record["expires_at"] == int(now * 1000) + int(_RUN_LEASE_SECONDS * 3000)
+
+
+class _Refusal(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+@pytest.mark.parametrize(
+    "code",
+    [
+        "IDENTITY_NOT_AUTHORIZED",
+        "IDENTITY_NOT_INITIALIZED",
+        "IDENTITY_INVALID",
+        "ACCESS_DENIED",
+    ],
+)
+def test_an_engine_refusal_to_record_is_a_coded_refusal_not_a_server_error(
+    code: str,
+) -> None:
+    from arbora.a2a.application import _application_error
+    from arbora.core.a2a_errors import A2ADelegationUnavailable
+
+    async def send(_op: object) -> object:
+        raise _Refusal(code)
+
+    recorder = EngineRunDelegations(
+        send, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+    )
+    with pytest.raises(A2ADelegationUnavailable) as raised:
+        asyncio.run(
+            recorder.record(
+                tenant="t",
+                principal="p",
+                task_id=TASK,
+                run_id=TASK,
+                operations=("agent:helper",),
+            )
+        )
+    assert raised.value.reason == code
+    response = _application_error("1", raised.value)
+    assert response.status_code == 403
+    assert b"DELEGATION_UNAVAILABLE" in response.body
+    assert code.encode() in response.body
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+def test_any_other_failure_to_record_still_raises() -> None:
+    async def send(_op: object) -> object:
+        raise RuntimeError("engine down")
+
+    recorder = EngineRunDelegations(
+        send, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+    )
+    with pytest.raises(RuntimeError):
+        asyncio.run(
+            recorder.record(
+                tenant="t",
+                principal="p",
+                task_id=TASK,
+                run_id=TASK,
+                operations=("agent:helper",),
+            )
+        )
