@@ -7,7 +7,7 @@ Owner: arbora. Cross-repo IDs: `MEDULLA-DECISION-ENGINE-R704` (playbook triage a
 Component: Native monitoring loop
 Part: arbora.host — Host Composition
 
-Cross-repo: `MEDULLA-ORCH-VOCAB-R821` and `ARBORA-OPS-R997` (the governed action door, parked on the governed actions branch), `PIPE-ALERT-RULES-R003.1` (the critical page route).
+Cross-repo: `MEDULLA-ORCH-VOCAB-R821` and `ARBORA-OPS-R997` (the governed action door, parked on the governed actions branch), `PIPE-ALERT-RULES-R003.1` (which severities escalate) and `PIPE-ALERT-RULES-R003.6` (the dead-man notice).
 
 Depends-on: `ARBORA-OPS-R069` (no local incident authority), `ARBORA-OPS-R022.2.6` (schedules), `ARBORA-A2A-R013` (push delivery), `ARBORA-BUILTIN-R001` (built-in agents).
 
@@ -37,7 +37,7 @@ An operator wants to know within 15 minutes when alerts can no longer reach arbo
 
 **Acceptance Scenarios**:
 
-1. **Given** the heartbeat stops, **When** two intervals pass, **Then** `MONITORING_BLIND` is raised 10 to 15 minutes after the last beat and the owner is notified without the alert manager.
+1. **Given** the heartbeat stops, **When** two intervals pass, **Then** `MONITORING_BLIND` is raised 10 to 15 minutes after the last beat and the owner is notified through arbora's messaging, and with arbora down the dead-man notifier reports it.
 2. **Given** the engine reports a storage fault, **When** the metrics store scrapes arbora, **Then** `arbora_engine_fault` reads 1.
 
 ### User Story 3 - An agent investigates with cited evidence (Priority: P1)
@@ -58,15 +58,18 @@ An operator wants every remediation approved, except a small declared list of lo
 1. **Given** a proposed restart of the engine store, **When** no human has approved, **Then** nothing runs.
 2. **Given** a playbook on the closed low-risk list with three verified successes, **When** it is proposed, **Then** it starts at once.
 
-### User Story 5 - The owner is paged once per root cause (Priority: P2)
+### User Story 5 - The owner hears only what an agent escalates, as a question (Priority: P2)
 
-An operator wants a page within 2 minutes of a critical alert, one page per cause on each path, an escalation path and a learned outcome.
+An operator wants an agent to filter alerts first, and to be asked once per root cause: what happened, what is proposed, yes or no. A critical alert is decided or escalated within 5 minutes and a warning within 15 minutes, and a dead-man notice says when the triage path itself is down.
 
 **Acceptance Scenarios**:
 
-1. **Given** a critical alert fires, **When** 2 minutes pass, **Then** the owner is paged through the receiver `owner-pager`, even with the engine down.
-2. **Given** three alerts share one root cause, **When** they arrive within an hour, **Then** one page is sent on each path.
-3. **Given** a warning that nobody acknowledges, **When** 15 minutes pass, **Then** level 1 pages the owner, and at 60 minutes level 2 pages on the second path and no further page follows.
+1. **Given** a noisy alert, **When** the agent decides `drop` or `merge`, **Then** nothing is sent to the owner chat and the digest lists it.
+2. **Given** a critical alert that no agent decides on, **When** 5 minutes pass, **Then** the owner receives an escalation marked `untriaged`; for a warning the time is 15 minutes.
+3. **Given** an escalation with a proposed action, **When** the owner replies yes from the linked chat identity within 30 minutes, **Then** that one plan is approved once and a follow-up reports the outcome and how to undo it.
+4. **Given** a reply from another sender, an expired or replayed yes, or an ambiguous reply, **When** it arrives, **Then** it is refused, audited where relevant, and the owner is asked again.
+5. **Given** the owner replies no, **When** it arrives, **Then** nothing runs and the case stays open with the owner.
+6. **Given** arbora, the engine, the alert manager or the messaging send is down, **When** the dead-man window passes, **Then** one notice says the triage path is down since a time with N alerts pending, and nothing else bypasses the agent.
 
 ### User Story 6 - The loop runs on its own and improves itself (Priority: P2)
 
@@ -79,8 +82,9 @@ An operator wants the loop to run without prompts, to cover runtime, hosts, deve
 
 ### Edge Cases
 
-- The alert manager is down: the heartbeat goes `Blind` and the owner is notified by the second path.
-- The engine is down: arbora tries one best-effort notice per fault interval; the guaranteed page is `owner-pager` (`ARBORA-MONITORING-R030`).
+- The alert manager is down: the heartbeat goes `Blind`, and the dead-man notifier tells the owner (`ARBORA-MONITORING-R041`).
+- The engine is down: no agent can filter, arbora sends nothing of its own, and the dead-man notice tells the owner the triage path is down (`ARBORA-MONITORING-R030`).
+- A reply that cannot be mapped to exactly one pending plan is refused and the owner is asked again (`ARBORA-MONITORING-R040`).
 - The governed door is not served: no write runs and the case escalates (`ARBORA-MONITORING-R034`).
 - The telemetry connector is not served: the reconcile job raises a degraded event and the case escalates with that reason.
 - The engine lacks the triage-case methods: admission refuses `UNAVAILABLE` and the pull job keeps the events.
@@ -92,13 +96,13 @@ An operator wants the loop to run without prompts, to cover runtime, hosts, deve
 - **FR-002**: Fleet events carry a fingerprint, a playbook, an affected resource and a cause hint. Rows: `ARBORA-MONITORING-R002`.
 - **FR-003**: A five-minute standing job reconciles the alert list with the stored events. Rows: `ARBORA-MONITORING-R003`.
 - **FR-004**: A missing heartbeat from the alert manager is itself an event. Rows: `ARBORA-MONITORING-R004`.
-- **FR-005**: Arbora sends best-effort convenience notices through two paths that need the engine; the guaranteed page is the alert manager receiver `owner-pager`. Rows: `ARBORA-MONITORING-R005`.
+- **FR-005**: Arbora tells the owner only through its own messaging, and only what the agent escalates. Rows: `ARBORA-MONITORING-R005`.
 - **FR-006**: A stored event is admitted to the medulla triage case; arbora decides no case state. Rows: `ARBORA-MONITORING-R006`.
 - **FR-007**: A durable task leases the alert-triage agent for each open case. Rows: `ARBORA-MONITORING-R007`.
 - **FR-008**: Evidence comes from bounded connector queries and every claim cites its query. Rows: `ARBORA-MONITORING-R008`.
 - **FR-009**: A remediation write exists only as a governed action. Rows: `ARBORA-MONITORING-R009`.
 - **FR-010**: Arbora starts a heal without approval only when the engine answers that the declared low-risk playbook is eligible for the resolved target. Rows: `ARBORA-MONITORING-R010`.
-- **FR-011**: Arbora sends loop notifications by level and never pages twice for one root cause on one path. Rows: `ARBORA-MONITORING-R011`.
+- **FR-011**: Arbora sends escalation reminders by level and never escalates twice for one root cause on one level. Rows: `ARBORA-MONITORING-R011`.
 - **FR-012**: A closed case yields one outcome that the engine writes; arbora requests it and writes no record. Rows: `ARBORA-MONITORING-R012`.
 - **FR-013**: A five-minute standing schedule runs the reconcile job. Rows: `ARBORA-MONITORING-R013`.
 - **FR-014**: Coverage of the whole lifecycle is data that maps each playbook to its domain. Rows: `ARBORA-MONITORING-R014`.
@@ -117,20 +121,26 @@ An operator wants the loop to run without prompts, to cover runtime, hosts, deve
 - **FR-027**: A heal rolls back only when its playbook declares it reversible. Rows: `ARBORA-MONITORING-R027`.
 - **FR-028**: A weekly standing schedule runs the quality review. Rows: `ARBORA-MONITORING-R028`.
 - **FR-029**: A daily standing schedule sends the digest. Rows: `ARBORA-MONITORING-R029`.
-- **FR-030**: When the engine is unavailable, arbora tries one best-effort notice per fault interval. Rows: `ARBORA-MONITORING-R030`.
+- **FR-030**: When the engine is unavailable, arbora reports the fault in its heartbeat and the dead-man notifier tells the owner. Rows: `ARBORA-MONITORING-R030`.
 - **FR-031**: A heal target resolves from the inventory and never from alert labels alone. Rows: `ARBORA-MONITORING-R031`.
-- **FR-032**: Evidence and notices are redacted, and pages carry citations only. Rows: `ARBORA-MONITORING-R032`.
+- **FR-032**: Evidence and notices are redacted, and escalations carry the agent summary and citations only. Rows: `ARBORA-MONITORING-R032`.
 - **FR-033**: Arbora silences and acknowledges only through the connector guard. Rows: `ARBORA-MONITORING-R033`.
 - **FR-034**: A missing governed door escalates the case with a named refusal. Rows: `ARBORA-MONITORING-R034`.
 - **FR-035**: A refired alert reopens the resolved case, within the engine reopen bound, or starts a new one, as the engine decides. Rows: `ARBORA-MONITORING-R035`.
 - **FR-036**: A paused, overdue or missing schedule is a blind-class event. Rows: `ARBORA-MONITORING-R036`.
+- **FR-0037**: An agent decides every alert before anything reaches the owner. Rows: `ARBORA-MONITORING-R037`.
+- **FR-0038**: Triage has a deadline, and a missed deadline escalates the case marked untriaged. Rows: `ARBORA-MONITORING-R038`.
+- **FR-0039**: An escalation is a question the owner can answer: what happened, what is proposed, yes or no. Rows: `ARBORA-MONITORING-R039`.
+- **FR-0040**: A Yes is the owner's approval of exactly one plan, once, within 30 minutes, from the owner's chat identity only. Rows: `ARBORA-MONITORING-R040`.
+- **FR-0041**: One dead-man notice is the only message that bypasses the agent, and it says the triage path is down. Rows: `ARBORA-MONITORING-R041`.
+- **FR-0042**: After an action runs, a follow-up reports the outcome and how to undo it; the undo needs its own Yes. Rows: `ARBORA-MONITORING-R042`.
 
 ## Success Criteria
 
-- **SC-001**: A latched engine storage fault reaches a stored event inside 1 minute of the alert. The owner is paged inside 2 minutes of the alert firing through the alert manager receiver `owner-pager`, which holds this promise with arbora and the engine down; arbora's own notices are best effort. Rows: `ARBORA-MONITORING-R001`, `ARBORA-MONITORING-R011`.
-- **SC-002**: One root cause produces at most one page per path per 60 minutes. Rows: `ARBORA-MONITORING-R011`.
+- **SC-001**: A latched engine storage fault reaches a stored event inside 1 minute of the alert. The owner hears of a critical alert within 5 minutes through arbora's messaging, decided or untriaged, and with the triage path down the dead-man notice arrives within 15 minutes. Rows: `ARBORA-MONITORING-R001`, `ARBORA-MONITORING-R038`, `ARBORA-MONITORING-R041`.
+- **SC-002**: One root cause produces at most one escalation message per level per 60 minutes. Rows: `ARBORA-MONITORING-R011`.
 - **SC-003**: No write reaches a host or workload without an approved governed action, except the closed low-risk list. Rows: `ARBORA-MONITORING-R009`, `ARBORA-MONITORING-R010`.
-- **SC-004**: While arbora runs, a silent alert path is reported within 15 minutes of the last beat; with arbora down, the external dead-man of the pager path reports it. Rows: `ARBORA-MONITORING-R004`, `ARBORA-MONITORING-R005`, `ARBORA-MONITORING-R036`.
+- **SC-004**: While arbora runs, a silent alert path is reported within 15 minutes of the last beat; with arbora down, the dead-man notifier reports it. Rows: `ARBORA-MONITORING-R004`, `ARBORA-MONITORING-R041`, `ARBORA-MONITORING-R036`.
 
 ## Assumptions
 
@@ -178,3 +188,9 @@ An operator wants the loop to run without prompts, to cover runtime, hosts, deve
 | FR-034 | `ARBORA-MONITORING-R034` | Phase 1 | T-111, T-112 | |
 | FR-035 | `ARBORA-MONITORING-R035` | Phase 1 | T-113, T-114, T-118 | |
 | FR-036 | `ARBORA-MONITORING-R036` | Phase 1 | T-115, T-116, T-117 | |
+| FR-0037 | `ARBORA-MONITORING-R037` | Phase 1 | T-119, T-120, T-121, T-122 | |
+| FR-0038 | `ARBORA-MONITORING-R038` | Phase 1 | T-123, T-124, T-125, T-126 | |
+| FR-0039 | `ARBORA-MONITORING-R039` | Phase 1 | T-127, T-128 | |
+| FR-0040 | `ARBORA-MONITORING-R040` | Phase 1 | T-129, T-130, T-131, T-132, T-133, T-134, T-135, T-136 | |
+| FR-0041 | `ARBORA-MONITORING-R041` | Phase 1 | T-137, T-138, T-139 | |
+| FR-0042 | `ARBORA-MONITORING-R042` | Phase 1 | T-140, T-141, T-142 | |

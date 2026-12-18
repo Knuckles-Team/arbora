@@ -1,6 +1,6 @@
 # ARBORA-MONITORING — Research
 
-Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the readiness record for rows `ARBORA-MONITORING-R001` to `ARBORA-MONITORING-R029`.
+Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the readiness record for rows `ARBORA-MONITORING-R001` to `ARBORA-MONITORING-R042`.
 
 ## Grounding
 
@@ -14,7 +14,8 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 - `MEDULLA-DECISION-ENGINE-R704` — playbook triage, evaluate-only; heal execution is the known gap (`ARBORA-MONITORING-R006`, `ARBORA-MONITORING-R009`).
 - `ARBORA-HOST-R033` — create-if-absent records (`ARBORA-MONITORING-R001`, `ARBORA-MONITORING-R012`).
 - Live finding of an earlier outage: the webhook relay called two retired tool names and no agent started; this is why `ARBORA-MONITORING-R001` is a hard cutover and `ARBORA-MONITORING-R003`, `ARBORA-MONITORING-R004` and `ARBORA-MONITORING-R030` exist.
-- `PIPE-ALERT-RULES-R003.1` — the critical page route `owner-pager` and the 2 minute promise (`ARBORA-MONITORING-R005`, `ARBORA-MONITORING-R011`).
+- `PIPE-ALERT-RULES-R003.1` and `R003.6` — which severities escalate, and the dead-man notice (`ARBORA-MONITORING-R005`, `ARBORA-MONITORING-R011`, `ARBORA-MONITORING-R041`).
+- Owner ruling 12-18: the owner hears alerts through arbora's own messaging, never straight from the alert manager, and an agent filters first. This replaces the earlier ruling for a direct alert manager page route and a hard cutover to it. Rows `ARBORA-MONITORING-R037` to `R042` follow it. The one direct message is the dead-man notice, a component outside arbora that says the triage path is down; it keeps the owner reachable when the filter itself fails, with fewer parts than a second alert receiver.
 - `MEDULLA-DECISION-ENGINE-R911.1` to `R911.5` and `R704.12` to `R704.16` — the case machine, the outcome record and the heal declaration (`ARBORA-MONITORING-R006`, `ARBORA-MONITORING-R010`, `ARBORA-MONITORING-R012`).
 - `CONN-LGTM-MCP-TELEMETRY-R008`, `R014`, `R015`, `R018` — the silence guard and the verify method (`ARBORA-MONITORING-R026`, `ARBORA-MONITORING-R033`).
 - `CONN-CONTAINER-MANAGER-MCP-R030` to `R035` — the restart, status, undo and rerun tools (`ARBORA-MONITORING-R021`, `ARBORA-MONITORING-R023`).
@@ -52,7 +53,8 @@ Governing spec: [spec.md](spec.md). Phase 0 unknowns, their resolutions, and the
 
 - Poll only. Rejected: a 5 minute floor on latency for a storage fault.
 - Webhook only. Rejected: it failed silently when the relay called retired tools.
-- Page through the loop only. Rejected: a faulted engine cannot page; the critical page goes through `owner-pager`, and arbora's own notices are best effort and need the engine (`ARBORA-MONITORING-R030`).
+- Page through an alert manager receiver that bypasses the agent. Rejected by the owner: no raw alert reaches the chat; one dead-man notice covers a down triage path (`ARBORA-MONITORING-R041`), and the triage deadline covers a slow agent (`ARBORA-MONITORING-R038`).
+- Forward every alert text and fall back to a direct send. Rejected: that is raw alert traffic with no filter.
 - Auto-restart the engine store. Rejected: a cold start under load can exceed the startup budget.
 - Keep the case machine in arbora. Rejected: `ARBORA-OPS-R069` and the engine own incident state.
 - A second receiver beside the first. Rejected: hard cutover, no legacy support.

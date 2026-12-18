@@ -4,7 +4,7 @@ Governing spec: [spec.md](spec.md). Rows: [requirements.md](requirements.md).
 
 ## Summary
 
-This design names one interface per seam and one package. The loop reuses four live owners. The fleet events door (`arbora/gateway/fleet_events.py`) ingests and stores events. The engine owns the case machine, dedupe and incident state (`ARBORA-OPS-R069`). The A2A push queue and the messaging intake notify. The host scheduler runs three standing jobs. New code is one package, `arbora/monitoring/`, plus two edits (`fleet_events.py`, `gateway_metrics.py`).
+This design names one interface per seam and one package. The loop reuses four live owners. The fleet events door (`arbora/gateway/fleet_events.py`) ingests and stores events. The engine owns the case machine, dedupe and incident state (`ARBORA-OPS-R069`). Arbora's messaging sends the owner only agent escalations and their follow-ups; one dead-man notice outside arbora covers a down triage path. The host scheduler runs three standing jobs. New code is one package, `arbora/monitoring/`, plus two edits (`fleet_events.py`, `gateway_metrics.py`).
 
 Ingest decision: push is primary because it is fast, and pull is the safety net because push failed silently before. Both write one event per fingerprint, so a replay is harmless. The heartbeat turns silence into an event.
 
