@@ -186,12 +186,14 @@ As an operator, I run a stored process workflow through one served operation. A 
 - **FR-013**: The activity stream is served from run-trace provenance; arbora invents no activity. Rows: `ARBORA-OPS-R916`.
 - **FR-014**: The task operations a client calls answer closed, published types, so client types are generated and never hand-written. Rows: `ARBORA-OPS-R989`, `ARBORA-OPS-R989.1`, `ARBORA-OPS-R989.2`, `ARBORA-OPS-R989.3`.
 - **FR-015**: A person reads one activity feed of their own tasks and elevations and may register devices that a task state change wakes. Rows: `ARBORA-OPS-R990`, `ARBORA-OPS-R990.1`, `ARBORA-OPS-R990.2`, `ARBORA-OPS-R990.3`.
+- **FR-016**: Every governed action is served through one door over medulla's record, with no second approval store, machine or code family in arbora. Rows: `ARBORA-OPS-R997`, `ARBORA-OPS-R997.1`, `ARBORA-OPS-R997.2`, `ARBORA-OPS-R997.3`, `ARBORA-OPS-R997.4`, `ARBORA-OPS-R997.5`, `ARBORA-OPS-R997.6`.
 
 ## Success Criteria
 
 - **SC-001**: One operation returns identical allow and deny codes on MCP and HTTP. Rows: `ARBORA-OPS-R009`.
 - **SC-002**: A run driven by the artifact graph over MCP ends with one pull-request request and no write under `specs/`. Rows: `ARBORA-OPS-R896.6`.
 - **SC-003**: A delivery journey over MCP ends merged with zero merge calls by the platform principal. Rows: `ARBORA-OPS-R896.13`.
+- **SC-004**: A plan, a connector effect and a work-kind registration each run once, after a distinct approval, through one record. Rows: `ARBORA-OPS-R997.2`, `ARBORA-OPS-R997.4`, `ARBORA-OPS-R997.6`.
 
 ## Assumptions
 

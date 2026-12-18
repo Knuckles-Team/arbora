@@ -641,3 +641,10 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.
 - [ ] T9108 [US1] ARBORA-OPS-R993 Give the confirmation receipt one transition function. Size: S, 1 PR, 3 hours.
 - [ ] T9109 [US1] ARBORA-OPS-R993.1 Replace the approval item literal with one machine. Size: S, 1 PR, 3 hours.
+- [ ] T9110 [US1] ARBORA-OPS-R997 One door over medulla's governed action record (rollup). Size: S, 1 PR, 1 hour.
+- [ ] T9111 [US1] ARBORA-OPS-R997.1 Serve the governed.* operations and delete the approvals.* operations. Size: M, 1 PR, 12 hours.
+- [ ] T9112 [US1] ARBORA-OPS-R997.2 One record for the plan lease, item and receipt, and delete the three machines. Size: L, 2 PRs, 18 hours.
+- [ ] T9113 [US1] ARBORA-OPS-R997.3 Approval rules become kind declarations; the seed machine is deleted. Size: M, 1 PR, 8 hours.
+- [ ] T9114 [US1] ARBORA-OPS-R997.4 The connector approval port answers from the governed action. Size: S, 1 PR, 6 hours.
+- [ ] T9115 [US1] ARBORA-OPS-R997.5 Declare secrets.sync, use-case approval, server and pack admission, mass withdrawal, deploy apply and tenant provision as kinds. Size: L, 2 PRs, 16 hours.
+- [ ] T9116 [US1] ARBORA-OPS-R997.6 Register arbora's twelve kinds and each pack's kinds by reference. Size: M, 1 PR, 6 hours.

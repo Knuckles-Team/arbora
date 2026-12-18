@@ -1317,3 +1317,4 @@ Decisions. Arbora forwards RDF bodies as text with their media type, because a p
 - The engine methods and the SDK codec are served and proved by `ARBORA-OPS-R988.1` to `R988.4` and `R988.6`. Contract: `contracts/document-intelligence-ops.md`.
 - `ARBORA-OPS-R989` to `ARBORA-OPS-R989.3` provide the typed task operations that the phone client calls; scion-sdk generates the client types from the published schemas. Contract: `contracts/agent-task-types.md`.
 - `ARBORA-OPS-R990` to `ARBORA-OPS-R990.3` provide the activity feed and push registration that the phone client reads. Contract: `contracts/activity-feed-and-push.md`.
+- `ARBORA-OPS-R997.1` to `ARBORA-OPS-R997.6` consume the governed action record and its three methods that `MEDULLA-ORCH-VOCAB-R821.4` provides. Contract: `contracts/medulla-governed-actions.md`. `ARBORA-OPS-R997.4` consumes the connector approval port of `SCION-CONNECTOR-CONTROL-R948.1`.

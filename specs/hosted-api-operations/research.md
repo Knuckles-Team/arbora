@@ -55,6 +55,7 @@ Decisions and rejected options.
 - Client consumer: the phone app reads these results tolerantly until types are published (`UNDERSTORY-DOOR-R001.2`). Its Activity tab polls two reads to find changes (`UNDERSTORY-SURFACES-R007`).
 - Activity: the tenant run-trace stream `fleet.city.activity` lives in `arbora/api/ops/activity.py:153` (`ARBORA-OPS-R916`). `arbora/api/ops/access_service.py:95` reads elevations. The task store is `arbora/a2a/service.py:353`.
 - Per-principal record: `arbora/api/ops/preferences.py:25` keeps one engine KV record per principal (`ARBORA-OPS-R024.7`, `ARBORA-OPS-R847`). Rows `ARBORA-OPS-R990.1` and `ARBORA-OPS-R990.2` reuse that pattern.
+- Governed action cutover: rows `ARBORA-OPS-R997` to `ARBORA-OPS-R997.6`. Plan lease `arbora/api/invoke/plan.py:186` (issue and consume) and `arbora/api/invoke/pipeline.py:556` (`_confirmation_gate`), rows `ARBORA-OPS-R901`, `ARBORA-OPS-R918.1` to `ARBORA-OPS-R918.9`, `ARBORA-OPS-R992` to `ARBORA-OPS-R993.1`, `ARBORA-FLEET-R100.1`, `ARBORA-FLEET-R101.2`, `ARBORA-FLEET-R129.1`. Medulla owner rows: `MEDULLA-ORCH-VOCAB-R821`, `MEDULLA-UNIFIED-DATA-PLANE-R766.1`.
 
 ## Assumptions
 
@@ -108,6 +109,11 @@ Decisions and rejected options.
 - D-8: A row that refuses only an outage or identity code writes `Refuses: none.` and names the code in its outcome or failure-mode cells.
 - D-9: Historical trace IDs stay as provenance. The rows bind no seam to them, so no contract needs them.
 - D-10: A row may name an engine refusal code that `ENGINE_ERRORS` does not yet list. The owning change registers the code before the row is built.
+- D-11: The approver rule, expiry and roles of a plan come from the kind declaration in the engine, not from a node arbora edits (R997.3). The engine decision capability of R918.2 answers from the declaration.
+- D-12: Plan confirmation is a record with rule `proposer_confirm` for plain plans (R997.2). The plan lease is already an engine record, so the write count is the same.
+- D-13: The approval-state-machines work (R992 to R993.2) is not built and is not built as specified. Its machines become the one record, so five machines are not written and then deleted.
+- D-14: The single-operator rule of R918.9 is a declared `self_approval` of two kinds, with its evidence supplied by arbora and decided by the engine guard.
+- D-15: A server admission is bound to a digest, so a changed definition matches no `Applied` action and the server is pending again with no revoke step.
 
 ## Alternatives
 
@@ -115,6 +121,9 @@ Decisions and rejected options.
 - A new `tasks.*` operation family with typed results. Rejected: the existing task operations already serve the record. Typing their results breaks no reader.
 - A stored activity log appended on every change. Rejected: both sources are already recorded, so a second log would be a copy.
 - An engine-owned push subscription table. Rejected: the per-principal KV record already serves this shape (`ARBORA-OPS-R024.7`).
+- Keep the plan lease, receipt and item as three machines and add a fourth for kinds. Rejected: each holds one fact of one action, and a change would touch four stores.
+- Build the R992 to R993.2 machines first and migrate them later. Rejected: they are planned and unbuilt; building them costs the hours that the record costs, and then deletes them.
+- Let arbora hold the record and medulla only the kind registry. Rejected: the routing standard gives records and the transition function to medulla, and arbora would keep a second store.
 
 ## Row and code differences
 
