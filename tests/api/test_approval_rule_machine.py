@@ -183,3 +183,28 @@ async def test_one_of_two_concurrent_writers_wins(
     held = dict(node, rule_state="OperatorRule")
     stale = admin._store_rule(ctx, rule_node_id("t1", KIND), held, R.OPERATOR_RULE, {"x": 1})
     assert await _code(stale) == "REVISION_CONFLICT"
+
+
+@pytest.mark.asyncio
+async def test_a_rule_node_without_a_stored_state_is_refused_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph = Graph()
+    node = rule_node_id("t1", KIND)
+    graph.nodes[node] = {
+        "type": "ApprovalRule",
+        "tenant": "t1",
+        "approvalActionKind": KIND,
+        "approvalRequiredRole": "ops",
+    }
+    ctx = _admin(monkeypatch, graph, ("operator",))
+    refusal = admin.handle_rule_set(ctx, SET, None)  # type: ignore[arg-type]
+    assert await _code(refusal) == "APPROVAL_RULE_STATE_INVALID"
+    assert "rule_state" not in graph.nodes[node]
+    # The seed stops on it, loudly, and writes nothing over it.
+    operations = list(get_registry())
+    seeded_id, seeded = default_rules("t1", operations)[0]
+    graph.nodes[seeded_id] = {k: v for k, v in seeded.items() if k != "rule_state"}
+    stopped = await seed_default_rules(graph.send, "t1", operations)
+    assert stopped["seeded"] is False and stopped["retry"] is True
+    assert "rule_state" not in graph.nodes[seeded_id]

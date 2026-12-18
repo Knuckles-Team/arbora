@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import ApprovalRefused, checked_approval_ref
+from arbora.api.invoke.request_binding import bind_request
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
 from arbora.api.registry import (
@@ -694,19 +695,22 @@ async def _forward(
     gateway: Any, context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     approval_ref = await _approval_ref(context, params, op)
-    result = await gateway.call(
-        context.caller,
-        params["server"],
-        params["tool"],
-        params["arguments"],
-        expected_effect=op.effect,
-        service_identity=context.service_identity,
-        owner=context.owner,
-        owner_ref=getattr(context, "owner_ref", None),
-        fleet_decision=context.fleet_decision,
-        registry_digest=context.registry_digest,
-        approval_ref=approval_ref,
-    )
+    # The effect approval verifier reads the serving tenant from this verified request,
+    # never from the proof a caller presents (ARBORA-OPS-R993.2).
+    with bind_request(context):
+        result = await gateway.call(
+            context.caller,
+            params["server"],
+            params["tool"],
+            params["arguments"],
+            expected_effect=op.effect,
+            service_identity=context.service_identity,
+            owner=context.owner,
+            owner_ref=getattr(context, "owner_ref", None),
+            fleet_decision=context.fleet_decision,
+            registry_digest=context.registry_digest,
+            approval_ref=approval_ref,
+        )
     return {"value": result}
 
 

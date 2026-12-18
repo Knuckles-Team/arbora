@@ -26,6 +26,7 @@ from pydantic import Field
 
 from arbora.api.invoke.approval_rules import (
     OPERATOR_ROLE,
+    ApprovalRuleStateInvalid,
     ApprovalRuleTransitionIllegal,
     RuleEvent,
     RuleState,
@@ -188,18 +189,12 @@ async def _store_rule(
     """Write the node of the edge: create when absent, else compare-and-set on the state.
 
     One writer of two concurrent events wins; the other finds the state moved and
-    refuses ``REVISION_CONFLICT``. A node that predates the stored state is replaced.
+    refuses ``REVISION_CONFLICT``.
     """
     if held is None:
         won = await engine_send_as_process(
             context,
             "CreateNodeIfAbsent",
-            {"node_id": node_id, "properties_msgpack": _pack(properties)},
-        )
-    elif "rule_state" not in held:
-        won = await engine_send_as_process(
-            context,
-            "AddNode",
             {"node_id": node_id, "properties_msgpack": _pack(properties)},
         )
     else:
@@ -223,11 +218,13 @@ async def _fire(
     tenant = str(context.caller.tenant)
     node_id = rule_node_id(tenant, kind)
     held = await _held_node(context, node_id)
-    state = rule_state_of(held, tenant)
     try:
+        state = rule_state_of(held, tenant)
         return node_id, held, state, transition(state, event)
     except ApprovalRuleTransitionIllegal as illegal:
         raise _illegal(illegal) from illegal
+    except ApprovalRuleStateInvalid as invalid:
+        raise OperationRefused(invalid.code, {"node_id": node_id}) from invalid
 
 
 async def handle_rule_set(

@@ -36,6 +36,7 @@ __all__ = [
     "OPERATOR_ROLE",
     "RULE_EDGES",
     "SEED_EDGES",
+    "ApprovalRuleStateInvalid",
     "ApprovalRuleTransitionIllegal",
     "RuleEvent",
     "RuleState",
@@ -225,14 +226,16 @@ def stripped_properties(tenant: str, op_id: str) -> dict[str, Any]:
 def rule_state_of(node: Mapping[str, Any] | None, tenant: str) -> RuleState:
     """The machine state a stored node holds.
 
-    An absent node, or one stamped for another tenant, is ``Unseeded``. A rule node that
-    names no state (written before the field existed) reads as an operator's rule, so the
-    seed never writes over it.
+    An absent node, or one stamped for another tenant, is ``Unseeded``. A rule node of the
+    tenant that names no valid state is refused with ``ApprovalRuleStateInvalid``: there is
+    no read path for a node written before the state existed.
     """
     if not node or node.get("tenant") != tenant:
         return RuleState.UNSEEDED
-    stored = node.get("rule_state")
-    return RuleState(stored) if stored else RuleState.OPERATOR_RULE
+    try:
+        return RuleState(node.get("rule_state"))
+    except ValueError:
+        raise ApprovalRuleStateInvalid(str(node.get("rule_state"))) from None
 
 
 def default_rules(
@@ -269,6 +272,15 @@ def _pack(properties: Mapping[str, Any]) -> bytes:
 
 class SeedUnavailable(RuntimeError):
     """The engine could not answer a question the seed needs; nothing more is written."""
+
+
+class ApprovalRuleStateInvalid(SeedUnavailable):
+    """A rule node holds no valid ``rule_state``; the rule is neither read nor rewritten."""
+
+    code = "APPROVAL_RULE_STATE_INVALID"
+
+    def __init__(self, stored: str) -> None:
+        super().__init__(f"{self.code}: the stored rule state is {stored!r}")
 
 
 async def _has_operator_rule(send: Send, op_id: str) -> bool:

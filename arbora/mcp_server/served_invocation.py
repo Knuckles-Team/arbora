@@ -1033,6 +1033,11 @@ def compose_served_invocation(
             anonymous=config.arbora_auth_mode == "none",
         ),
     )
+    from arbora.mcp_server.effect_approval_startup import effect_approval_startup
+
+    # A connector tool with an effect runs only on an approval proof the host verifies;
+    # without the verifier every such call fails, so the host refuses to start instead.
+    process_startup = _chained_startup(process_startup, effect_approval_startup())
     for starter in thread_starters:
         process_startup = _chained_startup(process_startup, starter)
 

@@ -15,6 +15,7 @@ Each approval machine (the approval rule, the tenant seed, the confirmation rece
 ## Refusal codes
 
 - `APPROVAL_RULE_TRANSITION_ILLEGAL`, `TENANT_SEED_TRANSITION_ILLEGAL`, `RECEIPT_TRANSITION_ILLEGAL` and `APPROVAL_TRANSITION_ILLEGAL`: an event fired in a state with no edge for it; the stored state does not change.
+- `APPROVAL_RULE_STATE_INVALID`: a rule node of the tenant holds no valid `rule_state`; it is neither read nor rewritten.
 
 ## Authoritative types
 
