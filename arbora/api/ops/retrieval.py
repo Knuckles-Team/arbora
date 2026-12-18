@@ -152,6 +152,7 @@ class RetrievalSpanReadParams(Params):
     revision: int = Field(ge=0)
     line_start: int = Field(ge=0)
     line_end: int = Field(ge=0)
+    toc_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 async def _read_span(context: Any, request: dict[str, Any]) -> dict[str, Any]:
@@ -179,12 +180,22 @@ async def handle_retrieval_documents_list(
 async def handle_retrieval_span_read(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Read one span; the engine's ReadSpan takes no digest, so none is sent."""
+    """Read one span for a caller's table of contents (ARBORA-OPS-R868.1).
+
+    The engine's ``ReadSpan`` takes no digest, so none is sent. The answer carries the
+    document's current ``toc_digest``; a caller's digest that differs refuses
+    ``TOC_DIGEST_STALE`` and the text is never returned.
+    """
+    from arbora.api.invoke.pipeline import OperationRefused
+
     request = {
         key: params[key]
         for key in ("document_id", "revision", "line_start", "line_end")
     }
-    return {"value": await _read_span(context, request)}
+    answer = await _read_span(context, request)
+    if answer.get("toc_digest") != params["toc_digest"]:
+        raise OperationRefused("TOC_DIGEST_STALE", {"field": "toc_digest"})
+    return {"value": answer}
 
 
 FeedbackKind = Literal["upvote", "downvote", "cited", "ignored"]

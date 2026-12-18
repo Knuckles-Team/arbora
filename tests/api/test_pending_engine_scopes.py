@@ -100,3 +100,27 @@ def test_pending_list_must_name_each_scope_once(tmp_path: Any) -> None:
     bad.write_text("pending_engine_scopes: [a:b, a:b]\n")
     with pytest.raises(PendingScopesError):
         load_pending_engine_scopes.__wrapped__(bad)
+
+
+@pytest.mark.spec("ARBORA-OPS-R997")
+@pytest.mark.spec("ARBORA-IDENTITY-R654")
+async def test_a_share_process_or_ownership_op_refuses_naming_its_medulla_row() -> None:
+    """The refusal names the row that decides the scope, and the engine is never called."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    registry = get_registry()
+    expected = {
+        "access.share.grant": "MEDULLA-IDENTITY-R766",
+        "access.share.revoke": "MEDULLA-IDENTITY-R766",
+        "process.run": "MEDULLA-IDENTITY-R766",
+        "access.ownership.plan": "MEDULLA-IDENTITY-R765",
+        "access.ownership.apply": "MEDULLA-IDENTITY-R765",
+    }
+    for op_id, row in expected.items():
+        op = registry.get(op_id)
+        assert op is not None
+        assert op.binding.handler.endswith("refuse_unavailable")
+        with pytest.raises(OperationRefused) as refused:
+            await refuse_unavailable(object(), {}, op)
+        assert refused.value.code == "UNAVAILABLE"
+        assert row in str(refused.value.details)

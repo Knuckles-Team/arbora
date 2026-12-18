@@ -211,7 +211,13 @@ async def test_read_span_sends_only_the_four_fields_the_engine_takes(
     )
     span = await retrieval.handle_retrieval_span_read(
         ctx,
-        {"document_id": "d1", "revision": 1, "line_start": 0, "line_end": 4},
+        {
+            "document_id": "d1",
+            "revision": 1,
+            "line_start": 0,
+            "line_end": 4,
+            "toc_digest": digest,
+        },
         _RETRIEVAL_OPS["retrieval.span.read"],
     )
     assert listing["value"]["documents"][0]["toc_digest"] == digest
@@ -222,8 +228,50 @@ async def test_read_span_sends_only_the_four_fields_the_engine_takes(
     assert keys == {frozenset({"document_id", "revision", "line_start", "line_end"})}
     with pytest.raises(ValidationError):
         retrieval.RetrievalSpanReadParams(
-            document_id="d1", revision=1, line_start=0, line_end=4, toc_digest=digest
+            document_id="d1", revision=1, line_start=0, line_end=4
         )
+
+
+@pytest.mark.spec("ARBORA-OPS-R868.1")
+async def test_a_stale_toc_digest_refuses_before_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A digest the document no longer has refuses; the answer is the 3.3.6 ``ReadSpanResult``."""
+    from arbora.api.invoke.pipeline import OperationRefused
+    from tests import engine_wire
+
+    current = "b" * 64
+
+    def read(p: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "byte_end": 1,
+            "byte_start": 0,
+            "document_id": p["document_id"],
+            "line_end": p["line_end"],
+            "line_start": p["line_start"],
+            "revision": p["revision"],
+            "source_digest": "c" * 64,
+            "text": "x",
+            "toc_digest": current,
+        }
+
+    client = engine_wire.install(
+        monkeypatch, engine_wire.WireClient({"ReadSpan": read})
+    )
+    ctx = engine_wire.context(client)
+    op = _RETRIEVAL_OPS["retrieval.span.read"]
+    asked = {"document_id": "d1", "revision": 1, "line_start": 0, "line_end": 4}
+    fresh = await retrieval.handle_retrieval_span_read(
+        ctx, {**asked, "toc_digest": current}, op
+    )
+    assert fresh["value"]["text"] == "x"
+    with pytest.raises(OperationRefused) as refused:
+        await retrieval.handle_retrieval_span_read(
+            ctx, {**asked, "toc_digest": "a" * 64}, op
+        )
+    assert refused.value.code == "TOC_DIGEST_STALE"
+    # The engine's own request model forbids the digest: it is never sent.
+    assert all("toc_digest" not in params for _m, params, _g in client.calls)
 
 
 # --- the verified agent reference (ARBORA-OPS-R883) -----------------------------------------
