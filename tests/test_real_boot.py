@@ -185,7 +185,8 @@ def _build_fixture_wheels(root: Path) -> dict[str, Path]:
                 "Metadata-Version: 2.1\n"
                 f"Name: {distribution}\n"
                 f"Version: {FIXTURE_WHEEL_VERSION}\n"
-                f"Project-URL: Commit, {commit}\n"
+                "Project-URL: Source, https://github.com/acme/fixture-mcp\n"
+                f"Project-URL: Commit, https://github.com/acme/fixture-mcp/commit/{commit}\n"
             ).encode(),
             f"{info}/WHEEL": (
                 b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
