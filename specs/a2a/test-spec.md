@@ -229,3 +229,25 @@ Rows below name tests that are planned or only partly built. Each entry restates
 | A2A-PL20 | ARBORA-A2A-R025 | Test: `tests/a2a/test_anonymous_send.py::test_text_only_plan_admitted_and_limited` and `::test_a_second_send_over_the_inflight_limit_is_refused_typed` (served HTTP over an in-process ASGI transport and a controlled engine client). |
 | A2A-PL21 | ARBORA-A2A-R026 | Test: `tests/a2a/test_task_plan_validation.py::test_integer_task_ids_are_refused_typed_with_field_paths` (L2). |
 | A2A-PL-FORK | ARBORA-A2A-R001.3.1 | Test: `tests/a2a/test_conversation_fork.py::test_fork_keeps_prefix_binds_lineage_replays_by_key_and_leaves_source_unchanged`. It forks an earlier turn, repeats the key, changes the text under the key and reads the source. |
+
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-A2A-R027.1`: `tests/a2a/test_run_stall.py::test_snapshot_carries_the_seven_facts_and_resets_the_failed_call_counter` (new: `tests/a2a/test_run_stall.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/a2a/test_run_stall.py::test_snapshot_carries_the_seven_facts_and_resets_the_failed_call_counter`
+  - Fixture: `liveness_two_runs`, an injected clock and the note sequence: run A acts at 1000, commits at 2000, fails two calls, then succeeds one; run B holds for approval and a tick gap of 9000 ms.
+  - Asserts: run A snapshot at 5000 reads `last_act_ms` 1000, `last_commit_ms` 2000 and `consecutive_failed_calls` 0 after the success; run B reads `hold_active` true and `suspend_gap_ms` 9000; `drop` removes the record.
+  - Negative: a snapshot of an unknown run id returns zero timestamps and no exception; the eleventh thousand run is not tracked and the gauge stays 10000.
+- `ARBORA-A2A-R027.2`: `tests/a2a/test_run_stall.py::test_a_stalled_verdict_requests_one_stop_and_a_healthy_or_refused_answer_changes_nothing` (new: `tests/a2a/test_run_stall.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/a2a/test_run_stall.py::test_a_stalled_verdict_requests_one_stop_and_a_healthy_or_refused_answer_changes_nothing`
+  - Fixture: `stall_engine_double`, a recording decide client that answers `stalled` for run A, `healthy` for run B and refuses run C with STALL_CLOCK_REGRESSED, plus one run on hold.
+  - Asserts: run A gets exactly one stop request with reason `stalled` and one `DecisionLog` record; run B and the held run get none; the request params equal the seven facts byte for byte; the refusal of run C is traced and the next tick asks again.
+  - Negative: an unreachable engine takes no action and the run continues; a second `stalled` verdict for a stopping run requests no second stop.
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-A2A-R027.1` | ARBORA-A2A-R027.1 | n/a: covered by the dependency rows | ARBORA-A2A-R027.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-A2A-R027.1 | n/a: bounded by the limits of the row | ARBORA-A2A-R027.1 | n/a: no stored format of arbora changes |
+| `ARBORA-A2A-R027.2` | ARBORA-A2A-R027.2 | n/a: covered by the dependency rows | ARBORA-A2A-R027.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-A2A-R027.2 | n/a: bounded by the limits of the row | ARBORA-A2A-R027.2 | n/a: no stored format of arbora changes |

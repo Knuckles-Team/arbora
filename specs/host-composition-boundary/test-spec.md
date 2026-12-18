@@ -382,3 +382,21 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R043` | ARBORA-HOST-R043 | ARBORA-HOST-R043 | n/a: static pages | n/a: one response per request | n/a: cacheable reads | n/a: static pages | ARBORA-HOST-R043 | ARBORA-HOST-R043 |
 | `ARBORA-HOST-R043.1` | n/a: the operation takes no params | ARBORA-HOST-R043.1 | n/a: read-only | n/a: read-only | n/a: read-only | n/a: at most three items | ARBORA-HOST-R043.1 | n/a: the list follows the installed build |
 | `ARBORA-HOST-R044` | ARBORA-HOST-R044 (an unknown name refuses RUN_PLAN_UNKNOWN) | ARBORA-HOST-R044 (an unreachable engine fails the named run, never the default plan) | n/a: one decision per run | n/a: the plan is read before the run starts | n/a: a read; the answer names its revision | n/a: the engine client's request bound applies | MEDULLA-DECISION-ENGINE-R903 (the decision is scoped to the caller's tenant) | n/a: an unnamed request keeps the default plan |
+| `ARBORA-HOST-R031.2` | ARBORA-HOST-R031.2 | n/a: covered by the dependency rows | ARBORA-HOST-R031.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.2 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.2 | n/a: no stored format of arbora changes |
+| `ARBORA-HOST-R031.3` | ARBORA-HOST-R031.3 | n/a: covered by the dependency rows | ARBORA-HOST-R031.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.3 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.3 | n/a: no stored format of arbora changes |
+
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-HOST-R031.2`: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`
+  - Fixture: `spend_cell_engine_double`, an engine recording `AcquireCapacity` with a cell of capacity 100000 and a run request of `token_ceiling` 60000 twice.
+  - Asserts: the first run gets a lease and `spend_lease_id` in its metadata and receives `token_ceiling` 60000; replay with the same run id returns the same lease; a workstream with no cell runs with no reservation.
+  - Negative: the second concurrent run of 60000 is refused with SPEND_CAP_EXCEEDED before any claim; a missing cell on settle surfaces SPEND_CELL_UNSET unchanged; no local counting happens.
+- `ARBORA-HOST-R031.3`: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`
+  - Fixture: `checkout_engine_double`, one checkout cell of capacity 1 and two write runs on the same host and path.
+  - Asserts: the first run holds the lease; the second is refused with CAPACITY_CHECKOUT_HELD carrying the first work item id; after the first terminal commit the second is admitted; a read-only run takes no lease.
+  - Negative: release with a stale fence surfaces STALE_FENCE unchanged and an expired lease surfaces LEASE_EXPIRED; a failed release after commit is logged and never turns the committed run into an error.
+

@@ -37,3 +37,19 @@ Property tests should generate outcome sequences and assert `floor <= effective 
 - `ARBORA-CAPACITY-R754.4`: Planned test `tests/fleet/test_lease_runner.py::test_a_revoked_lease_kills_the_child_group_and_exits_75` asserts a loopback engine that answers the third renew with a revoked lease makes the runner terminate a `sleep` child and its grandchild and exit 75 within the grace. Tests have not run.
 - `ARBORA-CAPACITY-R754.5`: Planned test `tests/fleet/test_lease_runner.py::test_release_runs_on_exit_on_signal_and_when_a_grandchild_outlives_the_child` asserts three runs: normal exit, SIGTERM to the runner, and a child that forks a background `sleep` then exits; each ends with exactly one release call, and the third releases while the grandchild is still alive. Tests have not run.
 - `ARBORA-CAPACITY-R754.6`: Planned test `tests/fleet/test_lease_runner.py::test_runner_holds_heartbeats_kills_on_revoke_and_releases` asserts the child's environment and descriptor list hold no lease id, fence token, credential or socket; two commands share one slot in order. Tests have not run.
+
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-CAPACITY-R757`: `tests/api/test_model_endpoint_registry.py::test_register_admit_and_release_hold_the_bounds_and_refuse_by_name` (new: `tests/api/test_model_endpoint_registry.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/api/test_model_endpoint_registry.py::test_register_admit_and_release_hold_the_bounds_and_refuse_by_name`
+  - Fixture: `endpoint_registry_two`, two endpoints (`max_concurrency` 1 and 2) in one tenant and one foreign-tenant endpoint with the same name.
+  - Asserts: registration then `get` returns the entry without any credential value; admission returns a token and a second concurrent admit on the 1-slot endpoint refuses; release frees the slot; the idempotent admit returns the same token.
+  - Negative: an unknown name refuses MODEL_ENDPOINT_UNREGISTERED; a payload above `max_payload_bytes` or a full endpoint refuses MODEL_ENDPOINT_CAPACITY_EXCEEDED; a foreign tenant name reads as unregistered; a loopback url refuses INVALID_ARGUMENT.
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-CAPACITY-R757` | ARBORA-CAPACITY-R757 | n/a: covered by the dependency rows | ARBORA-CAPACITY-R757 | n/a: the row reports the engine or connector answer unchanged | ARBORA-CAPACITY-R757 | n/a: bounded by the limits of the row | ARBORA-CAPACITY-R757 | n/a: no stored format of arbora changes |

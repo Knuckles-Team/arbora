@@ -36,3 +36,19 @@ Run `python3 -m pytest tests/test_check_acceptance_evidence.py -q` from the repo
 | T-ARBORA-ACCEPTANCE-R006.3 | ARBORA-ACCEPTANCE-R006.3 | Test: `tests/scenarios/test_p3_multi_agent_boundaries.py::test_shared_state_under_policy_with_contradiction`. |
 | T-ARBORA-ACCEPTANCE-R006.4 | ARBORA-ACCEPTANCE-R006.4 | Test: `tests/scenarios/test_p4_cross_modal_and_maintenance.py::test_one_plan_validation_and_decay`. |
 | T-ARBORA-ACCEPTANCE-R006.8 | ARBORA-ACCEPTANCE-R006.8 | Test: `tests/scenarios/test_p5_vision_questions.py::test_web_and_messaging_return_the_same_cited_answer`. |
+
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-ACCEPTANCE-R006.9`: `tests/scenarios/test_reasoning_any_data.py::test_reasoning_over_any_data_answers_peanut_recipes_and_explains_the_first_row` (new: `tests/scenarios/test_reasoning_any_data.py`) (L4, planned) proves the Outcome.
+  - Tests: `tests/scenarios/test_reasoning_any_data.py::test_reasoning_over_any_data_answers_peanut_recipes_and_explains_the_first_row`
+  - Fixture: `reasoning_fixture_set`, the five files with the digests recorded in `question.json`; one SQL table `allergen_food`, one R2RML mapping, 12 recipe records and one allergen ontology.
+  - Asserts: the answer rows include the recipe id named in `question.json`; `meta.answer_ref` is present; the explanation has at least one rule id with an allowed prefix and one source of kind `virtual_row`; every `write` and `manage` call went through preview then execute.
+  - Negative: a fixture file altered by one byte fails with SCENARIO_FIXTURE_DIGEST_MISMATCH before any call; with the schema detached the answer is empty and the scenario fails.
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-ACCEPTANCE-R006.9` | ARBORA-ACCEPTANCE-R006.9 | n/a: covered by the dependency rows | ARBORA-ACCEPTANCE-R006.9 | n/a: the row reports the engine or connector answer unchanged | ARBORA-ACCEPTANCE-R006.9 | n/a: bounded by the limits of the row | ARBORA-ACCEPTANCE-R006.9 | n/a: no stored format of arbora changes |
