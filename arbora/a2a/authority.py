@@ -199,6 +199,7 @@ class WorkItemA2AAuthority:
         hosted_invocation: Any = None,
         events: Any = None,
         delegations: Any = None,
+        principals: Any = None,
         delegation_reader: Any = None,
         clock: Callable[[], float] = time.time,
         held_output_refs: Callable[[str, Any], Any] | None = None,
@@ -224,6 +225,9 @@ class WorkItemA2AAuthority:
         #: Records the run's ``agent_run`` delegation at admission
         #: (``ARBORA-A2A-R001.2.2``); ``None`` admits a run without one.
         self.delegations = delegations
+        #: Resolves a verified caller to its engine principal id
+        #: (``ARBORA-IDENTITY-R026.9``); ``None`` names the verified subject itself.
+        self.principals = principals
         #: Reads a delegation by id so a reclaimed run proves its owner
         #: (``ARBORA-A2A-R001.2.2``); ``None`` refuses every reclaim.
         self.delegation_reader = delegation_reader
@@ -545,22 +549,31 @@ class WorkItemA2AAuthority:
             return metadata
         from arbora import work_items
 
-        from .run_delegation import DELEGATION_KEY, run_delegation_id
+        from .run_delegation import DELEGATION_KEY, owner_ref_of, run_delegation_id
 
         existing = await asyncio.to_thread(
             work_items.get_work_item, work_engine, self._work_item_id(task_id)
         )
+        principal = (
+            await self.principals.resolve(session)
+            if self.principals is not None
+            else str(session.actor.actor_id)
+        )
         if existing is None:
             await self.delegations.record(
                 tenant=session.tenant,
-                principal=str(session.actor.actor_id),
+                principal=principal,
                 task_id=task_id,
                 run_id=task_id,
                 # The engine compares a delegation's operations with the scopes the
                 # delegator holds, so they are those scopes, never operation ids.
                 operations=tuple(sorted(session.scopes)),
             )
-        return {**metadata, DELEGATION_KEY: run_delegation_id(task_id)}
+        return {
+            **metadata,
+            DELEGATION_KEY: run_delegation_id(task_id),
+            "a2a_principal_ref": owner_ref_of(session.tenant, principal),
+        }
 
     async def owned_item(self, task_id: str) -> dict[str, Any] | None:
         """The caller's own task record, or ``None`` for an absent or foreign task."""

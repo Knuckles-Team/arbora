@@ -36,6 +36,7 @@ __all__ = [
     "delegation_refused",
     "engine_delegation_reader",
     "engine_run_delegations",
+    "engine_broker_sender",
     "engine_identity_sender",
     "resolve_run_delegation",
     "run_delegation_id",
@@ -121,8 +122,8 @@ async def resolve_run_delegation(
 
     The delegation id comes from ``ClaimWorkItem`` (``delegation_id``), as the
     tool-task consumer takes ``authority_ref``. The record's principal must be the
-    run's owner (the item's ``a2a_owner_ref``); a missing, foreign, revoked or expired
-    delegation, or one for another run, refuses and the run ends ``failed``.
+    run's owner (the item's ``a2a_principal_ref``, the engine principal it was admitted
+    under); a missing, foreign, revoked or expired delegation, or one for another run, refuses and the run ends ``failed``.
     """
     delegation_id = str(claim.get("delegation_id") or "")
     if not delegation_id or read is None:
@@ -151,8 +152,8 @@ async def resolve_run_delegation(
         if record.get("run_id") not in {run_id, task_id}
         else "owner"
         if not principal
-        or not metadata.get("a2a_owner_ref")
-        or owner_ref_of(tenant, principal) != metadata.get("a2a_owner_ref")
+        or not metadata.get("a2a_principal_ref")
+        or owner_ref_of(tenant, principal) != metadata.get("a2a_principal_ref")
         or (delegator is not None and delegator != principal)
         else "standing"
         if str(getattr(state.get("standing"), "value", state.get("standing")))
@@ -251,28 +252,53 @@ class EngineRunDelegations:
         )
 
 
+def _client_and_graph(engine_provider: Callable[[], Any]) -> tuple[Any, str]:
+    """The verified session's engine client and the graph the identity ops address."""
+    from arbora import work_items
+    from arbora.semantic_provisioning import CONTROL_GRAPH
+
+    engine = engine_provider()
+    if engine is None:
+        raise RuntimeError("Arbora task authority is unavailable")
+    routed = getattr(engine, "_session_client", None)
+    client = routed() if callable(routed) else engine
+    try:
+        graph = work_items.native_owner_graph(
+            getattr(engine, "_work_item_engine", engine)
+        )
+    except WorkItemBackendUnavailable:
+        graph = CONTROL_GRAPH
+    return client, graph
+
+
 def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender:
     """Send one ``Identity`` op through the engine client of the verified session."""
 
     async def send(op: Mapping[str, Any]) -> Any:
         from medulla.generated.security import decode_identity, send_identity
 
-        from arbora import work_items
-        from arbora.semantic_provisioning import CONTROL_GRAPH
-
-        engine = engine_provider()
-        if engine is None:
-            raise RuntimeError("Arbora task authority is unavailable")
-        routed = getattr(engine, "_session_client", None)
-        client = routed() if callable(routed) else engine
-        try:
-            graph = work_items.native_owner_graph(
-                getattr(engine, "_work_item_engine", engine)
-            )
-        except WorkItemBackendUnavailable:
-            graph = CONTROL_GRAPH
+        client, graph = _client_and_graph(engine_provider)
         answer = await send_identity(client, {"op": dict(op)}, graph)
         return decode_identity(answer)
+
+    return send
+
+
+def engine_broker_sender(engine_provider: Callable[[], Any]) -> IdentitySender:
+    """Send one ``Identity`` broker op and answer the value of its reply.
+
+    The broker client holds ``identity:authenticate`` already (the browser path), so a
+    caller's engine principal is asked for without widening the host's identity.
+    """
+
+    async def send(op: Mapping[str, Any]) -> Any:
+        from medulla.generated.security import decode_identity, send_identity
+
+        client, graph = _client_and_graph(engine_provider)
+        answer = await send_identity(client, {"op": dict(op)}, graph)
+        decode_identity(answer)
+        payload = answer.payload
+        return payload.get("value") if isinstance(payload, Mapping) else None
 
     return send
 
@@ -300,20 +326,7 @@ def engine_delegation_reader(
             send_get_delegation_record,
         )
 
-        from arbora import work_items
-        from arbora.semantic_provisioning import CONTROL_GRAPH
-
-        engine = engine_provider()
-        if engine is None:
-            raise RuntimeError("Arbora task authority is unavailable")
-        routed = getattr(engine, "_session_client", None)
-        client = routed() if callable(routed) else engine
-        try:
-            graph = work_items.native_owner_graph(
-                getattr(engine, "_work_item_engine", engine)
-            )
-        except WorkItemBackendUnavailable:
-            graph = CONTROL_GRAPH
+        client, graph = _client_and_graph(engine_provider)
         try:
             answer = await send_get_delegation_record(
                 client, {"work_item_id": delegation_id}, graph

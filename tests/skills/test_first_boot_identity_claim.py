@@ -23,7 +23,7 @@ def test_the_checklist_names_the_identity_claim_and_the_standing_grants() -> Non
         "config initialize",
         "IDENTITY_NOT_INITIALIZED",
         "usr:<id>",
-        "never assume it equals the subject",
+        "Never assume it equals the subject",
         "DELEGATION_UNAVAILABLE",
         "standing_authorizations.json",
     ):

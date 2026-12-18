@@ -30,9 +30,13 @@ graph, and an agent can reach the same backend over MCP.
       `IDENTITY_NOT_INITIALIZED`.
 - [ ] Each identity-provider subject that may run an agent is an engine user.
       The engine assigns the user's principal id (`usr:<id>`) at the first
-      federated sign-in or at provisioning, and the caller cannot choose it.
-      Record the id the provision or sign-in response returns for each subject;
-      never assume it equals the subject. A run's delegation names that id.
+      federated sign-in, and the caller cannot choose it. Arbora asks the
+      identity broker for it with `external_login` once per verified token, so
+      a linked subject always answers the same id; it keeps the id in memory
+      for the token's lifetime and never persists it.
+      Never assume it equals the subject: a run's delegation names that id,
+      and a subject the engine does not know (just-in-time policy Deny) is
+      refused `PRINCIPAL_UNKNOWN`.
 - [ ] An A2A `message/send` by a provisioned person answers a task, not
       `DELEGATION_UNAVAILABLE`.
 - [ ] Each automated caller that no person watches, such as a monitoring

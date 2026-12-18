@@ -120,7 +120,12 @@ def build_a2a_service(
     The event log is the streaming authority: the card advertises
     ``streaming`` because this function wires it (ARBORA-A2A-R014).
     """
-    from .run_delegation import engine_delegation_reader, engine_run_delegations
+    from .engine_principal import EnginePrincipals
+    from .run_delegation import (
+        engine_broker_sender,
+        engine_delegation_reader,
+        engine_run_delegations,
+    )
     from .run_lifecycle import _RUN_LEASE_SECONDS
 
     log = A2AEventLog(engine_provider, config=config, clock=clock)
@@ -129,6 +134,14 @@ def build_a2a_service(
         # PIN-LAG: None until the installed engine serves agent-run delegations.
         delegations=engine_run_delegations(
             engine_provider, clock=time.time, lease_s=_RUN_LEASE_SECONDS
+        ),
+        principals=(
+            EnginePrincipals(
+                engine_broker_sender(engine_provider),
+                idp_id=str(config.auth_jwt_issuer),
+            )
+            if config.auth_jwt_issuer
+            else None
         ),
         delegation_reader=engine_delegation_reader(engine_provider),
         origins=origins,

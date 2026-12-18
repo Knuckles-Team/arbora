@@ -24,6 +24,25 @@ _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 _MAX_OUTPUT_CHARS = 65_536
 
 
+def _delegated_tools(preloaded: Any, held: tuple[str, ...] | None) -> Any:
+    """The run's tools bounded by its delegation: ``None`` scopes leave them as is.
+
+    A delegation carries the scopes its delegator held. A tool is offered only when
+    every scope it requires is among them; a tool with no declared requirement is not
+    offered, so the bound never widens.
+    """
+    if held is None:
+        return preloaded
+    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES
+
+    granted = frozenset(held)
+    return tuple(
+        tool
+        for tool in preloaded or ()
+        if tool in TOOL_REQUIRED_SCOPES and TOOL_REQUIRED_SCOPES[tool] <= granted
+    )
+
+
 def _acting_scope(session: Any, acting_session: Any) -> tuple[Any, Any]:
     """The session a run executes under and the scope that binds it.
 
@@ -140,6 +159,7 @@ class RunLifecycle:
         run_id: str | None,
         media: dict[str, Any] | None = None,
         observer: Any = None,
+        delegated_operations: tuple[str, ...] | None = None,
         acting_session: Any = None,
     ) -> Any:
         """Execute only inside the host's revocable native owner scope.
@@ -179,7 +199,9 @@ class RunLifecycle:
                     agent_name=agent_name,
                     task=task,
                     run_id=run_id or task_id or None,
-                    allowed_tools=preloaded_agent_tools(agent_name),
+                    allowed_tools=_delegated_tools(
+                        preloaded_agent_tools(agent_name), delegated_operations
+                    ),
                     **(media or {}),
                 ),
                 session=run_session,
@@ -331,6 +353,7 @@ class RunLifecycle:
             context_id=str(metadata.get("a2a_context_id") or ""),
             run_id=str(metadata.get("a2a_run_id") or task_id),
             resumed=True,
+            delegated_operations=delegation.operations,
             acting_session=acting,
         )
 
@@ -348,6 +371,7 @@ class RunLifecycle:
         run_id: str | None,
         media: dict[str, Any] | None = None,
         resumed: bool = False,
+        delegated_operations: tuple[str, ...] | None = None,
         acting_session: Any = None,
     ) -> dict[str, int] | None:
         """Run the agent under a lease already held and commit its outcome."""
@@ -375,6 +399,7 @@ class RunLifecycle:
             context_id=context_id,
             run_id=run_id,
             media=media,
+            delegated_operations=delegated_operations,
             acting_session=acting_session,
         )
         reply = attempt.reply
@@ -442,6 +467,7 @@ class RunLifecycle:
         context_id: str,
         run_id: str | None,
         media: dict[str, Any] | None,
+        delegated_operations: tuple[str, ...] | None,
         acting_session: Any,
     ) -> _Attempt:
         """Run the agent once; a failed run is a failed attempt, never an exception."""
@@ -458,6 +484,7 @@ class RunLifecycle:
                 run_id=run_id,
                 media=media,
                 observer=observer,
+                delegated_operations=delegated_operations,
                 acting_session=acting_session,
             )
             if result.run_id != (run_id or task_id):

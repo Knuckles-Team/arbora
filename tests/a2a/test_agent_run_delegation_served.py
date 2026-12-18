@@ -8,11 +8,16 @@ starts.
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
 from arbora.a2a.authority import WorkItemA2AAuthority
-from arbora.a2a.run_delegation import EngineRunDelegations, run_delegation_id
+from arbora.a2a.run_delegation import (
+    EngineRunDelegations,
+    owner_ref_of,
+    run_delegation_id,
+)
 from arbora.a2a.run_lifecycle import _RUN_LEASE_SECONDS
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
@@ -49,7 +54,11 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
 
     metadata = asyncio.run(admit())
     delegation_id = run_delegation_id(TASK)
-    assert metadata == {"a": 1, "delegation_id": delegation_id}
+    assert metadata == {
+        "a": 1,
+        "delegation_id": delegation_id,
+        "a2a_principal_ref": owner_ref_of("tenant:one", "person:one"),
+    }
     [sent] = store.sent
     assert sent["family"] == "delegation" and sent["op"] == "record"
     assert sent["request"]["work_item_id"] == delegation_id
@@ -123,3 +132,61 @@ def test_any_other_failure_to_record_still_raises() -> None:
                 operations=("agent:helper",),
             )
         )
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+def test_a_declared_tool_outside_the_delegated_scopes_is_not_offered() -> None:
+    """A run's tools are the agent's tools whose required scopes the delegation holds."""
+    from arbora.a2a.run_lifecycle import _delegated_tools
+    from arbora.core.agent_names import FLEET_TOOLS
+
+    assert _delegated_tools(FLEET_TOOLS, None) == FLEET_TOOLS
+    assert _delegated_tools(FLEET_TOOLS, ("kg:read", "mcp:discover")) == ("find",)
+    assert _delegated_tools(FLEET_TOOLS, ("mcp:delegate", "mcp:discover")) == (
+        "find",
+        "act",
+    )
+    assert _delegated_tools(FLEET_TOOLS, ("kg:read",)) == ()
+    # A tool with no declared requirement is never offered, and nothing is invented.
+    assert _delegated_tools(("unlisted",), ("mcp:delegate", "mcp:discover")) == ()
+    assert _delegated_tools(None, ("mcp:delegate",)) == ()
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+async def test_the_delegation_names_the_engine_principal_never_the_subject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Admission delegates under the id the broker answers and records it on the item."""
+
+    class _Principals:
+        async def resolve(self, session: object) -> str:
+            return "usr:engine-1"
+
+    recorded: list[dict[str, object]] = []
+
+    class _Recorder:
+        async def record(self, **fields: object) -> str:
+            recorded.append(fields)
+            return "a2a-run:t1"
+
+    authority = WorkItemA2AAuthority(
+        lambda: None,
+        origins=RunOriginRegistry(),
+        delegations=_Recorder(),
+        principals=_Principals(),
+        config=RuntimeConfig(),
+    )
+    session = SimpleNamespace(
+        tenant="acme",
+        scopes={"kg:read"},
+        actor=SimpleNamespace(actor_id="subject-from-the-idp"),
+    )
+    from arbora import work_items
+
+    monkeypatch.setattr(work_items, "get_work_item", lambda *_a, **_k: None)
+    metadata = await authority._with_delegation(
+        {}, object(), session=session, task_id=TASK, agent_name="arbora"
+    )
+
+    assert recorded[0]["principal"] == "usr:engine-1"
+    assert metadata["a2a_principal_ref"] == owner_ref_of("acme", "usr:engine-1")
