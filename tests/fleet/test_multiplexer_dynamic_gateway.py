@@ -494,6 +494,7 @@ async def test_schema_refresh_failure_fails_closed_without_stranding_transport(
     await mux.aclose()
 
 
+@pytest.mark.spec("ARBORA-FLEET-R070")
 @pytest.mark.usefixtures("stdio_fleet_authority")
 async def test_schema_refresh_rolls_back_partial_host_registration_atomically(
     tmp_path, monkeypatch

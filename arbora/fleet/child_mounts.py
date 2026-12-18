@@ -257,6 +257,26 @@ def _swap_local_provider_components(
         public_replace(components)
         return
     provider._components = components
+    _rebuild_identity_index(provider, components)
+
+
+def _rebuild_identity_index(
+    provider: _typing.Any, components: dict[str, _typing.Any]
+) -> None:
+    """Rebuild a provider's secondary lookup index after a registry swap.
+
+    FastMCP 4.2 resolves tool lookups through a per-identity index kept beside
+    ``_components``; swapping only the registry would leave lookups answering
+    from the replaced components. A provider without that index needs nothing.
+    """
+    index = getattr(provider, "_by_identity", None)
+    identify = getattr(provider, "_get_component_identity", None)
+    if not isinstance(index, dict) or not callable(identify):
+        return
+    rebuilt: dict[_typing.Any, dict[str, _typing.Any]] = {}
+    for component in components.values():
+        rebuilt.setdefault(identify(component), {})[component.key] = component
+    provider._by_identity = rebuilt
 
 
 def _json_dump(value: _typing.Any) -> _typing.Any:
