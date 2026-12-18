@@ -28,6 +28,7 @@ from arbora.api.domain.fleet.throttle_service import (
 )
 from arbora.core.capacity_leases import held_amount
 from arbora.fleet.model_slots import ModelObservations, ModelSlots
+from arbora.fleet.scaling.admission_store import admissions_for
 
 #: ``(method, params, tenant) -> engine result``.
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
@@ -282,6 +283,7 @@ def with_capacity(
             "outcome_recorder": recorder,
             "partition_limiter": PartitionLimiter(registry),
             "capacity_runner": runner,
+            "capacity_admissions": admissions_for,
             "model_capacity_gate": model_gate,
         },
         startup,

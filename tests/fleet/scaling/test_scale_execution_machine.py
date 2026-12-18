@@ -125,6 +125,10 @@ def test_only_the_execution_transition_writes_the_state_field() -> None:
         for pair in field_writers("arbora/api/domain/fleet", {"state"})
         if pair[0].endswith("scale_records.py")
     }
-    ledgers = field_writers("arbora/fleet/scaling", {"state"})
+    writers = field_writers("arbora/fleet/scaling", {"state"})
+    # The capacity admission machine (R750.757) keeps its own state field, written
+    # by its one transition function and by nothing else.
+    admission = {w for w in writers if w[0].endswith("scaling/admission.py")}
+    assert admission == {("arbora/fleet/scaling/admission.py", "admission_transition")}
     assert domain == {("arbora/api/domain/fleet/scale_records.py", "transition")}
-    assert ledgers == set()
+    assert writers - admission == set()

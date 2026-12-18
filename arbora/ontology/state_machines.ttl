@@ -3751,3 +3751,143 @@ arbora:UsecaseRunMachine_AwaitingApproval-abandon-Abandoned a owl:Class ;
     :fromState arbora:UsecaseRunAwaitingApproval ;
     :toState arbora:UsecaseRunAbandoned ;
     :firedBy arbora:UsecaseRunMachine_Event_abandon .
+
+# ---------------------------------------------------------------------------
+# Capacity admission (ARBORA-CAPACITY-R750.757).
+# Python: CapacityState, CapacityEvent, EDGES in arbora/fleet/scaling/admission.py.
+# ---------------------------------------------------------------------------
+
+arbora:CapacityAdmissionMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Capacity admission" ;
+    rdfs:comment "One agent start against one model endpoint. It is Requested, then Admitted, Queued or Refused on the engine answer; an Admitted start Runs and every start ends Released. Admit and promote are guarded: used plus requested stays within the endpoint limit and a background class leaves the reserved chat share." ;
+    :initialState arbora:CapacityAdmissionRequested ;
+    :hasState arbora:CapacityAdmissionRequested ,
+        arbora:CapacityAdmissionAdmitted ,
+        arbora:CapacityAdmissionQueued ,
+        arbora:CapacityAdmissionRunning ,
+        arbora:CapacityAdmissionReleased ,
+        arbora:CapacityAdmissionRefused .
+
+arbora:CapacityAdmissionState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Capacity admission state" .
+
+arbora:CapacityAdmissionTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Capacity admission transition" .
+
+arbora:CapacityAdmissionEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Capacity admission event" .
+
+arbora:CapacityAdmissionTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Capacity admission transition refused" ;
+    rdfs:comment "Code CAPACITY_TRANSITION_ILLEGAL, fields machine (CapacityAdmission), from_state and event. The state does not change and nothing is written." .
+
+arbora:WithinEndpointLimit a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Used plus requested is within the limit and the chat share" .
+
+arbora:CapacityAdmissionRequested a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Requested" .
+
+arbora:CapacityAdmissionAdmitted a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Admitted" .
+
+arbora:CapacityAdmissionQueued a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Queued" .
+
+arbora:CapacityAdmissionRunning a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Running" .
+
+arbora:CapacityAdmissionReleased a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState, :TerminalState ;
+    :storedForm "Released" .
+
+arbora:CapacityAdmissionRefused a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState, :TerminalState ;
+    :storedForm "Refused" .
+
+arbora:CapacityAdmissionMachine_Event_admit a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "admit" .
+
+arbora:CapacityAdmissionMachine_Event_queue a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "queue" .
+
+arbora:CapacityAdmissionMachine_Event_refuse a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "refuse" .
+
+arbora:CapacityAdmissionMachine_Event_promote a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "promote" .
+
+arbora:CapacityAdmissionMachine_Event_expire a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "expire" .
+
+arbora:CapacityAdmissionMachine_Event_start a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "start" .
+
+arbora:CapacityAdmissionMachine_Event_release a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "release" .
+
+arbora:CapacityAdmissionMachine_Requested-admit-Admitted a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRequested ;
+    :toState arbora:CapacityAdmissionAdmitted ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_admit ;
+    :guardedBy arbora:WithinEndpointLimit .
+
+arbora:CapacityAdmissionMachine_Requested-queue-Queued a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRequested ;
+    :toState arbora:CapacityAdmissionQueued ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_queue .
+
+arbora:CapacityAdmissionMachine_Requested-refuse-Refused a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRequested ;
+    :toState arbora:CapacityAdmissionRefused ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_refuse .
+
+arbora:CapacityAdmissionMachine_Queued-promote-Admitted a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionQueued ;
+    :toState arbora:CapacityAdmissionAdmitted ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_promote ;
+    :guardedBy arbora:WithinEndpointLimit .
+
+arbora:CapacityAdmissionMachine_Queued-expire-Refused a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionQueued ;
+    :toState arbora:CapacityAdmissionRefused ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_expire .
+
+arbora:CapacityAdmissionMachine_Admitted-start-Running a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionAdmitted ;
+    :toState arbora:CapacityAdmissionRunning ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_start .
+
+arbora:CapacityAdmissionMachine_Admitted-release-Released a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionAdmitted ;
+    :toState arbora:CapacityAdmissionReleased ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_release .
+
+arbora:CapacityAdmissionMachine_Running-release-Released a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRunning ;
+    :toState arbora:CapacityAdmissionReleased ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_release .
