@@ -131,5 +131,6 @@ The live chain today is `arbora/api/invoke/pipeline.py::invoke` → `handle_capa
 ## Cross-repo seams
 
 - The engine's capacity-lease methods that `capacity.lease.*` call (`MEDULLA-PLACEMENT-R786.7`): [contracts/capacity-lease-wire.md](contracts/capacity-lease-wire.md).
+- The tensor endpoint entry of the model registry (`ARBORA-CAPACITY-R757`) that the engine's remote inference provider calls and the SDK tensor client sends to: [contracts/tensor-inference-endpoint.md](contracts/tensor-inference-endpoint.md).
 
 The `Depends on` lines of requirements.md name every other dependency by the row ID that owns it in the other repository.

@@ -46,3 +46,4 @@
 - [ ] T036 [US1] ARBORA-CAPACITY-R755 Deliver the served running-agents read: one operation returning every running or queued agent with run, class, endpoint, state, stage and budget draw.
 - [ ] T037 [US1] ARBORA-CAPACITY-R756 Deliver the pause, resume and prioritise operations beside the existing cancel; the R755 read lists the controls per agent. Bound to tests/api/test_agent_run_controls.py::test_pause_resume_stop_and_prioritise_change_the_next_read.
 - [ ] T038 [US1] ARBORA-CAPACITY-R750.757 Make each admission one machine with a guard on the endpoint limit and an exact release. Size: M, 1 PR, 4 hours.
+- [ ] T039 [US1] ARBORA-CAPACITY-R757 Add the tensor endpoint kind to the model registry with its pin, class and limits. Size: S, 1 PR, 3 hours.

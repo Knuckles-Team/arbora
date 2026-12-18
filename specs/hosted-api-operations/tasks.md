@@ -643,3 +643,10 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.
 - [ ] T9108 [US1] ARBORA-OPS-R993 Give the confirmation receipt one transition function. Size: S, 1 PR, 3 hours.
 - [ ] T9109 [US1] ARBORA-OPS-R993.1 Replace the approval item literal with one machine. Size: S, 1 PR, 3 hours.
+- [ ] T9110 [US1] ARBORA-OPS-R994 Roll up the governed robot actuation rows. Size: S, 1 PR, 1 hour.
+- [ ] T9111 [US1] ARBORA-OPS-R994.1 Register the robot actuation operations and the actuation port protocol. Size: M, 1 PR, 4 hours.
+- [ ] T9112 [US1] ARBORA-OPS-R994.2 Bind actuation approvals to the proposal digest and envelope with the engine-decided quorum. Size: M, 1 PR, 4 hours.
+- [ ] T9113 [US1] ARBORA-OPS-R994.3 Give the actuation request one transition function. Size: S, 1 PR, 3 hours.
+- [ ] T9114 [US1] ARBORA-OPS-R994.4 Serve the emergency stop and the latch with the two-person release. Size: M, 1 PR, 4 hours.
+- [ ] T9115 [US1] ARBORA-OPS-R994.5 Prove the actuation path end to end over HTTP and MCP. Size: M, 1 PR, 4 hours.
+- [ ] T9116 [US1] ARBORA-OPS-R995 Serve `model.infer` over the engine inference method. Size: M, 1 PR, 4 hours.

@@ -63,6 +63,8 @@ Owned behavior: the six served read operations `world.bbox`, `world.nearby`, `wo
 
 Non-goals: the geospatial vocabulary and its shapes (medulla, `MEDULLA-GEOSPATIAL`); connector ingestion and certification (scion-sdk convention + connector repos, `SCION-SOURCE-INGEST-R018`); a native spatial index or engine spatial method (an engine row when the benchmark demands it — until then, as with the city layout, spatial facts are plain graph facts computed client-side); the globe renderers that consume these envelopes (Phase 5, `CITY-`/`OVERSTORY-`/`TUIG-`/`AXIL-` rows).
 
+Robot world-model reads. The same world port also serves a robot's recorded episodes, its stored latent states, its prediction-error series and its planning rollouts (`world.episode.read`, `world.latent.search`, `world.prediction.error`, `world.rollout.list`), read from the engine's robotics family. These reads place no person in the world model: a panorama is returned by reference and its bytes pass through the media read path and its privacy rules. Actions are never started here; the governed path is `ARBORA-OPS-R994`.
+
 ## Requirements
 
 - **FR-001**: The six served reads answer from the geospatial world model through the one door, with typed refusals and no writes. Rows: `ARBORA-WORLD-R001`.
@@ -73,6 +75,8 @@ Non-goals: the geospatial vocabulary and its shapes (medulla, `MEDULLA-GEOSPATIA
 - **FR-006**: The rollup read censuses the twenty `geospatial-v1` classes with their honesty flags. Rows: `ARBORA-WORLD-R006`.
 - **FR-007**: Entity resolution answers by node id or by mark, and never reads a `Person`-labeled node. Rows: `ARBORA-WORLD-R007`.
 - **FR-008**: Every served item carries its honesty flag and every envelope echoes its query. Rows: `ARBORA-WORLD-R008`.
+- **FR-009**: Episodes and stored latents are read through the one door as honest envelopes; frames travel by reference only. Rows: `ARBORA-WORLD-R010`.
+- **FR-010**: Prediction error and planning rollouts are read through the one door, every predicted value is marked predicted, and no read can start an action. Rows: `ARBORA-WORLD-R011`.
 
 ## Open questions
 

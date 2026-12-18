@@ -1225,6 +1225,25 @@ None recorded.
 
 The golden file continues with the remaining sections in the order of `ARBORA-OPS-R959.9`.
 
+### Governed robot actuation and served inference (ARBORA-OPS-R994, ARBORA-OPS-R995)
+
+The engine proposes and the door governs. `robot.act.plan` reads the engine's proposal with its digest and envelope. `robot.act.simulate` runs the proposal through the world model with `model.infer` and checks the envelope. An approval item of kind `actuation` binds the digest and the envelope; the approver count comes from the engine decision. `robot.act.apply` is the one effect: it checks the latch, the receipt, the simulation and the proposal age, then calls the actuation port once through `fleet.call` keyed `actuate:<digest>`. `robot.act.stop` engages a latch with no approval and no dependency on the engine. The request and the latch are explicit machines with one `transition` function each. The same pipeline (`ARBORA-OPS-R009`) carries every call; no operation reaches a robot another way.
+
+Owner. arbora owns the served operations, the approvals, the latch and the audit. The engine owns the proposal and the decision. The SDK owns the actuation port.
+
+Cohesion. The request machine, the latch and the handlers change together and live in `arbora/api/ops/robot_actuation.py`; `model.infer` changes with the engine method and lives in `arbora/api/ops/models.py`.
+
+Dependency direction. The handlers call the engine client, the approvals module and the port protocol; none of them is called by a lower layer.
+
+Interface depth. One new port protocol, `RobotActuationPort`, with two call sites: the apply handler and the stop handler, both in `arbora/api/ops/robot_actuation.py`.
+
+Special cases. A stop is the only operation that skips approval, and it is the only one that is always safe to repeat.
+
+State. The request and the latch are the machines of R994.3 and R994.4.
+
+Environment. The scopes `robot:control`, `robot:stop`, `robot:release` and `model:infer` are registry data; the proposal age and the approver count come from the engine.
+
+
 ## Phase 2: Task approach
 
 The row `ARBORA-OPS-R987` belongs to the release train after the current medulla release.
@@ -1317,3 +1336,5 @@ Decisions. Arbora forwards RDF bodies as text with their media type, because a p
 - The engine methods and the SDK codec are served and proved by `ARBORA-OPS-R988.1` to `R988.4` and `R988.6`. Contract: `contracts/document-intelligence-ops.md`.
 - `ARBORA-OPS-R989` to `ARBORA-OPS-R989.3` provide the typed task operations that the phone client calls; scion-sdk generates the client types from the published schemas. Contract: `contracts/agent-task-types.md`.
 - `ARBORA-OPS-R990` to `ARBORA-OPS-R990.3` provide the activity feed and push registration that the phone client reads. Contract: `contracts/activity-feed-and-push.md`.
+- `ARBORA-OPS-R994.1` takes the proposal of `MEDULLA-ROBOTICS-MODALITIES-R016` and drives the actuation port of `SCION-GOVERNED-WRITEBACK-R009`. Contract: `contracts/governed-robot-actuation.md`.
+- `ARBORA-OPS-R995` serves the engine inference method of `MEDULLA-MODEL-SERVING-R006`. Contract: `contracts/served-inference.md`.

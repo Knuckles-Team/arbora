@@ -186,12 +186,15 @@ As an operator, I run a stored process workflow through one served operation. A 
 - **FR-013**: The activity stream is served from run-trace provenance; arbora invents no activity. Rows: `ARBORA-OPS-R916`.
 - **FR-014**: The task operations a client calls answer closed, published types, so client types are generated and never hand-written. Rows: `ARBORA-OPS-R989`, `ARBORA-OPS-R989.1`, `ARBORA-OPS-R989.2`, `ARBORA-OPS-R989.3`.
 - **FR-015**: A person reads one activity feed of their own tasks and elevations and may register devices that a task state change wakes. Rows: `ARBORA-OPS-R990`, `ARBORA-OPS-R990.1`, `ARBORA-OPS-R990.2`, `ARBORA-OPS-R990.3`.
+- **FR-016**: A robot moves only through one served effect path: plan, simulate, approval bound to the proposal digest and envelope, one apply through the actuation port, and a latched emergency stop that needs no approval. Rows: `ARBORA-OPS-R994`, `ARBORA-OPS-R994.1`, `ARBORA-OPS-R994.2`, `ARBORA-OPS-R994.3`, `ARBORA-OPS-R994.4`, `ARBORA-OPS-R994.5`.
+- **FR-017**: Inference is served through one operation over the engine method; arbora runs no model and holds no weights. Rows: `ARBORA-OPS-R995`.
 
 ## Success Criteria
 
 - **SC-001**: One operation returns identical allow and deny codes on MCP and HTTP. Rows: `ARBORA-OPS-R009`.
 - **SC-002**: A run driven by the artifact graph over MCP ends with one pull-request request and no write under `specs/`. Rows: `ARBORA-OPS-R896.6`.
 - **SC-003**: A delivery journey over MCP ends merged with zero merge calls by the platform principal. Rows: `ARBORA-OPS-R896.13`.
+- **SC-004**: No robot actuation reaches the port without a served approval, a simulation and a current proposal, and the hot-path proof shows zero port calls for each refusal case. Rows: `ARBORA-OPS-R994.5`.
 
 ## Assumptions
 

@@ -49,11 +49,14 @@ An administrator wants to watch decisions before they affect traffic.
 - **FR-006**: MCP and HTTP capacity operations use the same registry, identity, service and error envelope as other [hosted operations](../hosted-api-operations/spec.md). No separate administrator endpoint or state authority is introduced. Rows: `ARBORA-CAPACITY-R002`.
 - **FR-007**: Arbora serves the engine's build-slot lease operations to authenticated callers and ships `arbora lease run`, which holds one lease around one child process, heartbeats while it runs, releases on exit or signal, kills the child if the lease is revoked, and never lets the child inherit the lease handle. Arbora holds no lease state or priority policy. Rows: `ARBORA-CAPACITY-R754`.
 
+- **FR-008**: The model registry holds tensor endpoints beside chat endpoints, each with a digest pin, an execution class, payload and deadline limits and the same engine-decided capacity as every model. Rows: `ARBORA-CAPACITY-R757`.
+
 ## Success Criteria
 
 - **SC-001**: A clean-checkout deterministic fixture shows decrease, gradual recovery, floor and ceiling bounds and tenant isolation. Rows: `ARBORA-CAPACITY-R001.1`.
 - **SC-002**: A served fault-injection test throttles one child while another tenant is unaffected. Rows: `ARBORA-CAPACITY-R001.4`, `ARBORA-CAPACITY-R001.5`.
 - **SC-003**: Two `arbora lease run` commands against a one-slot engine cell run one after the other in priority order, and a revoked lease stops its child. Rows: `ARBORA-CAPACITY-R754.6`, `ARBORA-CAPACITY-R754.4`.
+- **SC-004**: A tensor entry without a digest pin is refused when the registry loads, and a valid entry's concurrency comes from the engine decision. Rows: `ARBORA-CAPACITY-R757`.
 
 ## Assumptions
 
