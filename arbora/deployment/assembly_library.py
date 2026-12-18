@@ -39,6 +39,7 @@ from typing import Any
 
 from arbora.access.shipped_publications import LIBRARY_PUBLISH_KIND
 from arbora.deployment.doctor_support import PROBE_FAULTS
+from arbora.observability.boot_phases import boot_phase
 
 logger = logging.getLogger(__name__)
 
@@ -598,9 +599,10 @@ async def publish_at_startup(
         results[tenant] = {target: False for target in TARGETS}
         for attempt in range(1, attempts + 1):
             try:
-                results[tenant] = await publish_deployment_library(
-                    send, context_for, tenant, bindings
-                )
+                with boot_phase("deployment_library_publish", tenant=tenant):
+                    results[tenant] = await publish_deployment_library(
+                        send, context_for, tenant, bindings
+                    )
             except PROBE_FAULTS as exc:  # logged; the targets stay unpublished
                 if attempt == attempts:
                     logger.error(

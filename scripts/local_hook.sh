@@ -44,10 +44,16 @@ case "$gate" in
     # The published medulla wheel carries the numeric kernel.
     .venv/bin/python -c "import medulla.numeric" 2>/dev/null \
       || unavailable "the locked medulla wheel is not installed"
-    # The full suite (no explicit paths) runs on six xdist workers: about 3.5
-    # minutes instead of 14 on a ten-core runner, inside the pull-request cap.
+    # The full suite (no explicit paths) runs in two steps. The light tests run
+    # on six xdist workers: about 3.5 minutes instead of 14 on a ten-core
+    # runner, inside the pull-request cap. Then the modules that boot a full
+    # engine stack (marker heavy_engine) run serially, one engine at a time and
+    # never under xdist, because several engines starting together slow each
+    # other past the 180 s readiness bound. CI and the local gate share this
+    # one wiring (ARBORA-RELEASE-R001.5).
     if [ "$#" -eq 0 ]; then
-      set -- -n 6
+      uv run --no-sync python -m pytest -n 6 -m "not heavy_engine"
+      exec uv run --no-sync python -m pytest -n 0 -m heavy_engine
     fi
     exec uv run --no-sync python -m pytest "$@"
     ;;

@@ -31,6 +31,7 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from arbora.access.shipped_publications import TASK_PLAN_PUBLISH_KIND
+from arbora.observability.boot_phases import boot_phase
 
 logger = logging.getLogger(__name__)
 
@@ -259,7 +260,8 @@ async def publish_at_startup(
         published[tenant] = False
         for attempt in range(1, attempts + 1):
             try:
-                await pins.publish_for(tenant, publish)
+                with boot_phase("task_plan_schema_publish", tenant=tenant):
+                    await pins.publish_for(tenant, publish)
             except Exception as exc:  # logged; the op stays UNAVAILABLE
                 if attempt == attempts:
                     logger.error(

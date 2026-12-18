@@ -66,6 +66,7 @@ fresh decision holds or denies the request. Check the audit ID and disposition.
 | Row | Test |
 |---|---|
 | `ARBORA-RELEASE-R001.4` | `tests/deployment/test_ci_workflow.py::test_hooks_and_tests_run_as_serialized_jobs_and_the_hook_cache_is_pruned` |
+| `ARBORA-RELEASE-R001.5` | `tests/test_heavy_engine_grouping.py::test_a_module_with_its_own_boot_or_the_shared_stack_is_marked_heavy`; `tests/observability/test_boot_phases.py::test_a_phase_logs_its_time_even_when_it_raises` |
 | `ARBORA-RELEASE-R003.4.3` | `tests/architecture/test_dependency_manifest_pins_published_packages.py::test_manifest_declares_each_split_repository_package` and `tests/api/test_plan_run_ops.py::test_engine_without_task_plan_refuses_unavailable` |
 | `ARBORA-RELEASE-R003.4.14` | `tests/api/test_plan_run_ops.py::test_foreach_runs_one_call_per_item_in_order_and_enforces_max_items` |
 | `ARBORA-RELEASE-R003.4.15` | `tests/api/test_plan_run_ops.py::test_duplicate_write_item_fails_without_a_call_and_keeps_earlier_calls` |

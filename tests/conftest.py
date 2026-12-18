@@ -179,8 +179,14 @@ def boots_a_full_stack(module_namespace: dict[str, object]) -> bool:
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Group the full-stack modules onto one xdist worker (``--dist=loadgroup``)."""
+    """Mark the full-stack modules ``heavy_engine``.
+
+    The distributed run deselects them (``-m "not heavy_engine"``) and a serial
+    step runs them one engine at a time (``scripts/local_hook.sh pytest``).
+    Under a direct ``-n`` run they still share one xdist worker.
+    """
     for item in items:
         module = getattr(item, "module", None)
         if module is not None and boots_a_full_stack(vars(module)):
+            item.add_marker(pytest.mark.heavy_engine)
             item.add_marker(pytest.mark.xdist_group(HEAVY_ENGINE_GROUP))
