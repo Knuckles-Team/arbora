@@ -195,7 +195,9 @@ def publication(
 
 
 def idempotency_key(pin: Mapping[str, Any], tenant: str) -> str:
-    return f"task-plan-schema:{tenant}:{pin['content_digest']}"
+    # Schemas that share one body digest (the ranking questions) are different
+    # mutations, so the key names the component as well as the digest.
+    return f"task-plan-schema:{tenant}:{pin['component_id']}:{pin['content_digest']}"
 
 
 class TaskPlanSchemaPins:

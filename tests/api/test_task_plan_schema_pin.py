@@ -539,3 +539,16 @@ def test_startup_publishes_every_served_tenant_with_bounded_retry(
     assert published["definition_digest"] == DEFINITION + "tenant-a"
     assert pins.pin_for("tenant-c") is None
     assert "not published for tenant-c after 3 attempts" in caplog.text
+
+
+@pytest.mark.spec("ARBORA-RELEASE-R003.4.4")
+def test_schemas_sharing_one_digest_publish_under_distinct_keys() -> None:
+    shared = "sha256:" + "1" * 64
+    keys = {
+        pins_module.idempotency_key(
+            {"component_id": component, "content_digest": shared}, "t"
+        )
+        for component in ("decide.schema.catalog.a", "decide.schema.catalog.b")
+    }
+
+    assert len(keys) == 2
