@@ -65,3 +65,9 @@ R005 is retired; its engine row has no caller.
 | `ARBORA-DEPLOY-POLICY-R004` | `tests/api/test_policy_bundle_served.py::test_bundle_ops_send_the_file_unchanged_and_decide_the_same_on_http_and_mcp`, and `::test_scope_exclusivity_and_self_authorization_refusals_pass_through` |
 | `ARBORA-DEPLOY-POLICY-R006` | `tests/fleet/test_agent_surface_served.py::test_llms_txt_and_resources_match_the_deployed_digest` and `::test_stale_or_missing_receipt_refuses_generation` |
 | `ARBORA-DEPLOY-POLICY-R007` | `tests/api/test_deploy_manifest_served.py::test_rollout_records_one_deployment_and_none_on_failure` |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-DEPLOY-POLICY-R004` | ARBORA-DEPLOY-POLICY-R004 (a file the strict loader rejects is refused before it is sent) | MEDULLA-IDENTITY-R702 (the engine policy family) | n/a: the engine serializes binds | n/a: the engine binds a bundle whole or refuses it | n/a: a validate is a pure read | n/a: no deadline of its own | ARBORA-DEPLOY-POLICY-R004 (scope exclusivity and self-authorization refuse) | n/a: no migration |

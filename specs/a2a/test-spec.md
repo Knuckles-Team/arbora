@@ -233,3 +233,11 @@ Rows below name tests that are planned or only partly built. Each entry restates
 | A2A-PL20 | ARBORA-A2A-R025 | Test: `tests/a2a/test_anonymous_send.py::test_text_only_plan_admitted_and_limited` and `::test_a_second_send_over_the_inflight_limit_is_refused_typed` (served HTTP over an in-process ASGI transport and a controlled engine client). |
 | A2A-PL21 | ARBORA-A2A-R026 | Test: `tests/a2a/test_task_plan_validation.py::test_integer_task_ids_are_refused_typed_with_field_paths` (L2). |
 | A2A-PL-FORK | ARBORA-A2A-R001.3.1 | Test: `tests/a2a/test_conversation_fork.py::test_fork_keeps_prefix_binds_lineage_replays_by_key_and_leaves_source_unchanged`. It forks an earlier turn, repeats the key, changes the text under the key and reads the source. |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-A2A-R002.1` | n/a: the row refuses nothing | ARBORA-A2A-R002.2.1 (the harness field that carries the subset) | n/a: the subset is read once from the durable route | n/a: the run is admitted whole | n/a: re-dispatch re-reads the same route | n/a: no deadline of its own | ARBORA-A2A-R002.2 (the door refuses a call outside the subset) | n/a: no migration |
+| `ARBORA-A2A-R002.2.1` | n/a: an empty subset leaves the plan unchanged | MERISTEM-HARNESS-CYCLE-R054 (the harness that enforces the field) | n/a: the plan is built once per run | n/a: the plan carries the whole subset or none | n/a: planning the same run yields the same subset | n/a: no deadline of its own | ARBORA-A2A-R002.2 (the door enforces the same subset) | n/a: no migration |
+| `ARBORA-A2A-R001.2.2.1` | ARBORA-A2A-R001.2.2.1 (a claim that names no delegation refuses DELEGATION_INVALID) | MEDULLA-IDENTITY-R744 (the engine runs the call as the delegation's principal) | n/a: one consumer reclaims a lease at a time | n/a: a refused reclaim ends the run failed with no effect | n/a: a reclaim re-reads the claim | n/a: the lease bounds the reclaim | ARBORA-A2A-R001.2.2.1 (a host session without identity:delegate refuses) | n/a: no migration |

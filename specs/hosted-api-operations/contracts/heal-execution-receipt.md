@@ -1,6 +1,6 @@
 # Seam: heal execution approval receipt
 
-Provider: medulla MEDULLA-DECISION-ENGINE-R704.4 (the playbook family is evaluate-only; the executor and its receipt spend are arbora's, no engine row serves heal execution)
+Provider: medulla MEDULLA-DECISION-ENGINE-R704.4
 Consumer: arbora ARBORA-OPS-R070.1
 Consumer: arbora ARBORA-OPS-R070.2
 

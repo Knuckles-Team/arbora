@@ -18,4 +18,4 @@ The `ResearchEvidenceReport` type and the `Method::ResearchEvidence` method are 
 
 ## Test vectors
 
-`tests/api/test_supply_chain_impact_served.py::test_report_shape_and_argument_refusals` holds the vectors: MCP and REST against a recorded engine.
+`tests/api/test_research_evidence_served.py::test_report_shape_and_method_absent_refusal` (planned) holds the vectors: MCP and REST against a recorded engine, then against an engine without the method.
