@@ -19,6 +19,7 @@ from fastmcp import FastMCP
 from scion_sdk.ingest.live_declaration import source_meta
 from scion_sdk.mcp.content import ConnectorContent, register_release_resource
 from scion_sdk.mcp.declaration_resource import register_live_declaration
+from scion_sdk.mcp.versioning import tool_version
 
 CONNECTOR = "boot-ingest"
 #: The distribution the boot harness builds this file into and installs.
@@ -39,7 +40,8 @@ ITEMS = [{"id": f"item-{i}", "name": f"Item {i}"} for i in range(1, 4)]
         fields={"name": "label"},
     ),
 )
-def boot_ingest_list_items() -> dict[str, object]:
+@tool_version("1.0.0")
+async def boot_ingest_list_items() -> dict[str, object]:
     """List the fixture items."""
     return {"data": ITEMS}
 

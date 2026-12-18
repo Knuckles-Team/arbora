@@ -17,6 +17,7 @@ from pathlib import Path
 
 from fastmcp import FastMCP
 from scion_sdk.mcp.content import ConnectorContent, register_release_resource
+from scion_sdk.mcp.versioning import tool_version
 
 #: The distribution the boot harness builds this file into and installs.
 DISTRIBUTION = "boot-echo-mcp"
@@ -25,7 +26,8 @@ connector = FastMCP("boot-echo")
 
 
 @connector.tool(annotations={"readOnlyHint": True})
-def echo(text: str) -> str:
+@tool_version("1.0.0")
+async def echo(text: str) -> str:
     """Return the given text unchanged, prefixed with ``echo:``."""
     return f"echo:{text}"
 

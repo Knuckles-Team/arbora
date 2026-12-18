@@ -13,9 +13,12 @@ the receipt holds digests and ids, never a body.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+import yaml
 
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.domain.fleet.definitions import (
@@ -54,6 +57,40 @@ def _contract_fields(schema: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
     )
 
 
+_VERSION_LINE = re.compile(r"^[ \t]*Version:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
+
+
+def _declared_version(
+    kind: str, document: Mapping[str, Any], body: bytes
+) -> str | None:
+    """The version the connector declared, as the SDK publishes it.
+
+    A tool or prompt stamps ``Version: x.y.z`` on its description
+    (``SCION-CONNECTOR-CONTROL-R014.3``); a skill declares ``version`` in its front
+    matter. Nothing is invented: a definition that declares none has no version and
+    admission refuses it (``ARBORA-FLEET-R002.3``).
+    """
+    if kind == "skill":
+        front = _front_matter(body)
+        value = front.get("version")
+        return value if isinstance(value, str) and value else None
+    description = document.get("description")
+    found = _VERSION_LINE.findall(description) if isinstance(description, str) else []
+    return found[-1] if found else None
+
+
+def _front_matter(body: bytes) -> Mapping[str, Any]:
+    text = body.decode("utf-8", errors="replace")
+    match = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", text, re.DOTALL)
+    if match is None:
+        return {}
+    try:
+        loaded = yaml.safe_load(match.group(1))
+    except yaml.YAMLError:
+        return {}
+    return loaded if isinstance(loaded, Mapping) else {}
+
+
 def definitions_from_pack(connector: str, pack: Any) -> dict[str, VersionedDefinition]:
     """The versioned definitions of one captured pack, keyed ``kind:connector/name``."""
     found: dict[str, VersionedDefinition] = {}
@@ -63,12 +100,12 @@ def definitions_from_pack(connector: str, pack: Any) -> dict[str, VersionedDefin
             continue
         body = _body(pack, entry)
         document = _json(body)
-        schema = document.get("inputSchema") or {}
+        schema = document.get("input_schema") or {}
         found[f"{kind}:{connector}/{entry.name}"] = parse_definition(
             {
                 "kind": kind,
                 "producer_id": f"{connector}/{entry.name}",
-                "version": document.get("version"),
+                "version": _declared_version(kind, document, body),
                 "input_schema": schema,
                 "output_schema": document.get("outputSchema"),
                 "schema_digest": canonical_digest(schema),

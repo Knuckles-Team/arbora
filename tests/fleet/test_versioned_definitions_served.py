@@ -30,8 +30,9 @@ def _pack(version: str, properties: dict[str, Any]) -> Any:
     from medulla.generated.connector_pack import PackEntryKind, PackSection
 
     document = {
-        "version": version,
-        "inputSchema": {"type": "object", "properties": properties},
+        "name": "lookup",
+        "description": f"Look a record up.\n\nVersion: {version}\n",
+        "input_schema": {"type": "object", "properties": properties},
     }
     body_bytes = json.dumps(document).encode()
 
