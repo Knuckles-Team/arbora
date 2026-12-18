@@ -78,7 +78,10 @@ async def test_the_real_port_redeems_a_receipt_once_for_the_serving_tenant(
     await effect_approval_startup()()
     reference = await _reference(evidence)
     with bind_request(ctx("service:run-a")):
-        assert await _redeem(reference) is approval.ApprovalState.SPENT
+        redeemed = await _redeem(reference)
+        # The library hands back the principal that approved: the receipt's approver.
+        assert redeemed.state is approval.ApprovalState.SPENT
+        assert redeemed.approver == "human:ann"
         with pytest.raises(approval.ApprovalRefused) as spent:
             await _redeem(reference)
     assert spent.value.code == "approval_unbound"
@@ -111,3 +114,16 @@ async def test_a_host_without_the_library_port_refuses_to_start(
     with pytest.raises(EffectApprovalVerifierUnavailable) as refused:
         await effect_approval_startup()()
     assert "scion-sdk" in str(refused.value)
+
+
+@pytest.mark.asyncio
+async def test_the_approver_of_a_call_cannot_be_its_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx, evidence = await _approved(monkeypatch)
+    await effect_approval_startup()()
+    proof = await _reference(evidence, caller="human:ann")
+    with bind_request(ctx("service:run-a")):
+        with pytest.raises(approval.ApprovalRefused) as own:
+            await _redeem(proof, caller="human:ann")
+    assert own.value.code == "approval_self_approved"

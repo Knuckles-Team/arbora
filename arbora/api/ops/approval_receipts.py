@@ -296,20 +296,24 @@ async def handle_receipt_spend(
     return {"value": {**_receipt(held), "state": target.value}}
 
 
-async def receipt_matches(
+async def receipt_approver(
     context: Any, approval_id: str, operation: str, digest: str, evidence: str
-) -> bool:
-    """Whether the stored receipt is issued and is, for exactly this binding, the evidence."""
+) -> str | None:
+    """The principal that approved, when the stored receipt is issued and is, for exactly
+    this binding, the evidence; ``None`` otherwise."""
     held = await _read_node(
         context, receipt_node_id(str(context.caller.tenant), approval_id)
     )
-    return (
-        held is not None
-        and _stored_state(held) is _S.ISSUED
-        and held.get("approval_id") == approval_id
-        and (held.get("operation"), held.get("proposal_digest")) == (operation, digest)
-        and _receipt(held)["receipt_digest"] == evidence
-    )
+    if (
+        held is None
+        or _stored_state(held) is not _S.ISSUED
+        or held.get("approval_id") != approval_id
+        or (held.get("operation"), held.get("proposal_digest")) != (operation, digest)
+        or _receipt(held)["receipt_digest"] != evidence
+    ):
+        return None
+    approver = held.get("approver")
+    return str(approver) if approver else None
 
 
 async def spend_receipt(context: Any, approval_id: str) -> bool:

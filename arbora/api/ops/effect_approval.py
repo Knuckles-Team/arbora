@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from arbora.api.ops.approval_receipts import receipt_matches, spend_receipt
+from arbora.api.ops.approval_receipts import receipt_approver, spend_receipt
 
 __all__ = ["ReceiptApprovalVerifier"]
 
@@ -26,9 +26,14 @@ class ReceiptApprovalVerifier:
     def __init__(self, current_context: Callable[[], Any]) -> None:
         self._context = current_context
 
-    async def verify(self, proof: Any) -> bool:
-        """Whether the evidence is the issued receipt of exactly this approval and call."""
-        return await receipt_matches(
+    async def verify(self, proof: Any) -> str | None:
+        """The principal that approved, when the evidence is the issued receipt of exactly
+        this approval and call; ``None`` otherwise.
+
+        The library refuses a call whose caller is that principal, so a person never
+        approves their own effect.
+        """
+        return await receipt_approver(
             self._context(),
             str(proof.approval_id),
             str(proof.tool),

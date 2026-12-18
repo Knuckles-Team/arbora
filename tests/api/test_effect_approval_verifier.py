@@ -38,11 +38,11 @@ async def test_the_receipt_is_the_evidence_and_it_spends_once(
     _graph, _leases, ctx = stack(monkeypatch)
     evidence = (await _issue(ctx("human:ann")))["receipt_digest"]
     verifier = ReceiptApprovalVerifier(lambda: ctx("service:run-a"))
-    assert await verifier.verify(_proof(evidence)) is True
+    assert await verifier.verify(_proof(evidence)) == "human:ann"
     assert await verifier.spend(APPROVAL) is True
     assert await verifier.spend(APPROVAL) is False
     # A spent approval is no longer genuine evidence.
-    assert await verifier.verify(_proof(evidence)) is False
+    assert await verifier.verify(_proof(evidence)) is None
 
 
 @pytest.mark.asyncio
@@ -52,10 +52,10 @@ async def test_a_proof_for_another_call_or_tenant_is_not_genuine(
     _graph, _leases, ctx = stack(monkeypatch)
     evidence = (await _issue(ctx("human:ann")))["receipt_digest"]
     verifier = ReceiptApprovalVerifier(lambda: ctx("service:run-a"))
-    assert await verifier.verify(_proof(evidence, digest="e" * 64)) is False
-    assert await verifier.verify(_proof(evidence, tool="other.tool")) is False
-    assert await verifier.verify(_proof("0" * 64)) is False
-    assert await verifier.verify(_proof(evidence, approval_id="action_approval:x")) is False
+    assert await verifier.verify(_proof(evidence, digest="e" * 64)) is None
+    assert await verifier.verify(_proof(evidence, tool="other.tool")) is None
+    assert await verifier.verify(_proof("0" * 64)) is None
+    assert await verifier.verify(_proof(evidence, approval_id="action_approval:x")) is None
     foreign = ReceiptApprovalVerifier(lambda: ctx("service:run-a", tenant="t2"))
-    assert await foreign.verify(_proof(evidence)) is False
+    assert await foreign.verify(_proof(evidence)) is None
     assert await foreign.spend(APPROVAL) is False
