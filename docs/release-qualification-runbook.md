@@ -1,5 +1,9 @@
 # Release-qualification runbook
 
+## The release process
+
+Every release follows article XXXV of the [organization constitution](https://github.com/Knuckles-Team/pipelines/blob/main/.specify/memory/constitution.md), stated in full in the [release process](https://github.com/Knuckles-Team/pipelines/blob/main/reference/release-process.md). Build on our own build hosts, smoke the sealed files in a Kubernetes prerelease, take the owner's sign-off, and publish only the files whose sha256 the evidence lists. This runbook records only what differs for Arbora: the qualification stages below run on the release candidate before the owner signs off.
+
 Companion procedure to the organization's exit-criteria matrix
 (<https://knuckles-team.github.io/contribute/>). Each stage
 below names the exact automated check or script a reviewer runs directly;

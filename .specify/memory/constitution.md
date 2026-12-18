@@ -36,6 +36,14 @@ Public specs hold no private reference. The core skills match the served operati
 
 **Plan check:** Do the new specs and skills pass both checks?
 
+### R-IV. The Arbora release differs only in what it qualifies
+
+Releases follow article XXXV of the [organization constitution](https://github.com/Knuckles-Team/pipelines/blob/main/.specify/memory/constitution.md) and the [release process](https://github.com/Knuckles-Team/pipelines/blob/main/reference/release-process.md). This article records only what differs here. One release publishes the wheel and the source distribution of one package. The qualification stages of the release-qualification runbook run on the release candidate before sign-off.
+
+**Enforced by:** The organization article; `release-standard` in pipelines.
+
+**Plan check:** Does the release differ from the organization process only in the way this article states?
+
 ## Repository limits
 
 This repository sets no numeric limit of its own. It follows the organization limits table.
