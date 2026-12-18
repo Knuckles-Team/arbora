@@ -84,7 +84,6 @@ _GRAPH_QUERY = re.compile(
     r"^\s*(?:(?:PREFIX\s+\S*\s*<[^>]*>|BASE\s*<[^>]*>)\s*)*(?:CONSTRUCT|DESCRIBE)\b",
     re.IGNORECASE,
 )
-_IRI = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s<>\"]*$")
 _ASK = re.compile(
     r"^\s*(?:(?:PREFIX\s+\S*\s*<[^>]*>|BASE\s*<[^>]*>)\s*)*ASK\b", re.IGNORECASE
 )
@@ -128,18 +127,22 @@ def negotiate(accept: str | None, served: Mapping[str, str]) -> str:
     raise _NotAcceptable
 
 
-def _term(value: str | None) -> dict[str, str] | None:
-    """One SPARQL results JSON term for an engine table cell."""
+_JSON_TYPE = MappingProxyType(
+    {"iri": "uri", "bnode": "bnode", "literal": "literal", "triple": "triple"}
+)
 
-    if value is None:
+
+def _term(cell: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """One SPARQL results JSON term for a typed engine term (``None`` when unbound)."""
+
+    if cell is None:
         return None
-    if value.startswith("_:"):
-        return {"type": "bnode", "value": value[2:]}
-    if value.startswith("<") and value.endswith(">"):
-        return {"type": "uri", "value": value[1:-1]}
-    if _IRI.match(value):
-        return {"type": "uri", "value": value}
-    return {"type": "literal", "value": value}
+    term = {"type": _JSON_TYPE[str(cell["kind"])], "value": str(cell["value"])}
+    if cell.get("datatype"):
+        term["datatype"] = str(cell["datatype"])
+    if cell.get("language"):
+        term["xml:lang"] = str(cell["language"])
+    return term
 
 
 def render_results(table: dict[str, Any], media: str, *, ask: bool) -> str:
@@ -148,7 +151,9 @@ def render_results(table: dict[str, Any], media: str, *, ask: bool) -> str:
     variables = [str(name) for name in table.get("vars") or []]
     rows = [list(row) for row in table.get("rows") or []]
     if ask:
-        flag = bool(rows and rows[0] and str(rows[0][0]).lower() == "true")
+        flag = bool(
+            rows and rows[0] and str((rows[0][0] or {}).get("value")).lower() == "true"
+        )
         if media == JSON_RESULTS:
             return json.dumps({"head": {}, "boolean": flag})
         if media == XML_RESULTS:
@@ -185,7 +190,7 @@ def render_results(table: dict[str, Any], media: str, *, ask: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _tsv_cell(cell: str | None) -> str:
+def _tsv_cell(cell: Mapping[str, Any] | None) -> str:
     term = _term(cell)
     if term is None:
         return ""
@@ -193,12 +198,15 @@ def _tsv_cell(cell: str | None) -> str:
         return f"<{term['value']}>"
     if term["type"] == "bnode":
         return f"_:{term['value']}"
-    if term["value"].startswith('"'):
-        return term["value"]
-    return json.dumps(term["value"], ensure_ascii=False)
+    text = json.dumps(term["value"], ensure_ascii=False)
+    if "datatype" in term:
+        return f"{text}^^<{term['datatype']}>"
+    if "xml:lang" in term:
+        return f"{text}@{term['xml:lang']}"
+    return text
 
 
-def _xml_results(variables: list[str], rows: list[list[str | None]]) -> str:
+def _xml_results(variables: list[str], rows: list[list[Any]]) -> str:
     head = "".join(f'<variable name="{escape(name)}"/>' for name in variables)
     results: list[str] = []
     for row in rows:
@@ -208,9 +216,14 @@ def _xml_results(variables: list[str], rows: list[list[str | None]]) -> str:
             if term is None:
                 continue
             tag = {"uri": "uri", "bnode": "bnode"}.get(term["type"], "literal")
+            attrs = ""
+            if "datatype" in term:
+                attrs = f' datatype="{escape(term["datatype"], quote=True)}"'
+            elif "xml:lang" in term:
+                attrs = f' xml:lang="{escape(term["xml:lang"], quote=True)}"'
             cells.append(
-                f'<binding name="{escape(name)}"><{tag}>{escape(term["value"])}'
-                f"</{tag}></binding>"
+                f'<binding name="{escape(name)}"><{tag}{attrs}>'
+                f"{escape(term['value'])}</{tag}></binding>"
             )
         results.append("<result>" + "".join(cells) + "</result>")
     return (

@@ -9,6 +9,7 @@ import pytest
 
 from arbora.api.invoke import OpError, OpResult, invoke
 from arbora.api.registry import Effect, Surface
+from tests.engine_wire import iri, literal, sparql_table
 from tests.fleet._city_support import caller, services_with
 
 CORE = "https://knuckles-team.github.io/ontology/core#"
@@ -42,7 +43,10 @@ def _run(monkeypatch: pytest.MonkeyPatch, bindings: dict[str, Any]) -> Any:
 
     async def fake_send(context: Any, method: str, params: dict[str, Any], **_k: Any):
         sent.append((method, params))
-        return {"rows": ROWS}
+        return sparql_table(
+            ["server", "kind", "iri"],
+            [[literal(r["server"]), literal(r["kind"]), iri(r["iri"])] for r in ROWS],
+        )
 
     monkeypatch.setattr("arbora.api.ops.fleet_city.engine_send", fake_send)
     result = asyncio.run(

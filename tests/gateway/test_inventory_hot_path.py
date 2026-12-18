@@ -19,6 +19,7 @@ import pytest
 
 from tests import test_served_operation_api
 from tests.api._served_support import McpAsk, person, route_methods
+from tests.engine_wire import iri, literal, sparql_table
 from tests.inventory import _declared
 from tests.inventory._doubles import MACHINE_DOUBLES
 from tests.inventory._world import HOSTS_YAML
@@ -80,13 +81,13 @@ class RecordedFleet:
         return self.recorded["membership"]
 
 
-def _term(value: Any, *, predicate: bool = False) -> str:
-    """One recorded value as the SPARQL result term the engine returns."""
+def _term(value: Any, *, predicate: bool = False) -> dict[str, Any]:
+    """One recorded value as the typed SPARQL result term the engine returns."""
     if isinstance(value, int):
-        return f'"{value}"^^<http://www.w3.org/2001/XMLSchema#integer>'
+        return literal(str(value), datatype="http://www.w3.org/2001/XMLSchema#integer")
     if predicate or str(value).startswith(("urn:", "http")):
-        return f"<{value}>"
-    return f'"{value}"'
+        return iri(str(value))
+    return literal(str(value))
 
 
 def _recorded_answer() -> dict[str, Any]:
@@ -96,7 +97,7 @@ def _recorded_answer() -> dict[str, Any]:
         [_term(row["s"]), _term(row["p"], predicate=True), _term(row["o"])]
         for row in recorded
     ]
-    return {"vars": ["s", "p", "o"], "rows": rows, "proofs": []}
+    return sparql_table(["s", "p", "o"], rows)
 
 
 def _capturing(
