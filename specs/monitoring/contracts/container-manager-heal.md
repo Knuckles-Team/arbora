@@ -1,12 +1,15 @@
 # Heal tool seam
 
-Seam between `ARBORA-MONITORING` and the container manager connector. Owner rows: `CONN-CONTAINER-MANAGER-MCP-R030` to `CONN-CONTAINER-MANAGER-MCP-R035` in the connector repository and `ARBORA-MONITORING-R021` in this repository.
+Seam between `ARBORA-MONITORING` and the container manager connector. Owner rows: `CONN-CONTAINER-MANAGER-MCP-R030` to `CONN-CONTAINER-MANAGER-MCP-R036` in the connector repository and `ARBORA-MONITORING-R021` in this repository.
 
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R030
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R033
 Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R035
+Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R036
+Provider: container-manager-mcp CONN-CONTAINER-MANAGER-MCP-R032
 Consumer: arbora ARBORA-MONITORING-R021
 Consumer: arbora ARBORA-MONITORING-R023
+Consumer: arbora ARBORA-MONITORING-R027
 
 ## Wire shape
 
