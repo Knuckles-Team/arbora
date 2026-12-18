@@ -27,7 +27,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 
-from .engine_principal import PRINCIPAL_UNKNOWN
+from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
 from .run_lifecycle import (
     _MAX_OUTPUT_CHARS,
@@ -548,13 +548,6 @@ class WorkItemA2AAuthority:
         """
         if self.delegations is None:
             return metadata
-        from arbora import work_items
-
-        from .run_delegation import DELEGATION_KEY, owner_ref_of, run_delegation_id
-
-        existing = await asyncio.to_thread(
-            work_items.get_work_item, work_engine, self._work_item_id(task_id)
-        )
         from arbora.security.anonymous import admitted_actor
 
         if admitted_actor(session.actor):
@@ -563,6 +556,14 @@ class WorkItemA2AAuthority:
         if self.principals is None:
             # No IdP is configured, so the verified subject maps to no engine principal.
             raise A2ADelegationUnavailable(PRINCIPAL_UNKNOWN)
+
+        from arbora import work_items
+
+        from .run_delegation import DELEGATION_KEY, owner_ref_of, run_delegation_id
+
+        existing = await asyncio.to_thread(
+            work_items.get_work_item, work_engine, self._work_item_id(task_id)
+        )
         principal = await self.principals.resolve(session)
         if existing is None:
             await self.delegations.record(
@@ -573,6 +574,7 @@ class WorkItemA2AAuthority:
                 # The engine compares a delegation's operations with the scopes the
                 # delegator holds, so they are those scopes, never operation ids.
                 operations=tuple(sorted(session.scopes)),
+                acting_as=acting_context(session, principal),
             )
         return {
             **metadata,

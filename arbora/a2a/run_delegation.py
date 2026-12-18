@@ -14,6 +14,7 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -184,6 +185,13 @@ def delegation_refused(error: BaseException) -> bool:
     )
 
 
+#: The engine user a delegation is recorded as, for the task that sets it: the request is
+#: then authenticated as that user's own session, never as the host's process identity.
+ACTING_USER: ContextVar[Mapping[str, Any] | None] = ContextVar(
+    "arbora_acting_user", default=None
+)
+
+
 class EngineRunDelegations:
     """Record agent-run delegations through the engine ``Identity`` delegation family."""
 
@@ -210,11 +218,17 @@ class EngineRunDelegations:
         task_id: str,
         run_id: str,
         operations: Sequence[str],
+        acting_as: Mapping[str, Any] | None = None,
     ) -> str:
-        """Record the run's delegation and answer its id; refuse on the pinned release."""
+        """Record the run's delegation and answer its id; refuse on the pinned release.
+
+        ``acting_as`` is the verified context of the delegating engine user: the engine
+        accepts the record only from that user (it delegates the scopes it holds).
+        """
         if not operations:
             raise ValueError("an agent-run delegation names at least one operation")
         delegation_id = run_delegation_id(task_id)
+        token = ACTING_USER.set(acting_as)
         try:
             await self._record(delegation_id, tenant, principal, run_id, operations)
         except Exception as error:
@@ -222,6 +236,8 @@ class EngineRunDelegations:
             if code is None:
                 raise
             raise A2ADelegationUnavailable(code) from None
+        finally:
+            ACTING_USER.reset(token)
         return delegation_id
 
     async def _record(
@@ -278,7 +294,12 @@ def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender
         from medulla.generated.security import decode_identity, send_identity
 
         client, graph = _client_and_graph(engine_provider)
-        answer = await send_identity(client, {"op": dict(op)}, graph)
+        acting = ACTING_USER.get()
+        if acting is None:
+            answer = await send_identity(client, {"op": dict(op)}, graph)
+        else:
+            with client.use_verified_context(dict(acting)):
+                answer = await send_identity(client, {"op": dict(op)}, graph)
         return decode_identity(answer)
 
     return send
@@ -287,8 +308,10 @@ def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender
 def engine_broker_sender(engine_provider: Callable[[], Any]) -> IdentitySender:
     """Send one ``Identity`` broker op and answer the value of its reply.
 
-    The broker client holds ``identity:authenticate`` already (the browser path), so a
-    caller's engine principal is asked for without widening the host's identity.
+    ``external_login`` is a broker operation: the engine accepts it only from a direct
+    service identity holding ``identity:authenticate``. This sender uses the verified
+    session's client, which does not hold it, so the engine refuses until the host is
+    given a broker identity of its own (the web UI broker credential is the existing one).
     """
 
     async def send(op: Mapping[str, Any]) -> Any:

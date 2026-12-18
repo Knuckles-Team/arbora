@@ -22,7 +22,7 @@ from typing import Any
 
 from arbora.core.a2a_errors import A2ADelegationUnavailable
 
-__all__ = ["EnginePrincipals", "PRINCIPAL_UNKNOWN"]
+__all__ = ["EnginePrincipals", "PRINCIPAL_UNKNOWN", "acting_context"]
 
 #: The closed reason a caller the engine does not know is refused with.
 PRINCIPAL_UNKNOWN = "PRINCIPAL_UNKNOWN"
@@ -111,6 +111,20 @@ class EnginePrincipals:
         if expiry is not None:
             self._remember(key, principal, float(expiry))
         return principal
+
+
+def acting_context(session: Any, principal: str) -> dict[str, Any]:
+    """The verified context of the engine user ``principal`` for one request.
+
+    The user's own session: the engine principal as ``principal``, the one scope the
+    delegation needs (``identity:self``; the engine still checks the user's stored roles
+    grant it) and no delegation chain, so the request is direct, never delegated.
+    """
+    claims = dict(session.engine_verified_context())
+    claims.update(
+        principal=principal, agent_id=principal, scopes=["identity:self"], delegation=[]
+    )
+    return claims
 
 
 def _principal_of(answer: Any) -> str | None:

@@ -185,6 +185,16 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
         tenant="acme",
         scopes={"kg:read"},
         actor=SimpleNamespace(actor_id="subject-from-the-idp"),
+        engine_verified_context=lambda: {
+            "principal": "subject-from-the-idp",
+            "agent_id": "subject-from-the-idp",
+            "tenant": "acme",
+            "audience": "a",
+            "roles": ["r"],
+            "scopes": ["kg:read"],
+            "policy_version": "p",
+            "delegation": [],
+        },
     )
     from arbora import work_items
 
@@ -194,6 +204,10 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
     )
 
     assert recorded[0]["principal"] == "usr:engine-1"
+    acting = recorded[0]["acting_as"]
+    assert isinstance(acting, dict)
+    assert acting["principal"] == "usr:engine-1" == acting["agent_id"]
+    assert acting["scopes"] == ["identity:self"] and acting["delegation"] == []
     assert metadata["a2a_principal_ref"] == owner_ref_of("acme", "usr:engine-1")
 
 
@@ -234,13 +248,14 @@ def test_the_no_auth_sandbox_skips_delegation_entirely(
 ) -> None:
     store = DelegationStore()
     authority = _unconfigured_authority(store)
+    who = session(frozenset({"kg:read"}))
     monkeypatch.setattr("arbora.security.anonymous.admitted_actor", lambda _a: True)
 
     metadata = asyncio.run(
         authority._with_delegation(
             {"a": 1},
             FakeEngine(),
-            session=session(frozenset({"kg:read"})),
+            session=who,
             task_id=TASK,
             agent_name="helper",
         )
@@ -257,16 +272,69 @@ def test_the_no_auth_sandbox_skips_delegation_even_with_an_idp_configured(
     store = DelegationStore()
     authority = _unconfigured_authority(store)
     authority.principals = LinkedPrincipals()
+    who = session(frozenset({"kg:read"}))
     monkeypatch.setattr("arbora.security.anonymous.admitted_actor", lambda _a: True)
 
     metadata = asyncio.run(
         authority._with_delegation(
             {},
             FakeEngine(),
-            session=session(frozenset({"kg:read"})),
+            session=who,
             task_id=TASK,
             agent_name="helper",
         )
     )
 
     assert metadata == {} and store.sent == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+async def test_the_record_is_sent_as_the_engine_user_and_never_as_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The delegator of a recorded delegation is the engine user's own session."""
+    from contextlib import contextmanager
+
+    from arbora.a2a import run_delegation
+
+    seen: list[object] = []
+
+    class _Client:
+        @contextmanager
+        def use_verified_context(self, context: dict[str, object]):
+            seen.append(("bound", context["principal"]))
+            yield self
+            seen.append(("released", context["principal"]))
+
+    async def fake_send(client: object, body: object, graph: str) -> object:
+        seen.append(("sent", None))
+        return object()
+
+    import medulla.generated.security as security
+
+    monkeypatch.setattr(security, "send_identity", fake_send)
+    monkeypatch.setattr(security, "decode_identity", lambda answer: {"ok": True})
+    monkeypatch.setattr(
+        run_delegation, "_client_and_graph", lambda _p: (_Client(), "g")
+    )
+    sender = run_delegation.engine_identity_sender(lambda: object())
+    delegations = run_delegation.EngineRunDelegations(
+        sender, clock=lambda: 1.0, lease_s=1.0
+    )
+    await delegations.record(
+        tenant="t",
+        principal="usr:u",
+        task_id=TASK,
+        run_id=TASK,
+        operations=("kg:read",),
+        acting_as={"principal": "usr:u"},
+    )
+    await delegations.record(
+        tenant="t",
+        principal="usr:u",
+        task_id=TASK,
+        run_id=TASK,
+        operations=("kg:read",),
+    )
+    assert seen[:3] == [("bound", "usr:u"), ("sent", None), ("released", "usr:u")]
+    assert seen[3:] == [("sent", None)]
