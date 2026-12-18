@@ -17,3 +17,6 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T010 [US2] ARBORA-BUILTIN-R005 Prove the served read: registry declaration, tier filter, params refusal.
 - [ ] T011 [US1] ARBORA-BUILTIN-R001 Run the focused pytest set, the pre-commit files run and the spec hook; fix every finding.
 - [ ] T012 [US1] ARBORA-BUILTIN-R001 Land: topic branch in the dedicated worktree, explicit-path commits with `Spec:` trailers, push, open the PR.
+- [ ] T013 [US5] ARBORA-BUILTIN-R082 Build and prove: The catalog holds an `alert-triage` agent for alerts and warnings.
+- [ ] T014 [US5] ARBORA-BUILTIN-R083 Build and prove: The `alert-triage` agent owns a served prompt document.
+- [ ] T015 [US5] ARBORA-BUILTIN-R084 Build and prove: The `alert-triage` agent hands deep work to two other built-in agents.
