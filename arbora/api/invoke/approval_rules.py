@@ -118,10 +118,10 @@ def default_rules(
     return sorted(rules, key=lambda rule: rule[0])
 
 
-def _pack(properties: Mapping[str, Any]) -> bytes:
+def _pack(value: list[dict[str, Any]]) -> bytes:
     import msgpack
 
-    return msgpack.packb(dict(properties), use_bin_type=True)
+    return msgpack.packb(value, use_bin_type=True)
 
 
 class SeedUnavailable(RuntimeError):
@@ -158,25 +158,29 @@ async def _marked(send: Send, markers: list[str]) -> set[str]:
     return {found for found, props in node_rows(answer) if found in markers and props}
 
 
-async def _create(send: Send, node_id: str, properties: Mapping[str, Any]) -> bool:
-    answer = await send(
-        "CreateNodeIfAbsent",
-        {"node_id": node_id, "properties_msgpack": _pack(properties)},
+def _add_node(node_id: str, properties: Mapping[str, Any]) -> dict[str, Any]:
+    return {"op": "add_node", "id": node_id, "properties": dict(properties)}
+
+
+async def _write_batch(send: Send, operations: list[dict[str, Any]]) -> None:
+    """Commit every operation in ONE engine transaction: all land or none do."""
+    if not operations:
+        return
+    try:
+        await send("BatchUpdate", {"operations_msgpack": _pack(operations)})
+    except Exception as error:
+        raise SeedUnavailable("the seed batch could not be written") from error
+
+
+async def _kept_ops(send: Send, op_ids: list[str]) -> set[str]:
+    """The operations whose gate the graph already answers (the operator's own rule)."""
+    answers = await asyncio.gather(
+        *(_has_operator_rule(send, op) for op in op_ids), return_exceptions=True
     )
-    return answer is True
-
-
-async def _seed_one(
-    send: Send, tenant: str, node_id: str, properties: dict[str, Any]
-) -> bool:
-    """Seed one operation: its rule unless the graph answers for it, then its marker."""
-    op_id = properties["approvalActionKind"]
-    wrote = False
-    if not await _has_operator_rule(send, op_id):
-        wrote = await _create(send, node_id, properties)
-    marker_id, marker = seed_marker(tenant, op_id)
-    await _create(send, marker_id, marker)
-    return wrote
+    for answer in answers:
+        if isinstance(answer, BaseException):
+            raise answer
+    return {op for op, kept in zip(op_ids, answers, strict=True) if kept}
 
 
 async def seed_default_rules(
@@ -186,7 +190,9 @@ async def seed_default_rules(
 
     Answers what was written, kept (the operator's own rule answers) and already handled.
     An operation with a marker is never touched again, whatever the operator did to its
-    rule. A failed read stops the seed and is logged as an error; what was marked stays.
+    rule. Every rule and marker of the seed is written in ONE engine batch, so a seed
+    never lands in part; a failed read or write stops the seed, is logged as an error and
+    marks nothing.
     """
     rules = default_rules(tenant, operations)
     boot_mark(f"approval_seed_rules_{len(rules)}")
@@ -194,18 +200,29 @@ async def seed_default_rules(
         send, [_marker_id(tenant, r[1]["approvalActionKind"]) for r in rules]
     )
     boot_mark(f"approval_seed_marked_{len(done)}")
-    written = kept = 0
-    for node_id, properties in rules:
-        if _marker_id(tenant, properties["approvalActionKind"]) in done:
-            continue
-        try:
-            wrote = await _seed_one(send, tenant, node_id, properties)
-        except SeedUnavailable:
-            logger.exception("approval rule seed stopped for tenant %s", tenant)
-            return {"seeded": False, "written": written, "kept": kept, "retry": True}
-        written += wrote
-        kept += not wrote
-    return {"seeded": True, "written": written, "kept": kept, "retry": False}
+    todo = [
+        rule
+        for rule in rules
+        if _marker_id(tenant, rule[1]["approvalActionKind"]) not in done
+    ]
+    try:
+        kept_ops = await _kept_ops(send, [r[1]["approvalActionKind"] for r in todo])
+        operations_batch = []
+        for node_id, properties in todo:
+            op_id = properties["approvalActionKind"]
+            if op_id not in kept_ops:
+                operations_batch.append(_add_node(node_id, properties))
+            operations_batch.append(_add_node(*seed_marker(tenant, op_id)))
+        await _write_batch(send, operations_batch)
+    except SeedUnavailable:
+        logger.exception("approval rule seed stopped for tenant %s", tenant)
+        return {"seeded": False, "written": 0, "kept": 0, "retry": True}
+    return {
+        "seeded": True,
+        "written": len(todo) - len(kept_ops),
+        "kept": len(kept_ops),
+        "retry": False,
+    }
 
 
 def tenant_seeder(
