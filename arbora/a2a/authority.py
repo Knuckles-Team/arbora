@@ -551,17 +551,14 @@ class WorkItemA2AAuthority:
             work_items.get_work_item, work_engine, self._work_item_id(task_id)
         )
         if existing is None:
-            from arbora.core.agent_names import preloaded_agent_tools
-
             await self.delegations.record(
                 tenant=session.tenant,
                 principal=str(session.actor.actor_id),
                 task_id=task_id,
                 run_id=task_id,
-                operations=(
-                    f"agent:{agent_name}",
-                    *(preloaded_agent_tools(agent_name) or ()),
-                ),
+                # The engine compares a delegation's operations with the scopes the
+                # delegator holds, so they are those scopes, never operation ids.
+                operations=tuple(sorted(session.scopes)),
             )
         return {**metadata, DELEGATION_KEY: run_delegation_id(task_id)}
 

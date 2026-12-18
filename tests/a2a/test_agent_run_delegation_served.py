@@ -55,7 +55,7 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
     assert sent["request"]["work_item_id"] == delegation_id
     record = sent["request"]["record"]
     assert record["kind"] == "agent_run" and record["run_id"] == TASK
-    assert record["operations"] == ["agent:helper"] and record["tool"] == ""
+    assert record["operations"] == ["kg:read", "kg:write"] and record["tool"] == ""
     assert record["tenant"] == "tenant:one" and record["principal"] == "person:one"
     assert record["expires_at"] == int(now * 1000) + int(_RUN_LEASE_SECONDS * 3000)
 

@@ -22,7 +22,8 @@ def test_the_checklist_names_the_identity_claim_and_the_standing_grants() -> Non
     for needed in (
         "config initialize",
         "IDENTITY_NOT_INITIALIZED",
-        "principal_id",
+        "usr:<id>",
+        "never assume it equals the subject",
         "DELEGATION_UNAVAILABLE",
         "standing_authorizations.json",
     ):

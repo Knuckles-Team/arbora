@@ -28,9 +28,11 @@ graph, and an agent can reach the same backend over MCP.
       operator runs `config initialize` (local mode). Until then every A2A
       message answers `DELEGATION_UNAVAILABLE` with the reason
       `IDENTITY_NOT_INITIALIZED`.
-- [ ] Each identity-provider subject that may run an agent is provisioned as an
-      engine user whose `principal_id` is that subject, because the engine
-      records a run's delegation only for a principal it holds as a user.
+- [ ] Each identity-provider subject that may run an agent is an engine user.
+      The engine assigns the user's principal id (`usr:<id>`) at the first
+      federated sign-in or at provisioning, and the caller cannot choose it.
+      Record the id the provision or sign-in response returns for each subject;
+      never assume it equals the subject. A run's delegation names that id.
 - [ ] An A2A `message/send` by a provisioned person answers a task, not
       `DELEGATION_UNAVAILABLE`.
 - [ ] Each automated caller that no person watches, such as a monitoring
