@@ -64,14 +64,24 @@ class AgentSurface:
     clock_ms: Callable[[], int]
     docs_url: str = "https://knuckles-team.github.io/arbora/"
     max_age_ms: int = 900_000
+    #: The generation the published catalog was read at; the candidate stands until it answers.
+    active_generation: Callable[[], Awaitable[Any]] | None = None
+
+    async def _candidate(self) -> SurfaceCandidate:
+        """The published catalog's generation when the engine reader has one."""
+        active = await self.active_generation() if self.active_generation else None
+        if active is None:
+            return self.candidate
+        return SurfaceCandidate(active.tenant, active.generation, active.digest)
 
     async def require_reconciled(self) -> None:
         """Refuse with ``reingestion-unreconciled`` unless the receipt matches."""
+        candidate = await self._candidate()
         require_reconciled_for_swap(
             await self.receipt(),
-            tenant_id=self.candidate.tenant_id,
-            expected_generation=self.candidate.generation,
-            expected_digest=self.candidate.snapshot_digest,
+            tenant_id=candidate.tenant_id,
+            expected_generation=candidate.generation,
+            expected_digest=candidate.snapshot_digest,
             now_ms=self.clock_ms(),
             max_age_ms=self.max_age_ms,
         )
@@ -138,12 +148,20 @@ def register_agent_surface(mcp: Any, surface: AgentSurface) -> None:
 
 
 async def no_receipt() -> ReconciliationReceipt | None:
-    """The receipt source until the engine serves the reconciliation receipt: none."""
+    """The receipt source of a process with no engine catalog: none."""
     return None
 
 
-def deployed_surface(registry: Any, *, clock_ms: Callable[[], int]) -> AgentSurface:
-    """The surface of the running release: its digest names the release and the catalog."""
+def deployed_surface(
+    registry: Any, *, clock_ms: Callable[[], int], catalog: Any = None
+) -> AgentSurface:
+    """The surface of the running release: its digest names the release and the catalog.
+
+    With ``catalog`` (the host's fleet catalog authority) the receipt is the engine's
+    reconciliation receipt and the candidate is the generation the published catalog
+    was read at (ARBORA-FLEET-R132). Without one, as in the offline export command,
+    the surface holds no receipt and refuses ``reingestion-unreconciled``.
+    """
 
     release = str(read_env("ARBORA_RELEASE_DIGEST") or "").strip() or registry.digest
     tenant_id = str(read_env("ARBORA_TENANT") or "").strip()
@@ -151,6 +169,7 @@ def deployed_surface(registry: Any, *, clock_ms: Callable[[], int]) -> AgentSurf
         registry=registry,
         release_digest=release,
         candidate=SurfaceCandidate(tenant_id, 0, registry.digest),
-        receipt=no_receipt,
+        receipt=catalog.fetch_receipt if catalog is not None else no_receipt,
         clock_ms=clock_ms,
+        active_generation=catalog.active_generation if catalog is not None else None,
     )

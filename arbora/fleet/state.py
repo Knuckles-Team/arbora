@@ -11,6 +11,7 @@ import weakref
 from dataclasses import dataclass, field
 from typing import Any
 
+from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
 from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
 from arbora.api.domain.fleet.ranking import HostRanking
 from arbora.core.settings import RuntimeConfig
@@ -60,6 +61,10 @@ class FleetState:
     declarations: Declarations = field(default_factory=Declarations)
     #: The one ranking port every fleet ranking site asks (ARBORA-FLEET-R083).
     ranking: HostRanking = field(default_factory=HostRanking)
+    #: The one fleet catalog authority; startup installs the engine-backed reader once.
+    catalog_reader: DeferredFleetCatalogReader = field(
+        default_factory=DeferredFleetCatalogReader
+    )
     actor: ActorExchange = field(default_factory=ActorExchange)
     credentials: CredentialReuse = field(default_factory=CredentialReuse)
     #: The host's configuration view; every fleet reader takes its settings from it.

@@ -2489,7 +2489,7 @@
           "txn_participation": "Snapshot"
         },
         {
-          "action": "invalidate",
+          "action": "invalidate_edge",
           "eg_method": "InvalidateEdge",
           "match_confidence": 1.0,
           "matched_tokens": [
@@ -2575,7 +2575,7 @@
           "txn_participation": "Atomic"
         },
         {
-          "action": "supersede",
+          "action": "supersede_edge",
           "eg_method": "SupersedeEdge",
           "match_confidence": 1.0,
           "matched_tokens": [
@@ -2718,23 +2718,6 @@
       ],
       "does": [
         {
-          "action": "adf_test",
-          "eg_method": "FinanceAdfTest",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "adf",
-            "finance",
-            "test"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
           "action": "alpha_combination_engine",
           "eg_method": "FinanceAlphaCombinationEngine",
           "match_confidence": 1.0,
@@ -2821,23 +2804,6 @@
           "txn_participation": "None"
         },
         {
-          "action": "brier_score",
-          "eg_method": "FinanceBrierScore",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "brier",
-            "finance",
-            "score"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
           "action": "combine_alphas",
           "eg_method": "FinanceCombineAlphas",
           "match_confidence": 1.0,
@@ -2906,57 +2872,6 @@
           "txn_participation": "None"
         },
         {
-          "action": "deflated_sharpe",
-          "eg_method": "FinanceDeflatedSharpe",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "deflated",
-            "finance",
-            "sharpe"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "detect_regimes",
-          "eg_method": "FinanceDetectRegimes",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "detect",
-            "finance",
-            "regimes"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "diebold_mariano",
-          "eg_method": "FinanceDieboldMariano",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "diebold",
-            "finance",
-            "mariano"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
           "action": "downside_deviation",
           "eg_method": "FinanceDownsideDeviation",
           "match_confidence": 1.0,
@@ -2981,24 +2896,6 @@
             "drawdown",
             "finance",
             "series"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "effective_independent_n",
-          "eg_method": "FinanceEffectiveIndependentN",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "effective",
-            "finance",
-            "independent",
-            "n"
           ],
           "mutates": "false",
           "durability": "None",
@@ -3137,90 +3034,6 @@
             "finance",
             "hawkes",
             "mle"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "information_coefficient",
-          "eg_method": "FinanceInformationCoefficient",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "coefficient",
-            "finance",
-            "information"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "information_ratio",
-          "eg_method": "FinanceInformationRatio",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "finance",
-            "information",
-            "ratio"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "kalman_beta",
-          "eg_method": "FinanceKalmanBeta",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "beta",
-            "finance",
-            "kalman"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "kalman_filter_1d",
-          "eg_method": "FinanceKalmanBeta",
-          "match_confidence": 0.667,
-          "matched_tokens": [
-            "finance",
-            "kalman"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "kalman_volatility",
-          "eg_method": "FinanceKalmanVolatility",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "finance",
-            "kalman",
-            "volatility"
           ],
           "mutates": "false",
           "durability": "None",
@@ -3487,41 +3300,6 @@
           "txn_participation": "None"
         },
         {
-          "action": "ou_calibrate",
-          "eg_method": "FinanceOuCalibrate",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "calibrate",
-            "finance",
-            "ou"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "ou_optimal_thresholds",
-          "eg_method": "FinanceOuOptimalThresholds",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "finance",
-            "optimal",
-            "ou",
-            "thresholds"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
           "action": "pairs_trading",
           "eg_method": "FinancePairsTrading",
           "match_confidence": 1.0,
@@ -3547,76 +3325,6 @@
             "finance",
             "interval",
             "posterior"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "probability_backtest_overfit",
-          "eg_method": "FinanceProbabilityBacktestOverfit",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "backtest",
-            "finance",
-            "overfit",
-            "probability"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "purged_cpcv",
-          "eg_method": "FinancePurgedCpcv",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "cpcv",
-            "finance",
-            "purged"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "queue_imbalance",
-          "eg_method": "FinanceQueueImbalance",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "finance",
-            "imbalance",
-            "queue"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "compute:finance",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "None"
-        },
-        {
-          "action": "realized_vol_tick",
-          "eg_method": "FinanceRealizedVolTick",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "finance",
-            "realized",
-            "tick",
-            "vol"
           ],
           "mutates": "false",
           "durability": "None",
@@ -7304,21 +7012,6 @@
         },
         {
           "action": "sparql_explain",
-          "eg_method": "Sparql",
-          "match_confidence": 1.0,
-          "matched_tokens": [
-            "sparql"
-          ],
-          "mutates": "false",
-          "durability": "None",
-          "authz_action": "sparql:read",
-          "idempotent": "true",
-          "audited": "false",
-          "emits_cdc": "false",
-          "txn_participation": "Snapshot"
-        },
-        {
-          "action": "sparql_result",
           "eg_method": "Sparql",
           "match_confidence": 1.0,
           "matched_tokens": [

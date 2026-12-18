@@ -11,6 +11,7 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "action": "audit_append",
         "name": "engine_admin_audit_append",
     },
+    {"tool": "engine_admin", "action": "audit_list", "name": "engine_admin_audit_list"},
     {
         "tool": "engine_admin",
         "action": "audit_prove_inclusion",
@@ -62,6 +63,13 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     {"tool": "engine_blob", "action": "fetch_end", "name": "engine_blob_fetch_end"},
     {"tool": "engine_blob", "action": "gc", "name": "engine_blob_gc"},
     {"tool": "engine_blob", "action": "incref", "name": "engine_blob_incref"},
+    {"tool": "engine_blob", "action": "media_get", "name": "engine_blob_media_get"},
+    {"tool": "engine_blob", "action": "media_put", "name": "engine_blob_media_put"},
+    {
+        "tool": "engine_blob",
+        "action": "media_tombstone",
+        "name": "engine_blob_media_tombstone",
+    },
     {"tool": "engine_blob", "action": "store", "name": "engine_blob_store"},
     {"tool": "engine_blob", "action": "unref", "name": "engine_blob_unref"},
     {"tool": "engine_broker", "action": "ack", "name": "engine_broker_ack"},
@@ -183,6 +191,11 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_consensus",
+        "action": "check_resource_access",
+        "name": "engine_consensus_check_resource_access",
+    },
+    {
+        "tool": "engine_consensus",
         "action": "get_identity",
         "name": "engine_consensus_get_identity",
     },
@@ -263,9 +276,14 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "name": "engine_datascience_train_test_split",
     },
     {"tool": "engine_edges", "action": "add", "name": "engine_edges_add"},
+    {"tool": "engine_edges", "action": "as_of", "name": "engine_edges_as_of"},
     {"tool": "engine_edges", "action": "count", "name": "engine_edges_count"},
     {"tool": "engine_edges", "action": "has", "name": "engine_edges_has"},
-    {"tool": "engine_edges", "action": "invalidate", "name": "engine_edges_invalidate"},
+    {
+        "tool": "engine_edges",
+        "action": "invalidate_edge",
+        "name": "engine_edges_invalidate_edge",
+    },
     {"tool": "engine_edges", "action": "list", "name": "engine_edges_list"},
     {"tool": "engine_edges", "action": "list_page", "name": "engine_edges_list_page"},
     {"tool": "engine_edges", "action": "properties", "name": "engine_edges_properties"},
@@ -275,8 +293,11 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "name": "engine_edges_properties_batch",
     },
     {"tool": "engine_edges", "action": "remove", "name": "engine_edges_remove"},
-    {"tool": "engine_edges", "action": "supersede", "name": "engine_edges_supersede"},
-    {"tool": "engine_finance", "action": "adf_test", "name": "engine_finance_adf_test"},
+    {
+        "tool": "engine_edges",
+        "action": "supersede_edge",
+        "name": "engine_edges_supersede_edge",
+    },
     {
         "tool": "engine_finance",
         "action": "alpha_combination_engine",
@@ -304,11 +325,6 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_finance",
-        "action": "brier_score",
-        "name": "engine_finance_brier_score",
-    },
-    {
-        "tool": "engine_finance",
         "action": "combine_alphas",
         "name": "engine_finance_combine_alphas",
     },
@@ -325,18 +341,8 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     {"tool": "engine_finance", "action": "cvar", "name": "engine_finance_cvar"},
     {
         "tool": "engine_finance",
-        "action": "deflated_sharpe",
-        "name": "engine_finance_deflated_sharpe",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "detect_regimes",
-        "name": "engine_finance_detect_regimes",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "diebold_mariano",
-        "name": "engine_finance_diebold_mariano",
+        "action": "distribution_shift",
+        "name": "engine_finance_distribution_shift",
     },
     {
         "tool": "engine_finance",
@@ -347,11 +353,6 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "tool": "engine_finance",
         "action": "drawdown_series",
         "name": "engine_finance_drawdown_series",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "effective_independent_n",
-        "name": "engine_finance_effective_independent_n",
     },
     {
         "tool": "engine_finance",
@@ -367,6 +368,11 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "tool": "engine_finance",
         "action": "expected_pnl_rate",
         "name": "engine_finance_expected_pnl_rate",
+    },
+    {
+        "tool": "engine_finance",
+        "action": "finance_performance",
+        "name": "engine_finance_finance_performance",
     },
     {
         "tool": "engine_finance",
@@ -392,31 +398,6 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "tool": "engine_finance",
         "action": "hawkes_mle",
         "name": "engine_finance_hawkes_mle",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "information_coefficient",
-        "name": "engine_finance_information_coefficient",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "information_ratio",
-        "name": "engine_finance_information_ratio",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "kalman_beta",
-        "name": "engine_finance_kalman_beta",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "kalman_filter_1d",
-        "name": "engine_finance_kalman_filter_1d",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "kalman_volatility",
-        "name": "engine_finance_kalman_volatility",
     },
     {
         "tool": "engine_finance",
@@ -487,13 +468,13 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_finance",
-        "action": "ou_calibrate",
-        "name": "engine_finance_ou_calibrate",
+        "action": "order_limit_check",
+        "name": "engine_finance_order_limit_check",
     },
     {
         "tool": "engine_finance",
-        "action": "ou_optimal_thresholds",
-        "name": "engine_finance_ou_optimal_thresholds",
+        "action": "order_stage",
+        "name": "engine_finance_order_stage",
     },
     {
         "tool": "engine_finance",
@@ -502,18 +483,13 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_finance",
+        "action": "position_size",
+        "name": "engine_finance_position_size",
+    },
+    {
+        "tool": "engine_finance",
         "action": "posterior_credible_interval",
         "name": "engine_finance_posterior_credible_interval",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "probability_backtest_overfit",
-        "name": "engine_finance_probability_backtest_overfit",
-    },
-    {
-        "tool": "engine_finance",
-        "action": "purged_cpcv",
-        "name": "engine_finance_purged_cpcv",
     },
     {
         "tool": "engine_finance",
@@ -524,6 +500,26 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "tool": "engine_finance",
         "action": "realized_vol_tick",
         "name": "engine_finance_realized_vol_tick",
+    },
+    {
+        "tool": "engine_finance",
+        "action": "receipt_transition",
+        "name": "engine_finance_receipt_transition",
+    },
+    {
+        "tool": "engine_finance",
+        "action": "receipts_list",
+        "name": "engine_finance_receipts_list",
+    },
+    {
+        "tool": "engine_finance",
+        "action": "record_get",
+        "name": "engine_finance_record_get",
+    },
+    {
+        "tool": "engine_finance",
+        "action": "record_put",
+        "name": "engine_finance_record_put",
     },
     {
         "tool": "engine_finance",
@@ -586,6 +582,26 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_graph",
+        "action": "architecture_model_export",
+        "name": "engine_graph_architecture_model_export",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "architecture_model_import",
+        "name": "engine_graph_architecture_model_import",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "architecture_view",
+        "name": "engine_graph_architecture_view",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "atom_context",
+        "name": "engine_graph_atom_context",
+    },
+    {
+        "tool": "engine_graph",
         "action": "batch_l2_normalize",
         "name": "engine_graph_batch_l2_normalize",
     },
@@ -612,6 +628,16 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_graph",
+        "action": "code_context",
+        "name": "engine_graph_code_context",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "code_navigation",
+        "name": "engine_graph_code_navigation",
+    },
+    {
+        "tool": "engine_graph",
         "action": "community_detect_ephemeral",
         "name": "engine_graph_community_detect_ephemeral",
     },
@@ -630,8 +656,34 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "action": "connected_components",
         "name": "engine_graph_connected_components",
     },
+    {
+        "tool": "engine_graph",
+        "action": "context_compile",
+        "name": "engine_graph_context_compile",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "context_facts",
+        "name": "engine_graph_context_facts",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "corpus_retrieve",
+        "name": "engine_graph_corpus_retrieve",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "declare_embedding_space",
+        "name": "engine_graph_declare_embedding_space",
+    },
+    {"tool": "engine_graph", "action": "diagnose", "name": "engine_graph_diagnose"},
     {"tool": "engine_graph", "action": "discover", "name": "engine_graph_discover"},
     {"tool": "engine_graph", "action": "find_cycle", "name": "engine_graph_find_cycle"},
+    {
+        "tool": "engine_graph",
+        "action": "get_neighborhood",
+        "name": "engine_graph_get_neighborhood",
+    },
     {
         "tool": "engine_graph",
         "action": "get_subgraph",
@@ -644,8 +696,23 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_graph",
+        "action": "graph_live_limits",
+        "name": "engine_graph_graph_live_limits",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "index_harness_session_batch",
+        "name": "engine_graph_index_harness_session_batch",
+    },
+    {
+        "tool": "engine_graph",
         "action": "index_repository",
         "name": "engine_graph_index_repository",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "indexless_retrieve",
+        "name": "engine_graph_indexless_retrieve",
     },
     {
         "tool": "engine_graph",
@@ -654,13 +721,24 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_graph",
+        "action": "mine_topology",
+        "name": "engine_graph_mine_topology",
+    },
+    {
+        "tool": "engine_graph",
         "action": "minimum_spanning_tree",
         "name": "engine_graph_minimum_spanning_tree",
     },
+    {"tool": "engine_graph", "action": "node_body", "name": "engine_graph_node_body"},
     {
         "tool": "engine_graph",
         "action": "observe_screen",
         "name": "engine_graph_observe_screen",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "open_graph_snapshot",
+        "name": "engine_graph_open_graph_snapshot",
     },
     {"tool": "engine_graph", "action": "parse_file", "name": "engine_graph_parse_file"},
     {
@@ -670,8 +748,79 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_graph",
+        "action": "process_compile",
+        "name": "engine_graph_process_compile",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "process_document_export",
+        "name": "engine_graph_process_document_export",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "process_document_import",
+        "name": "engine_graph_process_document_import",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "process_model_deploy",
+        "name": "engine_graph_process_model_deploy",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "process_model_export",
+        "name": "engine_graph_process_model_export",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "process_model_import",
+        "name": "engine_graph_process_model_import",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "read_graph_changes",
+        "name": "engine_graph_read_graph_changes",
+    },
+    {"tool": "engine_graph", "action": "read_span", "name": "engine_graph_read_span"},
+    {
+        "tool": "engine_graph",
+        "action": "record_retrieval_feedback",
+        "name": "engine_graph_record_retrieval_feedback",
+    },
+    {
+        "tool": "engine_graph",
         "action": "resolve_candidates",
         "name": "engine_graph_resolve_candidates",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "resolve_viewport_selection",
+        "name": "engine_graph_resolve_viewport_selection",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "retrieval_context_search",
+        "name": "engine_graph_retrieval_context_search",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "retrieval_round",
+        "name": "engine_graph_retrieval_round",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "revert_changeset",
+        "name": "engine_graph_revert_changeset",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "run_metrics",
+        "name": "engine_graph_run_metrics",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "run_trace_export",
+        "name": "engine_graph_run_trace_export",
     },
     {
         "tool": "engine_graph",
@@ -685,8 +834,23 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_graph",
+        "action": "source_coverage",
+        "name": "engine_graph_source_coverage",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "source_sync",
+        "name": "engine_graph_source_sync",
+    },
+    {
+        "tool": "engine_graph",
         "action": "strongly_connected_components",
         "name": "engine_graph_strongly_connected_components",
+    },
+    {
+        "tool": "engine_graph",
+        "action": "synthesize_search_task",
+        "name": "engine_graph_synthesize_search_task",
     },
     {
         "tool": "engine_graph",
@@ -695,9 +859,20 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_graph",
+        "action": "usage_live_limits",
+        "name": "engine_graph_usage_live_limits",
+    },
+    {
+        "tool": "engine_graph",
         "action": "vf2_subgraph_match",
         "name": "engine_graph_vf2_subgraph_match",
     },
+    {
+        "tool": "engine_graph",
+        "action": "viewport_query",
+        "name": "engine_graph_viewport_query",
+    },
+    {"tool": "engine_graph", "action": "write_back", "name": "engine_graph_write_back"},
     {"tool": "engine_graphlearn", "action": "fit", "name": "engine_graphlearn_fit"},
     {
         "tool": "engine_graphlearn",
@@ -881,6 +1056,7 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {"tool": "engine_modalities", "action": "stats", "name": "engine_modalities_stats"},
     {"tool": "engine_nodes", "action": "add", "name": "engine_nodes_add"},
+    {"tool": "engine_nodes", "action": "batch", "name": "engine_nodes_batch"},
     {"tool": "engine_nodes", "action": "claim_next", "name": "engine_nodes_claim_next"},
     {
         "tool": "engine_nodes",
@@ -958,6 +1134,12 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_query",
+        "action": "causal_verify",
+        "name": "engine_query_causal_verify",
+    },
+    {"tool": "engine_query", "action": "code_map", "name": "engine_query_code_map"},
+    {
+        "tool": "engine_query",
         "action": "cypher_read",
         "name": "engine_query_cypher_read",
     },
@@ -1014,10 +1196,25 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_query",
+        "action": "justify_claim",
+        "name": "engine_query_justify_claim",
+    },
+    {
+        "tool": "engine_query",
         "action": "materialization_status",
         "name": "engine_query_materialization_status",
     },
     {"tool": "engine_query", "action": "nl_query", "name": "engine_query_nl_query"},
+    {
+        "tool": "engine_query",
+        "action": "nl_query_correct",
+        "name": "engine_query_nl_query_correct",
+    },
+    {
+        "tool": "engine_query",
+        "action": "nl_query_explain",
+        "name": "engine_query_nl_query_explain",
+    },
     {
         "tool": "engine_query",
         "action": "rank_by_provenance",
@@ -1035,8 +1232,18 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_query",
+        "action": "register_graph_view",
+        "name": "engine_query_register_graph_view",
+    },
+    {
+        "tool": "engine_query",
         "action": "resolve_conflict",
         "name": "engine_query_resolve_conflict",
+    },
+    {
+        "tool": "engine_query",
+        "action": "spec_report",
+        "name": "engine_query_spec_report",
     },
     {"tool": "engine_query", "action": "sql", "name": "engine_query_sql"},
     {
@@ -1046,10 +1253,20 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {
         "tool": "engine_query",
+        "action": "sql_with_warnings",
+        "name": "engine_query_sql_with_warnings",
+    },
+    {
+        "tool": "engine_query",
         "action": "stale_materializations",
         "name": "engine_query_stale_materializations",
     },
     {"tool": "engine_query", "action": "unified", "name": "engine_query_unified"},
+    {
+        "tool": "engine_query",
+        "action": "unified_ranked",
+        "name": "engine_query_unified_ranked",
+    },
     {"tool": "engine_query", "action": "uql", "name": "engine_query_uql"},
     {
         "tool": "engine_query",
@@ -1061,11 +1278,37 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
     {"tool": "engine_rbac", "action": "list", "name": "engine_rbac_list"},
     {
         "tool": "engine_rbac",
+        "action": "ownership_apply",
+        "name": "engine_rbac_ownership_apply",
+    },
+    {
+        "tool": "engine_rbac",
+        "action": "ownership_plan",
+        "name": "engine_rbac_ownership_plan",
+    },
+    {
+        "tool": "engine_rbac",
+        "action": "ownership_rollback",
+        "name": "engine_rbac_ownership_rollback",
+    },
+    {
+        "tool": "engine_rbac",
         "action": "remove_grant",
         "name": "engine_rbac_remove_grant",
     },
     {"tool": "engine_rbac", "action": "remove_role", "name": "engine_rbac_remove_role"},
+    {"tool": "engine_rbac", "action": "share_grant", "name": "engine_rbac_share_grant"},
+    {
+        "tool": "engine_rbac",
+        "action": "share_revoke",
+        "name": "engine_rbac_share_revoke",
+    },
     {"tool": "engine_rdf", "action": "add_triples", "name": "engine_rdf_add_triples"},
+    {
+        "tool": "engine_rdf",
+        "action": "add_triples_chunked",
+        "name": "engine_rdf_add_triples_chunked",
+    },
     {
         "tool": "engine_rdf",
         "action": "drop_named_graph",
@@ -1078,6 +1321,16 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "action": "icv_configure",
         "name": "engine_rdf_icv_configure",
     },
+    {
+        "tool": "engine_rdf",
+        "action": "icv_violations",
+        "name": "engine_rdf_icv_violations",
+    },
+    {
+        "tool": "engine_rdf",
+        "action": "import_ontology",
+        "name": "engine_rdf_import_ontology",
+    },
     {"tool": "engine_rdf", "action": "owl_reason", "name": "engine_rdf_owl_reason"},
     {
         "tool": "engine_rdf",
@@ -1089,16 +1342,12 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "action": "remove_triples",
         "name": "engine_rdf_remove_triples",
     },
+    {"tool": "engine_rdf", "action": "revert_edit", "name": "engine_rdf_revert_edit"},
     {"tool": "engine_rdf", "action": "sparql", "name": "engine_rdf_sparql"},
     {
         "tool": "engine_rdf",
         "action": "sparql_explain",
         "name": "engine_rdf_sparql_explain",
-    },
-    {
-        "tool": "engine_rdf",
-        "action": "sparql_result",
-        "name": "engine_rdf_sparql_result",
     },
     {
         "tool": "engine_rdf",
@@ -1115,7 +1364,17 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "action": "validate_shacl",
         "name": "engine_rdf_validate_shacl",
     },
+    {
+        "tool": "engine_rdf",
+        "action": "withdraw_ontology",
+        "name": "engine_rdf_withdraw_ontology",
+    },
     {"tool": "engine_reasoning", "action": "reason", "name": "engine_reasoning_reason"},
+    {
+        "tool": "engine_reasoning",
+        "action": "run_temporal_rules",
+        "name": "engine_reasoning_run_temporal_rules",
+    },
     {
         "tool": "engine_resharding",
         "action": "catalog_assign",
@@ -1229,6 +1488,11 @@ ENGINE_ACTIONS: tuple[ArboraAction, ...] = (
         "tool": "engine_timeseries",
         "action": "define_series",
         "name": "engine_timeseries_define_series",
+    },
+    {
+        "tool": "engine_timeseries",
+        "action": "define_state_space",
+        "name": "engine_timeseries_define_state_space",
     },
     {
         "tool": "engine_timeseries",
