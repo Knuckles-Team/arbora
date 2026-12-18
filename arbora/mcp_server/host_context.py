@@ -13,7 +13,6 @@ from typing import Any
 
 from arbora.a2a.composition import build_a2a_service
 from arbora.a2a.engine_decide import HostDecide
-from arbora.a2a.run_delegation import HostDelegationIdentity
 from arbora.a2a.service import A2AService
 from arbora.access.approval import ApprovalDecisions, verified_approval_session
 from arbora.access.policy_state import PolicyState
@@ -49,7 +48,6 @@ __all__ = [
     "HostContext",
     "RunState",
     "bind_a2a_decision",
-    "bind_delegation_identity",
     "bind_invocation_probes",
     "bind_ranking",
     "bind_signed_ingress",
@@ -71,8 +69,6 @@ class RunState:
     ports: HostPortsSlot
     #: The one agent execution port the A2A authority and the control plane run through.
     run_port: AgentRunPort
-    #: The service identity the agent-run delegation record is sent through; bound late.
-    delegation_identity: HostDelegationIdentity
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,9 +124,7 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
     ports = HostPortsSlot()
     config = caches.tools.authority.config
     run_port = AgentRunPort(origins=origins, ports=ports, config=config)
-    delegation_identity = HostDelegationIdentity()
     a2a = build_a2a_service(
-        delegation_identity=delegation_identity,
         engine_provider=engine.served,
         origins=origins,
         decide=decide,
@@ -155,12 +149,7 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
     gateway.sql_schema.set(partial(serve_sql_schema, caches.tools))
     return HostContext(
         runs=RunState(
-            origins=origins,
-            a2a=a2a,
-            decide=decide,
-            ports=ports,
-            run_port=run_port,
-            delegation_identity=delegation_identity,
+            origins=origins, a2a=a2a, decide=decide, ports=ports, run_port=run_port
         ),
         fleet=fleet,
         policy=PolicyState(
@@ -207,17 +196,6 @@ def bind_a2a_decision(host: HostContext, invocation: Any) -> None:
     if send is None or schema is None or principal is None:
         return
     host.runs.decide.bind(send, feature_schema=schema, principal=principal)
-
-
-def bind_delegation_identity(host: HostContext, invocation: Any) -> None:
-    """Bind the agent-run delegation record to the host's service identity port.
-
-    A host with no engine endpoint has no invocation, so the slot stays unbound and an
-    admitted run refuses closed (ARBORA-A2A-R001.2.2).
-    """
-    port = getattr(invocation, "identity_port", None)
-    if port is not None:
-        host.runs.delegation_identity.bind(port)
 
 
 def bind_signed_ingress(host: HostContext, invocation: Any) -> None:

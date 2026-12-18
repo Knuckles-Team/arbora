@@ -59,9 +59,6 @@ class HostedInvocation:
     #: The signed code-host delivery admitter, or ``None`` when no source is declared;
     #: the host binds it into its ingress slot.
     signed_ingress: Any = None
-    #: The host service identity port (the engine ``Identity`` ops as the tenant's service
-    #: principal); the A2A delegation record binds it.
-    identity_port: Any = None
     #: The conversation fork port the A2A application binds its storage and run
     #: worker into once mounted (ARBORA-A2A-R001.3.1); ``None`` without a fork port.
     fork_port: Any = None

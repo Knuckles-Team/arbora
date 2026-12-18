@@ -34,8 +34,8 @@ __all__ = [
     "RunDelegationRefused",
     "delegation_refused",
     "engine_delegation_reader",
-    "HostDelegationIdentity",
     "engine_run_delegations",
+    "engine_identity_sender",
     "resolve_run_delegation",
     "run_delegation_id",
 ]
@@ -217,49 +217,42 @@ class EngineRunDelegations:
         return delegation_id
 
 
-class HostDelegationIdentity:
-    """The service identity port the delegation record is sent through, bound late.
+def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender:
+    """Send one ``Identity`` op through the engine client of the verified session."""
 
-    Recording a delegation needs the engine's exact ``identity:admin`` authority, which
-    no caller session and no process session holds. The host mints it per call as the
-    service identity of the tenant (``ServiceIdentityPort``). The A2A service is built
-    before the served invocation that owns that port, so the slot starts unbound and an
-    unbound record refuses closed.
-    """
+    async def send(op: Mapping[str, Any]) -> Any:
+        from medulla.generated.security import decode_identity, send_identity
 
-    def __init__(self) -> None:
-        self._port: Any = None
+        from arbora import work_items
+        from arbora.semantic_provisioning import CONTROL_GRAPH
 
-    @property
-    def bound(self) -> bool:
-        return self._port is not None
+        engine = engine_provider()
+        if engine is None:
+            raise RuntimeError("Arbora task authority is unavailable")
+        routed = getattr(engine, "_session_client", None)
+        client = routed() if callable(routed) else engine
+        try:
+            graph = work_items.native_owner_graph(
+                getattr(engine, "_work_item_engine", engine)
+            )
+        except WorkItemBackendUnavailable:
+            graph = CONTROL_GRAPH
+        answer = await send_identity(client, {"op": dict(op)}, graph)
+        return decode_identity(answer)
 
-    def bind(self, port: Any) -> None:
-        if self._port is not None:
-            raise RuntimeError("the delegation identity port is already bound")
-        self._port = port
-
-    async def send(self, op: Mapping[str, Any]) -> Any:
-        if self._port is None:
-            raise RuntimeError("the delegation identity port is not bound")
-        return await self._port.identity(
-            None,
-            {},
-            str(op["family"]),
-            str(op["op"]),
-            op.get("request"),
-            expect="done",
-        )
+    return send
 
 
 def engine_run_delegations(
-    identity: HostDelegationIdentity,
+    engine_provider: Callable[[], Any],
     *,
     clock: Callable[[], float],
     lease_s: float,
 ) -> EngineRunDelegations:
     """The delegation recorder over the engine's agent-run delegation kind."""
-    return EngineRunDelegations(identity.send, clock=clock, lease_s=lease_s)
+    return EngineRunDelegations(
+        engine_identity_sender(engine_provider), clock=clock, lease_s=lease_s
+    )
 
 
 def engine_delegation_reader(
