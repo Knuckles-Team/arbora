@@ -36,3 +36,18 @@ def test_a_phase_logs_its_time_even_when_it_raises(
     assert [r.getMessage().split(" took ")[0] for r in caplog.records] == [
         "boot phase engine_ready"
     ]
+
+
+def test_a_mark_logs_its_name_and_the_seconds_since_the_process_started(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from arbora.observability.boot_phases import boot_mark, process_age_s
+
+    with caplog.at_level(logging.DEBUG, logger="arbora.boot.phase"):
+        boot_mark("host_context_built")
+
+    (record,) = caplog.records
+    message = record.getMessage()
+    assert message.startswith("boot mark host_context_built at ")
+    assert message.endswith(" s since process start")
+    assert process_age_s() > 0.0

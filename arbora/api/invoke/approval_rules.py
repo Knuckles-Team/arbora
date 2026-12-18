@@ -26,6 +26,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.observability.boot_phases import boot_mark
 
 __all__ = [
     "OPERATOR_ROLE",
@@ -188,9 +189,11 @@ async def seed_default_rules(
     rule. A failed read stops the seed and is logged as an error; what was marked stays.
     """
     rules = default_rules(tenant, operations)
+    boot_mark(f"approval_seed_rules_{len(rules)}")
     done = await _marked(
         send, [_marker_id(tenant, r[1]["approvalActionKind"]) for r in rules]
     )
+    boot_mark(f"approval_seed_marked_{len(done)}")
     written = kept = 0
     for node_id, properties in rules:
         if _marker_id(tenant, properties["approvalActionKind"]) in done:
