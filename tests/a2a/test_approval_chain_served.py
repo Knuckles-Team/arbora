@@ -60,16 +60,25 @@ human = make_verified_caller("kg:write")
 
 
 class AsyncLeases:
-    """The served engine's control leases as the store's async port."""
+    """The served engine's control leases as the store's async port.
 
-    def __init__(self, leases: Any) -> None:
-        self._leases = leases
+    As composed in the host (``PoolLeases``), the grant store reaches the control graph
+    through the process identity, never the approving person's own session: a person
+    holds no access to the control graph.
+    """
+
+    def __init__(self, engine: Any) -> None:
+        self._engine = engine
 
     def __getattr__(self, name: str) -> Any:
-        method = getattr(self._leases, name)
+        from arbora.security.session import use_session
 
         async def call(**fields: Any) -> Any:
-            return await asyncio.to_thread(method, **fields)
+            def run() -> Any:
+                with use_session(_session()):
+                    return getattr(self._engine.control_leases, name)(**fields)
+
+            return await asyncio.to_thread(run)
 
         return call
 
@@ -153,7 +162,7 @@ def _chain(
         )
     )
     store = HumanGrantStore(
-        type("Client", (), {"control_leases": AsyncLeases(engine.control_leases)})(),
+        type("Client", (), {"control_leases": AsyncLeases(engine)})(),
         lease_kind=LEASE_KIND,
     )
     return ApprovalChain(
@@ -347,7 +356,9 @@ def test_request_sign_approve_execute_once_across_restart(
         # A later replay over the wire also refuses, and the effect stays at one.
         replay = _post(restarted, approver, task, call, ref, good)
         assert replay.status_code == 403
-        assert replay.json()["error"]["message"] == "GRANT_REPLAYED"
+        # A consumed grant is no longer active: the signature check refuses it before the
+        # store's own consume-once (which answers GRANT_REPLAYED to a concurrent replay).
+        assert replay.json()["error"]["message"] == "GRANT_INACTIVE"
         assert effects.ran == [call]
 
     consumed = [e for e in audit.entries if e["outcome"] == "consumed"]
