@@ -34,6 +34,11 @@ graph, and an agent can reach the same backend over MCP.
       identity broker for it with `external_login` once per verified token, so
       a linked subject always answers the same id; it keeps the id in memory
       for the token's lifetime and never persists it.
+      The id is the provider's registry id (`AUTH_IDP_ID`, default
+      `primary-oidc`), never the issuer: run `arbora-identity register-idp
+      --issuer <issuer> --map <claim>=<value>=role:<id>` after `claim` and
+      `rotate`, then `link-claim` and `transition --to external`. Until the
+      store is external, `external_login` always fails.
       Never assume it equals the subject: a run's delegation names that id,
       and a subject the engine does not know (just-in-time policy Deny) is
       refused `PRINCIPAL_UNKNOWN`.

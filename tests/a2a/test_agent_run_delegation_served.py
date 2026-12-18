@@ -22,7 +22,11 @@ from arbora.a2a.run_lifecycle import _RUN_LEASE_SECONDS
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
-from tests.a2a._agent_run_delegation import DelegationStore, ReclaimWorkItems
+from tests.a2a._agent_run_delegation import (
+    DelegationStore,
+    LinkedPrincipals,
+    ReclaimWorkItems,
+)
 from tests.a2a.test_operation_bridge import session
 from tests.test_agents_run_end_to_end import FakeEngine
 
@@ -42,6 +46,7 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
         delegations=EngineRunDelegations(
             store.send, clock=lambda: now, lease_s=_RUN_LEASE_SECONDS
         ),
+        principals=LinkedPrincipals(),
         config=RuntimeConfig(),
     )
 
@@ -190,3 +195,78 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
 
     assert recorded[0]["principal"] == "usr:engine-1"
     assert metadata["a2a_principal_ref"] == owner_ref_of("acme", "usr:engine-1")
+
+
+def _unconfigured_authority(store: DelegationStore) -> WorkItemA2AAuthority:
+    return WorkItemA2AAuthority(
+        lambda: None,
+        origins=RunOriginRegistry(),
+        delegations=EngineRunDelegations(
+            store.send, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+        ),
+        config=RuntimeConfig(),
+    )
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+def test_no_idp_refuses_a_run_and_never_delegates_as_the_subject() -> None:
+    """With no IdP configured the verified subject maps to no engine principal."""
+    from arbora.core.a2a_errors import A2ADelegationUnavailable
+
+    store = DelegationStore()
+    authority = _unconfigured_authority(store)
+    who = session(frozenset({"kg:read"}))
+
+    with pytest.raises(A2ADelegationUnavailable) as refused:
+        asyncio.run(
+            authority._with_delegation(
+                {}, FakeEngine(), session=who, task_id=TASK, agent_name="helper"
+            )
+        )
+
+    assert refused.value.reason == "PRINCIPAL_UNKNOWN"
+    assert store.sent == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+def test_the_no_auth_sandbox_skips_delegation_entirely(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = DelegationStore()
+    authority = _unconfigured_authority(store)
+    monkeypatch.setattr("arbora.security.anonymous.admitted_actor", lambda _a: True)
+
+    metadata = asyncio.run(
+        authority._with_delegation(
+            {"a": 1},
+            FakeEngine(),
+            session=session(frozenset({"kg:read"})),
+            task_id=TASK,
+            agent_name="helper",
+        )
+    )
+
+    assert metadata == {"a": 1}
+    assert store.sent == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+def test_the_no_auth_sandbox_skips_delegation_even_with_an_idp_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = DelegationStore()
+    authority = _unconfigured_authority(store)
+    authority.principals = LinkedPrincipals()
+    monkeypatch.setattr("arbora.security.anonymous.admitted_actor", lambda _a: True)
+
+    metadata = asyncio.run(
+        authority._with_delegation(
+            {},
+            FakeEngine(),
+            session=session(frozenset({"kg:read"})),
+            task_id=TASK,
+            agent_name="helper",
+        )
+    )
+
+    assert metadata == {} and store.sent == []

@@ -29,6 +29,7 @@ from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
 from tests.a2a._agent_run_delegation import (
     DelegationStore,
+    LinkedPrincipals,
     ReclaimWorkItems,
     install_agent_run_models,
 )
@@ -100,6 +101,7 @@ class Host:
             delegations=EngineRunDelegations(
                 store.send, clock=clock, lease_s=_RUN_LEASE_SECONDS
             ),
+            principals=LinkedPrincipals(),
             delegation_reader=store.read
             if delegation_reader == "store"
             else delegation_reader,

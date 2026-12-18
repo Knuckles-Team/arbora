@@ -277,6 +277,11 @@ class ArboraConfig(BaseModel):
         alias="AUTH_JWT_AUDIENCE",
         description="Expected JWT audience claim for validation.",
     )
+    auth_idp_id: str = Field(
+        default="primary-oidc",
+        alias="AUTH_IDP_ID",
+        description="Registry id of the deployment's OIDC identity provider in the engine; never the issuer. Sent to the engine's external login to resolve a caller's principal.",
+    )
     auth_jwt_issuer: str | None = Field(
         default=None,
         alias="AUTH_JWT_ISSUER",

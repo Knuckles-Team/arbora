@@ -192,3 +192,34 @@ def test_transition_reset_and_rotate(
     code, out, admin, *_ = _run(tmp_path, capsys, ["rotate"], rotate, clock)
     assert code == 2 and out["detail"]["code"] == "ROTATION_OVERLAP_ACTIVE"
     assert admin.sent == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+def test_register_idp_registers_the_registry_id_with_create_and_mapped_roles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = [
+        "register-idp",
+        "--idp-id",
+        "primary-oidc",
+        "--issuer",
+        "https://idp.example",
+        "--map",
+        "groups=ops=role:operator",
+    ]
+    code, out, admin, *_ = _run(tmp_path, capsys, argv, {("idp", "upsert"): None})
+    assert code == 0 and out["ok"] is True
+    [(_, op, request)] = admin.sent
+    body = _body(request)
+    assert op == "upsert" and body["idp_id"] == "primary-oidc"
+    assert body["enabled"] is True and body["jit_policy"] == "create"
+    assert json.loads(body["config_json"]) == {"issuer": "https://idp.example"}
+    assert body["rules"] == [
+        {
+            "rule_id": "rule-1",
+            "claim_path": "groups",
+            "match_kind": "equals",
+            "value": "ops",
+            "target": "role:operator",
+        }
+    ]

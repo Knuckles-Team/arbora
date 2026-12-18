@@ -22,11 +22,12 @@ from arbora.api.domain.a2a.models import (
     A2ATaskState,
     A2ATextPart,
 )
-from arbora.core.a2a_errors import A2AIdempotencyConflict
+from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
 from arbora.core.settings import RuntimeConfig
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 
+from .engine_principal import PRINCIPAL_UNKNOWN
 from .held_output import held_metadata
 from .run_lifecycle import (
     _MAX_OUTPUT_CHARS,
@@ -226,7 +227,7 @@ class WorkItemA2AAuthority:
         #: (``ARBORA-A2A-R001.2.2``); ``None`` admits a run without one.
         self.delegations = delegations
         #: Resolves a verified caller to its engine principal id
-        #: (``ARBORA-IDENTITY-R026.9``); ``None`` names the verified subject itself.
+        #: (``ARBORA-IDENTITY-R026.9``); ``None`` means no IdP is configured and a run is refused.
         self.principals = principals
         #: Reads a delegation by id so a reclaimed run proves its owner
         #: (``ARBORA-A2A-R001.2.2``); ``None`` refuses every reclaim.
@@ -554,11 +555,15 @@ class WorkItemA2AAuthority:
         existing = await asyncio.to_thread(
             work_items.get_work_item, work_engine, self._work_item_id(task_id)
         )
-        principal = (
-            await self.principals.resolve(session)
-            if self.principals is not None
-            else str(session.actor.actor_id)
-        )
+        from arbora.security.anonymous import admitted_actor
+
+        if admitted_actor(session.actor):
+            # The no-auth sandbox holds no engine principal: no delegation at all.
+            return metadata
+        if self.principals is None:
+            # No IdP is configured, so the verified subject maps to no engine principal.
+            raise A2ADelegationUnavailable(PRINCIPAL_UNKNOWN)
+        principal = await self.principals.resolve(session)
         if existing is None:
             await self.delegations.record(
                 tenant=session.tenant,

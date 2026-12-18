@@ -137,8 +137,7 @@ def build_a2a_service(
         ),
         principals=(
             EnginePrincipals(
-                engine_broker_sender(engine_provider),
-                idp_id=str(config.auth_jwt_issuer),
+                engine_broker_sender(engine_provider), idp_id=config.auth_idp_id
             )
             if config.auth_jwt_issuer
             else None
