@@ -241,10 +241,15 @@ PACK_IMPORT_KIND = "connector_pack_import"
 
 #: The first-party content packs Arbora provisions at deploy time
 #: (``arbora-production-ops provision-semantic-content``): its own package,
-#: meristem and the universal skills library. Their imports are pre-authorized
+#: meristem, the connector SDK's builder skills and the universal skills library. Their imports are pre-authorized
 #: provisioning, run unattended by the default policy, and never spend or
 #: meet the blast-radius budget meant for fleet connector onboarding.
-BUILTIN_CONTENT_PACKS: tuple[str, ...] = ("arbora", "meristem", "universal-skills")
+BUILTIN_CONTENT_PACKS: tuple[str, ...] = (
+    "arbora",
+    "meristem",
+    "scion-sdk",
+    "universal-skills",
+)
 
 
 def _spends_blast_budget(kind: Any, target: Any) -> bool:
