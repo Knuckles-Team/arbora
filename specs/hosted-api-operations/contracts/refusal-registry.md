@@ -4,6 +4,7 @@ Seam between `ARBORA-OPS` and the connector SDK. Owner row: `SCION-CONNECTOR-CON
 
 Provider: scion-sdk SCION-CONNECTOR-CONTROL-R025.10
 Consumer: arbora ARBORA-OPS-R946.1
+Consumer: arbora ARBORA-OPS-R946.8
 
 ## Wire shape
 
