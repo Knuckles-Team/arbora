@@ -14,6 +14,7 @@ policy, audit, plan, or request-identity authorities.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any, Protocol
@@ -268,6 +269,15 @@ async def dispatch_eg_method(
             graph,
             idempotency_key=context.idempotency_key,
         )
+    except ValueError as exc:
+        field = _invalid_request_field(exc)
+        if field is None:
+            raise
+        # The client refused to build the request: the caller's params do not
+        # decode as the engine's typed request. A caller fault, never INTERNAL.
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"field": field, "reason": "request_invalid"}
+        ) from exc
     except EngineResponseError as exc:
         if method == "NlQuery" and exc.code == _NL_PLANNER_UNCONFIGURED:
             # The engine has no planner composed: the one UNAVAILABLE refusal,
@@ -276,6 +286,24 @@ async def dispatch_eg_method(
                 "UNAVAILABLE", {"reason": "the engine has no NL planner configured"}
             ) from exc
         raise
+
+
+_INVALID_REQUEST = re.compile(
+    r"is not a valid engine request:.*?(?:missing|unknown|duplicate) field `([A-Za-z0-9_]{1,64})`"
+)
+
+
+def _invalid_request_field(exc: ValueError) -> str | None:
+    """The field the engine client named when it refused to build a request.
+
+    ``None`` when the error is not that refusal, so any other ``ValueError`` still
+    surfaces as the fault it is.
+    """
+    text = str(exc)
+    if "is not a valid engine request" not in text:
+        return None
+    found = _INVALID_REQUEST.search(text)
+    return found.group(1) if found else "params"
 
 
 def build_operation_runtime(

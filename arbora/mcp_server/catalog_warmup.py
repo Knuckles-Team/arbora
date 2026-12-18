@@ -34,6 +34,18 @@ RETRY_BASE_S = 5.0
 RETRY_CAP_S = 300.0
 
 
+def _failure_label(exc: BaseException) -> str:
+    """The exception class name, with the publication gate's closed reason appended."""
+    from arbora.api.domain.fleet.mcp_resource_reconciliation import (
+        PublicationRefusedError,
+    )
+
+    name = type(exc).__name__
+    if isinstance(exc, PublicationRefusedError) and exc.result.reason:
+        return f"{name}:{exc.result.reason}"
+    return name
+
+
 class CatalogWarmup:
     """The background composition and its typed, observable state."""
 
@@ -76,12 +88,15 @@ class CatalogWarmup:
         try:
             self._compose_once()
         except Exception as exc:  # every failure is retried
-            # A class name only: the readiness route is unauthenticated.
-            self._set(status="retrying", last_error=type(exc).__name__)
+            # A class name, plus the closed refusal code when the publication gate
+            # refused: the readiness route is unauthenticated, and the code is one of
+            # a fixed set (missing, stale, invalid), never free text.
+            label = _failure_label(exc)
+            self._set(status="retrying", last_error=label)
             logger.warning(
                 "catalog warm-up attempt %d failed: %s",
                 attempts,
-                type(exc).__name__,
+                label,
                 exc_info=True,
             )
             return False
