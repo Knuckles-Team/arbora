@@ -11,7 +11,6 @@ from arbora.api.domain.gateway.schemas.schema_context import (
     SchemaContextRequest,
     SchemaContextResult,
 )
-from arbora.api.errors import not_served
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.projections import (
@@ -40,7 +39,7 @@ class NaturalLanguageParams(Params):
 class CrossSourceReportParams(Params):
     """The report question; the engine owns every rule of the report."""
 
-    request: dict[str, object] = Field(default_factory=dict)
+    question: str = Field(min_length=1)
 
 
 class CrossSourceReportResult(Params):
@@ -50,13 +49,9 @@ class CrossSourceReportResult(Params):
 async def handle_cross_source_report(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Forward to the engine's cross-source report and return its typed result unchanged."""
-    from medulla.generated import METHOD_IDS
-
-    if "CrossSourceReport" not in METHOD_IDS:
-        raise not_served("CrossSourceReport", "MEDULLA-CQ-XSRC-R006")
+    """Ask the engine's ``CrossSourceQuestion`` and return its report unchanged."""
     answer = await engine_send(
-        context, "CrossSourceReport", {"request": dict(params["request"])}
+        context, "CrossSourceQuestion", {"question": params["question"]}
     )
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 
