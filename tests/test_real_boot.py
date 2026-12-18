@@ -73,7 +73,9 @@ TENANT = "boot"
 ISSUER = "http://127.0.0.1/arbora-boot-test"
 IDP_ID = "primary-oidc"
 BROKER_SUBJECT = "svc-identity-broker"
-ADMIN_SECRET = "boot-break-glass-" + "x" * 16
+ADMIN_SECRET = (
+    "boot-break-glass-" + "x" * 16
+)  # sanitizer:ignore - synthetic fixture break-glass password
 AUDIENCE = "arbora-boot-test"
 POLICY_VERSION = "boot-test-policy"
 TENANT_GRAPH = f"tenant__{TENANT}____commons__"
