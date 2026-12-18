@@ -7,7 +7,7 @@ installed EG contract does not yet publish a ``finance:read`` scope for
 ``get_registry()`` to bind, tracked as GDM-06 follow-up in
 ``specs/data-and-market-projections/tasks.md``).
 
-Mirrors ``arbora.gateway.schema_context_service``'s fail-closed shape:
+Mirrors the schema-context operation's fail-closed shape:
 ``get_market_read`` refuses with ``UNAVAILABLE`` *before* any provider
 dispatch when the caller's tenant/account binding is missing or does not
 match the requested scope (FI-02's "zero provider calls" proof). Paper and

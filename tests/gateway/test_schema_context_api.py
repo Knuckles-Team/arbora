@@ -7,20 +7,20 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.gateway.schema_context_api import register_schema_context_routes
 
 PATH = "/api/graph/schema/context"
 
 
-def _app(engine: Any = None) -> FastAPI:
+def _app(invoke: Any = None) -> FastAPI:
     app = FastAPI()
-    application = Mock(engine=Mock(return_value=engine))
+    application = Mock(invoke_operation=invoke or AsyncMock(return_value={}))
     app.state.host = SimpleNamespace(
         gateway=SimpleNamespace(application=lambda: application)
     )
@@ -62,31 +62,25 @@ def test_non_object_body_returns_400() -> None:
     assert response.status_code == 400
 
 
-def test_missing_engine_capability_returns_503(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """SC-04 over REST: no engine capability yields 503, zero engine calls."""
+def test_a_refusal_of_the_operation_maps_to_its_status() -> None:
+    """UNAVAILABLE from the served operation is 503 over REST, a scope refusal 403."""
 
-    engine = Mock(spec=[])
-    client = TestClient(_app(engine))
-
-    response = client.post(PATH, json=_valid_body())
-
-    assert response.status_code == 503
-    assert engine.mock_calls == []
+    for code, status in (("UNAVAILABLE", 503), ("SCOPE_REQUIRED", 403)):
+        invoke = AsyncMock(side_effect=OperationRefused(code))
+        response = TestClient(_app(invoke)).post(PATH, json=_valid_body())
+        assert response.status_code == status
+        assert response.json()["code"] == code
 
 
-def test_available_capability_dispatches_through_the_service(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    engine = Mock()
-    engine.schema_context.schema_context.return_value = {"sentinel": "answer"}
-    client = TestClient(_app(engine))
-
-    response = client.post(PATH, json=_valid_body())
+def test_the_route_invokes_the_served_operation_as_the_caller() -> None:
+    invoke = AsyncMock(return_value={"value": {"sentinel": "answer"}})
+    response = TestClient(_app(invoke)).post(PATH, json=_valid_body())
 
     assert response.status_code == 200
-    engine.schema_context.schema_context.assert_called_once()
+    assert response.json()["result"] == {"sentinel": "answer"}
+    op_id, params = invoke.await_args.args
+    assert op_id == "schema.context"
+    assert params["schema"] == "public" and "request" in invoke.await_args.kwargs
 
 
 def test_register_schema_context_routes_is_idempotent() -> None:

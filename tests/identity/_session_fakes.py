@@ -69,11 +69,15 @@ class Engine:
                 msgpack.unpackb(params["updates_msgpack"])
             )
             return True
-        if method == "TopicAppend":
-            self.topics.setdefault(params["topic"], []).append(params)
-            return {"offset": len(self.topics[params["topic"]])}
-        if method == "TopicRead":
-            return {"messages": self.topics.get(params["topic"], [])}
+        if method == "StreamDeclare":
+            return params["stream"]
+        if method == "StreamPublish":
+            entries = self.topics.setdefault(params["stream"], [])
+            entries.append(params)
+            return len(entries) - 1
+        if method == "StreamRead":
+            entries = self.topics.get(params["stream"], [])
+            return [(i, e["payload"]) for i, e in enumerate(entries)]
         raise AssertionError(method)
 
     def create_node(self, node_id: str, label: str, properties: Any = None) -> bool:
