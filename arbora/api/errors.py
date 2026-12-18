@@ -262,7 +262,7 @@ class ArboraErrorCode(StrEnum):
     VCS_GATES_FAILED = "VCS_GATES_FAILED"
     PATH_NOT_REVIEWED = "PATH_NOT_REVIEWED"
     SECRET_REFERENCE_UNRESOLVED = (
-        "SECRET_REFERENCE_UNRESOLVED"  # sanitizer:ignore - a refusal code name
+        "SECRET_REFERENCE_UNRESOLVED"  # sanitizer:ignore - refusal code name  # nosec B105
     )
     AGENT_NOT_FOUND = "AGENT_NOT_FOUND"
     PEER_CREDENTIAL_VALUE = "PEER_CREDENTIAL_VALUE"
