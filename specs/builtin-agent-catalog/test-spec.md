@@ -127,6 +127,7 @@ that owns the behaviour (`ARBORA-BUILTIN-R001` to `ARBORA-BUILTIN-R005` and `ARB
 | `ARBORA-BUILTIN-R072` | n/a: planned row with no served surface | n/a: planned row; the providers it waits for are its dependency | n/a: no state | n/a: no state | n/a: nothing runs | n/a: nothing runs | n/a: the row carries no scope | n/a: nothing is shipped until the row is built |
 | `ARBORA-BUILTIN-R073` | n/a: planned row with no served surface | n/a: planned row; the providers it waits for are its dependency | n/a: no state | n/a: no state | n/a: nothing runs | n/a: nothing runs | n/a: the row carries no scope | n/a: nothing is shipped until the row is built |
 | `ARBORA-BUILTIN-R074` | n/a: planned row with no served surface | n/a: planned row; the providers it waits for are its dependency | n/a: no state | n/a: no state | n/a: nothing runs | n/a: nothing runs | n/a: the row carries no scope | n/a: nothing is shipped until the row is built |
+| `ARBORA-BUILTIN-R017.1` | ARBORA-BUILTIN-R017.1 (an illegal pair is refused with the machine's typed code) | n/a: the machine needs no dependency of its own | ARBORA-BUILTIN-R017.1 (one writer wins by compare-and-set on the stored state) | ARBORA-BUILTIN-R017.1 (a refused edge leaves the stored state unchanged) | ARBORA-BUILTIN-R017.1 (a repeated event finds the moved state and refuses) | n/a: no deadline of its own | ARBORA-BUILTIN-R017.1 (the guard names the roles that may fire the event) | n/a: the stored state values are unchanged by the row |
 
 ## Negative and boundary cases
 
@@ -169,3 +170,7 @@ released package is recorded separately by the release gate.
 - `ARBORA-BUILTIN-R072`: `tests/builtin_agents/test_offering.py::test_an_agent_with_a_capability_nobody_provides_is_not_offered_and_says_which` (planned; the agent or capability does not exist yet, and a class with no provider offers nothing).
 - `ARBORA-BUILTIN-R073`: `tests/builtin_agents/test_offering.py::test_an_agent_with_a_capability_nobody_provides_is_not_offered_and_says_which` (planned; the agent or capability does not exist yet, and a class with no provider offers nothing).
 - `ARBORA-BUILTIN-R074`: `tests/builtin_agents/test_offering.py::test_an_agent_with_a_capability_nobody_provides_is_not_offered_and_says_which` (planned; the agent or capability does not exist yet, and a class with no provider offers nothing).
+
+## State machine rows (2026-12)
+
+- `ARBORA-BUILTIN-R017.1`: `tests/builtin_agents/test_registrar_machine.py::test_legal_edge` (L1, planned), one parameter id per edge; `tests/builtin_agents/test_registrar_machine.py::test_every_illegal_pair_is_refused` (L1, planned); `tests/builtin_agents/test_registrar_machine.py::test_an_operator_retirement_is_never_republished` (L2, planned).
