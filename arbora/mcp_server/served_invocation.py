@@ -1071,6 +1071,7 @@ def compose_served_invocation(
         task_plan_config=task_plan_config,
         process_startup=process_startup,
         health_probes=health_probes,
+        identity_port=identity_port,
         signed_ingress=_scm_ingress(service_client, graph),
         background_services=_background_services(
             services,
