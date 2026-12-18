@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -29,4 +30,26 @@ def boot_phase(name: str, **labels: str) -> Iterator[None]:
         )
 
 
-__all__ = ["boot_phase"]
+def process_age_s() -> float:
+    """Seconds since this process started, or 0.0 where the platform does not say."""
+    try:
+        with open("/proc/self/stat", encoding="ascii") as stat:
+            ticks = int(stat.read().rsplit(")", 1)[1].split()[19])
+        with open("/proc/uptime", encoding="ascii") as uptime:
+            booted = float(uptime.read().split()[0])
+        return max(0.0, booted - ticks / os.sysconf("SC_CLK_TCK"))
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def boot_mark(name: str) -> None:
+    """Log a named point of the start-up as seconds since the process started.
+
+    The difference of two marks is the time between them, so a path that holds
+    no single block to wrap (imports, a long composition function) still shows
+    which stretch grew.
+    """
+    _logger.debug("boot mark %s at %.3f s since process start", name, process_age_s())
+
+
+__all__ = ["boot_mark", "boot_phase", "process_age_s"]
