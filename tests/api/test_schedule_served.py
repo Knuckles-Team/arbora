@@ -74,7 +74,9 @@ async def test_scheduled_agent_run_fires_pauses_and_reports_over_mcp(
         {
             "name": name,
             "task_kind": "agent_run",
-            "spec": {"op": "agents.run", "message": "report ready"},
+            "spec": {
+                "interval": {"every_ms": 1000, "start_ms": int(time.time() * 1000)}
+            },
             "period_s": 1,
             "max_run_s": 30,
             "max_tokens": 1000,

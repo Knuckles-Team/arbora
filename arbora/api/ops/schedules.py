@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
@@ -47,10 +47,55 @@ class ScheduleRefParams(Params):
     name: str = _NAME
 
 
+#: The engine's externally tagged schedule forms: each field is required unless listed
+#: as optional, and an unknown field is refused (``INVALID_SCHEDULE``).
+_SPEC_FORMS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "interval": (frozenset({"every_ms"}), frozenset({"start_ms"})),
+    "cron": (frozenset(), frozenset({"minute", "hour"})),
+    "one_shot": (frozenset({"at_ms"}), frozenset()),
+}
+
+
+def _form_refusal(kind: str, body: Any) -> str | None:
+    required, optional = _SPEC_FORMS[kind]
+    if not isinstance(body, dict) or not required <= body.keys():
+        return f"schedule {kind} needs {sorted(required)}"
+    if not body.keys() <= required | optional:
+        return f"schedule {kind} names an unknown field"
+    if kind == "interval" and not (
+        isinstance(body["every_ms"], int) and body["every_ms"] > 0
+    ):
+        return "every_ms is a positive integer"
+    return None
+
+
+def schedule_spec(spec: Any) -> dict[str, Any] | str:
+    """The schedule timing in exactly the engine's form, or a refusal naming the fault."""
+    if isinstance(spec, str):
+        return spec
+    if not isinstance(spec, dict) or len(spec) != 1:
+        raise ValueError("a schedule spec names one of interval, cron or one_shot")
+    kind, body = next(iter(spec.items()))
+    if kind not in _SPEC_FORMS:
+        raise ValueError("a schedule spec names one of interval, cron or one_shot")
+    fault = _form_refusal(kind, body)
+    if fault is not None:
+        raise ValueError(fault)
+    return spec
+
+
 class ScheduleWriteParams(Params):
     name: str = _NAME
     task_kind: str = Field(min_length=1, max_length=128)
     spec: dict[str, Any] | str
+
+    @model_validator(mode="after")
+    def _engine_form(self) -> Any:
+        """The timing is the engine's own form; a role run names its instance instead."""
+        if self.task_kind != "roles.run":
+            schedule_spec(self.spec)
+        return self
+
     period_s: int | None = Field(default=None, ge=0)
     max_run_s: int | None = Field(default=None, ge=0)
     max_tokens: int | None = Field(default=None, ge=0)

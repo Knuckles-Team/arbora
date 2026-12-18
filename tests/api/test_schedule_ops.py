@@ -92,7 +92,10 @@ async def test_create_requires_loops_control_key_and_forwards_owner(
     client = _Client()
     context = _context(client, monkeypatch)
     params = schedules.ScheduleWriteParams(
-        name="nightly", task_kind="agent_run", spec={"cron": "0 3 * * *"}, max_tokens=10
+        name="nightly",
+        task_kind="agent_run",
+        spec={"cron": {"minute": "0", "hour": "3"}},
+        max_tokens=10,
     ).model_dump()
     answer = await schedules.handle_schedule(context, params, OPS["schedules.create"])
     assert answer == {"value": {"name": "nightly"}}
@@ -311,3 +314,41 @@ async def test_role_target_refuses_absent_or_foreign_instance_with_no_schedule(
             _context(_LibraryClient({}), monkeypatch), missing, OPS["schedules.create"]
         )
     assert refused.value.code == "INVALID_ARGUMENT"
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.6")
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"interval": {"every_ms": 1000, "start_ms": 5}},
+        {"interval": {"every_ms": 60_000}},
+        {"cron": {"minute": "*/5", "hour": "*"}},
+        {"one_shot": {"at_ms": 1_800_000_000_000}},
+    ],
+)
+def test_a_spec_in_the_engines_externally_tagged_form_is_accepted(spec) -> None:
+    from arbora.api.ops.schedules import ScheduleWriteParams
+
+    ScheduleWriteParams(name="n", task_kind="agent_run", spec=spec)
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.6")
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"op": "agents.run", "message": "x"},
+        {"cron": "0 3 * * *"},
+        {"interval": {"every_ms": 0}},
+        {"interval": {"every_ms": 5, "step": 1}},
+        {"interval": {"start_ms": 5}},
+        {"one_shot": {}},
+        {"interval": {"every_ms": 5}, "cron": {}},
+    ],
+)
+def test_a_spec_outside_the_engines_forms_is_refused_before_the_engine(spec) -> None:
+    from pydantic import ValidationError
+
+    from arbora.api.ops.schedules import ScheduleWriteParams
+
+    with pytest.raises(ValidationError):
+        ScheduleWriteParams(name="n", task_kind="agent_run", spec=spec)
