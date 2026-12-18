@@ -64,9 +64,7 @@ def test_the_build_writes_the_manifest_of_a_package_that_matches_the_pin(tmp_pat
     assert written == out and out.read_bytes() == MANIFEST
 
 
-def test_a_manifest_that_is_not_the_pinned_one_fails_the_build_and_writes_nothing(
-    tmp_path, capsys
-):
+def test_a_digest_mismatch_writes_nothing(tmp_path, capsys):
     out = tmp_path / "city-coverage.json"
     with pytest.raises(SystemExit):
         _script().bundle(
