@@ -9,7 +9,7 @@ scheme. The receipt is one engine node keyed by tenant and approval id. It is is
 per proposal, so a repeat returns the same receipt.
 
 ``approvals.receipt.spend`` is the check before the write step. A service executor, for
-example the playbook heal execution of ``MEDULLA-DECISION-ENGINE-R704.8``, presents the
+example the playbook heal execution of ``MEDULLA-DECISION-ENGINE-R704``, presents the
 receipt and the write runs only when the spend succeeds. The spend moves the node from
 ``issued`` to ``spent`` by compare and set, so a receipt authorises one execution. A write
 with no receipt refuses ``APPROVAL_REQUIRED``; a changed proposal or operation refuses
