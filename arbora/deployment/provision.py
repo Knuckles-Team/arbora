@@ -54,6 +54,7 @@ PROCESS_ROLES = (
     "admin:connector-pack",
     "agent:pack-control",
     "security:admin",
+    "identity:admin",
     "mcp:discover",
     "mcp:delegate",
     "query:unified",

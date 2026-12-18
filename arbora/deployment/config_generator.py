@@ -332,7 +332,8 @@ def _sanitize_generated_value(value: Any, *, key: str = "", parent: str = "") ->
 
 
 #: Capabilities the Arbora process identity's token must carry: graph
-#: administration, the four exact capabilities that provision Arbora's own
+#: administration, ``identity:admin`` (the service identity that records an agent run's
+#: delegation, ARBORA-A2A-R001.2.2), the four exact capabilities that provision Arbora's own
 #: semantic connector packs, fleet discovery and delegation, and the query and
 #: node-read scopes the served ``query.uql``/``eg.graph.*`` operations require.
 PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
@@ -341,6 +342,7 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "admin:connector-pack",
     "agent:pack-control",
     "security:admin",
+    "identity:admin",
     "mcp:discover",
     "mcp:delegate",
     "query:unified",
