@@ -23,3 +23,5 @@ pending_engine_scopes:
   - skills:review
   - source:read
   - webhook:manage
+  # ARBORA-OPS-R946.3: arbora names the exec scope; the engine catalog registers it with the next pin.
+  - workspace:exec

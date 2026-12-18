@@ -26,6 +26,7 @@ from .openapi import document
 from .routes import error_response, make_endpoint
 from .scm_events import mount_scm_events_route
 from .sparql import mount_sparql_protocol
+from .workspace_channel import mount_workspace_channel_route
 
 Visibility = Callable[[Any, Any], Awaitable[bool]]
 
@@ -313,6 +314,10 @@ def create_api_application(
             result, current_op, digest=registry.digest, request_id=request_id
         ),
     )
+
+    # The workspace channel upgrade is admitted by its one-use ticket, which
+    # ``workspace.channel.open`` issued through invoke (ARBORA-OPS-R946.2).
+    mount_workspace_channel_route(app)
 
     # The virtual checkout streams one repository ref as NDJSON by driving
     # the admitted ``source.tree`` operation through the same invoke

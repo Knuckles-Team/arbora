@@ -294,24 +294,6 @@ tasks:
     op: work.offers.create
     params_match: {}
   budget: 4
-- id: workbench-compatibility
-  area: workstream
-  family: workbench.compatibility
-  prompt: 'Read the remote workbench compatibility manifest. For example: what does my workbench support.'
-  expect:
-    kind: op_call
-    op: workbench.compatibility.get
-    params_match: {}
-  budget: 3
-- id: workbench-extensions
-  area: workstream
-  family: workbench.extensions
-  prompt: 'Admit or refuse one workbench extension version. For example: can my workbench load this extension.'
-  expect:
-    kind: op_call
-    op: workbench.extensions.admit
-    params_match: {}
-  budget: 3
 - id: workstream-checkpoint
   area: workstream
   family: workstream.checkpoint

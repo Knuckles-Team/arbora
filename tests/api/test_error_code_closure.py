@@ -222,8 +222,8 @@ def test_every_member_has_an_http_status_and_a_json_rpc_code() -> None:
         ("SESSION_NOT_OWNED", 404),
         ("ANONYMOUS_EFFECT_NOT_ADMITTED", 403),
         ("RESOURCE_ACCESS_DENIED", 403),
-        ("WORKBENCH_WORKSPACE_FORBIDDEN", 403),
-        ("WORKBENCH_PROTOCOL_INCOMPATIBLE", 409),
+        ("WORKSPACE_FORBIDDEN", 403),
+        ("FILE_CONFLICT", 409),
     ],
 )
 def test_previously_missing_codes_answer_their_own_status(

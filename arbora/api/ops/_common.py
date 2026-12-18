@@ -123,6 +123,11 @@ def _build_op(
     )
 
 
+def build_op(**kwargs: Any) -> OpSpec:
+    """The OpSpec constructor for an operation whose effect, confirmation and audit class are its own."""
+    return _build_op(**kwargs)
+
+
 def build_read_op(*, verb: Verb = Verb.ASK, **kwargs: Any) -> OpSpec:
     """The no-idempotency READ OpSpec shared by every tenant-scoped reader."""
     return _build_op(verb=verb, effect=Effect.READ, **kwargs)
@@ -185,6 +190,7 @@ __all__ = [
     "Params",
     "TenantState",
     "bound_service",
+    "build_op",
     "build_read_op",
     "build_tenant_read_op",
     "build_write_op",

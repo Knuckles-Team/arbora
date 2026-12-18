@@ -640,11 +640,27 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_WORKSPACE_HOST_SERVER",
+        "string",
+        "glebe-connector",
+        "ARBORA-OPS-R946.1",
+        ("arbora.api.ops.workspace_host",),
+        False,
+    ),
+    (
         "ARBORA_WORKSPACE_ROOT",
         "string",
         "",
         "ARBORA-OPS-R910",
         ("arbora.api.ops.workspace_files",),
+        False,
+    ),
+    (
+        "ARBORA_WORKSPACE_VCS_SERVER",
+        "string",
+        "repository-manager",
+        "ARBORA-OPS-R946.1",
+        ("arbora.api.ops.workspace_host",),
         False,
     ),
     (
