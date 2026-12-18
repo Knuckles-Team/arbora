@@ -145,6 +145,9 @@ class EffectAudit:
 
 
 class EffectClient(FakeClient):
+    #: The process session of these tests is the browser user.
+    service_principal = "browser-user"
+
     def __init__(self) -> None:
         super().__init__()
         self.effect_items = EffectWorkItems()
