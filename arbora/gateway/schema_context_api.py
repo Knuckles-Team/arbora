@@ -27,7 +27,12 @@ __all__ = ["SCHEMA_CONTEXT_PATH", "register_schema_context_routes"]
 
 #: Refusal codes of the served operation mapped to the route's HTTP statuses.
 _REFUSAL_STATUS = MappingProxyType(
-    {"UNAVAILABLE": 503, "NOT_FOUND": 404, "UNAUTHENTICATED": 401, "SCOPE_REQUIRED": 403}
+    {
+        "UNAVAILABLE": 503,
+        "NOT_FOUND": 404,
+        "UNAUTHENTICATED": 401,
+        "SCOPE_REQUIRED": 403,
+    }
 )
 
 
