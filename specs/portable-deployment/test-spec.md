@@ -170,3 +170,49 @@ Each row below has no spec marker on a test yet. The listed test is the proof to
 | ARBORA-DEPLOY-R604.5 | `tests/core/test_inventory_role_refs.py::test_role_ref_resolves_to_the_serving_primary_and_unresolved_refuses` (planned) | A role reference resolves to the serving entry; a missing entry refuses `INVENTORY_ROLE_UNRESOLVED`. |
 | ARBORA-DEPLOY-R604.6 | `tests/deployment/test_inventory_cli.py::test_exit_codes_match_the_refusals_and_the_handler_holds_no_logic` (planned) | Exit codes 0, 1, 2 and 3 match the replies; the handler imports no machine code. |
 | ARBORA-DEPLOY-R604.7 | `tests/deployment/test_service_endpoints_served.py::test_drain_of_the_only_primary_is_refused_and_nothing_is_written` (planned), `tests/deployment/test_service_endpoints_served.py::test_handover_to_a_new_primary_passes_the_check` (planned) | Served refusal writes nothing; a primary handover passes the check. |
+
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-DEPLOY-R605.1`: `tests/api/test_provision_served.py::test_the_plan_reads_the_hosts_file_and_drops_a_host_that_excludes_the_environment` (new: `tests/api/test_provision_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_served.py::test_the_plan_reads_the_hosts_file_and_drops_a_host_that_excludes_the_environment`
+  - Fixture: `hosts_four_machines`, four hosts: one `prod` only, one `dev` only, two both, substrates `docker`, `k8s`, `bare-metal`.
+  - Asserts: a `prod` plan lists three candidates with their substrates and no `dev`-only host; absent keys read as both environments and no substrate.
+  - Negative: a hosts file with `substrate: vm` returns HOSTS_FILE_INVALID reason `bad_substrate` with a pointer and no echoed value; `environments: []` returns reason `bad_environment`.
+- `ARBORA-DEPLOY-R605.2`: `tests/api/test_provision_served.py::test_one_machine_and_three_host_fixtures_give_a_plan_and_a_host_that_excludes_dev_abstains` (new: `tests/api/test_provision_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_served.py::test_one_machine_and_three_host_fixtures_give_a_plan_and_a_host_that_excludes_dev_abstains`
+  - Fixture: the one-machine fixture (one docker host, both environments), the prod-only host fixture and the three-host fixture (`k8s`, `bare-metal`, `docker`) of `MEDULLA-PLACEMENT-R700.8` replayed from a recorded engine double.
+  - Asserts: the one-machine plan puts two engines on disjoint partitions; the three-host plan puts each engine on its own host and the `build` service off the host that carries `prod`; each plan carries a certificate and a `why_not` per host.
+  - Negative: the prod-only host with a `dev` request abstains and `provision.plan` refuses PARTITION_INFEASIBLE naming the rule; a budget overrun refuses PLACEMENT_INFEASIBLE.
+- `ARBORA-DEPLOY-R605.4`: `tests/api/test_provision_served.py::test_the_repository_step_sends_manifest_root_and_selector_and_stores_only_the_receipt` (new: `tests/api/test_provision_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_served.py::test_the_repository_step_sends_manifest_root_and_selector_and_stores_only_the_receipt`
+  - Fixture: `fixture_repository_manager`, a fleet connector double returning a receipt, and a variant that refuses.
+  - Asserts: the request holds exactly the three fields and no credential; the stored step result is the receipt digest, root and worktree root.
+  - Negative: DEV_ROOT_OUTSIDE_PARTITION and WORKSPACE_REMOVAL_UNPROVEN stop the run and mark the step failed with the connector code unchanged.
+- `ARBORA-DEPLOY-R605.5`: `tests/api/test_provision_served.py::test_a_shared_port_between_the_two_stacks_refuses_partition_violation` (new: `tests/api/test_provision_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_served.py::test_a_shared_port_between_the_two_stacks_refuses_partition_violation`
+  - Fixture: `fixture_container_manager`, a double answering an empty report, a report with port 5432 shared, and an unknown target.
+  - Asserts: an empty report lets the run proceed and stores its digest; the request names the two stacks and nothing else.
+  - Negative: a shared port refuses PARTITION_VIOLATION naming port 5432; an unknown target surfaces PARTITION_REPORT_TARGET_UNKNOWN unchanged.
+- `ARBORA-DEPLOY-R605.6`: `tests/api/test_provision_served.py::test_a_probe_below_the_need_refuses_provision_probe_failed_naming_the_field` (new: `tests/api/test_provision_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_served.py::test_a_probe_below_the_need_refuses_provision_probe_failed_naming_the_field`
+  - Fixture: `fixture_systems_manager`, a probe with 8 cores, 16 GiB, 100 GiB free at `/srv`, runtimes `docker` and unit manager `systemd`, and a weaker variant.
+  - Asserts: the need of 4 cores and 8 GiB passes the first probe; the stored digest equals the SHA-256 of the answer.
+  - Negative: a probe with 2 cores refuses PROVISION_PROBE_FAILED naming `cores`; an unreachable host surfaces PREFLIGHT_UNREACHABLE unchanged.
+- `ARBORA-DEPLOY-R605.7`: `tests/api/test_provision_served.py::test_apply_runs_the_steps_in_order_stops_at_the_first_failure_and_refuses_a_stale_plan` (new: `tests/api/test_provision_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_provision_served.py::test_apply_runs_the_steps_in_order_stops_at_the_first_failure_and_refuses_a_stale_plan`
+  - Fixture: `fixture_connectors_three`, the three connector doubles of R605.4 to R605.6 and a hosts file whose digest is changed between plan and apply in the stale case.
+  - Asserts: the confirmed plan runs preflight, repository, partition and service steps in order and ends `done`; the run record holds receipt digests only; a replay resumes after the last done step.
+  - Negative: a hosts file changed after planning refuses PROVISION_PLAN_STALE before any step; a failing step ends the run `failed` and runs no later step.
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-DEPLOY-R605.1` | ARBORA-DEPLOY-R605.1 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.1 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.1 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.2` | ARBORA-DEPLOY-R605.2 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.2 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.2 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.4` | ARBORA-DEPLOY-R605.4 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.4 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.4 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.4 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.5` | ARBORA-DEPLOY-R605.5 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.5 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.5 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.5 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.6` | ARBORA-DEPLOY-R605.6 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.6 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.6 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.6 | n/a: no stored format of arbora changes |
+| `ARBORA-DEPLOY-R605.7` | ARBORA-DEPLOY-R605.7 | n/a: covered by the dependency rows | ARBORA-DEPLOY-R605.7 | n/a: the row reports the engine or connector answer unchanged | ARBORA-DEPLOY-R605.7 | n/a: bounded by the limits of the row | ARBORA-DEPLOY-R605.7 | n/a: no stored format of arbora changes |

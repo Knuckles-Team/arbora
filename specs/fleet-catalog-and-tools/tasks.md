@@ -592,3 +592,65 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T322 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
 - [ ] T323 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
 - [ ] T324 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
+- [ ] T9016 [US1] ARBORA-FLEET-R100.1 A use-case run that installs packs asks for one approval that covers each pack admission.
+  - Files: new: `arbora/fleet/usecase_install.py`, new: `arbora/api/ops/governed.py`, new: `tests/fleet/test_usecase_install.py`.
+  - Types: `propose_install(context, usecase_id: str, version: str, packs: list[PackRef]) -> InstallProposal` with `PackRef` (`pack_id: str`, `version: str`, `digest: str`) and `InstallProposal` (`parent_action_id: str`, `child_action_ids: list[str]`).
+  - Wire: uses the three governed methods of the engine; params of `usecase.install`: `{usecase_id, version, covers: [{kind, bound_digest}]}`. Wire change: no.
+  - Refusal triggers: GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the engine serializes edges per action; idempotency: the propose is idempotent by `(tenant, kind, bound_digest)` so a retry finds the same actions; durability: the actions are engine records.
+  - Limits: at most 64 covered children per parent; the parent pending TTL is the kind default of 604800 s.
+  - Observability: trace event `usecase_install_proposed` with the parent id and the child count.
+  - Security: proposing needs scope `fleet:install`; approving needs a scope of the kind approver scopes; the actions are tenant-scoped and a foreign tenant reads them as absent.
+  - Out of scope: the machine and the cover rule (the engine), the admission itself (ARBORA-FLEET-R101.2) and any blanket approval.
+  - Accept: `uv run pytest tests/fleet/test_usecase_install.py -k test_one_parent_approval_covers_each_pack_by_digest_and_not_a_pack_outside_the_list`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9017 [US1] ARBORA-FLEET-R101 Pack admission is a governed action (rollup) (rollup). Deliver through its children.
+- [ ] T9018 [US1] ARBORA-FLEET-R101.1 Arbora declares the kinds pack.admit and usecase.install.
+  - Files: new: `arbora/governed/declare.py`, new: `arbora/governed/kinds/pack.admit.json`, new: `arbora/governed/kinds/usecase.install.json`, new: `tests/fleet/test_pack_admission_governed.py`.
+  - Types: `ensure_kinds(context) -> list[str]` returning the kinds it proposed; declaration JSON keys are the fields of `GovernedActionKindDecl` (`kind`, `owner`, `effect_class`, `approver_rule`, `approver_scopes`, `pending_ttl_s`, `execute_deadline_s`, `revocable`, `self_approval`, `by_reference`).
+  - Wire: declaration params of the engine declaration kind; Wire change: no.
+  - Refusal triggers: GOVERNED_KIND_UNKNOWN: the kind is not declared for the tenant (declared in `arbora/api/engine_errors.py`); TRANSITION_REFUSED: the engine refused an edge that is not legal in the action state (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: the declarations are engine records; the two JSON files are packaged data. Migration: none; a tenant without the declaration gets it at the next start.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: two starts may both propose and the engine idempotency by bound digest returns one action; idempotency: an unchanged declaration is skipped; durability: engine records.
+  - Limits: 2 kinds; `approver_scopes` 1 entry each; TTL values inside the engine ranges (pending 60 to 2592000 s, execute 5 to 3600 s).
+  - Observability: trace event `governed_kind_declared` with the kind and the declaration digest.
+  - Security: the declaration proposal runs as the arbora service identity; weakening a declaration needs the approval of the one it replaces (engine rule); declarations are tenant-scoped.
+  - Out of scope: the declaration machine (the engine) and the admission flow (ARBORA-FLEET-R101.2).
+  - Accept: `uv run pytest tests/fleet/test_pack_admission_governed.py -k test_ensure_kinds_proposes_each_declaration_once_and_skips_an_unchanged_one`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9019 [US1] ARBORA-FLEET-R101.2 A pack is admitted only through an approved pack.admit action.
+  - Files: new: `arbora/fleet/pack_admission.py`, `arbora/api/ops/fleet.py`, new: `arbora/governed/declare.py`, new: `tests/fleet/test_pack_admission_governed.py`.
+  - Types: `admit_pack(context, pack: PackRef, parent_action_id: str | None) -> AdmissionResult` with `AdmissionResult` (`action_id: str`, `state: str`, `imported: bool`).
+  - Wire: operation `fleet.pack.admit` params `{pack_id, version, digest, parent_action_id?}`; answer `{action_id, state, imported}`. Wire change: yes (the old admit params map to these; no alias is kept).
+  - Refusal triggers: GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`)
+  - Machine: the machine is the engine one: states proposed, previewed, approved, denied, withdrawn, expired, executing, applied, failed, revoked; arbora applies only `begin`, `finish_ok` and `finish_err` as the executor.
+  - Storage: no arbora store; the action is the record. Migration: a pack admitted before the cutover is read as `Applied` with evidence `migration` by the engine pass of `MEDULLA-UNIFIED-DATA-PLANE-R766.2`.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: `begin` succeeds once under concurrency (engine compare-and-set); idempotency: propose is idempotent by `(tenant, kind, bound_digest)`; durability: every edge is an engine audit event.
+  - Limits: manifest at most 256 kinds and 4096 tools; `begin` to `finish` within the 60 s execute deadline.
+  - Observability: counter `arbora_pack_admissions_total{state}` and trace events `pack_admit_proposed`, `pack_admit_begun`, `pack_admit_finished`.
+  - Security: proposing needs `fleet:install`, approval needs `fleet:pack-approve` held by a distinct principal, `begin` runs as the arbora process identity; tenant-scoped.
+  - Out of scope: the machine and guards (the engine), manifest registration of kinds (R997.5) and pack verification of signatures (existing admission checks stay).
+  - Accept: `uv run pytest tests/fleet/test_pack_admission_governed.py -k test_a_pack_imports_only_after_a_distinct_approver_and_only_once_for_the_reviewed_digest`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9020 [US1] ARBORA-FLEET-R129 Tenant provisioning is a governed action (rollup) (rollup). Deliver through its children.
+- [ ] T9021 [US1] ARBORA-FLEET-R129.1 The tenant.provision action is the first approval and covers the first registrations.
+  - Files: new: `arbora/governed/tenant_provision.py`, new: `arbora/governed/kinds/tenant.provision.json`, new: `tests/fleet/test_tenant_provision_governed.py`.
+  - Types: `propose_tenant(context, tenant: str, packs: list[PackRef]) -> InstallProposal`.
+  - Wire: operation `tenant.provision` params `{tenant, packs}`; the engine governed methods. Wire change: yes (new operation).
+  - Refusal triggers: GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`); GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the engine serializes edges; idempotency: propose is idempotent by bound digest; durability: engine records.
+  - Limits: at most 64 covered entries; the first approval lives 604800 s.
+  - Observability: trace event `tenant_provision_proposed` with the tenant and the cover count.
+  - Security: the operator principal approves; a sole operator may self approve only through `ARBORA-OPS-R918.9` with fresh reauthentication; agents and service identities never approve; the tenant name is bound in the digest.
+  - Out of scope: the self approval rule (the engine, `MEDULLA-ORCH-VOCAB-R821.13`) and the provisioning steps themselves.
+  - Accept: `uv run pytest tests/fleet/test_tenant_provision_governed.py -k test_one_operator_approval_covers_the_twelve_kinds_and_the_default_packs`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
