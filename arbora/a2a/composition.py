@@ -114,6 +114,7 @@ def build_a2a_service(
     executor: Any = None,
     config: RuntimeConfig,
     modality: Any = None,
+    identity_broker: Any = None,
 ) -> A2AService:
     """One service over the WorkItem authority and its durable event cursor.
 
@@ -137,9 +138,10 @@ def build_a2a_service(
         ),
         principals=(
             EnginePrincipals(
-                engine_broker_sender(engine_provider), idp_id=config.auth_idp_id
+                engine_broker_sender(engine_provider, identity_broker),
+                idp_id=config.auth_idp_id,
             )
-            if config.auth_jwt_issuer
+            if config.auth_jwt_issuer and identity_broker is not None
             else None
         ),
         delegation_reader=engine_delegation_reader(engine_provider),

@@ -117,7 +117,7 @@ def configured_browser_boundary(
     from arbora.identity.browser_broker import ConfiguredBrowserBroker
 
     broker = ConfiguredBrowserBroker(
-        settings.webui_broker_token_ref or "",
+        settings.identity_broker_token_ref or "",
         tenant=tenant,
         audience=audience,
         process_claims=broker_claims,

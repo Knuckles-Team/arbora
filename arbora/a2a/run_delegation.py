@@ -305,20 +305,27 @@ def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender
     return send
 
 
-def engine_broker_sender(engine_provider: Callable[[], Any]) -> IdentitySender:
-    """Send one ``Identity`` broker op and answer the value of its reply.
+def engine_broker_sender(
+    engine_provider: Callable[[], Any],
+    broker: Callable[[], Awaitable[Mapping[str, Any]]],
+) -> IdentitySender:
+    """Send one ``Identity`` broker op under the host's identity broker.
 
     ``external_login`` is a broker operation: the engine accepts it only from a direct
-    service identity holding ``identity:authenticate``. This sender uses the verified
-    session's client, which does not hold it, so the engine refuses until the host is
-    given a broker identity of its own (the web UI broker credential is the existing one).
+    service identity holding exactly ``identity:authenticate``. ``broker`` resolves that
+    credential's verified claims for each call (``arbora.identity.broker_credential``);
+    the caller's own session never carries them.
     """
 
     async def send(op: Mapping[str, Any]) -> Any:
         from medulla.generated.security import decode_identity, send_identity
 
+        from arbora.security.anonymous import client_scope
+
         client, graph = _client_and_graph(engine_provider)
-        answer = await send_identity(client, {"op": dict(op)}, graph)
+        claims = await broker()
+        with client_scope(client, claims):
+            answer = await send_identity(client, {"op": dict(op)}, graph)
         decode_identity(answer)
         payload = answer.payload
         return payload.get("value") if isinstance(payload, Mapping) else None

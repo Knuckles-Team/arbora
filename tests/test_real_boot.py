@@ -72,6 +72,7 @@ pytestmark = [
 TENANT = "boot"
 ISSUER = "http://127.0.0.1/arbora-boot-test"
 IDP_ID = "primary-oidc"
+BROKER_SUBJECT = "svc-identity-broker"
 ADMIN_SECRET = "boot-break-glass-" + "x" * 16
 AUDIENCE = "arbora-boot-test"
 POLICY_VERSION = "boot-test-policy"
@@ -998,11 +999,18 @@ def _do_booted_stack(
             email=process_token_email,
         )
         service_token = issuer.token(PROCESS_SUBJECT, ttl=7200, email=False)
+        # First boot mints the one identity broker: a service principal distinct from
+        # the process, holding exactly identity:authenticate.
+        broker_token = issuer.token(
+            BROKER_SUBJECT, ttl=7200, roles=("identity:authenticate",), email=False
+        )
         gos_env = {
             **base_env,
             "ARBORA_CONFIG_DIR": str(config_dir),
             "GRAPH_SERVICE_AUTH_SECRET": secret,
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
+            "ARBORA_BOOT_BROKER_TOKEN": broker_token,
+            "IDENTITY_BROKER_TOKEN_REF": "env://ARBORA_BOOT_BROKER_TOKEN",
             "ARBORA_BOOT_MODEL_KEY": "boot-model-key",  # sanitizer:ignore - synthetic
             # The pack import is a non-heavy engine RPC (60 s client default);
             # on the shared CI pod, six workers contend for the engine's CPU

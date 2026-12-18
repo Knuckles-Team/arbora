@@ -832,6 +832,19 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
+    from arbora.identity.broker_credential import (
+        check_identity_broker,
+        identity_broker,
+    )
+
+    broker = identity_broker(config, keys, session)
+    if broker is not None:
+        # The broker is a distinct principal holding exactly identity:authenticate; a
+        # credential that is the process identity or holds more refuses the boot.
+        async def broker_startup() -> None:
+            await check_identity_broker(broker)
+
+        process_startup = _chained_startup(process_startup, broker_startup)
     if (
         bindings is not None
         and task_plan_config is not None

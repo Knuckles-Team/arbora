@@ -1,0 +1,65 @@
+"""The one identity broker of the host (ARBORA-IDENTITY-R026.9).
+
+Every engine ``external_login`` is a broker operation: the engine accepts it only from a
+direct service identity that holds exactly ``identity:authenticate``. The host holds one such
+credential, named by ``IDENTITY_BROKER_TOKEN_REF`` and used by the web UI and by A2A alike.
+It must be a different principal from the process identity; ``IdentityBroker`` checks that
+on every use and :func:`check_identity_broker` runs the same check once at boot.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from arbora.security.key_cache import JwksCache
+
+from .browser_broker import ConfiguredBrowserBroker
+
+__all__ = ["IdentityBroker", "check_identity_broker"]
+
+
+class IdentityBroker:
+    """The broker's verified claims, freshly resolved for each call; never cached."""
+
+    def __init__(
+        self,
+        reference: str,
+        *,
+        audience: str,
+        keys: JwksCache,
+        session: Callable[[], Any],
+    ) -> None:
+        self._reference = reference
+        self._audience = audience
+        self._keys = keys
+        self._session = session
+
+    async def __call__(self) -> dict[str, Any]:
+        process = self._session()
+        broker = ConfiguredBrowserBroker(
+            self._reference,
+            tenant=str(process.tenant),
+            audience=self._audience,
+            process_claims=process.engine_verified_context,
+            keys=self._keys,
+        )
+        return await broker()
+
+
+def identity_broker(config: Any, keys: JwksCache, session: Callable[[], Any]) -> Any:
+    """The host's broker, or ``None`` when no credential is configured."""
+    if not config.identity_broker_token_ref:
+        return None
+    return IdentityBroker(
+        str(config.identity_broker_token_ref),
+        audience=str(config.auth_jwt_audience or ""),
+        keys=keys,
+        session=session,
+    )
+
+
+async def check_identity_broker(broker: Any) -> None:
+    """Refuse to boot with a broker that is the process principal or holds more scope."""
+    if broker is not None:
+        await broker()

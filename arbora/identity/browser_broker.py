@@ -69,7 +69,7 @@ class ConfiguredBrowserBroker:
                 or claims["audience"] != self._audience
                 or process["tenant"] != self._tenant
                 or process["audience"] != self._audience
-                or "identity:authenticate" not in claims["scopes"]
+                or set(claims["scopes"]) != {"identity:authenticate"}
                 or claims["delegation"]
             ):
                 raise PermissionError("exact distinct service broker required")
