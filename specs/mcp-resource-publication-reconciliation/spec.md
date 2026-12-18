@@ -1,6 +1,6 @@
 # ARBORA-MCP-RESOURCES — MCP resource/template publication reconciliation
 
-Owner: arbora. Cross-repo IDs: `MEDULLA-REPO-INGEST-001`.
+Owner: arbora. Cross-repo IDs: `MEDULLA-TYPED-PACKS-R814.1`.
 
 ## Outcome
 
@@ -62,7 +62,7 @@ A medulla contributor builds the producer of the receipt against a public, stabl
 
 ## Assumptions
 
-- Medulla issues the receipt through `MEDULLA-REPO-INGEST-001`; Arbora consumes that ID and does not redefine it.
+- Medulla serves the receipt through `MEDULLA-TYPED-PACKS-R814.1`; Arbora consumes that ID and does not redefine it.
 - Arbora introduces no durable store; the receipt is read from medulla and never cached as a second source of truth.
 
 ## Scope and interfaces

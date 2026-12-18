@@ -10,7 +10,7 @@ the final release task records served evidence.
   mismatched, generation-mismatched, partial-family, and wrong-tenant receipts as
   `reingestion-unreconciled`, and a fully matching fresh receipt as `reconciled`. Cover
   `ARBORA-MCP-RESOURCES-R001.1`.
-- [x] T003 ARBORA-MCP-RESOURCES-R002 Confirm and link the medulla producing contract (`MEDULLA-REPO-INGEST-001`) in
+- [x] T003 ARBORA-MCP-RESOURCES-R002 Confirm and link the medulla producing contract (`MEDULLA-TYPED-PACKS-R814.1`) in
   `spec.md`/`requirements.md`. Cover `ARBORA-MCP-RESOURCES-R002`. (Link added this PR; Medulla-side
   delivery is tracked in medulla's own spec, not here.)
 - [x] T004 ARBORA-MCP-RESOURCES-R003.1 Add `require_reconciled_for_swap()` and `PublicationRefusedError` with refusal tests.

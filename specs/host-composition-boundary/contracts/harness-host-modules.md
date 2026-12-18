@@ -2,7 +2,7 @@
 
 Import-boundary decision of `ARBORA-HOST-R007`; the harness repository owns the module list and Arbora owns the fence.
 
-Provider: meristem MERISTEM-BOUNDARY-R057
+Provider: meristem MERISTEM-RUN-R008
 Consumer: arbora ARBORA-HOST-R007
 
 ## Decision

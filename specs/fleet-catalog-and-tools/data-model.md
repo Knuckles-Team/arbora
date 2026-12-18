@@ -2,7 +2,7 @@
 
 Arbora holds typed in-process models for the catalog and the fleet operations; the engine stores the durable records.
 
-- `OpSpec` and its enums describe one registry operation; `Registry` carries the canonical serialization and `registry_digest`.
+- `OpSpec` and its enums describe one registry operation; `Registry` carries the canonical serialization and `digest`.
 - `CatalogItem` (with `schema_fingerprint`), `FleetCatalog` and `CatalogGeneration` describe the filtered catalog; `ReadContext`, `ReadReceipt`, `ServerPage` and `ComponentPin` describe a catalog read.
 - `OnboardingTrigger`, `PackSurfaceCounts` and `SourceApprovalDecision` describe an onboarding pass and its contract decisions; `ConnectContract` (planned) records resource digests.
 - `WriteBackPreviewRequest`, `WriteBackPreview` and `WriteBackReceipt` describe write-back; `FeedEvent` describes a sanitized feed event; `WorkItemView` projects a work item.
@@ -16,4 +16,4 @@ Defined in `arbora/fleet/pin_store.py`. Fields: `tenant`, `principal`, `item_id`
 
 Defined in `arbora/fleet/coverage.py`. Fields: `registered`, `covered`, `missing`, `zero_tools`, `ok`. Each `missing` entry holds a `server` and a `reason`.
 
-Planned state machine types: `OnboardingState` (`arbora/fleet/onboarding_machine.py`), `CatalogState` (`arbora/fleet/catalog_machine.py`) and `DesiredStatus` (`arbora/control_plane/connectors/machine.py`). Each holds one state field. Each has an event enum, a `transition` function and a typed illegal-transition error.
+Planned state machine types: `OnboardingState` (`arbora/fleet/onboarding_machine.py`), `CatalogState` (`arbora/api/domain/fleet/catalog_machine.py`) and `DesiredStatus` (`arbora/control_plane/connectors/machine.py`). Each holds one state field. Each has an event enum, a `transition` function and a typed illegal-transition error.

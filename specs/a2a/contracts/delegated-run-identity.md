@@ -12,15 +12,17 @@ A reclaimed run executes under the host's own session. The verified request enve
 ## Refusal codes
 
 - `DELEGATION_INVALID`: the delegation is unknown, another tenant's, revoked, expired, not of kind `agent_run`, or its principal no longer holds every operation. The engine answers all of these alike, so the claim is no existence oracle. The run ends `failed`.
-- `ACCESS_DENIED`: the signing host lacks `identity:delegate`. Arbora checks the scope first and refuses the same way before any step runs.
+- `ACCESS_DENIED`: the engine refuses a signing host that lacks `identity:delegate`.
 
-Arbora never falls back to acting as the host. A release whose envelope claim or served scope registry lacks the delegation refuses `UNAVAILABLE` naming the missing shape.
+Arbora checks before any engine call. `acting_session` first requires the envelope claim and the served scope registry, then the host scope. A miss raises `RunDelegationRefused`, whose code is `DELEGATION_INVALID`. The internal reason is `unavailable:<missing shape>` or `host_scope`, and it never reaches a client. The run ends `failed` before any step runs.
+
+Arbora never falls back to acting as the host.
 
 ## Authoritative types
 
 - Medulla `RequestContextClaims.delegation_id` and the scope `identity:delegate`.
 - `arbora/a2a/run_delegation.py`: `acting_session`.
-- `arbora/pin_lag/medulla.py`: `require_delegated_identity`.
+- `arbora/api/ops/pin_guards.py`: `require_delegated_identity`.
 
 ## Test vectors
 

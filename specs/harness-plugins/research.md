@@ -92,50 +92,98 @@ The owner took the default of every decision. The rows above are written to thes
 - `opencode` 2.2.5 loads `Plugin.define` modules from `<config>/opencode/plugins/<name>/`. Its plugin context holds `mcp` with `list`, `transform` and `reload` only, so a hook cannot call a tool of a connected MCP server. R006.3 uses the hook runner.
 - `claude-code` `mcp_tool` hooks substitute `${path}` in string values of `input` and never start an OAuth flow.
 
-## Code-graph line in the attach context: grounding and decisions
+## Readiness of the whole spec: grounding and decisions
+
+The sections below cover every row of this spec. The code-graph line of `ARBORA-HARNESS-PLUGINS-R019` keeps its earlier findings here.
 
 ## Grounding
 
-- Entry point: `arbora/api/ops/workstreams.py` (`handle_attach`), row `ARBORA-HARNESS-PLUGINS-R004.2`.
-- Hook that calls it: `ARBORA-HARNESS-PLUGINS-R005.2`.
-- Non-blocking hook rule: `ARBORA-HARNESS-PLUGINS-R003.4`.
-- Context builder: `arbora/api/ops/workstreams.py:170` (`_context_of`), with `CONTEXT_BYTES` of 4096.
-- Engine read: `MEDULLA-FEDERATED-QUERY-R654.8`, bound by `contracts/code-graph-presence.md`.
+- Console entry: `arbora/console.py:115` dispatches `arbora plugin` to `arbora/harness_plugins/cli.py`, row `ARBORA-HARNESS-PLUGINS-R001.4`.
+- Profile table: `arbora/core/harness_profiles.py:99` (`PROFILES`) holds five profiles, row `ARBORA-HARNESS-PLUGINS-R001.1`.
+- Bundle build: `arbora/harness_plugins/cli.py:271` (`build`) composes, renders and places one tree, row `ARBORA-HARNESS-PLUGINS-R001.4`.
+- Composer: `arbora/harness_plugins/compose.py:180` (`compose_bundle`) and `arbora/harness_plugins/compose.py:172` (`choose_door`), rows `ARBORA-HARNESS-PLUGINS-R001.2` and `ARBORA-HARNESS-PLUGINS-R016.1`.
+- Renderer: `arbora/harness_plugins/render.py:487` (`render`) and `arbora/harness_plugins/render.py:71` (`tree_digest`), row `ARBORA-HARNESS-PLUGINS-R001.3`.
+- Tree checks: `arbora/harness_plugins/render.py:82` (`check_tree`) and `arbora/harness_plugins/render.py:106` (`skill_tree`), rows `ARBORA-HARNESS-PLUGINS-R001.6` and `ARBORA-HARNESS-PLUGINS-R015`.
+- Door entry: `arbora/harness_plugins/compose.py:137` (`remote_door`) and `arbora/harness_plugins/render.py:231` (`door_entry`), row `ARBORA-HARNESS-PLUGINS-R003.1`.
+- Install machine: `arbora/harness_plugins/install.py:80` (`transition`) and `arbora/harness_plugins/install.py:182` (`find_duplicate_doors`), rows `ARBORA-HARNESS-PLUGINS-R002.1` and `ARBORA-HARNESS-PLUGINS-R002.3`.
+- Commands: `arbora/harness_plugins/cli.py:319` (`install_command`), `arbora/harness_plugins/cli.py:368` (`status_command`) and `arbora/harness_plugins/cli.py:410` (`login_command`).
+- Hook runner: `arbora/harness_plugins/hook_runner.py:120` (`run`), rows `ARBORA-HARNESS-PLUGINS-R007` and `ARBORA-HARNESS-PLUGINS-R003.4`.
+- Workstream operations: `arbora/api/ops/workstreams.py:309` (`handle_attach`) and `arbora/api/ops/workstreams.py:471` (`handle_record_tools`), rows `ARBORA-HARNESS-PLUGINS-R004.2` and `ARBORA-HARNESS-PLUGINS-R017.1`.
+- Attach context: `arbora/api/ops/workstreams.py:267` (`_context_of`) with `CONTEXT_BYTES` of 4096 at `arbora/api/ops/workstreams.py:41`, row `ARBORA-HARNESS-PLUGINS-R019.1`.
+- Attachment machine error: `arbora/api/ops/workstreams.py:82` (`IllegalAttachTransition`), row `ARBORA-HARNESS-PLUGINS-R004.5`.
+- Tool recording: `arbora/fleet/multiplexer_ops.py:1062` (`_record_loaded_tools`), row `ARBORA-HARNESS-PLUGINS-R017.1`.
+- Local connectors: `arbora/harness_plugins/connectors.py:115` (`add_child`), row `ARBORA-HARNESS-PLUGINS-R016.4`.
+- Package and release: `arbora/harness_plugins/cli.py:558` (`package_command`) and `.github/workflows/release.yml:67` (`publish-plugin`), rows `ARBORA-HARNESS-PLUGINS-R018.1` and `ARBORA-HARNESS-PLUGINS-R018.2`.
+- opencode module: `arbora/harness_plugins/templates/opencode/server.ts:121` (`setup`), row `ARBORA-HARNESS-PLUGINS-R006.2`.
+- Local engine start: `arbora/mcp_server/composition.py:499` (`ensure_local_engine`), row `ARBORA-HARNESS-PLUGINS-R021`.
+- Engine read for the code-graph line: `MEDULLA-FEDERATED-QUERY-R654.8`, bound by `contracts/code-graph-presence.md`.
 
 ## Assumptions
 
-- A-1: The attach context has room for one line of 160 bytes. Status: resolved-by-fact `ARBORA-HARNESS-PLUGINS-R004.2`. Decision: the row keeps the total at 4096 bytes or fewer.
+- A-1: The attach context has room for one line of 160 bytes. Status: resolved-by-fact `arbora/api/ops/workstreams.py:41`. Decision: the row keeps the total at 4096 bytes or fewer.
+- A-2: The connector registry is the set of installed connector packages. Status: resolved-by-fact `arbora/harness_plugins/connectors.py:115`. Decision: no registry file is kept in this repository.
+- A-3: A hosted agent needs a reachable door that Arbora does not expose. Status: decided D-6. Decision: the deployment declares the endpoint, edge controls and identity provider client.
+- A-4: The served scope registry holds no committed scope list. Status: resolved-by-fact `arbora/identity/client_contract.py:57`. Decision: the native client contract declares the two workstream scopes.
 
 ## Gap sweep
 
-- crud: ARBORA-HARNESS-PLUGINS-R019.1
-- consumers: ARBORA-HARNESS-PLUGINS-R019.3
-- config: ARBORA-HARNESS-PLUGINS-R019.2
-- docs: n/a: the rows and this file document the change
-- observability: ARBORA-HARNESS-PLUGINS-R019.2
-- security-privacy: ARBORA-HARNESS-PLUGINS-R019.2
-- performance: ARBORA-HARNESS-PLUGINS-R019.2
-- deploy: n/a: the row adds no service and no image
-- non-goals: n/a: hosted agents have no hook, and the playbook text is unchanged
+- crud: ARBORA-HARNESS-PLUGINS-R002.2
+- consumers: ARBORA-HARNESS-PLUGINS-R004.7
+- config: ARBORA-HARNESS-PLUGINS-R013
+- docs: ARBORA-HARNESS-PLUGINS-R020.3
+- observability: ARBORA-HARNESS-PLUGINS-R012
+- security-privacy: ARBORA-HARNESS-PLUGINS-R001.6
+- performance: ARBORA-HARNESS-PLUGINS-R004.7
+- deploy: ARBORA-HARNESS-PLUGINS-R018.2
+- non-goals: n/a: hosted agents run no hook, and Arbora exposes no endpoint for them
 
 ## Contradictions
 
-- same-repo: none found against `ARBORA-HARNESS-PLUGINS-R004.2` and `ARBORA-HARNESS-PLUGINS-R003.4`
-- cross-repo-index: none found with `pipelines-hook spec-id-index`; the engine rows `MEDULLA-REPO-INGEST-R804.2` and `MEDULLA-FEDERATED-QUERY-R654.8` provide the reads
-- constitution: none found
-- ecosystem-boundaries: none found; arbora serves the reads and adds no policy table
+- same-repo: C-1 to C-10 below.
+- cross-repo-index: none found. Every cited row of another repository exists in the index.
+- constitution: none found. The workstream operations are served from the registry, and the engine holds the records.
+- ecosystem-boundaries: none found. Arbora owns the door, the plugin command and its served operations.
+- C-1: `ARBORA-HARNESS-PLUGINS-R001.1` and `ARBORA-HARNESS-PLUGINS-R001.7` name four profiles, but `PROFILES` holds five. Resolution: resolved `ARBORA-HARNESS-PLUGINS-R010.1` adds the `hosted` profile as the fifth.
+- C-2: `ARBORA-HARNESS-PLUGINS-R004.6` names five operations and an `UNAVAILABLE` answer, but six are registered and neither scope is pending. Resolution: resolved `ARBORA-HARNESS-PLUGINS-R004.6` states the code behaviour.
+- C-3: `ARBORA-HARNESS-PLUGINS-R003.4` says a hook without a credential prints `AUTH_REQUIRED`, but the runner posts without a token. Resolution: resolved `ARBORA-HARNESS-PLUGINS-R003.4` states the code behaviour.
+- C-4: `ARBORA-HARNESS-PLUGINS-R005.2` says every hook is an MCP tool hook, but the skill hook of `ARBORA-HARNESS-PLUGINS-R012` is a command hook. Resolution: resolved `ARBORA-HARNESS-PLUGINS-R005.2` states the code behaviour.
+- C-5: `ARBORA-HARNESS-PLUGINS-R005.4` says the status line shows the workstream, but it prints the install and credential states. Resolution: resolved `ARBORA-HARNESS-PLUGINS-R005.4` states the code behaviour.
+- C-6: `ARBORA-HARNESS-PLUGINS-R013` maps a failed served read to a refusal, but a read timeout raises an unmapped error. Resolution: decided D-3.
+- C-7: `ARBORA-HARNESS-PLUGINS-R016.5` says every bundle carries the connector recipe, but the hosted profile writes none. Resolution: resolved `ARBORA-HARNESS-PLUGINS-R016.5` states the code behaviour.
+- C-8: `ARBORA-HARNESS-PLUGINS-R018.1` writes no partial package, but a refused validation leaves an unpackaged tree in `--out`. Resolution: decided D-3.
+- C-9: `ARBORA-HARNESS-PLUGINS-R021` names settings generation and `LOCAL_SETTINGS_UNWRITABLE`, which no code holds yet. Resolution: decided D-4.
+- C-10: Several rows cited moved files or renamed functions, for example `ARBORA-HARNESS-PLUGINS-R002.4` and `ARBORA-HARNESS-PLUGINS-R017.1`. Resolution: decided D-5.
 
 ## Alternatives
 
 - A new `SessionStart` hook that probes the engine. Rejected: it adds a hook and a second path, and the attach call already runs once per session.
-- A static note in every bundle. Rejected: it would name reads that an unindexed caller cannot use.
+- A static code-graph note in every bundle. Rejected: it would name reads that an unindexed caller cannot use.
+- Rewrite each row to match the code. Rejected: that changes the specified behaviour, so each gap is a contradiction instead.
+- Drop a missing refusal code from a row. Rejected: the code is the contract a later change must meet.
+
+## Decisions
+
+- D-1: Clauses follow the code. A `Refuses:` clause lists the codes the cited code returns, including codes the row prose does not name.
+- D-2: The readiness pattern needs an underscore in each code. A row that refuses only a single-word code, such as `UNAVAILABLE`, says `Refuses: none.` It names that code in its Outcome and failure-mode cells.
+- D-3: Where code and row prose differ and the code is a defect, the row keeps the specified behaviour and its clauses state the code behaviour. Where the prose was only stale, the row states the code.
+- D-4: A row with no code yet has clauses from its row text.
+- D-5: Stale paths and function names were corrected from the code. Examples are `arbora/core/harness_profiles.py`, `remote_door`, `engine_send` and `arbora/fleet/multiplexer_ops.py`.
+- D-6: Arbora exposes no door and no identity provider for hosted agents. This restates owner decision D8 above.
 
 ## Review
 
-- Author: the authoring agent of the arbora spec lane
-- Reviewer: an independent read-only review agent in a separate session
-- R-1: cited files and the registry claim were checked against the tree. Closed by: ARBORA-HARNESS-PLUGINS-R019.1
-
+- Author: spec-readiness author agent ARB-C
+- Reviewer: spec-readiness reviewer agent REV-HP
+- Hand-checked rows: R001.1, R001.2, R001.3, R001.4, R001.5, R001.6, R002.2, R002.4, R003.1, R003.4, R004.2, R004.3, R004.6, R004.7, R005.2, R005.4, R007, R011.1, R013, R016.5, R016.6, R017.1, R018.1, R021. All carry the prefix ARBORA-HARNESS-PLUGINS-.
+- R-1: R001.1 named four profiles in its prose and five in its Outcome. Closed by: ARBORA-HARNESS-PLUGINS-R001.1
+- R-2: R004.6 said the scopes sit in `pending_engine_scopes.yaml` and the operations answer `UNAVAILABLE`, and it counted five operations. The file holds neither scope and six operations are registered. Closed by: ARBORA-HARNESS-PLUGINS-R004.6
+- R-3: R003.4, R005.2, R005.4 and R016.5 prose overstated the code: no-credential hooks post without a token, the skill hook is a command, the status line prints install state, and hosted bundles have no recipe. Closed by: ARBORA-HARNESS-PLUGINS-R003.4
+- R-4: R004.7 marked an existing test as planned. Closed by: ARBORA-HARNESS-PLUGINS-R004.7
+- R-5: The R018.1 partial-failure cell cited a release row, but `package_command` validates after the tree moves into the out directory. Closed by: ARBORA-HARNESS-PLUGINS-R018.1
+- R-6: The R011.1 test drives the multiplexer admission layer and expects `PermissionError`, not the gateway or the served `UNAVAILABLE`. The row now says so. Closed by: ARBORA-HARNESS-PLUGINS-R011.1
+- R-7: R013 refuses `LAYERS_UNAVAILABLE` only for a door refusal; a 15 s read timeout is unmapped, which the author recorded as C-6. Closed by: decided D-3
+- R-8: The earlier review line (cited files and the registry claim checked, closed by R019.1) is not lost. A-1 cites `workstreams.py:41`, A-4 and R004.6 carry the registry claim, and the Grounding keeps the R019.1 entries. Closed by: ARBORA-HARNESS-PLUGINS-R019.1
+- R-9: R016.6 and R021 name tests and code that do not exist yet (no `LOCAL_SETTINGS_UNWRITABLE` in the tree); both rows are marked planned and C-9 records it. Closed by: decided D-4
 
 ## R016.3 amendment: the stdio session is the signed-in principal
 
