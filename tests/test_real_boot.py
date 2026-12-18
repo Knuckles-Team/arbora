@@ -518,6 +518,42 @@ async def _admit_process_identity(
         )
     finally:
         await client.close()
+    await _initialize_tenant_identity(socket_path, secret)
+
+
+async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
+    """Claim the tenant's engine identity store, as an operator does on a new deployment.
+
+    An agent run records its delegation in that store, and the engine refuses the
+    record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed.
+    """
+    from medulla import MedullaClient
+
+    from arbora.identity.engine_admin import EngineIdentityAdmin
+
+    claims = {
+        "principal": PROCESS_SUBJECT,
+        "tenant": TENANT,
+        "audience": AUDIENCE,
+        "agent_id": PROCESS_SUBJECT,
+        "roles": ["identity:admin"],
+        "scopes": ["identity:admin"],
+        "policy_version": POLICY_VERSION,
+        "delegation": [],
+    }
+    client = await MedullaClient.connect(
+        socket_path=str(socket_path),
+        auth_secret=secret,
+        graph_name=TENANT_GRAPH,
+        verified_context=claims,
+    )
+    try:
+        admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
+        await admin.identity(
+            client, claims, "config", "initialize", {"mode": "none"}, expect="principal"
+        )
+    finally:
+        await client.close()
 
 
 def _wait(predicate: Any, *, timeout: float, what: str, logs: Any = None) -> None:
@@ -1957,7 +1993,7 @@ def test_a2a_message_send_completes_through_the_model(stack: dict[str, Any]) -> 
     response = _a2a(
         stack, "message/send", {"message": _boot_message("hello")}, stack["token"]
     )
-    assert response.status_code == 200, response.text
+    assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
     task = response.json()["result"]
     for _ in range(60):
         if task["status"]["state"] in {"completed", "failed"}:

@@ -74,7 +74,9 @@ async def _intent(
         if not plan_ref:
             # A cold engine holds every write until its plan is confirmed
             # (ARBORA-OPS-R867.2): preview first, then execute under the plan.
-            preview = _structured(await client.call_tool(tool, dict(arguments)))
+            preview = _structured(
+                await client.call_tool(tool, {**arguments, "require_plan": True})
+            )
             plan_ref = _find_plan_ref(preview)
         arguments.update(execute=True, idempotency_key=f"x-{uuid.uuid4().hex[:10]}")
         if plan_ref:
