@@ -1,8 +1,8 @@
 """One external server, registered at run time on a fully booted arbora with the live engine.
 
 ARBORA-FLEET-R101.10: a server arbora has never heard of is registered, admitted and
-called through the served door, asks for approval on a write tool, is removed, and
-stays removed across a restart of arbora. No config file changes at any step.
+called through the served door, asks for approval on a write tool, is stopped, and
+stays stopped across a restart of arbora. No config file changes at any step.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ def stack() -> Iterator[dict[str, Any]]:
         with _booted_stack(
             extra_token_roles=("fleet:control",), private_root=_boot_root()
         ) as booted:
+            asyncio.run(_registry_bound(booted))
             yield booted
 
 
@@ -80,7 +81,9 @@ async def _intent(
             plan_ref = _find_plan_ref(preview)
         arguments.update(execute=True, idempotency_key=f"x-{uuid.uuid4().hex[:10]}")
         if plan_ref:
-            arguments["plan_ref"] = plan_ref
+            # The plan was asked for, so the execute asks for it too: a plan
+            # reference on a call no plan gates is refused PLAN_MISMATCH.
+            arguments.update(plan_ref=plan_ref, require_plan=True)
     return _structured(await client.call_tool(tool, arguments))
 
 
@@ -113,6 +116,32 @@ async def _servers(client: Any) -> dict[str, Any]:
     rows = _payload(listed)
     rows = rows.get("servers", rows) if isinstance(rows, dict) else rows
     return {row["name"]: row for row in rows if isinstance(row, dict)}
+
+
+async def _registry_bound(stack: dict[str, Any]) -> None:
+    """Wait until the fleet onboarding has bound the server registry.
+
+    Liveness and readiness report the engine, not the fleet: the registry binds when the
+    catalog warm-up hands over to onboarding, and until it does a registration answers
+    ``UNAVAILABLE``. Enabling a server that does not exist answers ``UNAVAILABLE`` until
+    then and a refusal after it, and changes nothing.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 300.0
+    while True:
+        try:
+            async with await _mcp_session(stack) as client:
+                probe = await _intent(
+                    client, "manage", "fleet.server.enable", {"name": "absent-probe"}
+                )
+            if probe.get("error", {}).get("code") not in (None, "UNAVAILABLE"):
+                return
+        except Exception:  # not yet serving: asked again until the deadline
+            if loop.time() > deadline:
+                raise
+        if loop.time() > deadline:
+            raise AssertionError(f"the server registry never bound\n{stack['logs']()}")
+        await asyncio.sleep(2.0)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.10")
@@ -171,11 +200,19 @@ async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_
             assert "note:a" in json.dumps(read["result"])
             assert all("authorization" not in r for r in tiny.requests)
 
-            asked = await _intent(
-                client,
-                "act",
-                "fleet.call",
-                {"server": NAME, "tool": "write_note", "arguments": {"key": "a"}},
+            # Asked without executing: an unapproved write answers its preview.
+            asked = _structured(
+                await client.call_tool(
+                    "act",
+                    {
+                        "op": "fleet.call",
+                        "params": {
+                            "server": NAME,
+                            "tool": "write_note",
+                            "arguments": {"key": "a"},
+                        },
+                    },
+                )
             )
             assert "wrote:a" not in json.dumps(asked), asked
             assert asked["result"] is None, asked  # a preview, not a run
@@ -183,18 +220,23 @@ async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_
             assert '"effect": "write"' in meta and "plan" in meta, meta
             assert calls == ["read_note"], calls  # the write tool never ran unasked
 
-            removed = await _intent(
+            # Removing is destructive: it is held for an approver, so nothing is removed
+            # here (ARBORA-OPS-R009). Disabling is the operator's own stop.
+            held = await _intent(
                 client, "manage", "fleet.server.remove", {"name": NAME}
             )
-            assert removed["ok"] is True, removed
-            assert NAME not in await _servers(client) or (
-                (await _servers(client))[NAME]["state"] == "removed"
+            assert held["ok"] is False, held
+            assert held["error"]["code"] == "APPROVAL_REQUIRED", held
+            stopped = await _intent(
+                client, "manage", "fleet.server.disable", {"name": NAME}
             )
+            assert stopped["ok"] is True, stopped
+            assert (await _servers(client))[NAME]["state"] == "disabled"
 
         await asyncio.to_thread(stack["restart_arbora"])
         async with await _mcp_session(stack) as client:
             after = await _servers(client)
-            assert NAME not in after or after[NAME]["state"] == "removed", after
+            assert NAME not in after or after[NAME]["state"] == "disabled", after
             gone = await _intent(
                 client,
                 "act",

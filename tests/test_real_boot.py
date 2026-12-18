@@ -1069,6 +1069,19 @@ def _do_booted_stack(
 
         _wait(ready, timeout=BOOT_TIMEOUT_S, what="arbora readiness", logs=gos_logs)
 
+        def serving() -> bool:
+            """Liveness is not service: the fleet gateway binds once the catalog warms."""
+            import httpx
+
+            try:
+                return (
+                    httpx.get(f"{base_url}/health/ready", timeout=5).status_code == 200
+                )
+            except httpx.HTTPError:
+                return False
+
+        _wait(serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs)
+
         def restart_engine() -> None:
             """Reopen this fixture's same durable store, without re-enrollment."""
             command = processes[0].args

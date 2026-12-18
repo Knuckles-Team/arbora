@@ -691,15 +691,26 @@ def test_external_effect_coordinator_has_exact_per_operation_coverage():
         native_idempotency={"example.write": "fixture:OperationIdentity"},
         external_effect_operations=frozenset({"example.other"}),
     )
-    assert run(services, resolved_from_intent=True).code == "UNAVAILABLE"
-    assert (
-        not runtime.calls and not audit.events and not journal.rows and not leases.rows
+    # A write resolved from intent previews first (ARBORA-OPS-R867.2) and holds nothing.
+    assert run(services, resolved_from_intent=True).code == "CONFIRMATION_REQUIRED"
+    assert not runtime.calls and not audit.events and not journal.rows
+    # Its confirmed plan runs through the journal, which a native-keyed write shares.
+    params = {"subject": "object:one", "value": 1, "payload": {}}
+    binding = bind_plan(
+        services.registry.get("example.write"),
+        params,
+        caller(),
+        services.registry.digest,
     )
+    reference = asyncio.run(services.plans.issue(binding, params))
+    assert run(services, resolved_from_intent=True, plan_ref=reference).code == "OK"
+    assert len(runtime.calls) == 1 and journal.rows
     assert run(services, op_id="example.other", idempotency_key="same").code == "OK"
-    assert len(runtime.calls) == 1
+    assert len(runtime.calls) == 2
+    # Without native keying the same write has no journal coverage and refuses.
     services = replace(services, native_idempotency={})
     assert run(services, idempotency_key="same").code == "UNAVAILABLE"
-    assert len(runtime.calls) == 1
+    assert len(runtime.calls) == 2
 
 
 @pytest.mark.parametrize(

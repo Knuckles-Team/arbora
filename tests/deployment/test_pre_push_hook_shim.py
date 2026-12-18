@@ -1,7 +1,7 @@
 """Hook-audit (ARBORA-DEPLOY-R003): the generated pre-push shim really gates.
 
 ``scripts/bootstrap.sh`` installs the pre-push hook with
-``uvx pre-commit install --hook-type pre-push``. The generated shim hard-codes
+``pre-commit install --hook-type pre-push``. The generated shim hard-codes
 ``--config=.pre-commit-config.yaml`` at install time (the documented risk: a
 relocated configuration path or a missing installation must never let a push
 through unchecked). These tests install that exact shim into a disposable git
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("uvx") is None, reason="uvx is required to install the real hook"
+    shutil.which("uv") is None, reason="uv is required to install the real hook"
 )
 
 _ZERO_SHA = "0" * 40
@@ -35,8 +35,36 @@ def _push_stdin(repo: Path) -> str:
     return f"refs/heads/main {head} refs/heads/main {_ZERO_SHA}\n"
 
 
+@pytest.fixture(scope="session")
+def pre_commit_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One private ``pre-commit`` environment for this worker's hook installs.
+
+    The shim hard-codes the interpreter that installed it. ``uvx`` rebuilds its shared
+    ephemeral environment while parallel workers use it, so a shim bound to that
+    interpreter transiently lost modules (``No module named 'pre_commit.constants'``).
+    A private environment no other worker touches keeps the interpreter whole.
+    """
+    env = tmp_path_factory.mktemp("pre-commit-env")
+    made = _run(["uv", "venv", "-q", str(env / "venv")], cwd=env)
+    assert made.returncode == 0, made.stderr
+    installed = _run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "-q",
+            "--python",
+            str(env / "venv" / "bin" / "python"),
+            "pre-commit",
+        ],
+        cwd=env,
+    )
+    assert installed.returncode == 0, installed.stderr
+    return env / "venv" / "bin" / "pre-commit"
+
+
 @pytest.fixture
-def hook_repo(tmp_path: Path) -> Path:
+def hook_repo(tmp_path: Path, pre_commit_bin: Path) -> Path:
     """A disposable git repo with a local hook that fails and announces itself."""
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -60,7 +88,7 @@ def hook_repo(tmp_path: Path) -> Path:
     commit = _run(["git", "commit", "-q", "-m", "init"], cwd=repo)
     assert commit.returncode == 0, commit.stderr
     installed = _run(
-        ["uvx", "pre-commit", "install", "--hook-type", "pre-push"], cwd=repo
+        [str(pre_commit_bin), "install", "--hook-type", "pre-push"], cwd=repo
     )
     assert installed.returncode == 0, installed.stderr
     return repo
