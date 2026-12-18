@@ -560,13 +560,25 @@ def _terminate(process: subprocess.Popen[Any]) -> None:
 _HEAVY_SLOT = threading.local()
 
 
+_SLOT_WAIT_EXPIRED = False
+
+
+def _mark_slot_wait_expired() -> None:
+    global _SLOT_WAIT_EXPIRED
+    _SLOT_WAIT_EXPIRED = True
+
+
 def _acquire_heavy_slot(fd: int, path: Path) -> None:
     """Wait for the host-wide slot, bounded: name the holder instead of hanging."""
     from arbora.deployment import file_lock
 
-    deadline = time.monotonic() + HEAVY_SLOT_WAIT_S
+    # A slot another run holds for the whole wait is still held for the next
+    # module: after one expiry this worker waits no more, so a busy host costs
+    # one bound per worker and not one per module.
+    deadline = time.monotonic() + (0.0 if _SLOT_WAIT_EXPIRED else HEAVY_SLOT_WAIT_S)
     while not file_lock.lock_exclusive(fd, blocking=False):
         if time.monotonic() >= deadline:
+            _mark_slot_wait_expired()
             holder = path.read_text(errors="replace").strip() or "unknown"
             pytest.fail(
                 f"the heavy-engine slot stayed held for {HEAVY_SLOT_WAIT_S:.0f} s "
