@@ -1200,6 +1200,32 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R991.1` | n/a: malformed model content is refused by the toolchain pin before any theorem runs | n/a: the theorem has no row dependency; the rows it proves own their inputs | n/a: the model proves the property over the call order; the live concurrency is owned by ARBORA-OPS-R009 | n/a: a failed theorem fails the run; nothing partial lands | n/a: the check is deterministic over the model content | n/a: the check budget is set by the engine's formal-verification family | n/a: a CI and test surface with no tenant scope | ARBORA-OPS-R991.1 (a behaviour change stales the verdict through the content-hash binding) |
 | `ARBORA-OPS-R991.2` | n/a: malformed model content is refused by the toolchain pin before any theorem runs | n/a: the theorem has no row dependency; the rows it proves own their inputs | n/a: the model proves the property over the preview and consume order | n/a: a failed theorem fails the run; nothing partial lands | n/a: the check is deterministic over the model content | n/a: the check budget is set by the engine's formal-verification family | n/a: a CI and test surface with no tenant scope | ARBORA-OPS-R991.2 (a behaviour change stales the verdict through the content-hash binding) |
 | `ARBORA-OPS-R991.3` | n/a: malformed model content is refused by the toolchain pin before any theorem runs | n/a: the theorem has no row dependency; the rows it proves own their inputs | n/a: the model proves the property over the registration and dispatch order | n/a: a failed theorem fails the run; nothing partial lands | n/a: the check is deterministic over the model content | n/a: the check budget is set by the engine's formal-verification family | n/a: a CI and test surface with no tenant scope | ARBORA-OPS-R991.3 (a behaviour change stales the verdict through the content-hash binding) |
+| `ARBORA-OPS-R070.1` | ARBORA-OPS-R070.1 | n/a: covered by the dependency rows | ARBORA-OPS-R070.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R070.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R070.1 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R070.2` | ARBORA-OPS-R070.2 | n/a: covered by the dependency rows | ARBORA-OPS-R070.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R070.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R070.2 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R853.3` | ARBORA-OPS-R853.3 | n/a: covered by the dependency rows | ARBORA-OPS-R853.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R853.3 | n/a: bounded by the limits of the row | ARBORA-OPS-R853.3 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R853.4` | ARBORA-OPS-R853.4 | n/a: covered by the dependency rows | ARBORA-OPS-R853.4 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R853.4 | n/a: bounded by the limits of the row | ARBORA-OPS-R853.4 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R853.5` | ARBORA-OPS-R853.5 | n/a: covered by the dependency rows | ARBORA-OPS-R853.5 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R853.5 | n/a: bounded by the limits of the row | ARBORA-OPS-R853.5 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R853.6` | ARBORA-OPS-R853.6 | n/a: covered by the dependency rows | ARBORA-OPS-R853.6 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R853.6 | n/a: bounded by the limits of the row | ARBORA-OPS-R853.6 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R853.7` | ARBORA-OPS-R853.7 | n/a: covered by the dependency rows | ARBORA-OPS-R853.7 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R853.7 | n/a: bounded by the limits of the row | ARBORA-OPS-R853.7 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R918.8` | ARBORA-OPS-R918.8 | n/a: covered by the dependency rows | ARBORA-OPS-R918.8 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R918.8 | n/a: bounded by the limits of the row | ARBORA-OPS-R918.8 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R918.9` | ARBORA-OPS-R918.9 | n/a: covered by the dependency rows | ARBORA-OPS-R918.9 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R918.9 | n/a: bounded by the limits of the row | ARBORA-OPS-R918.9 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R999` | ARBORA-OPS-R999 | n/a: covered by the dependency rows | ARBORA-OPS-R999 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R999 | n/a: bounded by the limits of the row | ARBORA-OPS-R999 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R992` | ARBORA-OPS-R992 | n/a: covered by the dependency rows | ARBORA-OPS-R992 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R992 | n/a: bounded by the limits of the row | ARBORA-OPS-R992 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R993.1` | ARBORA-OPS-R993.1 | n/a: covered by the dependency rows | ARBORA-OPS-R993.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R993.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R993.1 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R993.2` | ARBORA-OPS-R993.2 | n/a: covered by the dependency rows | ARBORA-OPS-R993.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R993.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R993.2 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R994` | ARBORA-OPS-R994 | n/a: covered by the dependency rows | ARBORA-OPS-R994 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R994 | n/a: bounded by the limits of the row | ARBORA-OPS-R994 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R995` | ARBORA-OPS-R995 | n/a: covered by the dependency rows | ARBORA-OPS-R995 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R995 | n/a: bounded by the limits of the row | ARBORA-OPS-R995 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R996.1` | ARBORA-OPS-R996.1 | n/a: covered by the dependency rows | ARBORA-OPS-R996.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R996.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R996.1 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R996.2` | ARBORA-OPS-R996.2 | n/a: covered by the dependency rows | ARBORA-OPS-R996.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R996.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R996.2 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R996.3` | ARBORA-OPS-R996.3 | n/a: covered by the dependency rows | ARBORA-OPS-R996.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R996.3 | n/a: bounded by the limits of the row | ARBORA-OPS-R996.3 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R996.8` | ARBORA-OPS-R996.8 | n/a: covered by the dependency rows | ARBORA-OPS-R996.8 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R996.8 | n/a: bounded by the limits of the row | ARBORA-OPS-R996.8 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R997.1` | ARBORA-OPS-R997.1 | n/a: covered by the dependency rows | ARBORA-OPS-R997.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R997.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R997.1 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R997.2` | ARBORA-OPS-R997.2 | n/a: covered by the dependency rows | ARBORA-OPS-R997.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R997.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R997.2 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R997.3` | ARBORA-OPS-R997.3 | n/a: covered by the dependency rows | ARBORA-OPS-R997.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R997.3 | n/a: bounded by the limits of the row | ARBORA-OPS-R997.3 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R997.5` | ARBORA-OPS-R997.5 | n/a: covered by the dependency rows | ARBORA-OPS-R997.5 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R997.5 | n/a: bounded by the limits of the row | ARBORA-OPS-R997.5 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R997.6` | ARBORA-OPS-R997.6 | n/a: covered by the dependency rows | ARBORA-OPS-R997.6 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R997.6 | n/a: bounded by the limits of the row | ARBORA-OPS-R997.6 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R998.1` | ARBORA-OPS-R998.1 | n/a: covered by the dependency rows | ARBORA-OPS-R998.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R998.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R998.1 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R998.2` | ARBORA-OPS-R998.2 | n/a: covered by the dependency rows | ARBORA-OPS-R998.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R998.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R998.2 | n/a: no stored format of arbora changes |
 
 ## Row test entries
 
@@ -1251,3 +1277,139 @@ Each row and the test that proves it, as its Verification cell states.
 - `ARBORA-OPS-R991.1`: `tests/formal/test_authorization_decision.py::test_one_total_decision_per_call` (planned): the theorem checks against the current model content; a planted bypass path is rejected with FORMAL_CHECK_FAILED.
 - `ARBORA-OPS-R991.2`: `tests/formal/test_previewed_plan_executes.py::test_unpreviewed_effects_never_run` (planned): the theorem checks against the current model content; a planted unpreviewed effect is rejected with FORMAL_CHECK_FAILED.
 - `ARBORA-OPS-R991.3`: `tests/formal/test_single_destructive_mechanism.py::test_no_second_confirmation_path_exists` (planned): the theorem checks against the current model content; a planted second path is rejected with FORMAL_CHECK_FAILED.
+
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-OPS-R070.1`: `tests/api/test_receipt_ops_served.py::test_confirm_binds_the_tuple_and_a_receipt_is_spent_once_and_never_covers_another_run` (new: `tests/api/test_receipt_ops_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_receipt_ops_served.py::test_confirm_binds_the_tuple_and_a_receipt_is_spent_once_and_never_covers_another_run`
+  - Fixture: `receipt_plan_two_runs`, one plan for `fleet.container.delete` with run A and run B and an approver distinct from the proposer.
+  - Asserts: confirm returns a receipt for run A with state `issued`; `receipt.get` for run A reads `issued`, for run B reads `absent`; a spend moves it to `spent` and a second spend reads `spent`.
+  - Negative: the proposer confirming refuses SELF_APPROVAL; a changed digest refuses PLAN_MISMATCH; a lapsed lease refuses PLAN_EXPIRED; an unknown tuple refuses RECEIPT_NOT_FOUND.
+- `ARBORA-OPS-R070.2`: `tests/api/test_operation_effects.py::test_an_undeclared_operation_is_irreversible_and_a_declared_restart_is_recoverable` (new: `tests/api/test_operation_effects.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/api/test_operation_effects.py::test_an_undeclared_operation_is_irreversible_and_a_declared_restart_is_recoverable`
+  - Fixture: the registry built by `get_registry` plus one fixture operation without a declaration.
+  - Asserts: `fleet.service.restart` reads `recoverable`; `fleet.container.delete` and the undeclared fixture read `irreversible`; an unknown id reads `irreversible`.
+  - Negative: an empty list or 201 ids refuses INVALID_ARGUMENT; a registry scan fails if a write operation has no explicit decision and no default.
+- `ARBORA-OPS-R853.3`: `tests/api/test_release_builders_served.py::test_a_publish_record_goes_to_the_engine_and_every_engine_refusal_passes_through_unchanged` (new: `tests/api/test_release_builders_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_release_builders_served.py::test_a_publish_record_goes_to_the_engine_and_every_engine_refusal_passes_through_unchanged`
+  - Fixture: `release_engine_double` recording `RecordReleaseJob` with a Release of two required targets.
+  - Asserts: a validation, a build and a publish record are forwarded in order with the digests unchanged; the principal is the caller.
+  - Negative: a publish with an incomplete set surfaces RELEASE_ARTIFACT_SET_INCOMPLETE; a field with `token` surfaces JOB_RECORD_CREDENTIAL_PRESENT; a caller without `lifecycle:write` refuses SCOPE_REQUIRED.
+- `ARBORA-OPS-R853.4`: `tests/api/test_release_builders_served.py::test_register_activate_and_list_builders_for_a_target_in_the_engine_order` (new: `tests/api/test_release_builders_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_release_builders_served.py::test_register_activate_and_list_builders_for_a_target_in_the_engine_order`
+  - Fixture: `builders_two`, two builders listing `x86_64-unknown-linux-gnu` with concurrency 4 and 2.
+  - Asserts: after activation the target read lists the larger builder first; a draining builder is not listed.
+  - Negative: an empty toolchain digest refuses BUILDER_TOOLCHAIN_DIGEST_MISSING; an unknown id refuses BUILDER_UNKNOWN; `resumed` on a Registered builder refuses TRANSITION_REFUSED.
+- `ARBORA-OPS-R853.5`: `tests/release/test_build_job.py::test_two_builds_of_one_input_compare_equal_and_a_differing_member_is_named` (new: `tests/release/test_build_job.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/release/test_build_job.py::test_two_builds_of_one_input_compare_equal_and_a_differing_member_is_named`
+  - Fixture: `receipts_pair`, two receipts of one input with equal members and a variant with one member digest changed.
+  - Asserts: equal receipts compare `equal`; the variant names the first differing member; the recorded job carries the members and no path.
+  - Negative: a target the builder lacks refuses BUILD_TARGET_UNSUPPORTED; a toolchain mismatch refuses JOB_RECORD_BUILDER_MISMATCH; a changed digest refuses ARTIFACT_DIGEST_DIFFERS naming the member.
+- `ARBORA-OPS-R853.6`: `tests/api/test_release_builders_served.py::test_the_artifact_set_read_returns_the_engine_states_and_repeat_fields` (new: `tests/api/test_release_builders_served.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/api/test_release_builders_served.py::test_the_artifact_set_read_returns_the_engine_states_and_repeat_fields`
+  - Fixture: `artifact_set_engine_double` answering a Release with two required targets and one optional target.
+  - Asserts: the answer lists each target with its state, members and repeat field exactly as the engine sent them.
+  - Negative: an unknown Release surfaces RELEASE_NOT_FOUND; a foreign tenant Release reads as RELEASE_NOT_FOUND.
+- `ARBORA-OPS-R853.7`: `tests/release/test_vm_test.py::test_a_smoke_that_stopped_half_way_reads_as_failed_and_a_full_pass_reads_passed` (new: `tests/release/test_vm_test.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/release/test_vm_test.py::test_a_smoke_that_stopped_half_way_reads_as_failed_and_a_full_pass_reads_passed`
+  - Fixture: `smoke_receipts`, a full-pass receipt, one with `missing_checks` set and one with a mismatching golden digest.
+  - Asserts: the full pass reads `passed` and records the digest; a missing check reads `failed`.
+  - Negative: a Linux wheel refuses WHEEL_NOT_WINDOWS; a wrong golden digest refuses GOLDEN_DIGEST_MISMATCH; no KVM refuses KVM_UNAVAILABLE; a missing tool refuses TOOL_MISSING.
+- `ARBORA-OPS-R918.8`: `tests/api/test_spend_cap_raise_served.py::test_a_cap_is_raised_only_after_a_distinct_approver_and_changes_nothing_on_denial` (new: `tests/api/test_spend_cap_raise_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_spend_cap_raise_served.py::test_a_cap_is_raised_only_after_a_distinct_approver_and_changes_nothing_on_denial`
+  - Fixture: `spend_cell_double` with capacity 100000 and consumed 40000, a proposer and a distinct approver.
+  - Asserts: after approval `UpdateCapacityCell` is called once with the approved capacity; `CapacityStatus` reads the new capacity; the plan consumes once.
+  - Negative: denial and expiry call no engine method; self approval refuses SELF_APPROVAL; a missing cell surfaces SPEND_CELL_UNSET.
+- `ARBORA-OPS-R918.9`: `tests/api/test_approvals_reauth_served.py::test_evidence_is_built_for_a_fresh_human_second_factor_session_only` (new: `tests/api/test_approvals_reauth_served.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/api/test_approvals_reauth_served.py::test_evidence_is_built_for_a_fresh_human_second_factor_session_only`
+  - Fixture: `sessions_four`, a fresh human MFA session, one older than 300 s, one agent session and one delegated token.
+  - Asserts: the fresh session returns `human` true, `second_factor` true and `age_s` under 300 with a 64-hex digest.
+  - Negative: the old session refuses REAUTH_REQUIRED; the agent and the delegated token refuse REAUTH_NOT_HUMAN and no evidence is sent.
+- `ARBORA-OPS-R999`: `tests/gateway/test_fleet_events.py::test_each_alert_becomes_one_node_and_a_refire_is_a_new_node` (new: `tests/gateway/test_fleet_events.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/gateway/test_fleet_events.py::test_each_alert_becomes_one_node_and_a_refire_is_a_new_node`
+  - Fixture: `alerts_batch`, three alerts: a new firing alert, the same fingerprint resolved, and the same fingerprint firing again with a later `starts_at`.
+  - Asserts: three sends, node ids differ only by `starts_at` for the re-fire; no payload field outside the mapped set is sent; the root cause key is absent from the request.
+  - Negative: a missing fingerprint refuses ALERT_PAYLOAD_INVALID before the engine; a resolved to firing on one id surfaces FLEET_EVENT_STATUS_DOWNGRADE; a foreign tenant claim surfaces FLEET_EVENT_TENANT_MISMATCH.
+- `ARBORA-OPS-R992`: `tests/api/test_plan_lease_machine.py::test_the_six_edges_run_over_the_governed_action_and_old_codes_are_gone` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_plan_lease_machine.py::test_the_six_edges_run_over_the_governed_action_and_old_codes_are_gone`
+  - Fixture: `plan_engine_double` with the governed machine and the six edge sequences of R901.
+  - Asserts: each legal edge of R901 reaches the same `PlanState` through the governed events; the new codes appear in the refusals; no read of the old lease status field remains (a source scan).
+  - Negative: a second confirm refuses GOVERNED_ALREADY_SPENT; a late confirm refuses GOVERNED_EXPIRED; a changed digest refuses GOVERNED_DIGEST_MISMATCH; an illegal pair refuses TRANSITION_REFUSED.
+- `ARBORA-OPS-R993.1`: `tests/api/test_approvals_ops.py::test_decide_runs_over_the_governed_action_and_the_old_codes_are_replaced` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_approvals_ops.py::test_decide_runs_over_the_governed_action_and_the_old_codes_are_replaced`
+  - Fixture: `approvals_engine_double` with the governed machine and one inbox item at class `publishing`.
+  - Asserts: approve reaches `approved` with the reviewed digest; the list read equals the engine list; the receipt of R070.1 reads `Applied`.
+  - Negative: the proposer deciding refuses GOVERNED_SELF_APPROVAL; a wrong role refuses GOVERNED_APPROVER_NOT_AUTHORIZED; a late decision refuses GOVERNED_EXPIRED; a second opposite decision refuses TRANSITION_REFUSED.
+- `ARBORA-OPS-R993.2`: `tests/api/test_access_elevation_governed.py::test_two_distinct_approvers_apply_an_elevation_and_one_principal_counts_once` (new: `tests/api/test_access_elevation_governed.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_access_elevation_governed.py::test_two_distinct_approvers_apply_an_elevation_and_one_principal_counts_once`
+  - Fixture: `elevation_engine_double`, one requester and three approvers.
+  - Asserts: after two distinct approvals the action is `Applied` and the list read shows the window.
+  - Negative: the same approver twice refuses GOVERNED_DUPLICATE_APPROVER; the requester approving refuses GOVERNED_SELF_APPROVAL; a late approval refuses GOVERNED_EXPIRED.
+- `ARBORA-OPS-R994`: `tests/api/test_actuation_served.py::test_an_approved_proposal_is_checked_simulated_applied_once_and_uncertain_is_never_applied` (new: `tests/api/test_actuation_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_actuation_served.py::test_an_approved_proposal_is_checked_simulated_applied_once_and_uncertain_is_never_applied`
+  - Fixture: `actuation_fixture`, one approved proposal with receipt, one stale proposal, one uncertain port answer and an actuator port double.
+  - Asserts: the approved proposal reaches the port once and the receipt carries the digest and decision digest; the uncertain answer is reported `uncertain` and blocks retry.
+  - Negative: no approval refuses ACTUATION_APPROVAL_REQUIRED; a changed digest ACTUATION_DIGEST_MISMATCH; a breach ACTUATION_ENVELOPE_BREACH; an engaged stop ACTUATION_ESTOP_ENGAGED; an old proposal ACTUATION_PROPOSAL_STALE; no simulation ACTUATION_NOT_SIMULATED; in all six the port is not called.
+- `ARBORA-OPS-R995`: `tests/api/test_network_design_ops.py::test_the_view_parts_pass_through_and_each_approval_binds_its_digest` (new: `tests/api/test_network_design_ops.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_network_design_ops.py::test_the_view_parts_pass_through_and_each_approval_binds_its_digest`
+  - Fixture: `network_records`, a Ranked, a Final and a Refused record from the engine double.
+  - Asserts: the read returns every listed part unchanged and the `phrase` field; the design approval binds the candidate digest; the deploy approval binds artifact and machine.
+  - Negative: an unknown machine refuses DESIGN_RECORD_NOT_FOUND; a caller without scope refuses NETWORK_SCOPE_DENIED; the Refused record returns NO_CANDIDATE_FITS with its limits; a wrong digest refuses PLAN_MISMATCH.
+- `ARBORA-OPS-R996.1`: `tests/api/test_workspace_changesets_served.py::test_submit_get_list_discard_pass_the_engine_bodies_and_list_shows_the_callers_drafts_only` (new: `tests/api/test_workspace_changesets_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_workspace_changesets_served.py::test_submit_get_list_discard_pass_the_engine_bodies_and_list_shows_the_callers_drafts_only`
+  - Fixture: `draft_engine_double`, three drafts of two principals in one tenant and one in a foreign tenant.
+  - Asserts: a repeat submit returns the stored id; `list` pages by `seq` with limit 2 and shows the caller drafts only; `discard` of the whole draft moves it to `discarded`.
+  - Negative: a foreign draft refuses DRAFT_NOT_FOUND; a call on a discarded draft refuses DRAFT_STATE_ILLEGAL; `limit` 0 refuses CHANGESET_INVALID naming `limit`; a rename op is refused as CHANGESET_INVALID.
+- `ARBORA-OPS-R996.2`: `tests/api/test_workspace_changesets_served.py::test_accept_lands_one_changeset_and_a_stale_hunk_lands_nothing` (new: `tests/api/test_workspace_changesets_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_workspace_changesets_served.py::test_accept_lands_one_changeset_and_a_stale_hunk_lands_nothing`
+  - Fixture: `draft_two_hunks`, a draft of two hunks and a head that moves under the second hunk.
+  - Asserts: accepting hunk one returns a changeset and a draft with hunk one `applied`; a replay returns the same changeset.
+  - Negative: the stale hunk refuses HUNK_STALE naming the id and head and nothing lands; an empty `hunk_ids` refuses CHANGESET_INVALID; an accepted draft refuses DRAFT_STATE_ILLEGAL.
+- `ARBORA-OPS-R996.3`: `tests/api/test_workspace_changesets_served.py::test_preview_by_draft_and_by_paths_and_the_tree_flags_draft_and_stale_entries` (new: `tests/api/test_workspace_changesets_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_workspace_changesets_served.py::test_preview_by_draft_and_by_paths_and_the_tree_flags_draft_and_stale_entries`
+  - Fixture: `draft_preview_double`, one draft with two hunks and a path list of three entries.
+  - Asserts: the preview by draft returns callers, tests, spec rows and gates; the tree marks a draft entry with `draft` true and a stale one with `stale` true and omits false flags.
+  - Negative: both `draft_id` and `paths` refuses CHANGESET_INVALID; a foreign draft refuses DRAFT_NOT_FOUND; an unreadable path is counted in `withheld` and refuses PATH_READ_DENIED only for a direct read.
+- `ARBORA-OPS-R996.8`: `tests/api/test_workspace_changesets_served.py::test_gates_return_the_verdict_records_with_the_draft_id_and_do_not_gate_accept` (new: `tests/api/test_workspace_changesets_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_workspace_changesets_served.py::test_gates_return_the_verdict_records_with_the_draft_id_and_do_not_gate_accept`
+  - Fixture: `draft_gates_double`, one draft and a gate answer with one passed and one failed verdict.
+  - Asserts: both verdict records come back with the draft id in `changeset`; a following accept still lands.
+  - Negative: a foreign draft refuses DRAFT_NOT_FOUND; a discarded draft refuses DRAFT_STATE_ILLEGAL; an unknown hunk id refuses CHANGESET_INVALID.
+- `ARBORA-OPS-R997.1`: `tests/api/test_governed_actions_served.py::test_propose_transition_and_read_forward_the_engine_record_and_the_mirror_equals_the_machine_table` (new: `tests/api/test_governed_actions_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_governed_actions_served.py::test_propose_transition_and_read_forward_the_engine_record_and_the_mirror_equals_the_machine_table`
+  - Fixture: `governed_engine_double`, the engine double with the machine table and one kind `fixture.kind`.
+  - Asserts: a propose, an approve by a second principal, a begin and a finish_ok reach `applied`; the mirror equals the engine `MachineTable` (10 states, 9 events, 14 edges, 10 guards).
+  - Negative: the proposer approving refuses GOVERNED_SELF_APPROVAL; a second begin refuses GOVERNED_ALREADY_SPENT; an unknown kind refuses GOVERNED_KIND_UNKNOWN; a changed digest refuses GOVERNED_DIGEST_MISMATCH.
+- `ARBORA-OPS-R997.2`: `tests/api/test_heal_governed_served.py::test_a_heal_runs_only_after_approval_of_the_same_digest_and_only_once` (new: `tests/api/test_heal_governed_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_heal_governed_served.py::test_a_heal_runs_only_after_approval_of_the_same_digest_and_only_once`
+  - Fixture: `heal_engine_double`, the governed machine, one heal proposal and a fleet connector double.
+  - Asserts: no connector call before `begin`; after approval one call; `finish_ok` is reported once; a destructive proposal waits for two distinct approvers.
+  - Negative: an execute with no approved action surfaces PLAYBOOK_EVALUATE_ONLY; a case without approval surfaces CASE_APPROVAL_REQUIRED; the proposer approving surfaces SELF_APPROVAL; a refused case edge surfaces CASE_TRANSITION_REFUSED.
+- `ARBORA-OPS-R997.3`: `tests/api/test_alert_case_ops.py::test_apply_forwards_the_event_and_every_engine_refusal_passes_through_with_no_local_state` (new: `tests/api/test_alert_case_ops.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_alert_case_ops.py::test_apply_forwards_the_event_and_every_engine_refusal_passes_through_with_no_local_state`
+  - Fixture: `alert_case_double`, a case in `Proposed` and the engine table answers.
+  - Asserts: the event reaches the engine unchanged; the answer is the engine body; the registry scan finds no local incident handler.
+  - Negative: an unapproved auto approve surfaces CASE_NOT_AUTO_APPROVABLE; an edge without an approved action surfaces CASE_APPROVAL_REQUIRED; an illegal edge surfaces CASE_TRANSITION_REFUSED; a self approval surfaces GOVERNED_SELF_APPROVAL.
+- `ARBORA-OPS-R997.5`: `tests/fleet/test_kind_registration.py::test_manifest_kinds_register_by_reference_and_an_extra_kind_needs_its_own_approval` (new: `tests/fleet/test_kind_registration.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/fleet/test_kind_registration.py::test_manifest_kinds_register_by_reference_and_an_extra_kind_needs_its_own_approval`
+  - Fixture: `manifest_two_kinds`, an Applied admission and a third kind outside the manifest.
+  - Asserts: two child actions reach `Approved` with no second approval; the third stays `Previewed`.
+  - Negative: a parent in `Proposed` refuses GOVERNED_REFERENCE_INVALID; an overlong description refuses GOVERNED_PARAMS_INVALID; an unregistered kind submit refuses WORK_ITEM_KIND_UNKNOWN.
+- `ARBORA-OPS-R997.6`: `tests/fleet/test_kind_registration.py::test_a_new_tenant_registers_all_twelve_kinds_under_one_provisioning_approval` (new: `tests/fleet/test_kind_registration.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/fleet/test_kind_registration.py::test_a_new_tenant_registers_all_twelve_kinds_under_one_provisioning_approval`
+  - Fixture: `tenant_new`, a tenant with an Approved provisioning action.
+  - Asserts: twelve actions are proposed and `Approved` by reference; the constant holds the twelve exact names.
+  - Negative: a provisioning action in `Proposed` refuses GOVERNED_REFERENCE_INVALID; a submit of `tool_task` before registration refuses WORK_ITEM_KIND_UNKNOWN.
+- `ARBORA-OPS-R998.1`: `tests/api/test_query_nl_answer_ref.py::test_query_nl_returns_answer_ref_in_the_result_and_the_meta` (new: `tests/api/test_query_nl_answer_ref.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/api/test_query_nl_answer_ref.py::test_query_nl_returns_answer_ref_in_the_result_and_the_meta`
+  - Fixture: `nl_engine_double` returning an `NlQueryExplainResult` with two rows and a reference.
+  - Asserts: the result and `meta.answer_ref` hold the same reference; `entailment` defaults to `schema`.
+  - Negative: an over-budget entailment surfaces QUERY_BUDGET_EXCEEDED; an inconsistent schema surfaces SCHEMA_INCONSISTENT with its premises.
+- `ARBORA-OPS-R998.2`: `tests/api/test_answer_explain.py::test_explain_forwards_reference_and_row_and_returns_the_engine_body_unchanged` (new: `tests/api/test_answer_explain.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/api/test_answer_explain.py::test_explain_forwards_reference_and_row_and_returns_the_engine_body_unchanged`
+  - Fixture: `explain_engine_double` with one retained answer of two rows and a `virtual_row` source.
+  - Asserts: row 0 returns rules with the allowed prefixes and a source of kind `virtual_row`; the body equals the engine body.
+  - Negative: an expired or foreign reference refuses ANSWER_REF_EXPIRED; a changed graph refuses ANSWER_REF_STALE; row 2 of a 2-row answer refuses INVALID_ARGUMENT.
+
