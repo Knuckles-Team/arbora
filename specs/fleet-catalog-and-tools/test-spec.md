@@ -369,7 +369,7 @@ This is safe refusal, not historical migration or receipt qualification.
 
 ARBORA-FLEET-R027.9: test_cli_retains_diagnostics_on_stderr_and_one_json_report covers successful, partial and exceptional results. It checks retained stderr diagnostics, exact JSON decoding and stdout restoration. The ordered test imports the served-browser factory before provisioning and onboarding. It retains their original JSON assertions against released WebUI2.8.2. This is process-composition evidence, not a package release or live fleet acceptance.
 
-ARBORA-FLEET-R027.10: test_a_receipt_past_the_age_bound_is_renewed_by_an_attest restarts past the receipt age bound with an injected clock and checks one attest naming the stale receipt; a fresh receipt attests nothing and an absent one attests. `tests/test_real_boot_receipt_restart.py::test_a_restart_past_the_receipt_age_bound_still_serves_the_catalog` (heavy engine) restarts arbora on a real engine past the smallest legal bound and waits for the catalog to converge.
+ARBORA-FLEET-R027.10: test_a_receipt_past_the_age_bound_is_renewed_by_an_attest restarts past the receipt age bound with an injected clock and checks one attest naming the stale receipt; a fresh receipt attests nothing and an absent one attests. `tests/test_real_boot_receipt_restart.py::test_a_restart_past_the_receipt_age_bound_still_serves_the_catalog` (heavy engine) restarts arbora on a real engine past a short bound and waits for the catalog to converge.
 
 ARBORA-FLEET-R027 retains the planned qualification of the complete original onboarding matrix through installed providers. The stream tests do not discharge registration, capture, attestation, import or boot acceptance.
 

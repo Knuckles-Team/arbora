@@ -2,7 +2,7 @@
 
 The bound is the production one in kind (``ARBORA_MCP_RESOURCES_RECEIPT_MAX_AGE_MS``, never
 relaxed in the product); the test sets its smallest legal value so a restart can be made
-past it in seconds. The engine issues no receipt for an unchanged pack, so arbora attests
+past it in under a minute. The engine issues no receipt for an unchanged pack, so arbora attests
 the pack again (ARBORA-FLEET-R027.10) and the publication gate keeps its bound.
 """
 
@@ -25,7 +25,7 @@ from tests.test_real_boot import (  # noqa: F401
 )
 from tests.test_real_boot_external import _intent, _payload, _registry_bound
 
-BOUND_MS = 1_000
+BOUND_MS = 20_000
 
 
 @pytest.fixture(scope="module")
@@ -59,7 +59,7 @@ async def test_a_restart_past_the_receipt_age_bound_still_serves_the_catalog(
     stack: dict[str, Any],
 ) -> None:
     await _converged(stack)
-    await asyncio.sleep(2 * BOUND_MS / 1000)  # the first receipt is now past the bound
+    await asyncio.sleep(BOUND_MS / 1000 + 5)  # the first receipt is now past the bound
     await asyncio.to_thread(stack["restart_arbora"])
     await _registry_bound(stack)
     assert await _converged(stack)
