@@ -243,3 +243,25 @@ def test_the_multiplexer_probe_cache_keeps_no_rows_once_the_engine_reader_is_bou
     assert returned is probe_cache["srv"]
     assert returned["tools"] == [] and returned["tool_count"] == 2
     assert "probed_at" in returned
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.10")
+def test_only_a_connector_probe_is_kept_slim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pending or external server has no engine rows, so its probe keeps its tools."""
+    from arbora.fleet import server_class
+
+    class _Policy:
+        def __init__(self, kind: Any) -> None:
+            self.server_class = kind
+
+    probe: Any = SimpleNamespace(
+        _tool_rows=lambda: EngineToolRows(None, tenant_id="t", scope=lambda: None)
+    )
+    for kind, kept in (
+        (server_class.ServerClass.CONNECTOR, False),
+        (server_class.ServerClass.PENDING, True),
+        (server_class.ServerClass.EXTERNAL, True),
+    ):
+        monkeypatch.setattr(server_class, "policy_for", lambda _n, k=kind: _Policy(k))
+        info = FleetProbe._resident(probe, "srv", {"tools": [{"name": "t"}]})
+        assert bool(info["tools"]) is kept, kind

@@ -303,16 +303,17 @@ class FleetProbe:
     def _resident(self, server_name: str, info: dict) -> dict:
         """What the process keeps of a probe.
 
-        The engine holds the rows of a connector, so the cache slims them. An
-        external server has no engine rows, so its probe is kept whole: the
-        catalog serves its approved tools from it (ARBORA-FLEET-R101.3).
+        The engine holds the rows of a connector, so the cache slims them. A server of
+        any other class has no engine rows, so its probe is kept whole: the catalog
+        serves an external server's approved tools from it (ARBORA-FLEET-R101.3), and
+        a pending server's digest is taken from it (ARBORA-FLEET-R101.10).
         """
         from arbora.fleet.server_class import ServerClass, policy_for
 
         slim = {
-            True: lambda kept: kept,
-            False: self._tool_rows().resident,
-        }[policy_for(server_name).server_class is ServerClass.EXTERNAL]
+            True: self._tool_rows().resident,
+            False: lambda kept: kept,
+        }[policy_for(server_name).server_class is ServerClass.CONNECTOR]
         return slim(info)
 
     def _record_discovery_binding(

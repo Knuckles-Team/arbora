@@ -210,10 +210,15 @@ def _answered_kinds(info: Mapping[str, Any]) -> set[str]:
     if info.get("error"):
         return set()
     errors = info.get("catalog_family_errors") or {}
+    # A probe the process kept slim holds a tool count and no rows (the engine holds
+    # the rows): it counts tools without listing them, so it names none to drop.
+    slim = bool(info.get("tool_count")) and not info.get("tools")
     return {
         kind
         for family, error_key, kinds in _AUTHORITATIVE_FAMILIES
-        if family in info and (error_key is None or error_key not in errors)
+        if family in info
+        and (error_key is None or error_key not in errors)
+        and not (slim and family == "tools")
         for kind in kinds
     }
 

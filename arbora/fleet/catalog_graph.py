@@ -207,8 +207,12 @@ def _data_resources(
                 if isinstance(mapping, Mapping)
                 else None
             )
+            # The class the records land as. A raw record type is a class only when no
+            # mapping names another: the engine refuses a served class that neither the
+            # pack ontology nor the parent graph declares (UNRESOLVED_REFERENCE).
+            served = cls or record_type
             for name in dict.fromkeys(
-                c for c in (record_type, cls) if c and _CLASS_NAME.match(c)
+                c for c in (served,) if c and _CLASS_NAME.match(str(c))
             ):
                 yield (node, f"{CP}servesClass", f"{KG}{name}")
             for tool in source.get("tools") or ():
@@ -307,26 +311,52 @@ def _node(connector: str, kind: str, name: str, cls: str, spec: Any) -> list[Tri
     )
 
 
-def _field_mapped(value: Any) -> bool:
+_PROPERTY_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+
+
+def _property_iri(value: Any) -> str | None:
+    """The ontology property IRI a field mapping names, else ``None`` (unmapped)."""
     if isinstance(value, Mapping):
-        return any(value.get(k) for k in ("property", "predicate", "ontology_property"))
-    return bool(value)
+        value = next(
+            (
+                value[k]
+                for k in ("property", "predicate", "ontology_property")
+                if value.get(k)
+            ),
+            None,
+        )
+    if not isinstance(value, str) or not value:
+        return None
+    if value.startswith(("http://", "https://", "urn:")):
+        return value
+    return f"{KG}{value}" if _PROPERTY_NAME.match(value) else None
 
 
 def _source_nodes(
     connector: str, source: Mapping[str, Any], fields: Any
 ) -> list[Triple]:
+    """Schema, resource and field nodes of one source.
+
+    The engine's ``cat:Field`` shape needs exactly one ``cp:servesProperty`` IRI, so only
+    a mapped field is a node; an unmapped field is flagged on its resource instead.
+    """
     sid = str(source["source_id"])
     resource = asset_iri(connector, "resource", sid)
     out = _node(connector, "schema", sid, "SchemaAsset", source)
     out.append((asset_iri(connector, "schema", sid), f"{CAT}schemaTable", resource))
     for name in sorted(fields if isinstance(fields, Mapping) else ()):
+        prop = _property_iri(fields[name])
+        if prop is None:
+            out.append((resource, FLAG, (f"field_unmapped:{name}",)))
+            continue
         node = asset_iri(connector, "field", f"{sid}.{name}")
         out += _node(connector, "field", f"{sid}.{name}", "Field", [name, fields[name]])
-        out += [(resource, f"{CAT}hasField", node), (node, f"{CAT}columnName", (name,))]
+        out += [
+            (resource, f"{CAT}hasField", node),
+            (node, f"{CAT}columnName", (name,)),
+            (node, f"{CP}servesProperty", prop),
+        ]
         out += _hop(resource, node, "resource")
-        if not _field_mapped(fields[name]):
-            out.append((node, FLAG, ("field_unmapped",)))
     return out
 
 
