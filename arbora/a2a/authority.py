@@ -40,7 +40,6 @@ from .task_projection import (
     _digest,
     _ReplyUnavailable,
 )
-from .tool_subset import require_carrier as require_tool_subset_carrier
 
 logger = logging.getLogger(__name__)
 
@@ -880,9 +879,6 @@ class WorkItemA2AAuthority:
         media: dict[str, Any] | None = None,
         harness: Any = None,
     ) -> A2ATask:
-        # Refuse before durable admission unless the harness carries and enforces
-        # the subset at execution time (ARBORA-A2A-R002.1, R002.2.1).
-        require_tool_subset_carrier(decision.selected_tools)
         session = self._session("kg:write")
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)

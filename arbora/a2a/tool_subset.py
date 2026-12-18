@@ -7,11 +7,8 @@ before any tool runs. Arbora
 * reads the routing decision's ``selected_tools`` from the durable WorkItem route,
 * sets that carrier on the run plan (``plan_for_owner``'s sibling, read by ``decide_run``),
   never a list it computed itself, and
-* refuses a selected subset at admission when the harness has no carrier, so nothing is
-  ever passed through unenforced (``ARBORA-A2A-R002.1``).
-
-PIN-LAG: the pinned harness has no ``action_space`` field, so every selected subset
-refuses at admission until the re-pin that carries it.
+* never passes a subset through unenforced: the harness's ``action_space`` carrier is
+  the only way a subset reaches a run (``ARBORA-A2A-R002.1``).
 """
 
 from __future__ import annotations
@@ -21,39 +18,15 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 __all__ = [
-    "REFUSAL",
-    "carrier_available",
     "plan_with_subset",
-    "require_carrier",
     "selected_tools_of",
     "with_tool_subset",
 ]
-
-REFUSAL = "canonical agent dispatch cannot yet enforce an assembled tool subset"
-
-
-def carrier_available() -> bool:
-    """Whether the installed harness carries and enforces a tool subset."""
-    try:
-        from meristem.graph.state import HarnessConfig
-    except ImportError:  # PIN-LAG
-        return False
-    return "action_space" in {f.name for f in dataclasses.fields(HarnessConfig)}
-
-
-def require_carrier(selected_tools: Sequence[str]) -> None:
-    """Refuse a selected subset the harness cannot enforce, before durable admission."""
-    if selected_tools and not carrier_available():
-        from .routing import A2AAssemblyUnavailable
-
-        raise A2AAssemblyUnavailable(REFUSAL)
-
 
 def with_tool_subset(plan: Any, subset: Sequence[str]) -> Any:
     """``plan`` with ``harness.action_space['tool_subset']`` set to ``subset``."""
     if not subset:
         return plan
-    require_carrier(subset)
     harness = plan.harness
     space = {**(harness.action_space or {}), "tool_subset": list(subset)}
     return dataclasses.replace(

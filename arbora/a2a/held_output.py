@@ -11,8 +11,7 @@ verification?}``. Arbora
 * lifts only ``{item_ref, content_digest, engine_decision_ref, checklist}`` into the
   task's ``metadata.heldOutput``; ``verification`` stays outside it.
 
-PIN-LAG: a pinned meristem without ``HeldOutputConfig`` or ``HarnessConfig.held_output``
-gets no config, so the run carries no block and the gate holds the output
+Without refs the run carries no block and the gate holds the output
 (``POLICY_EVIDENCE_MISSING``); nothing is faked.
 """
 
@@ -79,13 +78,11 @@ def reply_bytes(task_id: str, text: str) -> bytes:
 
 
 def held_output_config(refs: HeldOutputRefs | None, task_id: str) -> Any | None:
-    """The harness ``HeldOutputConfig`` for one task, or ``None`` (no refs or pin-lag)."""
+    """The harness ``HeldOutputConfig`` for one task, or ``None`` (no refs)."""
     if refs is None:
         return None
-    try:
-        from meristem.graph.state import HeldOutputConfig
-    except ImportError:  # PIN-LAG: the pinned harness has no held output
-        return None
+    from meristem.graph.state import HeldOutputConfig
+
     return HeldOutputConfig(
         item_ref=refs.item_ref,
         engine_decision_ref=refs.engine_decision_ref,
@@ -103,12 +100,10 @@ def _replaced(obj: Any, **changes: Any) -> Any:
 
 
 def with_held_output(plan: Any, config: Any | None) -> Any:
-    """``plan`` with ``harness.held_output`` set; unchanged without a config or the field."""
+    """``plan`` with ``harness.held_output`` set; unchanged without a config."""
     harness: Any = getattr(plan, "harness", None)
     if config is None or harness is None or not dataclasses.is_dataclass(harness):
         return plan
-    if "held_output" not in {f.name for f in dataclasses.fields(harness)}:
-        return plan  # PIN-LAG
     return _replaced(plan, harness=_replaced(harness, held_output=config))
 
 

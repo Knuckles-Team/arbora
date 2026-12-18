@@ -72,21 +72,6 @@ class HarnessPartMirror(WireModel):
     conservative_default: Any = None
     missing_fact: tuple[str, ...] = ()
 
-    @model_validator(mode="before")
-    @classmethod
-    def _tag_name(cls, data: Any) -> Any:
-        """Read the part tag under either name the engine has shipped it as.
-
-        PIN-LAG: the pinned engine tags a part ``status``; engine ``main`` tags it
-        ``decision``. The mirror accepts both and serves ``decision``.
-        """
-        if isinstance(data, dict) and "decision" not in data and "status" in data:
-            return {
-                **{k: v for k, v in data.items() if k != "status"},
-                "decision": data["status"],
-            }
-        return data
-
 
 class HarnessConfigMirror(WireModel):
     """Frozen hand-written mirror of the engine's ``HarnessConfigAnswer``."""
