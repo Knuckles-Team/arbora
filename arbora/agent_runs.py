@@ -42,6 +42,7 @@ from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_registry as _registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.run_tool_subset import bind_run_tool_subset
 from arbora.security.session import GraphSession
 
 logger = logging.getLogger(__name__)
@@ -306,7 +307,8 @@ def native_run_scope(
     )
     token = NATIVE_RUN.set(scope)
     try:
-        yield
+        with bind_run_tool_subset(tool_subset):
+            yield
     finally:
         # Context copies in child tasks share revocation, not an everlasting fence.
         scope.active = False
