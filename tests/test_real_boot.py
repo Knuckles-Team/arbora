@@ -71,6 +71,8 @@ pytestmark = [
 
 TENANT = "boot"
 ISSUER = "http://127.0.0.1/arbora-boot-test"
+IDP_ID = "primary-oidc"
+ADMIN_SECRET = "boot-break-glass-" + "x" * 16
 AUDIENCE = "arbora-boot-test"
 POLICY_VERSION = "boot-test-policy"
 TENANT_GRAPH = f"tenant__{TENANT}____commons__"
@@ -524,7 +526,10 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     """Claim the tenant's engine identity store, as an operator does on a new deployment.
 
     An agent run records its delegation in that store, and the engine refuses the
-    record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed.
+    record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed. The store is
+    external, as in production: the deployment's OIDC provider is registered under
+    ``IDP_ID`` with the create policy, so the first sign-in provisions the delegating
+    user, whose role holds ``identity:self``.
     """
     from medulla import MedullaClient
 
@@ -548,8 +553,85 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     )
     try:
         admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
-        await admin.identity(
-            client, claims, "config", "initialize", {"mode": "none"}, expect="principal"
+
+        async def send(family: str, op: str, request: Any, expect: str) -> Any:
+            return await admin.identity(
+                client, claims, family, op, request, expect=expect
+            )
+
+        await send(
+            "config",
+            "initialize",
+            {"mode": "local", "admin_username": "root", "admin_password": ADMIN_SECRET},
+            "principal",
+        )
+        await send(
+            "access",
+            "upsert_role",
+            {
+                "role_id": "caller",
+                "name": "caller",
+                "scopes": ["identity:self"],
+                "graph_grants": [],
+            },
+            "done",
+        )
+        await send(
+            "idp",
+            "upsert",
+            {
+                "idp_id": IDP_ID,
+                "kind": "oidc",
+                "display_name": IDP_ID,
+                "enabled": True,
+                "config_json": json.dumps({"issuer": ISSUER}),
+                "secret_ref": None,
+                "email_domains": [],
+                "jit_policy": "create",
+                "order": 0,
+                "rules": [
+                    {
+                        "rule_id": "callers",
+                        "claim_path": "roles",
+                        "match_kind": "equals",
+                        "value": ROLES[0],
+                        "target": "role:caller",
+                    }
+                ],
+            },
+            "done",
+        )
+        await send(
+            "idp",
+            "link",
+            {
+                "idp_id": IDP_ID,
+                "principal_id": "usr:bootstrap",
+                "subject": "break-glass-admin",
+            },
+            "done",
+        )
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        public = (
+            Ed25519PrivateKey.generate()
+            .public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        )
+        keys = await send(
+            "token",
+            "rotate_issuer_key",
+            {"algorithm": "EdDSA", "kid": "iss-boot", "public_key_hex": public.hex()},
+            "issuer_keys",
+        )
+        active = next((k["kid"] for k in keys if k.get("state") == "active"), None)
+        assert active, keys
+        await send(
+            "config",
+            "transition",
+            {"expected_epoch": 1, "issuer_kid": active, "to": "external"},
+            "config",
         )
     finally:
         await client.close()
