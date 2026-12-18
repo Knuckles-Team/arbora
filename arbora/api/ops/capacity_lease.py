@@ -25,7 +25,7 @@ from arbora.api.contracts.capacity_lease import (
 from arbora.api.contracts.provisioning import opaque_principal
 from arbora.api.ops._common import build_read_op, build_write_op
 from arbora.api.ops.ports import port_of
-from arbora.api.registry import Confirm, OpSpec, Surface
+from arbora.api.registry import Confirm, Effect, OpSpec, Surface
 
 HOLDER_SCOPE = "capacity:lease"
 READ_SCOPE = "capacity:read"
@@ -178,6 +178,7 @@ def operations() -> tuple[OpSpec, ...]:
             LeaseRevokeParams,
             ADMIN_SCOPE,
             confirm=Confirm.PLAN,
+            effect=Effect.DESTRUCTIVE,
         ),
         build_read_op(
             op_id="capacity.lease.get",

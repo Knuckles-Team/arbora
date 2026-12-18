@@ -330,8 +330,9 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 
 
-def _change_op(op_id: str, summary: str) -> OpSpec:
+def _change_op(op_id: str, summary: str, effect: Effect = Effect.WRITE) -> OpSpec:
     return _common.build_write_op(
+        effect=effect,
         op_id=op_id,
         summary=summary,
         examples=(summary.lower(),),
@@ -349,7 +350,11 @@ def operations() -> tuple[OpSpec, ...]:
             "policy.create", "Activate a policy from a reviewed repository file"
         ),
         _change_op("policy.update", "Replace the active policy from a reviewed file"),
-        _change_op("policy.retire", "Retire the active policy of a repository"),
+        _change_op(
+            "policy.retire",
+            "Retire the active policy of a repository",
+            Effect.DESTRUCTIVE,
+        ),
         _common.build_write_op(
             op_id="policy.source.bind",
             summary="Bind a reviewed policy source file to the active policy",

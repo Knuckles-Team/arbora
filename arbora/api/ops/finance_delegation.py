@@ -25,7 +25,7 @@ from arbora.api.domain.finance.delegation import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_write_op
-from arbora.api.registry import Confirm, OpSpec
+from arbora.api.registry import Confirm, Effect, OpSpec
 
 SCOPE = "finance:track"
 SCHEDULER_BINDING = "finance_scheduler_principal"
@@ -132,6 +132,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DelegationResult,
             handler="arbora.api.ops.finance_delegation.handle_delegation_revoke",
             scope=SCOPE,
+            effect=Effect.DESTRUCTIVE,
             confirm=Confirm.PLAN,
         ),
     )

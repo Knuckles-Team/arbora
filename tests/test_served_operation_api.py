@@ -339,7 +339,16 @@ def test_served_api_answers_the_web_ui_operations(served: Any) -> None:
     ]
 
 
+@pytest.fixture
+def plans(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """In-memory plan leases and effect journal, so a destructive call can confirm."""
+    from tests.api._served_support import confirmable_invocation
+
+    return confirmable_invocation(monkeypatch)
+
+
 @pytest.mark.spec("ARBORA-OPS-R844", "ARBORA-OPS-R845", "ARBORA-OPS-R846")
+@pytest.mark.usefixtures("plans")
 def test_served_memory_operations_round_trip_over_eg_kv(served: Any) -> None:
     """The web UI's memory.* calls reach EG KV under the caller's session."""
     app, client = served
@@ -406,8 +415,19 @@ def test_served_memory_operations_round_trip_over_eg_kv(served: Any) -> None:
     assert shared.status_code == 403, shared.text
     assert shared.json()["error"]["code"] == "SCOPE_REQUIRED"
 
+    # Deleting is destructive: the first call answers with a plan, the second runs it.
+    preview = _call(
+        app, "memory.delete", {"key": "note-1"}, **{"Idempotency-Key": "mem-5"}
+    )
+    assert preview.json()["error"]["code"] == "CONFIRMATION_REQUIRED", preview.text
+    ref = preview.json()["error"]["details"]["plan_ref"]
     deleted = _value(
-        _call(app, "memory.delete", {"key": "note-1"}, **{"Idempotency-Key": "mem-5"})
+        _call(
+            app,
+            "memory.delete",
+            {"key": "note-1"},
+            **{"Idempotency-Key": "mem-5", "Arbora-Plan-Ref": ref},
+        )
     )
     assert deleted["deleted"] is True
     assert _value(_call(app, "memory.read", {"key": "note-1"}))["found"] is False

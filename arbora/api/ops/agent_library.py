@@ -19,7 +19,7 @@ from pydantic import Field, ValidationError
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
-from arbora.api.registry import OpSpec
+from arbora.api.registry import Effect, OpSpec
 
 READ_SCOPE = "agent:library-read"
 WRITE_SCOPE = "agent:library-write"
@@ -348,8 +348,15 @@ def _read(op_id: str, summary: str, example: str, params: type[Params]) -> OpSpe
     )
 
 
-def _mutate(op_id: str, summary: str, example: str, params: type[Params]) -> OpSpec:
+def _mutate(
+    op_id: str,
+    summary: str,
+    example: str,
+    params: type[Params],
+    effect: Effect = Effect.WRITE,
+) -> OpSpec:
     return build_write_op(
+        effect=effect,
         op_id=op_id,
         summary=summary,
         examples=(example,),
@@ -413,6 +420,7 @@ def operations() -> tuple[OpSpec, ...]:
             "Retire a library agent",
             "retire this library agent",
             DeleteParams,
+            Effect.DESTRUCTIVE,
         ),
     )
 

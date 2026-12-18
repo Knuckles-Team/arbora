@@ -207,7 +207,13 @@ async def handle_rule_remove(
     }
 
 
-def _op(op_id: str, summary: str, params: Any, handler: str) -> OpSpec:
+def _op(
+    op_id: str,
+    summary: str,
+    params: Any,
+    handler: str,
+    effect: Effect = Effect.WRITE,
+) -> OpSpec:
     return OpSpec(
         id=op_id,
         verb=Verb.ACT,
@@ -216,7 +222,7 @@ def _op(op_id: str, summary: str, params: Any, handler: str) -> OpSpec:
         params=params,
         result=RuleResult,
         binding=Composite(handler=f"arbora.api.ops.approval_rule_admin.{handler}"),
-        effect=Effect.WRITE,
+        effect=effect,
         executor=Executor.SERVICE,
         subject=SubjectRef(source=SubjectSource.CALLER_TENANT),
         idempotency=Idempotency.KEY_REQUIRED,
@@ -241,6 +247,7 @@ def operations() -> tuple[OpSpec, ...]:
             "Remove the approval rule of one operation",
             RuleRemoveParams,
             "handle_rule_remove",
+            Effect.DESTRUCTIVE,
         ),
     )
 

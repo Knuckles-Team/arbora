@@ -26,7 +26,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
-from arbora.api.registry import OpSpec
+from arbora.api.registry import Effect, OpSpec
 
 #: The replay owner of each write: the registry file replaces or removes by name, so
 #: a repeated request leaves the same state and appends no second revision.
@@ -255,6 +255,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=PeerResult,
             handler="arbora.api.ops.a2a_peers.handle_peer_delete",
             scope="registry:write",
+            effect=Effect.DESTRUCTIVE,
         ),
         _common.build_read_op(
             op_id="a2a.peer.list",

@@ -244,7 +244,9 @@ def operations() -> tuple[OpSpec, ...]:
                 result=BrowserResult,
                 binding=handler,
                 scopes=frozenset({"kg:write"}),
-                effect=Effect.WRITE,
+                effect=(
+                    Effect.DESTRUCTIVE if action == "revoke_lease" else Effect.WRITE
+                ),
                 principals=PrincipalRule.HUMAN_UNDELEGATED,
                 surfaces=frozenset({Surface.HTTP, Surface.CONSOLE}),
                 audit=AuditClass.EVENT,

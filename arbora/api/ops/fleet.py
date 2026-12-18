@@ -746,7 +746,7 @@ def _server_operations() -> tuple[OpSpec, ...]:
                 handler="arbora.api.ops.fleet.handle_fleet_server_operation"
             ),
             scopes=frozenset({"fleet:control"}),
-            effect=Effect.WRITE,
+            effect=Effect.DESTRUCTIVE if action == "remove" else Effect.WRITE,
             audit=AuditClass.EVENT,
         )
         for action, params_cls, summary, example in (

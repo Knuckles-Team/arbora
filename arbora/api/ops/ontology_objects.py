@@ -730,10 +730,11 @@ def _write(
     params: type[Params],
     scope: str = WRITE_SCOPE,
     verb: Verb = Verb.WRITE,
+    effect: Effect = Effect.WRITE,
 ) -> OpSpec:
     return build_write_op(
         verb=verb,
-        effect=Effect.WRITE,
+        effect=effect,
         op_id=op_id,
         summary=summary,
         examples=(example,),
@@ -812,6 +813,7 @@ def operations() -> tuple[OpSpec, ...]:
             "delete this object set",
             SetNameParams,
             KV_WRITE,
+            effect=Effect.DESTRUCTIVE,
         ),
         _read(
             "ontology.object_views.get",

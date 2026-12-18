@@ -26,7 +26,7 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.knowledge import EngineReply
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import Effect, OpSpec, Verb
 from arbora.core.environment import read_env
 
 READ_SCOPE = "workspace:read"
@@ -218,6 +218,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=EngineReply,
             handler=h + "files_delete",
             scope=WRITE_SCOPE,
+            effect=Effect.DESTRUCTIVE,
         ),
     )
 

@@ -25,7 +25,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, rfc3339
 from arbora.api.ops.knowledge import EngineReply
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import Effect, OpSpec, Verb
 
 SCOPE = "chats:own"
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -250,8 +250,15 @@ def operations() -> tuple[OpSpec, ...]:
             scope=SCOPE,
         )
 
-    def write(op_id: str, summary: str, model: Any, handler: str) -> OpSpec:
+    def write(
+        op_id: str,
+        summary: str,
+        model: Any,
+        handler: str,
+        effect: Effect = Effect.WRITE,
+    ) -> OpSpec:
         return build_write_op(
+            effect=effect,
             verb=Verb.WRITE,
             op_id=op_id,
             summary=summary,
@@ -269,7 +276,13 @@ def operations() -> tuple[OpSpec, ...]:
         write(
             "chats.update", "Update one of my chats", ChatUpdateParams, "chats_update"
         ),
-        write("chats.delete", "Delete one of my chats", ChatGetParams, "chats_delete"),
+        write(
+            "chats.delete",
+            "Delete one of my chats",
+            ChatGetParams,
+            "chats_delete",
+            Effect.DESTRUCTIVE,
+        ),
     )
 
 

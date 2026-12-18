@@ -21,7 +21,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.pin_guards import guard, send_main
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import Effect, OpSpec, Verb
 
 #: The engine replays each of these writes by its idempotency key.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -501,6 +501,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=EngineAnswer,
             handler=f"{module}.handle_workspace_delete",
             scope=QUERY_WRITE_SCOPE,
+            effect=Effect.DESTRUCTIVE,
         ),
         build_write_op(
             op_id="access_request.decide",

@@ -927,7 +927,7 @@ _TABLE: Mapping[str, tuple[str, Verb, Effect, str, dict[str, Any], str]] = (
             "roles.instances.retire": (
                 "Retire a role instance",
                 Verb.WRITE,
-                Effect.WRITE,
+                Effect.DESTRUCTIVE,
                 "agent:component-write",
                 {"instance_id": _Name},
                 "handle_alias",

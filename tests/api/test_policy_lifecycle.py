@@ -129,7 +129,10 @@ async def test_served_policy_request_reaches_engine_port_and_absent_producer_ref
     for op_id in ("policy.create", "policy.update", "policy.retire"):
         op = registry.get(op_id)
         assert op is not None
-        assert op.confirm is Confirm.PLAN and op.effect is Effect.WRITE
+        assert op.confirm is Confirm.PLAN
+        assert op.effect is (
+            Effect.DESTRUCTIVE if op_id == "policy.retire" else Effect.WRITE
+        )
         assert op.scopes == {"agent:decision-write"}
         assert op.idempotency.name == "KEY_REQUIRED"
     approve = registry.get("policy.review.approve")

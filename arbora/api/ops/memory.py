@@ -29,7 +29,7 @@ from arbora.api.ops.memory_files import (
     MemoryFilesRead,
     MemoryFilesSave,
 )
-from arbora.api.registry import ContentOrigin, OpSpec
+from arbora.api.registry import ContentOrigin, Effect, OpSpec
 
 #: The one EG KV namespace that holds every memory entry.
 EG_NAMESPACE = "memory"
@@ -443,6 +443,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=MemoryResult,
             handler="arbora.api.ops.memory.handle_memory_delete",
             scope="kv:write",
+            effect=Effect.DESTRUCTIVE,
         ),
     )
 

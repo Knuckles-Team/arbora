@@ -19,7 +19,7 @@ from pydantic import Field
 
 from arbora.api.ops._common import Params, build_write_op
 from arbora.api.ops.ports import port_of
-from arbora.api.registry import Confirm, OpSpec
+from arbora.api.registry import Confirm, Effect, OpSpec
 
 SCOPE = "federation:admin"
 #: The run node and the governed change replay a retried request by their own ids.
@@ -100,6 +100,7 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.apps.handle_apps_retire_connector",
             scope=SCOPE,
             confirm=Confirm.PLAN,
+            effect=Effect.DESTRUCTIVE,
         ),
     )
 
