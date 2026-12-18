@@ -4,11 +4,8 @@ A count of withheld projections is evidence for the operator alone. The
 ``query.projections`` handler writes it to the separately authorized chain through
 the ``operator_audit`` port; this operation reads it back for a caller holding
 ``audit:operator``. No response, trace or caller-readable audit view carries it.
-PIN-LAG: the engine publishes the operator-only chain (``AuditAppend`` class
-``operator`` and ``AuditList``) on ``main`` only. :class:`EngineOperatorAudit` is always composed; until the pinned
-release carries the chain it records nothing, the read refuses ``UNAVAILABLE`` naming
-the missing method, and ``ops.doctor`` reports ``operator_audit: inactive``. The port
-goes live with the re-pin that carries the chain, with no further change here.
+The engine publishes the operator-only chain (``AuditAppend`` class ``operator`` and
+``AuditList``); :class:`EngineOperatorAudit` is always composed and sends both.
 """
 
 from __future__ import annotations
