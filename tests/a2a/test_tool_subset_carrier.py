@@ -87,3 +87,24 @@ def test_the_native_run_plan_is_planned_with_the_subset_of_its_owner(
             request, config=RuntimeConfig(), shape_plan=shaped_run_plan
         )
         assert unrestricted.harness.action_space is None
+
+
+@pytest.mark.spec("ARBORA-A2A-R002.2.1")
+def test_the_released_harness_refuses_a_tool_outside_the_carried_subset() -> None:
+    """The real ``HarnessConfig`` carries the subset and the harness refuses outside it.
+
+    No structural double: the plan holds the released ``HarnessConfig``, the carrier is
+    set by ``with_tool_subset`` and the refusal is the harness's own
+    ``check_tool_allowed`` over the carried list (the same list the run loop reads).
+    """
+    from meristem.graph.state import HarnessConfig
+    from meristem.harness.harness_config import ConsumerRefused, check_tool_allowed
+
+    carried = with_tool_subset(Plan(HarnessConfig()), ("graph_query",))
+    subset = carried.harness.action_space["tool_subset"]
+    check_tool_allowed("graph_query", subset)
+    with pytest.raises(ConsumerRefused) as refused:
+        check_tool_allowed("graph_search", subset)
+    assert str(refused.value) == "TOOL_NOT_ALLOWED" or "TOOL_NOT_ALLOWED" in repr(
+        refused.value
+    )
