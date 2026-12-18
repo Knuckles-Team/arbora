@@ -23,6 +23,7 @@ from arbora.api.invoke.steps import (
     authenticate,
     principal_rule,
     require_scopes,
+    require_tool_allowed,
 )
 from arbora.api.registry import (
     AuditClass,
@@ -50,6 +51,14 @@ async def _policy(
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
         return OpError("POLICY_UNAVAILABLE")
     return None if allowed is True else OpError("POLICY_DENIED")
+
+
+def _run_tool_subset() -> tuple[str, ...]:
+    """The tool subset of the native run this call executes inside, or none."""
+    from arbora.agent_runs import NATIVE_RUN
+
+    scope = NATIVE_RUN.get()
+    return scope.ownership.tool_subset if scope is not None and scope.active else ()
 
 
 async def _base_authority(
@@ -395,6 +404,11 @@ async def authorize(
     if isinstance(refreshed, OpError):
         return refreshed
     refused = await _base_authority(op, caller, services)
+    if refused is not None:
+        return refused
+    refused = require_tool_allowed(
+        op, params, _run_tool_subset(), fleet_call=decision is not None
+    )
     if refused is not None:
         return refused
     if services.resource_gate is not None and decision is not None:
