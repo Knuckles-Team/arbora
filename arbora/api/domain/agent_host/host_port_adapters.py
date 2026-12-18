@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from meristem import host_ports as port_types
 
@@ -44,6 +44,15 @@ SchemaOf = Callable[[str, str], Mapping[str, Any] | None]
 TenantOf = Callable[[str], str]
 ASSEMBLE_OP = "eg.storage.AgentAssemble"
 LOG_OP = "eg.coordination.DecisionLog"
+
+
+def _decide_refused(code: str) -> port_types.EngineDecisionRefused:
+    """The harness refusal carrying a host-side ``code``.
+
+    The harness types ``code`` as the two refusals its own port raises; the host also
+    refuses a question it cannot type or complete, and the code travels unchanged.
+    """
+    return port_types.EngineDecisionRefused(cast(Any, code))
 
 
 def _answer(raw: Mapping[str, Any]) -> Any:
@@ -74,7 +83,7 @@ def _typed_param(name: str, value: Any) -> dict[str, Any]:
         return param(name, "int", value)
     if isinstance(value, str):
         return param(name, "iri" if name == "decision_iri" else "text", value)
-    raise port_types.EngineDecisionRefused("decide_param_untyped")
+    raise _decide_refused("decide_param_untyped")
 
 
 def _question_params(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -101,10 +110,10 @@ def _dmn_value(value: Any) -> dict[str, Any]:
     if isinstance(value, Decimal):
         sign, digits, exponent = value.as_tuple()
         if not isinstance(exponent, int) or exponent > 0:
-            raise port_types.EngineDecisionRefused("decide_param_untyped")
+            raise _decide_refused("decide_param_untyped")
         units = int("".join(map(str, digits))) * (-1 if sign else 1)
         return {"type": "decimal", "value": {"units": units, "scale": -exponent}}
-    raise port_types.EngineDecisionRefused("decide_param_untyped")
+    raise _decide_refused("decide_param_untyped")
 
 
 def _control_params(payload: Mapping[str, Any], graph: str) -> list[dict[str, Any]]:
@@ -146,7 +155,7 @@ def decide_request(
     question_id = f"process.{wire}"
     schema = schema_of(tenant, question_id) if schema_of is not None else None
     if not tenant or schema is None:
-        raise port_types.EngineDecisionRefused("decide_request_incomplete")
+        raise _decide_refused("decide_request_incomplete")
     candidates, params = _candidates_and_params(wire, payload, graph)
     return build(
         tenant, (question_id, wire, "ordinary"), candidates, schema, params=params
@@ -160,7 +169,7 @@ def _candidates_and_params(
     if wire not in CONTROL_QUESTION_KINDS.values():
         return {"source": "declared", "options": []}, _question_params(payload)
     if not graph:
-        raise port_types.EngineDecisionRefused("decide_request_incomplete")
+        raise _decide_refused("decide_request_incomplete")
     from medulla.decision_client import DeclaredOption, declared
 
     return declared([DeclaredOption("decision")]), _control_params(payload, graph)
