@@ -42,6 +42,12 @@ def test_no_credential_means_no_broker() -> None:
     assert asyncio.run(check_identity_broker(None)) is None
 
 
+def test_an_external_store_without_a_broker_refuses_the_boot() -> None:
+    with pytest.raises(IdentityUnavailable, match="IDENTITY_BROKER_REQUIRED"):
+        asyncio.run(check_identity_broker(None, external=True))
+    asyncio.run(check_identity_broker(None, external=False))
+
+
 def test_the_broker_holds_exactly_identity_authenticate(broker_fixture) -> None:  # noqa: F811
     broker_fixture.issue()
     claims = asyncio.run(_host(broker_fixture)())

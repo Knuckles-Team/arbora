@@ -15,8 +15,14 @@ from typing import Any
 from arbora.security.key_cache import JwksCache
 
 from .browser_broker import ConfiguredBrowserBroker
+from .engine import IdentityUnavailable
 
-__all__ = ["IdentityBroker", "check_identity_broker"]
+__all__ = [
+    "BROKER_REQUIRED",
+    "IdentityBroker",
+    "check_identity_broker",
+    "identity_broker",
+]
 
 
 class IdentityBroker:
@@ -59,7 +65,18 @@ def identity_broker(config: Any, keys: JwksCache, session: Callable[[], Any]) ->
     )
 
 
-async def check_identity_broker(broker: Any) -> None:
-    """Refuse to boot with a broker that is the process principal or holds more scope."""
-    if broker is not None:
-        await broker()
+BROKER_REQUIRED = "IDENTITY_BROKER_REQUIRED"
+
+
+async def check_identity_broker(broker: Any, *, external: bool = False) -> None:
+    """Refuse to boot without the broker an external store needs, or with a bad one.
+
+    ``external`` is true when an external identity provider is configured: every login is
+    then an ``external_login``, so the credential is required, not discovered by a failing
+    call. A broker that is the process principal or holds more scope is refused too.
+    """
+    if broker is None:
+        if external:
+            raise IdentityUnavailable(BROKER_REQUIRED)
+        return
+    await broker()

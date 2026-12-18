@@ -838,11 +838,12 @@ def compose_served_invocation(
     )
 
     broker = identity_broker(config, keys, session)
-    if broker is not None:
-        # The broker is a distinct principal holding exactly identity:authenticate; a
-        # credential that is the process identity or holds more refuses the boot.
+    if broker is not None or config.auth_jwt_issuer:
+        # The broker is a distinct principal holding exactly identity:authenticate; with
+        # an external identity provider it is required. A missing, process-equal or
+        # over-scoped credential refuses the boot.
         async def broker_startup() -> None:
-            await check_identity_broker(broker)
+            await check_identity_broker(broker, external=bool(config.auth_jwt_issuer))
 
         process_startup = _chained_startup(process_startup, broker_startup)
     if (
