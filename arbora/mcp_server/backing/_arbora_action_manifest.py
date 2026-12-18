@@ -2,8 +2,9 @@
 
 One entry per CRUD action over the API gateway action core. Each becomes an MCP tool
 ``name`` that dispatches ``_execute_tool(tool, action=action, **params)``; ``action=None``
-is a single-operation tool. The entries live in two generated table modules, one per
-action family, and are joined here in name order. Regenerate with
+is a single-operation tool. The entries live in generated table modules (the engine tools in
+bounded parts behind one index, every other tool in one table) and are joined here in
+name order. Regenerate with
 scripts/gen_arbora_manifest.py after changing the arbora tool surface.
 """
 
