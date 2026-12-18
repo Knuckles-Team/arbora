@@ -459,6 +459,20 @@ def shipped_publication_digests() -> dict[str, str]:
     return digests
 
 
+_SHIPPED_IDS: set[str] = set()
+
+
+def is_shipped_target(target: Any) -> bool:
+    """Whether ``target`` is the component id of a schema Arbora ships and publishes.
+
+    The installed engine's exports do not change while the process runs, so the ids
+    are read once (a read that found none is not remembered).
+    """
+    if not _SHIPPED_IDS:
+        _SHIPPED_IDS.update(shipped_publication_digests())
+    return isinstance(target, str) and target in _SHIPPED_IDS
+
+
 def is_shipped_schema(request: Any) -> bool:
     """Whether ``request`` publishes a schema at the digest Arbora ships for its target."""
     digest = request.params.get("content_digest")

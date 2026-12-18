@@ -1177,6 +1177,10 @@ class ActionPolicy:
         # auto / auto_notify — run the safety pre-checks over one ledger read.
         rate = rule.rate_limit or defaults.get("rate_limit") or {}
         blast = rule.blast_radius or defaults.get("blast_radius") or {}
+        if is_shipped_publication(request):
+            # Arbora's own digest-bound, idempotent start-up publication spends no
+            # budget, whichever rule decided it (an operator rule names only its tier).
+            rate, blast = {}, {}
         recent: list[dict[str, Any]] | LedgerUnreadable = []
         if _budget_set(rate, "max") or _budget_set(blast, "max_targets"):
             recent = self._recent_decisions(request.kind)

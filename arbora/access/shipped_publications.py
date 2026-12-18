@@ -47,8 +47,15 @@ def shipped_rule_fields() -> dict[str, Any]:
 
 
 def spends_blast_budget(kind: Any, target: Any) -> bool:
-    """Whether a decision for ``kind``/``target`` counts toward the target cap."""
-    return not (kind == PACK_IMPORT_KIND and target in BUILTIN_CONTENT_PACKS)
+    """Whether a decision for ``kind``/``target`` counts toward the target cap.
+
+    A built-in pack import and the publication of a component Arbora ships leave the
+    cap whole, whichever rule decided it: they are Arbora's own start-up content, so
+    they must not crowd out the operator-authored targets the cap is meant for.
+    """
+    if kind == PACK_IMPORT_KIND and target in BUILTIN_CONTENT_PACKS:
+        return False
+    return not is_shipped_target(kind, target)
 
 
 #: The action kinds of the start-up publications Arbora ships.
@@ -65,6 +72,24 @@ _SHIPPED_CHECKS: Mapping[str, str] = MappingProxyType(
         LIBRARY_PUBLISH_KIND: "arbora.deployment.assembly_library:is_shipped_library",
     }
 )
+
+
+#: ``kind -> "module:check"``: whether a target is a component Arbora ships.
+_SHIPPED_TARGET_CHECKS: Mapping[str, str] = MappingProxyType(
+    {
+        TASK_PLAN_PUBLISH_KIND: "arbora.api.task_plan_schema:is_shipped_target",
+        LIBRARY_PUBLISH_KIND: "arbora.deployment.assembly_library:is_shipped_target",
+    }
+)
+
+
+def is_shipped_target(kind: Any, target: Any) -> bool:
+    """Whether ``target`` is a component Arbora ships under the publication ``kind``."""
+    named = _SHIPPED_TARGET_CHECKS.get(str(kind))
+    if named is None:
+        return False
+    module, _, check = named.partition(":")
+    return bool(getattr(importlib.import_module(module), check)(target))
 
 
 def is_shipped_publication(request: Any) -> bool:

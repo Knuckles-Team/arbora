@@ -148,6 +148,11 @@ def shipped_digest() -> str:
     )
 
 
+def is_shipped_target(target: Any) -> bool:
+    """Whether ``target`` is a component id of the library Arbora ships."""
+    return str(target).startswith(TEMPLATE_PREFIX)
+
+
 def is_shipped_library(request: Any) -> bool:
     """Whether ``request`` publishes the library at the digest Arbora ships."""
     return str(request.target).startswith(TEMPLATE_PREFIX) and (
