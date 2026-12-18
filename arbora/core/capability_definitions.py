@@ -58,6 +58,7 @@ _DEFINED: Mapping[str, Sensitivity] = MappingProxyType(
         "messaging.post.mattermost": _W,
         "secrets.set": _C,
         "secrets.get": _C,
+        "secrets.create": _C,
         "mining.deep_train_predict": _C,
         "venue.account.binding": _C,
         "venue.orders.submit": _M,

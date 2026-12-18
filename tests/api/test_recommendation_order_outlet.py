@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from arbora.api.domain.finance.order_outlet import (
+    OrderMode,
     OrderOutletClosed,
     guard_child_call,
     paper_order_scope,
@@ -189,7 +190,7 @@ def test_an_undeclared_write_tool_of_a_money_connector_counts_as_money() -> None
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
 def test_the_paper_door_scope_admits_a_submit_on_a_renamed_server() -> None:
     held = _venue(server="venue-mcp")
-    with paper_order_scope():
+    with paper_order_scope(OrderMode.PAPER, confirmed=True):
         guard_child_call(held, "venue-mcp", ORDERS_TOOL, {"action": "submit"})
 
 
@@ -202,7 +203,7 @@ def test_the_venue_order_tool_admits_only_a_cancel_and_the_paper_door() -> None:
     for arguments in ({"action": "cancel"}, {"symbol": "X"}, {}, None):
         with pytest.raises(OrderOutletClosed):
             guard_child_call(held, VENUE_SERVER, ORDERS_TOOL, arguments)
-    with paper_order_scope():
+    with paper_order_scope(OrderMode.PAPER, confirmed=True):
         guard_child_call(held, VENUE_SERVER, ORDERS_TOOL, {"symbol": "X"})
         # The scope admits the declared submit only, not another money tool.
         other = _venue(effects={ORDERS_TOOL: "irreversible", "bulk": "irreversible"})
@@ -257,7 +258,7 @@ async def test_the_paper_door_is_paper_only_and_the_only_submit(
         await finance.handle_orders_paper_submit(
             _context(), {**params, "mode": "live"}, None
         )  # type: ignore[arg-type]
-    assert live.value.code == "POLICY_DENIED" and venue == []
+    assert live.value.code == "ORDER_MODE_LIVE_CLOSED" and venue == []
     done = await finance.handle_orders_paper_submit(_context(), params, None)  # type: ignore[arg-type]
     assert done["value"]["order_id"] == "paper-1"
     assert [a["symbol"] for a in venue] == ["X"]

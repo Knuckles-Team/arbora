@@ -24,14 +24,14 @@ import re
 import sys
 import tarfile
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PIN_SCHEMA = "arbora/city-coverage/pin-v1"
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 
 
-def _fail(detail: str) -> None:
+def _fail(detail: str) -> NoReturn:
     print(f"CITY_COVERAGE_INVALID: {detail}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -98,7 +98,6 @@ def _member(archive: bytes, name: str) -> bytes:
             return handle.read(MAX_ARCHIVE_BYTES)
     except (KeyError, tarfile.TarError, OSError):
         _fail(f"the package archive holds no readable {name}")
-    raise AssertionError("unreachable")
 
 
 def bundle(

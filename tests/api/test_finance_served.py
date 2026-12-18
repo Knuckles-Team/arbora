@@ -108,7 +108,7 @@ async def test_paper_action_requires_account_ownership(
         await finance.handle_orders_paper_submit(
             venue.context(), {**PAPER, "mode": "live"}, paper
         )
-    assert refused.value.code == "POLICY_DENIED" and len(calls) == 1
+    assert refused.value.code == "ORDER_MODE_LIVE_CLOSED" and len(calls) == 1
 
 
 @pytest.mark.spec("ARBORA-OPS-R017.2")
@@ -195,12 +195,16 @@ async def test_an_unknown_mode_is_refused_before_the_venue(
         raise AssertionError("the venue was called")
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
-    for mode in ("sim", "live", ""):
+    for mode, code in (
+        ("sim", "INVALID_ARGUMENT"),
+        ("live", "ORDER_MODE_LIVE_CLOSED"),
+        ("", "INVALID_ARGUMENT"),
+    ):
         with pytest.raises(OperationRefused) as refused:
             await finance.handle_orders_paper_submit(
                 None, {**PAPER, "mode": mode}, OPS["orders.paper_submit"]
             )
-        assert refused.value.code == "POLICY_DENIED"
+        assert refused.value.code == code
 
 
 def test_the_venue_order_tool_requires_the_mode_the_paper_door_sends() -> None:

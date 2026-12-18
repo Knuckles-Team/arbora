@@ -132,7 +132,7 @@
     }
   ],
   "connector": "emerald_exchange",
-  "digest": "d2ed97d9c6c0f1198b2a464f2fea353319f87534a7f8fca527c442e4f032a9c9",
+  "digest": "9260560a267c57dc0068b825f3355c2a7fe3c00fa5b0ab3f557926cd28e6e437",
   "served": {
     "emerald_exchange_get_account_snapshot": {
       "params": [],
@@ -236,6 +236,7 @@
     },
     "emerald_orders_cancel": {
       "params": [
+        "approval_token",
         "limit_price",
         "order_id",
         "order_type",

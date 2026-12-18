@@ -22,6 +22,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.api.domain.finance.order_outlet import OrderMode
 from arbora.api.domain.finance.receipts import (
     FinanceReceiptEngine,
     claim_receipt,
@@ -44,7 +45,7 @@ __all__ = [
     "run_dca_due",
 ]
 
-PlanMode = Literal["paper", "live"]
+PlanMode = OrderMode
 DCAProposalOutcome = Literal["proposed", "duplicate"]
 
 
@@ -64,7 +65,7 @@ class DCAPlan(BaseModel):
     timezone: str = Field(min_length=1, max_length=64, description="IANA zone.")
     recurrence_rule: str = Field(min_length=1, max_length=256)
     paused: bool = False
-    mode: PlanMode = "paper"
+    mode: PlanMode = OrderMode.PAPER
 
 
 def build_dca_proposal_key(plan: DCAPlan, occurrence: str) -> str:

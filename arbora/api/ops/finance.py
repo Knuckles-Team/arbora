@@ -20,7 +20,11 @@ from pydantic import Field, field_validator
 
 from arbora.api.domain.finance import guides, read_models
 from arbora.api.domain.finance.fleet_read_port import ReadRequest
-from arbora.api.domain.finance.order_outlet import paper_order_scope
+from arbora.api.domain.finance.order_outlet import (
+    OrderMode,
+    order_mode,
+    paper_order_scope,
+)
 from arbora.api.domain.finance.venue_capabilities import GUIDE, ORDERS_SUBMIT, PORTFOLIO
 from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.invoke.pipeline import OperationRefused
@@ -60,7 +64,7 @@ class PaperSubmitParams(Params):
     qty: float = Field(gt=0)
     order_type: str = Field(default="market", pattern="^(market|limit)$")
     limit_price: float = Field(default=0.0, ge=0)
-    mode: str = Field(default="paper", max_length=16)
+    mode: OrderMode = OrderMode.PAPER
 
 
 _RESOURCE_ID = Field(pattern=read_models.ID_PATTERN)
@@ -220,17 +224,17 @@ async def handle_orders_paper_submit(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Submit one paper order for an owned account; a live or unknown mode is refused."""
-    if params.get("mode", "paper") != "paper":
-        raise OperationRefused("POLICY_DENIED", {"reason": "paper mode only"})
+    mode = order_mode(params.get("mode", OrderMode.PAPER))
     arguments = {
-        "mode": "paper",
+        "mode": OrderMode.PAPER.value,
         "symbol": params["symbol"],
         "side": params["side"],
         "qty": params["qty"],
         "order_type": params.get("order_type", "market"),
         "limit_price": params.get("limit_price", 0.0),
     }
-    with paper_order_scope():
+    # The pipeline consumed the confirmed plan before this handler ran (R070, R901).
+    with paper_order_scope(mode, confirmed=True):
         answer = await venue_call(context, ORDERS_SUBMIT, arguments)
     _paper_proof(answer)
     return {"value": {"account_id": params["account_id"], **answer}}

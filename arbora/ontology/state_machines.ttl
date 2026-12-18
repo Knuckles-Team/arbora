@@ -3000,3 +3000,342 @@ arbora:ServiceEndpointMachine_E07 a owl:Class ;
     :fromState arbora:EndpointDraining ;
     :toState arbora:EndpointRetired ;
     :firedBy arbora:ServiceEndpointMachine_Event_retire .
+
+# ---------------------------------------------------------------------------
+# Secrets sync run (ARBORA-FLEET-R129.1).
+# Python: RunState, RunEvent, EDGES in arbora/api/ops/secrets_sync.py.
+# ---------------------------------------------------------------------------
+
+arbora:SecretsSyncRunMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Secrets sync run" ;
+    rdfs:comment "One confirmed secrets.sync run: previewed, running once its plan lease is consumed, then done when no key failed, or aborted." ;
+    :initialState arbora:SecretsSyncRunPreviewed ;
+    :hasState arbora:SecretsSyncRunPreviewed ,
+        arbora:SecretsSyncRunRunning ,
+        arbora:SecretsSyncRunDone ,
+        arbora:SecretsSyncRunAborted .
+
+arbora:SecretsSyncRunState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Secrets sync run state" .
+
+arbora:SecretsSyncRunTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunState, :TerminalState ;
+    rdfs:label "Secrets sync run terminal state" .
+
+arbora:SecretsSyncRunTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Secrets sync run transition" .
+
+arbora:SecretsSyncRunEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Secrets sync run event" .
+
+arbora:SecretsSyncLeaseConsumed a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Plan lease consumed" ;
+    :storedForm "lease_consumed" .
+
+arbora:SecretsSyncNoKeyFailed a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "No key failed" ;
+    :storedForm "no_key_failed" .
+
+arbora:SecretsSyncRunTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Secrets sync run transition refused" ;
+    rdfs:comment "SecretsSyncTransitionIllegal, code SECRETS_SYNC_TRANSITION_ILLEGAL, fields machine (secrets_sync_run), from_state and event. The run state does not change." .
+
+arbora:SecretsSyncRunPreviewed a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunState ;
+    :storedForm "previewed" .
+
+arbora:SecretsSyncRunRunning a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunState ;
+    :storedForm "running" .
+
+arbora:SecretsSyncRunDone a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunTerminalState ;
+    :storedForm "done" .
+
+arbora:SecretsSyncRunAborted a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunTerminalState ;
+    :storedForm "aborted" .
+
+arbora:SecretsSyncRunMachine_Event_confirm a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunEvent ;
+    :storedForm "confirm" .
+
+arbora:SecretsSyncRunMachine_Event_finish a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunEvent ;
+    :storedForm "finish" .
+
+arbora:SecretsSyncRunMachine_Event_abort a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunEvent ;
+    :storedForm "abort" .
+
+arbora:SecretsSyncRunMachine_previewed-confirm-running a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunTransition ;
+    :fromState arbora:SecretsSyncRunPreviewed ;
+    :toState arbora:SecretsSyncRunRunning ;
+    :firedBy arbora:SecretsSyncRunMachine_Event_confirm ;
+    :guardedBy arbora:SecretsSyncLeaseConsumed .
+
+arbora:SecretsSyncRunMachine_running-finish-done a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunTransition ;
+    :fromState arbora:SecretsSyncRunRunning ;
+    :toState arbora:SecretsSyncRunDone ;
+    :firedBy arbora:SecretsSyncRunMachine_Event_finish ;
+    :guardedBy arbora:SecretsSyncNoKeyFailed .
+
+arbora:SecretsSyncRunMachine_running-abort-aborted a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncRunTransition ;
+    :fromState arbora:SecretsSyncRunRunning ;
+    :toState arbora:SecretsSyncRunAborted ;
+    :firedBy arbora:SecretsSyncRunMachine_Event_abort .
+
+
+# ---------------------------------------------------------------------------
+# Secrets sync key (ARBORA-FLEET-R129.1).
+# Python: KeyState, KeyEvent, EDGES in arbora/api/ops/secrets_sync.py.
+# ---------------------------------------------------------------------------
+
+arbora:SecretsSyncKeyMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Secrets sync key" ;
+    rdfs:comment "One key of a secrets.sync run: read, then kept when found, or written only after a second read found it absent and the store accepted a create-if-absent." ;
+    :initialState arbora:SecretsSyncKeyUnchecked ;
+    :hasState arbora:SecretsSyncKeyUnchecked ,
+        arbora:SecretsSyncKeyPresent ,
+        arbora:SecretsSyncKeyAbsent ,
+        arbora:SecretsSyncKeyWritten ,
+        arbora:SecretsSyncKeyMissing ,
+        arbora:SecretsSyncKeyFailed .
+
+arbora:SecretsSyncKeyState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Secrets sync key state" .
+
+arbora:SecretsSyncKeyTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyState, :TerminalState ;
+    rdfs:label "Secrets sync key terminal state" .
+
+arbora:SecretsSyncKeyTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Secrets sync key transition" .
+
+arbora:SecretsSyncKeyEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Secrets sync key event" .
+
+arbora:SecretsSyncValueSupplied a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Value supplied" ;
+    :storedForm "value_supplied" .
+
+arbora:SecretsSyncStillAbsent a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Still absent" ;
+    :storedForm "still_absent" .
+
+arbora:SecretsSyncKeyTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Secrets sync key transition refused" ;
+    rdfs:comment "SecretsSyncTransitionIllegal, code SECRETS_SYNC_TRANSITION_ILLEGAL, fields machine (secrets_sync_key), from_state and event. The key state does not change." .
+
+arbora:SecretsSyncKeyUnchecked a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyState ;
+    :storedForm "unchecked" .
+
+arbora:SecretsSyncKeyPresent a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTerminalState ;
+    :storedForm "present" .
+
+arbora:SecretsSyncKeyAbsent a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyState ;
+    :storedForm "absent" .
+
+arbora:SecretsSyncKeyWritten a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTerminalState ;
+    :storedForm "written" .
+
+arbora:SecretsSyncKeyMissing a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTerminalState ;
+    :storedForm "missing" .
+
+arbora:SecretsSyncKeyFailed a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTerminalState ;
+    :storedForm "failed" .
+
+arbora:SecretsSyncKeyMachine_Event_read_found a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyEvent ;
+    :storedForm "read_found" .
+
+arbora:SecretsSyncKeyMachine_Event_read_absent a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyEvent ;
+    :storedForm "read_absent" .
+
+arbora:SecretsSyncKeyMachine_Event_read_failed a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyEvent ;
+    :storedForm "read_failed" .
+
+arbora:SecretsSyncKeyMachine_Event_no_value a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyEvent ;
+    :storedForm "no_value" .
+
+arbora:SecretsSyncKeyMachine_Event_write_ok a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyEvent ;
+    :storedForm "write_ok" .
+
+arbora:SecretsSyncKeyMachine_Event_write_conflict a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyEvent ;
+    :storedForm "write_conflict" .
+
+arbora:SecretsSyncKeyMachine_Event_write_refused a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyEvent ;
+    :storedForm "write_refused" .
+
+arbora:SecretsSyncKeyMachine_unchecked-read_found-present a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyUnchecked ;
+    :toState arbora:SecretsSyncKeyPresent ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_read_found .
+
+arbora:SecretsSyncKeyMachine_unchecked-read_absent-absent a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyUnchecked ;
+    :toState arbora:SecretsSyncKeyAbsent ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_read_absent .
+
+arbora:SecretsSyncKeyMachine_unchecked-read_failed-failed a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyUnchecked ;
+    :toState arbora:SecretsSyncKeyFailed ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_read_failed .
+
+arbora:SecretsSyncKeyMachine_absent-read_found-present a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyAbsent ;
+    :toState arbora:SecretsSyncKeyPresent ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_read_found .
+
+arbora:SecretsSyncKeyMachine_absent-read_failed-failed a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyAbsent ;
+    :toState arbora:SecretsSyncKeyFailed ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_read_failed .
+
+arbora:SecretsSyncKeyMachine_absent-no_value-missing a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyAbsent ;
+    :toState arbora:SecretsSyncKeyMissing ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_no_value .
+
+arbora:SecretsSyncKeyMachine_absent-write_ok-written a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyAbsent ;
+    :toState arbora:SecretsSyncKeyWritten ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_write_ok ;
+    :guardedBy arbora:SecretsSyncValueSupplied .
+
+arbora:SecretsSyncKeyMachine_absent-write_ok-written a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyAbsent ;
+    :toState arbora:SecretsSyncKeyWritten ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_write_ok ;
+    :guardedBy arbora:SecretsSyncStillAbsent .
+
+arbora:SecretsSyncKeyMachine_absent-write_conflict-present a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyAbsent ;
+    :toState arbora:SecretsSyncKeyPresent ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_write_conflict .
+
+arbora:SecretsSyncKeyMachine_absent-write_refused-failed a owl:Class ;
+    rdfs:subClassOf arbora:SecretsSyncKeyTransition ;
+    :fromState arbora:SecretsSyncKeyAbsent ;
+    :toState arbora:SecretsSyncKeyFailed ;
+    :firedBy arbora:SecretsSyncKeyMachine_Event_write_refused .
+
+
+# ---------------------------------------------------------------------------
+# Order outlet (ARBORA-DATA-MARKET-R007.9).
+# Python: OutletState, OutletEvent, OUTLET_EDGES in arbora/api/domain/finance/order_outlet.py.
+# ---------------------------------------------------------------------------
+
+arbora:OrderOutletMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Order outlet" ;
+    rdfs:comment "The door through which a money capability reaches a venue: closed, or open for the duration of one paper submit whose mode is paper and whose order digest was confirmed." ;
+    :initialState arbora:OrderOutletClosed ;
+    :hasState arbora:OrderOutletClosed ,
+        arbora:OrderOutletPaperOpen .
+
+arbora:OrderOutletState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Order outlet state" .
+
+arbora:OrderOutletTerminalState a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletState, :TerminalState ;
+    rdfs:label "Order outlet terminal state" .
+
+arbora:OrderOutletTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Order outlet transition" .
+
+arbora:OrderOutletEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Order outlet event" .
+
+arbora:OrderOutletModeIsPaper a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Order mode is paper" ;
+    :storedForm "mode_is_paper" .
+
+arbora:OrderOutletConfirmed a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Order digest confirmed" ;
+    :storedForm "confirmed" .
+
+arbora:OrderOutletTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Order outlet transition refused" ;
+    rdfs:comment "OrderOutletTransitionIllegal, code ORDER_OUTLET_TRANSITION_ILLEGAL, fields machine (order_outlet), from_state and event; a live mode refuses ORDER_MODE_LIVE_CLOSED. The outlet state does not change." .
+
+arbora:OrderOutletClosed a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletState ;
+    :storedForm "closed" .
+
+arbora:OrderOutletPaperOpen a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletState ;
+    :storedForm "paper_open" .
+
+arbora:OrderOutletMachine_Event_enter_paper_door a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletEvent ;
+    :storedForm "enter_paper_door" .
+
+arbora:OrderOutletMachine_Event_exit_paper_door a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletEvent ;
+    :storedForm "exit_paper_door" .
+
+arbora:OrderOutletMachine_closed-enter_paper_door-paper_open a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletTransition ;
+    :fromState arbora:OrderOutletClosed ;
+    :toState arbora:OrderOutletPaperOpen ;
+    :firedBy arbora:OrderOutletMachine_Event_enter_paper_door ;
+    :guardedBy arbora:OrderOutletModeIsPaper .
+
+arbora:OrderOutletMachine_closed-enter_paper_door-paper_open a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletTransition ;
+    :fromState arbora:OrderOutletClosed ;
+    :toState arbora:OrderOutletPaperOpen ;
+    :firedBy arbora:OrderOutletMachine_Event_enter_paper_door ;
+    :guardedBy arbora:OrderOutletConfirmed .
+
+arbora:OrderOutletMachine_paper_open-exit_paper_door-closed a owl:Class ;
+    rdfs:subClassOf arbora:OrderOutletTransition ;
+    :fromState arbora:OrderOutletPaperOpen ;
+    :toState arbora:OrderOutletClosed ;
+    :firedBy arbora:OrderOutletMachine_Event_exit_paper_door .
+

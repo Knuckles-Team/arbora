@@ -1,18 +1,26 @@
-"""Seed a service's secrets into the store, writing only what is missing (ARBORA-FLEET-R127).
+"""Seed a service's secrets into the store, writing only what is missing (ARBORA-FLEET-R129, R129.1).
 
 ``secrets.sync`` composes two capabilities the secret store connector declares: ``secrets.get``,
-to learn whether ``<service>/<KEY>`` already holds a value, and ``secrets.set``, to write the
-value supplied for a key that holds none. Arbora names no connector. A key that is stored is
-kept and never overwritten; a key with neither a stored nor a supplied value is reported
-missing. The call is a previewed plan before any write (``Confirm.PLAN``), and no value is
+to learn whether ``<service>/<KEY>`` already holds a value, and ``secrets.create``, a write the
+store refuses when the key exists. Arbora names no connector. A key that is stored is kept and
+never overwritten: a key is written only after a read answered not found, a second read
+immediately before the write answered not found, and a create the store itself refuses when the
+key exists. The call is a previewed plan before any write (``Confirm.PLAN``), and no value is
 returned, logged or journaled: a stored value read for the existence check is dropped at once,
 the audit carries only the params digest, and the result names keys and ``vault://`` references.
+
+The run is two explicit machines (R129.1): ``SecretsSyncRun`` and, per key, ``SecretsSyncKey``.
+``transition`` decides every edge; any other pair raises ``SecretsSyncTransitionIllegal``. The
+result lists come from the per-key outcomes, never from local lists.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import Field, field_validator, model_validator
@@ -32,7 +40,7 @@ from arbora.api.registry import (
 )
 
 GET = "secrets.get"
-SET = "secrets.set"
+CREATE = "secrets.create"
 OP_ID = "secrets.sync"
 SCOPE = "fleet:control"
 
@@ -74,55 +82,204 @@ class SecretsSyncResult(Params):
     missing: list[str]
 
 
+class RunState(StrEnum):
+    PREVIEWED = "previewed"
+    RUNNING = "running"
+    DONE = "done"
+    ABORTED = "aborted"
+
+
+class RunEvent(StrEnum):
+    CONFIRM = "confirm"
+    FINISH = "finish"
+    ABORT = "abort"
+
+
+class KeyState(StrEnum):
+    UNCHECKED = "unchecked"
+    PRESENT = "present"
+    ABSENT = "absent"
+    WRITTEN = "written"
+    MISSING = "missing"
+    FAILED = "failed"
+
+
+class KeyEvent(StrEnum):
+    READ_FOUND = "read_found"
+    READ_ABSENT = "read_absent"
+    READ_FAILED = "read_failed"
+    NO_VALUE = "no_value"
+    WRITE_OK = "write_ok"
+    WRITE_CONFLICT = "write_conflict"
+    WRITE_REFUSED = "write_refused"
+
+
+RUN = "secrets_sync_run"
+KEY = "secrets_sync_key"
+_R, _RE, _K, _KE = RunState, RunEvent, KeyState, KeyEvent
+
+#: Every legal edge of both machines (ARBORA-FLEET-R129.1), keyed by machine, state and event.
+EDGES: Mapping[tuple[str, str, str], str] = MappingProxyType(
+    {
+        (RUN, _R.PREVIEWED, _RE.CONFIRM): _R.RUNNING,
+        (RUN, _R.RUNNING, _RE.FINISH): _R.DONE,
+        (RUN, _R.RUNNING, _RE.ABORT): _R.ABORTED,
+        (KEY, _K.UNCHECKED, _KE.READ_FOUND): _K.PRESENT,
+        (KEY, _K.UNCHECKED, _KE.READ_ABSENT): _K.ABSENT,
+        (KEY, _K.UNCHECKED, _KE.READ_FAILED): _K.FAILED,
+        (KEY, _K.ABSENT, _KE.READ_FOUND): _K.PRESENT,
+        (KEY, _K.ABSENT, _KE.READ_FAILED): _K.FAILED,
+        (KEY, _K.ABSENT, _KE.NO_VALUE): _K.MISSING,
+        (KEY, _K.ABSENT, _KE.WRITE_OK): _K.WRITTEN,
+        (KEY, _K.ABSENT, _KE.WRITE_CONFLICT): _K.PRESENT,
+        (KEY, _K.ABSENT, _KE.WRITE_REFUSED): _K.FAILED,
+    }
+)
+#: The guards an edge needs, by the guard names of the specification.
+GUARDS: Mapping[tuple[str, str, str], frozenset[str]] = MappingProxyType(
+    {
+        (RUN, _R.PREVIEWED, _RE.CONFIRM): frozenset({"lease_consumed"}),
+        (RUN, _R.RUNNING, _RE.FINISH): frozenset({"no_key_failed"}),
+        (KEY, _K.ABSENT, _KE.WRITE_OK): frozenset({"value_supplied", "still_absent"}),
+    }
+)
+RUN_TERMINALS = frozenset({_R.DONE, _R.ABORTED})
+KEY_TERMINALS = frozenset({_K.PRESENT, _K.WRITTEN, _K.MISSING, _K.FAILED})
+_ENUM: Mapping[str, Any] = MappingProxyType({RUN: RunState, KEY: KeyState})
+
+
+class SecretsSyncTransitionIllegal(RuntimeError):
+    code = "SECRETS_SYNC_TRANSITION_ILLEGAL"
+
+    def __init__(self, machine: str, state: str, event: str) -> None:
+        super().__init__(f"{self.code}: {machine} {state} --{event}-->")
+        self.machine = machine
+        self.from_state = state
+        self.event = event
+
+
+def transition(
+    machine: str, state: str, event: str, held: frozenset[str] = frozenset()
+) -> Any:
+    """The one function that decides every edge of both machines.
+
+    ``held`` names the guards that hold for this firing; an edge whose guards are not all
+    held is refused like an absent edge, and nothing changes.
+    """
+    key = (machine, str(state), str(event))
+    target = EDGES.get(key)
+    if target is None or not GUARDS.get(key, frozenset()) <= held:
+        raise SecretsSyncTransitionIllegal(machine, str(state), str(event))
+    return _ENUM[machine](target)
+
+
+@dataclass
+class SyncRun:
+    """The run record: the run state and one outcome per key, all as data."""
+
+    state: RunState
+    outcomes: dict[str, KeyState]
+
+    def fire(self, event: RunEvent, held: frozenset[str] = frozenset()) -> None:
+        self.state = transition(RUN, self.state, event, held)
+
+    def keys_in(self, wanted: KeyState, order: list[str]) -> list[str]:
+        return [key for key in order if self.outcomes.get(key) is wanted]
+
+
 def _absent(result: Any) -> bool:
     """Whether the store answered that the secret does not exist (and nothing else went wrong)."""
     text = result.get("error") if isinstance(result, Mapping) else result
     return bool(_NOT_FOUND.search(str(text if text else result)))
 
 
-async def _stored(context: Any, path: str) -> bool:
-    """Whether ``path`` holds a secret; the value read is dropped here and never kept."""
+_EXISTS = re.compile(r"check-and-set|\bcas\b", re.IGNORECASE)
+
+
+async def _read(context: Any, path: str) -> KeyEvent:
+    """One read of ``path``; the value read is dropped here and never kept."""
     _binding, result = await call_capability(context, GET, {"key": path})
     if not refused_result(result):
-        return True
-    if _absent(result):
-        return False
-    raise OperationRefused(
-        "UNAVAILABLE", {"reason": "the secret store did not answer a read"}
+        return KeyEvent.READ_FOUND
+    return KeyEvent.READ_ABSENT if _absent(result) else KeyEvent.READ_FAILED
+
+
+async def _create(context: Any, path: str, value: str) -> KeyEvent:
+    """One create-if-absent of ``path``: the store refuses it when the key exists."""
+    _binding, result = await call_capability(
+        context, CREATE, {"key": path, "value": value}
+    )
+    if not refused_result(result):
+        return KeyEvent.WRITE_OK
+    text = str(result.get("error") if isinstance(result, Mapping) else result)
+    return KeyEvent.WRITE_CONFLICT if _EXISTS.search(text) else KeyEvent.WRITE_REFUSED
+
+
+async def _write_if_still_absent(context: Any, path: str, value: str) -> KeyState:
+    """The re-read guard and the create, from ``Absent``."""
+    again = await _read(context, path)
+    if again is not KeyEvent.READ_ABSENT:
+        return transition(KEY, KeyState.ABSENT, again)
+    held = frozenset({"value_supplied", "still_absent"})
+    outcome = await _create(context, path, value)
+    return transition(KEY, KeyState.ABSENT, outcome, held)
+
+
+async def _settle(context: Any, path: str, value: str | None) -> KeyState:
+    """Drive one key from ``Unchecked`` to a terminal state."""
+    first = transition(KEY, KeyState.UNCHECKED, await _read(context, path))
+    if first is not KeyState.ABSENT:
+        return first
+    if not value:
+        return transition(KEY, KeyState.ABSENT, KeyEvent.NO_VALUE)
+    return await _write_if_still_absent(context, path, value)
+
+
+def _result(service: str, keys: list[str], run: SyncRun) -> dict[str, Any]:
+    """The answer, read from the per-key outcomes of the run record."""
+    return {
+        "service": service,
+        "refs": {key: f"vault://{service}/{key}" for key in keys},
+        "present": run.keys_in(KeyState.PRESENT, keys),
+        "written": run.keys_in(KeyState.WRITTEN, keys),
+        "missing": run.keys_in(KeyState.MISSING, keys),
+    }
+
+
+def _abort(service: str, keys: list[str], run: SyncRun) -> OperationRefused:
+    run.fire(RunEvent.ABORT)
+    return OperationRefused(
+        "UNAVAILABLE",
+        {
+            "reason": "the secret store did not answer a read or accept a write",
+            "outcomes": {k: str(v) for k, v in run.outcomes.items()},
+            "service": service,
+        },
     )
 
 
 async def handle_secrets_sync(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Write each supplied value whose key is missing; keep what is stored; return no value."""
+    """Write each supplied value whose key is absent; keep what is stored; return no value.
+
+    The pipeline runs a ``Confirm.PLAN`` handler only after it consumed the plan lease
+    (ARBORA-OPS-R901), so the ``confirm`` edge holds ``lease_consumed``.
+    """
     service: str = params["service"]
+    keys: list[str] = list(params["env_keys"])
     supplied: Mapping[str, str] = params.get("values") or {}
-    present: list[str] = []
-    written: list[str] = []
-    missing: list[str] = []
-    for key in params["env_keys"]:
-        path = f"{service}/{key}"
-        if await _stored(context, path):
-            present.append(key)
-        elif supplied.get(key):
-            _binding, result = await call_capability(
-                context, SET, {"key": path, "value": supplied[key]}
-            )
-            if refused_result(result):
-                raise OperationRefused(
-                    "UNAVAILABLE", {"reason": "the secret store did not accept a write"}
-                )
-            written.append(key)
-        else:
-            missing.append(key)
-    return {
-        "service": service,
-        "refs": {key: f"vault://{service}/{key}" for key in params["env_keys"]},
-        "present": present,
-        "written": written,
-        "missing": missing,
-    }
+    run = SyncRun(RunState.PREVIEWED, {})
+    run.fire(RunEvent.CONFIRM, frozenset({"lease_consumed"}))
+    for key in keys:
+        run.outcomes[key] = await _settle(
+            context, f"{service}/{key}", supplied.get(key)
+        )
+        if run.outcomes[key] is KeyState.FAILED:
+            raise _abort(service, keys, run)
+    clean = KeyState.FAILED not in run.outcomes.values()
+    run.fire(RunEvent.FINISH, frozenset({"no_key_failed"} if clean else ()))
+    return _result(service, keys, run)
 
 
 def operations() -> tuple[OpSpec, ...]:
@@ -149,4 +306,4 @@ def operations() -> tuple[OpSpec, ...]:
 
 specs = operations
 
-__all__ = ["handle_secrets_sync", "operations", "specs"]
+__all__ = ["handle_secrets_sync", "operations", "specs", "transition"]

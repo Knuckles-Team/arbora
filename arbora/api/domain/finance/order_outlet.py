@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.domain.finance.venue_capabilities import ORDERS_SUBMIT
@@ -19,11 +21,47 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.capability_definitions import MONEY_CAPABILITIES
 
 __all__ = [
+    "OUTLET_EDGES",
+    "OrderMode",
+    "OrderModeLiveClosed",
     "OrderOutletClosed",
+    "OrderOutletTransitionIllegal",
+    "OutletEvent",
+    "OutletState",
     "guard_child_call",
     "moves_money",
+    "order_mode",
     "paper_order_scope",
+    "transition",
 ]
+
+
+class OrderMode(StrEnum):
+    """The closed set of order modes, set when a proposal is staged and never changed."""
+
+    PAPER = "paper"
+    LIVE = "live"
+
+
+class OutletState(StrEnum):
+    CLOSED = "closed"
+    PAPER_OPEN = "paper_open"
+
+
+class OutletEvent(StrEnum):
+    ENTER_PAPER_DOOR = "enter_paper_door"
+    EXIT_PAPER_DOOR = "exit_paper_door"
+
+
+#: The two legal edges of the ``OrderOutlet`` machine (ARBORA-DATA-MARKET-R007.9).
+#: ``enter_paper_door`` also needs the guards ``mode_is_paper`` and ``confirmed``.
+OUTLET_EDGES: Mapping[tuple[OutletState, OutletEvent], OutletState] = MappingProxyType(
+    {
+        (OutletState.CLOSED, OutletEvent.ENTER_PAPER_DOOR): OutletState.PAPER_OPEN,
+        (OutletState.PAPER_OPEN, OutletEvent.EXIT_PAPER_DOOR): OutletState.CLOSED,
+    }
+)
+_ENTER_GUARDS = frozenset({"mode_is_paper", "confirmed"})
 
 
 class OrderOutletClosed(OperationRefused):
@@ -33,17 +71,82 @@ class OrderOutletClosed(OperationRefused):
         super().__init__("ORDER_OUTLET_CLOSED", {"reason": reason})
 
 
-_in_paper_door: ContextVar[bool] = ContextVar("paper_order_door", default=False)
+class OrderModeLiveClosed(OperationRefused):
+    """A live order was requested; arbora serves the paper mode only."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "ORDER_MODE_LIVE_CLOSED",
+            {
+                "reason": "arbora serves paper orders only; a live order has no door here"
+            },
+        )
+
+
+class OrderOutletTransitionIllegal(RuntimeError):
+    code = "ORDER_OUTLET_TRANSITION_ILLEGAL"
+    machine = "order_outlet"
+
+    def __init__(self, state: OutletState, event: OutletEvent) -> None:
+        super().__init__(f"{self.code}: {state} --{event}-->")
+        self.from_state = state
+        self.event = event
+
+
+def order_mode(raw: object) -> OrderMode:
+    """The closed ``OrderMode`` of a request value; anything else is an invalid argument."""
+    try:
+        return OrderMode(str(raw))
+    except ValueError:
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"reason": "mode is one of paper, live"}
+        ) from None
+
+
+def transition(
+    state: OutletState,
+    event: OutletEvent,
+    *,
+    mode: OrderMode = OrderMode.PAPER,
+    confirmed: bool = False,
+) -> OutletState:
+    """The one function that decides every outlet edge.
+
+    Entering the door with a live mode refuses ``ORDER_MODE_LIVE_CLOSED``; entering
+    without a confirmation, or any pair that is not an edge, is illegal.
+    """
+    target = OUTLET_EDGES.get((state, event))
+    if target is None:
+        raise OrderOutletTransitionIllegal(state, event)
+    if event is OutletEvent.ENTER_PAPER_DOOR:
+        if mode is not OrderMode.PAPER:
+            raise OrderModeLiveClosed
+        if not confirmed:
+            raise OrderOutletTransitionIllegal(state, event)
+    return target
+
+
+_outlet: ContextVar[OutletState] = ContextVar(
+    "order_outlet", default=OutletState.CLOSED
+)
 
 
 @contextmanager
-def paper_order_scope() -> Iterator[None]:
-    """Mark the calls made inside as the paper order door's own submit."""
-    token = _in_paper_door.set(True)
+def paper_order_scope(mode: OrderMode, *, confirmed: bool) -> Iterator[None]:
+    """Open the outlet for the paper order door's own submit, and close it on exit.
+
+    ``confirmed`` is the confirmation of the order's digest (R070) or of the recurring
+    plan the owner confirmed (R006); the caller passes what the pipeline proved.
+    """
+    opened = transition(
+        _outlet.get(), OutletEvent.ENTER_PAPER_DOOR, mode=mode, confirmed=confirmed
+    )
+    token = _outlet.set(opened)
     try:
         yield
     finally:
-        _in_paper_door.reset(token)
+        _outlet.set(transition(_outlet.get(), OutletEvent.EXIT_PAPER_DOOR))
+        _outlet.reset(token)
 
 
 def _declared_capabilities(declarations: Any, server: str) -> dict[str, str]:
@@ -86,7 +189,7 @@ def guard_child_call(declarations: Any, server: str, tool: str, arguments: Any) 
     if not moves_money(declarations, server, tool):
         return
     declared = _declared_capabilities(declarations, server).get(tool)
-    if declared == ORDERS_SUBMIT and _in_paper_door.get():
+    if declared == ORDERS_SUBMIT and _outlet.get() is OutletState.PAPER_OPEN:
         return
     raise OrderOutletClosed(
         "an order is staged with market.order.stage and confirmed by a human"
