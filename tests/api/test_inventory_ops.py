@@ -20,6 +20,7 @@ from tests import test_served_operation_api
 from tests.api import _inventory_support, _loopback_engine
 from tests.api._inventory_support import write_inventory
 from tests.api._lane_double import EngineDouble, context
+from tests.engine_wire import iri, literal, sparql_table
 from tests.inventory import _declared
 
 #: pytest discovers a fixture by the name it is bound to in the test module.
@@ -35,13 +36,13 @@ CORE = "https://knuckles-team.github.io/ontology/core#"
 MACHINE = "urn:machine:uuid:00000000000000000000000000000001"
 
 
-def _term(value: Any, *, predicate: bool = False) -> str:
-    """One recorded value as the SPARQL result term the engine returns."""
+def _term(value: Any, *, predicate: bool = False) -> dict[str, Any]:
+    """One recorded value as the typed SPARQL result term the engine returns."""
     if isinstance(value, int):
-        return f'"{value}"^^<http://www.w3.org/2001/XMLSchema#integer>'
+        return literal(str(value), datatype="http://www.w3.org/2001/XMLSchema#integer")
     if predicate or str(value).startswith(("urn:", "http")):
-        return f"<{value}>"
-    return f'"{value}"'
+        return iri(str(value))
+    return literal(str(value))
 
 
 def _answer() -> dict[str, Any]:
@@ -49,7 +50,7 @@ def _answer() -> dict[str, Any]:
     rows = [
         [_term(r["s"]), _term(r["p"], predicate=True), _term(r["o"])] for r in recorded
     ]
-    return {"vars": ["s", "p", "o"], "rows": rows, "proofs": []}
+    return sparql_table(["s", "p", "o"], rows)
 
 
 def _sparql_serves(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -880,7 +881,7 @@ BETA_ROWS = [
 def _machines_answer(params: dict[str, Any]) -> dict[str, Any]:
     """The first page carries both machines; the cursor page carries beta alone."""
     rows = BETA_ROWS if "FILTER" in params["query"] else ALPHA_ROWS + BETA_ROWS
-    return {"vars": ["m", "s", "p", "o"], "rows": rows, "proofs": []}
+    return sparql_table(["m", "s", "p", "o"], rows)
 
 
 @pytest.mark.spec("ARBORA-OPS-R961")

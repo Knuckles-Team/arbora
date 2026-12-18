@@ -53,6 +53,7 @@ from arbora.core.service_endpoints import (
     transition,
     write_endpoint_state,
 )
+from arbora.core.sparql_terms import term_text as term_value
 from arbora.inventory.build import build_machines, normalized_hosts
 from arbora.inventory.describe import (
     CORE_NAMESPACE,
@@ -62,7 +63,6 @@ from arbora.inventory.describe import (
     facts_from_rows,
     machine_query,
     render_machine_markdown,
-    term_value,
 )
 from arbora.inventory.ingest import InventoryIngestWriter
 from arbora.inventory.observations import build_observations

@@ -25,6 +25,7 @@ from arbora.api.ops._common import (
 )
 from arbora.api.ops.engine_calls import decode, engine_send
 from arbora.api.registry import Confirm, OpSpec, Verb
+from arbora.core.sparql_terms import solutions
 
 #: The edit-layer write replays under the engine's world-view edit-layer version
 #: write (ARBORA-FLEET-R087); arbora keeps no store of its own.
@@ -222,7 +223,7 @@ async def handle_city_classes(
     if gateway is None:
         raise OperationRefused("UNAVAILABLE", {"reason": "fleet catalog unbound"})
     answer = decode(await engine_send(context, "Sparql", {"query": CLASSES_QUERY}))
-    rows = answer.get("rows", ()) if isinstance(answer, Mapping) else answer or ()
+    rows = solutions(answer) if isinstance(answer, Mapping) else ()
     counts = await _tool_counts(gateway, context)
     found: dict[str, dict[str, set[str]]] = {}
     for row in rows:

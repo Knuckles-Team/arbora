@@ -28,6 +28,7 @@ from arbora.mcp_server.served_invocation import (
 )
 from arbora.security import request_identity
 from arbora.security.key_cache import JwksCache
+from tests.engine_wire import iri, literal, sparql_table
 from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool, _actor
 
@@ -82,16 +83,14 @@ class _RecordingEngine(FakeClient):
             if params["query"].lstrip().upper().startswith("CONSTRUCT"):
                 return {
                     "vars": ["subject", "predicate", "object"],
-                    "rows": [["<urn:a>", "<urn:p>", '"one"']],
+                    "rows": [[iri("urn:a"), iri("urn:p"), literal("one")]],
                     "proofs": [],
                     "spatial": [],
                 }
-            return {
-                "vars": ["s", "label"],
-                "rows": [["urn:a", "one"], ["urn:b", None]],
-                "proofs": [],
-                "spatial": [],
-            }
+            return sparql_table(
+                ["s", "label"],
+                [[iri("urn:a"), literal("one")], [iri("urn:b"), None]],
+            )
         if method == "ApplyMutation":
             self.sent.append((method, params, graph))
             return {"operations": 1, "inserted": 1, "deleted": 0}
@@ -597,3 +596,58 @@ def test_one_handler_serves_default_and_named_graph_targets(
     route = cast(Route, routes[0])
     assert {"GET", "PUT", "POST", "DELETE"} <= set(cast("set[str]", route.methods))
     assert route.endpoint.__name__ == "http_sparql_graph_store"
+
+
+@pytest.mark.spec("ARBORA-OPS-R857.6")
+def test_typed_terms_round_trip() -> None:
+    """A 3.3.6 ``SparqlResult`` keeps datatype and language in every results format."""
+    xsd = "http://www.w3.org/2001/XMLSchema#integer"
+    table = sparql_table(
+        ["a", "b", "c", "d", "e"],
+        [
+            [
+                iri("urn:a"),
+                {"kind": "bnode", "value": "b0", "datatype": None, "language": None},
+                literal("7", datatype=xsd),
+                literal("chat", language="fr"),
+                literal("urn:looks-like-an-iri"),
+            ],
+            [None, None, None, None, None],
+        ],
+    )
+    body = json.loads(
+        sparql_http.render_results(table, sparql_http.JSON_RESULTS, ask=False)
+    )
+    assert body["results"]["bindings"] == [
+        {
+            "a": {"type": "uri", "value": "urn:a"},
+            "b": {"type": "bnode", "value": "b0"},
+            "c": {"type": "literal", "value": "7", "datatype": xsd},
+            "d": {"type": "literal", "value": "chat", "xml:lang": "fr"},
+            "e": {"type": "literal", "value": "urn:looks-like-an-iri"},
+        },
+        {},
+    ]
+    tsv = sparql_http.render_results(table, sparql_http.TSV_RESULTS, ask=False)
+    assert tsv.splitlines()[1].split("\t") == [
+        "<urn:a>",
+        "_:b0",
+        f'"7"^^<{xsd}>',
+        '"chat"@fr',
+        '"urn:looks-like-an-iri"',
+    ]
+    csv_text = sparql_http.render_results(table, sparql_http.CSV_RESULTS, ask=False)
+    assert csv_text.splitlines()[1] == "urn:a,b0,7,chat,urn:looks-like-an-iri"
+    xml = sparql_http.render_results(table, sparql_http.XML_RESULTS, ask=False)
+    assert f'<literal datatype="{xsd}">7</literal>' in xml
+    assert '<literal xml:lang="fr">chat</literal>' in xml
+    asked = sparql_table(
+        ["_ask"],
+        [[literal("true", datatype="http://www.w3.org/2001/XMLSchema#boolean")]],
+    )
+    assert json.loads(
+        sparql_http.render_results(asked, sparql_http.JSON_RESULTS, ask=True)
+    ) == {
+        "head": {},
+        "boolean": True,
+    }
