@@ -629,3 +629,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T343 [US1] ARBORA-FLEET-R123 A refused release leaves the last good declaration; removal drops one connector only. Size: S, 1 PR, 3 hours.
 - [ ] T344 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
 - [ ] T345 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
+- [ ] T9100 [US1] ARBORA-FLEET-R129.1 Make secrets.sync one run machine with a re-read before each write. Size: M, 1 PR, 4 hours.
+- [ ] T9101 [US1] ARBORA-FLEET-R100.1 Record the phase and approvals of a use-case run as machine data. Size: M, 1 PR, 5 hours.
+- [ ] T9102 [US1] ARBORA-FLEET-R127.1 Name the reconcile function and the serving edges of a use-case prompt. Size: S, 1 PR, 3 hours.
+- [ ] T9103 [US1] ARBORA-FLEET-R127.2 Replace the two admission readers with one projection. Size: M, 1 PR, 4 hours.
+- [ ] T9104 [US1] ARBORA-FLEET-R102.1 Merge the three list-changed trackers into one ledger. Size: M, 1 PR, 4 hours.

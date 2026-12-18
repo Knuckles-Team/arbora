@@ -343,3 +343,4 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T106 [US3] ARBORA-DEPLOY-R604.7 Prove the endpoint lifecycle served.
 - [x] T107 [US3] ARBORA-DEPLOY-R604 Close the endpoint lifecycle rollup.
 - [x] T108 [US1] ARBORA-DEPLOY-R019.11 Authorize the sandbox's own start-up work with one rendered action policy.
+- [ ] T9112 [US1] ARBORA-DEPLOY-R019.12 Describe the sandbox run machine in the ontology. Size: S, 1 PR, 2 hours.

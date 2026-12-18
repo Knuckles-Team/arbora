@@ -77,3 +77,4 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T070 [P] [US4] ARBORA-BUILTIN-R028 Restore the `privacy-guardian` agent when its providers exist.
 - [ ] T071 [P] [US4] ARBORA-BUILTIN-R031 Restore the `studio` agent when its providers exist.
 - [ ] T072 [P] [US4] ARBORA-BUILTIN-R037 Restore the `seller-growth` agent when its providers exist.
+- [ ] T9111 [US1] ARBORA-BUILTIN-R017.1 Store who retired a built-in entry and give the registrar one transition function. Size: S, 1 PR, 3 hours.
