@@ -24,6 +24,7 @@ import json
 import os
 import platform
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -73,9 +74,6 @@ TENANT = "boot"
 ISSUER = "http://127.0.0.1/arbora-boot-test"
 IDP_ID = "primary-oidc"
 BROKER_SUBJECT = "svc-identity-broker"
-ADMIN_SECRET = (
-    "boot-break-glass-" + "x" * 16
-)  # sanitizer:ignore - synthetic fixture break-glass password
 AUDIENCE = "arbora-boot-test"
 POLICY_VERSION = "boot-test-policy"
 TENANT_GRAPH = f"tenant__{TENANT}____commons__"
@@ -565,7 +563,13 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
         await send(
             "config",
             "initialize",
-            {"mode": "local", "admin_username": "root", "admin_password": ADMIN_SECRET},
+            {
+                "mode": "local",
+                "admin_username": "root",
+                # minted per boot and never kept: first boot needs the break-glass
+                # account to exist, not to be signed in to
+                "admin_password": secrets.token_urlsafe(24),
+            },
             "principal",
         )
         await send(
