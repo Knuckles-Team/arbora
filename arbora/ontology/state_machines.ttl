@@ -3591,3 +3591,163 @@ arbora:ServedCaseMachine_Served-builtin_withdrawn-Hidden a owl:Class ;
     :toState arbora:ServedCaseHidden ;
     :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
     :guardedBy arbora:CaseNotServable .
+
+# ---------------------------------------------------------------------------
+# Use-case run (ARBORA-FLEET-R100.1).
+# Python: UsecaseRunState, UsecaseRunEvent, EDGES in arbora/usecase/runs.py.
+# ---------------------------------------------------------------------------
+
+arbora:UsecaseRunMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Use-case run" ;
+    rdfs:comment "One run of a use case. A run is Compiled, then Running a phase; an approval puts it AwaitingApproval, a granted approval with every act step of the phase done lets it Run the next phase, and a denied or expired approval Refuses it. The answer ends the run in the last phase. An act step never runs inside a phase." ;
+    :initialState arbora:UsecaseRunCompiled ;
+    :hasState arbora:UsecaseRunCompiled ,
+        arbora:UsecaseRunRunning ,
+        arbora:UsecaseRunAwaitingApproval ,
+        arbora:UsecaseRunAnswered ,
+        arbora:UsecaseRunRefused ,
+        arbora:UsecaseRunAbandoned .
+
+arbora:UsecaseRunState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Use-case run state" .
+
+arbora:UsecaseRunTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Use-case run transition" .
+
+arbora:UsecaseRunEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Use-case run event" .
+
+arbora:UsecaseRunTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Use-case run transition refused" ;
+    rdfs:comment "Code USECASE_RUN_TRANSITION_ILLEGAL, fields machine (UsecaseRun), from_state and event. The state does not change and nothing is written." .
+
+arbora:LastPhase a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The phase is the last" .
+
+arbora:ActsDone a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Every act step of the phase is done" .
+
+arbora:UsecaseRunCompiled a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState ;
+    :storedForm "Compiled" .
+
+arbora:UsecaseRunRunning a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState ;
+    :storedForm "Running" .
+
+arbora:UsecaseRunAwaitingApproval a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState ;
+    :storedForm "AwaitingApproval" .
+
+arbora:UsecaseRunAnswered a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState, :TerminalState ;
+    :storedForm "Answered" .
+
+arbora:UsecaseRunRefused a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState, :TerminalState ;
+    :storedForm "Refused" .
+
+arbora:UsecaseRunAbandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState, :TerminalState ;
+    :storedForm "Abandoned" .
+
+arbora:UsecaseRunMachine_Event_start a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "start" .
+
+arbora:UsecaseRunMachine_Event_phase_done a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "phase_done" .
+
+arbora:UsecaseRunMachine_Event_approval_filed a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_filed" .
+
+arbora:UsecaseRunMachine_Event_approval_granted a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_granted" .
+
+arbora:UsecaseRunMachine_Event_approval_denied a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_denied" .
+
+arbora:UsecaseRunMachine_Event_approval_expired a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_expired" .
+
+arbora:UsecaseRunMachine_Event_answer a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "answer" .
+
+arbora:UsecaseRunMachine_Event_abandon a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "abandon" .
+
+arbora:UsecaseRunMachine_Compiled-start-Running a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunCompiled ;
+    :toState arbora:UsecaseRunRunning ;
+    :firedBy arbora:UsecaseRunMachine_Event_start .
+
+arbora:UsecaseRunMachine_Running-phase_done-Running a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunRunning ;
+    :firedBy arbora:UsecaseRunMachine_Event_phase_done .
+
+arbora:UsecaseRunMachine_Running-approval_filed-AwaitingApproval a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunAwaitingApproval ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_filed .
+
+arbora:UsecaseRunMachine_Running-answer-Answered a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunAnswered ;
+    :firedBy arbora:UsecaseRunMachine_Event_answer ;
+    :guardedBy arbora:LastPhase .
+
+arbora:UsecaseRunMachine_AwaitingApproval-approval_granted-Running a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunRunning ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_granted ;
+    :guardedBy arbora:ActsDone .
+
+arbora:UsecaseRunMachine_AwaitingApproval-approval_denied-Refused a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunRefused ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_denied .
+
+arbora:UsecaseRunMachine_AwaitingApproval-approval_expired-Refused a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunRefused ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_expired .
+
+arbora:UsecaseRunMachine_Compiled-abandon-Abandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunCompiled ;
+    :toState arbora:UsecaseRunAbandoned ;
+    :firedBy arbora:UsecaseRunMachine_Event_abandon .
+
+arbora:UsecaseRunMachine_Running-abandon-Abandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunAbandoned ;
+    :firedBy arbora:UsecaseRunMachine_Event_abandon .
+
+arbora:UsecaseRunMachine_AwaitingApproval-abandon-Abandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunAbandoned ;
+    :firedBy arbora:UsecaseRunMachine_Event_abandon .
