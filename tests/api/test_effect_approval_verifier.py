@@ -16,7 +16,7 @@ from tests.api.test_generic_approval_receipt import (
     stack,
 )
 
-pytestmark = pytest.mark.spec("ARBORA-OPS-R993")
+pytestmark = pytest.mark.spec("ARBORA-OPS-R993.2")
 
 
 def _proof(evidence: str, **change: Any) -> Any:
