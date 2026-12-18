@@ -233,13 +233,28 @@ class ActorContextMiddleware(Middleware):
         session_id = str(
             getattr(getattr(context, "fastmcp_context", None), "session_id", "") or ""
         )
+        from arbora.security.actor_context import reset_actor, set_actor
+        from arbora.security.request_identity import mint_graph_session
+        from arbora.security.session import reset_session, set_session
+
         actor = actor_from_claims(claims, self._keys.config)
-        await record_session_open(
-            actor,
-            session_id=session_id,
-            engine=self._engine_provider(),
-            client=str(claims.get("azp") or claims.get("client_id") or ""),
-        )
+        try:
+            session = mint_graph_session(actor, self._keys.config)
+        except PermissionError:
+            raise PermissionError("Verified graph authority is incomplete") from None
+        # The engine write runs as the verified caller: no session is ambient at initialize.
+        actor_token = set_actor(actor)
+        session_token = set_session(session)
+        try:
+            await record_session_open(
+                actor,
+                session_id=session_id,
+                engine=self._engine_provider(),
+                client=str(claims.get("azp") or claims.get("client_id") or ""),
+            )
+        finally:
+            reset_session(session_token)
+            reset_actor(actor_token)
         return result
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 
@@ -45,3 +46,69 @@ def test_open_stores_one_record_per_session() -> None:
             keys=JwksCache(RuntimeConfig()), require_verified_session=True
         ).on_initialize
     )
+
+
+class _SessionEngine:
+    """Records the session and actor that are ambient when the node is written."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[object, object]] = []
+
+    def create_node(self, node_id: str, label: str, properties: object) -> bool:
+        from arbora.security.actor_context import current_actor
+        from arbora.security.session import current_session
+
+        self.seen.append((current_session(), current_actor()))
+        return True
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.2")
+def test_initialize_writes_the_session_node_as_the_verified_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The node write at initialize runs under the caller's own minted session.
+
+    No session is ambient at initialize, so the engine refused the write with
+    ``SessionRequiredError`` and every authenticated initialize logged an ERROR.
+    """
+    from arbora.security import request_identity
+    from arbora.security.actor_context import IdentityRequiredError, current_actor
+    from arbora.security.session import current_session
+
+    monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora-fixture")
+    monkeypatch.setenv("KG_POLICY_VERSION", "policy:fixture")
+
+    actor = ActorContext(
+        actor_id="person:ada",
+        actor_type=ActorType.HUMAN,
+        tenant_id="tenant:one",
+        authenticated=True,
+        roles=("kg:read",),
+        credential_expires_at=int(time.time()) + 3600,
+    )
+    monkeypatch.setattr(request_identity, "actor_from_claims", lambda *_: actor)
+    engine = _SessionEngine()
+    middleware = ActorContextMiddleware(
+        keys=JwksCache(RuntimeConfig()),
+        require_verified_session=True,
+        engine_provider=lambda: engine,
+    )
+    monkeypatch.setattr(middleware, "_claims", lambda _context: {"sub": "ada"})
+
+    async def initialize(_context: object) -> str:
+        return "initialized"
+
+    from types import SimpleNamespace
+
+    context = SimpleNamespace(fastmcp_context=SimpleNamespace(session_id="s9"))
+
+    async def run() -> str:
+        return await middleware.on_initialize(context, initialize)
+
+    assert asyncio.run(run()) == "initialized"
+    ((session, seen_actor),) = engine.seen
+    assert session is not None
+    assert seen_actor is actor
+    assert current_session() is None
+    with pytest.raises(IdentityRequiredError):
+        current_actor()
