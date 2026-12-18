@@ -178,15 +178,45 @@ A caller reads the Agent Card and relies on streaming, push notification and tra
 1. Given no wired authority, When the card is served, Then each of those flags is `false`.
 2. Given a wired authority, When the card is served, Then the matching flag is `true` and the matching method works.
 
+### User Story 4 - Time-travel and suspend a run (Priority: P1)
+
+An operator lists the retained checkpoint revisions of a run, forks a new run from one of them with an optional state patch, and approves a suspended run by presenting a value. No effect before the chosen revision runs again, and a suspended run holds no process.
+
+**Acceptance scenarios**:
+
+1. Given a run with 64 retained revisions, When a caller of the same tenant lists them through the MCP door, Then 64 revisions answer with digests and phases, and a caller of another tenant is refused `ACCESS_DENIED`.
+2. Given a 12-step run and a revision after step 7, When the caller previews and executes `runs.fork`, Then the preview names steps 8 to 12 as the effects that will run, the new run starts, and the stub tool count of steps 1 to 7 stays 0.
+3. Given 1,000 runs suspended at an interrupt, When no approver acts, Then broker polls and lease renewals stay at 0 per second; When an approver presents `runs.resume` on another replica with a valid value, Then the run continues from the interrupt in p95 <= 500 ms.
+4. Given a resume value that fails the interrupt schema or a replayed grant, When it is presented, Then it refuses with a typed code and the run stays suspended.
+
 ### Edge Cases
 
 - A caller without the required scope, an idempotency conflict, an unavailable assembly, a stale or mismatched plan, and an unknown method each return a typed, privacy-safe error and cause no effect.
 - A tool call outside the admitted tool subset is refused before any connector is reached.
 - A restart between request and approval, a duplicate delivery and a crash after an effect all keep the effect count at most one.
 - A push target that is private or not HTTPS is refused at registration.
+- A revision pruned from the 64 retained, a fork patch over 64 KiB, a revision whose phase is `step_inflight`, a second resume of one interrupt and a resume value outside the interrupt schema each return a typed code and change nothing.
 
 ### Assumptions
 
 - The durable WorkItem, grant and fence state is owned by the public engine; Arbora holds no second task store.
 - The harness-facing task-event reader and the signed dispatch envelope are meristem-owned; rows that depend on them stay SPECIFIED until the owner publishes them.
 - Contract and integration tests run from a fresh public checkout with published packages and local fixtures.
+
+## Run revisions, forks and suspension
+
+### Requirements
+
+- **FR-A2A-028**: The host must bind the effect journal port of the harness to the engine effect-receipt methods and serve the retained checkpoint revisions of a run as read operations behind the caller's run-read scope and tenant. Rows: `ARBORA-A2A-R028`.
+- **FR-A2A-029**: A run must fork from a retained revision through a previewed, approved write operation that records lineage, repeats no earlier effect and leaves the new run reclaim-safe. Rows: `ARBORA-A2A-R029`.
+- **FR-A2A-030**: A run that waits for a person must persist its interrupt, release its lease and hold no process; a verified approver resumes it with a value on any replica, and process runs must survive a crash through the checkpoint store. Rows: `ARBORA-A2A-R030`.
+
+### Success Criteria
+
+- **SC-A2A-028**: Through the MCP door a listing of 64 revisions answers in p95 <= 40 ms, one 64 KiB revision in p95 <= 25 ms, and the effect journal adds p95 <= 3 ms per effect. Rows: `ARBORA-A2A-R028`.
+- **SC-A2A-029**: A fork of a 12-step run reaches its first step in p95 <= 400 ms and the count of earlier effects that run again is 0. Rows: `ARBORA-A2A-R029`.
+- **SC-A2A-030**: 1,000 suspended runs hold 0 broker polls per second and 0 lease renewals per second, a resume on another replica reaches its first step in p95 <= 500 ms, and 50 seeded kill points of a process run repeat no completed step. Rows: `ARBORA-A2A-R030`.
+
+### Assumptions
+
+- The engine rows `MEDULLA-DURABLE-KERNEL-R028.1.4`, `MEDULLA-DURABLE-KERNEL-R028.1.5` and `MEDULLA-DURABLE-KERNEL-R820.7` and the harness rows `MERISTEM-RUN-R024`, `MERISTEM-RUN-R025` and `MERISTEM-RUN-R027` land first; the rows here stay SPECIFIED until they do. The seams are in `contracts/`.

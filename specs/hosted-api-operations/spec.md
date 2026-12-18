@@ -160,6 +160,17 @@ As an operator, I run a stored process workflow through one served operation. A 
 1. **Given** a workflow with a tool task, an approval task and an exclusive gateway, **When** I call `process.run` and approve, **Then** the run resumes and takes one arm.
 2. **Given** the same run, **When** I reject the approval, **Then** the run ends as rejected and skips the dependents.
 
+### User Story 6 - Remember, correct and review facts through the door (Priority: P1)
+
+A caller recalls memory, asks what the graph believed at an earlier time, supersedes or invalidates a fact after a preview, and resolves a contradiction. A new tenant reaches a first answered question with one operation.
+
+**Acceptance scenarios**:
+
+1. Given a tenant graph with intervals across a year, When a caller finds `what did we believe about X last March`, Then `query.as_of` is listed and an as-of read returns the facts valid then.
+2. Given a fact that changed, When the caller previews `fact.supersede`, Then the preview lists the interval it will close and the live facts it will not touch, and nothing changes until the execute.
+3. Given an open contradiction, When a reviewer resolves it with a winner, Then the loser's interval closes in one batch, the closed intervals are returned and the audit record names the reviewer.
+4. Given a fresh deployment, When an admin calls `onboard.first_agent`, Then the receipt shows at most 15 steps, 0 errors and at most 10 minutes wall clock.
+
 ### Edge Cases
 
 - A fleet child is unreachable. The operation returns the typed error `UNAVAILABLE` and is absent from usable discovery.
@@ -186,12 +197,18 @@ As an operator, I run a stored process workflow through one served operation. A 
 - **FR-013**: The activity stream is served from run-trace provenance; arbora invents no activity. Rows: `ARBORA-OPS-R916`.
 - **FR-014**: The task operations a client calls answer closed, published types, so client types are generated and never hand-written. Rows: `ARBORA-OPS-R989`, `ARBORA-OPS-R989.1`, `ARBORA-OPS-R989.2`, `ARBORA-OPS-R989.3`.
 - **FR-015**: A person reads one activity feed of their own tasks and elevations and may register devices that a task state change wakes. Rows: `ARBORA-OPS-R990`, `ARBORA-OPS-R990.1`, `ARBORA-OPS-R990.2`, `ARBORA-OPS-R990.3`.
+- **FR-016**: Memory recall, remember, fact supersession and invalidation, and as-of reads must be served as intent operations over existing engine methods, with a preview before any interval closes and with the caller's tenant on every call. Rows: `ARBORA-OPS-R897.9`.
+- **FR-017**: Contradictions must be listed and resolved through served operations that close the losing interval in one batch and name the principal in the audit record. Rows: `ARBORA-OPS-R897.10`.
+- **FR-018**: One served operation must take a fresh tenant to a first answered, grounded question and return a receipt of wall clock, steps and errors. Rows: `ARBORA-OPS-R898.9`.
 
 ## Success Criteria
 
 - **SC-001**: One operation returns identical allow and deny codes on MCP and HTTP. Rows: `ARBORA-OPS-R009`.
 - **SC-002**: A run driven by the artifact graph over MCP ends with one pull-request request and no write under `specs/`. Rows: `ARBORA-OPS-R896.6`.
 - **SC-003**: A delivery journey over MCP ends merged with zero merge calls by the platform principal. Rows: `ARBORA-OPS-R896.13`.
+- **SC-004**: An as-of read of a 10^5-edge neighbourhood costs p95 <= 60 ms engine time plus p95 <= 15 ms door overhead. Rows: `ARBORA-OPS-R897.9`.
+- **SC-005**: Resolving 100 contradictions through the door costs p95 <= 120 ms each. Rows: `ARBORA-OPS-R897.10`.
+- **SC-006**: A first answered question on a fresh deployment takes <= 10 minutes, <= 15 steps and 0 errors. Rows: `ARBORA-OPS-R898.9`.
 
 ## Assumptions
 

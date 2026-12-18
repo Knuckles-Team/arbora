@@ -57,16 +57,24 @@ None. The constitution check passed.
 
 ## Build contract
 
-The change must pass the repository pre-commit gates at both stages: `uvx pre-commit run --all-files` and `uvx pre-commit run --all-files --hook-stage pre-push`.
+The rows `ARBORA-A2A-R028` to `ARBORA-A2A-R030` add the operations `runs.checkpoints`, `runs.checkpoint.get`, `runs.fork` and `runs.resume`, so the registry digest, the operation table in `docs/a2a.md` and the OpenAPI document change in the same commit; each latency target is a bound test whose receipt is written by `tests/_receipt.py`. The change must pass the repository pre-commit gates at both stages: `uvx pre-commit run --all-files` and `uvx pre-commit run --all-files --hook-stage pre-push`.
 The wiring gate (`scripts/check_wiring.py`) and the public-spec gate (`scripts/check_public_specs.py`) apply. A new module must have a production caller.
 
 ## Production caller chain
 
-Each row names its entry point and caller chain in its own text. This plan adds no separate chain.
+Each row names its entry point and caller chain in its own text. The rows `ARBORA-A2A-R028` to `ARBORA-A2A-R030` enter through `invoke` (`arbora/api/invoke/pipeline.py`) from MCP and HTTP, and through `arbora.plan/confirm` for the resume message; the effect journal enters through `build_host_ports` (`arbora/mcp_server/harness_ports.py`). Each new module has one production caller named in its row, and the wiring gate checks it.
 
 ## Cross-repo seams
 
-None owned here. The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+- `ARBORA-A2A-R001.2.2.1` consumes `MEDULLA-IDENTITY-R744`, the delegation claim of a reclaimed run. Contract: `contracts/delegated-run-identity.md`.
+- `ARBORA-A2A-R028` consumes `MEDULLA-DURABLE-KERNEL-R028.1.4`, the list and read of retained checkpoint revisions. Contract: `contracts/run-checkpoint-revisions.md`.
+- `ARBORA-A2A-R028` consumes `MEDULLA-DURABLE-KERNEL-R820.7` and `MERISTEM-RUN-R027`, the effect receipts and the harness journal port. Contract: `contracts/run-effect-journal.md`.
+- `ARBORA-A2A-R029` consumes `MEDULLA-DURABLE-KERNEL-R028.1.5` and `MERISTEM-RUN-R025`, the engine fork and the harness restore. Contract: `contracts/run-fork.md`.
+- `ARBORA-A2A-R030` consumes `MERISTEM-RUN-R024`, the interrupt node and the resume value. Contract: `contracts/run-interrupt-resume.md`.
+
+## Amendments
+
+The sections below record the design amendments of this spec in the order they were made.
 
 ### A2A task and approval projection
 
@@ -657,3 +665,13 @@ Byte transport. Small images travel inline as base64. Large images travel as an 
 Open questions for the owner. Which Medulla row stores content-addressed bytes (R001.5.5). Where the Medulla decision carries `media_fallback` (R001.5.7). The limit defaults are starting values.
 
 Cross-repo rows. The children of TUIG-RUNTIME-R012.5.2 consume the served limits and send the parts. The image rows beside MERISTEM-RUN-R001.1 consume the attachments, capability and fallback mode.
+
+### Run revisions, forks and suspension (ARBORA-A2A-R028 to R030)
+
+Seams are in `contracts/run-checkpoint-revisions.md`, `contracts/run-effect-journal.md`, `contracts/run-fork.md` and `contracts/run-interrupt-resume.md`.
+
+- **What exists:** `EngineHostCheckpoint` writes and restores the head checkpoint under the fence; `mark_effect_started` is bound for tool tasks only; `chats.fork` holds the fork record machine; `confirm_dispatch` verifies a signed grant; `BrokerApprovalWaiter.decided` polls the approval record once a second; process runs have no checkpoint binding.
+- **R028:** one new read module and one new journal class. The journal is a port binding, not a second writer: the engine holds the receipts. Rejected design: a journal in the host's own store, because a restart on another replica could not read it.
+- **R029:** the fork record reuses the `chats.fork` machine so a restart resumes from the stored state; arbora builds the preview from the revision list of `MERISTEM-RUN-R025` and the stored plan's task list, computing which tasks come after the revision. Rejected design: arbora parses the checkpoint content, because the snapshot shape belongs to the harness.
+- **R030:** the interrupt is WorkItem metadata plus a deferral to the deadline. The deferral makes the engine hold the item until a resume or the deadline, so no host process polls or renews. Rejected design: a new engine item state `suspended`, because the existing deferral already gives a held item and a new state would be a wire change in the engine for no behaviour the deferral lacks. A resume that crashes between its record and its claim is covered by the reclaim candidates, which include a ready item that holds a resume record.
+- **Failure modes:** each row has its line in the Failure modes matrix of `test-spec.md`.
