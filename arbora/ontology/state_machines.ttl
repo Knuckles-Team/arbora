@@ -3158,3 +3158,108 @@ arbora:SandboxRunMachine_Stopping-fail-Failed a owl:Class ;
     :fromState arbora:SandboxRunStopping ;
     :toState arbora:SandboxRunFailed ;
     :firedBy arbora:SandboxRunMachine_Event_fail .
+
+# ---------------------------------------------------------------------------
+# Built-in agent entry (ARBORA-BUILTIN-R017.1).
+# Python: BuiltinEntryState, BuiltinEntryEvent, EDGES in arbora/api/domain/agent_host/builtin_agent.py.
+# ---------------------------------------------------------------------------
+
+arbora:BuiltinEntryMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Built-in agent entry" ;
+    rdfs:comment "The library entry of one built-in agent. It is published while its capability classes are offered, withdrawn by the registrar when the last provider goes, and retired by an operator on their own account. An operator retirement stands: the registrar never leaves OperatorRetired. Who retired an entry is data, retired_by with the values none, registrar and operator." ;
+    :initialState arbora:BuiltinEntryUnpublished ;
+    :hasState arbora:BuiltinEntryUnpublished ,
+        arbora:BuiltinEntryPublished ,
+        arbora:BuiltinEntryWithdrawn ,
+        arbora:BuiltinEntryOperatorRetired .
+
+arbora:BuiltinEntryState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Built-in agent entry state" .
+
+arbora:BuiltinEntryTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Built-in agent entry transition" .
+
+arbora:BuiltinEntryEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Built-in agent entry event" .
+
+arbora:BuiltinEntryTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Built-in agent entry transition refused" ;
+    rdfs:comment "Code BUILTIN_ENTRY_TRANSITION_ILLEGAL, fields machine (BuiltinEntry), from_state and event. The state does not change and nothing is written." .
+
+arbora:BuiltinEntryRegistrarOwns a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Entry published by the registrar" .
+
+arbora:BuiltinEntryUnpublished a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "Unpublished" .
+
+arbora:BuiltinEntryPublished a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "Published" .
+
+arbora:BuiltinEntryWithdrawn a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "Withdrawn" .
+
+arbora:BuiltinEntryOperatorRetired a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "OperatorRetired" .
+
+arbora:BuiltinEntryMachine_Event_offered a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "offered" .
+
+arbora:BuiltinEntryMachine_Event_not_offered a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "not_offered" .
+
+arbora:BuiltinEntryMachine_Event_operator_retire a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "operator_retire" .
+
+arbora:BuiltinEntryMachine_Event_operator_edit a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "operator_edit" .
+
+arbora:BuiltinEntryMachine_Unpublished-offered-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryUnpublished ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_offered .
+
+arbora:BuiltinEntryMachine_Published-not_offered-Withdrawn a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryPublished ;
+    :toState arbora:BuiltinEntryWithdrawn ;
+    :firedBy arbora:BuiltinEntryMachine_Event_not_offered ;
+    :guardedBy arbora:BuiltinEntryRegistrarOwns .
+
+arbora:BuiltinEntryMachine_Withdrawn-offered-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryWithdrawn ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_offered .
+
+arbora:BuiltinEntryMachine_Published-operator_retire-OperatorRetired a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryPublished ;
+    :toState arbora:BuiltinEntryOperatorRetired ;
+    :firedBy arbora:BuiltinEntryMachine_Event_operator_retire .
+
+arbora:BuiltinEntryMachine_OperatorRetired-operator_edit-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryOperatorRetired ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_operator_edit .
+
+arbora:BuiltinEntryMachine_Published-offered-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryPublished ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_offered .

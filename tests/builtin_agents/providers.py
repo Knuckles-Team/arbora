@@ -35,3 +35,16 @@ def context_providing(classes: Iterable[str] = ALLOWED_REQUIRES) -> Any:
     context = _bare_context()
     context.services = {"fleet_declarations": declarations_providing(classes)}
     return context
+
+
+class MemoryLedger:
+    """The retirement data of the registrar, held in memory for a test."""
+
+    def __init__(self) -> None:
+        self.by: dict[str, str] = {}
+
+    async def retired_by(self, _context: Any, agent_id: str) -> str:
+        return self.by.get(agent_id, "none")
+
+    async def record(self, _context: Any, agent_id: str, who: str) -> None:
+        self.by[agent_id] = who

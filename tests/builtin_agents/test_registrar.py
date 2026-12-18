@@ -109,9 +109,10 @@ async def test_an_agent_is_registered_when_a_provider_arrives_and_withdrawn_when
 ) -> None:
     from arbora.fleet.declarations import Declarations
     from tests.api.test_agent_library_ops import _context as bare_context
+    from tests.builtin_agents.providers import MemoryLedger
 
     library = _library(monkeypatch)
-    registrar = BuiltinAgentRegistrar()
+    registrar = BuiltinAgentRegistrar(ledger=MemoryLedger())
     needed = sorted(
         next(s for s in BUILTIN_AGENTS if s.agent_id == "code-cartographer").requires
     )
