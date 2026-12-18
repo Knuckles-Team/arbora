@@ -4,6 +4,9 @@ Seam between `ARBORA-OPS` and Medulla. Owner rows: `MEDULLA-ORCH-VOCAB-R811` in 
 
 Provider: medulla MEDULLA-ORCH-VOCAB-R811
 Consumer: arbora ARBORA-OPS-R992
+Consumer: arbora ARBORA-OPS-R992.2
+Consumer: arbora ARBORA-OPS-R993
+Consumer: arbora ARBORA-OPS-R993.1
 
 ## Wire shape
 
