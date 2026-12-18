@@ -348,6 +348,8 @@ class FleetCatalogReadPort(Protocol):
         self, *, tenant_id: str, component_id: str, entry_revision: int
     ) -> ComponentContent: ...
 
+    async def reconciliation_receipt(self) -> ReconciliationReceipt | None: ...
+
 
 class FleetCatalogSource(Protocol):
     """A composed authority capable of returning one verified fleet view."""

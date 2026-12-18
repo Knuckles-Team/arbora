@@ -148,7 +148,7 @@ class EngineMediaRefStore:
             raw = await storage.send_media_get(
                 self._client, {"digest": f"sha256:{digest}"}, self._graph
             )
-            data = bytes(raw.payload if hasattr(raw, "payload") else raw)
+            data = bytes(raw.payload)
         except MediaRefRefused:
             raise
         except Exception:
