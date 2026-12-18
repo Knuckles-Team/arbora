@@ -23,8 +23,6 @@ import msgpack
 
 from arbora.api.domain.finance.delegation import DELEGATION_PROTOCOL
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.pin_guards import refusal as pin_refusal
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 __all__ = ["EngineWalletOperations", "FleetFinanceChangePort", "reservation_id"]
 
@@ -61,14 +59,6 @@ class EngineWalletOperations:
         self._clock_ms = clock_ms
 
     async def verify(
-        self, projection: Mapping[str, str], proof: Any
-    ) -> Mapping[str, Any]:
-        try:
-            return await self._verify(projection, proof)
-        except PinLagUnavailable as missing:
-            raise pin_refusal(missing) from missing
-
-    async def _verify(
         self, projection: Mapping[str, str], proof: Any
     ) -> Mapping[str, Any]:
         from scion_sdk.writeback import wallet_trust as trust

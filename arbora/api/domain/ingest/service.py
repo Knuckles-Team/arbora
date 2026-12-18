@@ -299,9 +299,8 @@ _KNOB_PAGES = 8
 async def engine_index_knob(context: Any) -> int | None:
     """Read the engine's index working-bytes knob from ``Introspect`` section ``knobs``.
 
-    PIN-LAG (remove after the medulla re-pin that carries ``IntrospectSection.knobs``): the
-    pinned release lacks the method or the section, so the read answers ``None`` and the
-    host grant alone bounds the tenant. The engine still refuses a job past its own knob.
+    ``None`` when the engine lists no such knob, so the host grant alone bounds the tenant.
+    The engine still refuses a job past its own knob.
     """
     from arbora.api.ops.engine_calls import engine_send
 
@@ -326,12 +325,10 @@ async def resource_grant_bytes(context: Any) -> int:
     ARBORA-CAPACITY-R753: ``IndexRepository`` has no ``max_working_bytes`` request field;
     the engine knob ``scheduler.index_max_working_bytes`` bounds each job and is reserved
     per job. The knob is read through ``Introspect`` section ``knobs``
-    (:func:`engine_index_knob`); a bound ``index_knob_reader`` service replaces that read.
-    With no knob read (PIN-LAG) the host grant alone bounds the tenant.
+    (:func:`engine_index_knob`). With no knob listed the host grant alone bounds the tenant.
     """
     host = int(context.services["config"].resource_grants_max_working_bytes)
-    reader = context.services.get("index_knob_reader")
-    knob = await reader() if reader is not None else await engine_index_knob(context)
+    knob = await engine_index_knob(context)
     return min(host, int(knob)) if knob else host
 
 

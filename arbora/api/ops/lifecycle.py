@@ -4,9 +4,9 @@
 ``lifecycle.trace`` serve the engine's lifecycle methods (``MEDULLA-SDLC-R001`` to
 ``R006``). Arbora keeps no defect, release or deployment record and computes no
 trace: each handler sends one engine method as the verified caller and returns the
-engine answer. The methods are engine ``main`` shapes the pinned release lacks, so each
-goes through :func:`arbora.api.ops.pin_guards.engine_send` and refuses ``UNAVAILABLE``
-naming the missing method until the re-pin.
+engine answer. Each goes through
+:func:`arbora.api.ops.engine_calls.engine_send`, which refuses ``UNAVAILABLE`` naming a
+method the installed engine does not declare.
 """
 
 from __future__ import annotations

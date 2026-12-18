@@ -205,3 +205,22 @@ tasks:
     op: spec.status
     params_match: {}
   budget: 3
+- id: decide-recommendation
+  area: decisions
+  family: decide.recommendation
+  prompt: 'Approve one committed recommendation by its record digest. For example: approve this recommendation.'
+  expect:
+    kind: op_call
+    op: decide.recommendation.approve
+    params_match: {}
+  budget: 4
+- id: order-proposal
+  area: decisions
+  family: order.proposal
+  prompt: 'Confirm an admitted order proposal and return its receipt. For example: confirm this admitted
+    order proposal.'
+  expect:
+    kind: op_call
+    op: order.proposal.confirm
+    params_match: {}
+  budget: 4

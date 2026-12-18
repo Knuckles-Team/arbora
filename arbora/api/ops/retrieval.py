@@ -17,7 +17,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.ops._common import Params, bound_service, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import guard_field
 from arbora.api.registry import AuditClass, OpSpec, Verb
 
 
@@ -153,15 +152,10 @@ class RetrievalSpanReadParams(Params):
     revision: int = Field(ge=0)
     line_start: int = Field(ge=0)
     line_end: int = Field(ge=0)
-    toc_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-async def _read_span(
-    context: Any, request: dict[str, Any], *, with_toc: bool
-) -> dict[str, Any]:
-    """One engine ``ReadSpan``; the digest field is an engine ``main`` field the pin lacks."""
-    if with_toc:
-        guard_field("MethodReadSpanParams", "toc_digest")
+async def _read_span(context: Any, request: dict[str, Any]) -> dict[str, Any]:
+    """One engine ``ReadSpan``: only document, revision and the line range are sent."""
     answer = await engine_send(context, "ReadSpan", request)
     return dict(answer) if isinstance(answer, Mapping) else {}
 
@@ -175,7 +169,6 @@ async def handle_retrieval_documents_list(
         span = await _read_span(
             context,
             {"document_id": document_id, "revision": 0, "line_start": 0, "line_end": 0},
-            with_toc=True,
         )
         entries.append(
             {"document_id": document_id, "toc_digest": span.get("toc_digest")}
@@ -186,12 +179,12 @@ async def handle_retrieval_documents_list(
 async def handle_retrieval_span_read(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Read one span, forwarding ``toc_digest``; a stale digest is the engine's refusal."""
+    """Read one span; the engine's ReadSpan takes no digest, so none is sent."""
     request = {
         key: params[key]
-        for key in ("document_id", "revision", "line_start", "line_end", "toc_digest")
+        for key in ("document_id", "revision", "line_start", "line_end")
     }
-    return {"value": await _read_span(context, request, with_toc=True)}
+    return {"value": await _read_span(context, request)}
 
 
 FeedbackKind = Literal["upvote", "downvote", "cited", "ignored"]
