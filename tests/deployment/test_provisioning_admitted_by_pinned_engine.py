@@ -63,7 +63,7 @@ def test_fresh_store_accepts_all_arbora_content(tmp_path: Path) -> None:
             ],
             env={
                 **os.environ,
-                "MEDULLA_CONNECTOR_PACK_IMPORTERS": f"arbora={importer},universal-skills={importer}",
+                "MEDULLA_CONNECTOR_PACK_IMPORTERS": f"arbora={importer},scion-sdk={importer},universal-skills={importer}",
             },
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -107,10 +107,12 @@ def test_fresh_store_accepts_all_arbora_content(tmp_path: Path) -> None:
                 result.stdout[-2000:],
                 result.stderr[-2000:],
             )
-            # The skills library declares itself as a content connector, so the
-            # provision imports its pack alongside arbora's own.
+            # The skills library and the connector SDK's builder skills declare
+            # themselves as content connectors, so the provision imports their
+            # packs alongside arbora's own.
             assert report["imports"] == {
                 "arbora": "imported",
+                "scion-sdk": "imported",
                 "universal-skills": "imported",
             }
             assert report["verified"] is True
