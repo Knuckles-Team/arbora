@@ -423,11 +423,15 @@ def build_outbox_consumers(send: Any, notifier: Any) -> tuple[Any, ...]:
 
     return (
         OutboxConsumer(
-            TRUST_FLAG_TOPIC, "arbora-trust-flags", trust_flag_handler(send, notifier)
+            TRUST_FLAG_TOPIC,
+            "arbora-trust-flags",
+            trust_flag_handler(send, notifier),
+            "catalog_trust_flag_unavailable",
         ),
         OutboxConsumer(
             APPROVALS_TOPIC,
             "arbora-approvals",
             approval_handler(role_holders(send), notifier),
+            "approvals_pending_unavailable",
         ),
     )

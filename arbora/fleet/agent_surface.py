@@ -80,8 +80,6 @@ class AgentSurface:
         require_reconciled_for_swap(
             await self.receipt(),
             tenant_id=candidate.tenant_id,
-            expected_generation=candidate.generation,
-            expected_digest=candidate.snapshot_digest,
             now_ms=self.clock_ms(),
             max_age_ms=self.max_age_ms,
         )

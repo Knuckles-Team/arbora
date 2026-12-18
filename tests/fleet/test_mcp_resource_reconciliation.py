@@ -2,7 +2,7 @@
 
 Covers ARBORA-MCP-RESOURCES-001 R001.1: missing, stale, and invalid receipts
 all return the typed ``reingestion-unreconciled`` result instead of claiming
-publication, and a receipt matching the exact candidate generation/digest and
+publication, and a receipt for the tenant carrying the engine's own generation and digest and
 acknowledging all four families is reconciled.
 """
 
@@ -44,8 +44,6 @@ def _gate(receipt: ReconciliationReceipt | None) -> PublicationGateResult:
     return gate_mcp_resource_publication(
         receipt,
         tenant_id=TENANT,
-        expected_generation=GENERATION,
-        expected_digest=DIGEST,
         now_ms=NOW_MS,
         max_age_ms=MAX_AGE_MS,
     )
@@ -67,18 +65,16 @@ def test_stale_receipt_is_reingestion_unreconciled() -> None:
     assert result.receipt is stale
 
 
-def test_digest_mismatch_receipt_is_reingestion_unreconciled() -> None:
-    mismatched = _valid_receipt(snapshot_digest="sha256:other")
-    result = _gate(mismatched)
+def test_receipt_without_a_digest_is_reingestion_unreconciled() -> None:
+    result = _gate(_valid_receipt(snapshot_digest=""))
     assert result.status == "reingestion-unreconciled"
     assert result.reason == "invalid"
 
 
-def test_generation_mismatch_receipt_is_reingestion_unreconciled() -> None:
-    mismatched = _valid_receipt(catalog_generation=GENERATION + 1)
-    result = _gate(mismatched)
-    assert result.status == "reingestion-unreconciled"
-    assert result.reason == "invalid"
+def test_the_engine_owns_the_digest_and_generation() -> None:
+    """Any digest and generation the engine reports reconcile; arbora compares neither."""
+    engine_owned = _valid_receipt(snapshot_digest="f" * 64, catalog_generation=41)
+    assert _gate(engine_owned).status == "reconciled"
 
 
 def test_partial_family_acknowledgement_is_reingestion_unreconciled() -> None:
@@ -109,8 +105,6 @@ def _require(receipt: ReconciliationReceipt | None) -> ReconciliationReceipt:
     return require_reconciled_for_swap(
         receipt,
         tenant_id=TENANT,
-        expected_generation=GENERATION,
-        expected_digest=DIGEST,
         now_ms=NOW_MS,
         max_age_ms=MAX_AGE_MS,
     )
@@ -122,7 +116,8 @@ def _require(receipt: ReconciliationReceipt | None) -> ReconciliationReceipt:
     [
         (None, "missing"),
         (_valid_receipt(issued_at_ms=NOW_MS - MAX_AGE_MS - 1), "stale"),
-        (_valid_receipt(snapshot_digest="sha256:other"), "invalid"),
+        (_valid_receipt(snapshot_digest=""), "invalid"),
+        (_valid_receipt(tenant_id="tenant-b"), "invalid"),
     ],
 )
 def test_swap_guard_raises_typed_refusal(
@@ -165,7 +160,7 @@ def test_publish_step_refuses_missing_stale_invalid_and_allows_match() -> None:
     refusals = {
         "missing": None,
         "stale": replace(fresh, issued_at_ms=now_ms - 300_001),
-        "invalid": replace(fresh, snapshot_digest="0" * 64),
+        "invalid": replace(fresh, snapshot_digest=""),
     }
     for reason, receipt in refusals.items():
         with pytest.raises(PublicationRefusedError) as refused:

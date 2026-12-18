@@ -20,6 +20,8 @@ Publication is process lifecycle only. A request reads the published pin
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 import importlib
 import json
@@ -459,18 +461,25 @@ def shipped_publication_digests() -> dict[str, str]:
     return digests
 
 
-_SHIPPED_IDS: set[str] = set()
+@functools.cache
+def _shipped_ids() -> frozenset[str]:
+    """The component ids of the schemas the installed engine exports.
+
+    The engine's exports do not change while the process runs. A read that found
+    none raises, so it is never remembered.
+    """
+    found = frozenset(shipped_publication_digests())
+    if not found:
+        raise LookupError("the installed engine exports no schema")
+    return found
 
 
 def is_shipped_target(target: Any) -> bool:
-    """Whether ``target`` is the component id of a schema Arbora ships and publishes.
-
-    The installed engine's exports do not change while the process runs, so the ids
-    are read once (a read that found none is not remembered).
-    """
-    if not _SHIPPED_IDS:
-        _SHIPPED_IDS.update(shipped_publication_digests())
-    return isinstance(target, str) and target in _SHIPPED_IDS
+    """Whether ``target`` is the component id of a schema Arbora ships and publishes."""
+    try:
+        return isinstance(target, str) and target in _shipped_ids()
+    except LookupError:
+        return False
 
 
 def is_shipped_schema(request: Any) -> bool:

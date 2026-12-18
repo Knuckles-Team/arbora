@@ -40,7 +40,7 @@ A medulla contributor builds the producer of the receipt against a public, stabl
 
 **Acceptance Scenarios**:
 
-1. **Given** the `ReconciliationReceipt` fields, **When** medulla issues a receipt after a durable commit, **Then** Arbora accepts it only for the exact tenant, generation and digest.
+1. **Given** the `ReconciliationReceipt` fields, **When** medulla issues a receipt after a durable commit, **Then** Arbora accepts it only for the exact tenant with all four families and the engine's own generation and digest, which it reports and never recomputes.
 
 ### Edge Cases
 

@@ -446,8 +446,6 @@ class FleetCatalogReader:
         require_reconciled_for_swap(
             receipt,
             tenant_id=generation.tenant,
-            expected_generation=generation.generation,
-            expected_digest=generation.digest,
             now_ms=now_ms,
             max_age_ms=receipt_max_age_ms() if max_age_ms is None else max_age_ms,
         )

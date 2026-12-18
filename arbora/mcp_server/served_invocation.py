@@ -1055,6 +1055,9 @@ def compose_served_invocation(
 
         services.hooks.bind(host_hook_invoker(services, hook_caller))
     health_probes: dict[str, Callable[..., Any]] = {}
+    outbox_runner = (bindings or {}).get("outbox_runner")
+    if outbox_runner is not None:
+        health_probes["outbox_consumers"] = outbox_runner.probe
     invocation = HostedInvocation(
         fork_port=_fork_port(bindings),
         services=services,

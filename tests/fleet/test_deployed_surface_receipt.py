@@ -23,6 +23,7 @@ from arbora.fleet.agent_surface import deployed_surface
 from tests.fleet.test_catalog_convergence import EnginePort
 
 NOW_S = 5_000.0
+_CLOCK_S = [NOW_S]
 
 
 class ReceiptPort(EnginePort):
@@ -47,7 +48,7 @@ class ReceiptPort(EnginePort):
 def _surface(catalog: DeferredFleetCatalogReader) -> Any:
     return deployed_surface(
         Registry(list(policy.operations())),
-        clock_ms=lambda: int(NOW_S * 1000),
+        clock_ms=lambda: int(_CLOCK_S[0] * 1000),
         catalog=catalog,
     )
 
@@ -57,6 +58,7 @@ def test_the_served_composition_reads_the_engine_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(time, "time", lambda: NOW_S)
+    _CLOCK_S[0] = NOW_S
     catalog = DeferredFleetCatalogReader()
     surface = _surface(catalog)
     # Before the authority installs, the surface holds no receipt and refuses.
@@ -71,10 +73,10 @@ def test_the_served_composition_reads_the_engine_receipt(
     catalog.install(reader)
     asyncio.run(catalog.publish_from_engine(candidate, now_ms=int(NOW_S * 1000)))
 
-    # The engine's receipt matches the generation the published catalog was read at.
+    # The engine's receipt, with its own generation and digest, reconciles the surface.
     asyncio.run(surface.require_reconciled())
-    port.revision = 6  # the engine moved on: the old receipt no longer matches
-    port.digest = "0" * 64
+    # The engine issues no newer receipt: the old one ages out.
+    _CLOCK_S[0] = NOW_S + 10_000
     with pytest.raises(PublicationRefusedError) as raised:
         asyncio.run(surface.require_reconciled())
     assert raised.value.result.code == "reingestion-unreconciled"

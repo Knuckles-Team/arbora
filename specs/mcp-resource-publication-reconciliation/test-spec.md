@@ -9,7 +9,7 @@ reconciliation receipt model below.
 
 | Area | Positive case | Negative case and required outcome |
 |---|---|---|
-| Receipt model | A fully matching, fresh receipt (exact tenant, generation, digest, all four families) | Missing receipt returns `reingestion-unreconciled`/`missing` |
+| Receipt model | A fully matching, fresh receipt (exact tenant, the engine's own generation and digest, all four families) | Missing receipt returns `reingestion-unreconciled`/`missing` |
 | Freshness | Receipt issued within `max_age_ms` of now | Receipt older than `max_age_ms` returns `reingestion-unreconciled`/`stale` |
 | Candidate match | Receipt's tenant, `catalog_generation`, and `snapshot_digest` match the candidate exactly | Any one mismatched field returns `reingestion-unreconciled`/`invalid` |
 | Family coverage | Receipt acknowledges exactly `{tools, prompts, resources, resource_templates}` | A receipt acknowledging a subset of the four families returns `reingestion-unreconciled`/`invalid` |

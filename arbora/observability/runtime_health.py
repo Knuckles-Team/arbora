@@ -246,6 +246,11 @@ def _check_tool_task_consumer(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "tool_task_consumer", mandatory=False)
 
 
+def _check_outbox_consumers(cfg: Any) -> dict[str, Any]:
+    """The outbox consumers the host schedules; an unserved topic is informational."""
+    return _bound_probe(cfg.health, "outbox_consumers", mandatory=False)
+
+
 def _check_messaging(cfg: Any) -> dict[str, Any]:
     """Messaging co-service (Telegram/Slack/Mattermost/...) — configured iff any
     platform has credentials in the environment; healthy iff every configured
@@ -646,6 +651,7 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("kg_host_daemon", _check_kg_host_daemon),
     ("tool_task_consumer", _check_tool_task_consumer),
     ("messaging", _check_messaging),
+    ("outbox_consumers", _check_outbox_consumers),
     ("state_store", _check_state_store),
     ("connector_components", _check_connector_components),
     ("fleet_supervision", _check_fleet_supervision),
