@@ -101,7 +101,7 @@ class EnginePrincipals:
             answer = await self._send(
                 {"family": "credential", "op": "external_login", "request": request}
             )
-        except Exception as error:
+        except (RuntimeError, OSError, PermissionError) as error:
             code = str(getattr(error, "code", "") or "")
             raise A2ADelegationUnavailable(code or "IDENTITY_UNAVAILABLE") from None
         principal = _principal_of(answer)

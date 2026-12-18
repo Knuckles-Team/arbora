@@ -689,7 +689,7 @@ class FleetOnboarding:
             bind_session_graph,
         )
 
-        tenant_id = str(session_context(self.session)["tenant"])
+        tenant_id = self._tenant()
         graph = str(self.session.graph)
         with bind_session_graph(graph):
             receipt = await send_connector_pack_catalog_reconciliation_receipt(

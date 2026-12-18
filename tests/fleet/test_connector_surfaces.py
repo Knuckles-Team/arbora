@@ -201,6 +201,9 @@ async def test_onboarding_record_carries_surfaces_for_changed_and_unchanged(
         async def pack_unchanged(self, endpoint: Any, pack: Any) -> bool:
             return True
 
+        async def renew_stale_receipt(self, pack: Any) -> bool:
+            return False
+
         async def renew(self, *_args: Any, **_kw: Any) -> tuple[str, ...]:
             return ()
 

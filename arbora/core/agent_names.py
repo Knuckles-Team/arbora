@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 __all__ = [
     "FLEET_AGENT_NAME",
     "FLEET_TOOLS",
@@ -14,10 +17,12 @@ __all__ = [
 FLEET_TOOLS = ("find", "act")
 #: The scopes a hosted intent tool needs, all of which a delegation must carry for
 #: its run to be offered the tool: discovery for ``find``, delegation for ``act``.
-TOOL_REQUIRED_SCOPES: dict[str, frozenset[str]] = {
-    "find": frozenset({"mcp:discover"}),
-    "act": frozenset({"mcp:delegate"}),
-}
+TOOL_REQUIRED_SCOPES: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "find": frozenset({"mcp:discover"}),
+        "act": frozenset({"mcp:delegate"}),
+    }
+)
 #: The fleet's default agent: an A2A message or ``agents.run`` that names no
 #: ``metadata.agent_name`` runs on it.
 FLEET_AGENT_NAME = "arbora"
