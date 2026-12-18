@@ -281,6 +281,7 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [ ] T044 ARBORA-DEPLOY-R010.2 Deployment examples stay executable and synchronized.
 - [ ] T045 ARBORA-DEPLOY-R010.3 Supported-profile instructions are complete.
 - [x] T046 ARBORA-DEPLOY-R013.1 Profile and first-boot obligations are retained.
+- [ ] T9113 [US1] ARBORA-DEPLOY-R013.8 First boot claims the engine identity store and provisions the agent runners. Bound to tests/skills/test_first_boot_identity_claim.py. Size: S, 1 PR, 1 hour.
 - [ ] T047 ARBORA-DEPLOY-R013.2 Record explicit deploy or reuse choice per component.
 - [ ] T048 ARBORA-DEPLOY-R013.3 Reused components are connect-only.
 - [ ] T049 ARBORA-DEPLOY-R013.4 Deployment target matrix is complete.

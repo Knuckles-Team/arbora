@@ -22,6 +22,22 @@ graph, and an agent can reach the same backend over MCP.
 - [ ] sign in through each enabled IdP; sign out signs the session out of
       arbora.
 
+## 2a. Engine identity store and agent runs
+
+- [ ] The tenant's engine identity store is claimed once per tenant graph: an
+      operator runs `config initialize` (local mode). Until then every A2A
+      message answers `DELEGATION_UNAVAILABLE` with the reason
+      `IDENTITY_NOT_INITIALIZED`.
+- [ ] Each identity-provider subject that may run an agent is provisioned as an
+      engine user whose `principal_id` is that subject, because the engine
+      records a run's delegation only for a principal it holds as a user.
+- [ ] An A2A `message/send` by a provisioned person answers a task, not
+      `DELEGATION_UNAVAILABLE`.
+- [ ] Each automated caller that no person watches, such as a monitoring
+      webhook, has one row in `standing_authorizations.json` naming its one
+      operation and its exact principal. No row grants a destructive, admin or
+      money operation or a wildcard.
+
 ## 3. Browser sign-in path
 
 Drive a real browser session (a headless browser is fine) — never only a
