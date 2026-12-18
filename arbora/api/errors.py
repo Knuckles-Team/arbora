@@ -263,6 +263,8 @@ class ArboraErrorCode(StrEnum):
     # A capacity admission is one machine (ARBORA-CAPACITY-R750.757).
     CAPACITY_TRANSITION_ILLEGAL = "CAPACITY_TRANSITION_ILLEGAL"
     CAPACITY_LIMIT_REACHED = "CAPACITY_LIMIT_REACHED"
+    # A span read cites a table of contents the document no longer has (ARBORA-OPS-R868.1).
+    TOC_DIGEST_STALE = "TOC_DIGEST_STALE"
     TASK_GRAPH_CYCLE = "TASK_GRAPH_CYCLE"
     TASK_GRAPH_DEPENDENCY_UNKNOWN = "TASK_GRAPH_DEPENDENCY_UNKNOWN"
 
@@ -481,6 +483,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.USECASE_RUN_UNAVAILABLE: 503,
         ArboraErrorCode.CAPACITY_TRANSITION_ILLEGAL: 409,
         ArboraErrorCode.CAPACITY_LIMIT_REACHED: 429,
+        ArboraErrorCode.TOC_DIGEST_STALE: 409,
         ArboraErrorCode.TASK_GRAPH_CYCLE: 400,
         ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: 400,
     }
@@ -1302,6 +1305,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.USECASE_RUN_UNAVAILABLE: -32050,
         ArboraErrorCode.CAPACITY_TRANSITION_ILLEGAL: -32009,
         ArboraErrorCode.CAPACITY_LIMIT_REACHED: -32050,
+        ArboraErrorCode.TOC_DIGEST_STALE: -32009,
         ArboraErrorCode.TASK_GRAPH_CYCLE: -32602,
         ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: -32602,
     }

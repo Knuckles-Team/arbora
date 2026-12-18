@@ -25,6 +25,7 @@ STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/a2a/test_first_party_facade.py",
     "tests/access/test_service_imports.py",
     "tests/api/test_decide_wire_shape.py",
+    "tests/api/test_engine_methods_exist.py",
     "tests/api/test_error_code_closure.py",
     "tests/api/test_recommendation_order_outlet.py",
     "tests/control_plane/test_boundary.py",
