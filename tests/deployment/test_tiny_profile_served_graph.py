@@ -277,9 +277,13 @@ def test_tiny_profile_writes_and_reads_one_node(tiny_host: str) -> None:
     assert read.status_code == 200, read.text
     body = read.json()
     assert body["ok"] is True, body
-    assert body["result"] == msgpack.unpackb(
+    # The engine adds the owning tenant to the node; every written property reads back.
+    written_properties = msgpack.unpackb(
         bytes(WRITE_PARAMS["properties_msgpack"]), raw=False
-    ), body
+    )
+    stored = body["result"]
+    assert {key: stored.get(key) for key in written_properties} == written_properties
+    assert stored["tenant"].startswith("carrier-tenant:"), body
     absent = _op(
         tiny_host, "eg.graph.GetNodeProperties", {"node_id": NODE_ID + ":absent"}
     )
