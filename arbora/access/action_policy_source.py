@@ -116,10 +116,10 @@ def _validated_document(path: Path | None) -> dict[str, Any]:
 def _source_from_inputs(
     document: dict[str, Any], overrides: list[Any], aversion: bool
 ) -> _QualifiedPolicySource:
-    from arbora.access.action_policy import _canonical_policy_value
+    from arbora.access.policy_receipt import canonical_policy_value
 
     normalized = json.dumps(
-        _canonical_policy_value(
+        canonical_policy_value(
             {
                 "schema": "action-policy-source.v1",
                 "configuration_origin": "configured_file",

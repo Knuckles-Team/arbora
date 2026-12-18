@@ -48,19 +48,23 @@ import fnmatch
 import hashlib
 import json
 import logging
-import math
 import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any
 
 from arbora.access.approval_leases import file_approval, granted_approval
 from arbora.access.assurance import verify_action
+from arbora.access.policy_receipt import (
+    POLICY_RECEIPT_SCHEMA,
+    PolicyDisposition,
+    PolicyReceipt,
+    canonical_policy_value,
+)
 from arbora.access.shipped_publications import (
     BUILTIN_CONTENT_PACKS,
     PACK_IMPORT_KIND,
@@ -163,84 +167,6 @@ def _budget_set(limit: Any, key: str) -> bool:
         return int(limit.get(key, 0)) > 0
     except (TypeError, ValueError):
         return False
-
-
-POLICY_RECEIPT_SCHEMA = "policy-receipt.v1"
-
-
-class PolicyDisposition(StrEnum):
-    """Closed policy outcome used at every effect boundary.
-
-    ``deny`` is an explicit policy refusal, ``unavailable`` means the policy or
-    its receipt authority could not answer, ``hold`` names a durable approval
-    wait, and ``approve`` is the only outcome that can authorize an effect.
-    """
-
-    DENY = "deny"
-    UNAVAILABLE = "unavailable"
-    HOLD = "hold"
-    APPROVE = "approve"
-
-
-def _canonical_policy_value(value: Any) -> Any:
-    """Return a deterministic JSON value or reject an unbound identity."""
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
-    if isinstance(value, float):
-        return _canonical_policy_number(value)
-    if isinstance(value, dict):
-        return _canonical_policy_mapping(value)
-    if isinstance(value, (list, tuple)):
-        return [_canonical_policy_value(item) for item in value]
-    raise TypeError(f"unsupported policy request value: {type(value).__name__}")
-
-
-def _canonical_policy_number(value: float) -> float:
-    if not math.isfinite(value):
-        raise ValueError("policy request numbers must be finite")
-    return value
-
-
-def _canonical_policy_mapping(value: dict[Any, Any]) -> dict[str, Any]:
-    if not all(isinstance(key, str) for key in value):
-        raise TypeError("policy request parameter keys must be strings")
-    return {key: _canonical_policy_value(item) for key, item in sorted(value.items())}
-
-
-def _bounded_identity(value: str | None, *, label: str) -> str:
-    if not value or len(value) > 256:
-        raise ValueError(f"{label} must be present and bounded")
-    return value
-
-
-def _sha256_identity(value: str) -> str:
-    if len(value) != 64 or set(value) - set("0123456789abcdef"):
-        raise ValueError("policy receipt request digest must be lowercase sha256")
-    return value
-
-
-@dataclass(frozen=True)
-class PolicyReceipt:
-    """Durable, request-bound evidence for one policy disposition."""
-
-    receipt_id: str
-    request_digest: str
-    disposition: PolicyDisposition
-    policy_origin: str
-    approval_id: str | None = None
-    schema: ClassVar[str] = POLICY_RECEIPT_SCHEMA
-
-    def __post_init__(self) -> None:
-        _bounded_identity(self.receipt_id, label="policy receipt id")
-        _sha256_identity(self.request_digest)
-        if not self.policy_origin or len(self.policy_origin) > 128:
-            raise ValueError("policy receipt origin must be present and bounded")
-        if self.approval_id is not None:
-            _bounded_identity(self.approval_id, label="policy approval id")
-
-    @property
-    def authorizes_effect(self) -> bool:
-        return self.disposition is PolicyDisposition.APPROVE
 
 
 # The conservative shipped policy (kept byte-for-byte in sync with
@@ -441,7 +367,7 @@ class ActionRequest:
         payload = {
             "actor_id": self.actor_id,
             "kind": self.kind,
-            "params": _canonical_policy_value(self.params),
+            "params": canonical_policy_value(self.params),
             "reason": self.reason,
             "source": self.source,
             "target": self.target,
@@ -1104,7 +1030,7 @@ class ActionPolicy:
 
         try:
             digest = request.digest()
-            captured = replace(request, params=_canonical_policy_value(request.params))
+            captured = replace(request, params=canonical_policy_value(request.params))
             source = qualified_policy_source(self)
             if (
                 source.revision != expected_revision

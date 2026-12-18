@@ -24,10 +24,9 @@ from arbora.access.action_policy import (
     ActionPolicy,
     ActionRequest,
     ActionRule,
-    PolicyDisposition,
-    PolicyReceipt,
     in_maintenance_window,
 )
+from arbora.access.policy_receipt import PolicyDisposition, PolicyReceipt
 
 __all__ = [
     "ActionDecision",
