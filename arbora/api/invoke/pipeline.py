@@ -11,7 +11,7 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel
 
@@ -599,9 +599,31 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
         plan_approved=call.plan_ref is not None,
         irreversible=call.op.effect == Effect.DESTRUCTIVE,
     )
+    cleared = _standing_clears(call, cleared)
     if cleared is not None or call.plan_ref is None:
         return cleared
     return await _approval_wait(call)
+
+
+def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
+    """Lift the cold engine's ``uncalibrated`` hold for a caller with a standing grant.
+
+    Only that one hold is lifted (ARBORA-OPS-R867.3); the grant is audit evidence.
+    """
+    standing = call.services.standing
+    details = getattr(refusal, "details", None) or {}
+    if (
+        standing is None
+        or refusal is None
+        or refusal.code != "CONFIRMATION_REQUIRED"
+        or details.get("cause") != "uncalibrated"
+    ):
+        return refusal
+    grant = standing.grant_for(call.op.id, call.caller.principal)
+    if grant is None:
+        return refusal
+    cast(dict, call.admission_evidence)["standing_authorization"] = grant.id
+    return None
 
 
 async def _approval_wait(call: _Call) -> OpError | None:

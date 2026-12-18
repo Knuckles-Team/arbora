@@ -282,6 +282,8 @@ class InvokeServices:
     admission: AdmissionGate = field(default_factory=AdmissionGate)
     #: The engine autonomy verdict reader (ARBORA-OPS-R867); ``None`` until the host binds one.
     autonomy: AskVerdict | None = None
+    #: Standing authorizations of automated callers (ARBORA-OPS-R867.3); ``None`` grants none.
+    standing: Any = None
 
     def __post_init__(self) -> None:
         self._cover_plan_gated_operations()

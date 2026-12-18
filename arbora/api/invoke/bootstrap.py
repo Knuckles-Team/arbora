@@ -352,6 +352,10 @@ def build_invoke_services(
     # ARBORA-OPS-R009.6: the operator hooks are validated against the registry
     # here; an invalid configuration stops the host start (``hook_invalid``).
     changes.setdefault("hooks", load_hooks(registry))
+    # ARBORA-OPS-R867.3: the operator's standing authorizations; invalid stops the start.
+    from arbora.api.invoke.standing_authorization import load_standing_authorizations
+
+    changes.setdefault("standing", load_standing_authorizations(registry))
     # ARBORA-FLEET-R034.2: the admission limits come from config.json; an
     # invalid value stops the host start rather than weakening the gate.
     changes.setdefault(
