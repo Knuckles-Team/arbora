@@ -4,9 +4,12 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "release_build.sh"
 
 
+@pytest.mark.spec("ARBORA-RELEASE-R001.6")
 def test_the_release_build_exports_the_commit_and_calls_the_shared_step(tmp_path):
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
