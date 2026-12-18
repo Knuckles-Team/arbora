@@ -137,7 +137,9 @@ class FakeEngine:
         graph: str | None,
         **_kwargs: Any,
     ) -> Any:
-        """The versioned KV methods the A2A event log uses."""
+        """The versioned KV methods the A2A event log uses, and the delegation record."""
+        if method == "Identity":
+            return {"kind": "done", "value": {"changed": True}}
         slot = (params["namespace"], params["key"])
         stored = self.kv.get(slot)
         if method == "KvGet":

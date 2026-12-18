@@ -270,7 +270,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     ``connector://resources`` declaration.
     """
     import anyio
-    from fastmcp.server.providers.skills import SkillsDirectoryProvider
+    from fastmcp.skills.provider import SkillsDirectoryProvider
     from scion_sdk.mcp.content import (
         ConnectorContent,
         register_connector_content,
@@ -354,40 +354,53 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     skill_uris = sorted(
         str(resource.uri) for resource in anyio.run(provider.list_resources)
     )
-    assert skill_uris == [
-        "skill://agent-builder/SKILL.md",
-        "skill://agent-builder/_manifest",
-        "skill://arbora-deployment/SKILL.md",
-        "skill://arbora-deployment/_manifest",
-        "skill://arbora-development/SKILL.md",
-        "skill://arbora-development/_manifest",
-        "skill://arbora-evolution/SKILL.md",
-        "skill://arbora-evolution/_manifest",
-        "skill://arbora-genesis/SKILL.md",
-        "skill://arbora-genesis/_manifest",
-        "skill://arbora-repository-development/SKILL.md",
-        "skill://arbora-repository-development/_manifest",
-        "skill://autonomous-contribution/SKILL.md",
-        "skill://autonomous-contribution/_manifest",
-        "skill://graph-engine-and-modalities/SKILL.md",
-        "skill://graph-engine-and-modalities/_manifest",
-        "skill://graph-ingestion-and-integration/SKILL.md",
-        "skill://graph-ingestion-and-integration/_manifest",
-        "skill://graph-modeling-and-mutation/SKILL.md",
-        "skill://graph-modeling-and-mutation/_manifest",
-        "skill://graph-orchestration-and-automation/SKILL.md",
-        "skill://graph-orchestration-and-automation/_manifest",
-        "skill://graph-query-and-explanation/SKILL.md",
-        "skill://graph-query-and-explanation/_manifest",
-        "skill://graph-research-and-analysis/SKILL.md",
-        "skill://graph-research-and-analysis/_manifest",
-        "skill://graph-runtime-and-governance/SKILL.md",
-        "skill://graph-runtime-and-governance/_manifest",
-        "skill://meristem-source-integration/SKILL.md",
-        "skill://meristem-source-integration/_manifest",
-        "skill://using-arbora/SKILL.md",
-        "skill://using-arbora/_manifest",
-    ]
+    # Every skill serves its entry file, its manifest and each supporting file
+    # of its directory, one resource per file.
+    supporting = sorted(
+        f"skill://{path.relative_to(skills_root).as_posix()}"
+        for path in skills_root.glob("*/**/*")
+        if path.is_file()
+        and path.name != "SKILL.md"
+        and "__pycache__" not in path.parts
+        and path.suffix not in {".py", ".pyc"}
+    )
+    assert skill_uris == sorted(
+        [
+            "skill://agent-builder/SKILL.md",
+            "skill://agent-builder/_manifest",
+            "skill://arbora-deployment/SKILL.md",
+            "skill://arbora-deployment/_manifest",
+            "skill://arbora-development/SKILL.md",
+            "skill://arbora-development/_manifest",
+            "skill://arbora-evolution/SKILL.md",
+            "skill://arbora-evolution/_manifest",
+            "skill://arbora-genesis/SKILL.md",
+            "skill://arbora-genesis/_manifest",
+            "skill://arbora-repository-development/SKILL.md",
+            "skill://arbora-repository-development/_manifest",
+            "skill://autonomous-contribution/SKILL.md",
+            "skill://autonomous-contribution/_manifest",
+            "skill://graph-engine-and-modalities/SKILL.md",
+            "skill://graph-engine-and-modalities/_manifest",
+            "skill://graph-ingestion-and-integration/SKILL.md",
+            "skill://graph-ingestion-and-integration/_manifest",
+            "skill://graph-modeling-and-mutation/SKILL.md",
+            "skill://graph-modeling-and-mutation/_manifest",
+            "skill://graph-orchestration-and-automation/SKILL.md",
+            "skill://graph-orchestration-and-automation/_manifest",
+            "skill://graph-query-and-explanation/SKILL.md",
+            "skill://graph-query-and-explanation/_manifest",
+            "skill://graph-research-and-analysis/SKILL.md",
+            "skill://graph-research-and-analysis/_manifest",
+            "skill://graph-runtime-and-governance/SKILL.md",
+            "skill://graph-runtime-and-governance/_manifest",
+            "skill://meristem-source-integration/SKILL.md",
+            "skill://meristem-source-integration/_manifest",
+            "skill://using-arbora/SKILL.md",
+            "skill://using-arbora/_manifest",
+            *supporting,
+        ]
+    )
 
     (resource,) = [r for r in mcp.resources if str(r.uri).startswith("shapes://")]
     body = Path(resource.path).read_bytes()

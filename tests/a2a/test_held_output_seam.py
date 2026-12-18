@@ -196,22 +196,14 @@ class _Plan:
     harness: Any = field(default_factory=_Harness)
 
 
-@dataclass(frozen=True)
-class _OldHarness:
-    retries: int = 1
-
-
 @pytest.mark.spec("ARBORA-A2A-R022")
-def test_the_run_plan_carries_the_config_only_where_the_pin_has_the_field(
+def test_the_run_plan_carries_the_config_when_the_run_has_one(
     pinned_config: None,
 ) -> None:
     config = held_output_config(REFS, TASK)
     assert with_held_output(_Plan(), config).harness.held_output is config
     plan = _Plan()
     assert with_held_output(plan, None) is plan
-    # PIN-LAG: a pinned harness without the field is left as it is.
-    old = _Plan(harness=_OldHarness())
-    assert with_held_output(old, config) is old
 
 
 @pytest.mark.spec("ARBORA-A2A-R022")
