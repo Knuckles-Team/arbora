@@ -35,8 +35,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from arbora.core.capability_definitions import is_sensitive
 from arbora.core.admission_projection import Admission, admission
+from arbora.core.capability_definitions import is_sensitive
 
 __all__ = [
     "CAPABILITIES_KEY",

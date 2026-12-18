@@ -137,7 +137,16 @@ def _phase_width(graph: StepGraph, runnable: list[str]) -> int:
     return max(1, *(len([n for n in stage if n in runnable]) for stage in graph.stages))
 
 
-def _phase(case: UsecaseCase, graph: StepGraph, number: int) -> dict[str, Any]:
+def _run_fields(case: UsecaseCase, number: int, run_id: str | None) -> dict[str, Any]:
+    """What puts a phase request under its run (ARBORA-FLEET-R100.1)."""
+    if run_id is None:
+        return {}
+    return {"run_id": run_id, "case_id": case.id, "phase": number}
+
+
+def _phase(
+    case: UsecaseCase, graph: StepGraph, number: int, run_id: str | None
+) -> dict[str, Any]:
     steps = {step.id: step for step in case.steps}
     members = graph.phases[number]
     runnable = [n for n in members if steps[n].kind != "act"]
@@ -156,21 +165,23 @@ def _phase(case: UsecaseCase, graph: StepGraph, number: int) -> dict[str, Any]:
                 "max_steps": len(tasks),
             },
             "fleet_tools": _phase_tools(case, runnable),
+            **_run_fields(case, number, run_id),
         },
     }
 
 
-def compile_run(case: UsecaseCase) -> dict[str, Any]:
+def compile_run(case: UsecaseCase, run_id: str | None = None) -> dict[str, Any]:
     """The phases of one run, each a ready ``agents.plan_run`` request.
 
     Returns ``inputs`` (what the person gives and where each comes from),
     ``phases`` (each with the approvals that open it and its request) and the
-    ``answer`` form. A case with no approval is one phase.
+    ``answer`` form. A case with no approval is one phase. With a ``run_id`` every
+    request carries it with the case and the phase number.
     """
     graph = step_graph_for(case)
     return {
         "case": case.id,
         "inputs": _inputs(case),
-        "phases": [_phase(case, graph, n) for n in range(len(graph.phases))],
+        "phases": [_phase(case, graph, n, run_id) for n in range(len(graph.phases))],
         "answer": render_answer_form(case),
     }

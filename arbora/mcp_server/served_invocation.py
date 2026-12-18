@@ -184,6 +184,21 @@ def _with_a2a_peer_transport(
     return {**bindings, "a2a_peer_transport": A2APeerTransport()}
 
 
+def _with_usecase_runs(
+    bindings: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """Bind the use-case run gate over the bundled catalogue (ARBORA-FLEET-R100.1)."""
+    if bindings is None or "usecase_runs" in bindings:
+        return bindings
+    from arbora.usecase.catalogue import bundle_path, load_usecase_catalogue
+    from arbora.usecase.run_gate import UsecaseRunGate
+
+    bundle = bundle_path()
+    if not bundle.is_file():
+        return bindings
+    return {**bindings, "usecase_runs": UsecaseRunGate(load_usecase_catalogue(bundle))}
+
+
 def _with_meeting_summarizer(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
@@ -837,6 +852,7 @@ def compose_served_invocation(
             "task_plan_work_engine": ServedEngine(pool, process_session),
         }
     bindings = _with_scale_ports(bindings)
+    bindings = _with_usecase_runs(bindings)
     if bindings is not None and "media_ref_store" not in bindings:
         # ARBORA-A2A-R001.5.5: uploaded image bytes live in the engine, never here.
         from arbora.api.domain.a2a.media_refs import SessionMediaRefStore

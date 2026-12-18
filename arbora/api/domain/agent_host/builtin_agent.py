@@ -36,6 +36,9 @@ BUILTIN_ENTRY_TRANSITION_ILLEGAL = "BUILTIN_ENTRY_TRANSITION_ILLEGAL"
 MACHINE = "BuiltinEntry"
 #: The namespace and the values of the data that says who retired an entry.
 RETIREMENT_NAMESPACE = "builtin-entry"
+#: The engine requirement that retires the KV copy: a ``retired_by`` field on the
+#: agent library entry. Until it ships the flag lives in the caller's memory.
+RETIREMENT_FIELD_ROW = "MEDULLA-AGENT-LIBRARY-RETIRED-BY"
 RETIRED_BY_NONE, RETIRED_BY_REGISTRAR, RETIRED_BY_OPERATOR = (
     "none",
     "registrar",

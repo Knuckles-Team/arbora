@@ -253,6 +253,12 @@ class ArboraErrorCode(StrEnum):
     # A use case the bundle does not hold, and a step graph refused before any
     # step runs (ARBORA-FLEET-R099.1, R100).
     USECASE_UNKNOWN = "USECASE_UNKNOWN"
+    # A use-case run is one machine; its refusals are typed (ARBORA-FLEET-R100.1).
+    USECASE_PHASE_OUT_OF_ORDER = "USECASE_PHASE_OUT_OF_ORDER"
+    USECASE_APPROVAL_OPEN = "USECASE_APPROVAL_OPEN"
+    USECASE_APPROVAL_DENIED = "USECASE_APPROVAL_DENIED"
+    USECASE_RUN_TRANSITION_ILLEGAL = "USECASE_RUN_TRANSITION_ILLEGAL"
+    USECASE_RUN_UNAVAILABLE = "USECASE_RUN_UNAVAILABLE"
     TASK_GRAPH_CYCLE = "TASK_GRAPH_CYCLE"
     TASK_GRAPH_DEPENDENCY_UNKNOWN = "TASK_GRAPH_DEPENDENCY_UNKNOWN"
 
@@ -463,6 +469,11 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.MANIFEST_INVALID: 400,
         ArboraErrorCode.ROLLOUT_FAILED: 502,
         ArboraErrorCode.USECASE_UNKNOWN: 404,
+        ArboraErrorCode.USECASE_PHASE_OUT_OF_ORDER: 409,
+        ArboraErrorCode.USECASE_APPROVAL_OPEN: 409,
+        ArboraErrorCode.USECASE_APPROVAL_DENIED: 403,
+        ArboraErrorCode.USECASE_RUN_TRANSITION_ILLEGAL: 409,
+        ArboraErrorCode.USECASE_RUN_UNAVAILABLE: 503,
         ArboraErrorCode.TASK_GRAPH_CYCLE: 400,
         ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: 400,
     }
@@ -1254,6 +1265,11 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.LISTING_NOT_FOUND: -32002,
         ArboraErrorCode.CAPACITY_UNAVAILABLE: -32050,
         ArboraErrorCode.USECASE_UNKNOWN: -32002,
+        ArboraErrorCode.USECASE_PHASE_OUT_OF_ORDER: -32009,
+        ArboraErrorCode.USECASE_APPROVAL_OPEN: -32009,
+        ArboraErrorCode.USECASE_APPROVAL_DENIED: -32003,
+        ArboraErrorCode.USECASE_RUN_TRANSITION_ILLEGAL: -32009,
+        ArboraErrorCode.USECASE_RUN_UNAVAILABLE: -32050,
         ArboraErrorCode.TASK_GRAPH_CYCLE: -32602,
         ArboraErrorCode.TASK_GRAPH_DEPENDENCY_UNKNOWN: -32602,
     }

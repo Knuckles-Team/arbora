@@ -59,23 +59,22 @@ def test_the_guards_hold_the_answer_and_the_grant() -> None:
 
 
 def test_a_later_phase_is_refused_until_the_acts_of_the_earlier_one_are_done() -> None:
-    record = open_run("tenant:one", "run-1", _COMPILED)
+    record = advance(open_run("tenant:one", "run-1", _COMPILED), E.START)
     admit_phase(record, 0)
     with pytest.raises(OperationRefused) as ahead:
-        admit_phase(record, 2)
+        admit_phase(record, 1)
     assert ahead.value.code == "USECASE_PHASE_OUT_OF_ORDER"
-    record = advance(record, E.START)
-    record = advance(record, E.APPROVAL_FILED)
-    assert record.state is S.AWAITING_APPROVAL
-    # The act step of phase 1 is open: a grant is refused, and so is phase 2.
+    waiting = advance(record, E.APPROVAL_FILED)
+    assert waiting.state is S.AWAITING_APPROVAL
+    # The act step phase 1 holds is open: neither the grant nor the phase is allowed.
     with pytest.raises(UsecaseRunTransitionIllegal):
-        advance(replace(record, phase=1), E.APPROVAL_GRANTED)
-    waiting = replace(record, state=S.RUNNING, phase=2)
+        advance(waiting, E.APPROVAL_GRANTED)
     with pytest.raises(OperationRefused) as open_:
-        admit_phase(waiting, 2)
+        admit_phase(waiting, 1)
     assert open_.value.code == "USECASE_APPROVAL_OPEN"
     approved = replace(waiting, acts={0: {}, 1: {"send": "plan:1"}, 2: {}})
-    admit_phase(approved, 2)
+    admit_phase(approved, 1)
+    assert advance(approved, E.APPROVAL_GRANTED).phase == 1
 
 
 def test_a_denied_or_expired_approval_refuses_the_run() -> None:

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -266,6 +267,10 @@ def _directive_phase(phase: dict[str, Any]) -> list[str]:
             f"(who approves: {a['who'] or 'the person'})"
             for a in phase["approvals"]
         ]
+        lines += [
+            "Then add `approvals` to this phase's request: one "
+            "`{step, plan_ref}` per change, the `plan_ref` of its approved plan."
+        ]
     return [
         *lines,
         f"Phase {phase['phase']} request:",
@@ -291,7 +296,7 @@ def render_usecase_directive(case: UsecaseCase) -> str:
     Derived only from the case; it names no agent, tool or step the catalogue
     does not hold, and embeds each phase's exact ``agents.plan_run`` request.
     """
-    run = compile_run(case)
+    run = compile_run(case, uuid.uuid4().hex)
     width = step_graph_for(case).width
     lines = _opening_lines(case) + _directive_inputs(run)
     lines += [

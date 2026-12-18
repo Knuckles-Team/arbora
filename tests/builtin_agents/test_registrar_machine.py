@@ -11,10 +11,13 @@ from arbora.api.domain.agent_host.builtin_agent import (
     BUILTIN_ENTRY_TRANSITION_ILLEGAL,
     EDGES,
     INITIAL,
+    RETIREMENT_FIELD_ROW,
+    RETIREMENT_NAMESPACE,
     BuiltinAgentRegistrar,
     BuiltinEntryEvent,
     BuiltinEntryState,
     BuiltinEntryTransitionIllegal,
+    KvRetirementLedger,
     event_for,
     transition,
 )
@@ -117,3 +120,12 @@ async def test_the_registrars_withdrawal_is_data_and_is_republished(
     assert await registrar.ensure(context, spec.agent_id) == "created"
     assert ledger.by[spec.agent_id] == "none"
     assert library.heads[spec.agent_id]["lifecycle"] == "published"
+
+
+def test_the_retirement_flag_waits_for_the_engine_library_field() -> None:
+    """The KV copy is a workaround that the named engine requirement retires."""
+    assert RETIREMENT_FIELD_ROW == "MEDULLA-AGENT-LIBRARY-RETIRED-BY"
+    assert RETIREMENT_NAMESPACE == "builtin-entry"
+    # The registrar reads and writes the flag only through the ledger port, so the
+    # engine field replaces the ledger class and nothing else.
+    assert {"retired_by", "record"} <= set(dir(KvRetirementLedger))

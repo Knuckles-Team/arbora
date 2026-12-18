@@ -40,7 +40,7 @@ from importlib import import_module
 from types import SimpleNamespace
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from arbora.api.domain.control_plane.runs.engine_policy import EngineRunPolicy
 from arbora.api.invoke.certification_gate import (
@@ -67,6 +67,7 @@ from arbora.api.ops.run_capacity import (
     release_quietly,
     run_capacity_of,
 )
+from arbora.api.ops.usecase_phase import PhaseApproval, PhaseRequest, gate_for
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -116,6 +117,13 @@ class _NativePlanAdmission:
     owner_digest: str | None = None
 
 
+class PhaseApprovalRef(Params):
+    """One act step of a use-case phase and the plan reference it ran under."""
+
+    step: str = Field(min_length=1, max_length=128)
+    plan_ref: str = Field(min_length=1, max_length=256)
+
+
 class PlanRunParams(Params):
     """Explicit caller claims. The engine owns graph validity and bounds."""
 
@@ -143,6 +151,32 @@ class PlanRunParams(Params):
             "under the caller's authority. Empty means no step has a tool."
         ),
     )
+    run_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description=(
+            "The use-case run this plan is one phase of. With case_id and phase it "
+            "puts the request under the run machine: a phase whose approvals are "
+            "open is refused USECASE_APPROVAL_OPEN."
+        ),
+    )
+    case_id: str | None = Field(default=None, min_length=1, max_length=128)
+    phase: int | None = Field(default=None, ge=0, le=64)
+    approvals: list[PhaseApprovalRef] = Field(
+        default_factory=list,
+        max_length=16,
+        description=(
+            "The act steps this phase holds and the plan reference each ran under."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _run_fields_come_together(self) -> PlanRunParams:
+        named = (self.run_id, self.case_id, self.phase)
+        if any(v is not None for v in named) and any(v is None for v in named):
+            raise ValueError("run_id, case_id and phase are given together")
+        return self
 
 
 class PlanRunResult(Params):
@@ -827,8 +861,26 @@ def _plan_assignees(plan: Any) -> tuple[str, ...]:
 async def handle_plan_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Decide, verify, attach and execute one task plan for the verified caller."""
+    """Run one task plan; a use-case phase passes the run machine first and settles it after."""
     parsed = PlanRunParams.model_validate(dict(params))
+    if parsed.run_id is None or parsed.case_id is None or parsed.phase is None:
+        return await _run_task_plan(context, parsed)
+    gate = gate_for(context)
+    request = PhaseRequest(
+        parsed.run_id,
+        parsed.case_id,
+        parsed.phase,
+        tuple(PhaseApproval(a.step, a.plan_ref) for a in parsed.approvals),
+    )
+    await gate.begin(context, request)
+    result = await _run_task_plan(context, parsed)
+    if result["value"].get("run", {}).get("status") == "completed":
+        await gate.settle(context, request)
+    return result
+
+
+async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
+    """Decide, verify, attach and execute one task plan for the verified caller."""
     await require_run_attestation(
         context, parsed.skills, agents=_plan_assignees(parsed.plan)
     )
