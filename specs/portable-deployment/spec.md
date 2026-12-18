@@ -77,8 +77,22 @@ An operator drains, replaces or retires a service endpoint, such as an embedding
 2. **Given** a planned second embedder, **When** the operator sends `deploy` and then `verify`, **Then** the entry is `serving` with the date of the move, and every comment stays.
 3. **Given** a model profile with `inventory://embedder/primary`, **When** Arbora loads its configuration, **Then** it uses the endpoint of the serving primary.
 
+### User Story 4 - An operator provisions dev and prod from a host inventory in one step (Priority: P1)
+
+An operator gives an inventory of hosts, one machine or several, bare metal, docker or k8s, and asks for a development environment, a production instance or both. Arbora previews the placement, applies it after approval, verifies it and can remove one environment without touching the other.
+
+**Acceptance Scenarios**:
+
+1. **Given** one machine that may run both environments, **When** the operator plans `both`, **Then** the preview shows two engines on disjoint partitions and nothing is written.
+2. **Given** an approved plan, **When** the inventory changed since the preview, **Then** apply refuses `PROVISION_INVENTORY_CHANGED` and runs no effect.
+3. **Given** an applied plan, **When** every probe passes, **Then** the run is `Verified`; a failed probe leaves it `Failed` and names the probe.
+4. **Given** a verified pair of environments, **When** the operator tears down `dev`, **Then** the removal proof passes and the `prod` probes still pass.
+
 ### Edge Cases
 
+- A host that declares only `prod` never takes a `dev` role; the plan names the host in `why_not`.
+- Two environments on one host that would share a port, volume or credential refuse `PARTITION_VIOLATION`.
+- A re-run of an interrupted apply resumes after the last applied node and repeats none.
 - A missing secret reference, an unwritable runtime path or an unsafe identity mode stops apply before any process launches.
 - A second host process on the same engine endpoint attaches and never starts a second engine.
 - A pre-push shim whose configuration path was relocated fails loudly instead of passing.

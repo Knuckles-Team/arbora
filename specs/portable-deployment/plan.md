@@ -315,4 +315,6 @@ Publish the reviewed unique-record correction as a new patch version using the c
 
 - The city sandbox consumes the fixture fleet, route and scenario format that `SCION-CONNECTOR-CONTROL-R931`, `SCION-CONNECTOR-CONTROL-R932` and `CITY-SOURCE-R011.1` provide. Contract: [contracts/city-sandbox.md](contracts/city-sandbox.md).
 
+- One-click provisioning consumes the hosts-file facts and the partition constraint of the engine placement plan (`MEDULLA-MACHINE-R011`, `MEDULLA-PLACEMENT-R700.7`), the dev checkouts of repository-manager (`RM-GOVERNANCE-R038`) and the partition and preflight reads of two connectors (`CONN-CONTAINER-MANAGER-MCP-R028`, `CONN-SYSTEMS-MANAGER-CONNECTOR-CONTENT-R010`). Contract: [contracts/one-click-provision.md](contracts/one-click-provision.md).
+
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository. The host inventory entry shape of `ARBORA-DEPLOY-R604.1` is read by the SDK infrastructure extractor; the contract lives with that consumer row.

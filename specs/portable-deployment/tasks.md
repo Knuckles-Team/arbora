@@ -342,3 +342,13 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T105 [P] [US3] ARBORA-DEPLOY-R604.6 Add the thin inventory subcommand.
 - [x] T106 [US3] ARBORA-DEPLOY-R604.7 Prove the endpoint lifecycle served.
 - [x] T107 [US3] ARBORA-DEPLOY-R604 Close the endpoint lifecycle rollup.
+- [ ] T108 [US3] ARBORA-DEPLOY-R605.1 The inventory input is a hosts file or the machines already in the graph.
+- [ ] T109 [US3] ARBORA-DEPLOY-R605.2 The placement plan is the engine's, with fixed partition rules, and it is previewed before it is applied.
+- [ ] T110 [US3] ARBORA-DEPLOY-R605.3 The provisioning run is one explicit state machine with persisted state and typed refusals.
+- [ ] T111 [US3] ARBORA-DEPLOY-R605.4 Apply runs the confirmed step graph through the existing connectors and tools.
+- [ ] T112 [US3] ARBORA-DEPLOY-R605.5 Verification probes decide `Verified`.
+- [ ] T113 [US3] ARBORA-DEPLOY-R605.6 Teardown removes one environment and proves the other is untouched.
+- [ ] T114 [US3] ARBORA-DEPLOY-R605.7 A development environment includes its checkouts through repository-manager.
+- [ ] T115 [US3] ARBORA-DEPLOY-R605.8 Wiring: the operations are registered and the command is thin.
+- [ ] T116 [US3] ARBORA-DEPLOY-R605.9 Hot-path proof: one request provisions dev and prod on one machine and on three hosts.
+- [ ] T117 [US3] ARBORA-DEPLOY-R605 Close the one-click provisioning rollup.
