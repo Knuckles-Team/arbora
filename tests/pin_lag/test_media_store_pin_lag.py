@@ -20,10 +20,6 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
 NOW = datetime(2026, 11, 26, tzinfo=UTC)
 
 
-
-
-
-
 @pytest.mark.pin_lag
 def test_real_path_stores_by_digest_and_binds_owner_and_expiry(
     monkeypatch: pytest.MonkeyPatch,

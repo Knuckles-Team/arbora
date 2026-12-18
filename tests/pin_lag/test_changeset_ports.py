@@ -140,8 +140,6 @@ def _seams(
     )
 
 
-
-
 @pytest.mark.spec("ARBORA-OPS-R894")
 def test_registration_refuses_without_a_verified_boundary_or_a_grant() -> None:
     async def call(op: str, params: Mapping[str, Any], ref: str) -> Mapping[str, Any]:

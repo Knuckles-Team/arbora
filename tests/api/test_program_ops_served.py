@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.steps import require_scopes
-from arbora.api.ops import pin_guards, program
+from arbora.api.ops import program
 from arbora.api.registry import AuditClass, Composite, Confirm, Effect, Surface
 from arbora.security.audit_event import audit_event
 from tests.api._engine_double import EngineDouble, context
@@ -102,7 +102,7 @@ class _Engine:
         self.double.serve("AnalyticsJob", lambda p: {"job_id": "job-9"})
         self.double.serve("Decide", lambda p: self.verdict)
         self.double.serve("DecisionLog", self._log)
-        self.double.install(pin_guards)
+        self.double.install()
 
     def _log(self, p: dict[str, Any]) -> Any:
         write = p["op"]["write"]

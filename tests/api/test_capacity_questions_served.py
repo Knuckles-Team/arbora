@@ -192,24 +192,22 @@ async def test_index_grant_is_the_host_grant_clamped_to_the_engine_knob(
     config = RuntimeConfig()
     config.resource_grants_max_working_bytes = 8_000
 
-    async def knob() -> int:
-        return 5_000
+    def grant_with(rows: list[dict[str, Any]]) -> Any:
+        client = EngineDouble(
+            Introspect=lambda _params: {"rows": rows, "next_cursor": None}
+        )
+        return context(client, monkeypatch, services={"config": config})
 
-    bound = SimpleNamespace(services={"config": config, "index_knob_reader": knob})
-    assert await service.resource_grant_bytes(bound) == 5_000
-    large = SimpleNamespace(
-        services={"config": config, "index_knob_reader": _constant(9_000)}
+    knob = service.INDEX_KNOB
+    assert (
+        await service.resource_grant_bytes(grant_with([{"key": knob, "value": 5_000}]))
+        == 5_000
     )
-    assert await service.resource_grant_bytes(large) == 8_000
-    unread = SimpleNamespace(services={"config": config})
-    assert await service.resource_grant_bytes(unread) == 8_000
-
-
-def _constant(value: int) -> Any:
-    async def read() -> int:
-        return value
-
-    return read
+    assert (
+        await service.resource_grant_bytes(grant_with([{"key": knob, "value": 9_000}]))
+        == 8_000
+    )
+    assert await service.resource_grant_bytes(grant_with([])) == 8_000
 
 
 def _engine_pages(monkeypatch: pytest.MonkeyPatch, pages: list[dict[str, Any]]) -> list:

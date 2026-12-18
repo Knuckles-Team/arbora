@@ -114,7 +114,7 @@ def intake(
 
     route_methods(
         client,
-        {"DeliveryFeedback": feedback},
+        {"DeliveryFeedback": feedback, **identity_and_grants()},
         monkeypatch,
         {"fixture-verified": person("one")},
     )
@@ -129,6 +129,16 @@ def intake(
     monkeypatch.setattr(scm_intake, "_system_clock_ms", lambda: NOW_MS)
     yield app, fixture, stack
     app.state.host.policy.ingress.bind(None)
+
+
+def identity_and_grants() -> dict[str, Any]:
+    """The engine's identity link and write grant for the actor of ``EVENT``."""
+    return {
+        "Identity": lambda _params, _who: {"value": {"principal_id": "person:one"}},
+        "ListPathGrants": lambda _params, _who: {
+            "grants": [{"repo": "org/repo", "prefix": "", "write": True}]
+        },
+    }
 
 
 def _post(
@@ -184,6 +194,7 @@ def test_signed_event_reaches_delivery_feedback_and_bad_signature_refuses(
             "failed": False,
             "summary": "check_changed",
             "observed_at": scm_intake.millis("2026-11-26T10:00:00Z"),
+            "admitted_principal": "person:one",
         }
     ]
     assert fixture.audit[-1]["outcome"] == "ADMITTED"

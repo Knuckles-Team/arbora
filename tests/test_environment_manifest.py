@@ -204,5 +204,3 @@ def test_owner_exports_compose_without_arbora_adding_their_names() -> None:
     owned = [d for d in manifest.declarations if d.name == "OWNER_ONLY"]
     assert [d.component for d in owned] == ["fake"]
     assert "OWNER_ONLY" not in {d.name for d in em.arbora_declarations()}
-
-

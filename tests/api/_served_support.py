@@ -319,6 +319,7 @@ def two_tenant_served(
     invocations: dict[str, Any] = {TENANT: confirmable["invocation"]}
     actor = person("two", TENANT_TWO, scopes)
     process = request_identity.mint_graph_session(actor, RuntimeConfig())
+    client.service_principals = {TENANT_TWO: actor.actor_id}
     invocation = harness.compose_served_invocation(
         config=RuntimeConfig(),
         keys=JwksCache(RuntimeConfig()),

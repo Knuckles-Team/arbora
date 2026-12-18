@@ -87,10 +87,3 @@ async def test_nodes_carry_provenance_source_and_stats_group_by_source(
     assert bad.value.code == "UNAVAILABLE"
     for op_id in ("graph.nodes.list", "graph.stats.read"):
         assert _ops()[op_id].scopes == frozenset({"kg:read"})
-    # The pinned engine does not declare the statistics method yet.
-    monkeypatch.undo()
-    with pytest.raises(OperationRefused) as pinned:
-        await graph_limits.handle_graph_stats_read(
-            SimpleNamespace(), {}, _ops()["graph.stats.read"]
-        )
-    assert pinned.value.code == "UNAVAILABLE"

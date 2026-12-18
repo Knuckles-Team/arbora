@@ -8,7 +8,7 @@ import pytest
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import ingest, pin_guards
+from arbora.api.ops import ingest
 from tests.api._engine_double import EngineDouble
 from tests.api._engine_double import context as engine_context
 
@@ -28,7 +28,7 @@ def _engine(
     engine.serve("MeasureIngestThroughput", lambda p: {"lag": 4})
     engine.serve("Decide", lambda p: [{"admitted_actions": actions}])
     engine.serve("ReindexCorpus", lambda p: {"ok": True})
-    engine.install(pin_guards)
+    engine.install()
     return engine
 
 

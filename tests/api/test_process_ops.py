@@ -252,7 +252,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
 
 
 @pytest.mark.spec("ARBORA-OPS-R898.5")
-async def test_run_refuses_before_any_step_when_a_prompt_or_the_harness_is_missing(
+async def test_run_refuses_before_any_step_when_a_prompt_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.processes._support import PROMPTS, ProcessEngine
@@ -264,20 +264,8 @@ async def test_run_refuses_before_any_step_when_a_prompt_or_the_harness_is_missi
     engine = ProcessEngine()
     monkeypatch.setattr(processes, "engine_send", engine.send)
     params = {"workflow_id": "wf", "version": 2, "inputs": {}}
-    # A harness whose host record has no decision or approval port: the run refuses
-    # UNAVAILABLE naming the gap.
-    import dataclasses
-
-    from meristem import host_ports
-
-    bare = dataclasses.make_dataclass("HostPorts", [("events", Any, None)])
-    monkeypatch.setattr(host_ports, "HostPorts", bare)
     ctx = context(key="k1")
     ctx.services.update(task_plan_model="m")
-    with pytest.raises(OperationRefused) as refused:
-        await processes.handle_process_run(ctx, params, _OPS["process.run"])
-    assert refused.value.code == "UNAVAILABLE"
-    assert "meristem" in refused.value.details["missing"]
     # An unresolved bound prompt refuses with its own code, before the ports bind.
     monkeypatch.delitem(PROMPTS, "prompt:ship")
     with pytest.raises(OperationRefused) as unresolved:

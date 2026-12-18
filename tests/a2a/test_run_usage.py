@@ -202,7 +202,8 @@ def test_native_commit_port_sends_snapshot_without_addition(monkeypatch):
         == "committed"
     )
     assert len(sent) == 1
-    assert sent[0]["run_completion"] == completion
+    # The typed request model fills the empty timings list.
+    assert sent[0]["run_completion"] == {**completion, "timings": []}
     assert sent[0]["result_ref"] is None
     assert sent[0]["fencing_token"] == CLAIM["fencing_token"]
 

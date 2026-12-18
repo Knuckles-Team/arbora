@@ -138,19 +138,13 @@ def _route(client: Any, monkeypatch: pytest.MonkeyPatch) -> Engine:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R052.1")
-def test_report_shape_and_method_absent_refusal(
+def test_report_shape_and_argument_refusals(
     stack: dict[str, Any],
     served: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app, client = served
     _grant(monkeypatch)
-    # The pinned engine does not serve the method: no report, a typed refusal.
-    refused = _call(app, "report.supply_chain_impact", {"class_roots": ["Service"]})
-    assert refused.status_code == 503, refused.text
-    assert refused.json()["error"]["code"] == "UNAVAILABLE"
-    assert [m for m, *_ in client.sent if m == "SupplyChainImpact"] == []
-
     engine = _route(client, monkeypatch)
     served_value = _value(
         _call(app, "report.supply_chain_impact", {"class_roots": ["Service"]})

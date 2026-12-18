@@ -113,12 +113,6 @@ def main_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(host_ports, name, value, raising=False)
 
 
-
-
-
-
-
-
 @pytest.mark.pin_lag
 def test_real_path_binds_every_port_through_the_main_shape(
     main_shape: None, monkeypatch: pytest.MonkeyPatch

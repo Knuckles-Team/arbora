@@ -141,6 +141,8 @@ class FakeClient(FakeEngine):
     #: The host service principal the sealed autonomy receipt names (the harness mints
     #: its process session for this person).
     service_principal = "person:one"
+    #: The host service principal per tenant, for a harness that serves several.
+    service_principals: dict[str, str] = {}
 
     def _autonomy_allow(self, request: dict[str, Any]) -> dict[str, Any]:
         """The sealed record that clears the autonomy gate for every operation (R867).
@@ -151,7 +153,10 @@ class FakeClient(FakeEngine):
         """
         import hashlib
 
-        digest = hashlib.sha256(self.service_principal.encode()).hexdigest()
+        principal = self.service_principals.get(
+            request["tenant_id"], self.service_principal
+        )
+        digest = hashlib.sha256(principal.encode()).hexdigest()
         reading = {"verdict": "allow", "clean_outcomes": 3, "code": None}
         return {
             "records": [
@@ -366,10 +371,10 @@ def test_served_api_answers_the_web_ui_operations(served: Any) -> None:
         )
     )
     assert nodes == [{"id": "node:one", "labels": ["Agent"]}]
-    assert [method for method, _params, _graph in client.sent] == [
-        "Uql",
-        "GetNodesByLabel",
-    ]
+    # The autonomy verdict ask is not the operation's own call.
+    assert [
+        method for method, _params, _graph in client.sent if method != "Decide"
+    ] == ["Uql", "GetNodesByLabel"]
 
 
 @pytest.fixture
