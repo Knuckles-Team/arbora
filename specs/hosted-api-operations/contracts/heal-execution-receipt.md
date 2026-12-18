@@ -1,7 +1,6 @@
 # Seam: heal execution approval receipt
 
-Provider: medulla MEDULLA-DECISION-ENGINE-R704
-Provider: medulla MEDULLA-DECISION-ENGINE-R704.9
+Provider: medulla MEDULLA-DECISION-ENGINE-R704.4 (the playbook family is evaluate-only; the executor and its receipt spend are arbora's, no engine row serves heal execution)
 Consumer: arbora ARBORA-OPS-R070.1
 Consumer: arbora ARBORA-OPS-R070.2
 
@@ -15,7 +14,7 @@ An irreversible step (delete, prune, wipe, remove data or volumes, revoke, overw
 
 ## Authoritative types
 
-The receipt is the host's confirmation record (`ARBORA-OPS-R070`'s digest shape); the playbook and its test binding are `MEDULLA-DECISION-ENGINE-R704.1` and `MEDULLA-DECISION-ENGINE-R704.7`.
+The receipt is the host's confirmation record (`ARBORA-OPS-R070`'s digest shape); the playbook and its test binding are `MEDULLA-DECISION-ENGINE-R704.1` and `MEDULLA-DECISION-ENGINE-R704.6`.
 
 ## Test vectors
 

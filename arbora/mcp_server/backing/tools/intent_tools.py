@@ -727,7 +727,7 @@ async def _lakehouse_status(hints: dict[str, Any]) -> dict[str, Any]:
     # CDC-lag — CA-21's Debezium consumer (kafka_adapter.py) has no lag-
     # measurement function yet. Same ``getattr`` rationale as above.
     refusal = not_served(
-        "knowledge_graph.streams.kafka_adapter", "MEDULLA-UNIFIED-DATA-PLANE-R001"
+        "knowledge_graph.streams.kafka_adapter", "MEDULLA-UNIFIED-DATA-PLANE-R021"
     )
     out["cdc_lag"] = {"status": "error", "detail": type(refusal).__name__}
     return out
