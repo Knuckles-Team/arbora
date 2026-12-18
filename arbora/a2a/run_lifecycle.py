@@ -110,10 +110,8 @@ class RunLifecycle:
         """The tool subset the routing decision selected, read from the durable item."""
         from arbora import work_items
 
-        from .tool_subset import carrier_available, selected_tools_of
+        from .tool_subset import selected_tools_of
 
-        if not carrier_available():
-            return ()  # PIN-LAG: dispatch refused any selected subset at admission
         item = await asyncio.to_thread(work_items.get_work_item, work_engine, item_id)
         return selected_tools_of(item or {})
 
