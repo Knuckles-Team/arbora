@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 import pytest
 
 from arbora.api.domain.processes.run_plan import (
