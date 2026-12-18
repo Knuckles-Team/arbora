@@ -25,6 +25,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Effect, OpSpec
+from arbora.core.claims import claim_values
 
 READ_SCOPE = "loops:read"
 CONTROL_SCOPE = "loops:control"
@@ -67,7 +68,9 @@ class ScheduleResult(Params):
 
 def _body(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     if op_id in ("schedules.create", "schedules.update"):
-        return {key: value for key, value in params.items() if value is not None}
+        # The pipeline hands over frozen mappings; the wire takes plain data.
+        plain = claim_values(params)
+        return {key: value for key, value in plain.items() if value is not None}
     body: dict[str, Any] = {"name": params["name"]}
     if op_id == "schedules.runs":
         body["limit"] = params["limit"]
