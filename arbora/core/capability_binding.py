@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from arbora.core.capability_definitions import is_sensitive
+from arbora.fleet.admission_projection import Admission, admission
 
 __all__ = [
     "CAPABILITIES_KEY",
@@ -245,11 +246,22 @@ def _declared_entries(source: DeclarationSource, server: str) -> list[Binding | 
     return [_entry(server, raw) for raw in entries[:_MAX_ENTRIES]]
 
 
+def _admitted(declarations: DeclarationSource, connector: str) -> bool:
+    """Whether the connector is admitted, by the one projection every reader uses."""
+    return (
+        admission(
+            registered=True,
+            in_catalog=declarations.deployed_pack(connector) is not None,
+        )
+        is Admission.ADMITTED
+    )
+
+
 def declared_value(
     declarations: DeclarationSource | None, connector: str, key: str
 ) -> Any | None:
     """One top-level key of a connector's captured declaration, when it was admitted."""
-    if declarations is None or declarations.deployed_pack(connector) is None:
+    if declarations is None or not _admitted(declarations, connector):
         return None
     return (declarations.declaration_of(connector) or {}).get(key)
 
@@ -284,7 +296,7 @@ class CapabilityBinder:
         if source is None:
             return found, [], refused
         for server in sorted(source.connectors()):
-            admitted = source.deployed_pack(server) is not None
+            admitted = _admitted(source, server)
             for parsed in _declared_entries(source, server):
                 if isinstance(parsed, str):
                     refused.append({"server": server, "reason": parsed})

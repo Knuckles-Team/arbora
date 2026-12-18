@@ -67,6 +67,7 @@ import arbora.api.domain.fleet.catalog_reader as _catalog_reader
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
+from arbora.fleet.admission_projection import Admission, admission
 from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState
@@ -1331,8 +1332,22 @@ class MCPMultiplexer:
         catalog = self._fleet_catalog
         if catalog is None:
             return frozenset()
-        named = {s.registration.name for s in catalog.servers if s.registration}
-        return frozenset(named & set(self.load_catalog()))
+        mountable = set(self.load_catalog())
+        return frozenset(
+            server.registration.name
+            for server in catalog.servers
+            if server.registration is not None
+            and admission(
+                registered=True,
+                in_catalog=True,
+                # A disabled or removed server leaves the mountable set.
+                desired=(
+                    "enabled" if server.registration.name in mountable else "disabled"
+                ),
+                catalog=self._catalog_state.value,
+            )
+            is Admission.ADMITTED
+        )
 
     def _unadmitted_servers(self) -> list[str]:
         """Live registrations the last EG catalog read could not admit."""
