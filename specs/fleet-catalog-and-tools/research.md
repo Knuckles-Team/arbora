@@ -54,42 +54,50 @@ lane record outside this repository.
 ## Measurements
 
 The baseline measurement of the sibling measurement lane recorded per-phase p50, p95 and max
-over 30 samples per surface class, after 3 warm-up runs per class. Percentiles use linear
-interpolation between order statistics. The surface classes are named by capability: the
-headless browser driver, the screen dump capture, the video frame grab and the login shell.
-The source record lives outside this repository.
+over 30 samples per group. Percentiles are nearest-rank only: the ecosystem's one percentile
+method takes the value at rank `ceil(p/100 * N)` over the sorted samples and never uses
+linear interpolation. The surface classes are named by capability: the headless browser
+driver, the screen dump capture, the video frame grab and the login shell. The source record
+lives outside this repository and carries the revision note of the percentile fix.
 
 | Surface class | Phase | p50 ms | p95 ms | max ms |
 |---|---|---|---|---|
-| browser driver, accessibility-tree snapshot | observe | 12.6 | 15.0 | 17.0 |
-| browser driver, screenshot (1280x720 PNG) | observe | 83.2 | 89.5 | 98.0 |
-| browser driver, click on a state-changing control | act | 33.4 | 34.3 | 40.3 |
+| browser driver, accessibility-tree snapshot | observe | 12.5 | 15.0 | 17.0 |
+| browser driver, screenshot (1280x720 PNG) | observe | 83.2 | 91.8 | 98.0 |
+| browser driver, click on a state-changing control | act | 33.4 | 34.5 | 40.3 |
 | browser driver, read state region back | verify | 3.0 | 3.2 | 3.2 |
-| model route, observation to next-action call | decide | 6115.9 | 12003.5 | 12200.4 |
-| login shell, command spawn floor | act | 176.3 | 179.2 | 179.6 |
-| screen dump capture | observe | 89.1 | 93.7 | 106.0 |
-| video frame grab (single frame) | observe | 195.9 | 209.1 | 275.7 |
+| model route, observation to next-action call | decide | 6063.1 | 12055.7 | 12200.4 |
+| login shell, command spawn floor | act | 176.2 | 179.3 | 179.6 |
+| login shell, state file read back | observe | 181.3 | 185.2 | 185.3 |
+| login shell, state file write | act | 175.0 | 178.0 | 178.3 |
+| login shell, write effect check | verify | 175.3 | 178.8 | 180.6 |
+| screen dump capture | observe | 89.1 | 94.3 | 106.0 |
+| video frame grab (single frame) | observe | 195.9 | 209.4 | 275.7 |
 
 Observation payload facts from the same measurement: an accessibility-tree observation is
 293 tokens p50 on the reference fixture; a screenshot observation costs 882 image tokens at
 1280x720.
 
-The proposed numeric targets, each a multiple of the measured baseline (3x headroom on the
-surface phases, 1x no-regression on the decide phase):
+The proposed numeric targets follow the record's rule: each target is the stated multiple of
+the measured baseline (3x headroom on the surface phases, 1x no-regression on the decide
+phase), kept where it still covers its recomputed product and otherwise re-derived as the
+multiple rounded up to a clean value. One target was re-derived: the act p50 draft of 100 ms
+sat below its own 3x product of 100.2 ms and is now 105 ms, still under the 176.2 ms
+shell-spawn floor it replaces.
 
 | Phase | Target | Derivation |
 |---|---|---|
-| observe p50 | 270 ms | 3x slowest observe baseline p50 (89.1 ms), rounded up |
-| observe p95 | 300 ms | 3x slowest observe baseline p95 (93.7 ms), rounded up |
-| observe max | 320 ms | 3x slowest observe baseline max (106.0 ms), rounded up |
-| act p50 | 100 ms | 3x browser act baseline p50 (33.4 ms); stays under the 176.3 ms shell-spawn floor |
-| act p95 | 105 ms | 3x browser act baseline p95 (34.3 ms), rounded up |
-| act max | 125 ms | 3x browser act baseline max (40.3 ms), rounded up |
-| verify p50 | 10 ms | 3x browser verify baseline p50 (3.0 ms), rounded up |
-| verify p95 | 10 ms | 3x browser verify baseline p95 (3.2 ms), rounded up |
-| verify max | 10 ms | 3x browser verify baseline max (3.2 ms), rounded up |
-| decide p50 | 6200 ms | 1x baseline p50 (6115.9 ms), rounded up: the model call is the cost |
-| decide p95 | 12100 ms | 1x baseline p95 (12003.5 ms), rounded up: same no-regression ceiling |
+| observe p50 | 270 ms | 3x slowest observe baseline p50 (89.1 ms), kept |
+| observe p95 | 300 ms | 3x slowest observe baseline p95 (94.3 ms), kept |
+| observe max | 320 ms | 3x slowest observe baseline max (106.0 ms), kept |
+| act p50 | 105 ms | 3x browser act baseline p50 (33.4 ms, product 100.2 ms), re-derived to 105; stays under the 176.2 ms shell-spawn floor |
+| act p95 | 105 ms | 3x browser act baseline p95 (34.5 ms), kept |
+| act max | 125 ms | 3x browser act baseline max (40.3 ms), kept |
+| verify p50 | 10 ms | 3x browser verify baseline p50 (3.0 ms), kept |
+| verify p95 | 10 ms | 3x browser verify baseline p95 (3.2 ms), kept |
+| verify max | 10 ms | 3x browser verify baseline max (3.2 ms), kept |
+| decide p50 | 6200 ms | 1x baseline p50 (6063.1 ms), kept: the model call is the cost |
+| decide p95 | 12100 ms | 1x baseline p95 (12055.7 ms), kept: same no-regression ceiling |
 
 The measurement row `ARBORA-FLEET-R101.7` states the served caps; the bound test computes p50
 and p95 per phase and fails above the cap. The door forwards the observation payload
