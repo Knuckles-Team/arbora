@@ -484,3 +484,14 @@ Each test below is named by its requirement row, has no running implementation y
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
 | `ARBORA-IDENTITY-R030.3.1` | n/a: the route takes no input | ARBORA-IDENTITY-R030.3.1 | n/a: a static document | n/a: one response | n/a: a cacheable read | n/a: one small document | ARBORA-IDENTITY-R030.3.1 | ARBORA-IDENTITY-R030.3.1 |
+| `ARBORA-IDENTITY-R654.1` | n/a: the pipeline refuses invalid input first | ARBORA-IDENTITY-R019.8 | ARBORA-IDENTITY-R019.8 | ARBORA-IDENTITY-R019.8 | ARBORA-IDENTITY-R019.8 | ARBORA-IDENTITY-R019.8 | n/a: the filing rides the caller's verified session | n/a: the row adds no stored shape |
+| `ARBORA-IDENTITY-R654.2` | n/a: the pipeline refuses invalid input first | ARBORA-IDENTITY-R654.1 | n/a: one decision per approval id | n/a: dispatch starts only after the probe | n/a: a retry re-probes the same lease | ARBORA-IDENTITY-R019.8 | n/a: the consumed lease is the authority | n/a: the row adds no stored shape |
+| `ARBORA-IDENTITY-R654.3` | n/a: the pipeline refuses invalid input first | ARBORA-IDENTITY-R654.2 | n/a: one handler serves every door | ARBORA-IDENTITY-R654.1 | n/a: a retry re-enters the one handler | n/a: the row sets no timer | n/a: the doors already authenticate the caller | n/a: the row adds no stored shape |
+| `ARBORA-IDENTITY-R654.4` | n/a: the test drives valid calls only | ARBORA-IDENTITY-R654.3 | n/a: the count is per dispatch | n/a: the row changes no production code | n/a: the test reruns clean | n/a: the row sets no timer | n/a: the row adds no authority surface | n/a: the test-only row |
+
+## Row test entries
+
+- `ARBORA-IDENTITY-R654.1`: `tests/access/test_computer_use_approvals.py::test_a_held_target_action_files_one_control_lease` (planned): the hold files one `action.approval` lease, files no graph node, and the grant carries the target session, the tool and the request digest.
+- `ARBORA-IDENTITY-R654.2`: `tests/access/test_computer_use_approvals.py::test_only_a_consumed_unexpired_same_digest_lease_authorizes_dispatch` (planned): without the lease the call refuses `APPROVAL_REQUIRED` before target contact; with the lease the forwarded call carries the approval record.
+- `ARBORA-IDENTITY-R654.3`: `tests/access/test_computer_use_approvals.py::test_every_door_reaches_the_gate_through_one_handler` (planned): each door drives the same handler and the same gate probe.
+- `ARBORA-IDENTITY-R654.4`: `tests/access/test_computer_use_approvals.py::test_the_gate_probes_the_lease_store_once_per_dispatch` (planned): the count is one approval probe per dispatch and zero probes on an observation call.

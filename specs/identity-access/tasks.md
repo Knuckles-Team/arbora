@@ -356,3 +356,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T191 [US1] ARBORA-IDENTITY-R030.3.1 Publish protected-resource metadata for the operation API
 - [x] T192 [US1] ARBORA-IDENTITY-R004.1 Remove the exposure-acknowledgment escape; refuse every non-loopback bind with `test_bootstrap_has_no_exposure_acknowledgment_escape`.
 - [x] T193 [US1] ARBORA-IDENTITY-R029.4 Pass the caller's `session_ref` into the run lease at run start with `test_run_lease_carries_the_caller_session_ref`.
+- [ ] T194 [US1] ARBORA-IDENTITY-R654.1 A held target action files one control lease of the target session, the tool and the digest. Size: S, 1 PR, 2 hours.
+- [ ] T195 [US1] ARBORA-IDENTITY-R654.2 Dispatch proceeds only under a consumed, unexpired lease of the same request digest. Size: S, 1 PR, 2 hours.
+- [ ] T196 [US1] ARBORA-IDENTITY-R654.3 The approval gate attaches at the one fleet call handler for every door. Size: S, 1 PR, 2 hours.
+- [ ] T197 [US1] ARBORA-IDENTITY-R654.4 The hot-path proof counts one lease probe per dispatch. Size: S, 1 PR, 1 hour.
