@@ -350,3 +350,17 @@ def test_a_spec_outside_the_engines_forms_is_refused_before_the_engine(spec) -> 
 
     with pytest.raises(ValueError):
         schedule_spec(spec)
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.6")
+async def test_the_handler_refuses_a_spec_outside_the_engines_forms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    params = schedules.ScheduleWriteParams(
+        name="n", task_kind="agent_run", spec={"cron": "0 3 * * *"}
+    ).model_dump()
+    with pytest.raises(OperationRefused) as refused:
+        await schedules.handle_schedule(object(), params, OPS["schedules.create"])
+    assert refused.value.code == "INVALID_ARGUMENT"

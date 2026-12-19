@@ -174,7 +174,7 @@ async def handle_schedule(
             schedule_spec(params.get("spec"))
         except ValueError:
             # The engine takes only its tagged timing forms; refuse before it is asked.
-            raise OperationRefused("INVALID_SCHEDULE") from None
+            raise OperationRefused("INVALID_ARGUMENT") from None
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") == ROLE_TARGET
     ):
