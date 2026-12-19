@@ -190,3 +190,24 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         if module is not None and boots_a_full_stack(vars(module)):
             item.add_marker(pytest.mark.heavy_engine)
             item.add_marker(pytest.mark.xdist_group(HEAVY_ENGINE_GROUP))
+
+
+@pytest.fixture
+def linked_subjects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every verified subject is a linked engine user, as on a deployment with an IdP.
+
+    A run is refused ``PRINCIPAL_UNKNOWN`` when no IdP maps its subject to an engine
+    principal (ARBORA-IDENTITY-R026.9); a test that serves a whole app over a fake engine
+    names this fixture to stand in for the IdP and the identity broker.
+    """
+    from arbora.a2a.authority import WorkItemA2AAuthority
+    from tests.a2a._agent_run_delegation import LinkedPrincipals
+
+    original = WorkItemA2AAuthority.__init__
+
+    def init(self: WorkItemA2AAuthority, *args: object, **kwargs: object) -> None:
+        if kwargs.get("principals") is None:
+            kwargs["principals"] = LinkedPrincipals()
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(WorkItemA2AAuthority, "__init__", init)

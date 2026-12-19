@@ -327,9 +327,9 @@ async def test_role_target_refuses_absent_or_foreign_instance_with_no_schedule(
     ],
 )
 def test_a_spec_in_the_engines_externally_tagged_form_is_accepted(spec) -> None:
-    from arbora.api.ops.schedules import ScheduleWriteParams
+    from arbora.api.ops.schedules import schedule_spec
 
-    ScheduleWriteParams(name="n", task_kind="agent_run", spec=spec)
+    assert schedule_spec(spec) == spec
 
 
 @pytest.mark.spec("ARBORA-OPS-R022.2.6")
@@ -346,9 +346,7 @@ def test_a_spec_in_the_engines_externally_tagged_form_is_accepted(spec) -> None:
     ],
 )
 def test_a_spec_outside_the_engines_forms_is_refused_before_the_engine(spec) -> None:
-    from pydantic import ValidationError
+    from arbora.api.ops.schedules import schedule_spec
 
-    from arbora.api.ops.schedules import ScheduleWriteParams
-
-    with pytest.raises(ValidationError):
-        ScheduleWriteParams(name="n", task_kind="agent_run", spec=spec)
+    with pytest.raises(ValueError):
+        schedule_spec(spec)

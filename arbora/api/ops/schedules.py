@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
@@ -49,11 +49,13 @@ class ScheduleRefParams(Params):
 
 #: The engine's externally tagged schedule forms: each field is required unless listed
 #: as optional, and an unknown field is refused (``INVALID_SCHEDULE``).
-_SPEC_FORMS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    "interval": (frozenset({"every_ms"}), frozenset({"start_ms"})),
-    "cron": (frozenset(), frozenset({"minute", "hour"})),
-    "one_shot": (frozenset({"at_ms"}), frozenset()),
-}
+_SPEC_FORMS: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingProxyType(
+    {
+        "interval": (frozenset({"every_ms"}), frozenset({"start_ms"})),
+        "cron": (frozenset(), frozenset({"minute", "hour"})),
+        "one_shot": (frozenset({"at_ms"}), frozenset()),
+    }
+)
 
 
 def _form_refusal(kind: str, body: Any) -> str | None:
@@ -88,13 +90,6 @@ class ScheduleWriteParams(Params):
     name: str = _NAME
     task_kind: str = Field(min_length=1, max_length=128)
     spec: dict[str, Any] | str
-
-    @model_validator(mode="after")
-    def _engine_form(self) -> Any:
-        """The timing is the engine's own form; a role run names its instance instead."""
-        if self.task_kind != "roles.run":
-            schedule_spec(self.spec)
-        return self
 
     period_s: int | None = Field(default=None, ge=0)
     max_run_s: int | None = Field(default=None, ge=0)
@@ -172,6 +167,14 @@ async def handle_schedule(
 ) -> dict[str, Any]:
     """Send one schedule job op as the verified caller; the engine owns the answer."""
     engine_op = _ENGINE_OPS[op.id]
+    if op.id in ("schedules.create", "schedules.update") and (
+        params.get("task_kind") != ROLE_TARGET
+    ):
+        try:
+            schedule_spec(params.get("spec"))
+        except ValueError:
+            # The engine takes only its tagged timing forms; refuse before it is asked.
+            raise OperationRefused("INVALID_SCHEDULE") from None
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") == ROLE_TARGET
     ):

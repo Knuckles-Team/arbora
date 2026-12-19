@@ -301,6 +301,7 @@ def test_served_agents_run_executes_through_a2a_work_items_and_the_harness(
         "combined_oversize",
     ],
 )
+@pytest.mark.usefixtures("linked_subjects")
 def test_served_process_runs_an_agent_over_its_http_a2a_route(
     engine: FakeEngine, monkeypatch: pytest.MonkeyPatch, attachment_case: str
 ) -> None:
