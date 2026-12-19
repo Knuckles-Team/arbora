@@ -668,3 +668,7 @@ Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classe
 - `ARBORA-FLEET-R094.4` provides the first-try report that `PIPE-GATES-R107` reads. Contract: [contracts/first-try-report.md](contracts/first-try-report.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
+
+### Amendments
+
+2026-12-19: Added the rollup `ARBORA-FLEET-R101` (computer-use operations served through the one door) and its child rows `.1` to `.7`. This family owns the `fleet.call` classification (`ARBORA-FLEET-R015`, `ARBORA-FLEET-R015.6`) and the intent surface, so the serving slice of the owner-approved computer-use feature extends this family instead of creating a new family. The approval gate reuses the identity family rollup `ARBORA-IDENTITY-R654`; the measurement numbers derive from the baseline record stated in `research.md`.
