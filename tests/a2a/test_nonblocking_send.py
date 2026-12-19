@@ -14,6 +14,8 @@ from tests.a2a._route_support import bind_route_decision, bind_run_models
 from tests.a2a._support import streaming_model
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("linked_subjects")
+
 #: The TUI's A2A read timeout. A turn must not hold the request past it.
 CLIENT_READ_TIMEOUT_S = 30.0
 

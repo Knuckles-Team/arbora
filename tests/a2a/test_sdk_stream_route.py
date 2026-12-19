@@ -14,6 +14,8 @@ from tests.a2a.test_event_cursor_served import _frames, _headers, _rpc, _served
 from tests.a2a.test_sdk_app import _App, _Auth
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("linked_subjects")
+
 
 class _BodyApp(_App):
     """The SDK application: records the body it receives."""

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import time
 from functools import partial
@@ -129,6 +130,11 @@ class FakeEngine:
         self.events: list[dict[str, Any]] = []
         #: The engine KV store: (namespace, key) -> (value, version).
         self.kv: dict[tuple[str, str], tuple[bytes, int]] = {}
+
+    @contextlib.contextmanager
+    def use_verified_context(self, context: Any, **_kwargs: Any) -> Any:
+        """The real client binds these claims for the task; the fake keeps one engine."""
+        yield self
 
     async def _send(
         self,

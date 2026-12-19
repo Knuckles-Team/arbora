@@ -124,7 +124,7 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
     ports = HostPortsSlot()
     config = caches.tools.authority.config
     run_port = AgentRunPort(origins=origins, ports=ports, config=config)
-    from arbora.identity.broker_credential import identity_broker
+    from arbora.identity.ports import identity_broker
 
     a2a = build_a2a_service(
         identity_broker=identity_broker(

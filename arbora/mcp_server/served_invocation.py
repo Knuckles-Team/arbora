@@ -832,7 +832,7 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
-    from arbora.identity.broker_credential import (
+    from arbora.identity.ports import (
         check_identity_broker,
         identity_broker,
     )
