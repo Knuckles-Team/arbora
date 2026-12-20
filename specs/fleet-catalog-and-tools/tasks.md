@@ -641,3 +641,17 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.
 - [ ] T9108 [US1] ARBORA-FLEET-R133 Restore the three wire invariants the pin cutover removed as tests on the 3.3.6 path. Size: S, 1 PR, 4 hours.
 - [ ] T9109 [US1] ARBORA-FLEET-R134 Remove the pin-lag markers for capabilities the pinned engine serves. Size: S, 1 PR, 4 hours.
+- [ ] T318 [US1] ARBORA-FLEET-R099 Use cases are served as prompts, out of the box (rollup). Size: S, 1 PR, 2 hours.
+- [ ] T319 [US1] ARBORA-FLEET-R099.1 Each question is a prompt. Size: M, 1 PR, 4 hours.
+- [ ] T320 [US1] ARBORA-FLEET-R099.2 Native questions are enabled at first start. Size: S, 1 PR, 2 hours.
+- [ ] T321 [US1] ARBORA-FLEET-R099.3 Connector questions follow onboarding. Size: M, 1 PR, 4 hours.
+- [ ] T322 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
+- [ ] T323 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
+- [ ] T324 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
+- [ ] T325 [US1] ARBORA-FLEET-R101.1 The three transports serve computer-use calls through one invoke pipeline. Size: S, 1 PR, 2 hours.
+- [ ] T326 [US1] ARBORA-FLEET-R101.2 The served annotation decides the effect class at the door. Size: S, 1 PR, 2 hours.
+- [ ] T327 [US1] ARBORA-FLEET-R101.3 Target-changing dispatch passes the approval gate before target contact. Size: S, 1 PR, 2 hours.
+- [ ] T328 [US1] ARBORA-FLEET-R101.4 Connector refusals pass through the door unchanged. Size: S, 1 PR, 1 hour.
+- [ ] T329 [US1] ARBORA-FLEET-R101.5 The fleet call handler is the one attachment point for the gate. Size: S, 1 PR, 1 hour.
+- [ ] T330 [US1] ARBORA-FLEET-R101.6 The observation path adds no gate and no preview. Size: S, 1 PR, 1 hour.
+- [ ] T331 [US1] ARBORA-FLEET-R101.7 The bound test enforces the served phase caps. Size: M, 1 PR, 4 hours.
