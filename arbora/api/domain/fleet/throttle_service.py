@@ -482,6 +482,8 @@ class ModelCapacity:
     limit: int
     breaker: str
     group_slots: int
+    #: ``engine`` for the engine's answer, ``fallback`` when no decision applied.
+    source: str = "engine"
 
 
 class ModelCapacityGate:
@@ -526,7 +528,9 @@ def _count(value: object) -> int | None:
     return None
 
 
-_FALLBACK_MODEL = ModelCapacity(FALLBACK_MODEL_LIMIT, "closed", FALLBACK_MODEL_LIMIT)
+_FALLBACK_MODEL = ModelCapacity(
+    FALLBACK_MODEL_LIMIT, "closed", FALLBACK_MODEL_LIMIT, "fallback"
+)
 
 
 __all__ = [

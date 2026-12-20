@@ -27,6 +27,7 @@ from arbora.api.domain.fleet.throttle_service import (
     ThrottleRegistry,
 )
 from arbora.core.capacity_leases import held_amount
+from arbora.fleet.model_slots import ModelObservations, ModelSlots
 
 #: ``(method, params, tenant) -> engine result``.
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
@@ -236,6 +237,14 @@ def _section(raw: object) -> Mapping[str, Any]:
     return parsed if isinstance(parsed, Mapping) else {}
 
 
+def _observations_of(
+    bindings: Mapping[str, Any], clock_ms: Callable[[], int]
+) -> ModelObservations:
+    """The model call observations the host bound, else a fresh recorder."""
+    bound = bindings.get("model_observations")
+    return bound if bound is not None else ModelObservations(clock_ms)
+
+
 def with_capacity(
     bindings: Mapping[str, Any],
     send: Send,
@@ -262,14 +271,18 @@ def with_capacity(
     async def startup() -> None:
         runner.start()
 
+    model_gate = ModelCapacityGate(model_ask or _no_model_decision)
+    observations = _observations_of(bindings, clock)
     return (
         {
             **bindings,
+            "model_observations": observations,
+            "model_slots": ModelSlots(model_gate, observations),
             "throttle_registry": registry,
             "outcome_recorder": recorder,
             "partition_limiter": PartitionLimiter(registry),
             "capacity_runner": runner,
-            "model_capacity_gate": ModelCapacityGate(model_ask or _no_model_decision),
+            "model_capacity_gate": model_gate,
         },
         startup,
     )

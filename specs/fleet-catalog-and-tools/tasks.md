@@ -594,3 +594,13 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T323 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
 - [ ] T324 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
 - [ ] T325 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
+- [ ] T318 [US1] ARBORA-FLEET-R099 Use cases are served as prompts, out of the box (rollup). Size: S, 1 PR, 2 hours.
+- [ ] T319 [US1] ARBORA-FLEET-R099.1 Each question is a prompt. Size: M, 1 PR, 4 hours.
+- [ ] T320 [US1] ARBORA-FLEET-R099.2 Native questions are enabled at first start. Size: S, 1 PR, 2 hours.
+- [ ] T321 [US1] ARBORA-FLEET-R099.3 Connector questions follow onboarding. Size: M, 1 PR, 4 hours.
+- [ ] T322 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
+- [ ] T323 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
+- [ ] T324 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
+- [ ] T325 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
+- [ ] T326 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
+- [ ] T327 [US1] ARBORA-FLEET-R101 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
