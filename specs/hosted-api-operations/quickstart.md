@@ -7,6 +7,7 @@ Run the focused proofs from a clean checkout after `uv sync --extra test`.
 3. REST request authority: `uv run pytest tests/api/test_http_session_scope.py tests/api/test_http_projection.py`.
 4. Error envelope and refusal causes: `uv run pytest tests/api/test_errors.py tests/api/test_refusal_causes.py`.
 5. Ingest operations: `uv run pytest tests/api/test_ingest_ops.py tests/ingest/test_connector_sources.py`.
+6. Memory, as-of, contradiction and first-agent operations (planned): `uv run pytest tests/api/test_memory_intent_ops_served.py tests/api/test_contradiction_ops_served.py tests/api/test_onboard_first_agent_served.py`.
 
 Scenario for the served host: start `arbora` with the HTTP transport, call `find` for an operation with the typed client in `arbora.client`, then call it with a bearer token. `tests/api/test_client_http.py` runs that scenario in process against a loopback engine.
 

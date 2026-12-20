@@ -55,6 +55,8 @@ Decisions and rejected options.
 - Client consumer: the phone app reads these results tolerantly until types are published (`UNDERSTORY-DOOR-R001.2`). Its Activity tab polls two reads to find changes (`UNDERSTORY-SURFACES-R007`).
 - Activity: the tenant run-trace stream `fleet.city.activity` lives in `arbora/api/ops/activity.py:153` (`ARBORA-OPS-R916`). `arbora/api/ops/access_service.py:95` reads elevations. The task store is `arbora/a2a/service.py:353`.
 - Per-principal record: `arbora/api/ops/preferences.py:25` keeps one engine KV record per principal (`ARBORA-OPS-R024.7`, `ARBORA-OPS-R847`). Rows `ARBORA-OPS-R990.1` and `ARBORA-OPS-R990.2` reuse that pattern.
+- Memory and fact writes: `participant.turn.append` sends `MemoryRemember` in `arbora/api/ops/participants.py`; the generic `eg.*` pass-through reaches `SupersedeEdge`, `InvalidateEdge` and `UnifiedQuery` (`arbora/api/invoke/pipeline_services.py`); no intent-level wrapper exists. Rows `ARBORA-OPS-R897.9` and `ARBORA-OPS-R897.10`.
+- Onboarding: `ensure_tenant_graph` (`arbora/semantic_provisioning.py`), `fleet.servers.register`, `agents.library.create` and `agents.run` exist as separate operations; no operation joins them. Row `ARBORA-OPS-R898.9`.
 
 ## Assumptions
 
@@ -65,6 +67,7 @@ Decisions and rejected options.
 - A-5: Push subscriptions are records of one principal. Status: decided D-4. Decision: one engine KV record per principal, namespace `push_subscriptions`, as `ARBORA-OPS-R024.7` does for preferences. Arbora keeps no copy.
 - A-6: Every served operation reaches its handler only through `invoke`. Status: resolved-by-fact `arbora/api/invoke/pipeline.py:1157`. Decision: failure-mode authz cells cite `ARBORA-OPS-R009` for rows without their own authz rule.
 - A-7: Refusal codes come from the closed `ArboraErrorCode` set or the engine contract. Status: resolved-by-fact `arbora/api/errors.py:17`. Decision: a row names only codes in that set, in the engine contract, or already in its own text.
+- A-8: The engine rows `MEDULLA-DURABLE-KERNEL-R078.2` and `MEDULLA-DECISION-ENGINE-R700.8` land before rows `ARBORA-OPS-R897.9` and `ARBORA-OPS-R897.10` leave SPECIFIED. Status: decided D-11. Decision: the seams are in `contracts/as-of-time-unit.md` and `contracts/contradiction-review.md`.
 
 ## Gap sweep
 
@@ -78,6 +81,7 @@ Decisions and rejected options.
 - deploy: ARBORA-OPS-R004
 - non-goals: n/a: viewers, per-question operations and policy tables stay out, as constitution article R-I says
 - Rows `ARBORA-OPS-R989` to `ARBORA-OPS-R990.3`: crud ARBORA-OPS-R990.1; consumers ARBORA-OPS-R989.3; config ARBORA-OPS-R990.3; observability ARBORA-OPS-R990.3; security-privacy ARBORA-OPS-R990.1; performance ARBORA-OPS-R990; deploy ARBORA-OPS-R990.3.
+- Rows `ARBORA-OPS-R897.9`, `ARBORA-OPS-R897.10` and `ARBORA-OPS-R898.9`: crud ARBORA-OPS-R897.9; consumers ARBORA-OPS-R898.9; config n/a: the operations add no setting; observability ARBORA-OPS-R897.9; security-privacy ARBORA-OPS-R897.10; performance ARBORA-OPS-R897.9; deploy n/a: no deployment change; docs ARBORA-OPS-R898.9.
 
 ## Contradictions
 
@@ -95,6 +99,7 @@ Decisions and rejected options.
 - cross-repo-index: C-12 rows `ARBORA-OPS-R039` and `ARBORA-OPS-R041` name replaced IDs `MERISTEM-BOUNDARY-R001.2` and `MERISTEM-BOUNDARY-R001.7`. Resolution: decided D-9
 - constitution: none found; every row serves through the registry and the one `invoke` chokepoint (article R-I)
 - ecosystem-boundaries: none found; arbora owns the served envelope and the engine keeps every record
+- same-repo: C-13 `ARBORA-OPS-R897` says arbora decides nothing about memory, and the new rows add intent wrappers. Resolution: resolved ARBORA-OPS-R897.9, since the wrappers forward to the engine and add no rule.
 
 ## Decisions
 
@@ -108,6 +113,9 @@ Decisions and rejected options.
 - D-8: A row that refuses only an outage or identity code writes `Refuses: none.` and names the code in its outcome or failure-mode cells.
 - D-9: Historical trace IDs stay as provenance. The rows bind no seam to them, so no contract needs them.
 - D-10: A row may name an engine refusal code that `ENGINE_ERRORS` does not yet list. The owning change registers the code before the row is built.
+- D-11: The memory and fact operations are intent-level wrappers over existing engine methods and add no engine method; `query.as_of` wraps the `AS OF` stage so a caller never writes the stage or the time unit. The operations take the graph from the verified session and have no `graph` param.
+- D-12: `contradiction.resolve` is `Confirm.NONE` because it closes an interval and deletes nothing, so history stays readable `AS OF`; `fact.supersede` and `fact.invalidate` keep `Confirm.PLAN` because a caller names the edge directly.
+- D-13: `onboard.first_agent` composes four registered operations and adds no engine method, so each step passes the door's admission and audit.
 
 ## Alternatives
 
@@ -115,6 +123,10 @@ Decisions and rejected options.
 - A new `tasks.*` operation family with typed results. Rejected: the existing task operations already serve the record. Typing their results breaks no reader.
 - A stored activity log appended on every change. Rejected: both sources are already recorded, so a second log would be a copy.
 - An engine-owned push subscription table. Rejected: the per-principal KV record already serves this shape (`ARBORA-OPS-R024.7`).
+- A specialist memory engine resolves a contradiction inside its ingest call, with a model picking the edges to invalidate and the facts closed by timestamp. Rejected: we keep detection and ranking in the engine and serve the review, where a reviewer or an agent decides through `contradiction.resolve` and the decision can be an abstain. Targets: a resolve is one engine batch, so p95 <= 120 ms per call at the door bounds the engine batch (<= 25 ms by the provider row) plus the door.
+- A bespoke operation for each memory question. Rejected: five intent operations over existing methods cover recall, remember, supersede, invalidate and as-of, and the six intent tools already route them.
+- A hosted onboarding wizard that holds its own state. Rejected: one operation over four registered operations keeps one audit path and one receipt record.
+- Tighter as-of numbers than the engine time of 60 ms for a 10^5-edge neighbourhood plus a door overhead of 15 ms. Rejected: no measurement supports them, and a measurement on this platform replaces the starting default.
 
 ## Row and code differences
 
@@ -186,6 +198,7 @@ The readiness clauses follow the code. These rows state behaviour that differs f
 - R-11: R022.2.5 said an unknown loop refuses NOT_FOUND. The pause runs `AnalyticsJob.SchedulePause`, which answers SCHEDULE_NOT_FOUND. The clause now names it. Closed by: ARBORA-OPS-R022.2.5
 - R-12: R847 listed UNKNOWN_OP, but registry composition never refuses with it. The pipeline raises it only when a caller names an unknown operation. The clause now says `Refuses: none.` Closed by: ARBORA-OPS-R847
 - R-13: some Refuses codes appear only in their row and not in `ENGINE_ERRORS`, for example PROMOTION_NO_BASELINE (R860.4), REFERENCE_UNRESOLVED (R951) and EVAL_RUN_NOT_CLEAN_ROOM (R955). `_engine_error` fails closed on an unknown engine code, so today these surface as a contract error. Closed by: decided D-10
+- R-14: rows `ARBORA-OPS-R897.9`, `ARBORA-OPS-R897.10` and `ARBORA-OPS-R898.9` need an author-independent read against the implementation-ready table before landing. Closed by: ARBORA-OPS-R897.9
 
 ## Observer events: the served operation id (rows R960.1, R960.12, R975, R976)
 
