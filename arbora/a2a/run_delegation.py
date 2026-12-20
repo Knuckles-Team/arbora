@@ -14,8 +14,8 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 
 from __future__ import annotations
 
-from contextvars import ContextVar
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
