@@ -117,9 +117,9 @@ def test_no_agent_utilities_reference_remains() -> None:
 @pytest.mark.spec("ARBORA-HOST-R040.1")
 def test_pins_match_the_adopted_releases() -> None:
     dependencies = _dependencies()
-    assert "meristem>=6.0.0,<7.0.0" in dependencies
+    assert "meristem>=6.1.2,<7.0.0" in dependencies
     sdk = [d for d in dependencies if d.startswith("scion-sdk")]
     assert len(sdk) == 1
-    assert sdk[0].startswith("scion-sdk[a2a,mcp]>=0.15")
+    assert sdk[0].startswith("scion-sdk[a2a,mcp]>=0.18")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
     assert 'name = "meristem"\nversion = "6.' in lock

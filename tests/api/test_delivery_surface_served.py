@@ -35,6 +35,7 @@ from tests.development.test_scm_intake_served import (
     SOURCES,
     MemoryReplay,
     _post,
+    identity_and_grants,
 )
 from tests.test_served_operation_api import served  # noqa: F401
 
@@ -96,7 +97,11 @@ def test_delivery_runs_from_slice_to_merge_over_mcp(
 
     route_methods(
         engine.client,
-        {"DeliveryOpen": open_delivery, "DeliveryFeedback": feedback},
+        {
+            "DeliveryOpen": open_delivery,
+            "DeliveryFeedback": feedback,
+            **identity_and_grants(),
+        },
         monkeypatch,
         {"fixture-verified": person("one", extra_scopes=("lifecycle:write",))},
     )

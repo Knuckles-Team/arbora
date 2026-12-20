@@ -141,15 +141,3 @@ def test_unknown_provider_and_malformed_callback_are_refused_alike(
         == 401
     )
     assert world.engine.calls == []
-
-
-@pytest.mark.pin_lag
-@pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
-def test_pinned_release_without_login_state_answers_unavailable(
-    lagged: SimpleNamespace,
-) -> None:
-    status, _, body = get(lagged, OIDC_LOGIN, {"provider": "corp"})
-    assert status == 503 and b"IdentityOpTokenRegisterLoginState" in body
-    status, _, body = get(lagged, OIDC_CALLBACK, {"state": "corp.x", "code": "c"})
-    assert status == 503 and b"UNAVAILABLE" in body
-    assert lagged.engine.calls == [] and not lagged.engine.logins

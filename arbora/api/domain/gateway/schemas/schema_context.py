@@ -2,7 +2,7 @@
 (ARBORA-DATA-MARKET-R005, ``specs/data-and-market-projections``).
 
 GDM-02 (``specs/data-and-market-projections/tasks.md``): these models and
-``arbora.gateway.schema_context_service`` are the typed prerequisite for
+the served `schema.context` operation are the typed prerequisite for
 GDM-03's ``POST /graph/schema/context`` REST route
 (``arbora.gateway.schema_context_api``). A ``graph_schema`` MCP action is
 not yet wired; this module does not touch ``arbora.mcp_server.runtime``.

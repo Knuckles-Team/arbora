@@ -3,9 +3,10 @@ name: arbora-development
 domain: development
 skill_type: skill
 description: >-
-  Develop a feature in any Arbora ecosystem repository from public GitHub
-  checkouts. Use when choosing the owner of any Arbora ecosystem spec,
-  preparing an isolated source and test environment, or proving its deliverable.
+  Entry for changing any Arbora ecosystem repository: pick the owner, follow
+  the spec flow, then load that repository's own development skill. Use before
+  writing code or a spec in any project repository. Not for using Arbora (see
+  using-arbora) and not for one repository's internals (load its skill).
 license: MIT
 tags: [arbora, development, public-contribution, specs]
 metadata:
@@ -27,6 +28,27 @@ acceptance criteria for a contributor with only public GitHub access. Include
 local contracts or public links to a related repository's `specs/<id>/` when a
 change crosses boundaries. Do not require a private ledger, unpublished draft,
 operator inventory, internal URL, or live deployment to interpret a spec.
+
+## Project development skills
+
+After routing, load the owner's skill: it holds that repository's setup, tests,
+gates, layout and usual mistakes. `find(intent="<repository> development")`
+lists it when the package is installed; otherwise clone the repository, where
+the skill sits under its `skills/` folder.
+
+| Repository | Skill | Owns |
+|---|---|---|
+| arbora | `arbora-repository-development` | the one door, served operations, harness plugins |
+| medulla | `medulla-development` | the engine, records, query, decisions |
+| meristem | `meristem-development` | the in-run harness |
+| scion-sdk | `scion-sdk-development` | connector contracts and transports |
+| axil | `axil-development` | the desktop cockpit |
+| arbora-city | `arbora-city-development` | the city engine and its asset kit |
+| repository-manager | `repository-manager-development` | repository and release tooling |
+| tuig | `tuig-development` | the terminal interface |
+| overstory | `overstory-development` | the web interface |
+| understory | `understory-development` | the phone app |
+| pipelines | `pipelines-development` | gates, release rules, the spec standard |
 
 ## Delivery contract
 

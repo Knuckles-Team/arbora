@@ -187,7 +187,7 @@ def test_native_commit_port_sends_snapshot_without_addition(monkeypatch):
 
     sent = []
     namespace = SimpleNamespace(
-        commit_result=lambda **kwargs: sent.append(kwargs) or {"status": "failed"}
+        commit_result=lambda **kwargs: sent.append(kwargs) or {"outcome": "failed"}
     )
     monkeypatch.setattr(work_items, "_session", lambda: SESSION)
     completion = {"schema_version": 1, "run_id": "run", "usage": COUNTS}
@@ -202,7 +202,8 @@ def test_native_commit_port_sends_snapshot_without_addition(monkeypatch):
         == "committed"
     )
     assert len(sent) == 1
-    assert sent[0]["run_completion"] == completion
+    # The typed request model fills the empty timings list.
+    assert sent[0]["run_completion"] == {**completion, "timings": []}
     assert sent[0]["result_ref"] is None
     assert sent[0]["fencing_token"] == CLAIM["fencing_token"]
 

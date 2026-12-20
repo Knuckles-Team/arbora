@@ -25,7 +25,7 @@ from arbora.api.domain.finance.delegation import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_write_op
-from arbora.api.registry import Confirm, OpSpec
+from arbora.api.registry import Confirm, Effect, OpSpec
 
 SCOPE = "finance:track"
 SCHEDULER_BINDING = "finance_scheduler_principal"
@@ -65,10 +65,13 @@ def _owner(context: Any) -> str:
 
 
 async def _rbac_admin(context: Any, op: Mapping[str, Any], model: str) -> None:
-    from arbora.api.ops.pin_guards import send_main
+    from arbora.api.ops.engine_calls import engine_send
 
-    await send_main(
-        context, "RbacAdmin", {"op": dict(op)}, idempotent=True, models=(model,)
+    await engine_send(
+        context,
+        "RbacAdmin",
+        {"op": dict(op)},
+        idempotent=True,
     )
 
 
@@ -132,6 +135,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DelegationResult,
             handler="arbora.api.ops.finance_delegation.handle_delegation_revoke",
             scope=SCOPE,
+            effect=Effect.DESTRUCTIVE,
             confirm=Confirm.PLAN,
         ),
     )

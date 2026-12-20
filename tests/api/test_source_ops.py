@@ -501,10 +501,8 @@ EDIT = {
 def _edit_context(monkeypatch: pytest.MonkeyPatch, reader: FakeReader, **answers: Any):
     import medulla.generated as generated
 
-    from arbora.pin_lag import medulla as pin_lag
     from tests.api._lane_double import EngineDouble, context
 
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",
@@ -568,19 +566,6 @@ def test_edit_symbol_admitted_and_refusals_pass_through(monkeypatch):
         with pytest.raises(EngineRefusal) as engine_refused:
             asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))
         assert engine_refused.value.code == code
-
-
-@pytest.mark.spec("ARBORA-OPS-R848.4")
-def test_edit_symbol_on_a_pin_without_the_method_refuses_unavailable(monkeypatch):
-    from tests.api._lane_double import EngineDouble, context
-
-    client = EngineDouble(SubmitSymbolEdit={})
-    ctx = context(client, monkeypatch, services={"source_reader": FakeReader()})
-    with pytest.raises(Exception) as refused:
-        asyncio.run(source_ops.handle_source_edit_symbol(ctx, EDIT, None))
-    assert getattr(refused.value, "code", "") == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "SubmitSymbolEdit"
-    assert client.sent == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R848")

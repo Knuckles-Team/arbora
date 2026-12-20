@@ -22,11 +22,12 @@ from arbora.api.domain.a2a.models import (
     A2ATaskState,
     A2ATextPart,
 )
-from arbora.core.a2a_errors import A2AIdempotencyConflict
+from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
 from arbora.core.settings import RuntimeConfig
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 
+from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
 from .run_lifecycle import (
     _MAX_OUTPUT_CHARS,
@@ -40,7 +41,6 @@ from .task_projection import (
     _digest,
     _ReplyUnavailable,
 )
-from .tool_subset import require_carrier as require_tool_subset_carrier
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +200,7 @@ class WorkItemA2AAuthority:
         hosted_invocation: Any = None,
         events: Any = None,
         delegations: Any = None,
+        principals: Any = None,
         delegation_reader: Any = None,
         clock: Callable[[], float] = time.time,
         held_output_refs: Callable[[str, Any], Any] | None = None,
@@ -225,6 +226,9 @@ class WorkItemA2AAuthority:
         #: Records the run's ``agent_run`` delegation at admission
         #: (``ARBORA-A2A-R001.2.2``); ``None`` admits a run without one.
         self.delegations = delegations
+        #: Resolves a verified caller to its engine principal id
+        #: (``ARBORA-IDENTITY-R026.9``); ``None`` means no IdP is configured and a run is refused.
+        self.principals = principals
         #: Reads a delegation by id so a reclaimed run proves its owner
         #: (``ARBORA-A2A-R001.2.2``); ``None`` refuses every reclaim.
         self.delegation_reader = delegation_reader
@@ -236,6 +240,9 @@ class WorkItemA2AAuthority:
         self.push: Any = None
         #: The provisioning service (ARBORA-FLEET-R024.6, R027.3); ``None`` provisions nothing.
         self.provisioning: Any = None
+        #: Reads the admitting connector's served system prompt for a delegated run
+        #: (ARBORA-FLEET-R040.4); ``None`` keeps the host default instructions.
+        self.connector_prompt: Any = None
         self._executor = executor
         self._origins = origins
         # Runs admitted by a non-blocking send (ARBORA-A2A-R001.6). The set
@@ -259,6 +266,7 @@ class WorkItemA2AAuthority:
             outputs=self.outputs,
             push=lambda: self.push,
             task_plan_config=lambda: self.task_plan_config,
+            connector_prompt=lambda: self.connector_prompt,
         )
         self.projection = TaskProjection(
             work_item_id=lambda *a, **k: self._work_item_id(*a, **k),
@@ -540,32 +548,39 @@ class WorkItemA2AAuthority:
         """
         if self.delegations is None:
             return metadata
-        from arbora import work_items
-        from arbora.api.ops.pin_guards import refusal
-        from arbora.pin_lag.medulla import PinLagUnavailable
+        from arbora.security.anonymous import admitted_actor
 
-        from .run_delegation import DELEGATION_KEY, run_delegation_id
+        if admitted_actor(session.actor):
+            # The no-auth sandbox holds no engine principal: no delegation at all.
+            return metadata
+        if self.principals is None:
+            # No IdP is configured, so the verified subject maps to no engine principal.
+            raise A2ADelegationUnavailable(PRINCIPAL_UNKNOWN)
+
+        from arbora import work_items
+
+        from .run_delegation import DELEGATION_KEY, owner_ref_of, run_delegation_id
 
         existing = await asyncio.to_thread(
             work_items.get_work_item, work_engine, self._work_item_id(task_id)
         )
+        principal = await self.principals.resolve(session)
         if existing is None:
-            from arbora.core.agent_names import preloaded_agent_tools
-
-            try:
-                await self.delegations.record(
-                    tenant=session.tenant,
-                    principal=str(session.actor.actor_id),
-                    task_id=task_id,
-                    run_id=task_id,
-                    operations=(
-                        f"agent:{agent_name}",
-                        *(preloaded_agent_tools(agent_name) or ()),
-                    ),
-                )
-            except PinLagUnavailable as missing:
-                raise refusal(missing) from missing
-        return {**metadata, DELEGATION_KEY: run_delegation_id(task_id)}
+            await self.delegations.record(
+                tenant=session.tenant,
+                principal=principal,
+                task_id=task_id,
+                run_id=task_id,
+                # The engine compares a delegation's operations with the scopes the
+                # delegator holds, so they are those scopes, never operation ids.
+                operations=tuple(sorted(session.scopes)),
+                acting_as=acting_context(session, principal),
+            )
+        return {
+            **metadata,
+            DELEGATION_KEY: run_delegation_id(task_id),
+            "a2a_principal_ref": owner_ref_of(session.tenant, principal),
+        }
 
     async def owned_item(self, task_id: str) -> dict[str, Any] | None:
         """The caller's own task record, or ``None`` for an absent or foreign task."""
@@ -881,9 +896,6 @@ class WorkItemA2AAuthority:
         media: dict[str, Any] | None = None,
         harness: Any = None,
     ) -> A2ATask:
-        # Refuse before durable admission unless the harness carries and enforces
-        # the subset at execution time (ARBORA-A2A-R002.1, R002.2.1).
-        require_tool_subset_carrier(decision.selected_tools)
         session = self._session("kg:write")
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)

@@ -24,7 +24,6 @@ from arbora.api.ops.meetings import (
     run_summary,
 )
 from arbora.api.registry import OpSpec, Verb
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 
 class MeetingSummarizeParams(MeetingSummaryRunParams):
@@ -34,11 +33,9 @@ class MeetingSummarizeParams(MeetingSummaryRunParams):
 
 
 def _require_finalized(held: str, current: str) -> None:
-    """The SDK check that a summary names the engine's current seal (pin-lag guarded)."""
-    try:
-        from scion_sdk.meeting.client import require_finalized
-    except ImportError as error:
-        raise PinLagUnavailable("scion_sdk.meeting") from error
+    """The SDK check that a summary names the engine's current seal."""
+    from scion_sdk.meeting.client import require_finalized
+
     try:
         # The SDK reads only ``.receipt.finalization_digest`` and ``.finalization_digest``,
         # so the two shapes are duck-typed rather than built as full SDK models.
@@ -56,20 +53,13 @@ async def handle_meeting_summarize(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Finalization first, then admission, then one provider run and one commit."""
-    from arbora.api.ops.pin_guards import refusal
-
     finals = bound_service(
         context, "meeting_final", reason="meeting finalization reader is not composed"
     )
     current = await finals.get_final(
         request=context, tenant=context.caller.tenant, meeting_id=params["meeting_id"]
     )
-    try:
-        _require_finalized(
-            params["finalization_digest"], current["finalization_digest"]
-        )
-    except PinLagUnavailable as error:
-        raise refusal(error) from error
+    _require_finalized(params["finalization_digest"], current["finalization_digest"])
     admission = await admit_provider(context, params)
     return await run_summary(context, params, admission)
 

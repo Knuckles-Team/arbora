@@ -19,7 +19,7 @@ from arbora.api.domain.fleet.catalog_reader import (
     ServerRegistration,
 )
 from arbora.fleet.multiplexer import MCPMultiplexer
-from arbora.fleet.session_notifications import SessionCatalogNotifications
+from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState
 
 CONTEXT = ReadContext(
@@ -148,14 +148,14 @@ def test_retired_reconciliation_symbols_are_absent() -> None:
 
 
 def test_session_notification_state_is_ephemeral_and_acknowledged() -> None:
-    notifications = SessionCatalogNotifications()
+    notifications = ListChangeLedger()
 
-    notifications.queue(["session-a", "session-b"])
-    generation = notifications.pending_generation("session-a")
+    notifications.changed(["session-a", "session-b"])
+    generation = notifications.owed_generation("session-a")
 
     assert generation == 1
-    assert notifications.pending_generation("session-b") == generation
-    notifications.acknowledge("session-a", generation)
+    assert notifications.owed_generation("session-b") == generation
+    notifications.delivered("session-a", generation)
     assert not notifications.has_pending("session-a")
     assert notifications.has_pending("session-b")
     notifications.clear()

@@ -14,6 +14,8 @@ from arbora.mcp_server import runtime as mcp_runtime
 from tests.a2a._route_support import bind_route_decision, bind_run_models
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("linked_subjects")
+
 _TOKENS = {"fixture-verified": "tenant:one", "fixture-foreign": "tenant:two"}
 
 

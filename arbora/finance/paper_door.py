@@ -35,8 +35,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 __all__ = ["LatePaperDoor"]
 
 PAPER_OP = "orders.paper_submit"
-QUOTE_TOOL = "emerald_market_data"
-QUOTE_SOURCE = "emerald-exchange:emerald_market_data.quote"
 
 
 def _price(quote: Mapping[str, Any]) -> Decimal:
@@ -99,13 +97,14 @@ class LatePaperDoor:
         self, context: Any, params: dict[str, Any]
     ) -> dict[str, str] | None:
         """Replace a ``notional`` by the quantity it buys at the quote read now."""
-        from arbora.api.ops.finance import venue_call
+        from arbora.api.domain.finance.venue_capabilities import MARKET_DATA
+        from arbora.api.ops.finance import venue_call_bound
 
         if "notional" not in params:
             return None
         notional = Decimal(str(params.pop("notional")))
-        quote = await venue_call(
-            context, QUOTE_TOOL, {"action": "quote", "symbol": params["symbol"]}
+        binding, quote = await venue_call_bound(
+            context, MARKET_DATA, {"symbol": params["symbol"]}
         )
         price = _price(quote)
         try:
@@ -116,5 +115,8 @@ class LatePaperDoor:
             ) from error
         params["qty"] = float(quantity)
         return price_reference(
-            QUOTE_SOURCE, params["symbol"], price, self._clock().isoformat()
+            f"{binding.server}:{binding.tool}.quote",
+            params["symbol"],
+            price,
+            self._clock().isoformat(),
         )

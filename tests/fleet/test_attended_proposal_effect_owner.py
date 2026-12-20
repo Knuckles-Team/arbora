@@ -39,6 +39,7 @@ from tests.browser_control.test_browser_proposals import (
     _request,
     _response,
 )
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool
 
 _ORIGINS = RunOriginRegistry()
@@ -115,7 +116,7 @@ class EffectWorkItems:
         assert request["worker_id"] == row["worker"]
         assert request["lease_epoch"] == request["fencing_token"] == 1
         row["status"] = request["outcome"]
-        return {"status": row["status"]}
+        return {"outcome": row["status"]}
 
 
 class EffectAudit:
@@ -144,6 +145,9 @@ class EffectAudit:
 
 
 class EffectClient(FakeClient):
+    #: The process session of these tests is the browser user.
+    service_principal = "browser-user"
+
     def __init__(self) -> None:
         super().__init__()
         self.effect_items = EffectWorkItems()
@@ -178,7 +182,10 @@ def _composed_authority(
         graph=session.graph,
         process_session=lambda: session,
         action_policies=ActionPolicies(),
-        bindings={"browser_control": partial(dispatch_browser_operation, _BROWSER)},
+        bindings={
+            "browser_control": partial(dispatch_browser_operation, _BROWSER),
+            "task_plan_schema_pins": SchemaPins(),
+        },
         fleet_effect=refused_fleet_effect,
     )
     return session, client, invocation.services

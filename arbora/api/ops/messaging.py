@@ -15,25 +15,26 @@ to the configured default channel:
 
 from __future__ import annotations
 
-import json
 import logging
+import time
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
+import msgpack
 from pydantic import BaseModel, ConfigDict, Field
 
-from arbora.api.domain.fleet.fleet_tool_call import call_fleet_tool
+from arbora.api.domain.fleet.fleet_tool_call import call_capability
 from arbora.api.ops._common import Params, build_read_op, build_write_op
+from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import AuditClass, Composite, Effect, HttpShape, OpSpec, Verb
 from arbora.core.environment import read_env
 from arbora.messaging.alert_intake import emit_alerts, extract_alert_text
 
 logger = logging.getLogger(__name__)
 
-#: The fleet server and tool that post a Mattermost message.
-MATTERMOST_SERVER_SETTING = "MESSAGING_MATTERMOST_FLEET_SERVER"
-MATTERMOST_TOOL_SETTING = "MESSAGING_MATTERMOST_FLEET_TOOL"
+#: The capability whose provider posts a Mattermost message (ARBORA-FLEET-R121).
+MATTERMOST_POST_CAPABILITY = "messaging.post.mattermost"
 _MAX_TEXT = 4_000
 _MAX_ALERTS = 100
 
@@ -98,17 +99,13 @@ def _accept_alert(context: Any, params: Mapping[str, Any]) -> str:
 
 
 async def _post_to_mattermost(context: Any, channel: str, text: str) -> str:
-    """Post through the fleet's mattermost connector under the caller's authority."""
+    """Post through the fleet's provider of the Mattermost post capability, as the caller."""
     gateway = context.services.get("fleet_gateway")
     if gateway is None:
         raise _refused("UNAVAILABLE", "fleet gateway is not bound")
-    server = str(read_env(MATTERMOST_SERVER_SETTING, "mattermost-mcp"))
-    tool = str(read_env(MATTERMOST_TOOL_SETTING, "mattermost_mcp_posts"))
-    arguments = {
-        "action": "create_post",
-        "params_json": json.dumps({"channel_id": channel, "message": text}),
-    }
-    result = await call_fleet_tool(context, server, tool, arguments)
+    _binding, result = await call_capability(
+        context, MATTERMOST_POST_CAPABILITY, {"channel": channel, "text": text}
+    )
     if isinstance(result, Mapping) and (result.get("error") or result.get("isError")):
         raise _refused("UPSTREAM_FAILED", "the mattermost connector refused the post")
     post_id = result.get("id", "") if isinstance(result, Mapping) else ""
@@ -160,7 +157,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "webhook.memory.subscribe": "medulla:KvCas",
         "webhook.memory.unsubscribe": "medulla:KvDelete",
-        "messaging.inbox.send": "medulla:TopicAppend",
+        "messaging.inbox.send": "medulla:StreamPublish",
     }
 )
 
@@ -259,7 +256,7 @@ def _inbox_topic(tenant: str, session_id: str) -> str:
 
 async def _session_props(context: Any, session_id: str) -> Mapping[str, Any] | None:
     """The ``ClientSession`` node of the caller's tenant, or ``None``."""
-    from arbora.api.ops.engine_calls import decode, engine_send
+    from arbora.api.ops.engine_calls import decode
     from arbora.api.ops.workstreams import workstream_props as props
     from arbora.identity.client_session import session_node_id
 
@@ -289,7 +286,6 @@ async def handle_inbox_send(
     answers ``INBOX_SEND_DENIED``. Either refusal enqueues nothing.
     """
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import send_main
 
     caller = context.caller
     recipient = await _session_props(context, params["recipient_session_id"])
@@ -298,17 +294,21 @@ async def handle_inbox_send(
     own = str(recipient.get("principal")) == str(caller.principal)
     if not own and "identity:admin" not in caller.effective_scopes:
         raise OperationRefused("INBOX_SEND_DENIED")
-    answer = await send_main(
+    stream = _inbox_topic(str(caller.tenant), params["recipient_session_id"])
+    await engine_send(context, "StreamDeclare", {"stream": stream}, idempotent=True)
+    offset = await engine_send(
         context,
-        "TopicAppend",
+        "StreamPublish",
         {
-            "topic": _inbox_topic(str(caller.tenant), params["recipient_session_id"]),
-            "payload": params["body"],
-            "sender": str(caller.principal),
+            "stream": stream,
+            "payload": msgpack.packb(
+                {"sender": str(caller.principal), "body": params["body"]}
+            ),
+            "now_ms": _now_ms(context),
         },
         idempotent=True,
     )
-    delivery = dict(answer) if isinstance(answer, Mapping) else {}
+    delivery = {"offset": offset}
     await _audit_inbox(
         context,
         {
@@ -328,20 +328,35 @@ async def handle_inbox_read(
 ) -> dict[str, Any]:
     """Read only the caller's own inbox; a foreign session answers as absent."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import send_main
 
     caller = context.caller
     session = await _session_props(context, params["session_id"])
     if session is None or str(session.get("principal")) != str(caller.principal):
         raise OperationRefused("INBOX_RECIPIENT_UNKNOWN")
-    request: dict[str, Any] = {
-        "topic": _inbox_topic(str(caller.tenant), params["session_id"]),
-        "limit": int(params.get("limit", 50)),
-    }
-    if params.get("cursor"):
-        request["cursor"] = params["cursor"]
-    answer = await send_main(context, "TopicRead", request)
-    return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
+    rows = await engine_send(
+        context,
+        "StreamRead",
+        {
+            "stream": _inbox_topic(str(caller.tenant), params["session_id"]),
+            "from_offset": int(params.get("cursor") or 0),
+            "max": int(params.get("limit", 50)),
+        },
+    )
+    messages = [_inbox_message(row) for row in rows or ()]
+    next_cursor = str(messages[-1]["offset"] + 1) if messages else params.get("cursor")
+    return {"value": {"messages": messages, "cursor": next_cursor}}
+
+
+def _inbox_message(row: Any) -> dict[str, Any]:
+    """One ``(offset, payload)`` stream entry as the message it carries."""
+    offset, payload = row
+    body = msgpack.unpackb(bytes(payload), raw=False)
+    return {"offset": int(offset), "sender": body["sender"], "body": body["body"]}
+
+
+def _now_ms(context: Any) -> int:
+    clock = context.services.get("clock")
+    return int(clock()) if clock is not None else time.time_ns() // 1_000_000
 
 
 def operations() -> tuple[OpSpec, ...]:

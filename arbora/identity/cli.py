@@ -38,6 +38,7 @@ RESET_TTL_MS = 15 * 60 * 1000
 #: Account lifecycle commands served over the engine ``Identity`` operations.
 PENDING_COMMANDS: tuple[str, ...] = (
     "claim",
+    "register-idp",
     "link-claim",
     "transition",
     "reset-admin",
@@ -160,6 +161,49 @@ async def claim(env: Environment, username: str) -> dict[str, Any]:
         "principal",
     )
     return {"principal": BOOTSTRAP_PRINCIPAL, "username": username}
+
+
+DEFAULT_IDP_ID = "primary-oidc"
+
+
+def _mapping_rule(index: int, text: str) -> dict[str, Any]:
+    """``claim=value=role:<id>`` as one equals rule of an IdP's mapping."""
+    claim_path, value, target = text.split("=", 2)
+    return {
+        "rule_id": f"rule-{index}",
+        "claim_path": claim_path,
+        "match_kind": "equals",
+        "value": value,
+        "target": target,
+    }
+
+
+async def register_idp(
+    env: Environment, idp_id: str, issuer: str, mappings: Sequence[str] = ()
+) -> dict[str, Any]:
+    """Register the deployment's OIDC IdP under its registry id, creating users on first sign-in.
+
+    The registry id is the one the host sends to ``external_login`` (``auth_idp_id``);
+    it is never the issuer. ``jit_policy`` is ``create`` and roles come from the token's
+    claims through the mapping rules. Run it after ``claim`` and before ``transition``.
+    """
+    await env.identity(
+        "idp",
+        "upsert",
+        {
+            "idp_id": idp_id,
+            "kind": "oidc",
+            "display_name": idp_id,
+            "enabled": True,
+            "config_json": json.dumps({"issuer": issuer}, sort_keys=True),
+            "email_domains": [],
+            "jit_policy": "create",
+            "order": 0,
+            "rules": [_mapping_rule(i, text) for i, text in enumerate(mappings, 1)],
+        },
+        "done",
+    )
+    return {"idp_id": idp_id, "issuer": issuer, "jit_policy": "create"}
 
 
 def _other_owners(rows: Any) -> list[Any]:
@@ -296,6 +340,10 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("reconcile")
     commands.add_parser("claim").add_argument("--username", required=True)
+    idp = commands.add_parser("register-idp")
+    idp.add_argument("--idp-id", default=DEFAULT_IDP_ID)
+    idp.add_argument("--issuer", required=True)
+    idp.add_argument("--map", action="append", default=[], dest="mappings")
     link = commands.add_parser("link-claim")
     link.add_argument("--provider", required=True)
     link.add_argument("--subject", required=True)
@@ -311,6 +359,8 @@ async def _run(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
     match args.command:
         case "claim":
             return await claim(env, args.username)
+        case "register-idp":
+            return await register_idp(env, args.idp_id, args.issuer, args.mappings)
         case "link-claim":
             return await link_claim(env, args.provider, args.subject)
         case "transition":

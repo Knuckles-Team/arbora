@@ -13,7 +13,12 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
-from arbora.access.approval_leases import APPROVAL_ID_PREFIX, decide_approval
+from arbora.access.approval_leases import (
+    APPROVAL_ID_PREFIX,
+    SelfApproval,
+    decide_approval,
+)
+from arbora.security.actor_context import ActorType
 
 __all__ = [
     "ApprovalDecisions",
@@ -36,8 +41,11 @@ class _VerifiedApprovalWriter:
     def decide(self, approval_id: str, status: str) -> None:
         from arbora.security.session import resolve_session
 
-        resolve_session(self._session, required_scope=self._required_scope)
-        decide_approval(self._engine, approval_id, status)
+        session = resolve_session(self._session, required_scope=self._required_scope)
+        actor = session.actor
+        if getattr(actor, "actor_type", None) is not ActorType.HUMAN:
+            raise SelfApproval("only a human principal decides an approval")
+        decide_approval(self._engine, approval_id, status, approver=str(actor.actor_id))
 
 
 @contextmanager

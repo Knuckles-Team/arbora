@@ -455,6 +455,25 @@ def test_a_failed_family_or_probe_drops_nothing() -> None:
     assert sorted(_merge(failed, held)) == sorted(item.id for item in held)
 
 
+@pytest.mark.spec("ARBORA-FLEET-R070.1")
+def test_a_probe_kept_slim_drops_no_tool_the_engine_holds() -> None:
+    """The process keeps a count and no rows of a connector probe; that names no tool to drop."""
+    held = [_held("tool", "echo"), _held("prompt", "old_prompt")]
+    slim: dict[str, Any] = {
+        "error": None,
+        "tools": [],
+        "tool_count": 1,
+        "tools_digest": "d",
+        "native_prompts": [],
+    }
+    merged = _merge(slim, held)
+    assert "fleet:tool:arr/echo" in merged
+    assert "fleet:prompt:arr/old_prompt" not in merged
+    # A server that really serves no tool still has its tools dropped.
+    none_served = {**slim, "tool_count": 0, "tools_digest": ""}
+    assert "fleet:tool:arr/echo" not in _merge(none_served, held)
+
+
 # ── R074: find ranks large catalogs by discriminating terms ──────────────────
 
 

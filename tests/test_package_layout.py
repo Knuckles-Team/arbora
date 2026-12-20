@@ -291,9 +291,9 @@ def _fenced_tree_violations(public: tuple[str, ...]) -> list[str]:
 @pytest.mark.spec("ARBORA-HOST-R007.1")
 def test_arbora_imports_only_meristem_public_modules() -> None:
     """Every import under ``arbora/`` and ``tests/`` is a declared meristem public module."""
-    from arbora.pin_lag.meristem import fence_modules
+    import meristem
 
-    public, _installed = fence_modules()
+    public = tuple(meristem.PUBLIC_HOST_MODULES)
     assert "meristem.host_ports" in public
     assert _fenced_tree_violations(public) == []
 
@@ -301,15 +301,16 @@ def test_arbora_imports_only_meristem_public_modules() -> None:
 @pytest.mark.spec("ARBORA-HOST-R007.2.69")
 @pytest.mark.spec("ARBORA-HOST-R007.1")
 def test_arbora_imports_only_declared_meristem_modules() -> None:
-    from arbora.pin_lag.meristem import MAIN_PUBLIC_HOST_MODULES
+    import meristem
 
-    assert _fenced_tree_violations(MAIN_PUBLIC_HOST_MODULES) == []
+    assert _fenced_tree_violations(tuple(meristem.PUBLIC_HOST_MODULES)) == []
 
 
 @pytest.mark.spec("ARBORA-HOST-R007.2.69")
 def test_fence_detects_planted_violation(tmp_path: Path) -> None:
-    from arbora.pin_lag.meristem import MAIN_PUBLIC_HOST_MODULES
+    import meristem
 
+    public = tuple(meristem.PUBLIC_HOST_MODULES)
     (tmp_path / "planted.py").write_text(
         "from meristem.harness.edit_engine import apply_edits\n"
         "from meristem import host_ports\n"
@@ -319,32 +320,11 @@ def test_fence_detects_planted_violation(tmp_path: Path) -> None:
         "importlib.import_module('meristem.core.paths')\n",
         encoding="utf-8",
     )
-    assert _fence_violations(tmp_path, MAIN_PUBLIC_HOST_MODULES) == [
+    assert _fence_violations(tmp_path, public) == [
         f"planted.py: {RETIRED}.graph",
         "planted.py: meristem.core.paths",
         "planted.py: meristem.harness.edit_engine",
     ]
-
-
-@pytest.mark.spec("ARBORA-HOST-R007.2.69")
-def test_the_pinned_release_without_the_declaration_refuses_unavailable() -> None:
-    import meristem
-
-    from arbora.pin_lag.meristem import (
-        MAIN_PUBLIC_HOST_MODULES,
-        PinLagUnavailable,
-        fence_modules,
-        public_host_modules,
-    )
-
-    public, installed = fence_modules()
-    if hasattr(meristem, "PUBLIC_HOST_MODULES"):
-        assert installed and public == tuple(meristem.PUBLIC_HOST_MODULES)
-        assert public == MAIN_PUBLIC_HOST_MODULES
-        return
-    assert not installed and public == MAIN_PUBLIC_HOST_MODULES
-    with pytest.raises(PinLagUnavailable):
-        public_host_modules()
 
 
 @pytest.mark.spec("ARBORA-HOST-R007.2.70")

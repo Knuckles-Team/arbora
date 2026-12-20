@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from arbora.api.ops import question_round as _question
 from tests.api._lane_double import EngineDouble, context
 
 Q32 = 1 << 32
@@ -29,8 +28,6 @@ def served(
 ) -> tuple[Any, EngineDouble]:
     """A served context whose engine answers ``Decide`` with ``decide`` and ``DecisionCommit`` with {}."""
     import medulla.generated as generated
-
-    monkeypatch.setattr(_question, "require_question_kind", lambda _kind: None)
 
     async def send(client: Any, method: str, params: Any, graph: str, **kw: Any) -> Any:
         return await client._send(method, params, graph, **kw)

@@ -1,0 +1,68 @@
+# The call shapes and commands the usage skill and the public Use and Build
+# guide pages share (ARBORA-HARNESS-PLUGINS-R026). Each `text` appears verbatim
+# in the named skill. A public page quotes these strings, and its test compares
+# the same file. `served = true` marks a call shape the contract test also runs
+# against the registry.
+
+[[fact]]
+id = "find-intent"
+skill = "using-arbora"
+text = 'find(intent="list nodes by label")'
+served = true
+
+[[fact]]
+id = "find-op"
+skill = "using-arbora"
+text = 'find(op="eg.graph.GetNodesByLabel")'
+served = true
+
+[[fact]]
+id = "read"
+skill = "using-arbora"
+text = 'ask(op="eg.graph.GetNodesByLabel"'
+served = true
+
+[[fact]]
+id = "plan-ref"
+skill = "using-arbora"
+text = "`resubmit.arguments` exactly"
+
+[[fact]]
+id = "idempotency-key"
+skill = "using-arbora"
+text = "`idempotency_key`"
+
+[[fact]]
+id = "checkpoint"
+skill = "using-arbora"
+text = 'write(op="workstream.checkpoint"'
+served = true
+
+[[fact]]
+id = "resume"
+skill = "using-arbora"
+text = 'ask(op="workstream.get"'
+served = true
+
+[[fact]]
+id = "install-claude-code"
+skill = "using-arbora"
+text = "arbora plugin install --harness claude-code"
+
+[[fact]]
+id = "profile-put"
+skill = "agent-builder"
+text = 'write(op="assistant.profile.put"'
+served = true
+
+[[fact]]
+id = "agent-run"
+skill = "agent-builder"
+text = 'act(op="agents.run"'
+served = true
+
+[[fact]]
+id = "library-create"
+skill = "agent-builder"
+text = 'act(op="agents.library.create"'
+served = true

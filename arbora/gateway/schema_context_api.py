@@ -1,18 +1,17 @@
 """REST route for schema_context (ARBORA-DATA-MARKET-R005, GDM-03).
 
-Mounts ``POST {prefix}/graph/schema/context`` and dispatches through the
-same :func:`arbora.gateway.schema_context_service.get_schema_context` a
-future MCP ``graph_schema`` action will call (SC-05: the two surfaces must
-never drift because they share one service, not because their response
-shapes happen to match). The service still refuses every request with
-``UNAVAILABLE`` until medulla publishes a ``schema_context`` client
-(see that module's own docstring); this route makes that refusal — and,
-once the capability exists, the answer — reachable over REST.
+Mounts ``POST {prefix}/graph/schema/context`` and invokes the served
+``schema.context`` operation as the verified caller of the request, the same
+operation the MCP door serves (SC-05: the two surfaces never drift because
+they are one operation). The operation sends the engine's ``SchemaContext``
+method and refuses ``UNAVAILABLE`` when the engine has no approved catalog
+(ARBORA-OPS-R996).
 """
 
 from __future__ import annotations
 
 import logging
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import ValidationError
@@ -26,10 +25,20 @@ SCHEMA_CONTEXT_PATH = "/graph/schema/context"
 __all__ = ["SCHEMA_CONTEXT_PATH", "register_schema_context_routes"]
 
 
+#: Refusal codes of the served operation mapped to the route's HTTP statuses.
+_REFUSAL_STATUS = MappingProxyType(
+    {
+        "UNAVAILABLE": 503,
+        "NOT_FOUND": 404,
+        "UNAUTHENTICATED": 401,
+        "SCOPE_REQUIRED": 403,
+    }
+)
+
+
 async def _schema_context_endpoint(request: Request) -> JSONResponse:
     from arbora.api.domain.gateway.schemas.schema_context import SchemaContextRequest
-    from arbora.api.errors import ArboraErrorCode, ArboraRefusal
-    from arbora.gateway.schema_context_service import get_schema_context
+    from arbora.api.invoke.pipeline import OperationRefused
     from arbora.gateway.state import gateway_of
 
     try:
@@ -48,15 +57,19 @@ async def _schema_context_endpoint(request: Request) -> JSONResponse:
         return JSONResponse({"status": "error", "message": str(exc)}, status_code=400)
 
     try:
-        result = get_schema_context(gateway_of(request).application().engine(), parsed)
-    except ArboraRefusal as exc:
-        status = 503 if exc.code is ArboraErrorCode.UNAVAILABLE else 400
-        return JSONResponse(
-            {"status": "error", "code": exc.code.value, "message": exc.message},
-            status_code=status,
+        result = (
+            await gateway_of(request)
+            .application()
+            .invoke_operation(
+                "schema.context", parsed.model_dump(by_alias=True), request=request
+            )
         )
-
-    payload: Any = result.model_dump() if hasattr(result, "model_dump") else result
+    except OperationRefused as exc:
+        return JSONResponse(
+            {"status": "error", "code": exc.code},
+            status_code=_REFUSAL_STATUS.get(exc.code, 400),
+        )
+    payload: Any = result["value"] if set(result) == {"value"} else result
     return JSONResponse({"status": "success", "result": payload})
 
 

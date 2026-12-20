@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from arbora.api.ops import market_compute
-from tests.api._market_support import MarketServed, captured  # noqa: F401
+from tests.api._market_support import MarketServed, venue_captured  # noqa: F401
 from tests.test_served_operation_api import _value, served  # noqa: F401
 
 EVIDENCE = {"ref": "scorecard:7", "digest": "a" * 64, "as_of": "2026-11-01T00:00:00Z"}
@@ -39,11 +39,11 @@ def _tool(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[Any]:
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R009.3")
 def test_recommendation_cites_evidence_abstains_and_has_no_order_field(
-    captured: Any,
+    venue_captured: Any,
     served: Any,
     monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
-    market = MarketServed(captured, served, monkeypatch, {})
+    market = MarketServed(venue_captured, served, monkeypatch, {})
     seen = _tool(monkeypatch, GROUNDED)
     body = {"listing_id": "lst-1", "strategy_id": "s-1"}
     served_value = _value(market.http("market.recommendation.get", body))
@@ -54,8 +54,8 @@ def test_recommendation_cites_evidence_abstains_and_has_no_order_field(
     }  # fmt: skip
     assert market.mcp("market.recommendation.get", body)["ok"] is True
     assert seen[0] == {
-        "server": "emerald-exchange",
-        "tool": "emerald_strategy",
+        "server": "fixture-venue-extras-mcp",
+        "tool": "fixture_strategy",
         "arguments": {
             "action": "recommend",
             "listing_id": "lst-1",
@@ -95,7 +95,7 @@ def test_recommendation_cites_evidence_abstains_and_has_no_order_field(
     _tool(monkeypatch, {"error": "STRATEGY_NOT_MAPPED"})
     unmapped = market.http("market.recommendation.get", {"listing_id": "lst-1"})
     assert unmapped.json()["error"]["code"] == "STRATEGY_NOT_MAPPED"
-    denied = MarketServed(captured, served, monkeypatch, {}, scopes=())
+    denied = MarketServed(venue_captured, served, monkeypatch, {}, scopes=())
     assert (
         denied.http("market.recommendation.get", {"listing_id": "l"}).status_code == 403
     )

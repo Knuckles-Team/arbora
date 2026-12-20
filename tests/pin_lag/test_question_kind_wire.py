@@ -3,16 +3,26 @@
 from __future__ import annotations
 
 import ast
+import typing
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from arbora.api.ops._decide import decide_with, require_wire_kind
-from arbora.pin_lag.gates import GATE_QUESTIONS
-from tests.question_kinds import ENGINE_QUESTION_KINDS
 
 _ROOT = Path(__file__).resolve().parents[2] / "arbora"
+
+
+def _engine_question_kinds() -> frozenset[str]:
+    """Every ``QuestionKind`` wire value the installed engine contract declares."""
+    from medulla.generated import models
+
+    return frozenset(
+        value
+        for member in typing.get_args(models.QuestionKind)
+        for value in typing.get_args(member)
+    )
 
 
 def _text(node: ast.AST | None) -> str | None:
@@ -64,15 +74,15 @@ def _sent_kinds() -> dict[str, str]:
     return {where: kind for where, kind in found.items() if kind is not None}
 
 
+@pytest.mark.spec("ARBORA-FLEET-R133")
 @pytest.mark.spec("ARBORA-OPS-R875")
 def test_every_kind_arbora_sends_is_in_the_engine_snake_case_set() -> None:
     sent = _sent_kinds()
     assert sent, "the scan found no Decide question kind"
-    unknown = {
-        where: kind for where, kind in sent.items() if kind not in ENGINE_QUESTION_KINDS
-    }
+    engine = _engine_question_kinds()
+    assert {"autonomy_verdict", "tool_relevance", "team_coordination"} <= engine
+    unknown = {where: kind for where, kind in sent.items() if kind not in engine}
     assert unknown == {}
-    assert set(GATE_QUESTIONS.values()) <= ENGINE_QUESTION_KINDS
 
 
 @pytest.mark.spec("ARBORA-OPS-R870")

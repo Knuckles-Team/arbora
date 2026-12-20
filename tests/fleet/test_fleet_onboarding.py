@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 import threading
 import time
-import types
 from types import SimpleNamespace
 from typing import Any
 
@@ -96,6 +94,23 @@ class _Registry(FakeEgEngine):
         self.leases[params["name"]] = NOW_MS + params["ttl_secs"] * 1000
         return "registered"
 
+    def _on_catalog_reconciliation_receipt(self, params: Any, _key: Any) -> Any:
+        """A receipt issued just now: the freshness bound holds, nothing re-attests."""
+        import time
+
+        return {
+            "tenant_id": params["op"]["request"]["tenant_id"],
+            "catalog_generation": 1,
+            "snapshot_digest": "0" * 64,
+            "acknowledged_families": [
+                "tools",
+                "prompts",
+                "resources",
+                "resource_templates",
+            ],
+            "issued_at_ms": int(time.time() * 1000),
+        }
+
     def _on_catalog_authority_status(self, _params: Any, _key: Any) -> Any:
         return None
 
@@ -126,6 +141,7 @@ class _Registry(FakeEgEngine):
                 "binding_revision": 1,
                 "catalog": catalog,
                 "committed_at_ms": 1,
+                "content_digest": digest,
                 "pack_digest": digest,
                 "record_id": f"record:{connector}",
                 "server_package_version": "1.0.0",
@@ -702,43 +718,6 @@ def test_service_wires_the_authority_renew_hook_into_the_pass(
     assert hook.near_expiry() is True
     asyncio.run(hook.renew())
     assert renewed == ["renewed"]
-
-
-@pytest.mark.asyncio
-async def test_native_source_approval_missing_stays_pending(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for name in (
-        "medulla.generated.connector_pack",
-        "medulla.generated.models",
-        "medulla.generated.storage",
-    ):
-        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-
-    from arbora.fleet.access_contracts import SourceApprovalDecision
-
-    onboarding = FleetOnboarding(
-        engine=None,
-        session=None,
-        surfaces={"tickets-mcp": {}},
-        declarations=Declarations(),
-        action_policies=ActionPolicies(),
-    )
-    decision = SourceApprovalDecision(
-        connector="tickets-mcp",
-        contract_iri="urn:ac:read",
-        mapping_iri="urn:ac:read",
-        outcome="approved",
-        policy_id="test.policy",
-        reason="test policy intent",
-    )
-
-    await onboarding.approve_contracts(
-        FleetEndpoint("tickets-mcp", "http://tickets/mcp"), object(), (decision,)
-    )
-
-    assert onboarding.source_receipts["tickets-mcp"] == ()
-    assert "approve_source" in onboarding.surfaces["tickets-mcp"]["sources_pending"]
 
 
 def test_cli_runs_one_full_pass_and_fails_on_any_server(

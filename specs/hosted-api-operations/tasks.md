@@ -403,6 +403,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T336 ARBORA-OPS-R865 Approve queued write-back proposals.
 - [ ] T337 ARBORA-OPS-R866 Serve tool search from the Medulla tool ranking.
 - [ ] T338 ARBORA-OPS-R867 Block an action until approval when medulla requires confirmation.
+- [ ] T826 ARBORA-OPS-R867.2 Every write can be previewed, confirmed and executed once, including the engine-replayed writes.
+- [ ] T827 [US1] ARBORA-OPS-R867.3 An automated caller holds a standing authorization for one operation, granted at provisioning. Bound to tests/api/test_standing_authorization.py. Size: S, 1 PR, 3 hours.
+- [ ] T825 ARBORA-OPS-R867.1 A refusal is never a bare UNAVAILABLE; it carries its typed reason and cause.
 - [ ] T339 ARBORA-OPS-R868 Carry the table-of-contents identity in space directory listings.
 - [ ] T340 ARBORA-OPS-R869 Gate generated-code materialization on a committed admission record.
 - [ ] T341 ARBORA-OPS-R870 Serve authenticated changeset review and call medulla Decide.
@@ -629,3 +632,23 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T815 [US1] ARBORA-OPS-R991.1 model the door behaviour in the planned model file, prove `ops/authorization_decision_is_total` under the pinned toolchain, and wire the bound test. Bound test: `tests/formal/test_authorization_decision.py::test_one_total_decision_per_call` (planned).
 - [ ] T816 [US1] ARBORA-OPS-R991.2 model the door behaviour in the planned model file, prove `ops/only_previewed_plans_execute` under the pinned toolchain, and wire the bound test. Bound test: `tests/formal/test_previewed_plan_executes.py::test_unpreviewed_effects_never_run` (planned).
 - [ ] T817 [US1] ARBORA-OPS-R991.3 model the door behaviour in the planned model file, prove `ops/single_destructive_operations_mechanism` under the pinned toolchain, and wire the bound test. Bound test: `tests/formal/test_single_destructive_mechanism.py::test_no_second_confirmation_path_exists` (planned).
+- [ ] T818 [US1] ARBORA-OPS-R070.1 Deliver the generic confirmation receipt: one receipt operation per proposed write; the heal execution path checks the receipt before the write step.
+- [ ] T819 [US1] ARBORA-OPS-R959.14 Deliver the enablement ingest: enabling a host ingests it into the machine graph with its probe snapshot bundle.
+- [ ] T820 [US1] ARBORA-OPS-R070.2 Classify destructive host operations at the invoke and fleet.call doors and require the R070.1 receipt per run. Bound to tests/api/test_destructive_host_ops_need_a_receipt.py::test_a_destructive_host_operation_never_runs_without_a_per_run_receipt.
+- [ ] T821 [US1] ARBORA-OPS-R070.3 Serve release.validate, release.build and release.publish as credentialed jobs with receipts. Bound to tests/api/test_release_jobs_serve_receipts.py::test_a_publish_needs_evidence_and_a_receipt_and_never_returns_the_credential.
+- [ ] T822 [US1] ARBORA-OPS-R918.10 Approval rules change through an operation that writes as the process identity; governance writes use the service client
+- [ ] T823 [US1] ARBORA-OPS-R918.8 Default approval rules are seeded once per tenant and a failed seed is logged. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
+- [ ] T9130 [US1] ARBORA-OPS-R918.8.1 The seed writes every default rule and marker in one engine batch. Bound to tests/api/test_approval_seed_batch.py. Size: S, 1 PR, 2 hours.
+- [ ] T9131 [US1] ARBORA-OPS-R918.8.2 A refused seed is visible in readiness, and the seeded rules are proven in the real engine. Bound to tests/api/test_approval_seed_readiness.py. Size: S, 1 PR, 2 hours.
+- [ ] T824 [US1] ARBORA-OPS-R918.9 A deployment of one person approves its own proposal after a fresh sign-in. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
+- [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
+- [ ] T9106 [US1] ARBORA-OPS-R992.1 Bind the weakening theorem to the rule write path. Size: S, 1 PR, 3 hours.
+- [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.
+- [ ] T9108 [US1] ARBORA-OPS-R993 Give the confirmation receipt one transition function. Size: S, 1 PR, 3 hours.
+- [ ] T9109 [US1] ARBORA-OPS-R993.1 Replace the approval item literal with one machine. Size: S, 1 PR, 3 hours.
+- [ ] T9110 [US1] ARBORA-OPS-R857.6 Carry typed SPARQL terms through the protocol answer, the inventory reads and the city reads. Size: S, 1 PR, 4 hours.
+- [ ] T9111 [US1] ARBORA-OPS-R868.1 Check `toc_digest` against the listed table until the engine accepts it. Size: S, 1 PR, 4 hours.
+- [ ] T9112 [US1] ARBORA-OPS-R994 Move the inbox from the retired topic log to the engine's stream log. Size: S, 1 PR, 4 hours.
+- [ ] T9113 [US1] ARBORA-OPS-R995 Ask the cross-source report with the method the engine serves. Size: S, 1 PR, 4 hours.
+- [ ] T9114 [US1] ARBORA-OPS-R996 Make the schema-context route use the operation's sender. Size: S, 1 PR, 4 hours.
+- [ ] T9115 [US1] ARBORA-OPS-R997 Bind the share and process operations to scopes the engine registers. Size: S, 1 PR, 4 hours.

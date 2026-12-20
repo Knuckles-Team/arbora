@@ -109,7 +109,7 @@ def test_stale_or_missing_receipt_refuses_generation(tmp_path: Path) -> None:
     for receipt, reason in (
         (None, "missing"),
         (_receipt(issued_at_ms=-10_000_000), "stale"),
-        (_receipt(catalog_generation=6), "invalid"),
+        (_receipt(snapshot_digest=""), "invalid"),
     ):
         surface = _surface(receipt)
         mcp = FastMCP("surface")

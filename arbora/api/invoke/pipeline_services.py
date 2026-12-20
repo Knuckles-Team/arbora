@@ -116,6 +116,9 @@ def _declared_owners(modules: Iterable[str] | None = None) -> dict[str, str]:
 #: Operations whose effect the durable effect journal settles at most once per
 #: request: the replay owner of every write the engine does not replay by key.
 EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
+    "approvals.receipt.spend",
+    "approvals.step.admit",
+    "approvals.step.report",
     "identity.self.mfa.totp.begin",
     "identity.self.mfa.totp.confirm",
     "identity.self.mfa.webauthn.register_begin",
@@ -138,6 +141,8 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "agents.goals.cancel",
     "agents.goals.run",
     "agents.tasks.cancel",
+    "agents.tasks.pause",
+    "agents.tasks.resume",
     "browser.cancel_call",
     "browser.execute_call",
     "browser.issue_lease",
@@ -277,6 +282,8 @@ class InvokeServices:
     admission: AdmissionGate = field(default_factory=AdmissionGate)
     #: The engine autonomy verdict reader (ARBORA-OPS-R867); ``None`` until the host binds one.
     autonomy: AskVerdict | None = None
+    #: Standing authorizations of automated callers (ARBORA-OPS-R867.3); ``None`` grants none.
+    standing: Any = None
 
     def __post_init__(self) -> None:
         self._cover_plan_gated_operations()

@@ -90,10 +90,10 @@ def test_family_configure_mapped_and_resolvable() -> None:
         assert _operation(action, "graph_configure") == "ops.config"
     for action in ("config_doctor", "health", "system_doctor", "preflight", "doctor"):
         assert _operation(action, "graph_configure") == "ops.doctor"
-    for action in ("set_secret", "vault_sync"):
-        resolved = resolve_legacy_action(action, "graph_configure")
-        assert resolved.operation == "fleet.call"
-        assert dict(resolved.params)["server"] == "openbao-mcp"
+    resolved = resolve_legacy_action("set_secret", "graph_configure")
+    assert resolved.operation == "fleet.call"
+    assert dict(resolved.params)["capability"] == "secrets.set"
+    assert _operation("vault_sync", "graph_configure") == "secrets.sync"
     assert _operation("install_hooks") == "ops.hooks.install"
     assert _operation("uninstall_hooks") == "ops.hooks.uninstall"
 
@@ -180,7 +180,8 @@ def test_family_mine_learn_mapped_and_resolvable() -> None:
     assert _operation("classify_fit", "graph_mine") == "eg.compute.MineClassifyFit"
     assert _operation("fit", "graph_learn") == "eg.compute.GraphLearnFit"
     deep = resolve_legacy_action("deep_forecast", "graph_mine_deep")
-    assert dict(deep.params)["server"] == "data-science-mcp"
+    assert dict(deep.params)["capability"] == "mining.deep_train_predict"
+    assert "server" not in dict(deep.params)
     # Evaluation verdicts are medulla choices.
     assert resolve_legacy_action("evaluate", "graph_evaluate").retired_by is not None
 
@@ -193,3 +194,80 @@ def test_family_governance_ops_mapped_and_resolvable() -> None:
     assert _operation("policy_status", "graph_governance") == "policy.read"
     assert _operation("posture", "graph_compliance") == "security.posture.read"
     assert _operation("send", "graph_bus") == "bus.send"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R121")
+def test_a_capability_mapped_action_binds_its_provider_or_refuses_typed() -> None:
+    """The legacy fleet.call mapping names a capability; the declaration names the server."""
+    from types import SimpleNamespace
+
+    from arbora.api.domain.fleet.conformance import DeployedPack
+    from arbora.api.errors import ArboraErrorCode, ArboraRefusal
+    from arbora.fleet.declarations import Declarations
+    from arbora.mcp_server.legacy_action_invoke import bound_params
+
+    resolved = resolve_legacy_action("set_secret", "graph_configure")
+    held = Declarations()
+    held.remember(
+        "vault-fixture-mcp",
+        {"capabilities": [{"id": "secrets.set", "tool": "put_secret"}]},
+    )
+    held.remember_deployed("vault-fixture-mcp", DeployedPack(1, "a" * 64, {}))
+    params = bound_params(resolved, {}, SimpleNamespace(params=object()), held)
+    assert (params["server"], params["tool"]) == ("vault-fixture-mcp", "put_secret")
+    assert "capability" not in params
+    with pytest.raises(ArboraRefusal) as refused:
+        bound_params(resolved, {}, SimpleNamespace(params=object()), Declarations())
+    assert refused.value.code == ArboraErrorCode.CAPABILITY_UNAVAILABLE
+    assert refused.value.details["capability"] == "secrets.set"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R126")
+def test_set_secret_sends_the_key_and_value_the_secret_store_tool_takes() -> None:
+    """The openbao connector's live ``openbao_kv2_put`` takes ``secret_path`` and ``data``."""
+    from types import SimpleNamespace
+
+    from arbora.mcp_server.legacy_action_invoke import bound_params
+    from tests.api import _secret_store_declared as store
+
+    held = store.declarations()
+    resolved = resolve_legacy_action("set_secret", "graph_configure")
+    placeholder = "placeholder-value"
+    params = bound_params(
+        resolved,
+        {"config_key": "apps/web/TOKEN", "config_value": placeholder},
+        SimpleNamespace(params=object()),
+        held,
+    )
+    assert params["tool"] == "openbao_kv2_put"
+    assert params["arguments"] == {
+        "secret_path": "apps/web/TOKEN",
+        "data": {"value": placeholder},
+    }
+    served = set(store.SERVED["openbao_kv2_put"]["params"])
+    assert set(params["arguments"]) <= served
+
+
+@pytest.mark.spec("ARBORA-FLEET-R129")
+def test_vault_sync_carries_its_keys_and_values_into_the_secrets_sync_params() -> None:
+    from types import SimpleNamespace
+
+    from arbora.api.errors import ArboraRefusal
+    from arbora.mcp_server.legacy_action_invoke import bound_params
+
+    resolved = resolve_legacy_action("vault_sync", "graph_configure")
+    payload = json.dumps({"env_keys": ["A", "B"], "values": {"A": "x"}})
+    params = bound_params(
+        resolved,
+        {"config_key": "web", "config_value": payload},
+        SimpleNamespace(params=object()),
+        None,
+    )
+    assert params == {"service": "web", "env_keys": ["A", "B"], "values": {"A": "x"}}
+    with pytest.raises(ArboraRefusal):
+        bound_params(
+            resolved,
+            {"config_key": "web", "config_value": "not json"},
+            SimpleNamespace(params=object()),
+            None,
+        )

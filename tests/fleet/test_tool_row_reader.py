@@ -184,20 +184,14 @@ async def test_the_engine_reader_pages_one_server_by_name_and_reads_schemas_on_d
 
 
 @pytest.mark.spec("ARBORA-FLEET-R073.2")
-def test_the_pin_lag_guard_picks_the_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_engine_reader_is_built_for_a_bound_port() -> None:
     from arbora.fleet import tool_rows
-    from arbora.pin_lag import medulla
 
-    def pick() -> Any:
-        return tool_rows.tool_row_reader(
-            _Port({}), tenant_id="t", scope=contextlib.nullcontext
-        )
-
-    monkeypatch.setattr(medulla, "component_search_filters_served", lambda: False)
-    assert isinstance(pick(), ProbeToolRows)
-    monkeypatch.setattr(medulla, "component_search_filters_served", lambda: True)
-    assert isinstance(pick(), EngineToolRows)
-    assert isinstance(pick(), ToolRowReader)
+    reader = tool_rows.tool_row_reader(
+        _Port({}), tenant_id="t", scope=contextlib.nullcontext
+    )
+    assert isinstance(reader, EngineToolRows)
+    assert isinstance(reader, ToolRowReader)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R073.2")
@@ -231,7 +225,7 @@ def test_the_multiplexer_probe_cache_keeps_no_rows_once_the_engine_reader_is_bou
         fleet=SimpleNamespace(),
         children={},
         sessions={},
-        transport=SimpleNamespace(),
+        transport=SimpleNamespace(instruction_fields=lambda name: {}),
         probe_cache=probe_cache,
         probe_inflight={},
         probe_tasks=set(),
@@ -249,3 +243,25 @@ def test_the_multiplexer_probe_cache_keeps_no_rows_once_the_engine_reader_is_bou
     assert returned is probe_cache["srv"]
     assert returned["tools"] == [] and returned["tool_count"] == 2
     assert "probed_at" in returned
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.10")
+def test_only_a_connector_probe_is_kept_slim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pending or external server has no engine rows, so its probe keeps its tools."""
+    from arbora.fleet import server_class
+
+    class _Policy:
+        def __init__(self, kind: Any) -> None:
+            self.server_class = kind
+
+    probe: Any = SimpleNamespace(
+        _tool_rows=lambda: EngineToolRows(None, tenant_id="t", scope=lambda: None)
+    )
+    for kind, kept in (
+        (server_class.ServerClass.CONNECTOR, False),
+        (server_class.ServerClass.PENDING, True),
+        (server_class.ServerClass.EXTERNAL, True),
+    ):
+        monkeypatch.setattr(server_class, "policy_for", lambda _n, k=kind: _Policy(k))
+        info = FleetProbe._resident(probe, "srv", {"tools": [{"name": "t"}]})
+        assert bool(info["tools"]) is kept, kind

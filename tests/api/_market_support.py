@@ -151,3 +151,13 @@ def capture_with_bindings(
 @pytest.fixture
 def captured(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return capture_invocation(monkeypatch)
+
+
+@pytest.fixture
+def venue_captured(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The served invocation with the admitted venue declaration composed in."""
+    from tests.finance import _venue_declared
+
+    return capture_with_bindings(
+        monkeypatch, {"fleet_declarations": _venue_declared.declarations()}
+    )

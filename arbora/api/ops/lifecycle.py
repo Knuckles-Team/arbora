@@ -4,9 +4,9 @@
 ``lifecycle.trace`` serve the engine's lifecycle methods (``MEDULLA-SDLC-R001`` to
 ``R006``). Arbora keeps no defect, release or deployment record and computes no
 trace: each handler sends one engine method as the verified caller and returns the
-engine answer. The methods are engine ``main`` shapes the pinned release lacks, so each
-goes through :func:`arbora.api.ops.pin_guards.send_main` and refuses ``UNAVAILABLE``
-naming the missing method until the re-pin.
+engine answer. Each goes through
+:func:`arbora.api.ops.engine_calls.engine_send`, which refuses ``UNAVAILABLE`` naming a
+method the installed engine does not declare.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import OpSpec, Verb
 
 READ_SCOPE = "kg:read"
@@ -114,7 +114,7 @@ async def handle_defect_file(
         "observed_at",
         "text",
     )
-    answer = await send_main(
+    answer = await engine_send(
         context, "FileDefect", {"request": request}, idempotent=True
     )
     return _value(answer)
@@ -129,7 +129,7 @@ async def handle_defect_triage(
         "path_owners": list(params.get("path_owners") or ()),
         "tenant_id": str(context.caller.tenant),
     }
-    answer = await send_main(
+    answer = await engine_send(
         context, "TriageDefect", {"request": request}, idempotent=True
     )
     return _value(answer)
@@ -141,7 +141,7 @@ async def handle_defect_transition(
     request = _given(
         params, "repo", "defect_id", "to", "fix_changeset", "gate_id", "reason"
     )
-    answer = await send_main(
+    answer = await engine_send(
         context, "TransitionDefect", {"request": request}, idempotent=True
     )
     return _value(answer)
@@ -160,7 +160,7 @@ async def handle_release_record(
         "published_at",
     )
     release.setdefault("artifact_digests", [])
-    answer = await send_main(
+    answer = await engine_send(
         context, "RecordRelease", {"release": release}, idempotent=True
     )
     return _value(answer)
@@ -178,7 +178,7 @@ async def handle_deployment_record(
         "finished_at",
         "outcome",
     )
-    answer = await send_main(
+    answer = await engine_send(
         context, "RecordDeployment", {"deployment": deployment}, idempotent=True
     )
     return _value(answer)
@@ -188,7 +188,7 @@ async def handle_spec_status(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     request = _given(params, "repo", "rev", "spec_id")
-    return _value(await send_main(context, "SpecStatus", {"request": request}))
+    return _value(await engine_send(context, "SpecStatus", {"request": request}))
 
 
 async def handle_lifecycle_trace(
@@ -199,7 +199,7 @@ async def handle_lifecycle_trace(
         "depth": int(params.get("depth", 3)),
         "kinds": list(params.get("kinds") or ()),
     }
-    return _value(await send_main(context, "LifecycleTrace", {"request": request}))
+    return _value(await engine_send(context, "LifecycleTrace", {"request": request}))
 
 
 #: Writes replay under the engine method that holds the record, never here.

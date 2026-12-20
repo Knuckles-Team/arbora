@@ -25,7 +25,7 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import build_read_op, build_write_op
 from arbora.api.ops.identity import _P, SELF_SCOPE, Empty, Value, _send
-from arbora.api.registry import OpSpec, PrincipalRule, Verb
+from arbora.api.registry import Effect, OpSpec, PrincipalRule, Verb
 from arbora.identity.mfa_ceremonies import RECOVERY_CODE_LENGTH, challenge_id_of
 from arbora.identity.session_credential import session_credential
 from arbora.identity.webauthn import (
@@ -414,7 +414,13 @@ def operations() -> tuple[OpSpec, ...]:
             "principals": PrincipalRule.HUMAN_UNDELEGATED,
         }
         specs.append(
-            build_write_op(verb=Verb.MANAGE, **common)
+            build_write_op(
+                verb=Verb.MANAGE,
+                effect=Effect.DESTRUCTIVE
+                if op_id.endswith(".remove")
+                else Effect.WRITE,
+                **common,
+            )
             if write
             else build_read_op(**common)
         )

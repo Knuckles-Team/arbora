@@ -171,7 +171,6 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr("scion_sdk.sinks.medulla.MedullaSink", _Sink)
     # The structural double stands in for an engine that carries SeedPart entries; the
     # pin-lag refusal itself is proven in tests/fleet/test_connect_contract.py.
-    monkeypatch.setattr("arbora.pin_lag.medulla.require_seed_parts", lambda: None)
 
     async def verify(**kwargs: Any) -> None:
         from arbora.semantic_content import SemanticContentNotReadyError
@@ -207,10 +206,11 @@ def test_cli_provisions_both_packs_under_eg_issued_bindings(
     assert report["control_graph_created"] is True
     assert "__control__" in engine.graphs
     # The cut meristem harness ships its own pack and the universal-skills
-    # pack (the skills library declares itself as a content connector).
-    assert sorted(report["registered"]) == ["arbora", "universal-skills"]
+    # pack, and the connector SDK ships its builder skills the same way.
+    assert sorted(report["registered"]) == ["arbora", "scion-sdk", "universal-skills"]
     assert sorted(attest["connector"] for attest in engine.attests) == [
         "arbora",
+        "scion-sdk",
         "universal-skills",
     ]
     for attest in engine.attests:
@@ -228,7 +228,7 @@ def test_cli_provisions_both_packs_under_eg_issued_bindings(
     # per-connector probes run before each attach and are still unready.
     final = wired["verified"]
     assert len(final) == 1
-    assert sorted(final[0]["connectors"]) == ["arbora", "universal-skills"]
+    assert sorted(final[0]["connectors"]) == ["arbora", "scion-sdk", "universal-skills"]
     assert final[0]["graph"] == GRAPH
 
 
@@ -236,7 +236,7 @@ def test_rerun_registers_and_creates_nothing(
     wired: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     engine: _Engine = wired["engine"]
-    engine.registered.update({"arbora", "universal-skills"})
+    engine.registered.update({"arbora", "scion-sdk", "universal-skills"})
     engine.graphs.update({GRAPH, "__control__"})
 
     assert (

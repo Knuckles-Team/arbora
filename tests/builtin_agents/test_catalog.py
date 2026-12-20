@@ -29,9 +29,9 @@ def _document() -> dict[str, Any]:
 @pytest.mark.spec("ARBORA-BUILTIN-R001")
 def test_the_catalog_loads_with_unique_valid_definitions() -> None:
     catalog = load_catalog()
-    assert len(catalog.agents) == 17
+    assert len(catalog.agents) == 21
     assert sum(1 for spec in catalog.agents if spec.tier == 1) == 5
-    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 12
+    assert sum(1 for spec in catalog.agents if spec.tier == 2) == 16
     assert len(catalog.forge_templates) == 20
     agent_ids = [spec.agent_id for spec in catalog.agents]
     assert len(set(agent_ids)) == len(agent_ids)
@@ -46,7 +46,7 @@ def test_the_catalog_loads_with_unique_valid_definitions() -> None:
         assert spec.requires and set(spec.requires) <= ALLOWED_REQUIRES
         assert spec.triggers and spec.guardrails
         assert spec.evidence
-        assert all("public directory" in line for line in spec.evidence)
+        assert all(map(sourced, spec.evidence))
     for template in catalog.forge_templates:
         assert template.source.bot
         assert template.source.rank >= 1
@@ -117,3 +117,26 @@ def test_every_agent_definition_owns_a_prompt_document() -> None:
     document["agents"][0]["prompt"] = "builtin-no-such-agent"
     with pytest.raises(CatalogError, match="missing or malformed"):
         load_catalog(document)
+
+
+@pytest.mark.spec("ARBORA-BUILTIN-R006")
+def test_the_home_infra_agent_is_a_catalog_entry_with_a_served_prompt() -> None:
+    spec = next(a for a in BUILTIN_AGENTS if a.agent_id == "home-infra")
+    assert spec.tier == 2
+    assert {"hosts", "containers", "tunnels"} <= set(spec.requires)
+    assert any("approval" in line and "receipt" in line for line in spec.guardrails)
+    path = resources.files("arbora") / "prompts" / f"{spec.prompt}.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document["serves"] == "Agent:home-infra"
+    assert document["metadata"]["topic"] == "builtin-agent"
+    directive = document["instructions"]["core_directive"]
+    assert "never apply a write on your own" in directive
+    assert "exemption" in directive  # the prompt grants no exemption of its own
+
+
+def sourced(line: str) -> bool:
+    """An evidence line names its public directory listing or a use case."""
+    return any(
+        mark in line
+        for mark in ("public directory", "ecosystem use case", "owner use case")
+    )

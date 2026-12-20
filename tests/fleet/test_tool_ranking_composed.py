@@ -148,12 +148,6 @@ async def test_host_ranker_failure_refuses_unavailable_not_a_local_ranking(
 
 
 @pytest.mark.spec("ARBORA-OPS-R866")
-def test_host_composes_no_ranker_until_the_contract_names_the_question() -> None:
-    assert _Engine({}).ranker() is None
-    assert tool_ranker_for(None) is None
-
-
-@pytest.mark.spec("ARBORA-OPS-R866")
 async def test_a_budgetless_search_is_asked_with_the_configured_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

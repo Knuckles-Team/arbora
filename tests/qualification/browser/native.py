@@ -46,8 +46,8 @@ def require_installed() -> dict[str, str]:
     versions = {}
     for package, module, expected in (
         ("arbora", "arbora", None),
-        ("medulla", "medulla", "3.3.5"),
-        ("meristem", "meristem", "6.0.2"),
+        ("medulla", "medulla", "3.3.6"),
+        ("meristem", "meristem", "6.1.2"),
         ("scion-sdk", "scion_sdk", "0.15.1"),
         ("overstory", "overstory", None),
     ):
@@ -148,7 +148,7 @@ async def provision_managed_broker(
     retains administration. No password, session or graph grant is created for
     this service. The actual serving composition MUST use this broker too;
     substituting it only in the fixture helper is not qualification. The
-    serving composition uses WEBUI_BROKER_TOKEN_REF for this same distinct
+    serving composition uses IDENTITY_BROKER_TOKEN_REF for this same distinct
     managed principal. This fixture still requires reviewed isolated CI execution.
     """
     if principal_id == system_principal_id:

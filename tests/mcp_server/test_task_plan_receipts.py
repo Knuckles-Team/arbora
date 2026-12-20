@@ -111,20 +111,28 @@ class _Pool:
 @pytest.fixture
 def fixture(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     policy_file = tmp_path / "schema-policy.json"
+    exported = {
+        **task_plan_schema.catalog_rank_pins(),
+        **task_plan_schema.process_schema_pins(),
+    }
+    targets = [
+        task_plan_schema.COMPONENT_ID,
+        *(pin.pin["component_id"] for pin in exported.values()),
+    ]
     policy_file.write_text(
         json.dumps(
             {
                 "version": 1,
                 "defaults": {"tier": "approval_required"},
+                # The deployment may opt in these internal, digest-bound publication
+                # actions.  The embedded default remains approval_required.
                 "rules": [
                     {
                         "kind": task_plan_schema.PURPOSE_ID,
-                        "target": task_plan_schema.COMPONENT_ID,
-                        # The deployment may opt in this one internal,
-                        # digest-bound publication action.  The embedded
-                        # default remains approval_required below.
+                        "target": target,
                         "tier": "auto_notify",
                     }
+                    for target in targets
                 ],
             }
         )
@@ -414,11 +422,14 @@ def test_schema_failed_audit_has_no_authorizing_receipt_or_publication(
         assert fixture.audit.existing == {"action_decision:collision"}
 
 
-def test_default_schema_action_stays_held(
+def test_an_authored_schema_action_stays_held_under_the_default_policy(
     fixture: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The shipped default runs only the digests Arbora ships (ARBORA-FLEET-R015.8);
+    # a schema at any other digest keeps the approval hold.
     monkeypatch.delenv("ACTION_POLICY_PATH")
     fixture.policies.invalidate()
+    fixture.pin["content_digest"] = "sha256:" + "e" * 64
     with pytest.raises(PermissionError, match="exact effect-authorizing receipt"):
         _publish(fixture)
     assert fixture.pool.sent == []
@@ -472,8 +483,13 @@ def test_startup_publishes_the_served_tenant_under_the_process_authority(
     assert current_session() is None
     assert asyncio.run(fixture.startup()) == {"tenant-a": True}
     assert current_session() is None
-    assert fixture.pool.sessions == [fixture.sessions[0]]
-    assert len(fixture.pool.sent) == 1
+    # The task-plan schema, each ranking schema and each process control-step schema
+    # publish once, every one as the process session.
+    from arbora.api.task_plan_schema import catalog_rank_pins, process_schema_pins
+
+    published = 1 + len(catalog_rank_pins()) + len(process_schema_pins())
+    assert fixture.pool.sessions == [fixture.sessions[0]] * published
+    assert len(fixture.pool.sent) == published
     assert fixture.pins.pin_for("tenant-a")["definition_digest"] == (
         "sha256:" + "d" * 64
     )

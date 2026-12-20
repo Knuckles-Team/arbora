@@ -208,18 +208,10 @@ async def handle_ops_doctor(
     if unsecured:
         # The unsecured mode is named in every report, beside the store's own checks.
         value["checks"] = {**value["checks"], "auth": unsecured}
-    from arbora.pin_lag.gates import gate_checks
-
-    # A gate the pinned engine cannot serve is named in every report (PIN-LAG), and so
-    # is the ranking floor.
-    checks = _with_ranking_check(context.services.get("health"), value["checks"])
-    from arbora.api.ops.operator_audit import operator_audit_check
-
-    value["checks"] = {
-        **checks,
-        **gate_checks(),
-        "operator_audit": operator_audit_check(),
-    }
+    # The ranking floor is named in every report.
+    value["checks"] = _with_ranking_check(
+        context.services.get("health"), value["checks"]
+    )
     return {"value": value}
 
 

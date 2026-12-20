@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
@@ -89,8 +89,15 @@ def _index() -> tuple[dict[str, EnvironmentDeclaration], tuple[Any, ...]]:
     return exact, tuple(templates)
 
 
+@cache
 def _installed_backends() -> frozenset[str]:
-    """The ids of the messaging backends installed as entry points, upper-cased."""
+    """The ids of the messaging backends installed as entry points, upper-cased.
+
+    Discovered once per process: an install does not change while a process
+    runs (the registry's own discovery is one-time too), so every repeated
+    ``{PLATFORM}`` family read reuses this set instead of rescanning every
+    installed distribution (ARBORA-HOST-R010.2).
+    """
     import importlib.metadata
 
     return frozenset(
@@ -107,9 +114,31 @@ def _platforms() -> frozenset[str]:
     return frozenset(key.upper() for key in CAPABILITY_MATRIX) | _installed_backends()
 
 
+#: The environment prefixes the admitted connectors' dashboard cards name. Composition
+#: binds the source (:func:`bind_connector_prefixes`); until then none is enumerated.
+_connector_prefixes: Callable[[], Iterable[str]] = tuple
+
+
+def bind_connector_prefixes(source: Callable[[], Iterable[str]]) -> None:
+    """Set where the ``{CONNECTOR}`` slot reads the admitted connectors' prefixes."""
+    global _connector_prefixes
+    _connector_prefixes = source
+
+
 def _slot_value(slot: str, value: str) -> bool:
-    """Whether ``value`` is one the slot enumerates: a messaging platform."""
-    return slot == "PLATFORM" and value in _platforms()
+    """Whether ``value`` is one the slot enumerates.
+
+    ``PLATFORM`` is an installed messaging platform. ``CONNECTOR`` is an environment
+    prefix that an admitted connector's declared dashboard card names
+    (ARBORA-FLEET-R122): a prefix nobody declared is refused, and no connector name
+    is held here.
+    """
+    enumerators: dict[str, Callable[[], bool]] = {
+        "PLATFORM": lambda: value in _platforms(),
+        "CONNECTOR": lambda: value in set(_connector_prefixes()),
+    }
+    check = enumerators.get(slot)
+    return check is not None and check()
 
 
 def _declaration(name: str) -> EnvironmentDeclaration:

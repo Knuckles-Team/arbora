@@ -28,9 +28,8 @@ from arbora.api.domain.finance.changes import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_write_op
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Confirm, OpSpec
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 SCOPE = "finance:propose-order"
 #: The engine replays a stage and a promotion by the proposal revision it holds; a change
@@ -134,8 +133,6 @@ def _wallet(context: Any, params: Mapping[str, Any]) -> WalletOperation:
     tenant, actor = _who(context)
     try:
         return WalletOperation.from_params(tenant, actor, params["intent"])
-    except PinLagUnavailable as missing:
-        raise _refuse("UNAVAILABLE", {"missing": missing.missing}) from None
     except ValidationError:
         raise _refuse("INVALID_ARGUMENT", {"field": "intent"}) from None
 
@@ -186,7 +183,7 @@ async def handle_order_stage(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     body = {k: v for k, v in params.items() if v is not None}
-    answer = await send_main(context, "FinanceOrderStage", body, idempotent=True)
+    answer = await engine_send(context, "FinanceOrderStage", body, idempotent=True)
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 
 
@@ -196,7 +193,7 @@ async def handle_order_confirm(
     tenant, actor = _who(context)
     request = {k: v for k, v in params.items() if v is not None}
     request.update(tenant_id=tenant, approver=actor)
-    answer = await send_main(
+    answer = await engine_send(
         context, "FinanceOrderPromote", {"request": request}, idempotent=True
     )
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}

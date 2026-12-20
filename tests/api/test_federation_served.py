@@ -75,11 +75,9 @@ class Catalog:
 
 
 def _serve(loop: Loopback, catalog: Catalog) -> None:
-    from arbora.api.ops import pin_guards
 
     loop.steps.journal_effects = True
     loop.serve_unreleased(
-        pin_guards,
         {
             "GetForeignSource": catalog.get,
             "ListForeignSources": catalog.list,
@@ -169,8 +167,3 @@ def test_share_probe_and_revoke_over_both_transports(
     assert "[redacted]" in str(over_mcp).lower() and "hunter2" not in str(over_mcp)
     over_http = loopback.call("federation.sources.get", {"source_id": "crm"}, "g-2")
     assert over_http.status_code == 200 and "hunter2" not in over_http.text
-    # The pin-lag guard names the missing engine method when the pin lacks it.
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
-
-    with pytest.raises(PinLagUnavailable):
-        require_methods("NoSuchForeignSourceMethod")

@@ -324,18 +324,6 @@ def test_accept_forwards_the_two_branches_and_nothing_else(env: Any) -> None:
     )
 
 
-@pytest.mark.spec("ARBORA-OPS-R896.2")
-@pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["ProjectModeGet", "DashboardAsset", "SpecQuestion"])
-async def test_unreleased_engine_methods_refuse_unavailable(method: str) -> None:
-    from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.engine_calls import engine_send
-
-    with pytest.raises(OperationRefused) as refused:
-        await engine_send(None, method, {})
-    assert refused.value.code == "UNAVAILABLE"
-
-
 class RunEngine:
     """The engine's delivery records; a run is a delivery owned by the opening principal."""
 

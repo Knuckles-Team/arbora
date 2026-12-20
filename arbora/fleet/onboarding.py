@@ -25,9 +25,9 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.core.settings import RuntimeConfig
@@ -44,6 +44,9 @@ from arbora.fleet.onboarding_capture import (
 )
 from arbora.fleet.surfaces import pack_surface_report
 from arbora.security.anonymous import session_context
+
+if TYPE_CHECKING:
+    from arbora.fleet.release_record import SourceCommit
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +185,8 @@ class FleetOnboarding:
     release_recorder: Any = None
     #: Replaces :func:`open_release_session`, for example in tests.
     release_session: Any = None
+    #: Seconds since the epoch; replaced in tests.
+    clock: Callable[[], float] = time.time
 
     @property
     def tenant_client(self) -> Any:
@@ -230,6 +235,50 @@ class FleetOnboarding:
             except EngineResponseError as exc:
                 raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
 
+    async def _index_source_commit(self, source: SourceCommit) -> None:
+        """Index the source commit one wheel names, before ``RecordRelease`` names it.
+
+        ARBORA-HOST-R037.1: the engine refuses a release whose ``changeset_head``
+        it has not indexed, so the commit the wheel's METADATA names is indexed
+        first through the real engine — ``IndexRepository`` with a commits-only
+        scope, no files — under this host's own session, in the connector's
+        graph. An engine refusal is a recorded failure (``ReleaseRecordRefused``
+        with the engine's code), never a raised one.
+        """
+        import msgpack
+        from medulla import EngineResponseError
+        from medulla.generated import send_by_id
+        from medulla.generated.index_repository import IndexCommit, IndexRepositoryScope
+
+        from arbora.api.ops.engine_calls import refusal_code
+        from arbora.fleet.release_record import ReleaseRecordRefused
+        from arbora.semantic_provisioning import bind_session_graph
+
+        commit = IndexCommit(
+            author=source.repository,
+            changes=[],
+            digest=source.digest,
+            parents=[],
+            timestamp_ms=source.timestamp_ms,
+        )
+        scope = IndexRepositoryScope(
+            repository_id=source.repository, refs=[], commits=[commit]
+        )
+        graph = str(self.session.graph)
+        with bind_session_graph(graph):
+            try:
+                await send_by_id(
+                    self.tenant_client,
+                    "IndexRepository",
+                    {
+                        "files_msgpack": msgpack.packb([], use_bin_type=True),
+                        "scope": scope.model_dump(mode="json"),
+                    },
+                    graph,
+                )
+            except EngineResponseError as exc:
+                raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
     def release_gate(self) -> Any:
         """The gate every connector this host launches or attaches passes.
 
@@ -246,6 +295,7 @@ class FleetOnboarding:
         return ReleaseGate(
             recorder=self.release_recorder,
             send=self._send_release,
+            source_index=self._index_source_commit,
             pins=MedullaReleasePins(self.tenant_client, str(self.session.graph)),
         )
 
@@ -523,7 +573,6 @@ class FleetOnboarding:
                 "reason": trigger.reason,
                 "release_digest": trigger.release_digest,
             }
-        _remember_declaration(self.declarations, endpoint.name, pack)
         receipts = await self._admit_definitions(endpoint, pack)
         with onboarding_step("ConnectorPackStatus"):
             changed = not await self.pack_unchanged(endpoint, pack)
@@ -535,6 +584,11 @@ class FleetOnboarding:
         else:
             with onboarding_step("renew"):
                 await self.renew({endpoint.name: endpoint.url})
+            with onboarding_step("receipt"):
+                await self.renew_stale_receipt(pack)
+        # The declaration binds only after the engine admitted this release
+        # (ARBORA-FLEET-R123): a refused release leaves the last good one.
+        _remember_declaration(self.declarations, endpoint.name, pack)
         # Keep the hook-compatible ``None`` return accepted for lightweight
         # callers that override the pre-approval registration step.
         with onboarding_step("contracts"):
@@ -611,6 +665,54 @@ class FleetOnboarding:
         changed = await self.onboard(endpoint, auth=auth, trigger=trigger)
         self.seen[endpoint.name] = key
         return "onboarded" if changed else "renewed"
+
+    async def renew_stale_receipt(self, pack: Any) -> bool:
+        """Ask EG for a fresh reconciliation receipt when the last one has aged out.
+
+        A restart with an unchanged catalog imports nothing, so no receipt is
+        issued and the last one only ages. Past the freshness bound the publication
+        gate (``ARBORA-MCP-RESOURCES-R003.2``) refuses it, as it must for a catalog
+        that was withdrawn. EG alone issues a receipt, and it does so on an attest,
+        so the unchanged pack is attested again, once per stale receipt
+        (``ARBORA-FLEET-R027.10``). Returns whether it attested.
+        """
+        from medulla.generated.connector_pack import (
+            McpCatalogReconciliationReceiptRequest,
+        )
+        from medulla.generated.storage import (
+            send_connector_pack_catalog_reconciliation_receipt,
+        )
+
+        from arbora.api.domain.fleet.catalog_reader import receipt_max_age_ms
+        from arbora.semantic_provisioning import (
+            attest_self_served_catalog,
+            bind_session_graph,
+        )
+
+        tenant_id = self._tenant()
+        graph = str(self.session.graph)
+        with bind_session_graph(graph):
+            receipt = await send_connector_pack_catalog_reconciliation_receipt(
+                self.tenant_client,
+                McpCatalogReconciliationReceiptRequest(tenant_id=tenant_id),
+                graph,
+            )
+        if receipt is not None and (
+            0 <= int(self.clock() * 1000) - receipt.issued_at_ms <= receipt_max_age_ms()
+        ):
+            return False
+        await attest_self_served_catalog(
+            self.tenant_client,
+            self.commons_client,
+            tenant_id=tenant_id,
+            graph=graph,
+            pack=pack,
+            bind_graph=bind_session_graph,
+            renews_receipt_issued_at_ms=(
+                0 if receipt is None else receipt.issued_at_ms
+            ),
+        )
+        return True
 
     async def pack_unchanged(self, endpoint: FleetEndpoint, pack: Any) -> bool:
         """True when EG already holds ``pack`` unchanged under its current head.
@@ -708,9 +810,8 @@ class FleetOnboarding:
     ) -> None:
         """Project native EG source-approval receipts onto this catalog.
 
-        The installed EG contract may predate ``ConnectorPack.approve_source``.
-        In that case the mapping remains held and the typed unavailable reason
-        is recorded; no local flag or synthetic caller can make it readable.
+        A failed approval leaves the mapping held and records the typed reason;
+        no local flag or synthetic caller can make it readable.
         """
 
         approved = {
@@ -721,35 +822,14 @@ class FleetOnboarding:
         if not approved:
             self._record_source_approvals(endpoint.name, decisions, ())
             return
-        try:
-            from importlib import import_module
-
-            connector_pack = import_module("medulla.generated.connector_pack")
-            models = import_module("medulla.generated.models")
-            storage = import_module("medulla.generated.storage")
-            ConnectorPackOpApproveSource = connector_pack.__dict__[
-                "ConnectorPackOpApproveSource"
-            ]
-            ConnectorPackSourceApprovalRequest = connector_pack.__dict__[
-                "ConnectorPackSourceApprovalRequest"
-            ]
-            ConnectorPackStatusRequest = connector_pack.__dict__[
-                "ConnectorPackStatusRequest"
-            ]
-            PackHeadRef = connector_pack.__dict__["PackHeadRef"]
-            ConnectorPackSourceApprovalResult = models.__dict__[
-                "ConnectorPackSourceApprovalResult"
-            ]
-            send_connector_pack_status = storage.__dict__["send_connector_pack_status"]
-        except (ImportError, KeyError):
-            reason = "medulla does not serve ConnectorPack.approve_source yet"
-            self._record_source_approvals(
-                endpoint.name,
-                decisions,
-                (),
-                pending=reason,
-            )
-            return
+        from medulla.generated.connector_pack import (
+            ConnectorPackOpApproveSource,
+            ConnectorPackSourceApprovalRequest,
+            ConnectorPackStatusRequest,
+            PackHeadRef,
+        )
+        from medulla.generated.models import ConnectorPackSourceApprovalResult
+        from medulla.generated.storage import send_connector_pack_status
 
         from arbora.api.errors import ArboraRefusal
         from arbora.semantic_provisioning import bind_session_graph, shell_context

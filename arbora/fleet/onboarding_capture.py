@@ -18,6 +18,7 @@ from arbora.fleet.declarations import (
     Declarations,
     entry_bytes,
     parse_declaration,
+    tool_effects,
 )
 
 logger = logging.getLogger(__name__)
@@ -204,6 +205,7 @@ def _remember_declaration(
                 logger.warning("%s: unreadable %s: %s", connector, RESOURCES_URI, exc)
             break
     declarations.remember(connector, declaration)
+    declarations.remember_tool_effects(connector, tool_effects(pack.archive.entries))
 
 
 def _child_auth(config: RuntimeConfig) -> Any:

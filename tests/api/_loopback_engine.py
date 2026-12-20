@@ -108,13 +108,11 @@ class Loopback:
             },
         )
 
-    def serve_unreleased(
-        self, module: Any, handlers: dict[str, Handler], *models: str
-    ) -> None:
-        """Serve methods and shapes the pinned engine lacks (PIN-LAG).
+    def serve_unreleased(self, handlers: dict[str, Handler], *models: str) -> None:
+        """Serve methods the installed engine catalog does not list.
 
-        The module's ``engine_send`` is replaced by a recorded dispatch over
-        ``handlers``; ``models`` are declared so the pin-lag guard passes. The
+        Every ``engine_send`` is replaced by a recorded dispatch over
+        ``handlers``; ``models`` are declared as request shapes. The
         operation under test and the invoke pipeline stay real.
         """
         import medulla.generated as generated
@@ -135,7 +133,9 @@ class Loopback:
             self.engine_calls.append((method, params, str(context.caller.principal)))
             return handlers[method](params, str(context.caller.principal))
 
-        self.monkeypatch.setattr(module, "engine_send", send)
+        from tests.api._engine_double import patch_engine_send
+
+        patch_engine_send(self.monkeypatch, send)
         self.serve({})
 
     def serve_decide(self, handler: Callable[[dict[str, Any]], Any]) -> None:

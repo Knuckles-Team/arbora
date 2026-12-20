@@ -112,7 +112,7 @@
 - [x] T108 ARBORA-HOST-R004 Keep one gateway package. Evidence: `tests/architecture/test_single_gateway_implementation.py::test_single_gateway_and_retired_script_and_extra_absent`.
 - [ ] T109 ARBORA-HOST-R007.2.69 Add the declared-module fence test `tests/test_package_layout.py::test_arbora_imports_only_meristem_public_modules` and its planted-violation proof.
 - [x] T110 ARBORA-HOST-R012 Publish the Arbora and connector SDK boundary seeds. Evidence: `tests/test_component_registry_boundary_seeds.py`.
-- [x] T111 ARBORA-HOST-R007.2.1 Keep `arbora/a2a/authority.py` free of imports of the retired harness package name. Evidence: `tests/a2a/test_authority.py::test_selected_tool_subset_is_refused_before_durable_admission`.
+- [x] T111 ARBORA-HOST-R007.2.1 Keep `arbora/a2a/authority.py` free of imports of the retired harness package name. Evidence: `tests/a2a/test_authority.py::test_router_routes_to_the_named_or_the_default_agent`.
 - [x] T112 ARBORA-HOST-R007.2.2 Keep `arbora/a2a/routing.py` free of imports of the retired harness package name. Evidence: `tests/a2a/test_authority.py::test_router_routes_to_the_named_or_the_default_agent`.
 - [x] T113 ARBORA-HOST-R007.2.3 Prove `arbora/access/service.py` imports no agent runtime module with `tests/access/test_service_imports.py`.
 - [x] T114 ARBORA-HOST-R007.2.55 Keep `arbora/mcp_server/server.py` free of imports of the retired harness package name. Evidence: `tests/mcp_server/test_browser_composition.py::test_packaged_console_injects_exact_identity_factory`.
@@ -198,7 +198,7 @@
 - [ ] T196 [US1] ARBORA-HOST-R040.3 HTTP client and proxy builders use the collapsed functions. Size: S, 1 PR, 3 hours.
 - [ ] T197 [US1] ARBORA-HOST-R040.4 Fresh-install boot proof. Size: S, 1 PR, 2 hours.
 - [ ] T198 [US1] ARBORA-HOST-R041 The shared state-machine census runs in staged mode. Size: S, 1 PR, 1 h
-- [ ] T199 [US1] ARBORA-HOST-R037.1 Onboarding records the release the connector serves. Size: M, 1 PR, 3 hours.
+- [ ] T199 [US1] ARBORA-HOST-R037.1 Onboarding records the release the connector serves against the source commit the wheel's metadata names. Size: M, 1 PR, 3 hours.
 - [ ] T200 [US1] ARBORA-HOST-R037.2 A release that does not match the index is not recorded. Size: S, 1 PR, 1 hour.
 - [ ] T201 [US1] ARBORA-HOST-R037.3 Every connector launch is verified at one gate and fails closed. Size: M, 1 PR, 4 hours.
 - [ ] T202 [US1] ARBORA-HOST-R041.1 The migration records are explicit state machines. Size: M, 1 PR, 4 hours.
@@ -207,3 +207,5 @@
 - [ ] T205 [US1] ARBORA-HOST-R043 Host the web app pages at the door origin
 - [ ] T206 [US1] ARBORA-HOST-R043.1 Served operation `surfaces.hosted.list`
 - [ ] T207 [US1] ARBORA-HOST-R044 decide_run answers a named run plan from the engine's decision
+- [x] T208 ARBORA-HOST-R008.1007.1 One health collection is bounded by the slowest single probe, never their sum. Evidence: `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`, plus `::test_a_collection_past_the_route_wall_reports_itself_unhealthy`, `::test_the_readiness_route_answers_within_its_wall_bound`, `tests/gateway/test_dashboard_api.py::test_health_answers_within_its_wall_bound`.
+- [ ] T209 [US1] ARBORA-HOST-R045 Create the session graph so its tenant's principals can use it, and record the end-to-end check. Size: S, 1 PR, 4 hours.

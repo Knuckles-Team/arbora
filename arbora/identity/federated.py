@@ -28,8 +28,6 @@ from types import MappingProxyType
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
-from arbora.pin_lag.medulla import require_models
-
 from .engine import IdentityUnavailable
 from .mfa_ceremonies import Audit, log_audit
 from .oidc import OidcRefusalReason, OidcTokenRefused, check_id_token_claims
@@ -47,11 +45,6 @@ OIDC_LOGIN, OIDC_CALLBACK, SAML_ACS = (
     "/auth/oidc/callback",
     "/auth/saml/acs",
 )
-LOGIN_STATE_MODELS = (
-    "IdentityOpTokenRegisterLoginState",
-    "IdentityOpTokenConsumeLoginState",
-)
-ASSERTION_MODELS = ("IdentityOpTokenRegisterAssertion",)
 #: The engine refuses a longer life; the state and verifier live ten minutes at most.
 LOGIN_STATE_TTL_MS = 600_000
 HINT_COOKIE = "__Host-arbora_oidc_hint"
@@ -207,7 +200,6 @@ class EngineSamlReplayStore:
 
     async def register(self, assertion_id: str, expires_at: datetime) -> bool:
         """True when the id was new; False when the engine already held it."""
-        require_models(ASSERTION_MODELS)
         try:
             await token_op(
                 self._client,
@@ -289,7 +281,6 @@ class Federation:
         provider = self._oidc.get(provider_id or "")
         if provider is None:
             raise self._refuse("oidc", str(provider_id), "OIDC_PROVIDER_UNKNOWN")
-        require_models(LOGIN_STATE_MODELS)
         state = f"{provider.id}.{secrets.token_urlsafe(24)}"
         nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         await token_op(
@@ -325,7 +316,6 @@ class Federation:
         provider = self._oidc.get(state.partition(".")[0])
         if provider is None or not code or "error" in query:
             raise self._refuse("oidc", state.partition(".")[0], "OIDC_STATE_MISMATCH")
-        require_models(LOGIN_STATE_MODELS)
         try:
             released = await token_op(
                 self._client,

@@ -22,11 +22,6 @@ from arbora.mcp_server.served_finance import _with_finance_schedule_host
 LAST = "2026-03-06T12:00:00+00:00"
 
 
-@pytest.fixture(autouse=True)
-def _engine_declares_the_grant_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("arbora.pin_lag.medulla.require_methods", lambda *_n: None)
-
-
 class Engine:
     """Engine nodes by id; records every send."""
 
@@ -277,22 +272,3 @@ def test_composition_binds_scheduler_principal_paper_door_and_import_ports() -> 
         ]
         is mine
     )
-
-
-@pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R002")
-async def test_a_pin_without_the_grant_check_refuses_and_no_local_grant_stands_in(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.pin_lag.medulla import PinLagUnavailable
-
-    def lacking(*names: str) -> None:
-        raise PinLagUnavailable(names[0])
-
-    monkeypatch.setattr("arbora.pin_lag.medulla.require_methods", lacking)
-    engine = Engine()
-    schedule(engine)
-    host = EngineFinanceScheduleHost(engine.send, "t1", scheduler="svc")
-    with pytest.raises(OperationRefused) as refused:
-        await host.owner_holds(await host.record("sched-1"))
-    assert refused.value.code == "UNAVAILABLE" and engine.checks == []

@@ -137,3 +137,59 @@ def test_the_process_view_reads_declared_names_and_projects_writes(monkeypatch) 
     copy = env.copy_environment(view)
     assert copy["UNDECLARED_VIEW_NAME"] == "never-returned"
     assert env.copy_environment({"A": "1"}) == {"A": "1"}
+
+
+@pytest.mark.spec("ARBORA-HOST-R010.2")
+def test_platform_discovery_is_scanned_once_per_process_not_per_read(
+    monkeypatch,
+) -> None:
+    """The ``{PLATFORM}`` family set is discovered once per process.
+
+    A repeated template read reuses the discovered set instead of rescanning
+    every installed distribution: a health read that scans the entry points
+    per backend turns one collection into hundreds of metadata scans.
+    """
+    import importlib.metadata
+
+    real = importlib.metadata.entry_points
+    scans = 0
+
+    def counting_entry_points(*args, **kwargs):
+        nonlocal scans
+        scans += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", counting_entry_points)
+    env._installed_backends.cache_clear()
+    try:
+        families = env._platforms()
+        assert scans == 1
+        assert "TELEGRAM" in families
+        for _ in range(20):
+            env.read_env("MESSAGING_TELEGRAM_TOKEN", "")
+        assert scans == 1
+    finally:
+        env._installed_backends.cache_clear()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R122")
+def test_a_connector_url_family_reads_only_prefixes_a_declared_card_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.core import environment
+    from arbora.core.environment import bind_connector_prefixes, read_env
+    from arbora.core.environment_manifest import EnvironmentRefusal
+
+    monkeypatch.setattr(environment, "_connector_prefixes", lambda: ())
+    bind_connector_prefixes(lambda: {"FIXTURE_SERVICE", "FIXTURE_UNSET"})
+    monkeypatch.setenv("FIXTURE_SERVICE_URL", "https://fixture.example.test")
+    assert read_env("FIXTURE_SERVICE_URL") == "https://fixture.example.test"
+    assert read_env("FIXTURE_UNSET_URL") == ""
+    for name in (
+        "fixture_service_URL",
+        "FIXTURE-SERVICE_URL",
+        "NOT_DECLARED_ANYWHERE",
+        "UNDECLARED_PREFIX_URL",
+    ):
+        with pytest.raises(EnvironmentRefusal):
+            read_env(name)

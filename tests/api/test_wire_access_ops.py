@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import pin_guards, wire_access
+from arbora.api.ops import wire_access
 from arbora.api.registry import AuditClass, Confirm, Effect, PrincipalRule
 from tests.api._engine_double import EngineDouble, context
 
@@ -52,22 +52,6 @@ def test_registry_lists_wire_access_operations() -> None:
         )
 
 
-@pytest.mark.spec("ARBORA-OPS-R858.1")
-async def test_a_pinned_engine_without_the_shape_refuses_naming_it() -> None:
-    from medulla.generated import models
-
-    if hasattr(models, "IdentityOpWireLoginGrant"):
-        pytest.skip("the pin carries the wire login shapes")
-    with pytest.raises(OperationRefused) as refused:
-        await wire_access.handle_wire_access_grant(
-            _context(_Secrets()),
-            {"identity": "bi-tool", "principal_ref": "principal:one"},
-            _OPS["wire_access.grant"],
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "IdentityOpWireLoginGrant"
-
-
 @pytest.mark.spec("ARBORA-OPS-R858", "ARBORA-OPS-R858.1", "ARBORA-OPS-R858.2")
 async def test_grant_returns_reference_not_password(
     monkeypatch: pytest.MonkeyPatch,
@@ -89,7 +73,7 @@ async def test_grant_returns_reference_not_password(
         return {"login": op["request"]["login"], "revoked_ms": 42}
 
     engine.serve("Identity", identity)
-    engine.install(pin_guards)
+    engine.install()
     secrets = _Secrets()
     ctx = _context(secrets)
 

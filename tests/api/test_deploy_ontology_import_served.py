@@ -68,10 +68,8 @@ class Schema:
 
 
 def _serve(loop: Any, schema: Schema) -> None:
-    from arbora.api.ops import deploy
 
     loop.serve_unreleased(
-        deploy,
         {"GraphSchemaList": schema.listing, "GraphSchema": schema.commit},
         "GraphSchemaOpImportOntology",
     )

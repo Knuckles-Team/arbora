@@ -131,10 +131,12 @@ def get_server_prefix(server_name: str, cfg: dict | None = None) -> str:
 
 def clean_tool_name(prefix: str, server_name: str, original_tool_name: str) -> str:
     """Removes redundant server/module name prefixes from the tool name and ensures strict length compliance."""
-    if server_name.startswith("systems-manager-mcp-"):
-        base_server = "systems-manager-mcp"
-    elif server_name.startswith("container-manager-mcp-"):
-        base_server = "container-manager-mcp"
+    # A trailing instance id (the multi-instance suffix ``auto_server_prefix`` keeps
+    # readable) is not part of the tool's own server name: the rule is the suffix's
+    # shape, not a connector name (ARBORA-FLEET-R121).
+    tokens = _tokenize_server_name(server_name)
+    if len(tokens) >= 2 and _INSTANCE_ID_RE.match(tokens[-1]):
+        base_server = "-".join(tokens[:-1])
     else:
         base_server = server_name
 
@@ -255,6 +257,26 @@ def _swap_local_provider_components(
         public_replace(components)
         return
     provider._components = components
+    _rebuild_identity_index(provider, components)
+
+
+def _rebuild_identity_index(
+    provider: _typing.Any, components: dict[str, _typing.Any]
+) -> None:
+    """Rebuild a provider's secondary lookup index after a registry swap.
+
+    FastMCP 4.2 resolves tool lookups through a per-identity index kept beside
+    ``_components``; swapping only the registry would leave lookups answering
+    from the replaced components. A provider without that index needs nothing.
+    """
+    index = getattr(provider, "_by_identity", None)
+    identify = getattr(provider, "_get_component_identity", None)
+    if not isinstance(index, dict) or not callable(identify):
+        return
+    rebuilt: dict[_typing.Any, dict[str, _typing.Any]] = {}
+    for component in components.values():
+        rebuilt.setdefault(identify(component), {})[component.key] = component
+    provider._by_identity = rebuilt
 
 
 def _json_dump(value: _typing.Any) -> _typing.Any:
@@ -689,7 +711,7 @@ class ChildMounts:
 
     def _queue_tool_list_change_for_sessions(self, session_keys: list[str]) -> None:
         """Queue one list revision for explicitly identified live sessions."""
-        self._session_notifications.queue(session_keys)
+        self._session_notifications.changed(session_keys)
 
     async def notify_pending_tools_changed(self) -> bool:
         """Deliver this live session's queued ``tools/list_changed`` event.
@@ -700,14 +722,16 @@ class ChildMounts:
         older revision is acknowledged.
         """
         session_key = ambient_session_key()
-        revision = self._session_notifications.pending_generation(session_key)
+        self._session_notifications.session_requested(session_key)
+        revision = self._session_notifications.owed_generation(session_key)
         if revision is None:
             return True
         if self._host_mcp() is None or not await _notify_tools_changed(
             self._host_mcp()
         ):
+            self._session_notifications.send_failed(session_key)
             return False
-        self._session_notifications.acknowledge(session_key, revision)
+        self._session_notifications.delivered(session_key, revision)
         self.prune_session_visibility(session_key)
         return True
 

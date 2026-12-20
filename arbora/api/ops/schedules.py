@@ -24,9 +24,8 @@ from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import Effect, OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_models
+from arbora.core.claims import claim_values
 
 READ_SCOPE = "loops:read"
 CONTROL_SCOPE = "loops:control"
@@ -48,10 +47,50 @@ class ScheduleRefParams(Params):
     name: str = _NAME
 
 
+#: The engine's externally tagged schedule forms: each field is required unless listed
+#: as optional, and an unknown field is refused (``INVALID_SCHEDULE``).
+_SPEC_FORMS: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingProxyType(
+    {
+        "interval": (frozenset({"every_ms"}), frozenset({"start_ms"})),
+        "cron": (frozenset(), frozenset({"minute", "hour"})),
+        "one_shot": (frozenset({"at_ms"}), frozenset()),
+    }
+)
+
+
+def _form_refusal(kind: str, body: Any) -> str | None:
+    required, optional = _SPEC_FORMS[kind]
+    if not isinstance(body, dict) or not required <= body.keys():
+        return f"schedule {kind} needs {sorted(required)}"
+    if not body.keys() <= required | optional:
+        return f"schedule {kind} names an unknown field"
+    if kind == "interval" and not (
+        isinstance(body["every_ms"], int) and body["every_ms"] > 0
+    ):
+        return "every_ms is a positive integer"
+    return None
+
+
+def schedule_spec(spec: Any) -> dict[str, Any] | str:
+    """The schedule timing in exactly the engine's form, or a refusal naming the fault."""
+    if isinstance(spec, str):
+        return spec
+    if not isinstance(spec, dict) or len(spec) != 1:
+        raise ValueError("a schedule spec names one of interval, cron or one_shot")
+    kind, body = next(iter(spec.items()))
+    if kind not in _SPEC_FORMS:
+        raise ValueError("a schedule spec names one of interval, cron or one_shot")
+    fault = _form_refusal(kind, body)
+    if fault is not None:
+        raise ValueError(fault)
+    return spec
+
+
 class ScheduleWriteParams(Params):
     name: str = _NAME
     task_kind: str = Field(min_length=1, max_length=128)
     spec: dict[str, Any] | str
+
     period_s: int | None = Field(default=None, ge=0)
     max_run_s: int | None = Field(default=None, ge=0)
     max_tokens: int | None = Field(default=None, ge=0)
@@ -69,7 +108,9 @@ class ScheduleResult(Params):
 
 def _body(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     if op_id in ("schedules.create", "schedules.update"):
-        return {key: value for key, value in params.items() if value is not None}
+        # The pipeline hands over frozen mappings; the wire takes plain data.
+        plain = claim_values(params)
+        return {key: value for key, value in plain.items() if value is not None}
     body: dict[str, Any] = {"name": params["name"]}
     if op_id == "schedules.runs":
         body["limit"] = params["limit"]
@@ -126,11 +167,14 @@ async def handle_schedule(
 ) -> dict[str, Any]:
     """Send one schedule job op as the verified caller; the engine owns the answer."""
     engine_op = _ENGINE_OPS[op.id]
-    if op.id == "schedules.runs":
+    if op.id in ("schedules.create", "schedules.update") and (
+        params.get("task_kind") != ROLE_TARGET
+    ):
         try:
-            require_models(["JobOpScheduleTicks"])
-        except PinLagUnavailable as error:
-            raise refusal(error) from error
+            schedule_spec(params.get("spec"))
+        except ValueError:
+            # The engine takes only its tagged timing forms; refuse before it is asked.
+            raise OperationRefused("INVALID_ARGUMENT") from None
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") == ROLE_TARGET
     ):

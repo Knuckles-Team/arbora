@@ -55,9 +55,6 @@ def serve_context_search(monkeypatch: pytest.MonkeyPatch) -> None:
     """The pinned engine lists ``RetrievalContextSearch`` and the double answers it."""
     import medulla.generated as generated
 
-    from arbora.pin_lag import medulla as pin_lag
-
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",

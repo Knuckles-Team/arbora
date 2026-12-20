@@ -284,7 +284,7 @@ def operations() -> tuple[OpSpec, ...]:
             ShareRevokeParams,
             JsonResult,
             scopes=("access:share",),
-            effect=Effect.WRITE,
+            effect=Effect.DESTRUCTIVE,
             idempotency=Idempotency.KEY_REQUIRED,
         ),
         _op(

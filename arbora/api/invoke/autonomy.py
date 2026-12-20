@@ -26,6 +26,54 @@ REQUIRE_CONFIRMATION = "require_confirmation"
 QUESTION_KIND = "autonomy_verdict"
 
 
+REASON_UNAVAILABLE = "autonomy_verdict_unavailable"
+REASON_CONFIRMATION = "autonomy_require_confirmation"
+#: The closed hint a confirmation refusal carries: preview the call, then confirm.
+HINT_PREVIEW = "preview_with_require_plan"
+CAUSE_UNCALIBRATED = "uncalibrated"
+
+
+class Verdict(str):
+    """An engine verdict that also names why, when the engine said so.
+
+    It compares and hashes as its plain value, so a reader that returns a bare
+    ``str`` stays valid.
+    """
+
+    cause: str | None = None
+
+    def __new__(cls, value: str, cause: str | None = None) -> Verdict:
+        self = super().__new__(cls, value)
+        self.cause = cause
+        return self
+
+
+#: The closed causes a refusal may name beside the reason (ARBORA-OPS-R867.1).
+_CAUSES = frozenset({"task_plan_schema_unverified", "task_plan_schema_unpublished"})
+
+
+def _unavailable_details(exc: BaseException) -> dict[str, str]:
+    """The typed reason, plus the closed cause when the failed read named one.
+
+    The refusal is never bare: a caller learns that the verdict was unreadable and,
+    when the task-plan schema is not in force, that this is why.
+    """
+    details: dict[str, str] = {"reason": REASON_UNAVAILABLE}
+    cause = getattr(exc, "details", {}).get("cause")
+    if cause in _CAUSES:
+        details["cause"] = cause
+    return details
+
+
+def _needs_confirmation(verdict: str) -> OpError:
+    """The refusal of a verdict that needs a plan: never bare, it says how to proceed."""
+    details = {"reason": REASON_CONFIRMATION, "hint": HINT_PREVIEW}
+    cause = getattr(verdict, "cause", None)
+    if cause == CAUSE_UNCALIBRATED:
+        details["cause"] = cause
+    return OpError("CONFIRMATION_REQUIRED", details)
+
+
 async def require_autonomy_clearance(
     ask: AskVerdict | None,
     *,
@@ -40,16 +88,16 @@ async def require_autonomy_clearance(
         return None
     try:
         verdict = await ask(op_id, tenant, irreversible)
-    except Exception:
+    except Exception as exc:
         logging.getLogger(__name__).debug(
             "an unreadable verdict is never an allow", exc_info=True
         )
-        return OpError("UNAVAILABLE", {"reason": "autonomy_verdict_unavailable"})
+        return OpError("UNAVAILABLE", _unavailable_details(exc))
     if verdict == ALLOW:
         return None
     if verdict == REQUIRE_CONFIRMATION:
-        return None if plan_approved else OpError("CONFIRMATION_REQUIRED")
-    return OpError("UNAVAILABLE", {"reason": "autonomy_verdict_unavailable"})
+        return None if plan_approved else _needs_confirmation(verdict)
+    return OpError("UNAVAILABLE", {"reason": REASON_UNAVAILABLE})
 
 
 #: ``send(method, params, tenant)`` reaches the engine as the host service identity.
@@ -107,6 +155,14 @@ def verdict_of(record: Mapping[str, Any]) -> str:
     return str(getattr(answer.verdict, "value", answer.verdict))
 
 
+def uncalibrated_cause(record: Mapping[str, Any]) -> str | None:
+    """``uncalibrated`` when the engine has no clean outcome of the class to trust."""
+    answer = record.get("answer")
+    value = answer.get("value") if isinstance(answer, Mapping) else None
+    clean = value.get("clean_outcomes") if isinstance(value, Mapping) else None
+    return CAUSE_UNCALIBRATED if clean == 0 else None
+
+
 def engine_verdict(
     send: VerdictSend,
     *,
@@ -128,7 +184,7 @@ def engine_verdict(
         # The wire params are ``MethodDecideParams``: the request under ``request``.
         record = single_record(await send("Decide", {"request": request}, tenant))
         check_receipt(record, request, principal())
-        return verdict_of(record)
+        return Verdict(verdict_of(record), uncalibrated_cause(record))
 
     return ask
 
@@ -139,16 +195,7 @@ def served_autonomy(
     feature_schema: Callable[[str], Mapping[str, Any]],
     principal: Callable[[], str],
 ) -> dict[str, AskVerdict]:
-    """The ``InvokeServices`` change that composes the gate, or none.
-
-    The gate is composed once the pinned engine contract names the ``autonomy_verdict``
-    question and the typed ``AutonomyRequest`` (PIN-LAG), so a release without them
-    never fails every effect closed.
-    """
-    from arbora.pin_lag.gates import gate_served
-
-    if not gate_served("autonomy"):
-        return {}
+    """The ``InvokeServices`` change that composes the gate."""
     return {
         "autonomy": engine_verdict(
             send, feature_schema=feature_schema, principal=principal

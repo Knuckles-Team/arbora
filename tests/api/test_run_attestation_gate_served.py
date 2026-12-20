@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import agents, pin_guards, plans
+from arbora.api.ops import agents, plans
 from arbora.security.session import use_session
 from tests.a2a.test_operation_bridge import session
 from tests.api._engine_double import EngineDouble, context
@@ -55,7 +55,7 @@ class _A2A:
 def _engine(monkeypatch: pytest.MonkeyPatch, stored: Any) -> EngineDouble:
     engine = EngineDouble(monkeypatch)
     engine.serve("DecisionEval", lambda params: stored, *_MODELS)
-    engine.install(pin_guards)
+    engine.install()
     return engine
 
 
@@ -136,24 +136,6 @@ async def test_agents_plan_run_refuses_before_the_plan_is_decided(
         await plans.handle_plan_run(ctx, params, _PLAN)
     assert refused.value.code == "POLICY_DENIED"
     assert refused.value.details["reason"] == reason
-
-
-@pytest.mark.spec("ARBORA-OPS-R872")
-async def test_a_pin_without_the_certification_read_refuses_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    monkeypatch.setattr(models, "CertificationReadRequest", object, raising=False)
-    monkeypatch.setattr(models, "CertificationReadAnswer", object, raising=False)
-    monkeypatch.delattr(models, "DecisionEvalOpCertification", raising=False)
-    ctx = _run_context(_A2A())
-    with pytest.raises(OperationRefused) as refused:
-        await agents.handle_agent(
-            ctx, {"message": {"parts": []}, "skills": [_SKILL]}, _RUN
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "DecisionEvalOpCertification"
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")

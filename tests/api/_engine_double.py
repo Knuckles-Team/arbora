@@ -50,7 +50,17 @@ class EngineDouble:
             module = importlib.import_module(f"medulla.generated.{module_name}")
             self.monkeypatch.setattr(module, name, lambda *a, **k: None, raising=False)
 
-    def install(self, module: Any) -> None:
+    def install(self, module: Any = None) -> None:
+        """Answer every ``engine_send`` of the host from the handlers.
+
+        ``module`` is accepted for the older call sites and ignored: the door's
+        modules each bind ``engine_send``, so every binding is replaced.
+        """
+
+        from arbora.api.ops import engine_calls
+
+        passthrough = engine_calls.engine_send
+
         async def send(
             context: Any,
             method: str,
@@ -58,11 +68,29 @@ class EngineDouble:
             *,
             idempotent: bool = False,
         ) -> Any:
+            if method not in self.handlers:
+                return await passthrough(context, method, params, idempotent=idempotent)
             self.sent.append((method, params, idempotent))
             self.tenant = str(context.caller.tenant)
             return self.handlers[method](params)
 
-        self.monkeypatch.setattr(module, "engine_send", send)
+        patch_engine_send(self.monkeypatch, send)
+
+
+def patch_engine_send(monkeypatch: pytest.MonkeyPatch, send: Any) -> None:
+    """Replace every binding of ``engine_send`` in the host with ``send``."""
+    import sys
+
+    from arbora.api.ops import engine_calls
+
+    original = engine_calls.engine_send
+    monkeypatch.setattr(engine_calls, "engine_send", send)
+    for name, module in list(sys.modules.items()):
+        if (
+            name.startswith("arbora.")
+            and getattr(module, "engine_send", None) is original
+        ):
+            monkeypatch.setattr(module, "engine_send", send)
 
 
 def fresh_config(config: RuntimeConfig | None) -> RuntimeConfig:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import time
 from functools import partial
@@ -25,7 +26,6 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.api.invoke import OpResult, invoke
@@ -121,7 +121,7 @@ class FakeWorkItems:
     def commit_result(self, **request: Any) -> dict[str, Any]:
         self.rows[request["work_item_id"]]["status"] = request["outcome"]
         self.outcomes.append(request["outcome"])
-        return {"status": request["outcome"]}
+        return {"outcome": request["outcome"]}
 
 
 class FakeEngine:
@@ -131,6 +131,11 @@ class FakeEngine:
         #: The engine KV store: (namespace, key) -> (value, version).
         self.kv: dict[tuple[str, str], tuple[bytes, int]] = {}
 
+    @contextlib.contextmanager
+    def use_verified_context(self, context: Any, **_kwargs: Any) -> Any:
+        """The real client binds these claims for the task; the fake keeps one engine."""
+        yield self
+
     async def _send(
         self,
         method: str,
@@ -138,7 +143,9 @@ class FakeEngine:
         graph: str | None,
         **_kwargs: Any,
     ) -> Any:
-        """The versioned KV methods the A2A event log uses."""
+        """The versioned KV methods the A2A event log uses, and the delegation record."""
+        if method == "Identity":
+            return {"kind": "done", "value": {"changed": True}}
         slot = (params["namespace"], params["key"])
         stored = self.kv.get(slot)
         if method == "KvGet":
@@ -190,13 +197,10 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("MODEL_REGISTRY_PATH", str(registry))
     fake = FakeEngine()
     PORTS.bind(
-        HostPortsBinding(
-            HostPorts(
-                decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
-                models=partial(agent_runs.resolve_model, config=RuntimeConfig()),
-                events=run_events(fake),
-            ),
-            None,
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
+            models=partial(agent_runs.resolve_model, config=RuntimeConfig()),
+            events=run_events(fake),
         )
     )
     return fake
@@ -297,6 +301,7 @@ def test_served_agents_run_executes_through_a2a_work_items_and_the_harness(
         "combined_oversize",
     ],
 )
+@pytest.mark.usefixtures("linked_subjects")
 def test_served_process_runs_an_agent_over_its_http_a2a_route(
     engine: FakeEngine, monkeypatch: pytest.MonkeyPatch, attachment_case: str
 ) -> None:
@@ -373,13 +378,10 @@ def test_served_process_runs_an_agent_over_its_http_a2a_route(
 
     host = bind_route_to_host(compose_host_context(FixedEngineHandles(engine)))
     host.runs.ports.bind(
-        HostPortsBinding(
-            HostPorts(
-                decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
-                models=lambda _id: streaming_model(model),
-                events=run_events(engine),
-            ),
-            None,
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
+            models=lambda _id: streaming_model(model),
+            events=run_events(engine),
         )
     )
     _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False, host=host)

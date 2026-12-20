@@ -19,7 +19,7 @@ from pydantic import Field, ValidationError
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
-from arbora.api.registry import OpSpec
+from arbora.api.registry import Effect, OpSpec
 
 READ_SCOPE = "agent:library-read"
 WRITE_SCOPE = "agent:library-write"
@@ -272,17 +272,26 @@ async def handle_agents_library_update(
     return await _write(context, params, expect_existing=True)
 
 
+async def retire_entry(
+    context: Any, agent_id: str, *, expected_revision: int | None = None
+) -> None:
+    """Retire one agent entry as the verified caller (a public write for the host)."""
+    request = {
+        "agent_id": agent_id,
+        "context": _mutation_context(
+            context, "agent_library.retire", expected_revision
+        ),
+    }
+    await _library(context, {"operation": "retire", "request": request}, write=True)
+
+
 async def handle_agents_library_delete(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     _only_agents(params.get("kind", "agent"))
-    request = {
-        "agent_id": params["id"],
-        "context": _mutation_context(
-            context, "agent_library.retire", params.get("expected_revision")
-        ),
-    }
-    await _library(context, {"operation": "retire", "request": request}, write=True)
+    await retire_entry(
+        context, params["id"], expected_revision=params.get("expected_revision")
+    )
     return {"value": {"id": params["id"], "retired": True}}
 
 
@@ -339,8 +348,15 @@ def _read(op_id: str, summary: str, example: str, params: type[Params]) -> OpSpe
     )
 
 
-def _mutate(op_id: str, summary: str, example: str, params: type[Params]) -> OpSpec:
+def _mutate(
+    op_id: str,
+    summary: str,
+    example: str,
+    params: type[Params],
+    effect: Effect = Effect.WRITE,
+) -> OpSpec:
     return build_write_op(
+        effect=effect,
         op_id=op_id,
         summary=summary,
         examples=(example,),
@@ -404,6 +420,7 @@ def operations() -> tuple[OpSpec, ...]:
             "Retire a library agent",
             "retire this library agent",
             DeleteParams,
+            Effect.DESTRUCTIVE,
         ),
     )
 

@@ -175,13 +175,7 @@ Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
 
 
 async def record_scenario_run(send: Send, tenant: str, run: ScenarioRun) -> Any:
-    """Write the run as a ``lifecycle_record`` of the engine's ``DecisionLog``.
-
-    PIN-LAG: refuses ``UNAVAILABLE`` naming the shape the pinned release lacks.
-    """
-    from arbora.api.ops.pin_guards import guard
-
-    guard("DecisionLog", models=("ScenarioRun", "LifecycleRecordWriteScenarioRun"))
+    """Write the run as a ``lifecycle_record`` of the engine's ``DecisionLog``."""
     params = {
         "op": {
             "op": "lifecycle_record",

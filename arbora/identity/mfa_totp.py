@@ -22,8 +22,6 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
-from arbora.pin_lag.medulla import PinLagUnavailable, require_models
-
 #: Route path to the engine ``mfa`` operation.
 TOTP_ROUTES: Mapping[str, str] = MappingProxyType(
     {
@@ -35,12 +33,6 @@ TOTP_ROUTES: Mapping[str, str] = MappingProxyType(
 )
 #: The operations that take a code; ``enroll`` takes none.
 CODE_OPERATIONS = frozenset({"confirm", "verify", "disable"})
-TOTP_MODELS: tuple[str, ...] = (
-    "IdentityOpMfaEnroll",
-    "IdentityOpMfaConfirm",
-    "IdentityOpMfaVerify",
-    "IdentityOpMfaDisable",
-)
 #: The closed refusals the engine answers; anything else is an unavailable engine.
 REFUSALS = frozenset(
     {
@@ -105,12 +97,6 @@ async def totp_pass_through(
     from medulla import EngineResponseError
     from medulla.generated.security import decode_identity, send_identity
 
-    try:
-        require_models(TOTP_MODELS)
-    except PinLagUnavailable as missing:
-        return JSONResponse(
-            {"error": "UNAVAILABLE", "missing": missing.missing}, status_code=503
-        )
     request: dict[str, Any] = {"tenant": tenant, "session": session_token}
     if code is not None:
         request["code"] = code

@@ -15,6 +15,7 @@ from arbora.finance.wallet_port import (
     reservation_id,
 )
 from arbora.mcp_server.served_finance import _with_finance_change_ports
+from tests.finance import _venue_declared as venue_declared
 
 PROJECTION = {
     "tenant_id": "t1",
@@ -25,11 +26,6 @@ PROJECTION = {
     "operation_id": "pay",
     "plan_digest": "d" * 64,
 }
-
-
-@pytest.fixture(autouse=True)
-def _engine_declares_the_grant_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("arbora.pin_lag.medulla.require_methods", lambda *_n: None)
 
 
 class Engine:
@@ -125,6 +121,7 @@ async def test_the_change_door_cancels_an_owned_order_and_refuses_what_the_venue
     venue: list[Any] = []
 
     async def fleet(_c: Any, _op: str, arguments: Any, **_k: Any) -> Any:
+        venue_declared.check_call(arguments["tool"], arguments["arguments"])
         venue.append(arguments["arguments"])
         return {"value": {"status": "CANCELLED"}}
 
@@ -134,7 +131,7 @@ async def test_the_change_door_cancels_an_owned_order_and_refuses_what_the_venue
         async def account_binding(self, _c: Any, _t: str) -> str:
             return "acct-1"
 
-    context = SimpleNamespace(services={"finance_read_port": Reads()})
+    context = venue_declared.context(finance_read_port=Reads())
     change = {
         "tenant_id": "t1",
         "account_id": "acct-1",
@@ -143,9 +140,7 @@ async def test_the_change_door_cancels_an_owned_order_and_refuses_what_the_venue
     }
     door = FleetFinanceChangePort()
     receipt = await door.apply(context, "order", "id", change, "k")
-    assert receipt["state"] == "applied" and venue == [
-        {"action": "cancel", "order_id": "o1"}
-    ]
+    assert receipt["state"] == "applied" and venue == [{"order_id": "o1"}]
     for kind, body in (("order", {**change, "action": "amend"}), ("position", change)):
         with pytest.raises(OperationRefused) as refused:
             await door.apply(context, kind, "id", body, "k")

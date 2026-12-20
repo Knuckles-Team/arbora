@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.api.contracts.provisioning_capacity import ProvisionRequest
+from arbora.api.contracts.running_agents import RunControlParams, RunControlResult
 from arbora.api.invoke.certification_gate import MAX_RUN_SKILLS, SkillRef
 from arbora.api.ops._common import Params, bound_service
 from arbora.api.ops.engine_calls import engine_send
@@ -305,7 +306,6 @@ async def _provision_for_run(
 
     from arbora.api.invoke.pipeline import OperationRefused
     from arbora.core.provision_errors import ProvisionRefused
-    from arbora.pin_lag.unavailable import PinLagUnavailable
 
     if request.tenant != str(context.caller.tenant):
         raise OperationRefused("PROVISION_GRANT_DENIED", {})
@@ -313,8 +313,6 @@ async def _provision_for_run(
         result = await asyncio.to_thread(service.authority.provision_capacity, request)
     except ProvisionRefused as refused:
         raise OperationRefused(refused.code, dict(refused.details)) from None
-    except PinLagUnavailable as lag:
-        raise OperationRefused("UNAVAILABLE", {"missing": lag.missing}) from None
     return {
         **message,
         "metadata": {
@@ -453,6 +451,23 @@ async def handle_agent(
     return {"value": result.model_dump(mode="json", by_alias=True)}
 
 
+async def handle_run_control(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Pause or resume one agent the caller owns and that is running (ARBORA-CAPACITY-R756).
+
+    The pause is the run's durable record (see ``arbora.fleet.run_pauses``). A run the
+    caller does not own answers ``NOT_FOUND`` exactly like one that no longer runs.
+    """
+    agent = await port_of(context, "running_agents").control(
+        context,
+        identity=port_of(context, "run_identity"),
+        run_id=params["run_id"],
+        pause=op.id == "agents.tasks.pause",
+    )
+    return {"value": {"run_id": agent.run_id, "state": agent.state}}
+
+
 @contextlib.asynccontextmanager
 async def _source_grant_scope(context: Any) -> AsyncIterator[None]:
     """Bind the verified caller's source grant for one admission; none when not composed."""
@@ -506,6 +521,26 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 
 
+def _run_control_ops() -> tuple[OpSpec, ...]:
+    """The pause and resume operations of one running agent (ARBORA-CAPACITY-R756)."""
+    return tuple(
+        OpSpec(
+            id=f"agents.tasks.{action}",
+            verb=Verb.ACT,
+            summary=f"{action.capitalize()} one running agent the caller owns",
+            examples=(f"{action} this running agent",),
+            params=RunControlParams,
+            result=RunControlResult,
+            binding=Composite(handler="arbora.api.ops.agents.handle_run_control"),
+            scopes=frozenset({"kg:write"}),
+            effect=Effect.WRITE,
+            idempotency=Idempotency.KEY_REQUIRED,
+            audit=AuditClass.EVENT,
+        )
+        for action in ("pause", "resume")
+    )
+
+
 def operations() -> tuple[OpSpec, ...]:
     """Operation records consumed by the central registry and all projections."""
     handler = Composite(handler="arbora.api.ops.agents.handle_agent")
@@ -544,6 +579,7 @@ def operations() -> tuple[OpSpec, ...]:
             binding=handler,
             scopes=frozenset({"kg:read"}),
         ),
+        *_run_control_ops(),
         OpSpec(
             id="agents.tasks.cancel",
             verb=Verb.ACT,

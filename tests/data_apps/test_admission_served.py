@@ -20,7 +20,7 @@ from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Idempotency
 from arbora.control_plane.admission import AdmissionState
 from arbora.control_plane.admission import port as admission_port
-from arbora.control_plane.admission.engine import SOURCE_METHODS, EngineAdmissionSources
+from arbora.control_plane.admission.engine import EngineAdmissionSources
 from arbora.control_plane.admission.port import ControlPlaneAppAdmission
 from arbora.control_plane.admission.run import TRANSITIONS
 
@@ -115,7 +115,6 @@ class FakeEngine:
 def engine(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     fake = FakeEngine()
     monkeypatch.setattr(admission_port, "engine_send", fake.send)
-    monkeypatch.setattr(admission_port, "guard", lambda *_m, **_k: None)
     monkeypatch.setattr(admission_port, "parity_sample", lambda: 100)
     return fake
 
@@ -356,26 +355,3 @@ async def test_attach_reads_each_table_registration_and_detach_removes_each(
         "ledger-new.same",
         "same",
     ]
-
-
-@pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-DATA-MARKET-R004")
-async def test_the_pinned_release_refuses_detach_and_parity_naming_the_method(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import medulla.generated as generated
-
-    ids = generated.METHOD_IDS
-    lacking = (
-        {k: v for k, v in ids.items() if k not in SOURCE_METHODS}
-        if isinstance(ids, dict)
-        else frozenset(ids) - set(SOURCE_METHODS)
-    )
-    monkeypatch.setattr(generated, "METHOD_IDS", lacking)
-    from arbora.api.ops.pin_guards import guard
-
-    for method in SOURCE_METHODS:
-        with pytest.raises(OperationRefused) as refused:
-            guard(method)
-        assert refused.value.code == "UNAVAILABLE"
-        assert method in str(refused.value.details)

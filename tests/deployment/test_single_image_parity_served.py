@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from arbora.api.ops import deploy
 from arbora.api.ops.registry_factory import get_registry
 from tests.api._loopback_engine import loopback  # noqa: F401
 from tests.test_served_operation_api import served  # noqa: F401
@@ -63,7 +62,7 @@ def test_every_matrix_row_matches_the_single_image(
 ) -> None:
     monkeypatch.delenv("GRAPH_SERVICE_ENDPOINTS", raising=False)
     loopback.serve_unreleased(
-        deploy, {"GraphSchemaList": lambda *_: {}}, "GraphSchemaOpImportOntology"
+        {"GraphSchemaList": lambda *_: {}}, "GraphSchemaOpImportOntology"
     )
     registered = {op.id for op in get_registry()}
     mismatches: list[str] = []

@@ -99,7 +99,7 @@ def process_host_ports(
     now_ms: Callable[[], int],
     evidence: RunEvidence,
 ) -> Any:
-    """The ``HostPorts`` of one process run, or the ``PinLagUnavailable`` naming the gap."""
+    """The ``HostPorts`` of one process run."""
     from arbora.api.domain.agent_host.host_port_adapters import (
         approval_waiter,
         bind_host_ports,
@@ -119,9 +119,7 @@ def process_host_ports(
         ),
         approval=approval_waiter(waiter.decided, wait),
     )
-    if bound.refusal is not None:
-        raise bound.refusal
-    return bound.ports
+    return bound
 
 
 __all__ = [

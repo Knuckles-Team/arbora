@@ -31,7 +31,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from operator import attrgetter
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
@@ -40,8 +39,10 @@ from arbora.api.contracts.agent_control_contracts import (
     AgentExecutionResult,
 )
 from arbora.core.environment import read_reference
+from arbora.core.model_registry import model_registry as _registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.run_tool_subset import bind_run_tool_subset
 from arbora.security.session import GraphSession
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,8 @@ class NativeRunContext:
     held_output: Any = field(default=None, repr=False)
     #: The tool subset the routing decision selected, carried to the harness (R002.2.1).
     tool_subset: tuple[str, ...] = field(default=(), repr=False)
+    #: The admitting connector's served prompt, the run's system prompt (ARBORA-FLEET-R040.4).
+    system_prompt: str | None = field(default=None, repr=False)
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
 
 
@@ -280,6 +283,7 @@ def native_run_scope(
     hosted_invocation: Any = None,
     held_output: Any = None,
     tool_subset: tuple[str, ...] = (),
+    system_prompt: str | None = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
     if not _valid_owner_graph(owner_graph) or not _valid_native_claim(claim, session):
@@ -298,11 +302,13 @@ def native_run_scope(
             hosted_invocation,
             held_output,
             tool_subset,
+            system_prompt,
         )
     )
     token = NATIVE_RUN.set(scope)
     try:
-        yield
+        with bind_run_tool_subset(tool_subset):
+            yield
     finally:
         # Context copies in child tasks share revocation, not an everlasting fence.
         scope.active = False
@@ -324,59 +330,6 @@ def current_native_run(request: Any) -> NativeRunContext | None:
         if metadata["session"] != owner.session:
             raise RuntimeError("native run session does not match the host scope")
     return owner
-
-
-def _chat_models_registry(raw: Any) -> dict[str, Any]:
-    """The registry shape of the configured ``CHAT_MODELS`` list, or ``{}``.
-
-    ``CHAT_MODELS`` (config.json) is the deployment's model registry: a list of
-    ``{"id", "base_url", "provider", ...}`` entries. The first entry is the
-    default; ``api_key_env`` defaults to ``OPENAI_API_KEY``.
-    """
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw) if raw.strip() else []
-        except ValueError:
-            return {}
-    if not isinstance(raw, list):
-        return {}
-    models: dict[str, Any] = {}
-    for entry in raw:
-        if not isinstance(entry, Mapping):
-            continue
-        model_id = str(entry.get("id") or "").strip()
-        if not model_id or not entry.get("base_url"):
-            continue
-        models.setdefault(
-            model_id,
-            {
-                "base_url": str(entry["base_url"]),
-                "model": str(entry.get("model") or model_id),
-                "api_key_env": str(entry.get("api_key_env") or "OPENAI_API_KEY"),
-            },
-        )
-    if not models:
-        return {}
-    return {"default": next(iter(models)), "models": models}
-
-
-def _registry(config: RuntimeConfig) -> dict[str, Any]:
-    """The model registry: ``MODEL_REGISTRY_PATH``, else ``CHAT_MODELS``, else ``{}``.
-
-    Shape: ``{"default": "<model id>", "models": {"<model id>": {"base_url":
-    ..., "model": ..., "api_key_env": ...}}}`` in JSON or YAML.
-    """
-    path = str(config.model_registry_path or "").strip()
-    if not path:
-        return _chat_models_registry(getattr(config, "chat_models", None))
-    text = Path(path).expanduser().read_text(encoding="utf-8")
-    if path.endswith((".yaml", ".yml")):
-        import yaml
-
-        document = yaml.safe_load(text)
-    else:
-        document = json.loads(text)
-    return document if isinstance(document, dict) else {}
 
 
 def run_config(config: RuntimeConfig) -> dict[str, Any]:

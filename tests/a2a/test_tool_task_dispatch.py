@@ -32,7 +32,7 @@ def native(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, EgWorkItemFence]:
     engine = FakeEngine(
         get={"work_item_id": "item-a", "input_ref": "request-a", "status": "ready"},
         renew={"renewed": True},
-        commit_result={"status": "succeeded"},
+        commit_result={"outcome": "succeeded"},
     )
     fence = EgWorkItemFence(engine, tenant="tenant-a", lease_seconds=10)
     engine.work_items.answers["claim"] = {
@@ -68,7 +68,7 @@ def test_native_fence_passes_exact_claim_through_transitions(native: Any) -> Non
 def test_unconfirmed_commit_never_allows_ack(native: Any, status: str) -> None:
     engine, fence = native
     claim = fence.claim("item-a")
-    engine.work_items.answers["commit_result"] = {"status": status}
+    engine.work_items.answers["commit_result"] = {"outcome": status}
     with pytest.raises(WorkItemLeaseLost, match="commit refused"):
         fence.commit("item-a", claim, succeeded=True, ref="receipt-a")
 

@@ -33,6 +33,7 @@ from arbora.fleet.multiplexer_ops import (
     UnadmittedServers,
 )
 from arbora.fleet.pin_store import PinStore
+from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
 logger = logging.getLogger(__name__)
@@ -73,7 +74,9 @@ async def _cached_protocol(mux: CachedProbe) -> Mapping[str, Mapping[str, Any]]:
     The registry is the operation authority: a cached probe of a server the
     registry does not hold is never served.
     """
-    registered = mux.status_snapshot().get("children", {})
+    # A server an operator registered at run time has no started child yet; its
+    # probe is served all the same (ARBORA-FLEET-R101.10).
+    registered = {*mux.status_snapshot().get("children", {}), *serving_names()}
     return dict(filter(lambda entry: entry[0] in registered, mux._probe_cache.items()))
 
 
@@ -327,6 +330,7 @@ def compose_multiplexer_ops(
         unadmitted_servers=unadmitted_servers,
         pack_rejections=pack_rejections,
         served_unadmitted=lambda: source.unadmitted_served,
+        probe_for=lambda name: mux._probe_cache.get(name),
         tool_ranker=tool_ranker,
         tool_recorder=tool_recorder,
     )

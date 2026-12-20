@@ -21,7 +21,6 @@ from arbora.agent_host.harness_cycle import HostCycleProvider
 from arbora.api.domain.agent_host.host_port_adapters import (
     ChangesetSeams,
     EngineDecisionAdapter,
-    HostPortsBinding,
     RunCall,
     approval_waiter,
     bind_host_ports,
@@ -153,8 +152,8 @@ def compose_host_ports(
     backends: PortBackends | None = None,
     seams: Any = None,
     base: Mapping[str, Any] = MappingProxyType({}),
-) -> HostPortsBinding:
-    """Bind every port that has a backend; the pinned release refuses ``UNAVAILABLE``.
+) -> Any:
+    """Bind every port that has a backend.
 
     Without explicit ``backends`` the production seams are built over ``seams`` (the host's
     ``HostSeams``), and each seam the host cannot stand behind leaves its port closed.

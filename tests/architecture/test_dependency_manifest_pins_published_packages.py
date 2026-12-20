@@ -78,4 +78,4 @@ def test_engine_and_runtime_floors_match_the_release_row() -> None:
     medulla = [d for d in deps if d.startswith("medulla==")]
     assert len(medulla) == 1, medulla
     assert re.fullmatch(r"medulla==\d+\.\d+\.\d+", medulla[0]), medulla
-    assert "meristem>=6.0.0,<7.0.0" in deps
+    assert "meristem>=6.1.2,<7.0.0" in deps

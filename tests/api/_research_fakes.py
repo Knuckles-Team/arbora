@@ -10,6 +10,31 @@ from arbora.api.ops import research
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
 from arbora.api.registry import Effect
 
+#: The three connectors the fake fleet plays. They are test data: product code
+#: reaches them only through the capabilities their declarations carry.
+SEARCH_SERVER = "searxng-mcp"
+WEBARCHIVER_SERVER = "webarchiver-mcp"
+ARCHIVEBOX_SERVER = "archivebox-mcp"
+WEB_EXTRACT = "web_extract"
+DECLARED_CAPABILITIES = {
+    SEARCH_SERVER: [{"id": research.SEARCH_CAPABILITY, "tool": "web_search"}],
+    WEBARCHIVER_SERVER: [
+        {
+            "id": research.EXTRACT_CAPABILITY,
+            "tool": WEB_EXTRACT,
+            "arguments": {"url": "request.url"},
+        }
+    ],
+    ARCHIVEBOX_SERVER: [
+        {
+            "id": research.EXTRACT_CAPABILITY,
+            "tool": WEB_EXTRACT,
+            "arguments": {"url": "request.url"},
+            "priority": 10,
+        }
+    ],
+}
+
 ARTICLE = (
     "A pod disruption budget limits how many pods of a replicated application "
     "can be down at once during voluntary disruptions such as a node drain.\n"
@@ -30,11 +55,7 @@ class FakeFleet:
         self.reason = reason
 
     async def effect(self, op: Any, params: dict[str, Any], caller: Any) -> Any:
-        effect = (
-            Effect.WRITE
-            if params["server"] == research.ARCHIVEBOX_SERVER
-            else Effect.READ
-        )
+        effect = Effect.WRITE if params["server"] == ARCHIVEBOX_SERVER else Effect.READ
         return SimpleNamespace(
             effect=effect, required_scopes=frozenset({"mcp:delegate"})
         )
@@ -45,7 +66,7 @@ class FakeFleet:
         self.calls.append((server, tool, dict(arguments)))
         LOG.append(f"fleet:{server}:{tool}")
         assert kw["expected_effect"] in (Effect.READ, Effect.WRITE)
-        if server == research.SEARCH_SERVER:
+        if server == SEARCH_SERVER:
             return {
                 "results": [
                     {
@@ -64,11 +85,9 @@ class FakeFleet:
                     {"url": "https://d.example/pdb", "title": "D", "engine": "brave"},
                 ]
             }
-        if server in (research.WEBARCHIVER_SERVER, research.ARCHIVEBOX_SERVER):
+        if server in (WEBARCHIVER_SERVER, ARCHIVEBOX_SERVER):
             url = arguments["request"]["url"]
-            backend = (
-                "webarchiver" if server == research.WEBARCHIVER_SERVER else "archivebox"
-            )
+            backend = "webarchiver" if server == WEBARCHIVER_SERVER else "archivebox"
             if backend == "webarchiver" and url in self.webarchiver_fails:
                 return {"kind": "refusal", "reason": self.reason, "detail": url}
             return {
@@ -114,7 +133,7 @@ def evidence_record(**changes: Any) -> dict[str, Any]:
     """The engine ``ConformanceEvidence`` of a connector deployed at revision 7."""
     record: dict[str, Any] = {
         "tenant_id": "tenant-a",
-        "connector": research.WEBARCHIVER_SERVER,
+        "connector": WEBARCHIVER_SERVER,
         "revision": 7,
         "pack_digest": PACK_DIGEST,
         "tool_fingerprints": dict(FINGERPRINTS),
@@ -239,11 +258,12 @@ def _declarations(deployed: bool) -> Any:
     from arbora.fleet.declarations import Declarations
 
     declarations = Declarations()
-    servers = (research.WEBARCHIVER_SERVER, research.ARCHIVEBOX_SERVER)
-    for server in servers if deployed else ():
-        declarations.remember_deployed(
-            server, DeployedPack(7, PACK_DIGEST, dict(FINGERPRINTS))
-        )
+    for server, capabilities in DECLARED_CAPABILITIES.items():
+        declarations.remember(server, {"capabilities": capabilities})
+        if deployed:
+            declarations.remember_deployed(
+                server, DeployedPack(7, PACK_DIGEST, dict(FINGERPRINTS))
+            )
     return declarations
 
 

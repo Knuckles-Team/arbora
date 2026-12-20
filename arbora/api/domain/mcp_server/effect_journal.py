@@ -241,5 +241,5 @@ class EgEffectJournal:
                 now_ms=now_ms,
                 **fence,
             )
-            if str(committed.get("status")) != terminal:
+            if str(committed.get("outcome")) != terminal:
                 raise RuntimeError("EG did not commit the effect outcome")

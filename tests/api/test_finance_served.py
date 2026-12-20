@@ -12,6 +12,7 @@ from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.pipeline_services import EXTERNAL_EFFECT_OPERATIONS
 from arbora.api.ops import finance
 from arbora.api.registry import Effect, Executor, PrincipalRule, SubjectSource
+from tests.finance import _venue_declared as venue
 
 OPS = {
     op.id: op
@@ -64,20 +65,22 @@ async def test_paper_action_requires_account_ownership(
     async def fleet(_context: Any, op_id: str, arguments: Any, **_k: Any) -> Any:
         assert op_id == "fleet.call"
         calls.append((arguments["tool"], arguments["arguments"]))
-        return {"value": json.dumps({"status": "FILLED", "order_id": "o1"})}
+        return {
+            "value": json.dumps({"status": "FILLED", "order_id": "o1", "mode": "paper"})
+        }
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
     runtime = _runtime({"acct-1"})
     paper = OPS["orders.paper_submit"]
     # The owner passes the check, then the handler reaches the venue once.
     assert await prepare_executor(paper, PAPER, _caller("t1"), runtime) is None
-    answer = await finance.handle_orders_paper_submit(None, PAPER, paper)
+    answer = await finance.handle_orders_paper_submit(venue.context(), PAPER, paper)
     assert answer["value"]["order_id"] == "o1" and runtime.seen == ["acct-1"]
     assert calls == [
         (
-            "emerald_orders",
+            "emerald_orders_submit",
             {
-                "action": "submit",
+                "mode": "paper",
                 "symbol": "AAPL",
                 "side": "buy",
                 "qty": 2.0,
@@ -102,7 +105,9 @@ async def test_paper_action_requires_account_ownership(
     from arbora.api.invoke.pipeline import OperationRefused
 
     with pytest.raises(OperationRefused) as refused:
-        await finance.handle_orders_paper_submit(None, {**PAPER, "mode": "live"}, paper)
+        await finance.handle_orders_paper_submit(
+            venue.context(), {**PAPER, "mode": "live"}, paper
+        )
     assert refused.value.code == "POLICY_DENIED" and len(calls) == 1
 
 
@@ -112,7 +117,8 @@ async def test_positions_list_checks_ownership_and_reads_the_portfolio(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def fleet(_context: Any, _op: str, arguments: Any, **_k: Any) -> Any:
-        assert arguments["tool"] == "emerald_portfolio"
+        venue.check_call(arguments["tool"], arguments["arguments"])
+        assert arguments["tool"] == "emerald_exchange_get_positions"
         return {"value": [{"symbol": "AAPL", "qty": 2}]}
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
@@ -121,7 +127,9 @@ async def test_positions_list_checks_ownership_and_reads_the_portfolio(
         await prepare_executor(op, {"account_id": "a"}, _caller("t"), _runtime({"a"}))
         is None
     )
-    answer = await finance.handle_positions_list(None, {"account_id": "a"}, op)
+    answer = await finance.handle_positions_list(
+        venue.context(), {"account_id": "a"}, op
+    )
     assert answer["value"]["items"] == [{"symbol": "AAPL", "qty": 2}]
     stranger = await prepare_executor(
         op, {"account_id": "b"}, _caller("t"), _runtime(set())
@@ -142,6 +150,64 @@ async def test_an_unanswered_venue_refuses_unavailable(
     monkeypatch.setattr(finance, "invoke_registered", fleet)
     with pytest.raises(OperationRefused) as refused:
         await finance.handle_positions_list(
-            None, {"account_id": "a"}, OPS["positions.list"]
+            venue.context(), {"account_id": "a"}, OPS["positions.list"]
         )
     assert refused.value.code == "UNAVAILABLE"
+
+
+@pytest.mark.spec("ARBORA-OPS-R017.2")
+@pytest.mark.asyncio
+async def test_a_venue_answer_that_does_not_prove_paper_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    async def fleet(_context: Any, _op: str, arguments: Any, **_k: Any) -> Any:
+        return {
+            "value": json.dumps({"status": "FILLED", "order_id": "o1", "mode": "live"})
+        }
+
+    monkeypatch.setattr(finance, "invoke_registered", fleet)
+    for answer in ({"mode": "live"}, {}):
+
+        async def reply(
+            _c: Any, _o: str, arguments: Any, a: Any = answer, **_k: Any
+        ) -> Any:
+            return {"value": json.dumps({"order_id": "o1", **a})}
+
+        monkeypatch.setattr(finance, "invoke_registered", reply)
+        with pytest.raises(OperationRefused) as refused:
+            await finance.handle_orders_paper_submit(
+                venue.context(), PAPER, OPS["orders.paper_submit"]
+            )
+        assert refused.value.code == "UNAVAILABLE"
+        assert "connector_change" in refused.value.details
+
+
+@pytest.mark.spec("ARBORA-OPS-R017.2")
+@pytest.mark.asyncio
+async def test_an_unknown_mode_is_refused_before_the_venue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    async def fleet(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("the venue was called")
+
+    monkeypatch.setattr(finance, "invoke_registered", fleet)
+    for mode in ("sim", "live", ""):
+        with pytest.raises(OperationRefused) as refused:
+            await finance.handle_orders_paper_submit(
+                None, {**PAPER, "mode": mode}, OPS["orders.paper_submit"]
+            )
+        assert refused.value.code == "POLICY_DENIED"
+
+
+def test_the_venue_order_tool_requires_the_mode_the_paper_door_sends() -> None:
+    """The venue's order tool requires ``mode`` (no default), and the paper door sends it."""
+    params, required = venue.SERVED["emerald_orders_submit"]
+    assert "mode" in params and "mode" in required
+    venue.check_call(
+        "emerald_orders_submit",
+        {"mode": "paper", "symbol": "AAPL", "side": "buy", "qty": 2.0},
+    )

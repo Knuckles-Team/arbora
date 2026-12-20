@@ -23,10 +23,10 @@ from arbora.api.ops import finance
 from arbora.api.ops.registry_factory import get_registry
 from arbora.finance.paper_door import LatePaperDoor
 from arbora.finance.schedule_host import EngineFinanceScheduleHost, schedule_node_id
+from tests.finance import _venue_declared as venue
 from tests.finance._receipt_engine import ReceiptMachine
 from tests.finance.test_schedule_host_served import (  # noqa: F401
     Engine,
-    _engine_declares_the_grant_check,
     schedule,
 )
 
@@ -86,7 +86,7 @@ def _services(check: Any) -> Any:
 
     class Runtime:
         service_scopes = executor_scopes
-        bindings: dict[str, Any] = {}
+        bindings: dict[str, Any] = {"fleet_declarations": venue.declarations()}
 
         @asynccontextmanager
         async def as_service(self, tenant: str, *, required_scopes: Any) -> Any:
@@ -103,9 +103,9 @@ def _venue(monkeypatch: pytest.MonkeyPatch, price: str = "250.00") -> list[Any]:
 
     async def fleet(_context: Any, op_id: str, arguments: Any, **_k: Any) -> Any:
         calls.append((arguments["tool"], dict(arguments["arguments"])))
-        if arguments["tool"] == "emerald_market_data":
+        if arguments["tool"] == "emerald_exchange_get_quote":
             return {"value": {"symbol": "VTI", "last": float(price)}}
-        return {"value": {"status": "FILLED", "order_id": "o1"}}
+        return {"value": {"status": "FILLED", "order_id": "o1", "mode": "paper"}}
 
     monkeypatch.setattr(finance, "invoke_registered", fleet)
     return calls
@@ -151,15 +151,15 @@ async def test_the_door_prices_the_notional_into_a_quantity_and_names_the_price(
         answer = await door(plan(), ORDER, "dca:k")
     (quote_tool, quote_args), (order_tool, order_args) = calls
     assert (quote_tool, quote_args) == (
-        "emerald_market_data",
-        {"action": "quote", "symbol": "VTI"},
+        "emerald_exchange_get_quote",
+        {"symbol": "VTI"},
     )
-    assert order_tool == "emerald_orders"
+    assert order_tool == "emerald_orders_submit"
     # 25.50 / 250.00 = 0.102 units: the notional is never the quantity.
     assert order_args["qty"] == 0.102 and order_args["qty"] != 25.5
     assert "notional" not in order_args
     assert answer["price_reference"] == {
-        "source": "emerald-exchange:emerald_market_data.quote",
+        "source": "emerald-exchange:emerald_exchange_get_quote.quote",
         "symbol": "VTI",
         "price": "250.0",
         "read_at": NOW.isoformat(),

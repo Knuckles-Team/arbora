@@ -67,12 +67,12 @@ import arbora.api.domain.fleet.catalog_reader as _catalog_reader
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
+from arbora.core.admission_projection import Admission, admission
 from arbora.fleet.oauth_brokers import oauth_gated
-from arbora.fleet.session_notifications import SessionCatalogNotifications
+from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState
 from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
 from arbora.fleet.workflow_binding import WorkflowBindings
-from arbora.pin_lag.unavailable import PinLagUnavailable
 from arbora.security.log_redaction import redact_for_log
 from arbora.security.run_token import RunTokenSigner
 
@@ -298,7 +298,7 @@ class MCPMultiplexer:
         # ``tools/list_changed`` notification on that session's next request.
         # Entries are bounded by the existing per-session visibility state and
         # disappear with it, so an idle client cannot accumulate revisions.
-        self._session_notifications = SessionCatalogNotifications()
+        self._session_notifications = ListChangeLedger()
         # Incremented before a hot catalog reload tears down child runtimes so
         # a late callback from an old generation can never repopulate fresh
         # routing state with a stale declaration.
@@ -743,16 +743,12 @@ class MCPMultiplexer:
 
         The receipt is fetched from the engine (ARBORA-FLEET-R051.2.2). An
         unreconciled candidate raises ``PublicationRefusedError`` and the
-        last-known-good generation keeps serving. PIN-LAG: a pinned engine that
-        cannot issue the receipt installs the read unpublished and logs it.
+        last-known-good generation keeps serving.
         """
         publish = getattr(reader, "publish_from_engine", None)
         if publish is None or catalog.generation is None:
             return
-        try:
-            await publish(catalog, now_ms=int(time.time() * 1000))
-        except PinLagUnavailable as unavailable:
-            logger.warning("catalog generation not published: %s", unavailable)
+        await publish(catalog, now_ms=int(time.time() * 1000))
 
     async def refresh_engine_catalog(self) -> dict[str, dict[str, _typing.Any]]:
         """Read and publish the authoritative EG fleet catalog.
@@ -780,6 +776,7 @@ class MCPMultiplexer:
             if server_name in raw_catalog:
                 raw_catalog[server_name]["call_timeout"] = call_timeout
         skip = getattr(self, "_skip_servers", None) or {"mcp-multiplexer"}
+        self._overlay_registry(raw_catalog)
         self._catalog = {}
         for server_name, config in raw_catalog.items():
             if not self._catalog_entry_admissible(server_name, config, skip):
@@ -792,6 +789,66 @@ class MCPMultiplexer:
         self._catalog_epoch += 1
         self._catalog_event(_catalog_machine.CatalogEvent.READ_OK)
         return self._catalog
+
+    async def apply_registration(
+        self, server_name: str, config: dict[str, _typing.Any] | None
+    ) -> bool:
+        """Add, replace or remove ONE server in the running catalog (ARBORA-FLEET-R101.10).
+
+        The registry of record changed at run time. Only the named server's
+        runtime, probe and exposed tools change: no other child is closed, no
+        catalog epoch moves and nothing restarts. ``config`` of ``None`` removes
+        the server. Returns whether the server is now mountable.
+        """
+        if not isinstance(server_name, str) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,128}", server_name
+        ):
+            raise ValueError("server name is invalid")
+        catalog = self.load_catalog()
+        runtime = self.children.pop(server_name, None)
+        if runtime is not None:
+            await runtime.aclose()
+        self._probe_cache.pop(server_name, None)
+        self._child_catalog_fingerprints.pop(server_name, None)
+        self._child_policy_admitted_tools.pop(server_name, None)
+        self.sessions.pop(server_name, None)
+        admitted = None
+        if config is not None:
+            skip = getattr(self, "_skip_servers", None) or {"mcp-multiplexer"}
+            if self._catalog_entry_admissible(server_name, config, skip):
+                admitted = self._admit_catalog_entry(server_name, config, False)
+        if admitted is None:
+            catalog.pop(server_name, None)
+        else:
+            catalog[server_name] = admitted
+        self._prefix_map = None
+        self._prefix_reverse.clear()
+        return admitted is not None
+
+    @staticmethod
+    def _overlay_registry(raw_catalog: dict[str, dict[str, _typing.Any]]) -> None:
+        """Apply the registry of record over the engine's catalog (ARBORA-FLEET-R101.10).
+
+        A disabled or removed server leaves the catalog. A server the engine
+        catalog does not hold (external or pending, or a connector not yet
+        onboarded) is mountable from its registration. A connector the engine
+        holds keeps its pack config and gains its own approved private hosts.
+        """
+        from arbora.fleet.server_registry import registry_view
+
+        view = registry_view()
+        if view is None or not view.loaded:
+            return
+        registered = {r.name: r for r in view.snapshot()}
+        for name, registration in registered.items():
+            if registration.desired != "enabled":
+                raw_catalog.pop(name, None)
+            elif name not in raw_catalog or registration.kind != "connector":
+                raw_catalog[name] = registration.child_config()
+            elif registration.allowed_private_hosts:
+                raw_catalog[name]["allowed_private_hosts"] = list(
+                    registration.allowed_private_hosts
+                )
 
     def _catalog_event(self, event: _catalog_machine.CatalogEvent) -> None:
         """Send one event to the catalog serving machine (ARBORA-FLEET-R081.4)."""
@@ -1258,6 +1315,34 @@ class MCPMultiplexer:
             if entry is not None:
                 counts[entry[0]] = counts.get(entry[0], 0) + 1
         return counts
+
+    def admitted_connectors(self) -> frozenset[str]:
+        """The connectors the engine admitted and the registry keeps enabled.
+
+        ARBORA-FLEET-R127: ``load_catalog`` is the mountable set, and the registry
+        overlay adds registered servers the engine never admitted (a pending or
+        external server, a connector not yet onboarded). A use case may name only
+        what is admitted, so this is the engine's own catalog read intersected
+        with the mountable set; before the first read it is empty."""
+        catalog = self._fleet_catalog
+        if catalog is None:
+            return frozenset()
+        mountable = set(self.load_catalog())
+        return frozenset(
+            server.registration.name
+            for server in catalog.servers
+            if server.registration is not None
+            and admission(
+                registered=True,
+                in_catalog=True,
+                # A disabled or removed server leaves the mountable set.
+                desired=(
+                    "enabled" if server.registration.name in mountable else "disabled"
+                ),
+                catalog=self._catalog_state.value,
+            )
+            is Admission.ADMITTED
+        )
 
     def _unadmitted_servers(self) -> list[str]:
         """Live registrations the last EG catalog read could not admit."""

@@ -5,7 +5,8 @@ Governing [spec](spec.md) and [plan](plan.md). One task per row, producer first.
 - [x] T001 [US1] ARBORA-RELEASE-R001.1 A version tag publishes the wheel and the sdist to PyPI with no manual approval.
 - [x] T024 [US1] ARBORA-RELEASE-R001.2 Export the published base only from a real previous push; schedule, dispatch and tag runs set none.
 - [x] T025 [US1] ARBORA-RELEASE-R001.3 Derive the install-smoke legs from the platforms the pinned engine publishes wheels for; no optional leg.
-- [x] T031 [US1] ARBORA-RELEASE-R001.4 Run the pull request tests job after the hooks job; prune the hook cache, rekey it, and save it from the pull request.
+- [ ] T031 [US1] ARBORA-RELEASE-R001.4 Run the pull request tests job after the hooks job; prune the hook cache, rekey it, and save it from the pull request; run the full-suite gates job on GitHub-hosted ubuntu-latest.
+- [ ] T036 [US1] ARBORA-RELEASE-R001.5 Run the engine-booting tests serially in a second step shared by CI and the local gate, and log each boot phase's time at debug level.
 - [x] T002 [US1] ARBORA-RELEASE-R002 Gate every push on green local gates and run the static architecture tests on every pull request (`gate_release`, `scripts/pr_static_scope.py`); wire `gate_release` into `release-plan`.
 - [x] T003 [US2] ARBORA-RELEASE-R003.1 Typed `ExitCriterionRow` and `ExitCriteriaMatrix` with `read_exit_criteria_matrix` and `audit_exit_criteria`, with refusal tests.
 - [ ] T004 [US2] ARBORA-RELEASE-R003.2 Create `deploy/release/exit-criteria.json` with seven rows and the ingestion-receipts served test.
@@ -33,3 +34,4 @@ Governing [spec](spec.md) and [plan](plan.md). One task per row, producer first.
 - [ ] T028 [US1] ARBORA-RELEASE-R003.4.16 Reply lists each foreach item.
 - [ ] T029 [US1] ARBORA-RELEASE-R003.4.17 Hot-path proof: foreach served over HTTP and MCP.
 - [ ] T030 [US1] ARBORA-RELEASE-R003.4.18 An invoke result carries its audit reference.
+- [ ] T037 [US1] ARBORA-RELEASE-R001.6 Build the release through the shared reproducible-build step so the sdist rebuilds byte-identical.

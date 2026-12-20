@@ -21,10 +21,10 @@ import contextlib
 import hashlib
 import http.server
 import json
-import logging
 import os
 import platform
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -51,6 +51,10 @@ from tests._boot_diagnostics import BootDiagnostics
 HEAVY_SLOT_WAIT_S = 900.0
 PROVISION_DEADLINE_S = 900.0
 HEAVY_BOOT_TEST_TIMEOUT_S = 2400
+#: The fixture renews the stack's served access tokens this often; a token's
+#: own lifetime is at most the bearer profile's max_lifetime_seconds (300 s),
+#: so a renewal every 120 s keeps every request-time read inside the lifetime.
+_TOKEN_RENEWAL_S = 120
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -68,6 +72,8 @@ pytestmark = [
 
 TENANT = "boot"
 ISSUER = "http://127.0.0.1/arbora-boot-test"
+IDP_ID = "primary-oidc"
+BROKER_SUBJECT = "svc-identity-broker"
 AUDIENCE = "arbora-boot-test"
 POLICY_VERSION = "boot-test-policy"
 TENANT_GRAPH = f"tenant__{TENANT}____commons__"
@@ -163,19 +169,26 @@ def _build_fixture_wheels(root: Path) -> dict[str, Path]:
 
     The RECORD carries every file's sha256, so the connector SDK computes one
     content digest for the wheel (the release job's side) and the same one from
-    the installed files (the running connector's side).
+    the installed files (the running connector's side). The METADATA names the
+    wheel's source commit (``Commit`` Project-URL, ARBORA-HOST-R037.1), so the
+    recorder can index it and ``RecordRelease`` can name it as ``changeset_head``.
     """
     directory = root / "wheels"
     directory.mkdir()
     wheels: dict[str, Path] = {}
     for script, module, distribution in FIXTURES:
         info = f"{module}-{FIXTURE_WHEEL_VERSION}.dist-info"
+        commit = hashlib.sha256(
+            f"{distribution}-{FIXTURE_WHEEL_VERSION}".encode()
+        ).hexdigest()
         files = {
             f"{module}.py": Path(__file__).with_name(script).read_bytes(),
             f"{info}/METADATA": (
                 "Metadata-Version: 2.1\n"
                 f"Name: {distribution}\n"
                 f"Version: {FIXTURE_WHEEL_VERSION}\n"
+                "Project-URL: Source, https://github.com/acme/fixture-mcp\n"
+                f"Project-URL: Commit, https://github.com/acme/fixture-mcp/commit/{commit}\n"
             ).encode(),
             f"{info}/WHEEL": (
                 b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
@@ -294,16 +307,69 @@ class _FixtureIndex:
             self.server.server_close()
 
 
+async def _send_release_request(client: Any, request: dict[str, Any]) -> Any:
+    """Mirror the production ``FleetOnboarding._send_release``: an engine
+    refusal is a *recorded* failure (ReleaseRecordRefused -> the recorder's
+    not_recorded report), never a raised one (ARBORA-HOST-R037.1)."""
+    from medulla import EngineResponseError
+
+    from arbora.api.ops.engine_calls import refusal_code
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    try:
+        return await client.record_release(request)
+    except EngineResponseError as exc:
+        raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
+
+async def _index_source_commit(client: Any, source: Any, graph: str) -> None:
+    """Mirror the production ``FleetOnboarding._index_source_commit``: index the
+    source commit one wheel's METADATA names before ``RecordRelease`` names it
+    (ARBORA-HOST-R037.1). An engine refusal is a *recorded* failure, never raised."""
+    import msgpack
+    from medulla import EngineResponseError
+    from medulla.generated import send_by_id
+    from medulla.generated.index_repository import IndexCommit, IndexRepositoryScope
+
+    from arbora.api.ops.engine_calls import refusal_code
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    commit = IndexCommit(
+        author=source.repository,
+        changes=[],
+        digest=source.digest,
+        parents=[],
+        timestamp_ms=source.timestamp_ms,
+    )
+    scope = IndexRepositoryScope(
+        repository_id=source.repository, refs=[], commits=[commit]
+    )
+    try:
+        await send_by_id(
+            client,
+            "IndexRepository",
+            {
+                "files_msgpack": msgpack.packb([], use_bin_type=True),
+                "scope": scope.model_dump(mode="json"),
+            },
+            graph,
+        )
+    except EngineResponseError as exc:
+        raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+
+
 async def _record_fixture_releases(
     socket_path: Path, secret: str, wheels: dict[str, Path], index_url: str
 ) -> None:
     """Record each fixture release through the production recorder and the engine.
 
     The recorder fetches the wheel from ``index_url``, checks it against the
-    index sha256, computes its content digest with the connector SDK and seals
-    one engine ``Release`` record — the chain of ARBORA-HOST-R037.1 from its
-    own code. The onboarding pass then verifies the connectors' served
-    evidence against these records like every other connector.
+    index sha256, computes its content digest with the connector SDK, indexes
+    the source commit the wheel's METADATA names through the real engine and
+    seals one engine ``Release`` record naming it as ``changeset_head`` — the
+    chain of ARBORA-HOST-R037.1 from its own code. The onboarding pass then
+    verifies the connectors' served evidence against these records like every
+    other connector.
     """
     from medulla import MedullaClient
     from scion_sdk.manifest.release_digest import wheel_release_evidence
@@ -327,29 +393,22 @@ async def _record_fixture_releases(
     )
 
     async def send(request: dict[str, Any]) -> Any:
-        # Mirror the production ``FleetOnboarding._send_release``: an engine
-        # refusal is a *recorded* failure (ReleaseRecordRefused -> the
-        # recorder's not_recorded report), never a raised one
-        # (ARBORA-HOST-R037.1). A pinned engine that refuses a release naming
-        # no source commit therefore reports, it does not crash the stack.
-        from medulla import EngineResponseError
+        return await _send_release_request(client, request)
 
-        from arbora.api.ops.engine_calls import refusal_code
-        from arbora.fleet.release_record import ReleaseRecordRefused
-
-        try:
-            return await client.record_release(request)
-        except EngineResponseError as exc:
-            raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
+    async def source_index(source: Any) -> None:
+        await _index_source_commit(client, source, TENANT_GRAPH)
 
     try:
         recorder = ReleaseRecorder(PackageIndex(index_url))
         for distribution, wheel in wheels.items():
-            report = await recorder.record(wheel_release_evidence(wheel), send)
+            report = await recorder.record(
+                wheel_release_evidence(wheel), send, source_index
+            )
             assert report["state"] == "recorded", (
                 f"the engine did not record the {distribution} release ({report}); "
-                "ARBORA-HOST-R037.1 names no source commit (an empty "
-                "changeset_head), so the engine must admit a release that names none"
+                "ARBORA-HOST-R037.1 names the release against the source commit "
+                "the fixture wheel's METADATA names, indexed through the real "
+                "engine before RecordRelease, so the record must exist"
             )
     finally:
         await client.close()
@@ -384,11 +443,19 @@ class _Issuer:
         self,
         subject: str,
         *,
-        ttl: int = 3600,
+        ttl: int = 300,
         email: bool = True,
         roles: tuple[str, ...] | None = None,
         tenant: str = TENANT,
     ) -> str:
+        """One fixture-issued token. The default lifetime is the served
+        surfaces' bearer cap: a served surface refuses an access token whose
+        lifetime exceeds the bearer profile's ``max_lifetime_seconds`` (300 s,
+        ARBORA-IDENTITY-R017.3/R017.4), so tokens a request presents must
+        stay within it. The process and service tokens are the exception:
+        their consumers never consult the bearer profile, so they keep their
+        own longer, explicit lifetimes.
+        """
         from joserfc import jwt
 
         now = int(time.time())
@@ -412,6 +479,14 @@ class _Issuer:
                 "jti": uuid.uuid4().hex,
             },
             self._key,
+        )
+
+    def fresh_tokens(self, stack: dict[str, Any]) -> None:
+        """Replace the stack's served tokens with freshly minted ones (the
+        fixture's renewal point: boot outlives one access token's lifetime)."""
+        stack["token"] = self.token(OPERATOR_SUBJECT, roles=stack["token_roles"])
+        stack["foreign_token"] = self.token(
+            OPERATOR_SUBJECT, roles=stack["token_roles"], tenant="foreign-boot"
         )
 
     def close(self) -> None:
@@ -442,6 +517,128 @@ async def _admit_process_identity(
     try:
         await client.consensus.bootstrap_system_identity(
             agent_id=PROCESS_SUBJECT, signer_id=PROCESS_SUBJECT, signer_key=signer_key
+        )
+    finally:
+        await client.close()
+    await _initialize_tenant_identity(socket_path, secret)
+
+
+async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
+    """Claim the tenant's engine identity store, as an operator does on a new deployment.
+
+    An agent run records its delegation in that store, and the engine refuses the
+    record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed. The store is
+    external, as in production: the deployment's OIDC provider is registered under
+    ``IDP_ID`` with the create policy, so the first sign-in provisions the delegating
+    user, whose role holds ``identity:self``.
+    """
+    from medulla import MedullaClient
+
+    from arbora.identity.engine_admin import EngineIdentityAdmin
+
+    claims = {
+        "principal": PROCESS_SUBJECT,
+        "tenant": TENANT,
+        "audience": AUDIENCE,
+        "agent_id": PROCESS_SUBJECT,
+        "roles": ["identity:admin"],
+        "scopes": ["identity:admin"],
+        "policy_version": POLICY_VERSION,
+        "delegation": [],
+    }
+    client = await MedullaClient.connect(
+        socket_path=str(socket_path),
+        auth_secret=secret,
+        graph_name=TENANT_GRAPH,
+        verified_context=claims,
+    )
+    try:
+        admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
+
+        async def send(family: str, op: str, request: Any, expect: str) -> Any:
+            return await admin.identity(
+                client, claims, family, op, request, expect=expect
+            )
+
+        await send(
+            "config",
+            "initialize",
+            {
+                "mode": "local",
+                "admin_username": "root",
+                # minted per boot and never kept: first boot needs the break-glass
+                # account to exist, not to be signed in to
+                "admin_password": secrets.token_urlsafe(24),
+            },
+            "principal",
+        )
+        await send(
+            "access",
+            "upsert_role",
+            {
+                "role_id": "caller",
+                "name": "caller",
+                "scopes": ["identity:self"],
+                "graph_grants": [],
+            },
+            "done",
+        )
+        await send(
+            "idp",
+            "upsert",
+            {
+                "idp_id": IDP_ID,
+                "kind": "oidc",
+                "display_name": IDP_ID,
+                "enabled": True,
+                "config_json": json.dumps({"issuer": ISSUER}),
+                "secret_ref": None,
+                "email_domains": [],
+                "jit_policy": "create",
+                "order": 0,
+                "rules": [
+                    {
+                        "rule_id": "callers",
+                        "claim_path": "roles",
+                        "match_kind": "equals",
+                        "value": ROLES[0],
+                        "target": "role:caller",
+                    }
+                ],
+            },
+            "done",
+        )
+        await send(
+            "idp",
+            "link",
+            {
+                "idp_id": IDP_ID,
+                "principal_id": "usr:bootstrap",
+                "subject": "break-glass-admin",
+            },
+            "done",
+        )
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        public = (
+            Ed25519PrivateKey.generate()
+            .public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        )
+        keys = await send(
+            "token",
+            "rotate_issuer_key",
+            {"algorithm": "EdDSA", "kid": "iss-boot", "public_key_hex": public.hex()},
+            "issuer_keys",
+        )
+        active = next((k["kid"] for k in keys if k.get("state") == "active"), None)
+        assert active, keys
+        await send(
+            "config",
+            "transition",
+            {"expected_epoch": 1, "issuer_kid": active, "to": "external"},
+            "config",
         )
     finally:
         await client.close()
@@ -487,13 +684,25 @@ def _terminate(process: subprocess.Popen[Any]) -> None:
 _HEAVY_SLOT = threading.local()
 
 
+_SLOT_WAIT_EXPIRED = False
+
+
+def _mark_slot_wait_expired() -> None:
+    global _SLOT_WAIT_EXPIRED
+    _SLOT_WAIT_EXPIRED = True
+
+
 def _acquire_heavy_slot(fd: int, path: Path) -> None:
     """Wait for the host-wide slot, bounded: name the holder instead of hanging."""
     from arbora.deployment import file_lock
 
-    deadline = time.monotonic() + HEAVY_SLOT_WAIT_S
+    # A slot another run holds for the whole wait is still held for the next
+    # module: after one expiry this worker waits no more, so a busy host costs
+    # one bound per worker and not one per module.
+    deadline = time.monotonic() + (0.0 if _SLOT_WAIT_EXPIRED else HEAVY_SLOT_WAIT_S)
     while not file_lock.lock_exclusive(fd, blocking=False):
         if time.monotonic() >= deadline:
+            _mark_slot_wait_expired()
             holder = path.read_text(errors="replace").strip() or "unknown"
             pytest.fail(
                 f"the heavy-engine slot stayed held for {HEAVY_SLOT_WAIT_S:.0f} s "
@@ -605,6 +814,12 @@ def _do_booted_stack(
             for key, value in os.environ.items()
             if key in _INHERITED_ENV or key.startswith(_INHERITED_ENV_PREFIXES)
         }
+        # The interpreter's own scripts come first, so a console script the stack
+        # starts (``ingest-worker``) is the one of the installed distribution, never
+        # a stale copy elsewhere on the inherited PATH.
+        base_env["PATH"] = os.pathsep.join(
+            (str(Path(sys.executable).parent), base_env.get("PATH", ""))
+        )
         eg_env = {
             **base_env,
             "GRAPH_SERVICE_AUTH_SECRET": secret,
@@ -614,8 +829,7 @@ def _do_booted_stack(
             "MEDULLA_REQUIRE_OIDC": "false",
             "MEDULLA_SECURITY_STATE_DIR": str(root / "security"),
             # Arbora imports its own semantic packs as its process principal.
-            "MEDULLA_CONNECTOR_PACK_IMPORTERS": "*=principal:sha256:"
-            + hashlib.sha256(PROCESS_SUBJECT.encode()).hexdigest(),
+            "MEDULLA_CONNECTOR_PACK_IMPORTERS": f"*={PROCESS_SUBJECT}",
             "MEDULLA_SIGNER_KEYS_JSON": json.dumps(
                 {
                     PROCESS_SUBJECT: {
@@ -791,11 +1005,18 @@ def _do_booted_stack(
             email=process_token_email,
         )
         service_token = issuer.token(PROCESS_SUBJECT, ttl=7200, email=False)
+        # First boot mints the one identity broker: a service principal distinct from
+        # the process, holding exactly identity:authenticate.
+        broker_token = issuer.token(
+            BROKER_SUBJECT, ttl=7200, roles=("identity:authenticate",), email=False
+        )
         gos_env = {
             **base_env,
             "ARBORA_CONFIG_DIR": str(config_dir),
             "GRAPH_SERVICE_AUTH_SECRET": secret,
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
+            "ARBORA_BOOT_BROKER_TOKEN": broker_token,
+            "IDENTITY_BROKER_TOKEN_REF": "env://ARBORA_BOOT_BROKER_TOKEN",
             "ARBORA_BOOT_MODEL_KEY": "boot-model-key",  # sanitizer:ignore - synthetic
             # The pack import is a non-heavy engine RPC (60 s client default);
             # on the shared CI pod, six workers contend for the engine's CPU
@@ -892,25 +1113,26 @@ def _do_booted_stack(
             )
         entry = shutil.which("arbora", path=bindir)
         command = [entry] if entry else [sys.executable, "-m", "arbora.mcp_server"]
+        arbora_command = [
+            *command,
+            "--transport",
+            "streamable-http",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--auth-type",
+            "jwt",
+            "--token-jwks-uri",
+            issuer.jwks_uri,
+            "--token-issuer",
+            ISSUER,
+            "--token-audience",
+            AUDIENCE,
+        ]
         processes.append(
             subprocess.Popen(
-                [
-                    *command,
-                    "--transport",
-                    "streamable-http",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    str(port),
-                    "--auth-type",
-                    "jwt",
-                    "--token-jwks-uri",
-                    issuer.jwks_uri,
-                    "--token-issuer",
-                    ISSUER,
-                    "--token-audience",
-                    AUDIENCE,
-                ],
+                arbora_command,
                 env=gos_env,
                 stdout=gos_log,
                 stderr=subprocess.STDOUT,
@@ -943,6 +1165,19 @@ def _do_booted_stack(
 
         _wait(ready, timeout=BOOT_TIMEOUT_S, what="arbora readiness", logs=gos_logs)
 
+        def serving() -> bool:
+            """Liveness is not service: the fleet gateway binds once the catalog warms."""
+            import httpx
+
+            try:
+                return (
+                    httpx.get(f"{base_url}/health/ready", timeout=5).status_code == 200
+                )
+            except httpx.HTTPError:
+                return False
+
+        _wait(serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs)
+
         def restart_engine() -> None:
             """Reopen this fixture's same durable store, without re-enrollment."""
             command = processes[0].args
@@ -969,9 +1204,26 @@ def _do_booted_stack(
                     logs=lambda: (root / "eg.log").read_text(errors="replace"),
                 )
 
-        yield {
+        def restart_arbora() -> None:
+            """Stop and start the arbora process on the same engine and port."""
+            _terminate(processes[-1])
+            processes[-1] = subprocess.Popen(
+                arbora_command,
+                env=gos_env,
+                stdout=gos_log,
+                stderr=subprocess.STDOUT,
+            )
+            _wait(
+                ready,
+                timeout=BOOT_TIMEOUT_S,
+                what="arbora readiness after restart",
+                logs=gos_logs,
+            )
+
+        booted = {
             "diagnostics": diagnostics,
             "restart_engine": restart_engine,
+            "restart_arbora": restart_arbora,
             "socket_path": str(socket_path),
             "secret": secret,
             "base_url": base_url,
@@ -980,9 +1232,31 @@ def _do_booted_stack(
                 OPERATOR_SUBJECT, roles=token_roles, tenant="foreign-boot"
             ),
             "service_token": service_token,
+            "token_roles": token_roles,
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
         }
+        # A served surface refuses an access token whose lifetime exceeds the
+        # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests
+        # outlive one such token. This renewal point mints a fresh token every
+        # _TOKEN_RENEWAL_S while the stack is up, so every request-time read
+        # of stack["token"]/stack["foreign_token"] finds one inside its
+        # lifetime.
+        stop_renewal = threading.Event()
+
+        def renew_tokens() -> None:
+            while not stop_renewal.wait(_TOKEN_RENEWAL_S):
+                issuer.fresh_tokens(booted)
+
+        renewal = threading.Thread(
+            target=renew_tokens, name="boot-token-renewal", daemon=True
+        )
+        renewal.start()
+        try:
+            yield booted
+        finally:
+            stop_renewal.set()
+            renewal.join(timeout=5)
     finally:
         for process in reversed(processes):
             _terminate(process)
@@ -1029,6 +1303,42 @@ def test_readiness_passes_against_the_real_engine(stack: dict[str, Any]) -> None
             break
         time.sleep(2)
     assert body["status"] == "ready", f"{body}\n{stack['logs']()}"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.8.2")
+def test_the_seeded_approval_rules_land_in_the_real_engine(
+    stack: dict[str, Any],
+) -> None:
+    """Every declared gated rule and marker is in the engine, and readiness says so."""
+    import re
+
+    import httpx
+
+    from arbora.api.invoke.approval_rules import _marker_id, default_rules
+    from arbora.api.ops.registry_factory import get_registry
+
+    declared = default_rules(TENANT, list(get_registry()))
+    want_rules = {node_id for node_id, _ in declared}
+    want_markers = {
+        _marker_id(TENANT, props["approvalActionKind"]) for _, props in declared
+    }
+    assert want_rules, "the registry declares no gated operation"
+
+    def _ids(label: str, prefix: str) -> set[str]:
+        answer = _post_op(
+            stack,
+            "eg.graph.GetNodesByLabel",
+            {"label": label, "limit": len(want_rules) + 50},
+        )
+        return set(re.findall(re.escape(prefix) + r"[A-Za-z0-9_.:\-]+", str(answer)))
+
+    rules = _ids("ApprovalRule", "approval-rule:default:")
+    markers = _ids("ApprovalRuleSeed", _marker_id(TENANT, ""))
+    assert rules >= want_rules, sorted(want_rules - rules)[:10]
+    assert markers >= want_markers, sorted(want_markers - markers)[:10]
+
+    body = httpx.get(f"{stack['base_url']}/health/ready", timeout=10).json()
+    assert body.get("approval_seed") == "seeded", body
 
 
 def test_a_service_principal_token_is_a_verified_caller(
@@ -1507,14 +1817,29 @@ async def _check_foreign_native_mcp(
 
 
 def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
+    """One write of a cold engine: preview, confirm with the plan, execute once.
+
+    A fresh engine has no clean outcome of the action class, so its autonomy
+    verdict requires confirmation (ARBORA-OPS-R867.2): the preview answers
+    ``CONFIRMATION_REQUIRED`` with a ``plan_ref`` and the plan then executes.
+    """
     import httpx
 
+    url = f"{stack['base_url']}/api/v1/ops/{op_id}"
+    auth = {"Authorization": f"Bearer {stack['token']}"}
+    body = {**params, "require_plan": True}
+    preview = httpx.post(url, json=body, headers=auth, timeout=120)
+    assert preview.status_code == 428, (
+        f"{op_id} preview answered {preview.status_code}: {preview.text}"
+    )
+    plan_ref = preview.json()["error"]["details"]["plan_ref"]
     response = httpx.post(
-        f"{stack['base_url']}/api/v1/ops/{op_id}",
-        json=params,
+        url,
+        json=body,
         headers={
-            "Authorization": f"Bearer {stack['token']}",
+            **auth,
             "Idempotency-Key": f"boot-{uuid.uuid4().hex[:12]}",
+            "Arbora-Plan-Ref": plan_ref,
         },
         timeout=120,
     )
@@ -1522,46 +1847,6 @@ def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) ->
         f"{op_id} answered {response.status_code}: {response.text}\n{stack['logs']()}"
     )
     return response.json()
-
-
-async def _direct_submit(stack: dict[str, Any], connector: str) -> str:
-    """Submit one record straight to the engine; return its refusal (diagnostics)."""
-    from medulla import MedullaClient
-    from scion_sdk.ingest.model import ChangeSet, Entity, IngestBinding
-    from scion_sdk.ingest.service import KnowledgeIngest
-    from scion_sdk.ingest.transport import MedullaIngestTransport
-
-    client = await MedullaClient.connect(
-        socket_path=stack["socket_path"],
-        auth_secret=stack["secret"],
-        graph_name=TENANT_GRAPH,
-        verified_context={
-            "principal": PROCESS_SUBJECT,
-            "tenant": TENANT,
-            "audience": AUDIENCE,
-            "agent_id": PROCESS_SUBJECT,
-            "roles": list(ROLES),
-            "scopes": list(ROLES),
-            "policy_version": POLICY_VERSION,
-            "delegation": [],
-        },
-    )
-    try:
-        await KnowledgeIngest(MedullaIngestTransport(client)).submit(
-            IngestBinding(
-                connector=connector,
-                stream="probe",
-                contract_iri="iri:contract:probe",
-                contract_digest="",
-            ),
-            ChangeSet(entities=(Entity(id="probe-1", node_type="FixtureItem"),)),
-        )
-        return "accepted"
-    except Exception as exc:  # diagnostics only
-        logging.getLogger(__name__).info("probe refused", exc_info=True)
-        return f"{type(exc).__name__}: {exc}"
-    finally:
-        await client.close()
 
 
 async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
@@ -1687,8 +1972,7 @@ def test_ingest_sources_list_sync_status(stack: dict[str, Any]) -> None:
     status = _post_op(stack, "ingest.sources.status", {"source_id": source_id})
     record = status["result"]["value"]
     if record.get("sync_reason") is not None:
-        direct = asyncio.run(_direct_submit(stack, INGEST_CONNECTOR))
-        raise AssertionError(f"{record}\nDIRECT SUBMIT: {direct}")
+        raise AssertionError(f"{record}\n{stack['logs']()}")
     assert record["last_job_id"] == receipt["job_id"], (status, stack["logs"]())
     assert receipt["status"] == "completed", (receipt, record, stack["logs"]())
     assert record["records"] == 3, record
@@ -1757,21 +2041,39 @@ def test_a2a_answers_a_rejected_bearer_with_401(stack: dict[str, Any]) -> None:
     assert send.json()["error"]["message"] == "A2A authority refused"
 
 
-@pytest.mark.spec("ARBORA-OPS-R001")
-def test_message_stream_refuses_as_unsupported(stack: dict[str, Any]) -> None:
+@pytest.mark.spec("ARBORA-A2A-R014", "ARBORA-A2A-R001.4.1")
+def test_message_stream_serves_the_run_as_an_event_stream(
+    stack: dict[str, Any],
+) -> None:
+    """The card advertises streaming because the event log is wired (A2A-R014).
+
+    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
+    """
     response = _a2a(
         stack, "message/stream", {"message": _boot_message("hi")}, stack["token"]
     )
-    assert response.status_code == 501, response.text
-    assert response.json()["error"]["code"] == -32010
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert events, response.text
+    assert events[0]["result"]["kind"] == "task"
+    assert all("error" not in event for event in events), response.text
 
 
 @pytest.mark.spec("ARBORA-OPS-R001")
 def test_a2a_message_send_completes_through_the_model(stack: dict[str, Any]) -> None:
+    """A message completes through the model.
+
+    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
+    """
     response = _a2a(
         stack, "message/send", {"message": _boot_message("hello")}, stack["token"]
     )
-    assert response.status_code == 200, response.text
+    assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
     task = response.json()["result"]
     for _ in range(60):
         if task["status"]["state"] in {"completed", "failed"}:
@@ -1787,7 +2089,10 @@ def test_a2a_message_send_completes_through_the_model(stack: dict[str, Any]) -> 
 
 @pytest.mark.spec("ARBORA-OPS-R001")
 def test_the_tui_headless_prompt_completes(stack: dict[str, Any]) -> None:
-    """The installed test dependency completes its headless prompt end to end."""
+    """The installed test dependency completes its headless prompt end to end.
+
+    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
+    """
     exe = shutil.which("tuig", path=str(Path(sys.executable).parent))
     assert exe is not None, "install the locked Tuig test extra for TUI acceptance"
     env = {

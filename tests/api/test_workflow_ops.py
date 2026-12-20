@@ -132,7 +132,7 @@ class _Engine:
 
     def commit_result(self, **kwargs: Any) -> dict[str, Any]:
         self.commits.append(kwargs)
-        return {"status": kwargs["outcome"]}
+        return {"outcome": kwargs["outcome"]}
 
 
 @pytest.fixture

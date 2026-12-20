@@ -101,21 +101,39 @@ def test_bad_requests_and_foreign_sources_make_no_engine_call_or_read_as_absent(
     assert denied.engine.calls == []
 
 
-@pytest.mark.spec("ARBORA-DATA-MARKET-R005")
-def test_an_engine_without_the_method_refuses_unavailable(
-    captured: Any,
-    served: Any,
-    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+@pytest.mark.spec("ARBORA-OPS-R996")
+async def test_the_route_reads_the_served_method(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import medulla.generated as generated
-    from medulla.generated import _runtime
+    """The REST route answers from the served ``SchemaContext`` method, request held to the client model."""
+    from types import SimpleNamespace
 
-    ask = _served(captured, served, monkeypatch, {})
-    kept = frozenset(generated.METHOD_IDS) - {"SchemaContext"}
-    monkeypatch.setattr(generated, "METHOD_IDS", kept)
-    monkeypatch.setattr(_runtime, "METHOD_IDS", kept)
-    refused = ask.http("schema.context", BODY)
-    assert (
-        refused.status_code == 503 and refused.json()["error"]["code"] == "UNAVAILABLE"
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from arbora.api.ops import query as query_ops
+    from arbora.gateway.schema_context_api import register_schema_context_routes
+    from tests import engine_wire
+
+    client = engine_wire.install(
+        monkeypatch,
+        engine_wire.WireClient({"SchemaContext": lambda _params: _answer()}),
     )
-    assert ask.engine.calls == []
+    context = engine_wire.context(client)
+    op = next(o for o in query_ops.operations() if o.id == "schema.context")
+
+    async def invoke(op_id: str, params: Any, *, request: Any) -> Any:
+        assert op_id == "schema.context"
+        return await query_ops.handle_schema_context(context, params, op)
+
+    app = FastAPI()
+    application = SimpleNamespace(invoke_operation=invoke)
+    app.state.host = SimpleNamespace(
+        gateway=SimpleNamespace(application=lambda: application)
+    )
+    register_schema_context_routes(app)
+    response = TestClient(app).post("/api/graph/schema/context", json=BODY)
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["catalog_revision"] == "rev-7"
+    assert client.calls[0][0] == "SchemaContext"
+    assert client.calls[0][1]["schema"] == "sample_app"

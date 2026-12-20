@@ -27,6 +27,7 @@ from arbora.mcp_server.served_invocation import (
 from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool
 
 USERS = [
@@ -48,11 +49,19 @@ def _lease(topic: str, key: str, payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+class _SystemConsensus:
+    """The engine holds the process principal as System, as start-up requires."""
+
+    async def get_identity(self, agent_id: str) -> dict[str, Any]:
+        return {"agent_id": agent_id, "role": "System", "teams": [], "roles": []}
+
+
 class NoticeClient(FakeClient):
     """The engine fake: identity users, a stored-query read and a two-topic outbox."""
 
     def __init__(self) -> None:
         super().__init__()
+        self.consensus = _SystemConsensus()
         self.pending = {
             TRUST_FLAG_TOPIC: [
                 _lease(TRUST_FLAG_TOPIC, "t1", {"asset": "a", "flag": "warned"})
@@ -111,7 +120,9 @@ def reach(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return sent
 
 
-def _compose(client: NoticeClient, monkeypatch: pytest.MonkeyPatch) -> Any:
+def _compose(
+    client: NoticeClient, monkeypatch: pytest.MonkeyPatch, *, pins: bool = True
+) -> Any:
     monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora-fixture")
     monkeypatch.setenv("KG_POLICY_VERSION", "policy:fixture")
     actor = ActorContext(
@@ -130,7 +141,7 @@ def _compose(client: NoticeClient, monkeypatch: pytest.MonkeyPatch) -> Any:
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={},
+        bindings={"task_plan_schema_pins": SchemaPins()} if pins else {},
         fleet_effect=refused_fleet_effect,
     )
 

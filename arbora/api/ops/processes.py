@@ -120,24 +120,15 @@ async def handle_process_plan(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """The engine's sealed plan of one workflow version, its digest and its bindings."""
+    from medulla.decision_client import process_plan_request
+
     from arbora.api.domain.deployment.placement import (
         check_receipt,
         decide_params,
         single_record,
     )
-    from arbora.api.ops.pin_guards import refusal
     from arbora.api.ops.plans import _feature_schema
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_question_kind
 
-    try:
-        require_question_kind("process_plan")
-        from medulla import decision_client
-
-        process_plan_request = getattr(decision_client, "process_plan_request", None)
-        if process_plan_request is None:
-            raise PinLagUnavailable("decision_client.process_plan_request")
-    except PinLagUnavailable as lag:
-        raise refusal(lag) from lag
     request = process_plan_request(
         _tenant(context),
         QUESTION_ID,
@@ -259,25 +250,20 @@ def _decide_call(context: Any) -> Any:
 
 def _run_ports(context: Any, evidence: Any, graph: str) -> Any:
     from arbora.api.domain.processes.run_ports import process_host_ports
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable
 
     clock = context.services.get("now_ms")
     wait = context.services.get("process_wait") or asyncio.sleep
     schema = context.services.get("process_question_schema")
-    try:
-        return process_host_ports(
-            call=_decide_call(context),
-            tenant=_tenant(context),
-            graph=graph,
-            schema_of=schema if callable(schema) else _published_schema(context),
-            broker=broker_for(context),
-            wait=wait,
-            now_ms=clock or (lambda: int(time.time() * 1000)),
-            evidence=evidence,
-        )
-    except PinLagUnavailable as lag:
-        raise refusal(lag) from lag
+    return process_host_ports(
+        call=_decide_call(context),
+        tenant=_tenant(context),
+        graph=graph,
+        schema_of=schema if callable(schema) else _published_schema(context),
+        broker=broker_for(context),
+        wait=wait,
+        now_ms=clock or (lambda: int(time.time() * 1000)),
+        evidence=evidence,
+    )
 
 
 def _published_schema(context: Any) -> Any:

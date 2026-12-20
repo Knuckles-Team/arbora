@@ -62,6 +62,12 @@ R005 is retired; its engine row has no caller.
 | `ARBORA-DEPLOY-POLICY-R001` | `tests/api/test_deploy_manifest_served.py::test_plan_returns_typed_diff_and_makes_no_write_call` and `tests/deployment/test_manifest.py::test_unknown_key_duplicate_key_and_floating_image_are_rejected` |
 | `ARBORA-DEPLOY-POLICY-R002` | `tests/api/test_deploy_manifest_served.py::test_second_apply_makes_zero_calls_and_returns_identical_receipt` and `::test_missing_input_names_the_gap_and_creates_nothing` |
 | `ARBORA-DEPLOY-POLICY-R003` | `tests/api/test_deploy_manifest_served.py::test_manual_replica_change_is_reported_as_drift` and `::test_destructive_apply_needs_a_fresh_approval_and_a_stale_one_expires` |
-| `ARBORA-DEPLOY-POLICY-R004` | `tests/api/test_policy_bundle_served.py::test_bundle_ops_send_the_file_unchanged_and_decide_the_same_on_http_and_mcp`, `::test_scope_exclusivity_and_self_authorization_refusals_pass_through` and `::test_engine_without_the_policy_family_refuses_unavailable_naming_it` |
+| `ARBORA-DEPLOY-POLICY-R004` | `tests/api/test_policy_bundle_served.py::test_bundle_ops_send_the_file_unchanged_and_decide_the_same_on_http_and_mcp`, and `::test_scope_exclusivity_and_self_authorization_refusals_pass_through` |
 | `ARBORA-DEPLOY-POLICY-R006` | `tests/fleet/test_agent_surface_served.py::test_llms_txt_and_resources_match_the_deployed_digest` and `::test_stale_or_missing_receipt_refuses_generation` |
 | `ARBORA-DEPLOY-POLICY-R007` | `tests/api/test_deploy_manifest_served.py::test_rollout_records_one_deployment_and_none_on_failure` |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-DEPLOY-POLICY-R004` | ARBORA-DEPLOY-POLICY-R004 (a file the strict loader rejects is refused before it is sent) | n/a: the engine policy family is a released dependency | n/a: the engine serializes binds | n/a: the engine binds a bundle whole or refuses it | n/a: a validate is a pure read | n/a: no deadline of its own | ARBORA-DEPLOY-POLICY-R004 (scope exclusivity and self-authorization refuse) | n/a: no migration |

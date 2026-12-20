@@ -49,19 +49,10 @@ CONTROL_STEP_KEYS: tuple[str, ...] = ("branch", "join", "decision", "approval")
 
 
 def _control_steps(task: Mapping[str, Any]) -> dict[str, Any]:
-    """The task's control step as ``RunTask`` fields; a pinned harness without them refuses."""
+    """The task's control step as ``RunTask`` fields."""
     found = {
         k: dict(task[k]) for k in CONTROL_STEP_KEYS if isinstance(task.get(k), Mapping)
     }
-    if found:
-        from arbora.pin_lag.meristem import PinLagUnavailable, require_task_fields
-
-        try:
-            require_task_fields(tuple(found))
-        except PinLagUnavailable as lag:
-            from arbora.api.ops.pin_guards import refusal
-
-            raise refusal(lag) from lag
     return found
 
 

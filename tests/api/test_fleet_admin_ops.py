@@ -99,37 +99,6 @@ def test_register_server_needs_plan_confirmation_and_hides_secret_values(
     asyncio.run(scenario())
 
 
-async def test_a_pinned_engine_without_the_schedule_ticks_shape_refuses_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with pytest.raises(OperationRefused) as refused:
-        await surface.handle_maintenance_status(
-            context(), {}, _op("ops.maintenance.status")
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "JobOpScheduleTicks"
-
-
-@pytest.mark.parametrize(
-    ("op_id", "method", "params"),
-    [
-        (
-            "schedule.tasks.read",
-            "JobOpScheduleCalendar",
-            {"from_": "2026-11-01T00:00:00Z", "to": "2026-11-02T00:00:00Z"},
-        ),
-        ("code.context.read", "CodeNavigation", {"action": "nav"}),
-    ],
-)
-async def test_a_pinned_engine_without_the_method_refuses_naming_it(
-    op_id: str, method: str, params: dict[str, Any]
-) -> None:
-    with pytest.raises(OperationRefused) as refused:
-        await surface.handle_engine(context(), params, _op(op_id))
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == method
-
-
 async def test_schedule_maintenance_and_code_read_through_the_engine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -24,7 +24,8 @@ from arbora.api.mcp.verbs import (
     make_verb,
 )
 from arbora.fleet.gateway_ops import native_dispatch_scope
-from arbora.fleet.multiplexer_ops import MultiplexerOps, item_binding
+from arbora.fleet.multiplexer_guards import item_binding
+from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.session_loads import LoadGrant
 
 FLEET_OPERATIONS = MappingProxyType(
@@ -92,6 +93,35 @@ def make_fleet_tool(name: str, projection: MCPProjection) -> FunctionTool:
     )
 
 
+async def _visible_names_for(
+    projection: MCPProjection,
+    ops: MultiplexerOps,
+    session_key_for: Callable[[Any], str | None],
+) -> frozenset[str]:
+    """The caller's loaded fleet tools, or none when this request names no
+    admitted caller.
+
+    The visibility middleware only routes and raises no denial of its own
+    (ARBORA-OPS-R035.1): a list request whose caller is not admitted — a
+    network transport binds no ambient session for a list — routes to the
+    resident and host tools, and authorization happens in the invocation
+    pipeline, never here. The dispatch path keeps the strict
+    :meth:`FleetMCPBinding.request_context`.
+    """
+    caller = projection.caller_for_request()
+    if not surface_caller_admitted(caller):
+        return frozenset()
+    key = session_key_for(caller)
+    if not isinstance(key, str) or not key:
+        return frozenset()
+    # Stored pins re-check under the current scopes and policy and reload
+    # what passes, before invisible grants are revoked (R059.4).
+    await ops.restore_pins(caller, key)
+    await ops.revoke_invisible(caller, key)
+    await ops.redeliver_pending(key)
+    return frozenset(ops.sessions.loaded(key))
+
+
 @dataclass(frozen=True, slots=True)
 class FleetMCPBinding:
     """Request-local identity and the one catalog/session service supplied by E.
@@ -114,13 +144,10 @@ class FleetMCPBinding:
         return caller, key
 
     async def visible_names(self) -> frozenset[str]:
-        caller, key = self.request_context()
-        # Stored pins re-check under the current scopes and policy and reload
-        # what passes, before invisible grants are revoked (R059.4).
-        await self.ops.restore_pins(caller, key)
-        await self.ops.revoke_invisible(caller, key)
-        await self.ops.redeliver_pending(key)
-        return frozenset(self.ops.sessions.loaded(key))
+        """The caller's loaded fleet tools, or none when this request names no
+        admitted caller (:func:`_visible_names_for`).
+        """
+        return await _visible_names_for(self.projection, self.ops, self.session_key_for)
 
     def _dispatch_fence(self, grant: LoadGrant, caller: Any) -> Callable[..., None]:
         def fence(server: str, tool: str, current: Any, commit: bool) -> None:
@@ -245,9 +272,19 @@ async def _attach_resident_tools(mcp: Any, binding: FleetMCPBinding) -> None:
         raise RuntimeError("MCP resident attachment was incomplete")
 
 
+def _attach_pinned_tools(mcp: Any, binding: Any) -> frozenset[str]:
+    """Register the operator-pinned direct tools; return their names."""
+    from arbora.api.mcp.pinned import make_all
+
+    pinned = make_all(binding.projection)
+    for tool in pinned:
+        mcp.add_tool(tool)
+    return frozenset(tool.name for tool in pinned)
+
+
 async def register_mcp_tools(
     mcp: Any, multiplexer: Any, binding: FleetMCPBinding
-) -> None:
+) -> Any:
     """Attach the resident tools once at startup; an attachment failure aborts it.
 
     ``arbora.mcp_server.server`` calls this after the fleet multiplexer is
@@ -259,6 +296,7 @@ async def register_mcp_tools(
     await _require_unbound_surface(mcp, multiplexer, binding)
     host_tools = frozenset(tool.name for tool in await mcp.list_tools())
     await _attach_resident_tools(mcp, binding)
+    host_tools = host_tools | _attach_pinned_tools(mcp, binding)
     register_resources(
         mcp,
         binding.projection.registry,
@@ -266,4 +304,10 @@ async def register_mcp_tools(
         binding.projection.policy_gate,
     )
     mcp.add_middleware(GovernedSessionVisibility(binding, host_tools))
+    # ARBORA-FLEET-R102: the door lists and serves the admitted connectors' items.
+    from arbora.mcp_server.door_content import ConnectorContentDoor
+
+    door = ConnectorContentDoor(binding)
+    mcp.add_middleware(door)
     multiplexer._governed_fleet = binding
+    return door

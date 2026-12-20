@@ -165,12 +165,3 @@ def test_scope_exclusivity_and_self_authorization_refusals_pass_through(
 
 
 # spec: ARBORA-DEPLOY-POLICY-R004
-def test_engine_without_the_policy_family_refuses_unavailable_naming_it(
-    world: Any,
-) -> None:
-    world.declare(False)
-    with pytest.raises(OperationRefused) as refused:
-        _bind(world)
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "IdentityOpPolicy"
-    assert world.engine.sent == []

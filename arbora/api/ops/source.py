@@ -493,14 +493,8 @@ async def handle_source_edit_symbol(
     (``EDIT_BASE_STALE``, ``EDIT_OPS_OVERLAP``, ``EDIT_UNPARSEABLE``,
     ``EDIT_ROUNDTRIP_MISMATCH``) returns unchanged.
     """
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
     request = SymbolEditParams.model_validate(dict(params))
-    try:
-        require_methods("SubmitSymbolEdit")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from None
     edit = request.model_dump(mode="json")
     cited = edit.pop("admission_record_digest", None)
     await require_admission_record(context, edit, cited)
@@ -696,14 +690,8 @@ async def handle_source_revert(
     PIN-LAG: neither the pinned release nor engine ``main`` publishes a revert
     method yet, so the operation refuses ``UNAVAILABLE`` naming it.
     """
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
     SourceRevertParams.model_validate(dict(params))
-    try:
-        require_methods("RevertChangeset")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from None
     request = SourceRevertParams.model_validate(dict(params))
     answer = await engine_send(
         context,

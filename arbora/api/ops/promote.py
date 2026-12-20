@@ -30,9 +30,7 @@ from arbora.api.invoke.plan import approval_id_for
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.deploy import _assemble
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import Confirm, OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 from arbora.security.operation_result import OpError
 
 _DIGEST = r"^sha256:[0-9a-f]{64}$"
@@ -211,11 +209,6 @@ async def handle_promotion_apply(
 ) -> dict[str, Any]:
     require_confirmed_plan(op)
     _digest_of(params["artifact"])
-    try:
-        # Nothing runs that the engine cannot record.
-        require_methods(DEPLOY_RECORD_METHOD)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     approval_id = await _require_approved(context)
     assembly = await _assemble(
         context, str(context.caller.tenant), params["target"], params["components"]
@@ -246,10 +239,6 @@ async def handle_promotion_apply(
 async def handle_promotion_record(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    try:
-        require_methods("DeployRecordGet")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     answer = await engine_send(
         context, "DeployRecordGet", {"plan_digest": params["plan_digest"]}
     )

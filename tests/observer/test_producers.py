@@ -401,7 +401,6 @@ async def test_proposal_stage_changes_emit_engine_stages(
         return {"stage": "published", "digest": "d", "receipt_ref": "r1"}
 
     monkeypatch.setattr(evolution, "engine_send", send)
-    monkeypatch.setattr(evolution, "guard", lambda *a, **k: None)
     context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"))
     op = evolution.operations()[2]
     for _ in pages:

@@ -24,7 +24,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -61,6 +61,8 @@ SANDBOX_MODE = "sandbox"
 DEFAULT_WEBUI_PORT = 8080
 #: The sandbox-local configuration directory name, inside the sandbox state directory.
 DEFAULT_CONFIG_DIR = Path("config")
+#: The one action policy file the sandbox renders for its own start-up work.
+ACTION_POLICY_FILENAME = "action_policy.json"
 
 
 def _root(override: str | None) -> Path:
@@ -213,6 +215,10 @@ def render_sandbox(
             "ENABLE_WEB_UI": "true",
             "ARBORA_WEBUI_PORT": str(webui_port),
             "GRAPH_SERVICE_ENDPOINTS": f"tcp://{bind_host}:{engine_port}",
+            # ARBORA-DEPLOY-R019.11: the one policy file ``_start`` writes into
+            # the sandbox config directory before any child starts; the action
+            # policy owner reads it in the serving process and in each one-shot.
+            "ACTION_POLICY_PATH": str(config_dir / ACTION_POLICY_FILENAME),
         },
         "listeners": {
             "engine": f"{bind_host}:{engine_port}",
@@ -308,27 +314,19 @@ def _run_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int
     ).returncode
 
 
-def _node_executable() -> str:
-    return shutil.which("node") or "node"
+def bundled_city_coverage_path() -> Path:
+    """Where the build bundles the city coverage manifest (ARBORA-DEPLOY-R019.8)."""
+    return Path(__file__).resolve().parent / "data" / "city-coverage.json"
 
 
 def _city_manifest() -> dict[str, Any]:
-    """The coverage manifest ``./mapping/coverage.json`` of the arbora-city package."""
-    resolved = subprocess.run(  # nosec B603 - fixed argv, no shell
-        [
-            _node_executable(),
-            "-p",
-            "require.resolve('@knuckles-team/arbora-city/mapping/coverage.json')",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    path = Path(resolved.stdout.strip())
-    if resolved.returncode or not path.is_file():
+    """The arbora-city coverage manifest, read from the copy the build bundled."""
+    path = bundled_city_coverage_path()
+    if not path.is_file():
         raise SandboxPrincipalRefusal(
             "SANDBOX_FLEET_INCOMPLETE",
-            "the arbora-city coverage manifest mapping/coverage.json was not found",
+            "the bundled city coverage manifest was not found; the build bundles it "
+            "(scripts/bundle_city_coverage.py)",
         )
     manifest: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return manifest
@@ -352,20 +350,68 @@ def _fixture_mode(entry: FixtureEntry) -> bool:
         return False
 
 
-def _catalog_tools(serving_url: str) -> dict[str, int]:
-    """Tool count per connector of ``fleet.catalog.list``, read through the served API."""
+def _census_envelope(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The census page inside a served answer.
+
+    The served route answers ``{"ok": true, "result": <the operation's
+    answer>, "meta": ...}``, and the operation's answer carries the census
+    under ``value``; the read goes through both levels of the served
+    contract, never past it (ARBORA-DEPLOY-R019.8).
+    """
+    result = payload.get("result")
+    base = result if isinstance(result, Mapping) else payload
+    census = base.get("value")
+    return census if isinstance(census, Mapping) else base
+
+
+def _census_page(payload: Mapping[str, Any]) -> tuple[dict[str, int], str | None]:
+    """One census page's per-server tool counts and its next cursor."""
+    census = _census_envelope(payload)
+    counts = {
+        row["server"]: int(row["surfaces"]["tools"]["count"])
+        for row in census.get("servers", [])
+    }
+    return counts, census.get("next_cursor")
+
+
+def _fetch_census_page(
+    serving_url: str, cursor: str | None
+) -> tuple[dict[str, int], str | None]:
+    """Read one served census page: ``fleet.catalog.list`` in summary mode."""
+    body: dict[str, Any] = {"summary": True, "limit": 100}
+    if cursor is not None:
+        body["cursor"] = cursor
     request = urllib.request.Request(  # nosec B310 - loopback http URL built here
         f"{serving_url}/api/v1/ops/fleet.catalog.list",
-        data=json.dumps({"kinds": ["tool"], "limit": 1000}).encode(),
+        data=json.dumps(body).encode(),
         headers={"content-type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=30) as reply:  # nosec B310 - loopback
-        body = json.loads(reply.read())
-    items = (body.get("result") or body).get("items", [])
+        return _census_page(json.loads(reply.read()))
+
+
+def _census_walk(serving_url: str) -> Iterator[Mapping[str, int]]:
+    """Every census page's counts, following the cursors until the census ends.
+
+    ARBORA-FLEET-R040.3 pages the census at up to 100 servers per page; a
+    cursor the census already named ends the read rather than looping.
+    """
+    cursor: str | None = None
+    seen: set[str] = set()
+    while True:
+        page, cursor = _fetch_census_page(serving_url, cursor)
+        yield page
+        if not cursor or cursor in seen:
+            return
+        seen.add(cursor)
+
+
+def _catalog_tools(serving_url: str) -> dict[str, int]:
+    """Tool count per connector of the fleet census, read through the served API."""
     counts: dict[str, int] = {}
-    for item in items:
-        counts[item["server"]] = counts.get(item["server"], 0) + 1
+    for page in _census_walk(serving_url):
+        counts.update(page)
     return counts
 
 
@@ -451,6 +497,51 @@ def _write_mcp_config(config_dir: Path, profile: SandboxFleetProfile) -> None:
     (config_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": servers}))
 
 
+def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
+    """The policy the sandbox renders for its own start-up work (ARBORA-DEPLOY-R019.11).
+
+    Built from the shipped default policy with one addition: an auto-notify
+    ``connector_pack_import`` rule per declared fixture connector, each carrying
+    the declared fleet size as its rule-level blast-radius target cap so the
+    closed set fits one window. The start-up publications of Arbora's own
+    schemas and library need no rule: the shipped policy runs them at the
+    digests Arbora ships. Every shipped rule, the shipped rate limit, the
+    shipped blast-radius caps of every other kind and the approval-required
+    default tier are kept, so any other kind or target keeps the shipped hold
+    for human approval.
+    """
+    from arbora.access.action_policy import (
+        DEFAULT_POLICY,
+        PACK_IMPORT_KIND,
+        TIER_AUTO_NOTIFY,
+    )
+
+    fleet_size = len(profile.entries)
+    return {
+        **DEFAULT_POLICY,
+        "rules": [
+            *(
+                {
+                    "kind": PACK_IMPORT_KIND,
+                    "target": entry.server,
+                    "tier": TIER_AUTO_NOTIFY,
+                    "blast_radius": {"max_targets": fleet_size, "window_s": 3600},
+                }
+                for entry in profile.entries
+            ),
+            *DEFAULT_POLICY["rules"],
+        ],
+    }
+
+
+def _write_action_policy(config_dir: Path, profile: SandboxFleetProfile) -> Path:
+    """Write the one policy file (ARBORA-DEPLOY-R019.11) and return its path."""
+    config_dir.mkdir(parents=True, exist_ok=True)
+    path = config_dir / ACTION_POLICY_FILENAME
+    path.write_text(json.dumps(_sandbox_policy(profile)))
+    return path
+
+
 def start_fixture_fleet(
     profile: SandboxFleetProfile,
     config_dir: Path,
@@ -485,6 +576,30 @@ def onboard_command(operation: str, serving_url: str, *flags: str) -> list[str]:
     ]
 
 
+def _census_when_ready(serving_url: str, probes: StackProbes) -> Mapping[str, int]:
+    """The fleet census, read within the sandbox's readiness deadline.
+
+    The one-shot onboarding can finish before the serving process's catalog
+    does; while it warms, the served API answers the census with its typed
+    ``UNAVAILABLE`` refusal (HTTP 503). The read waits that out within the
+    probes' deadline (ARBORA-DEPLOY-R019.8); a census still unavailable at
+    the deadline proves no tool, so it reads as an empty census.
+    """
+    deadline = time.monotonic() + probes.timeout_s
+    while True:
+        try:
+            return probes.catalog_tools(serving_url)
+        except urllib.error.HTTPError as error:
+            if error.code != 503:
+                raise
+            if time.monotonic() >= deadline:
+                logger.warning(
+                    "the fleet census stayed unavailable: HTTP %d", error.code
+                )
+                return {}
+            time.sleep(probes.pause_s)
+
+
 def prove_fixture_fleet(
     profile: SandboxFleetProfile,
     manifest: Mapping[str, Any],
@@ -494,12 +609,13 @@ def prove_fixture_fleet(
     """Prove the onboarded fleet covers the city, or refuse ``SANDBOX_FLEET_INCOMPLETE``.
 
     ARBORA-DEPLOY-R019.8: ``check_fleet_coverage`` accepts the profiles against the
-    manifest, ``fleet.catalog.list`` returns a tool for every profile, and each connector
+    manifest, ``fleet.catalog.list`` returns a tool for every profile — waited out
+    within the readiness deadline while the serving catalog warms — and each connector
     reports ``fixture_mode: true``. The refusal names each profile that is missing, down or
     not in fixture mode.
     """
     probes.covered(manifest, profile)
-    tools = probes.catalog_tools(serving_url)
+    tools = _census_when_ready(serving_url, probes)
     faults = [f"{e.role} (missing)" for e in profile.entries if not tools.get(e.server)]
     faults += [
         f"{e.role} (down)" for e in profile.entries if not probes.listening(e.port)
@@ -650,6 +766,8 @@ def _start(
         webui_port=ports["webui"],
         config_dir=root / DEFAULT_CONFIG_DIR,
     )
+    # ARBORA-DEPLOY-R019.11: the one policy file exists before any child starts.
+    _write_action_policy(root / DEFAULT_CONFIG_DIR, profile)
     endpoint = engine.ensure(ports["engine"], store, ("--auth-mode", "none"))
     record["address"] = endpoint.address
     _record(state, record)

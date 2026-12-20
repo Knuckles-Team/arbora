@@ -31,6 +31,7 @@ from arbora.mcp_server.served_invocation import (
 from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool
 
 USER = {
@@ -107,7 +108,7 @@ def _compose(monkeypatch: pytest.MonkeyPatch, admin: _Admin, **changes: Any) -> 
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={"identity_admin": admin},
+        bindings={"identity_admin": admin, "task_plan_schema_pins": SchemaPins()},
         fleet_effect=refused_fleet_effect,
         **changes,
     )

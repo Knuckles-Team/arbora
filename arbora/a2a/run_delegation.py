@@ -14,15 +14,17 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from arbora.core.a2a_errors import A2ADelegationUnavailable
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
-from arbora.pin_lag.medulla import (
-    agent_run_delegation_served,
-    require_agent_run_delegation,
-)
+
+#: The service-only host scope that lets a host act under an engine delegation
+#: (MEDULLA-IDENTITY-R744).
+DELEGATE_SCOPE = "identity:delegate"
 
 __all__ = [
     "AGENT_RUN_KIND",
@@ -35,6 +37,7 @@ __all__ = [
     "delegation_refused",
     "engine_delegation_reader",
     "engine_run_delegations",
+    "engine_broker_sender",
     "engine_identity_sender",
     "resolve_run_delegation",
     "run_delegation_id",
@@ -57,6 +60,23 @@ IdentitySender = Callable[[Mapping[str, Any]], Awaitable[Any]]
 #: when the engine answers ``DELEGATION_UNKNOWN`` (a foreign tenant answers the same).
 DelegationStateReader = Callable[[str], Awaitable[Mapping[str, Any] | None]]
 _OWNER_NAMESPACE = "a2a-owner"
+
+
+#: The engine refusals that mean the verified caller may not record a delegation.
+_RECORD_REFUSALS = frozenset(
+    {
+        "IDENTITY_NOT_AUTHORIZED",
+        "IDENTITY_NOT_INITIALIZED",
+        "IDENTITY_INVALID",
+        "ACCESS_DENIED",
+    }
+)
+
+
+def _refusal_reason(error: BaseException) -> str | None:
+    """The closed code of an engine refusal to record a delegation, else ``None``."""
+    code = str(getattr(error, "code", "") or "")
+    return code if code in _RECORD_REFUSALS else None
 
 
 class RunDelegationRefused(Exception):
@@ -103,8 +123,8 @@ async def resolve_run_delegation(
 
     The delegation id comes from ``ClaimWorkItem`` (``delegation_id``), as the
     tool-task consumer takes ``authority_ref``. The record's principal must be the
-    run's owner (the item's ``a2a_owner_ref``); a missing, foreign, revoked or expired
-    delegation, or one for another run, refuses and the run ends ``failed``.
+    run's owner (the item's ``a2a_principal_ref``, the engine principal it was admitted
+    under); a missing, foreign, revoked or expired delegation, or one for another run, refuses and the run ends ``failed``.
     """
     delegation_id = str(claim.get("delegation_id") or "")
     if not delegation_id or read is None:
@@ -133,8 +153,8 @@ async def resolve_run_delegation(
         if record.get("run_id") not in {run_id, task_id}
         else "owner"
         if not principal
-        or not metadata.get("a2a_owner_ref")
-        or owner_ref_of(tenant, principal) != metadata.get("a2a_owner_ref")
+        or not metadata.get("a2a_principal_ref")
+        or owner_ref_of(tenant, principal) != metadata.get("a2a_principal_ref")
         or (delegator is not None and delegator != principal)
         else "standing"
         if str(getattr(state.get("standing"), "value", state.get("standing")))
@@ -165,6 +185,13 @@ def delegation_refused(error: BaseException) -> bool:
     )
 
 
+#: The engine user a delegation is recorded as, for the task that sets it: the request is
+#: then authenticated as that user's own session, never as the host's process identity.
+ACTING_USER: ContextVar[Mapping[str, Any] | None] = ContextVar(
+    "arbora_acting_user", default=None
+)
+
+
 class EngineRunDelegations:
     """Record agent-run delegations through the engine ``Identity`` delegation family."""
 
@@ -191,12 +218,36 @@ class EngineRunDelegations:
         task_id: str,
         run_id: str,
         operations: Sequence[str],
+        acting_as: Mapping[str, Any] | None = None,
     ) -> str:
-        """Record the run's delegation and answer its id; refuse on the pinned release."""
-        require_agent_run_delegation()
+        """Record the run's delegation and answer its id; refuse on the pinned release.
+
+        ``acting_as`` is the verified context of the delegating engine user: the engine
+        accepts the record only from that user (it delegates the scopes it holds).
+        """
         if not operations:
             raise ValueError("an agent-run delegation names at least one operation")
         delegation_id = run_delegation_id(task_id)
+        token = ACTING_USER.set(acting_as)
+        try:
+            await self._record(delegation_id, tenant, principal, run_id, operations)
+        except Exception as error:
+            code = _refusal_reason(error)
+            if code is None:
+                raise
+            raise A2ADelegationUnavailable(code) from None
+        finally:
+            ACTING_USER.reset(token)
+        return delegation_id
+
+    async def _record(
+        self,
+        delegation_id: str,
+        tenant: str,
+        principal: str,
+        run_id: str,
+        operations: Sequence[str],
+    ) -> None:
         await self._send(
             {
                 "family": "delegation",
@@ -215,7 +266,25 @@ class EngineRunDelegations:
                 },
             }
         )
-        return delegation_id
+
+
+def _client_and_graph(engine_provider: Callable[[], Any]) -> tuple[Any, str]:
+    """The verified session's engine client and the graph the identity ops address."""
+    from arbora import work_items
+    from arbora.semantic_provisioning import CONTROL_GRAPH
+
+    engine = engine_provider()
+    if engine is None:
+        raise RuntimeError("Arbora task authority is unavailable")
+    routed = getattr(engine, "_session_client", None)
+    client = routed() if callable(routed) else engine
+    try:
+        graph = work_items.native_owner_graph(
+            getattr(engine, "_work_item_engine", engine)
+        )
+    except WorkItemBackendUnavailable:
+        graph = CONTROL_GRAPH
+    return client, graph
 
 
 def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender:
@@ -224,22 +293,42 @@ def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender
     async def send(op: Mapping[str, Any]) -> Any:
         from medulla.generated.security import decode_identity, send_identity
 
-        from arbora import work_items
-        from arbora.semantic_provisioning import CONTROL_GRAPH
-
-        engine = engine_provider()
-        if engine is None:
-            raise RuntimeError("Arbora task authority is unavailable")
-        routed = getattr(engine, "_session_client", None)
-        client = routed() if callable(routed) else engine
-        try:
-            graph = work_items.native_owner_graph(
-                getattr(engine, "_work_item_engine", engine)
-            )
-        except WorkItemBackendUnavailable:
-            graph = CONTROL_GRAPH
-        answer = await send_identity(client, {"op": dict(op)}, graph)
+        client, graph = _client_and_graph(engine_provider)
+        acting = ACTING_USER.get()
+        if acting is None:
+            answer = await send_identity(client, {"op": dict(op)}, graph)
+        else:
+            with client.use_verified_context(dict(acting)):
+                answer = await send_identity(client, {"op": dict(op)}, graph)
         return decode_identity(answer)
+
+    return send
+
+
+def engine_broker_sender(
+    engine_provider: Callable[[], Any],
+    broker: Callable[[], Awaitable[Mapping[str, Any]]],
+) -> IdentitySender:
+    """Send one ``Identity`` broker op under the host's identity broker.
+
+    ``external_login`` is a broker operation: the engine accepts it only from a direct
+    service identity holding exactly ``identity:authenticate``. ``broker`` resolves that
+    credential's verified claims for each call (``arbora.identity.broker_credential``);
+    the caller's own session never carries them.
+    """
+
+    async def send(op: Mapping[str, Any]) -> Any:
+        from medulla.generated.security import decode_identity, send_identity
+
+        from arbora.security.anonymous import client_scope
+
+        client, graph = _client_and_graph(engine_provider)
+        claims = await broker()
+        with client_scope(client, claims):
+            answer = await send_identity(client, {"op": dict(op)}, graph)
+        decode_identity(answer)
+        payload = answer.payload
+        return payload.get("value") if isinstance(payload, Mapping) else None
 
     return send
 
@@ -249,10 +338,8 @@ def engine_run_delegations(
     *,
     clock: Callable[[], float],
     lease_s: float,
-) -> EngineRunDelegations | None:
-    """The delegation recorder, or ``None`` while the installed engine lacks the kind."""
-    if not agent_run_delegation_served():
-        return None
+) -> EngineRunDelegations:
+    """The delegation recorder over the engine's agent-run delegation kind."""
     return EngineRunDelegations(
         engine_identity_sender(engine_provider), clock=clock, lease_s=lease_s
     )
@@ -269,20 +356,7 @@ def engine_delegation_reader(
             send_get_delegation_record,
         )
 
-        from arbora import work_items
-        from arbora.semantic_provisioning import CONTROL_GRAPH
-
-        engine = engine_provider()
-        if engine is None:
-            raise RuntimeError("Arbora task authority is unavailable")
-        routed = getattr(engine, "_session_client", None)
-        client = routed() if callable(routed) else engine
-        try:
-            graph = work_items.native_owner_graph(
-                getattr(engine, "_work_item_engine", engine)
-            )
-        except WorkItemBackendUnavailable:
-            graph = CONTROL_GRAPH
+        client, graph = _client_and_graph(engine_provider)
         try:
             answer = await send_get_delegation_record(
                 client, {"work_item_id": delegation_id}, graph
@@ -302,17 +376,9 @@ def acting_session(session: Any, delegation: ResolvedRunDelegation) -> Any:
     """The session a reclaimed run acts under: the host's, carrying the run's delegation.
 
     The engine then runs every call of the run as the delegation's principal, the run's
-    owner (``MEDULLA-IDENTITY-R744``). A release that cannot carry the claim, or a host
-    session without the service-only ``identity:delegate`` scope, refuses: the run must
-    not fall back to acting as the host.
+    owner (``MEDULLA-IDENTITY-R744``). A host session without the service-only
+    ``identity:delegate`` scope refuses: the run must not fall back to acting as the host.
     """
-    from arbora.api.ops.pin_guards import DELEGATE_SCOPE, require_delegated_identity
-    from arbora.pin_lag.medulla import PinLagUnavailable
-
-    try:
-        require_delegated_identity()
-    except PinLagUnavailable as unavailable:
-        raise RunDelegationRefused(f"unavailable:{unavailable.missing}") from None
     if DELEGATE_SCOPE not in session.scopes:
         raise RunDelegationRefused("host_scope")
     return session.with_delegation(delegation.delegation_id)

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from tests.test_real_boot import _booted_stack, _free_port, pytestmark
+from tests.test_real_boot import PROCESS_SUBJECT, _booted_stack, _free_port, pytestmark
 
 __all__ = ["pytestmark"]
 
@@ -92,7 +92,26 @@ def bot_api() -> Iterator[_FakeBotApi]:
 @pytest.fixture(scope="module")
 def stack(bot_api: _FakeBotApi) -> Iterator[dict[str, Any]]:
     host, port = str(bot_api.server_address[0]), int(bot_api.server_address[1])
+
+    def grant_the_webhook(setup: dict[str, Any]) -> None:
+        # The provisioning step of ARBORA-OPS-R867.3: one operation, one declared caller.
+        (setup["config_dir"] / "standing_authorizations.json").write_text(
+            json.dumps(
+                {
+                    "authorizations": [
+                        {
+                            "id": "boot-monitoring-alert",
+                            "op": "messaging.alert",
+                            "principal": PROCESS_SUBJECT,
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+
     with _booted_stack(
+        before_serve=grant_the_webhook,
         extra_env={"TELEGRAM_BOT_TOKEN": BOT_TOKEN},
         extra_config={
             "TELEGRAM_API_BASE_URL": f"http://{host}:{port}/bot",
@@ -128,6 +147,8 @@ def test_an_admitted_alert_reaches_the_telegram_double(
     result = response.json()["result"]
     assert result["delivered"] is True
     assert result["channel_id"] == CHAT_ID
+    # The Bot API adapter sends the chat as the integer the Bot HTTP API takes
+    # (tests/messaging/test_telegram_backend.py binds the same wire form).
     assert [(m["chat_id"], m["text"]) for m in bot_api.sent] == [
-        (CHAT_ID, "[firing] boot alert")
+        (int(CHAT_ID), "[firing] boot alert")
     ]

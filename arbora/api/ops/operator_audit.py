@@ -4,11 +4,8 @@ A count of withheld projections is evidence for the operator alone. The
 ``query.projections`` handler writes it to the separately authorized chain through
 the ``operator_audit`` port; this operation reads it back for a caller holding
 ``audit:operator``. No response, trace or caller-readable audit view carries it.
-PIN-LAG: the engine publishes the operator-only chain (``AuditAppend`` class
-``operator`` and ``AuditList``) on ``main`` only. :class:`EngineOperatorAudit` is always composed; until the pinned
-release carries the chain it records nothing, the read refuses ``UNAVAILABLE`` naming
-the missing method, and ``ops.doctor`` reports ``operator_audit: inactive``. The port
-goes live with the re-pin that carries the chain, with no further change here.
+The engine publishes the operator-only chain (``AuditAppend`` class ``operator`` and
+``AuditList``); :class:`EngineOperatorAudit` is always composed and sends both.
 """
 
 from __future__ import annotations
@@ -60,10 +57,7 @@ class EngineOperatorAudit:
         self, context: Any, *, withheld: int, request_id: str
     ) -> None:
         from arbora.api.ops.engine_calls import engine_send
-        from arbora.pin_lag.medulla import operator_audit_missing
 
-        if operator_audit_missing() is not None:
-            return
         await engine_send(
             context,
             "AuditAppend",
@@ -80,12 +74,7 @@ class EngineOperatorAudit:
 
     async def read(self, context: Any, *, request_id: str) -> Mapping[str, Any] | None:
         from arbora.api.ops.engine_calls import engine_send
-        from arbora.api.ops.pin_guards import refusal
-        from arbora.pin_lag.medulla import PinLagUnavailable, operator_audit_missing
 
-        missing = operator_audit_missing()
-        if missing is not None:
-            raise refusal(PinLagUnavailable(missing))
         answer = await engine_send(
             context,
             "AuditList",
@@ -97,16 +86,6 @@ class EngineOperatorAudit:
         if not records:
             return None
         return {"request_id": request_id, **dict(records[0])}
-
-
-def operator_audit_check() -> str:
-    """The ``ops.doctor`` line of the operator audit chain (PIN-LAG, never silent)."""
-    from arbora.pin_lag.medulla import operator_audit_missing
-
-    missing = operator_audit_missing()
-    if missing is None:
-        return "operator_audit: active"
-    return f"operator_audit: inactive (engine lacks {missing})"
 
 
 def operations() -> tuple[OpSpec, ...]:
@@ -128,7 +107,6 @@ specs = operations
 
 __all__ = [
     "EngineOperatorAudit",
-    "operator_audit_check",
     "OperatorAuditReadParams",
     "handle_operator_audit_read",
     "operations",

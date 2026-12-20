@@ -58,7 +58,7 @@
       "key": "cooling-plant",
       "capabilityAnchors": [],
       "classAnchors": [
-        "https://knuckles-team.github.io/ontology/core#CoolingUnit"
+        "https://knuckles-team.github.io/ontology/infrastructure#CoolingUnit"
       ]
     },
     {
@@ -250,8 +250,8 @@
       "key": "storage-depot",
       "capabilityAnchors": [],
       "classAnchors": [
-        "https://knuckles-team.github.io/ontology/core#StorageArray",
         "https://knuckles-team.github.io/ontology/core#StorageContainer",
+        "https://knuckles-team.github.io/ontology/infrastructure#StorageArray",
         "https://knuckles-team.github.io/ontology/infrastructure#Volume"
       ]
     },
@@ -278,13 +278,13 @@
         "https://knuckles-team.github.io/ontology/core#ReverseProxyCapability"
       ],
       "classAnchors": [
-        "https://knuckles-team.github.io/ontology/core#DNSService",
-        "https://knuckles-team.github.io/ontology/core#DnsRecord",
-        "https://knuckles-team.github.io/ontology/core#DnsZone",
-        "https://knuckles-team.github.io/ontology/core#ReverseProxy",
         "https://knuckles-team.github.io/ontology/core#Route",
         "https://knuckles-team.github.io/ontology/infrastructure#DNSRewrite",
-        "https://knuckles-team.github.io/ontology/infrastructure#ProxyRoute"
+        "https://knuckles-team.github.io/ontology/infrastructure#DNSService",
+        "https://knuckles-team.github.io/ontology/infrastructure#DnsRecord",
+        "https://knuckles-team.github.io/ontology/infrastructure#DnsZone",
+        "https://knuckles-team.github.io/ontology/infrastructure#ProxyRoute",
+        "https://knuckles-team.github.io/ontology/infrastructure#ReverseProxy"
       ]
     },
     {
@@ -294,8 +294,8 @@
         "https://knuckles-team.github.io/ontology/core#VPNCapability"
       ],
       "classAnchors": [
-        "https://knuckles-team.github.io/ontology/core#Tunnel",
-        "https://knuckles-team.github.io/ontology/core#VPNTunnel"
+        "https://knuckles-team.github.io/ontology/infrastructure#Tunnel",
+        "https://knuckles-team.github.io/ontology/infrastructure#VPNTunnel"
       ]
     },
     {
@@ -329,9 +329,8 @@
       "key": "utility-works",
       "capabilityAnchors": [],
       "classAnchors": [
-        "https://knuckles-team.github.io/ontology/core#Host",
-        "https://knuckles-team.github.io/ontology/core#InfrastructureHost",
-        "https://knuckles-team.github.io/ontology/core#PowerDistribution"
+        "https://knuckles-team.github.io/ontology/core#Machine",
+        "https://knuckles-team.github.io/ontology/infrastructure#PowerDistribution"
       ]
     },
     {

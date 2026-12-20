@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
@@ -20,6 +20,7 @@ __all__ = [
     "Declarations",
     "entry_bytes",
     "parse_declaration",
+    "tool_effects",
 ]
 
 
@@ -44,6 +45,30 @@ def entry_bytes(archive: Any, entry: Any) -> bytes:
     return body
 
 
+def tool_effects(entries: Any) -> dict[str, str]:
+    """The effect class of each tool entry, from its imported pack annotations.
+
+    The pack's own hints are the only declaration: a tool is ``read_only`` when it
+    declares so and does not also declare itself destructive, and ``irreversible`` for
+    every other tool. The pack carries no field that can declare a recoverable
+    disruption, so none is derived: a connector cannot claim the playbook exemption
+    until the pack vocabulary names it.
+    """
+    from medulla.generated.connector_pack import PackEntryKind
+
+    effects: dict[str, str] = {}
+    for entry in entries:
+        if getattr(entry, "kind", None) != PackEntryKind.TOOL:
+            continue
+        hints = getattr(entry, "annotations", None)
+        read_only = getattr(hints, "read_only_hint", None) is True
+        destructive = getattr(hints, "destructive_hint", None) is True
+        effects[str(entry.name)] = (
+            "read_only" if read_only and not destructive else "irreversible"
+        )
+    return effects
+
+
 def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
     """The JSON object a connector served at ``connector://resources``."""
     value = json.loads(body)
@@ -55,9 +80,19 @@ def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
 class Declarations:
     """The latest captured declaration per connector, for one fleet (ARBORA-HOST-R039.2)."""
 
-    __slots__ = ("_declarations", "_deployed", "_lock")
+    __slots__ = (
+        "_declarations",
+        "_deployed",
+        "_lock",
+        "_tool_effects",
+        "operator_choices",
+    )
 
     def __init__(self) -> None:
+        self._tool_effects: dict[str, dict[str, str]] = {}
+        #: The operator's chosen provider per sensitive capability (ARBORA-FLEET-R126);
+        #: composition sets it to read ``capability_providers`` from the live config.
+        self.operator_choices: Callable[[], Mapping[str, str]] = dict
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
         self._lock = threading.Lock()
@@ -70,15 +105,53 @@ class Declarations:
             else:
                 self._declarations[connector] = declaration
 
+    def remember_tool_effects(
+        self, connector: str, effects: Mapping[str, str] | None
+    ) -> None:
+        """Keep the effect class each tool of the connector's pack declares."""
+        with self._lock:
+            if effects is None:
+                self._tool_effects.pop(connector, None)
+            else:
+                self._tool_effects[connector] = dict(effects)
+
+    def effect_class(self, connector: str, tool: str) -> str | None:
+        """The declared effect class of one tool, or ``None`` when none is declared.
+
+        Only a connector whose pack the engine admitted declares anything: an
+        unadmitted server's claim binds nothing. This is the ``tool_declarations``
+        service the execution door reads (ARBORA-OPS-R070.2).
+        """
+        with self._lock:
+            if connector not in self._deployed:
+                return None
+            return self._tool_effects.get(connector, {}).get(tool)
+
     def remember_deployed(self, connector: str, deployed: Any) -> None:
         """Keep the pack revision, digest and tool fingerprints onboarding deployed."""
         with self._lock:
             self._deployed[connector] = deployed
 
+    def forget(self, connector: str) -> None:
+        """Drop everything held for a removed connector: its declaration and its pack.
+
+        ARBORA-FLEET-R123. Nothing else is touched, so the other connectors keep
+        serving; a capability only that connector provided answers the typed
+        ``NO_PROVIDER`` from then on.
+        """
+        with self._lock:
+            self._declarations.pop(connector, None)
+            self._deployed.pop(connector, None)
+
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""
         with self._lock:
             return self._deployed.get(connector)
+
+    def connectors(self) -> tuple[str, ...]:
+        """The connectors whose declaration is held now, by name."""
+        with self._lock:
+            return tuple(sorted(self._declarations))
 
     def declaration_of(self, connector: str) -> Mapping[str, Any] | None:
         with self._lock:

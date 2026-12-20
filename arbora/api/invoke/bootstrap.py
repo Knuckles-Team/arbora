@@ -14,6 +14,7 @@ policy, audit, plan, or request-identity authorities.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any, Protocol
@@ -268,6 +269,15 @@ async def dispatch_eg_method(
             graph,
             idempotency_key=context.idempotency_key,
         )
+    except ValueError as exc:
+        field = _invalid_request_field(exc)
+        if field is None:
+            raise
+        # The client refused to build the request: the caller's params do not
+        # decode as the engine's typed request. A caller fault, never INTERNAL.
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"field": field, "reason": "request_invalid"}
+        ) from exc
     except EngineResponseError as exc:
         if method == "NlQuery" and exc.code == _NL_PLANNER_UNCONFIGURED:
             # The engine has no planner composed: the one UNAVAILABLE refusal,
@@ -276,6 +286,24 @@ async def dispatch_eg_method(
                 "UNAVAILABLE", {"reason": "the engine has no NL planner configured"}
             ) from exc
         raise
+
+
+_INVALID_REQUEST = re.compile(
+    r"is not a valid engine request:.*?(?:missing|unknown|duplicate) field `([A-Za-z0-9_]{1,64})`"
+)
+
+
+def _invalid_request_field(exc: ValueError) -> str | None:
+    """The field the engine client named when it refused to build a request.
+
+    ``None`` when the error is not that refusal, so any other ``ValueError`` still
+    surfaces as the fault it is.
+    """
+    text = str(exc)
+    if "is not a valid engine request" not in text:
+        return None
+    found = _INVALID_REQUEST.search(text)
+    return found.group(1) if found else "params"
 
 
 def build_operation_runtime(
@@ -344,12 +372,18 @@ def build_invoke_services(
 
     audit = EgAuditAdapter(audit_client_factory)
     if gate_send is not None:
+        from arbora.api.invoke.approval_rules import tenant_seeder
         from arbora.api.invoke.gate_class import engine_gate_reader
 
-        changes = {"gate_reader": engine_gate_reader(gate_send), **changes}
+        seed = tenant_seeder(gate_send, registry)
+        changes = {"gate_reader": engine_gate_reader(gate_send, seed), **changes}
     # ARBORA-OPS-R009.6: the operator hooks are validated against the registry
     # here; an invalid configuration stops the host start (``hook_invalid``).
     changes.setdefault("hooks", load_hooks(registry))
+    # ARBORA-OPS-R867.3: the operator's standing authorizations; invalid stops the start.
+    from arbora.api.invoke.standing_authorization import load_standing_authorizations
+
+    changes.setdefault("standing", load_standing_authorizations(registry))
     # ARBORA-FLEET-R034.2: the admission limits come from config.json; an
     # invalid value stops the host start rather than weakening the gate.
     changes.setdefault(
@@ -421,11 +455,15 @@ def build_outbox_consumers(send: Any, notifier: Any) -> tuple[Any, ...]:
 
     return (
         OutboxConsumer(
-            TRUST_FLAG_TOPIC, "arbora-trust-flags", trust_flag_handler(send, notifier)
+            TRUST_FLAG_TOPIC,
+            "arbora-trust-flags",
+            trust_flag_handler(send, notifier),
+            "catalog_trust_flag_unavailable",
         ),
         OutboxConsumer(
             APPROVALS_TOPIC,
             "arbora-approvals",
             approval_handler(role_holders(send), notifier),
+            "approvals_pending_unavailable",
         ),
     )

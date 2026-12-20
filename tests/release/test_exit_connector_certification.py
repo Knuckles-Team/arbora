@@ -17,6 +17,7 @@ from scion_sdk.artifacts.pack import build_content_pack
 from scion_sdk.certify.certification import CertificationReport, certify_connector
 from scion_sdk.certify.read_only_check import ToolFixture
 from scion_sdk.ingest.live_declaration import source_meta
+from scion_sdk.manifest.connector_declaration import ConnectorDeclaration
 from scion_sdk.manifest.live_contract import validate_live_tool_contract
 from scion_sdk.mcp.declaration_resource import register_live_declaration
 from scion_sdk.ports.session import TransportEndpoint
@@ -51,7 +52,12 @@ def _fixture_server() -> FastMCP:
     def read_items() -> dict:
         return {"items": []}
 
-    register_live_declaration(server, "demo")
+    # Certification requires every connector to state what it offers, even nothing.
+    register_live_declaration(
+        server,
+        "demo",
+        declared={"DECLARATION": ConnectorDeclaration.provides_nothing(title="Demo")},
+    )
     return server
 
 

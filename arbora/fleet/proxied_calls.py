@@ -16,6 +16,7 @@ from arbora.fleet.protocol_compat import mcp_types_module
 if _typing.TYPE_CHECKING:
     from mcp_types import CallToolResult as MCPCallToolResult
 import arbora.fleet.child_resilience as _child_resilience
+from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
@@ -33,6 +34,12 @@ from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.server_class import (
+    ServerClass,
+    call_needs_approval,
+    mark_result,
+    policy_for,
+)
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
@@ -71,6 +78,43 @@ def _child_call_timeout(cfg: dict, timeout: float | None) -> float:
         return float(_DEFAULT_CHILD_CALL_TIMEOUT_S if value is None else value)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _require_callable(server_name: str, tool: str) -> None:
+    """A pending server is not callable, and a tool that needs approval is not called directly.
+
+    A direct proxied call carries no approval, so an attended-only external
+    tool is reached through ``fleet.call`` and its approved plan only
+    (ARBORA-FLEET-R101.2).
+    """
+    _require_not_pending(server_name)
+    _require_unattended(server_name, tool)
+
+
+def _require_not_pending(server_name: str) -> None:
+    if not policy_for(server_name).callable:
+        raise _fastmcp_exceptions.ToolError("MCP server is pending: not callable")
+
+
+def _require_unattended(server_name: str, tool: str) -> None:
+    if call_needs_approval(server_name, tool):
+        raise _fastmcp_exceptions.ToolError("this tool needs approval for each call")
+
+
+def _gate_state(server_name: str, tool: str, approval_ref: str) -> str:
+    """Which path a governed child call takes: send it, or refuse it and why."""
+    if not policy_for(server_name).callable:
+        return "pending"
+    if call_needs_approval(server_name, tool) and not approval_ref:
+        return "approval"
+    return "send"
+
+
+def _marked(server_name: str, result: _typing.Any) -> _typing.Any:
+    """An external server's result carries its origin mark; a connector's does not."""
+    if policy_for(server_name).server_class is ServerClass.EXTERNAL:
+        return mark_result(server_name, result)
+    return result
 
 
 class ProxiedCalls:
@@ -133,6 +177,7 @@ class ProxiedCalls:
         child_config = self.load_catalog().get(server_name)
         if child_config is None:
             raise _fastmcp_exceptions.ToolError("MCP child is no longer enabled")
+        _require_callable(server_name, original_name)
         require_fleet_capability(
             "delegate", self._fleet.config, _child_required_scopes(child_config)
         )
@@ -495,7 +540,7 @@ class ProxiedCalls:
             # reconnect.  A detached recovery queues a durable revision;
             # use this live request to deliver it to this session.
             await self.notify_pending_tools_changed()
-        return result
+        return _marked(server_name, result)
 
     async def call_proxied_tool(
         self, prefixed_name: str, arguments: dict[str, _typing.Any] | None = None
@@ -512,6 +557,12 @@ class ProxiedCalls:
         assert_bounded_delegated_value(call_arguments)
         server_name, original_name, child_config, runtime = self._admit_proxied_call(
             prefixed_name
+        )
+        guard_child_call(
+            getattr(self._fleet, "declarations", None),
+            server_name,
+            original_name,
+            call_arguments,
         )
         if server_name in self._child_schema_refresh_errors:
             return _child_error_result("schema_refresh_failed")
@@ -550,6 +601,59 @@ class ProxiedCalls:
         timeout: float | None = None,
         approval_ref: str = "",
     ) -> MCPCallToolResult:
+        """One governed child call; a pending server is refused, an external result is marked.
+
+        The send itself is :meth:`_send_admitted_child_once`.
+        """
+        sent = {
+            "send": self._send_admitted_child_once,
+            "pending": self._refuse_pending_child_call,
+            "approval": self._refuse_unapproved_child_call,
+        }[_gate_state(server_name, original_name, approval_ref)]
+        result = await sent(
+            server_name,
+            original_name,
+            arguments,
+            timeout=timeout,
+            approval_ref=approval_ref,
+        )
+        return _marked(server_name, result)
+
+    async def _refuse_pending_child_call(
+        self,
+        _server_name: str,
+        _original_name: str,
+        _arguments: dict[str, _typing.Any] | None = None,
+        *,
+        timeout: float | None = None,
+        approval_ref: str = "",
+    ) -> MCPCallToolResult:
+        return _classified_child_error(
+            "PERMISSION_DENIED", "server is pending: not callable"
+        )
+
+    async def _refuse_unapproved_child_call(
+        self,
+        _server_name: str,
+        _original_name: str,
+        _arguments: dict[str, _typing.Any] | None = None,
+        *,
+        timeout: float | None = None,
+        approval_ref: str = "",
+    ) -> MCPCallToolResult:
+        return _classified_child_error(
+            "PERMISSION_DENIED", "this tool needs approval for each call"
+        )
+
+    async def _send_admitted_child_once(
+        self,
+        server_name: str,
+        original_name: str,
+        arguments: dict[str, _typing.Any] | None = None,
+        *,
+        timeout: float | None = None,
+        approval_ref: str = "",
+    ) -> MCPCallToolResult:
         """Make exactly one governed child call over a dedicated session.
 
         The one call path the governed fleet gateway uses. An OAuth-gated
@@ -561,6 +665,12 @@ class ProxiedCalls:
         The caller's own admission has already passed the invocation
         pipeline; the child capability is re-checked here.
         """
+        guard_child_call(
+            getattr(self._fleet, "declarations", None),
+            server_name,
+            original_name,
+            arguments,
+        )
         cfg = self.load_catalog().get(server_name)
         if cfg is not None and oauth_gated(cfg):
             return await self.call_oauth_gated_tool(

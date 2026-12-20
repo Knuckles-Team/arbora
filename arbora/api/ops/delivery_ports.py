@@ -17,12 +17,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import unavailable
 
 SOURCE_WRITE = "source:write"
-#: The engine shapes the identity-link read needs (``IdpOp::ResolveLink``, MEDULLA-IDENTITY-R752).
-LINK_RESOLVE_MODELS: tuple[str, ...] = (
-    "IdentityOpIdpResolveLink",
-    "IdentityReplyLinkedPrincipal",
-)
-PATH_GRANT_MODELS: tuple[str, ...] = ("ListPathGrantsRequest", "PathGrantList")
 
 
 class ContextPort:
@@ -135,10 +129,10 @@ class EngineIdentityLinks:
         self._context = context
 
     async def principal_for(self, provider: str, actor: str) -> str | None:
-        from arbora.api.ops.pin_guards import send_main
+        from arbora.api.ops.engine_calls import engine_send
 
         try:
-            answer = await send_main(
+            answer = await engine_send(
                 self._context,
                 "Identity",
                 {
@@ -148,7 +142,6 @@ class EngineIdentityLinks:
                         "request": {"idp_id": provider, "subject": actor},
                     }
                 },
-                models=LINK_RESOLVE_MODELS,
             )
         except OperationRefused as refused:
             if refused.code == "UNAVAILABLE":
@@ -166,16 +159,15 @@ class EngineSourceAccess:
         self._context = context
 
     async def holds(self, principal: str, scope: str, repository: str) -> bool:
-        from arbora.api.ops.pin_guards import send_main
+        from arbora.api.ops.engine_calls import engine_send
 
         if scope != SOURCE_WRITE:
             return False
         try:
-            answer = await send_main(
+            answer = await engine_send(
                 self._context,
                 "ListPathGrants",
                 {"request": {"principal": principal}},
-                models=PATH_GRANT_MODELS,
             )
         except OperationRefused as refused:
             if refused.code == "UNAVAILABLE":

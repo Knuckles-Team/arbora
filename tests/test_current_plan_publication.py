@@ -13,13 +13,10 @@ from typing import Any
 
 import pytest
 from meristem import host_ports
+from meristem.host_ports import PlanItem, PlanState
 
 from arbora import current_plan_publication as publication
-from arbora.pin_lag.meristem import plan_types
 from arbora.semantic_provisioning import CONTROL_GRAPH
-
-PlanItem = plan_types().PlanItem
-PlanState = plan_types().PlanState
 
 REAL_ADMIT = publication._admit
 

@@ -21,9 +21,9 @@ the served app — see **Not available yet** below.
 ## Fleet multiplexer
 
 arbora connects to the fleet of MCP connectors (from its MCP configuration,
-`MCP_CONFIG`) and reaches it through the intent tools: `find(action="tools"|
-"catalog"|"status")` discovers, `act(action="fleet.call")` calls and
-`manage(action="fleet.load"|"fleet.unload")` mounts or releases. No fleet tool
+`MCP_CONFIG`) and reaches it through the intent tools: `find(intent=...)` and
+`ask(op="fleet.status")` discover, `act(op="fleet.call")` calls and
+`manage(op="fleet.tools.load")` or `manage(op="fleet.tools.unload")` mounts or releases. No fleet tool
 is added to the served tool list. Discovery spans fleet tools, agent skills,
 prompts, resources and connector-SDK items. Mounted servers expire with the
 session (`MCP_SESSION_IDLE_TTL_SECONDS`, default 3600).
@@ -42,7 +42,7 @@ Wiring rules:
   fleet's private-host allowlist;
 - connectors that read/write the graph dial the engine's TLS listener (or go
   through arbora), never a second engine;
-- a connector that looks `up` in `find(action="status")` but fails every call
+- a connector that looks `up` in `ask(op="fleet.status")` but fails every call
   usually cannot reach the engine or its IdP — read the **child's** log;
 - throttling starts **observe-only**: each child gets a default error budget in
   observe mode (the controller logs the ceiling it would set);

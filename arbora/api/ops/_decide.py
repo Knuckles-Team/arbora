@@ -14,7 +14,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import guard
 
 
 def record_of(answer: Any) -> dict[str, Any]:
@@ -48,7 +47,6 @@ async def decide_with(
     fields: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Ask one ``QuestionKind`` over ``send(method, params)`` and return its sealed record."""
-    guard("Decide")
     require_wire_kind(kind)
     request = {"tenant_id": tenant, "question": {"kind": kind, **dict(fields or {})}}
     return record_of(await send("Decide", {"request": request}))
@@ -67,7 +65,6 @@ async def decide_record(
 
 async def committed_record(context: Any, record_id: str) -> dict[str, Any]:
     """One committed decision record, read from the decision log."""
-    guard("DecisionLog")
     op = {"op": "get", "record_id": record_id, "tenant_id": str(context.caller.tenant)}
     return record_of(await engine_send(context, "DecisionLog", {"op": op}))
 

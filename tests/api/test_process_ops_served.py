@@ -126,10 +126,17 @@ def _env(
         "_published_schema",
         lambda _c: lambda _t, q: {"component_id": f"decide.schema.{q}"},
     )
+
+    def decide(params: dict[str, Any], who: str) -> Any:
+        request = params["request"]
+        if request["question"]["kind"] == "autonomy_verdict":
+            return client._autonomy_allow(request)
+        return engine.decide(params, who)
+
     route_methods(
         client,
         {
-            "Decide": engine.decide,
+            "Decide": decide,
             "GetNodeProperties": engine.node,
             "KvGet": engine.get,
             "KvCas": engine.cas,

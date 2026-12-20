@@ -22,17 +22,13 @@ from arbora.api.engine_errors import ENGINE_ERRORS
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import dispatch_eg_method
 from arbora.api.invoke.executor import BoundOperationRuntime
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.mcp.discovery import find_visible
 from arbora.api.mcp.resolve import IntentResolver
 from arbora.api.policy import PolicyGate
 from arbora.api.registry import Effect, EgMethod, Idempotency, Registry, Verb
 from arbora.api.registry.eg_binding import (
-    load_catalog,
     load_eg_bindings,
-    load_generated_scopes,
 )
-from arbora.api.registry.pending_scopes import load_pending_engine_scopes
 from tests.api._catalog import catalog, method_row, scope_row
 from tests.api.test_query_ops import RecordingClient, context
 
@@ -89,14 +85,6 @@ def _future_catalog() -> dict[str, Any]:
     )
 
 
-def _assert_waits_on_the_pending_list() -> None:
-    """Each method's scope waits in the pending list until the re-pin."""
-    pending = load_pending_engine_scopes()
-    assert {"source:read", "ontology:propose"} <= pending
-    pinned_scopes = load_generated_scopes(load_catalog())
-    assert not ({"source:read", "ontology:propose"} & pinned_scopes.keys())
-
-
 def _generated_modelling_ops(tmp_path: Path) -> tuple[dict[str, Any], Registry]:
     """The three generated operations and the registry over the fixture catalog."""
     exclusions = tmp_path / "exclusions.yaml"
@@ -138,21 +126,6 @@ def _assert_find_lists_the_three(registry: Registry) -> None:
         assert asyncio.run(found(intent)) >= set(GENERATED)
 
 
-def _assert_a_waiting_method_never_reaches_the_engine() -> None:
-    """While the wheel lacks the methods, the real port refuses with no call."""
-    runtime = object.__new__(BoundOperationRuntime)
-    runtime._eg_dispatch = dispatch_eg_method
-    waiting = SimpleNamespace(
-        id="eg.ingestion.OntologySample",
-        binding=EgMethod(service="OntologySample", op="OntologySample"),
-    )
-    client = RecordingClient()
-    with pytest.raises(OperationRefused) as refused:
-        asyncio.run(runtime.dispatch(waiting, {"scope_id": "doc:1"}, context(client)))
-    assert refused.value.code == "UNAVAILABLE"
-    assert client.sent == []
-
-
 def _assert_codes_pass_through(monkeypatch: pytest.MonkeyPatch) -> None:
     """Once the wheel carries the methods, every engine code arrives unchanged.
 
@@ -186,28 +159,13 @@ def _assert_codes_pass_through(monkeypatch: pytest.MonkeyPatch) -> None:
     assert all(code in ENGINE_ERRORS for code in CODES)
 
 
-def _assert_pinned_lists_none() -> None:
-    """The pinned registry lists none of the three; arbora adds no own operation."""
-    from arbora.api.ops.registry_factory import get_registry
-
-    pinned = get_registry()
-    assert all(pinned.get(op_id) is None for op_id in GENERATED)
-    assert not any(
-        op.id.rsplit(".", 1)[1] in {method for method, _ in MODELLING_METHODS}
-        for op in pinned
-    )
-
-
 @pytest.mark.spec("ARBORA-OPS-R988.2")
 def test_modelling_methods_are_listed_and_pass_codes_through(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _assert_waits_on_the_pending_list()
     _, registry = _generated_modelling_ops(tmp_path)
     _assert_find_lists_the_three(registry)
-    _assert_a_waiting_method_never_reaches_the_engine()
     _assert_codes_pass_through(monkeypatch)
-    _assert_pinned_lists_none()
 
 
 #: The engine's ``ExplainFact`` wire answer: asserted, entailed or linked,
@@ -381,31 +339,6 @@ def test_drain_control_and_link_revocation_preview_first_and_pass_refusals_throu
         )
     )
 
-    # The pinned registry lists none of the four while the wheel lacks them,
-    # and arbora adds no per-question operation of its own.
-    from arbora.api.ops.registry_factory import get_registry
-
-    pinned = get_registry()
-    assert all(
-        pinned.get(op_id) is None
-        for op_id in (
-            "eg.coordination.StartSourceDrain",
-            "eg.coordination.SourceDrainStatus",
-            "eg.coordination.SourceDrainControl",
-            "eg.query.RevokeEntityLink",
-        )
-    )
-    assert not any(
-        op.id.rsplit(".", 1)[1]
-        in (
-            "StartSourceDrain",
-            "SourceDrainStatus",
-            "SourceDrainControl",
-            "RevokeEntityLink",
-        )
-        for op in pinned
-    )
-
 
 @pytest.mark.spec("ARBORA-OPS-R988.3")
 def test_why_resolves_a_fact_to_explain_fact_with_source_spans(
@@ -476,21 +409,6 @@ def test_why_resolves_a_fact_to_explain_fact_with_source_spans(
     with pytest.raises(EngineRefusal) as refused:
         asyncio.run(runtime.dispatch(op, dict(TRIPLE), context(client)))
     assert refused.value.code == "FACT_NOT_FOUND"
-
-    # Fail-closed while the wheel lacks the method: the pinned registry holds
-    # no ``eg.ingestion.ExplainFact``, so no ``why`` intent resolves to it.
-    from arbora.api.ops.registry_factory import get_registry
-
-    pinned = get_registry()
-    assert pinned.get("eg.ingestion.ExplainFact") is None
-    without = IntentResolver().resolve(
-        "why",
-        FACT_QUESTION,
-        [describe_op(pinned["access.check"])],
-        scope_ref="scope-1",
-        params=dict(TRIPLE),
-    )
-    assert without.op != "eg.ingestion.ExplainFact"
 
 
 # ---------------------------------------------------------------------------
@@ -647,7 +565,7 @@ class WireClient:
 
 
 def _kinship_codec() -> Any:
-    """The SDK interchange double of the journey (the module is in flight)."""
+    """The SDK interchange double of the journey ."""
 
     def from_portable(document: str, *, lossless: bool = False) -> Any:
         assert document == PORTABLE_DOCUMENT
@@ -836,7 +754,7 @@ def test_document_questions_are_answered_through_the_door(
     import medulla.generated as generated
     import medulla.generated._runtime as runtime_ids
 
-    from arbora.pin_lag import scion_sdk as pin
+    from arbora.api.ops import ontology_portable
 
     carried = frozenset(generated.METHOD_IDS) | {"ExplainFact"}
     monkeypatch.setattr(generated, "METHOD_IDS", carried)
@@ -846,7 +764,7 @@ def test_document_questions_are_answered_through_the_door(
     registry = _journey_registry(tmp_path)
     client = WireClient(ENGINE_ANSWERS)
     projection = _why_projection(registry, _door_invoke(registry, client))
-    monkeypatch.setattr(pin, "require_interchange", _kinship_codec)
+    monkeypatch.setattr(ontology_portable, "codec", _kinship_codec())
     _import_kinship(projection, client)
     _replay_batches(projection, client)
     sisters, children = _ask_and_why(projection, client)

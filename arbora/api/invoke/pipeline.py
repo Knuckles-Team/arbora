@@ -11,7 +11,7 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel
 
@@ -299,7 +299,20 @@ class _Call:
 
     @property
     def external_replay(self) -> bool:
-        return self.op.id in self.services.external_effect_operations
+        """Whether the effect journal settles this call's replay.
+
+        An operation the engine replays by key keeps that owner for an ordinary call.
+        A plan-gated call needs the journal as well, because a consumed plan cannot
+        prove its effect completed (ARBORA-OPS-R867.2).
+        """
+        services = self.services
+        if self.op.id in services.external_effect_operations:
+            return True
+        return (
+            self.needs_plan
+            and services.effects is not None
+            and self.op.id in services.native_idempotency
+        )
 
     @property
     def native_replay(self) -> bool:
@@ -586,9 +599,31 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
         plan_approved=call.plan_ref is not None,
         irreversible=call.op.effect == Effect.DESTRUCTIVE,
     )
+    cleared = _standing_clears(call, cleared)
     if cleared is not None or call.plan_ref is None:
         return cleared
     return await _approval_wait(call)
+
+
+def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
+    """Lift the cold engine's ``uncalibrated`` hold for a caller with a standing grant.
+
+    Only that one hold is lifted (ARBORA-OPS-R867.3); the grant is audit evidence.
+    """
+    standing = call.services.standing
+    details = getattr(refusal, "details", None) or {}
+    if (
+        standing is None
+        or refusal is None
+        or refusal.code != "CONFIRMATION_REQUIRED"
+        or details.get("cause") != "uncalibrated"
+    ):
+        return refusal
+    grant = standing.grant_for(call.op.id, call.caller.principal)
+    if grant is None:
+        return refusal
+    cast(dict, call.admission_evidence)["standing_authorization"] = grant.id
+    return None
 
 
 async def _approval_wait(call: _Call) -> OpError | None:
@@ -647,11 +682,15 @@ async def _audit_preflight(call: _Call) -> str | OpError:
             op.audit,
             call.caller,
         )
-    except Exception:
+    except Exception as failure:
+        # The engine's wire code is a closed identifier, not free text, so it is
+        # logged beside the redacted exception (the cause of a refusal is otherwise
+        # unreadable in the log).
         _logger.warning(
-            "audit reservation failed for %s (%s)",
+            "audit reservation failed for %s (%s) engine_code=%s",
             op.id,
             call.caller.request_id,
+            getattr(failure, "code", None) or type(failure).__name__,
             exc_info=True,
         )
         return unavailable

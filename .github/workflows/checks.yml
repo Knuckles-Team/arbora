@@ -66,22 +66,15 @@ jobs:
     timeout-minutes: 60
     name: gates
     needs: [freeze-gate-source]
-    # Homelab self-hosted runner for same-repo push/PR traffic (the org
-    # runner group is scoped to the 6 core repos already); a fork PR's head
-    # repo never matches `github.repository`, so it always lands on the
-    # GitHub-hosted runner -- self-hosted capacity is never offered to an
-    # untrusted fork without the separate first-run approval gate.
-    runs-on: [self-hosted, homelab]
+    # GitHub-hosted runner for the full suite (ARBORA-RELEASE-R001.4): the
+    # suite includes the real-sandbox execution-run tests, whose bubblewrap
+    # launches need network namespaces; the homelab self-hosted runner is an
+    # RKE2 pod where the sandbox trial launch fails with
+    # SANDBOX_CAPABILITY_MISSING (netns), while the GitHub-hosted Ubuntu
+    # runner runs the full suite including those tests.
+    runs-on: ubuntu-latest
     env:
       PIPELINES_REF: ${{ needs.freeze-gate-source.outputs.sha }}
-      # The homelab self-hosted runner is itself an RKE2 pod, so Kubernetes
-      # injects KUBERNETES_SERVICE_HOST -- meristem.core.live_mount_guard
-      # (D-EGK-1) reads that as "running inside a pod" and asserts a hostPath
-      # live-mount or a build-time .source-revision provenance marker, neither
-      # of which this job's plain checkout has or needs. This is a CI
-      # checkout, not a deployed arbora instance, so the check is a false
-      # positive here; skip it explicitly rather than fabricating a marker.
-      MERISTEM_SKIP_LIVE_MOUNT_CHECK: "true"
     steps:
       # YAML anchors, reused by `scanner-quality` and `build`: jscpd's
       # differential gate flags a copy-pasted preamble as a new same-file
@@ -95,7 +88,7 @@ jobs:
       # One astral-sh/setup-uv step provisions both the pinned uv binary and
       # the pinned Python -- not actions/setup-python, whose downloaded
       # CPython build requires AVX2 and crashes on the AVX2-free homelab
-      # self-hosted runners this job (and `build`) may land on. uv's own
+      # self-hosted runner `build` may land on. uv's own
       # python-build-standalone download has no such requirement.
       - &release-uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -278,15 +271,10 @@ jobs:
           uv run --frozen --no-sync python -m pytest tests/agent_host/test_log_sink_terminal.py tests/agent_host/test_log_sink_terminal_lifecycle.py -q -rP --junitxml="$HOST_LOG_RESULTS"
           uv run --frozen --no-sync python -c 'import os, xml.etree.ElementTree as ET; cases = ET.parse(os.environ["HOST_LOG_RESULTS"]).findall(".//testcase"); assert len(cases) == 6 and all(case.find(tag) is None for case in cases for tag in ("skipped", "failure", "error")), "All six released-native host log cases must pass without skips"; print("Six released-native host log cases passed without skips")'
 
-      # The sandbox loopback proof resolves the arbora-city coverage manifest
-      # through node; the package is pinned in the repo's package-lock.json
-      # (the same install the install-smoke job runs beside its proof).
-      - name: Install node and the pinned arbora-city package for the sandbox loopback proof
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
-        with:
-          node-version: '22'
-      - name: Install the locked npm dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
+      # The sandbox reads the arbora-city coverage manifest the build bundles from
+      # its pinned version (ARBORA-DEPLOY-R019.8); no npm install is involved.
+      - name: Bundle the pinned arbora-city coverage manifest
+        run: uv run python scripts/bundle_city_coverage.py
 
       - name: Full test suite (main, nightly, release tag; manual-stage hook)
         run: uvx --from pre-commit==4.6.0 pre-commit run --config "$PINNED_PRECOMMIT" pytest --hook-stage manual --all-files
@@ -302,6 +290,17 @@ jobs:
     steps:
       - *release-checkout
       - *release-uv
+
+      # ARBORA-FLEET-R099.5: the use-case catalogue is fetched from its pinned
+      # version and bundled into the package here; a catalogue that fails the
+      # provider's schema validation fails the build (CATALOGUE_INVALID).
+      - name: Bundle the use-case catalogue
+        run: uv run python scripts/bundle_usecase_catalogue.py
+
+      # ARBORA-DEPLOY-R019.8: the sandbox's city coverage manifest is fetched from
+      # the pinned arbora-city version, verified by digest and bundled here.
+      - name: Bundle the pinned arbora-city coverage manifest
+        run: uv run python scripts/bundle_city_coverage.py
 
       - name: Build wheel and sdist
         run: uv build --out-dir dist
@@ -437,22 +436,15 @@ jobs:
           print(f"real boot: {tests} passed against the installed wheel")
           '
 
-      # The sandbox loopback proof starts the real engine and serving process and
-      # resolves the arbora-city coverage manifest through node, so node and the
-      # arbora-city version package.json pins (locked in package-lock.json) are
-      # installed beside the test. A skip fails the gate.
-      - name: Real sandbox loopback proof (linux x86_64)
-        if: matrix.name == 'linux-x86_64'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
-        with:
-          node-version: '22'
+      # The sandbox loopback proof starts the real engine and serving process; the
+      # city coverage manifest it reads is bundled in the wheel, so the installed
+      # package needs no node and no npm install. A skip fails the gate.
       - name: Run the sandbox loopback proof against the installed wheel (linux x86_64)
         if: matrix.name == 'linux-x86_64'
         run: |
           set -euo pipefail
           boot="$RUNNER_TEMP/sandbox-boot"
           mkdir -p "$boot/tests/deployment" "$boot/tests/fleet/fixtures"
-          cp package.json package-lock.json "$boot/"
           cp tests/conftest.py "$boot/"
           cp tests/__init__.py tests/_boot_diagnostics.py "$boot/tests/"
           cp tests/test_real_boot.py tests/_boot_connector.py tests/_boot_model.py tests/_boot_ingest_connector.py "$boot/tests/"
@@ -463,7 +455,6 @@ jobs:
             '    real_boot: boots a real arbora process against a real EG server' \
             > "$boot/pytest.ini"
           cd "$boot"
-          npm ci --ignore-scripts --no-audit --no-fund
           "$SMOKE_PYTHON" -I -m pytest -p no:cacheprovider -rA --junitxml=sandbox-loopback.xml tests/deployment/test_sandbox_loopback.py
           "$SMOKE_PYTHON" -I -c '
           import xml.etree.ElementTree as ET

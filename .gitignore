@@ -47,3 +47,8 @@ target/
 
 # Spec status is computed at read time (pipelines-hook spec-status --write), never committed.
 specs/*/status.json
+
+# The use-case catalogue is bundled at build time from its pinned version
+# (ARBORA-FLEET-R099.5); the generated bundle is never committed.
+arbora/usecase/data/
+arbora/deployment/data/

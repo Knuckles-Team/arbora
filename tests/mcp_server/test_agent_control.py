@@ -88,8 +88,11 @@ async def test_graph_rlm_is_composed_from_injected_authorities() -> None:
     request = GraphRlmRunRequest(task="inspect", input_text="state")
     assert await mcp.tools["graph_rlm"](request) == ('{"action":"run","ok":true}')
     assert calls == [request]
-    assert table["graph_rlm"] is mcp.tools["graph_rlm"]
-    assert table.routes["graph_rlm"] == "/graph/rlm"
+    # ARBORA-FLEET-R029.2: the operation is a backing-server tool reached
+    # through ``act``; it never enters the tool table or its routes, so the
+    # ToolSpec universe and the candidate builder's coverage gates stay exact.
+    assert "graph_rlm" not in table
+    assert "graph_rlm" not in table.routes
 
 
 @pytest.mark.asyncio
@@ -144,3 +147,21 @@ async def test_graph_rlm_rejects_mismatched_ambient_session() -> None:
             )
     finally:
         runtime.verified_tool_session_scope = original_scope
+
+
+@pytest.mark.spec("ARBORA-FLEET-R029.2")
+def test_the_rlm_operation_is_served_outside_the_tool_table() -> None:
+    """The RLM operation stays a declared external dependency, never a ToolSpec.
+
+    A served host's first intent dispatch builds one candidate per registered
+    tool and fails closed on a table member without a capability descriptor and
+    verb authority (ARBORA-FLEET-R029.2). The RLM operation is served as a
+    backing-server ``act`` tool and declared in skill coverage as an external
+    dependency; the skill-coverage validator requires that declaration to stay
+    outside the ToolSpec universe.
+    """
+    from arbora.mcp_server.backing.skill_coverage import EXTERNAL_ARBORA_TOOL_NAMES
+    from arbora.mcp_server.backing.tool_specs import TOOL_SPECS_BY_NAME
+
+    assert "graph_rlm" not in TOOL_SPECS_BY_NAME
+    assert EXTERNAL_ARBORA_TOOL_NAMES == {"graph_rlm"}

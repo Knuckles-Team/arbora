@@ -12,6 +12,7 @@ first call, so this module never starts one.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import tempfile
@@ -20,6 +21,12 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 from typing import Any
+
+from scion_sdk.connector import (
+    Connector,
+    ResolvedConnector,
+    installed_connectors,
+)
 
 from arbora.fleet.mcp_catalog import parse_mcp_servers
 
@@ -60,9 +67,20 @@ class ConnectorEntry:
         }
 
 
+def _serves_tools(resolved: ResolvedConnector) -> bool:
+    """Whether the package runs a server; a content-only package has none to add."""
+    return (
+        resolved.connector != Connector()
+        or importlib.util.find_spec(f"{resolved.package}.tools") is not None
+    )
+
+
 def registered_connectors() -> tuple[ConnectorEntry, ...]:
-    """The installed connector packages, by name; setting names are the literal reads."""
-    from scion_sdk.connector import installed_connectors
+    """The installed connector packages that serve tools, by name.
+
+    Setting names are the literal reads. A content-only package (skills, prompts
+    or ontology) has no server to launch, so it is not a connector to add.
+    """
     from scion_sdk.env_scan import scan_setting_calls
 
     entries = [
@@ -72,7 +90,7 @@ def registered_connectors() -> tuple[ConnectorEntry, ...]:
             version=resolved.version,
             settings=tuple(sorted(scan_setting_calls(resolved.dirs.root))),
         )
-        for resolved in installed_connectors()
+        for resolved in filter(_serves_tools, installed_connectors())
     ]
     return tuple(sorted(entries, key=lambda entry: entry.name))
 

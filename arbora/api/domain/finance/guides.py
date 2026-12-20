@@ -17,8 +17,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from arbora.api.invoke.pipeline import OperationRefused
 
-GUIDE_SERVER = "emerald-exchange"
-GUIDE_URI = "skill://emerald-exchange-leveraged-trading/SKILL.md"
 MAX_GUIDE_BYTES = 1_048_576
 
 
@@ -82,4 +80,4 @@ def project_guide(resource: Any) -> dict[str, Any]:
         raise _unavailable() from None
 
 
-__all__ = ["GUIDE_SERVER", "GUIDE_URI", "GuideProjection", "project_guide"]
+__all__ = ["GuideProjection", "project_guide"]

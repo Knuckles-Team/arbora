@@ -119,17 +119,6 @@ async def test_plan_returns_engine_plan_unchanged(
     assert method == "Decide" and list(params) == ["request"]
 
 
-@pytest.mark.spec("ARBORA-OPS-R898.2")
-async def test_plan_refuses_unavailable_until_the_pin_names_the_question(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with pytest.raises(OperationRefused) as refused:
-        await processes.handle_process_plan(
-            context(), {"workflow_id": "wf", "version": 2}, _OPS["process.plan"]
-        )
-    assert refused.value.code == "UNAVAILABLE"
-
-
 @pytest.mark.spec("ARBORA-OPS-R898.4")
 def test_the_decide_operation_is_a_planned_human_write_with_the_identity_chain() -> (
     None
@@ -263,7 +252,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
 
 
 @pytest.mark.spec("ARBORA-OPS-R898.5")
-async def test_run_refuses_before_any_step_when_a_prompt_or_the_harness_is_missing(
+async def test_run_refuses_before_any_step_when_a_prompt_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.processes._support import PROMPTS, ProcessEngine
@@ -275,20 +264,8 @@ async def test_run_refuses_before_any_step_when_a_prompt_or_the_harness_is_missi
     engine = ProcessEngine()
     monkeypatch.setattr(processes, "engine_send", engine.send)
     params = {"workflow_id": "wf", "version": 2, "inputs": {}}
-    # A harness whose host record has no decision or approval port: the run refuses
-    # UNAVAILABLE naming the gap.
-    import dataclasses
-
-    from meristem import host_ports
-
-    bare = dataclasses.make_dataclass("HostPorts", [("events", Any, None)])
-    monkeypatch.setattr(host_ports, "HostPorts", bare)
     ctx = context(key="k1")
     ctx.services.update(task_plan_model="m")
-    with pytest.raises(OperationRefused) as refused:
-        await processes.handle_process_run(ctx, params, _OPS["process.run"])
-    assert refused.value.code == "UNAVAILABLE"
-    assert "meristem" in refused.value.details["missing"]
     # An unresolved bound prompt refuses with its own code, before the ports bind.
     monkeypatch.delitem(PROMPTS, "prompt:ship")
     with pytest.raises(OperationRefused) as unresolved:

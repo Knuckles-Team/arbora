@@ -10,9 +10,8 @@ import pytest
 from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import require_scopes
-from arbora.api.ops import pin_guards, program
+from arbora.api.ops import program
 from arbora.api.registry import AuditClass, Composite, Confirm, Effect, Surface
 from arbora.security.audit_event import audit_event
 from tests.api._engine_double import EngineDouble, context
@@ -80,35 +79,6 @@ async def test_each_operation_reaches_its_handler(
         assert callable(getattr(program, handler))
 
 
-@pytest.mark.spec("ARBORA-OPS-R860.2")
-async def test_a_pinned_engine_without_the_shape_refuses_naming_it() -> None:
-    from medulla.generated import models
-
-    if hasattr(models, "LearningWriteMovePointer"):
-        pytest.skip("the pin carries the pointer move")
-    with pytest.raises(OperationRefused) as refused:
-        await program.handle_revision_rollback(
-            context(),
-            {"subject": _SUBJECT, "expected_champion_ref": "rev:2"},
-            _OPS["revision.rollback"],
-        )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "LearningWriteMovePointer"
-    if not hasattr(models, "JobKindProgramOptimize"):
-        with pytest.raises(OperationRefused) as optimize:
-            await program.handle_program_optimize(
-                context(),
-                {
-                    "signature_ref": "s",
-                    "corpus_ref": "c",
-                    "optimizer": "x",
-                    "budget": {"max_candidates": 1, "seed": 1},
-                },
-                _OPS["program.optimize"],
-            )
-        assert optimize.value.details["missing"] == "JobKindProgramOptimize"
-
-
 class _Engine:
     """The engine's pointer, verdicts and job table behind structural doubles."""
 
@@ -132,7 +102,7 @@ class _Engine:
         self.double.serve("AnalyticsJob", lambda p: {"job_id": "job-9"})
         self.double.serve("Decide", lambda p: self.verdict)
         self.double.serve("DecisionLog", self._log)
-        self.double.install(pin_guards)
+        self.double.install()
 
     def _log(self, p: dict[str, Any]) -> Any:
         write = p["op"]["write"]

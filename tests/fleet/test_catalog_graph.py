@@ -291,7 +291,7 @@ async def test_onboarding_writes_owner_version_hops_and_schema_nodes(
     await _write(graph, _rich_pack(owner=None), monkeypatch)
     triples = set(graph.triples())
     tool = asset_iri("c", "tool", "get_incidents")
-    field = asset_iri("c", "field", "incidents.note")
+    field = asset_iri("c", "field", "incidents.number")
     resource = asset_iri("c", "resource", "incidents")
     flat = {(s, p, o) for s, p, o in triples}
 
@@ -315,10 +315,9 @@ async def test_onboarding_writes_owner_version_hops_and_schema_nodes(
     # Schema, key and field nodes; an unmapped field is flagged.
     assert has(asset_iri("c", "schema", "incidents"), RDF_TYPE, f"<{CAT}SchemaAsset>")
     assert has(asset_iri("c", "key", "incidents.number"), f"{CAT}keyKind", '"primary"')
-    assert has(field, f"{CAT}flag", '"field_unmapped"')
-    assert not has(
-        asset_iri("c", "field", "incidents.number"), f"{CAT}flag", '"field_unmapped"'
-    )
+    assert has(field, f"{CP}servesProperty", "<urn:p#number>")
+    assert has(resource, f"{CAT}flag", '"field_unmapped:note"')
+    assert not any(s == asset_iri("c", "field", "incidents.note") for s, _, _ in flat)
 
     owned = _Graph(monkeypatch)
     await _write(owned, _rich_pack(owner="team:itsm"), monkeypatch)
@@ -368,3 +367,25 @@ async def test_write_catalog_records_one_receipt_per_change_and_replays(
     replay_deltas(later, state=state, applied=set())
     assert asset_iri("c", "tool", "other") in state
     assert asset_iri("c", "tool", "get_incidents") not in state
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17")
+def test_a_resource_serves_the_class_its_records_land_as_not_the_raw_record_type() -> (
+    None
+):
+    """The engine refuses a served class neither the ontology nor the parent declares."""
+    declaration = {
+        "connector": "fixture-mcp",
+        "sources": [{"source_id": "items", "record_type": "FixtureItem", "tools": []}],
+        "schema_mappings": {
+            "FixtureItem": {"ontology_class": "Document", "fields": {}}
+        },
+    }
+    entries = [_entry("resource", "resources", "connector://resources", declaration)]
+    pack = SimpleNamespace(archive=SimpleNamespace(entries=entries, data=b""))
+    served = {
+        o
+        for _s, p, o in catalog_triples("fixture-mcp", pack)
+        if p == f"{CP}servesClass"
+    }
+    assert served == {f"{KG}Document"}

@@ -31,7 +31,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops._decide import committed_record
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.ops.question_round import advisory_scores
 from arbora.api.registry import (
     AuditClass,
@@ -46,7 +45,6 @@ from arbora.api.registry import (
     SubjectSource,
     Verb,
 )
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 SCOPE = "agent:decision-write"
 #: The one governed graph write the purge is (a change envelope with a revision guard).
@@ -71,10 +69,6 @@ class PaperShortfallRunResult(_common.Params):
 
 
 def method_published() -> bool:
-    try:
-        require_methods(METHOD)
-    except PinLagUnavailable:
-        return False
     return True
 
 
@@ -193,10 +187,6 @@ async def handle_paper_shortfall_run(
     authorization = params.get("owner_authorization_ref")
     if not authorization:
         raise OperationRefused("SCOPE_REQUIRED", {"missing": "owner_authorization_ref"})
-    try:
-        require_methods(METHOD)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     wanted = list(dict.fromkeys(params["purge_ids"]))
     cost = await _admitted_cost(context, params, wanted)
     receipt = await engine_send(

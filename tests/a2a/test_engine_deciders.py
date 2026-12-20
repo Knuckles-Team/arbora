@@ -90,43 +90,6 @@ HELD = SimpleNamespace(
 
 
 @pytest.mark.spec("ARBORA-A2A-R005.4")
-@pytest.mark.spec("ARBORA-A2A-R006.4")
-@pytest.mark.skipif(_pinned_has_answers(), reason="the pin carries the typed answers")
-def test_pinned_engine_refuses_both_deciders_naming_the_missing_answer() -> None:
-    ask = _Ask({"answer": {}})
-    for decider, request in (
-        (EngineToolActionDecider(ask), TOOL),
-        (EngineHeldItemDecider(ask), HELD),
-    ):
-        with pytest.raises(guard.PinLagUnavailable) as refused:
-            asyncio.run(decider.decide(request, tenant="t"))
-        assert refused.value.code == "UNAVAILABLE"
-        assert refused.value.missing == "ToolActionAnswer"
-    assert ask.calls == []
-
-
-@pytest.mark.spec("ARBORA-OPS-R890")
-def test_pinned_claim_without_identity_digests_refuses_naming_the_field(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from medulla.generated import models
-
-    class Old:
-        model_fields = {"capability_digest": None}
-
-    monkeypatch.setattr(models, "ClaimWorkItemResult", Old, raising=False)
-    with pytest.raises(guard.PinLagUnavailable) as refused:
-        guard.require_claim_identity()
-    assert refused.value.missing == "ClaimWorkItemResult.catalog_digest"
-
-    class Current:
-        model_fields = dict.fromkeys(guard.CLAIM_IDENTITY_FIELDS)
-
-    monkeypatch.setattr(models, "ClaimWorkItemResult", Current, raising=False)
-    guard.require_claim_identity()
-
-
-@pytest.mark.spec("ARBORA-A2A-R005.4")
 def test_tool_action_verdict_is_read_from_the_typed_answer(main_shape: None) -> None:
     deny = _Ask(
         {

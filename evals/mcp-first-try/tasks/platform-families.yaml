@@ -177,6 +177,15 @@ tasks:
     op: payments.ledger.list
     params_match: {}
   budget: 3
+- id: secrets-sync
+  area: platform
+  family: secrets.sync
+  prompt: 'Seed a service''s missing secrets into the secret store, keeping what is stored. For example: seed the secrets this service needs into the vault.'
+  expect:
+    kind: op_call
+    op: secrets.sync
+    params_match: {}
+  budget: 3
 - id: profile-run
   area: platform
   family: profile.run

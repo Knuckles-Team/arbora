@@ -7,9 +7,11 @@ from typing import Any
 
 import pytest
 
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.inventory.probes import collect_bundle
 from arbora.inventory.records import digest_of
 from arbora.inventory.refusal import InventoryRefused
+from tests.inventory import _declared
 from tests.inventory._world import (
     UUID_A,
     UUID_B,
@@ -50,8 +52,8 @@ class Fleet:
         )
         self.down = down or set()
 
-    async def server_present(self, server: str) -> bool:
-        return server in self.servers
+    async def providers(self, capability: str) -> list[Any]:
+        return await _declared.providers(self.servers, capability)
 
     async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
         self.calls.append((server, tool, arguments))
@@ -103,8 +105,8 @@ async def test_probes_call_the_named_tools_with_the_named_arguments() -> None:
             "fan_manager_ipmi_inventory",
             {"host": "bmc-beta.example.org", "credential_ref": "openbao://kv/bm"},
         ),
-        ("container-manager-mcp", "cm_swarm_operations", {"action": "membership"}),
-        ("container-manager-mcp", "cm_k8s_cluster", {"action": "membership"}),
+        ("container-manager-mcp", "cm_swarm_operations_membership", {}),
+        ("container-manager-mcp", "cm_k8s_cluster_membership", {}),
     ]
     assert bundle.prior == {"alpha": "active"}
     assert all(p.digest == digest_of(p.payload) for p in bundle.probes)
@@ -114,12 +116,14 @@ async def test_probes_call_the_named_tools_with_the_named_arguments() -> None:
 
 @pytest.mark.spec("ARBORA-OPS-R959.4")
 @pytest.mark.asyncio
-async def test_missing_connector_refuses_before_any_call() -> None:
+async def test_missing_capability_refuses_typed_before_any_call() -> None:
     fleet = Fleet(servers={"tunnel-manager-mcp", "fan-manager-mcp"})
-    with pytest.raises(InventoryRefused) as refused:
+    with pytest.raises(OperationRefused) as refused:
         await _collect(fleet)
-    assert refused.value.code == "CONNECTOR_MISSING"
-    assert refused.value.details == {"server": "container-manager-mcp"}
+    assert refused.value.code == "CAPABILITY_UNAVAILABLE"
+    assert refused.value.details["capability"] == "cluster.swarm.membership"
+    assert refused.value.details["reason"] == "NO_PROVIDER"
+    assert "connector://resources" in refused.value.details["fix"]
     assert fleet.calls == []
 
 

@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import VerifiedCaller, require_scopes
-from arbora.api.ops import pin_guards, retrieval
+from arbora.api.ops import retrieval
 from arbora.api.ops.retrieval import (
     RetrievalFreshnessOutcome,
     RetrievalHit,
@@ -151,7 +151,7 @@ async def test_scope_and_feedback_served(monkeypatch: pytest.MonkeyPatch) -> Non
     engine.serve("CompareAndSetNodeFields", set_scope)
     engine.install(retrieval)
     engine.serve("RetrievalFeedbackRecord", feedback)
-    engine.install(pin_guards)
+    engine.install()
     ctx = engine_context()
 
     await retrieval.handle_agent_knowledge_scope_set(
@@ -195,26 +195,16 @@ async def test_scope_and_feedback_served(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.spec("ARBORA-OPS-R868")
-async def test_listing_toc_digest_equals_read_span_digest(
+async def test_read_span_sends_only_the_four_fields_the_engine_takes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from medulla.generated import models
-
-    monkeypatch.setattr(
-        models.MethodReadSpanParams,
-        "model_fields",
-        {**models.MethodReadSpanParams.model_fields, "toc_digest": object()},
-    )
     engine = EngineDouble(monkeypatch)
     digest = "b" * 64
-
-    def read_span(p: dict[str, Any]) -> Any:
-        if p.get("toc_digest") not in (None, digest):
-            raise EngineRefusal("TOC_DIGEST_STALE")
-        return {"document_id": p["document_id"], "toc_digest": digest, "text": "line"}
-
-    engine.serve("ReadSpan", read_span)
-    engine.install(pin_guards)
+    engine.serve(
+        "ReadSpan",
+        lambda p: {"document_id": p["document_id"], "toc_digest": digest, "text": "x"},
+    )
+    engine.install()
     ctx = engine_context()
     listing = await retrieval.handle_retrieval_documents_list(
         ctx, {"document_ids": ["d1"]}, _RETRIEVAL_OPS["retrieval.documents.list"]
@@ -230,40 +220,58 @@ async def test_listing_toc_digest_equals_read_span_digest(
         },
         _RETRIEVAL_OPS["retrieval.span.read"],
     )
-    assert listing["value"]["documents"][0]["toc_digest"] == span["value"]["toc_digest"]
-    with pytest.raises(EngineRefusal) as stale:
-        await retrieval.handle_retrieval_span_read(
-            ctx,
-            {
-                "document_id": "d1",
-                "revision": 1,
-                "line_start": 0,
-                "line_end": 4,
-                "toc_digest": "c" * 64,
-            },
-            _RETRIEVAL_OPS["retrieval.span.read"],
-        )
-    assert stale.value.code == "TOC_DIGEST_STALE"
+    assert listing["value"]["documents"][0]["toc_digest"] == digest
+    assert span["value"]["toc_digest"] == digest
+    keys = {
+        frozenset(params) for method, params, _ in engine.sent if method == "ReadSpan"
+    }
+    assert keys == {frozenset({"document_id", "revision", "line_start", "line_end"})}
     with pytest.raises(ValidationError):
         retrieval.RetrievalSpanReadParams(
-            document_id="d1", revision=1, line_start=0, line_end=4, toc_digest="short"
+            document_id="d1", revision=1, line_start=0, line_end=4
         )
 
 
-@pytest.mark.spec("ARBORA-OPS-R868")
-async def test_a_pinned_engine_without_toc_digest_refuses_naming_it() -> None:
-    from medulla.generated import models
+@pytest.mark.spec("ARBORA-OPS-R868.1")
+async def test_a_stale_toc_digest_refuses_before_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A digest the document no longer has refuses; the answer is the 3.3.6 ``ReadSpanResult``."""
+    from arbora.api.invoke.pipeline import OperationRefused
+    from tests import engine_wire
 
-    if "toc_digest" in models.MethodReadSpanParams.model_fields:
-        pytest.skip("the pin carries toc_digest")
+    current = "b" * 64
+
+    def read(p: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "byte_end": 1,
+            "byte_start": 0,
+            "document_id": p["document_id"],
+            "line_end": p["line_end"],
+            "line_start": p["line_start"],
+            "revision": p["revision"],
+            "source_digest": "c" * 64,
+            "text": "x",
+            "toc_digest": current,
+        }
+
+    client = engine_wire.install(
+        monkeypatch, engine_wire.WireClient({"ReadSpan": read})
+    )
+    ctx = engine_wire.context(client)
+    op = _RETRIEVAL_OPS["retrieval.span.read"]
+    asked = {"document_id": "d1", "revision": 1, "line_start": 0, "line_end": 4}
+    fresh = await retrieval.handle_retrieval_span_read(
+        ctx, {**asked, "toc_digest": current}, op
+    )
+    assert fresh["value"]["text"] == "x"
     with pytest.raises(OperationRefused) as refused:
-        await retrieval.handle_retrieval_documents_list(
-            engine_context(),
-            {"document_ids": ["d1"]},
-            _RETRIEVAL_OPS["retrieval.documents.list"],
+        await retrieval.handle_retrieval_span_read(
+            ctx, {**asked, "toc_digest": "a" * 64}, op
         )
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "MethodReadSpanParams.toc_digest"
+    assert refused.value.code == "TOC_DIGEST_STALE"
+    # The engine's own request model forbids the digest: it is never sent.
+    assert all("toc_digest" not in params for _m, params, _g in client.calls)
 
 
 # --- the verified agent reference (ARBORA-OPS-R883) -----------------------------------------

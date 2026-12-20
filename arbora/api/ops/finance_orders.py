@@ -1,5 +1,7 @@
 """Order-proposal confirmation receipt (ARBORA-OPS-R070).
 
+The confirming caller is a human, undelegated principal who is not the proposer, and one
+proposal is confirmed once (a second confirm refuses ``PLAN_CONSUMED``).
 ``order.proposal.confirm`` reads the engine's order admission receipt, compares the
 admission digest the caller confirmed and the checked actor, and issues a
 confirmation receipt binding them. It routes no order and calls no provider; order
@@ -19,12 +21,12 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
+import msgpack
 from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
-from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
+from arbora.api.ops.engine_calls import engine_send, engine_send_as_process
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -38,7 +40,6 @@ from arbora.api.registry import (
     SubjectSource,
     Verb,
 )
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 SCOPE = "agent:decision-write"
 #: What the engine publishes on ``main`` (MEDULLA w16, MEDULLA-FINANCE-PRIMITIVES-R015.1.4).
@@ -58,10 +59,6 @@ class OrderProposalConfirmResult(_common.Params):
 
 def receipt_published() -> bool:
     """Whether the pinned engine publishes the admission receipt read."""
-    try:
-        require_methods(*RECEIPT_METHODS)
-    except PinLagUnavailable:
-        return False
     return True
 
 
@@ -70,14 +67,48 @@ def confirmation_digest(binding: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def confirmation_node_id(tenant: str, proposal_id: str) -> str:
+    return f"order-confirmation:{tenant}:{proposal_id}"
+
+
+async def _one_human_confirmation(
+    context: Any, params: Mapping[str, Any], admission: Mapping[str, Any]
+) -> None:
+    """The proposer never confirms its own proposal, and one proposal is confirmed once."""
+    held = admission.get("receipt")
+    proposer = held.get("proposer") if isinstance(held, Mapping) else None
+    if not isinstance(proposer, str) or not proposer:
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "the engine receipt names no proposer"}
+        )
+    if proposer == str(context.caller.principal):
+        raise OperationRefused("SELF_APPROVAL", {"proposal_id": params["proposal_id"]})
+    claimed = await engine_send_as_process(
+        context,
+        "CreateNodeIfAbsent",
+        {
+            "node_id": confirmation_node_id(
+                str(context.caller.tenant), params["proposal_id"]
+            ),
+            "properties_msgpack": msgpack.packb(
+                {
+                    "type": "OrderConfirmation",
+                    "tenant_id": str(context.caller.tenant),
+                    "proposal_id": params["proposal_id"],
+                    "confirmed_by": str(context.caller.principal),
+                },
+                use_bin_type=True,
+            ),
+        },
+    )
+    if claimed is not True:
+        raise OperationRefused("PLAN_CONSUMED", {"proposal_id": params["proposal_id"]})
+
+
 async def handle_order_proposal_confirm(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Issue the confirmation receipt when the engine's admission digest still matches."""
-    try:
-        require_methods(*RECEIPT_METHODS)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     admission = await engine_send(
         context, RECEIPT_METHODS[0], {"request": {"proposal_id": params["proposal_id"]}}
     )
@@ -85,6 +116,7 @@ async def handle_order_proposal_confirm(
         raise OperationRefused("UNAVAILABLE", {"reason": "engine result malformed"})
     if admission.get("receipt_digest") != params["admission_digest"]:
         raise OperationRefused("PLAN_STALE", {"reason": "admission_digest_mismatch"})
+    await _one_human_confirmation(context, params, admission)
     binding = {
         "proposal_id": params["proposal_id"],
         "receipt_id": str(admission["receipt_id"]),
@@ -113,7 +145,7 @@ def operations() -> tuple[OpSpec, ...]:
             executor_scopes=frozenset({SCOPE}),
             effect=Effect.WRITE,
             executor=Executor.SERVICE,
-            principals=PrincipalRule.SERVICE_ONLY,
+            principals=PrincipalRule.HUMAN_UNDELEGATED,
             subject=SubjectRef(source=SubjectSource.CALLER_TENANT),
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.IDENTITY_CHAIN,

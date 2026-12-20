@@ -8,7 +8,7 @@ import json
 import logging
 import random
 import threading
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -40,6 +40,7 @@ from arbora.fleet.onboarding_machine import (
 )
 from arbora.fleet.release_gate import install_release_gate
 from arbora.fleet.release_record import ReleaseRecorder
+from arbora.fleet.server_registry import registry_view
 from arbora.fleet.smoke_sweep import FleetSmokeService
 from arbora.security.error_surface import carry_errors
 
@@ -87,10 +88,14 @@ class FleetOnboardingService:
     stop: threading.Event = field(default_factory=threading.Event)
     #: The scheduled smoke sweep, ticked beside each pass (ARBORA-FLEET-R053).
     smoke: FleetSmokeService | None = None
+    #: Called after every successful pass (ARBORA-FLEET-R099.3): the admitted
+    #: set may have grown, so the pass's last act re-evaluates whatever listens
+    #: to admission. A listener failure is logged, never a pass failure.
+    after_pass: Callable[[], Awaitable[None]] | None = None
 
     def endpoints(self) -> tuple[FleetEndpoint, ...]:
         exclude = {*self_served_connectors(), *self._skipped()}
-        return configured_fleet_endpoints(exclude=exclude)
+        return fleet_endpoints(exclude=exclude)
 
     def _skipped(self) -> Collection[str]:
         return getattr(self.multiplexer, "_skip_servers", None) or ()
@@ -138,6 +143,20 @@ class FleetOnboardingService:
             except Exception as exc:  # a failed sweep never stops onboarding
                 logger.warning("fleet smoke sweep failed: %s", exc, exc_info=True)
 
+    async def _fire_after_pass(self) -> None:
+        """The pass's last act (ARBORA-FLEET-R099.3): re-evaluate listeners.
+
+        The admitted set may have grown, so whatever listens to admission
+        runs after the pass; a listener failure is logged, never a pass
+        failure.
+        """
+        if self.after_pass is None:
+            return
+        try:
+            await self.after_pass()
+        except Exception as exc:
+            logger.warning("post-pass listener failed: %s", exc, exc_info=True)
+
     async def _run_pass_scoped(self) -> OnboardingReport:
         from arbora.epistemic import temporary_client_scope
 
@@ -145,7 +164,9 @@ class FleetOnboardingService:
         # transports are scoped to it, so they never displace the serving
         # loop's pool clients or outlive the loop (ARBORA-FLEET-R041.18).
         async with temporary_client_scope():
-            return await self.run_pass()
+            report = await self.run_pass()
+            await self._fire_after_pass()
+            return report
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(
@@ -539,6 +560,124 @@ class HandshakeOnboarder:
             )
 
 
+def fleet_endpoints(*, exclude: Collection[str] = ()) -> tuple[FleetEndpoint, ...]:
+    """The connectors to onboard: the registry of record, else the fleet file."""
+    registered = registered_fleet_endpoints(exclude=exclude)
+    if registered is not None:
+        return registered
+    return configured_fleet_endpoints(exclude=exclude)
+
+
+def registered_fleet_endpoints(
+    *, exclude: Collection[str] = ()
+) -> tuple[FleetEndpoint, ...] | None:
+    """The connector endpoints of the registry of record, or ``None`` with no registry.
+
+    Only an enabled connector is onboarded: it proves itself with release
+    evidence and imports a pack. An external or pending server imports none
+    (ARBORA-FLEET-R101.10).
+    """
+    from arbora.fleet.server_registry import registry_view
+
+    view = registry_view()
+    if view is None or not view.loaded:
+        return None
+    found = (
+        FleetEndpoint(name=r.name, url=r.url)
+        for r in view.snapshot()
+        if r.kind == "connector"
+        and r.desired == "enabled"
+        and r.transport == "streamable-http"
+        and r.name not in exclude
+    )
+    return tuple(sorted(found, key=lambda e: e.name))
+
+
+def bind_server_registry(
+    engine: Any, session: Any, multiplexer: Any, seed_file: Any = None
+) -> Any:
+    """Compose the registry of record, seed it from the fleet file and install it.
+
+    The seed creates a registration only where the engine holds none, so it
+    never undoes a run-time change. A failed read leaves the registry unread,
+    and an unread registry makes every server pending (fail closed).
+    """
+    from arbora.fleet.mcp_catalog import parse_mcp_servers
+    from arbora.fleet.server_admin import ServerAdmin, install_server_admin
+    from arbora.fleet.server_registry import (
+        ServerRegistry,
+        ServerRegistryView,
+        install_registry_view,
+    )
+
+    view = ServerRegistryView()
+    registry = ServerRegistry(
+        engine,
+        view,
+        reserved=lambda: frozenset(
+            {*self_served_connectors(), *(multiplexer._skip_servers or ())}
+        ),
+    )
+    install_registry_view(view)
+    try:
+        registry.load()
+        path = seed_file if seed_file is not None else _fleet_file()
+        if path is not None and path.is_file():
+            entries = parse_mcp_servers(path.read_bytes())
+            known = frozenset(multiplexer.load_catalog())
+            registry.seed(entries, connectors=known | _installed_connectors())
+    except Exception as exc:  # the registry stays unread: every server is pending
+        logger.warning("server registry not loaded: %s", exc, exc_info=True)
+        view.loaded = False
+        return None
+    install_server_admin(ServerAdmin(registry, multiplexer, session))
+    return registry
+
+
+def _bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> None:
+    """Bind the registry and mount its servers; an unread registry mounts none."""
+    registry = bind_server_registry(engine, session, multiplexer)
+    mount = {True: _apply_registered, False: _mount_nothing}[registry is not None]
+    mount(multiplexer, registry_view())
+
+
+def _mount_nothing(_multiplexer: Any, _view: Any) -> None:
+    return None
+
+
+def _apply_registered(multiplexer: Any, view: Any) -> None:
+    """Make the running catalog hold every registered server the engine catalog lacks."""
+    engine_held = set(multiplexer.load_catalog())
+
+    async def apply_all() -> None:
+        for registration in view.snapshot():
+            if registration.desired != "enabled":
+                continue
+            if registration.kind == "connector" and registration.name in engine_held:
+                continue
+            await multiplexer.apply_registration(
+                registration.name, registration.child_config()
+            )
+
+    asyncio.run(apply_all())
+
+
+def _fleet_file() -> Any:
+    from arbora.core.settings import mcp_config_path
+
+    return mcp_config_path()
+
+
+def _installed_connectors() -> frozenset[str]:
+    from scion_sdk.connector import installed_connectors
+
+    try:
+        return frozenset(resolved.name for resolved in installed_connectors())
+    except Exception as exc:  # an unreadable package set names no connector
+        logger.warning("installed connectors unreadable: %s", exc, exc_info=True)
+        return frozenset()
+
+
 def configured_served_url() -> str:
     """The MCP URL Arbora serves at, from ``ARBORA_SERVED_MCP_URL``."""
 
@@ -559,6 +698,7 @@ def start_fleet_onboarding(
     spawn_worker: Callable[[tuple[str, ...]], Any] | None = None,
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
     renew_authority: Any = None,
+    after_pass: Callable[[], Awaitable[None]] | None = None,
 ) -> threading.Thread | None:
     """Start the background onboarding service; never raise into boot.
 
@@ -566,7 +706,8 @@ def start_fleet_onboarding(
     self-served registrations renew at their live URL. ``renew_authority`` is
     the host's renewing hook (``near_expiry()`` and ``async renew()``) the
     long pass renews between imports (ARBORA-FLEET-R041.20.1); without it the
-    pass never renews.
+    pass never renews. ``after_pass`` runs after every successful pass
+    (ARBORA-FLEET-R099.3); its failures are logged, never a pass failure.
     """
 
     if getattr(engine, "graph_compute", None) is None or multiplexer is None:
@@ -580,6 +721,7 @@ def start_fleet_onboarding(
         declare_data_prep_at_boot,
     )
 
+    _bind_and_apply_registry(engine, session, multiplexer)
     ports = compose_onboarding_ports(
         gateway, engine, session, spawn=spawn_worker, feature_schema=feature_schema
     )
@@ -599,6 +741,7 @@ def start_fleet_onboarding(
         multiplexer=multiplexer,
         served_url=configured_served_url() if served_url is None else served_url,
         smoke=smoke_service,
+        after_pass=after_pass,
     )
     onboarder = HandshakeOnboarder(
         onboarding=service.onboarding,

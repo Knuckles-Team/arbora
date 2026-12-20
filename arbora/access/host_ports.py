@@ -20,14 +20,9 @@ from arbora.access.credential_use import (
     CredentialUseRequest,
     RefreshLocks,
 )
-from arbora.access.resource_gate import ResourceGate
+from arbora.access.resource_gate import ResourceGate, declared_enforcers
 from arbora.access.resource_grants import ResourceAccessRequest
-from arbora.pin_lag.medulla import (
-    PinLagUnavailable,
-    require_enum_member,
-    require_methods,
-    require_models,
-)
+from arbora.pin_lag.unavailable import PinLagUnavailable
 
 __all__ = [
     "CREDENTIAL_DECISION_KIND",
@@ -60,11 +55,8 @@ def resource_decider(
     """The gate's decision client: one engine ``CheckResourceAccess`` per request."""
 
     async def decide(request: ResourceAccessRequest) -> Mapping[str, Any]:
-        require_methods(RESOURCE_DECISION_METHOD)
-        require_models(("ResourceAccessDecision",))
         # The real protocol goes on the wire (ssh, database, web, rdp, mcp, a2a or
         # knowledge); a pinned engine whose enum lacks it refuses AUTHORITY_UNAVAILABLE.
-        require_enum_member("ResourceProtocol", request.protocol)
         answer = await send(
             RESOURCE_DECISION_METHOD,
             {
@@ -89,9 +81,19 @@ def resource_gate_for_host(
     *,
     clock: Callable[[], float] = time.time,
     emit: Callable[[Mapping[str, str]], None] = _emit,
+    declarations: Any = None,
 ) -> ResourceGate:
-    """The one resource gate the invoke pipeline runs for resource tools."""
-    return ResourceGate(decide=resource_decider(send), clock=clock, emit=emit)
+    """The one resource gate the invoke pipeline runs for resource tools.
+
+    ``declarations`` is the fleet's captured connector declarations: the connectors
+    that enforce a protocol are the admitted ones that declare it (ARBORA-FLEET-R121).
+    """
+    return ResourceGate(
+        decide=resource_decider(send),
+        clock=clock,
+        emit=emit,
+        enforcers=lambda: declared_enforcers(declarations),
+    )
 
 
 class CredentialPorts:

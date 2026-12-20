@@ -32,6 +32,7 @@ from arbora.mcp_server.host_context import (
     bind_signed_ingress,
 )
 from arbora.mcp_server.hosted_invocation import HostedInvocation
+from arbora.observability.boot_phases import boot_mark
 from arbora.observability.state import Telemetry
 from arbora.security.key_cache import JwksCache
 from arbora.security.process_authority import ProcessAuthority
@@ -215,7 +216,7 @@ def _served_invocation(
     from arbora.core.agent_names import FLEET_AGENT_NAME
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.current_plan_reader import NativeCurrentPlanReader
-    from arbora.mcp_server.fleet_composition import LateFleetGateway
+    from arbora.mcp_server.fleet_composition import LateFleetGateway, LateServerAdmin
     from arbora.mcp_server.run_reader import NativeRunReader
     from arbora.mcp_server.served_invocation import served_invocation_from_settings
     from arbora.mcp_server.source_reader import NativeSourceReader
@@ -249,6 +250,7 @@ def _served_invocation(
             "health": host.observability.health,
             "config": host.config,
             "fleet_gateway": fleet,
+            "server_admin": LateServerAdmin(),
             "intent_verbs": host.caches.tools.verbs,
             "workflow_worker": WorkflowRunStarter(
                 host.engine.served,
@@ -257,6 +259,8 @@ def _served_invocation(
             ),
             "fleet_virtual_catalog": host.fleet.virtual_catalog,
             "fleet_declarations": host.fleet.declarations,
+            "fleet_ranking": host.fleet.ranking,
+            "tool_declarations": host.fleet.declarations,
             "browser_control": partial(dispatch_browser_operation, host.browser),
             "current_plan_reader": NativeCurrentPlanReader(),
             "source_reader": NativeSourceReader(),
@@ -314,15 +318,18 @@ def _bind_served_fleet(
 
 def _register_resident_surface(
     mcp: Any, fleet_mux: Any, invocation: HostedInvocation | None, tools: ToolTable
-) -> None:
+) -> Any:
     """Attach the six verbs and four fleet tools once (ARBORA-OPS-R035.2).
+
+    Returns the door content service that lists the admitted connectors'
+    prompts and resources (ARBORA-FLEET-R102), or None when nothing is bound.
 
     Runs after the multiplexer is attached and the fleet gateway is bound, so
     the live authorities exist. A failure aborts startup: a host that served
     a surface without them would silently lose the governed fleet.
     """
     if invocation is None:
-        return
+        return None
     from arbora.mcp_server.fleet_composition import LateFleetGateway, session_key
     from arbora.mcp_server.registration import FleetMCPBinding, register_mcp_tools
 
@@ -334,7 +341,68 @@ def _register_resident_surface(
             "served operation projection"
         )
     binding = FleetMCPBinding(projection, late.ops, session_key)
-    asyncio.run(register_mcp_tools(mcp, fleet_mux, binding))
+    return asyncio.run(register_mcp_tools(mcp, fleet_mux, binding))
+
+
+def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
+    """Serve the bundled use-case catalogue as prompts (ARBORA-FLEET-R099).
+
+    The catalogue data is bundled at build time from its pinned version
+    (ARBORA-FLEET-R099.5, ``scripts/bundle_usecase_catalogue.py``); a source
+    tree that has not run the bundler serves no use-case prompts and says so
+    by name (the ARBORA-FLEET-R044.3 pattern). A bundle that is present but
+    fails the provider's schema is a packaging fault and aborts startup (the
+    ARBORA-FLEET-R044.2 pattern: malformed is an error). The controller's
+    admitted set is the engine-admitted connectors of the multiplexer's catalog
+    read, never a server that is merely registered (ARBORA-FLEET-R099.3, R127).
+    """
+    from arbora.usecase.catalogue import bundle_path, load_usecase_catalogue
+    from arbora.usecase.prompts import serve_builtin_agents
+
+    bundle = bundle_path()
+    if not bundle.is_file():
+        logger.info(
+            "no bundled use-case catalogue at %s; no use-case prompts are served "
+            "(run scripts/bundle_usecase_catalogue.py to build one)",
+            bundle,
+        )
+        return None
+    try:
+        catalogue = load_usecase_catalogue(bundle)
+    except Exception as exc:
+        raise RuntimeError(f"the bundled use-case catalogue is invalid: {exc}") from exc
+    from arbora.usecase.running import offered_builtin_agents, running_versions
+
+    return serve_builtin_agents(
+        mcp,
+        catalogue,
+        lambda: set(fleet_mux.admitted_connectors()),
+        lambda: running_versions(fleet_mux),
+        lambda: offered_builtin_agents(declarations),
+    )
+
+
+def _after_pass(mcp: Any, usecase_prompts: Any, door: Any) -> Any:
+    """The onboarding pass's listener: the use-case prompts, then the door lists.
+
+    ARBORA-FLEET-R099.3 and R102: every successful pass re-evaluates the
+    use-case prompts and announces a changed set of admitted connector content.
+    """
+    listeners = []
+    if usecase_prompts is not None:
+        if door is not None:
+            usecase_prompts.use_ledger(door.ledger)
+        listeners.append(usecase_prompts.refresh_and_notify)
+    if door is not None:
+        listeners.append(lambda: door.refresh_and_notify(mcp))
+    if not listeners:
+        return None
+
+    async def after_pass() -> None:
+        for listener in listeners:
+            await listener()
+
+    return after_pass
 
 
 def _start_catalog_warmup(
@@ -347,6 +415,7 @@ def _start_catalog_warmup(
     authority: ProcessAuthority,
     gateway: Any,
     feature_schema: Any = None,
+    after_pass: Any = None,
 ) -> Any:
     """Compose the catalog authorities, then onboard the fleet, off boot.
 
@@ -369,6 +438,7 @@ def _start_catalog_warmup(
         # pool clients (the onboarding thread does the same, R041.18).
         with use_actor(session.actor), use_session(session):
             async with temporary_client_scope():
+                boot_mark("catalog_compose_started")
                 await compose_catalog_authorities(
                     gateway=gateway,
                     engine=engine,
@@ -376,6 +446,7 @@ def _start_catalog_warmup(
                     deferred_fleet=reader,
                     multiplexer=fleet_mux,
                 )
+                boot_mark("catalog_compose_done")
 
     def onboard() -> None:
         # Register, attest and import each child catalog, then renew leases.
@@ -399,6 +470,7 @@ def _start_catalog_warmup(
                 renew_authority=LeaseRenewalAuthority(
                     session, lambda: _refresh_process_authority(authority, session)
                 ),
+                after_pass=after_pass,
             )
 
     def reestablish() -> None:
@@ -443,6 +515,7 @@ def mcp_server(
 
     if print_usage_or_version(sys.argv[1:]):
         return
+    boot_mark("main_entered")
     from arbora.core.settings import load_config
 
     load_config()  # resolve settings through the one shared XDG config.json
@@ -457,6 +530,7 @@ def mcp_server(
     from arbora.mcp_server.host_context import build_host_context
 
     host_context = build_host_context()
+    boot_mark("host_context_built")
     validate_startup(startup_args, host_context.config)
     _require_browser_identity_factory(
         host_context.config, browser_boundary_factory, invocation
@@ -475,6 +549,7 @@ def mcp_server(
     bind_a2a_decision(host_context, invocation)
     bind_signed_ingress(host_context, invocation)
     bind_ranking(host_context, invocation)
+    boot_mark("served_invocation_built")
     install_gateway_application(
         invocation,
         gateway=host_context.gateway,
@@ -522,6 +597,7 @@ def mcp_server(
     telemetry = host_context.observability.telemetry
     _configure_arbora_otel(telemetry)
     _configure_telemetry_engine_otel(telemetry)
+    boot_mark("telemetry_configured")
     write_env("IS_KG_SERVER", "true")
     if invocation is None:
         args, mcp, middlewares = runtime._build_server(host=host_context)
@@ -529,13 +605,12 @@ def mcp_server(
         args, mcp, middlewares = runtime._build_server(
             invocation=invocation, host=host_context
         )
+        boot_mark("server_built")
     from arbora.security.anonymous import validate_startup
 
     validate_startup(args, host_context.config)
     _register_semantic_content(mcp)
-    from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
-
-    fleet_catalog_reader = DeferredFleetCatalogReader()
+    fleet_catalog_reader = host_context.fleet.catalog_reader
 
     # Apply the middleware stack assembled by the factory.
     for middleware in middlewares:
@@ -553,6 +628,13 @@ def mcp_server(
     fleet_mux = _attach_fleet_runtime(
         mcp, fleet_catalog_reader, host_context.fleet, host_context.authority
     )
+    boot_mark("fleet_runtime_attached")
+    # ARBORA-FLEET-R099: the use-case questions are native prompts from the
+    # first start; the controller re-evaluates its gating after every
+    # onboarding pass (the after_pass hook below).
+    usecase_prompts = _bind_usecase_prompts(
+        mcp, fleet_mux, host_context.fleet.declarations
+    )
     # The harness's thin client host fails closed until arbora registers
     # its native toolset, fleet catalog and session keepalive bindings.
     from arbora.mcp_server.harness_ports import bind_host_ports_of
@@ -565,7 +647,10 @@ def mcp_server(
     from arbora.fleet.credential_reuse import bind_credential_reuse
 
     bind_credential_reuse(host_context.fleet, invocation)
-    _register_resident_surface(mcp, fleet_mux, invocation, host_context.caches.tools)
+    door = _register_resident_surface(
+        mcp, fleet_mux, invocation, host_context.caches.tools
+    )
+    boot_mark("resident_surface_registered")
 
     transport = getattr(args, "transport", "stdio")
     host = getattr(args, "host", "127.0.0.1")
@@ -578,6 +663,9 @@ def mcp_server(
     host_context.authority.bind_session(
         bootstrap_session if transport == "stdio" else None
     )
+    # The door's own reads (ARBORA-OPS-R021.4.5.1.2.1) need the process
+    # identity on a network transport too; no request path falls back to it.
+    host_context.authority.bind_door_session(bootstrap_session)
     health = host_context.observability.health
     runtime._start_process_authority_supervisor(
         host_context.authority, bootstrap_session, health
@@ -640,9 +728,11 @@ def mcp_server(
         from arbora.security.session import use_session
 
         with use_actor(bootstrap_session.actor), use_session(bootstrap_session):
+            boot_mark("engine_bootstrap_started")
             runtime._start_engine_bootstrap(
                 host_context.engine.served(), bootstrap_session, host_context.authority
             )
+            boot_mark("engine_bootstrap_done")
 
             # A fresh store has no tenant or `__control__` graph; leases, queues
             # and workers read them, so create them before anything else runs.
@@ -654,12 +744,30 @@ def mcp_server(
                 )
             )
             logger.info("Arbora base graphs ensured: %s", base_graphs)
+            boot_mark("base_graphs_ensured")
+
+            # A fresh store holds no approval rule, so every destructive, admin and
+            # money plan would refuse for ever: seed the defaults once (R918.8).
+            from arbora.mcp_server.approval_seed import (
+                approval_seed_probe,
+                seed_approval_rules,
+            )
+
+            seeded = seed_approval_rules(
+                host_context.engine.served(), bootstrap_session, invocation
+            )
+            logger.info("Arbora approval rules: %s", seeded)
+            host_context.observability.health.probes.bind(
+                "approval_seed", approval_seed_probe(seeded)
+            )
+            boot_mark("approval_rules_seeded")
 
             # Versioned data migrations of persisted records, under the process
             # authority, before any reader (the action-policy ledger) runs.
             from arbora.data_migrations import run_data_migrations
 
             run_data_migrations(host_context.engine.served())
+            boot_mark("data_migrations_done")
 
             # ARBORA-FLEET-R078: the catalog authorities compose on a
             # background thread, so arbora binds and serves at once; a slow or
@@ -675,9 +783,8 @@ def mcp_server(
                 host_context.authority,
                 host_context.gateway,
                 getattr(invocation, "decision_feature_schema", None),
+                after_pass=_after_pass(mcp, usecase_prompts, door),
             )
-
-            from arbora.mcp_server.agent_control import register_graph_rlm
 
             graph_compute = host_context.engine.served().graph_compute
 
@@ -695,6 +802,7 @@ def mcp_server(
                 host_context.engine.served(),
             )
             logger.info("Decide consumers installed: %s", installed)
+            boot_mark("decide_consumers_installed")
 
             # Process-owned publications run first, then the host's own schedulers
             # (ARBORA-HOST-R042; ARBORA-RELEASE-R003.4.4, ARBORA-OPS-R958).
@@ -703,17 +811,7 @@ def mcp_server(
             background_host = start_host_processes(
                 invocation, host_context.observability.errors
             )
-
-            from arbora.mcp_server.backing.arbora_surface import backing_server
-
-            # An ``act`` operation on the backing server, not a listed tool.
-            register_graph_rlm(
-                backing_server(mcp),
-                host_context.caches.tools,
-                client_for_session=client_for_session,
-                origins=host_context.runs.origins,
-                run_port=host_context.runs.run_port,
-            )
+            boot_mark("host_processes_started")
 
             # Self-composing co-services, phase 2: messaging now that a real engine
             # exists. Credentials keep outbound sending available, but the explicit
@@ -735,7 +833,9 @@ def mcp_server(
                 served_network=transport == "streamable-http",
                 session_boundary=invocation.browser_boundary if invocation else None,
             )
+            boot_mark("composed_services_started")
 
+        boot_mark("serving")
         if transport == "stdio":
             mcp.run(transport="stdio")
         elif transport == "streamable-http":
@@ -763,6 +863,7 @@ def mcp_server(
         if co_service_supervisor is not None:
             co_service_supervisor.stop_all()
         host_context.authority.bind_session(None)
+        host_context.authority.bind_door_session(None)
         runtime._stop_process_authority_supervisor(
             host_context.authority, health, close_lease=True
         )

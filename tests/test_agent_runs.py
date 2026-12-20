@@ -14,7 +14,6 @@ from pydantic_ai.models.test import TestModel
 from arbora import agent_runs
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.core.settings import RuntimeConfig
@@ -43,14 +42,11 @@ def _ports(engine: _Engine | None) -> HostPortsSlot:
     """A host slot carrying the run decision, model and event providers."""
     slot = HostPortsSlot()
     slot.bind(
-        HostPortsBinding(
-            HostPorts(
-                decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
-                models=_model,
-                events=run_events(engine),
-                scaffold_publication=publication_scope,
-            ),
-            None,
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
+            models=_model,
+            events=run_events(engine),
+            scaffold_publication=publication_scope,
         )
     )
     return slot

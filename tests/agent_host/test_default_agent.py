@@ -12,7 +12,7 @@ from arbora.api.domain.agent_host.default_agent import (
     DefaultAgentRegistrar,
 )
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import agent_library, agents, pin_guards
+from arbora.api.ops import agent_library, agents
 from arbora.core.agent_names import FLEET_AGENT_NAME
 from tests.a2a.test_operation_bridge import session
 from tests.api._engine_double import EngineDouble
@@ -108,7 +108,7 @@ async def test_a_default_run_is_gated_on_the_skills_the_host_registered(
         "LocalCertificationAttestation",
         "DecisionEvalOpCertification",
     )
-    engine.install(pin_guards)
+    engine.install()
     registrar = DefaultAgentRegistrar(
         DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME, skills=(_SKILL,))
     )

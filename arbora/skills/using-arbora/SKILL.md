@@ -2,113 +2,68 @@
 name: using-arbora
 skill_type: skill
 description: >-
-  Use the Arbora MCP server as a connecting agent: discover whether a tool
-  or skill exists before assuming it is missing, query the knowledge graph
-  before reading source, and delegate work to an ingested skill/workflow/
-  agent. Use this before grepping the codebase, before concluding a
-  capability is unavailable, or before hand-rolling a task arbora can run
-  for you.
+  How to use Arbora's one MCP door from a coding agent: find a capability, read,
+  change with preview and approval, call a connector tool, run an agent, hand a
+  session over. Load before concluding that a tool or skill is missing and
+  before changing anything through Arbora. Not for building a connector, skill
+  or agent (use the builder skills) and not for working on Arbora's own code
+  (use arbora-development).
+license: MIT
+tags: [arbora, door, mcp, intent-tools]
+metadata:
+  version: '2.0.0'
 ---
 
 # Using Arbora
 
-Arbora is an MCP server (and REST twin) that serves **one tool contract**:
-the intent tools `ask` (read), `find` (discover), `write`, `act` (run),
-`manage` (configure, approve, load fleet servers) and `why` (explain), plus
-two MCP Apps launchers. Every arbora operation and every fleet tool is
-reached through these tools. This skill describes what is callable today.
+Arbora is one door with six tools: `find`, `ask`, `why`, `write`, `act`,
+`manage`. Every operation, connector tool, skill and agent is reached through
+them. Each takes `op="<operation id>"` with `params={...}`, or `intent="plain
+words"` with `op` empty. Every answer is `{"ok": ..., "result" or "error": ...,
+"meta": ...}`; read `ok` and `error.code` before you go on.
 
-## Call shape
+## Steps
 
-Each intent tool takes `action="<tool>.<op>"` plus `params={...}`, or a
-natural-language `intent` with `action` empty.
+1. Find: `find(intent="list nodes by label")`. Each match in `result.items` has
+   `op`, `verb`, `summary`, `params_schema`, `scopes`, `confirm` and a copyable
+   `example`. Nothing found does not mean nothing exists: reword and call again.
+2. One operation: `find(op="eg.graph.GetNodesByLabel")` returns its full spec.
+3. Read with the tool named in `verb`: `ask(op="eg.graph.GetNodesByLabel",
+   params={"label": "Agent", "limit": 10})`. A direct call needs the exact verb
+   (`why` for `access.check`: `why(op="access.check", params={"graph": "main",
+   "agent_id": "agent-1"})`); an `intent` may resolve across read verbs.
+4. Change: call `write`, `act` or `manage` with the op and an
+   `idempotency_key` (any unique string; a call without one is refused
+   `INVALID_ARGUMENT`, and a retry with the same key replays, not repeats). When the spec
+   shows `confirm` set to `plan`, the first answer is a preview: `result` is null and
+   `meta.plan` holds `plan_ref`, `expires_at_ms` and `resubmit`. Show the
+   preview to the person, then send `resubmit.arguments` exactly (the same op
+   and params, `plan_ref`, `execute=true`) with the same `idempotency_key`. Operations with `confirm` set to `none`,
+   such as the workstream ones, run on the first call.
+5. A connector tool: `act(op="fleet.call", params={"server": "bank", "tool":
+   "list_accounts", "arguments": {}}, idempotency_key="call-1")`. `find` names the server and tool.
+6. An agent: `act(op="agents.run", params={"message": {...}}, idempotency_key="run-1")`; report the run
+   result as returned. To create an agent, use `agent-builder`.
+7. A skill that is not installed: `find(intent="<topic>")` lists skills beside
+   operations; read `skill://<name>/SKILL.md` and follow it.
 
-- `find(action="describe")` lists every operation.
-  `find(action="describe", params={"action": "<op>"})` returns one
-  operation's arguments.
-- `write`, `act` and `manage` preview first. Resubmit the returned
-  `plan_ref` with `execute=true` to run the plan.
+## Hand a session over
 
-## Discover before concluding a tool doesn't exist
+`write(op="workstream.checkpoint", params={"harness_session_id": "s1",
+"workspace_root": "/path/to/project", "summary": "what was done and what is
+left", "run_ids": [], "trigger": "manual"}, idempotency_key="handoff-1")`. The next session: `ask(op="workstream.get",
+params={"workspace_root": "/path/to/project"})`. The plugin attaches and
+checkpoints on its own; do this by hand only to pause on purpose.
 
-The MCP fleet (hundreds of tools across dozens of servers) is reached
-through the same tools (`arbora/fleet/multiplexer.py`):
+## When it fails
 
-- `find(action="tools", intent="...")` — semantic search of the **entire**
-  fleet, including fleet-served `skill://` resources. Call it before
-  assuming a capability is missing. It returns ranked, prefixed names and
-  an `unavailable` map of unreachable servers.
-- `find(action="catalog")` — browse every configured server.
-  `params={"server": "<name>"}` drills into one server's tools.
-- `find(action="status")` — health of every fleet child server, the
-  unadmitted servers and the last onboarding pass.
-- `act(action="fleet.call", params={"tool": "<prefixed name>",
-  "arguments": {...}})` — calls one fleet tool.
-- `manage(action="fleet.load"|"fleet.unload", params={...})` — mounts or
-  releases fleet servers ahead of use. A call mounts what it needs, so
-  this step is optional.
+| Answer | Do |
+|---|---|
+| `AUTH_REQUIRED` in a hook | Run `arbora plugin login --harness <harness>` once, finish the browser sign-in. |
+| `SCOPE_REQUIRED`, `SUBJECT_ACCESS_DENIED` | The person lacks the grant; say so, do not retry another way. |
+| A preview came back, nothing ran | Resubmit the identical call with `plan_ref` and `execute=true` before it expires. |
+| `INTERNAL` with `unmapped_code` `ANONYMOUS_EFFECT_NOT_ADMITTED` | The door runs without sign-in and admits no effect that runs a model; sign in, then retry. |
+| `UNAVAILABLE` | A dependency is down; report it, do not invent a result. |
 
-A skill is a catalog item: `find(action="tools", ...)` ranks
-`skill://<name>/SKILL.md` resources beside tools. Read the skill body and
-follow it, or hand it to `graph_orchestrate` with `skill_name=<name>`.
-
-Browser control (`browser_control`), A2A tasks (`graph_a2a`) and the RLM
-control plane (`graph_rlm`) are `act` operations, not listed tools.
-
-The MCP server's `initialize` instructions (`arbora/mcp_server/
-runtime.py`, `_build_server`) restate this contract to every client.
-
-## Query the knowledge graph before reading code
-
-Before grepping source, use arbora's own operations. Reach each one
-through an intent tool, e.g. `ask(action="graph_code.code_context",
-params={...})`. They are registered under these exact names (`arbora/mcp_server/backing/tools/`, served
-through arbora's host tool table and `_execute_tool` dispatch in
-`arbora/mcp_server/runtime.py`, with a REST `/api` twin):
-
-- `graph_code(action="code_context", target="<symbol or area>", direction="how"|"usage"|"impact")`
-  — a cited answer about how code works, how it's used, or what depends on
-  it. Other `action` values: `cross_repo_usages`, `call_graph`,
-  `similar_code`, `routes`, `change_coupling`, `code_evolution`,
-  `blast_radius`, `code_metrics`, `arch_report`, `adr`.
-- `graph_query(query, ...)` — a read-only Cypher, bounded UQL, SQL, SPARQL,
-  or federated graph query, returning one typed evidence bundle.
-- `graph_search(query, mode="hybrid", top_k=10, ...)` — search the graph by
-  strategy: `hybrid` (default), `concept` (look up a `CONCEPT:ID`),
-  `analogy`, `memory`, `discover`, and others described in the tool's own
-  `mode` parameter.
-- `graph_config(action="get"|"describe"|"set", key=...)` — inspect or change
-  runtime configuration.
-
-Prefer these over reading files directly when the question is "how does this
-work," "who calls this," or "what would this change affect" — the graph is
-kept current by ingestion, where a stale local checkout is not.
-
-## Delegating work to an agent or workflow
-
-`graph_orchestrate(task, agent_name="", skill_name="", tool_server="",
-execution_mode="auto", allowed_tools=..., ...)` resolves an ingested
-skill/workflow/agent for `task` and runs it on the governed delegation
-runtime (registered under that exact name in meristem; dispatched from
-arbora through `arbora/mcp_server/runtime.py`'s `_execute_tool`). Leave
-`agent_name`/`skill_name` empty to let the
-knowledge graph's own capability ranking pick the best skill, workflow, or
-fleet tool for the task; pass `agent_name` (or an exact `skill_name` +
-`tool_server`) to pin a specific one. The result carries the resolution,
-run/session handles, tool-call provenance, and any approval request raised
-along the way — read it rather than assuming success.
-
-There is no separate `action="execute_agent"` / `action="execute_workflow"`
-parameter on this tool today; resolution is driven by which of `task`,
-`agent_name`, and `skill_name` you pass.
-
-## Changing soon
-
-A six-verb intent surface (`find`, `ask`, `why`, `write`, `act`, `manage`)
-already exists in this repository's source
-(`arbora/api/mcp/verbs.py`, with a REST twin in `arbora/api/http/
-app.py` whose own docstring calls it "mounted by the later cutover lane") but
-nothing in `arbora/mcp_server/` imports or serves it yet — it is not
-reachable by any client today. Expect the always-on tools above to collapse
-behind those six verbs once that cutover lands; until then, use the tool
-names in this skill, not the six verbs.
+Install: `arbora plugin install --harness claude-code` (also `opencode`,
+`codex`, `grok`).

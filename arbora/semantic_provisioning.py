@@ -27,6 +27,7 @@ from contextlib import AbstractContextManager
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.observability.boot_phases import boot_phase
 from arbora.security.anonymous import session_context
 from arbora.semantic_content import (
     ContentProvider,
@@ -282,8 +283,14 @@ async def attest_self_served_catalog(
     graph: str,
     pack: Any,
     bind_graph: GraphBinder,
+    renews_receipt_issued_at_ms: int | None = None,
 ) -> Any:
-    """Ask EG for the binding of ``pack``'s catalog, fenced by the last generation."""
+    """Ask EG for the binding of ``pack``'s catalog, fenced by the last generation.
+
+    ``renews_receipt_issued_at_ms`` names the stale receipt this attest replaces. It
+    joins the idempotency key, so an unchanged pack is attested again under a new
+    key (and EG issues a new receipt) once per stale receipt, never once per call.
+    """
 
     from medulla.generated.connector_pack import (
         McpCatalogAuthorityStatusRequest,
@@ -333,7 +340,17 @@ async def attest_self_served_catalog(
     )
     # The key covers the published server component too: a moved component is a
     # new key, an unmoved one replays the same key (ARBORA-FLEET-R041.21).
-    digest = _sha256_json({**observed, "server_component": component})
+    digest = _sha256_json(
+        {
+            **observed,
+            "server_component": component,
+            **(
+                {}
+                if renews_receipt_issued_at_ms is None
+                else {"renews_receipt": renews_receipt_issued_at_ms}
+            ),
+        }
+    )
     key = f"mcp-catalog:self-served:{connector}:{digest[:32]}"
     request = McpSelfServedCatalogAttestRequest(
         context=shell_context(tenant_id, key), **observed
@@ -490,10 +507,6 @@ async def import_attested_pack(
 
     from scion_sdk.sinks.medulla import MedullaSink
 
-    from arbora.pin_lag.medulla import require_seed_parts
-
-    if seed_part_entries(pack):
-        require_seed_parts()
     tenant_id = str(session_context(session)["tenant"])
     graph = str(session.graph)
     binding = await attest_self_served_catalog(
@@ -664,31 +677,34 @@ async def provision_semantic_content(
         provider() for provider in (providers or default_content_providers())
     )
     connectors = tuple(content.connector for content in contents)
-    base = await ensure_base_graphs(
-        engine=engine, session=session, bind_graph=bind_graph
-    )
+    with boot_phase("base_graphs"):
+        base = await ensure_base_graphs(
+            engine=engine, session=session, bind_graph=bind_graph
+        )
     created, control_created = base[graph], base[CONTROL_GRAPH]
-    with bind_graph(COMMONS_GRAPH):
+    with bind_graph(COMMONS_GRAPH), boot_phase("registrations"):
         registered = await ensure_registrations(commons, connectors, served_url)
     imports: dict[str, str] = {}
     for content in contents:
-        pack = await build_connector_content_pack(content)
-        result = await import_attested_pack(
-            engine,
-            session,
-            client=client,
-            commons=commons,
-            pack=pack,
-            action_policies=action_policies,
-            pack_import_authority=pack_import_authority,
-            bind_graph=bind_graph,
-        )
-        with bind_graph(graph):
+        with boot_phase("pack_build", connector=content.connector):
+            pack = await build_connector_content_pack(content)
+        with boot_phase("pack_import", connector=pack.connector):
+            result = await import_attested_pack(
+                engine,
+                session,
+                client=client,
+                commons=commons,
+                pack=pack,
+                action_policies=action_policies,
+                pack_import_authority=pack_import_authority,
+                bind_graph=bind_graph,
+            )
+        with bind_graph(graph), boot_phase("pack_projection", connector=pack.connector):
             await _project_and_attach(
                 client, tenant_id=tenant_id, graph=graph, connector=pack.connector
             )
         imports[pack.connector] = str(getattr(result, "result", type(result).__name__))
-    with bind_graph(graph):
+    with bind_graph(graph), boot_phase("verify_semantic_content"):
         await verify_semantic_content(
             client=client, tenant_id=tenant_id, graph=graph, connectors=connectors
         )

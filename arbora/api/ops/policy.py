@@ -36,9 +36,7 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import Confirm, Effect, OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods, require_models
 
 PolicyReadParams, PolicyReadResult = _common.read_op_models("PolicyRead")
 
@@ -88,11 +86,6 @@ async def _send_bundle(
     context: Any, params: Mapping[str, Any], verb: str
 ) -> dict[str, Any]:
     """Send the file's bundle unchanged to the engine policy family; refusals pass through."""
-    try:
-        # PIN-LAG: the pinned engine has no identity policy family yet.
-        require_models(("IdentityOpPolicy",))
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     try:
         bundle = load_bundle(_bundle_root(context), params["name"])
     except BundleRefused as error:
@@ -270,10 +263,6 @@ async def handle_policy_change(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Activate, replace or retire one policy through the engine decision write."""
-    try:
-        require_models(("DecisionLogOpPolicyActivation",))
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     change = PolicyChange(op.id.rsplit(".", 1)[1])
     constitution = ConstitutionSource.model_validate(params["constitution"])
     answer = await _policy_engine(
@@ -309,10 +298,6 @@ async def handle_policy_source_bind(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Bind a reviewed source file to the active policy; engine refusals pass through."""
-    try:
-        require_methods("PolicySourceBind")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     answer = await engine_send(
         context, "PolicySourceBind", {"request": dict(params)}, idempotent=True
     )
@@ -330,8 +315,9 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 
 
-def _change_op(op_id: str, summary: str) -> OpSpec:
+def _change_op(op_id: str, summary: str, effect: Effect = Effect.WRITE) -> OpSpec:
     return _common.build_write_op(
+        effect=effect,
         op_id=op_id,
         summary=summary,
         examples=(summary.lower(),),
@@ -349,7 +335,11 @@ def operations() -> tuple[OpSpec, ...]:
             "policy.create", "Activate a policy from a reviewed repository file"
         ),
         _change_op("policy.update", "Replace the active policy from a reviewed file"),
-        _change_op("policy.retire", "Retire the active policy of a repository"),
+        _change_op(
+            "policy.retire",
+            "Retire the active policy of a repository",
+            Effect.DESTRUCTIVE,
+        ),
         _common.build_write_op(
             op_id="policy.source.bind",
             summary="Bind a reviewed policy source file to the active policy",

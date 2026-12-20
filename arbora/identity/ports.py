@@ -28,6 +28,23 @@ def native_signin_scopes() -> list[str]:
     return list(NATIVE_DEFAULT_SCOPES)
 
 
+def identity_broker(config: Any, keys: Any, session: Callable[[], Any]) -> Any:
+    """The host's one identity broker, or ``None`` without a credential (R026.9).
+
+    Served packages build the broker through this port, never from the runtime module.
+    """
+    from .broker_credential import identity_broker as build
+
+    return build(config, keys, session)
+
+
+async def check_identity_broker(broker: Any, *, external: bool = False) -> None:
+    """Refuse the boot without the broker an external store needs, or with a bad one."""
+    from .broker_credential import check_identity_broker as check
+
+    await check(broker, external=external)
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class CredentialState:
     """Exact credential's current owner response, supplied by an injected port."""

@@ -17,3 +17,64 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T010 [US2] ARBORA-BUILTIN-R005 Prove the served read: registry declaration, tier filter, params refusal.
 - [ ] T011 [US1] ARBORA-BUILTIN-R001 Run the focused pytest set, the pre-commit files run and the spec hook; fix every finding.
 - [ ] T012 [US1] ARBORA-BUILTIN-R001 Land: topic branch in the dedicated worktree, explicit-path commits with `Spec:` trailers, push, open the PR.
+- [ ] T013 [US1] ARBORA-BUILTIN-R006 Deliver the infrastructure built-in agent: catalog entry, graph record and served prompt document in the existing built-in shapes.
+- [ ] T014 [US1] ARBORA-BUILTIN-R007 Deliver the training-loop binding: eval runs feed the engine optimisation job; the prompt revision lands through the catalog cut.
+- [ ] T015 [US1] ARBORA-BUILTIN-R008 Add the fitness-coach catalog entry, its prompt document and the two plan journeys. Bound to tests/builtin_agents/test_catalog.py::test_the_fitness_coach_is_a_catalog_entry_with_a_served_prompt.
+- [ ] T029 [P] [US4] ARBORA-BUILTIN-R010 Add the five capability classes to `ALLOWED_REQUIRES` and prove them.
+- [ ] T030 [P] [US4] ARBORA-BUILTIN-R011 Author the `incident-investigator` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T031 [P] [US4] ARBORA-BUILTIN-R012 Author the `research-loop` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T016 [P] [US4] ARBORA-BUILTIN-R013 Author the `market-strategist` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T017 [P] [US4] ARBORA-BUILTIN-R014 Author the `evolution-steward` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T018 [P] [US4] ARBORA-BUILTIN-R015 Author the `access-steward` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T019 [P] [US4] ARBORA-BUILTIN-R016 Author the `code-cartographer` catalog record and prompt document and prove its operations, sections and boundaries.
+- [ ] T020 [P] [US4] ARBORA-BUILTIN-R021 Fleet Ops agent: usage and health guardian.
+- [ ] T021 [P] [US4] ARBORA-BUILTIN-R022 Chief of Staff agent: one front door.
+- [ ] T022 [P] [US4] ARBORA-BUILTIN-R023 Forge agent: agent builder.
+- [ ] T023 [P] [US4] ARBORA-BUILTIN-R024 Context Steward agent: memory and privacy guard.
+- [ ] T024 [P] [US4] ARBORA-BUILTIN-R025 Rebuild Kit agent: config backup and restore.
+- [ ] T025 [P] [US4] ARBORA-BUILTIN-R026 Deal & Price Scout.
+- [ ] T026 [P] [US4] ARBORA-BUILTIN-R027 Radar agent: news and topic briefing.
+- [ ] T027 [P] [US4] ARBORA-BUILTIN-R028 Privacy Guardian.
+- [ ] T028 [P] [US4] ARBORA-BUILTIN-R029 Inbox & Message Triage.
+- [ ] T029 [P] [US4] ARBORA-BUILTIN-R030 Research Analyst.
+- [ ] T030 [P] [US4] ARBORA-BUILTIN-R031 Studio agent: visual, video, 3D and content.
+- [ ] T031 [P] [US4] ARBORA-BUILTIN-R032 Developer assistant.
+- [ ] T032 [P] [US4] ARBORA-BUILTIN-R033 Job Scout & Career Ops.
+- [ ] T033 [P] [US4] ARBORA-BUILTIN-R034 Legal, Claims & Benefits Counsel.
+- [ ] T034 [P] [US4] ARBORA-BUILTIN-R035 Money Sentinel.
+- [ ] T035 [P] [US4] ARBORA-BUILTIN-R036 Life Admin & Household.
+- [ ] T036 [P] [US4] ARBORA-BUILTIN-R037 Seller & Growth.
+- [ ] T037 [P] [US4] ARBORA-BUILTIN-R040 Health & Fitness Coach template.
+- [ ] T038 [P] [US4] ARBORA-BUILTIN-R041 Language Tutor template.
+- [ ] T039 [P] [US4] ARBORA-BUILTIN-R042 Math Tutor template.
+- [ ] T040 [P] [US4] ARBORA-BUILTIN-R043 Scripture Guide template.
+- [ ] T041 [P] [US4] ARBORA-BUILTIN-R044 Daily Devotional template.
+- [ ] T042 [P] [US4] ARBORA-BUILTIN-R045 Fishing Conditions Buddy template.
+- [ ] T043 [P] [US4] ARBORA-BUILTIN-R046 Game Night Host template.
+- [ ] T044 [P] [US4] ARBORA-BUILTIN-R047 Voice Clone Studio template.
+- [ ] T045 [P] [US4] ARBORA-BUILTIN-R048 Deepfake & Voice-Clone Defense template.
+- [ ] T046 [P] [US4] ARBORA-BUILTIN-R049 Media Wiki Keeper template.
+- [ ] T047 [P] [US4] ARBORA-BUILTIN-R050 Settlement & Payout Finder template.
+- [ ] T048 [P] [US4] ARBORA-BUILTIN-R051 Benefits Navigator template.
+- [ ] T049 [P] [US4] ARBORA-BUILTIN-R052 Auto Claim Helper template.
+- [ ] T050 [P] [US4] ARBORA-BUILTIN-R053 Bill Advocate template.
+- [ ] T051 [P] [US4] ARBORA-BUILTIN-R054 Civic & Utility Reporter template.
+- [ ] T052 [P] [US4] ARBORA-BUILTIN-R055 Family Meal Planner template.
+- [ ] T053 [P] [US4] ARBORA-BUILTIN-R056 Travel Concierge template.
+- [ ] T054 [P] [US4] ARBORA-BUILTIN-R057 Resume Builder template.
+- [ ] T055 [P] [US4] ARBORA-BUILTIN-R058 Small Business Bookkeeper template.
+- [ ] T056 [P] [US4] ARBORA-BUILTIN-R059 Devil's Advocate template.
+- [ ] T060 [P] [US4] ARBORA-BUILTIN-R017 Offer a built-in agent exactly when its capabilities have providers.
+- [ ] T061 [P] [US4] ARBORA-BUILTIN-R018 Specify the household planner.
+- [ ] T062 [P] [US4] ARBORA-BUILTIN-R019 Specify the compliance evidence agent.
+- [ ] T063 [P] [US4] ARBORA-BUILTIN-R020 Specify the formal-proof assistant.
+- [ ] T064 [P] [US4] ARBORA-BUILTIN-R070 Provide the marketplace capability.
+- [ ] T065 [P] [US4] ARBORA-BUILTIN-R071 Provide the maps capability.
+- [ ] T066 [P] [US4] ARBORA-BUILTIN-R072 Provide the image and video generation capabilities.
+- [ ] T067 [P] [US4] ARBORA-BUILTIN-R073 Provide the voice capability.
+- [ ] T068 [P] [US4] ARBORA-BUILTIN-R074 Restore the privacy guardian when a provider can file removal forms.
+- [ ] T069 [P] [US4] ARBORA-BUILTIN-R060 Infrastructure agent: one catalog row.
+- [ ] T070 [P] [US4] ARBORA-BUILTIN-R028 Restore the `privacy-guardian` agent when its providers exist.
+- [ ] T071 [P] [US4] ARBORA-BUILTIN-R031 Restore the `studio` agent when its providers exist.
+- [ ] T072 [P] [US4] ARBORA-BUILTIN-R037 Restore the `seller-growth` agent when its providers exist.
+- [ ] T9111 [US1] ARBORA-BUILTIN-R017.1 Store who retired a built-in entry and give the registrar one transition function. Size: S, 1 PR, 3 hours.

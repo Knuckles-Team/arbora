@@ -17,6 +17,7 @@ from arbora.api.ops import capacity_questions
 from arbora.api.ops.question_round import Q32_ONE
 from arbora.api.ops.registry_factory import get_registry
 from arbora.core.settings import RuntimeConfig
+from tests.api._engine_double import patch_engine_send
 from tests.api._lane_double import EngineDouble, context
 
 
@@ -191,40 +192,33 @@ async def test_index_grant_is_the_host_grant_clamped_to_the_engine_knob(
     config = RuntimeConfig()
     config.resource_grants_max_working_bytes = 8_000
 
-    async def knob() -> int:
-        return 5_000
+    def grant_with(rows: list[dict[str, Any]]) -> Any:
+        client = EngineDouble(
+            Introspect=lambda _params: {"rows": rows, "next_cursor": None}
+        )
+        return context(client, monkeypatch, services={"config": config})
 
-    bound = SimpleNamespace(services={"config": config, "index_knob_reader": knob})
-    assert await service.resource_grant_bytes(bound) == 5_000
-    large = SimpleNamespace(
-        services={"config": config, "index_knob_reader": _constant(9_000)}
+    knob = service.INDEX_KNOB
+    assert (
+        await service.resource_grant_bytes(grant_with([{"key": knob, "value": 5_000}]))
+        == 5_000
     )
-    assert await service.resource_grant_bytes(large) == 8_000
-    unread = SimpleNamespace(services={"config": config})
-    assert await service.resource_grant_bytes(unread) == 8_000
-
-
-def _constant(value: int) -> Any:
-    async def read() -> int:
-        return value
-
-    return read
+    assert (
+        await service.resource_grant_bytes(grant_with([{"key": knob, "value": 9_000}]))
+        == 8_000
+    )
+    assert await service.resource_grant_bytes(grant_with([])) == 8_000
 
 
 def _engine_pages(monkeypatch: pytest.MonkeyPatch, pages: list[dict[str, Any]]) -> list:
     """Serve ``Introspect`` pages as the engine and record each request."""
-    from arbora.api.ops import engine_calls as _engine
-    from arbora.pin_lag import medulla as pin
-
     seen: list[tuple[str, dict[str, Any]]] = []
 
     async def send(context: Any, method: str, params: dict[str, Any], **_: Any) -> Any:
         seen.append((method, dict(params)))
         return pages[len(seen) - 1]
 
-    monkeypatch.setattr(_engine, "engine_send", send)
-    monkeypatch.setattr(pin, "require_methods", lambda *names: None)
-    monkeypatch.setattr(pin, "require_enum_member", lambda model, value: None)
+    patch_engine_send(monkeypatch, send)
     return seen
 
 
@@ -263,31 +257,6 @@ async def test_a_knob_above_the_host_grant_leaves_the_host_grant(
         monkeypatch,
         [{"rows": [{"key": service.INDEX_KNOB, "value": 1_073_741_824}]}],
     )
-    assert (
-        await service.resource_grant_bytes(SimpleNamespace(services={"config": config}))
-        == 8_000
-    )
-
-
-@pytest.mark.spec("ARBORA-CAPACITY-R753")
-async def test_a_pinned_engine_without_the_knobs_section_leaves_the_host_grant(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.api.ops import engine_calls as _engine
-    from arbora.pin_lag import medulla as pin
-    from arbora.pin_lag.unavailable import PinLagUnavailable
-
-    def lacking(model: str, value: str) -> None:
-        raise PinLagUnavailable(f"{model}.{value}")
-
-    async def never(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("no engine call may be made without the section")
-
-    config = RuntimeConfig()
-    config.resource_grants_max_working_bytes = 8_000
-    monkeypatch.setattr(pin, "require_methods", lambda *names: None)
-    monkeypatch.setattr(pin, "require_enum_member", lacking)
-    monkeypatch.setattr(_engine, "engine_send", never)
     assert (
         await service.resource_grant_bytes(SimpleNamespace(services={"config": config}))
         == 8_000

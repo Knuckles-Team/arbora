@@ -1,0 +1,248 @@
+{
+ "schema": "usecase-catalogue/2",
+ "systems": {
+  "ticket-mcp": {
+   "name": "Tickets",
+   "what": "tickets"
+  },
+  "code-mcp": {
+   "name": "Code",
+   "what": "projects"
+  }
+ },
+ "use_cases": [
+  {
+   "id": "native-check",
+   "title": "Did the ingest land",
+   "question": "Did the ingest land?",
+   "availability": "works_today",
+   "connectors": [],
+   "agents": [
+    "arbora/prompts/builtin-fleet-ops"
+   ],
+   "steps": [
+    {
+     "id": "runs",
+     "kind": "reason",
+     "label": "runs",
+     "after": []
+    },
+    {
+     "id": "proof",
+     "kind": "reason",
+     "label": "proof",
+     "after": []
+    },
+    {
+     "id": "verdict",
+     "kind": "reason",
+     "label": "verdict",
+     "after": [
+      "runs",
+      "proof"
+     ]
+    }
+   ],
+   "approvals": [],
+   "answer": {
+    "intro": "Answer of native-check.",
+    "statements": [
+     {
+      "text": "The runs proved it.",
+      "from": [
+       "runs",
+       "verdict"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "ticket-to-code",
+   "title": "Which project does this ticket touch",
+   "question": "Which project does this ticket touch?",
+   "availability": "works_today",
+   "connectors": [
+    {
+     "id": "ticket-mcp",
+     "min_version": "1.0.0"
+    },
+    {
+     "id": "code-mcp",
+     "min_version": "1.0.0"
+    }
+   ],
+   "agents": [
+    "ticket-mcp/prompts/responder",
+    "arbora/prompts/builtin-code-cartographer"
+   ],
+   "steps": [
+    {
+     "id": "which",
+     "kind": "input",
+     "label": "which",
+     "after": [],
+     "source": {
+      "from": "person",
+      "ref": "the ticket number"
+     }
+    },
+    {
+     "id": "ticket",
+     "kind": "read",
+     "label": "ticket",
+     "after": [
+      "which"
+     ],
+     "connector": "ticket-mcp",
+     "tool": "get_ticket",
+     "agent": "ticket-mcp/prompts/responder"
+    },
+    {
+     "id": "projects",
+     "kind": "read",
+     "label": "projects",
+     "after": [],
+     "connector": "code-mcp",
+     "tool": "list_projects"
+    },
+    {
+     "id": "match",
+     "kind": "reason",
+     "label": "match",
+     "after": [
+      "ticket",
+      "projects"
+     ]
+    },
+    {
+     "id": "link",
+     "kind": "act",
+     "label": "link",
+     "after": [
+      "match"
+     ],
+     "connector": "code-mcp",
+     "tool": "link_project"
+    },
+    {
+     "id": "report",
+     "kind": "reason",
+     "label": "report",
+     "after": [
+      "link"
+     ]
+    }
+   ],
+   "approvals": [
+    {
+     "step": "link",
+     "label": "Link the project",
+     "who": "the person who asked",
+     "rules": [
+      {
+       "quote": "preview first"
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "intro": "Answer of ticket-to-code.",
+    "statements": [
+     {
+      "text": "One project matches.",
+      "from": [
+       "ticket",
+       "projects",
+       "match"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "needs-new-code",
+   "title": "Which pipelines are red",
+   "question": "Which pipelines are red?",
+   "availability": "next_release",
+   "connectors": [
+    {
+     "id": "code-mcp",
+     "min_version": "2.0.0"
+    }
+   ],
+   "agents": [
+    "arbora/prompts/builtin-fleet-ops"
+   ],
+   "steps": [
+    {
+     "id": "pipes",
+     "kind": "read",
+     "label": "pipes",
+     "after": [],
+     "connector": "code-mcp",
+     "tool": "list_pipelines"
+    },
+    {
+     "id": "red",
+     "kind": "reason",
+     "label": "red",
+     "after": [
+      "pipes"
+     ]
+    }
+   ],
+   "approvals": [],
+   "answer": {
+    "intro": "Answer of needs-new-code.",
+    "statements": []
+   }
+  },
+  {
+   "id": "not-built",
+   "title": "A thing nobody built",
+   "question": "A thing nobody built?",
+   "availability": "planned",
+   "connectors": [],
+   "agents": [
+    "arbora/prompts/builtin-fleet-ops"
+   ],
+   "steps": [
+    {
+     "id": "x",
+     "kind": "reason",
+     "label": "x",
+     "after": []
+    }
+   ],
+   "approvals": [],
+   "answer": {
+    "intro": "Answer of not-built.",
+    "statements": []
+   }
+  },
+  {
+   "id": "needs-an-unoffered-agent",
+   "title": "Make a clip",
+   "question": "Make a clip?",
+   "availability": "works_today",
+   "connectors": [],
+   "agents": [
+    "arbora/prompts/builtin-forge"
+   ],
+   "steps": [
+    {
+     "id": "clip",
+     "kind": "reason",
+     "label": "clip",
+     "after": []
+    }
+   ],
+   "approvals": [],
+   "answer": {
+    "intro": "Answer of needs-an-unoffered-agent.",
+    "statements": []
+   }
+  }
+ ]
+}

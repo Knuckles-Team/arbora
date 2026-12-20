@@ -272,6 +272,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T111 ARBORA-IDENTITY-R026 Hosted sessions are attributed to a client and segmented by principal (rollup).
 - [ ] T112 ARBORA-IDENTITY-R026.1 Client session record.
 - [ ] T113 ARBORA-IDENTITY-R026.2 Record at session open.
+- [ ] T197 [US1] ARBORA-IDENTITY-R026.9 First boot claims the engine identity store and provisions the agent runners. Bound to tests/skills/test_first_boot_identity_claim.py. Size: S, 1 PR, 1 hour.
 - [ ] T114 ARBORA-IDENTITY-R026.3 Runs carry the session id.
 - [ ] T115 ARBORA-IDENTITY-R026.4 Audit event per run.
 - [ ] T116 ARBORA-IDENTITY-R026.5 Caller-scoped client listing.
@@ -356,3 +357,6 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T191 [US1] ARBORA-IDENTITY-R030.3.1 Publish protected-resource metadata for the operation API
 - [x] T192 [US1] ARBORA-IDENTITY-R004.1 Remove the exposure-acknowledgment escape; refuse every non-loopback bind with `test_bootstrap_has_no_exposure_acknowledgment_escape`.
 - [x] T193 [US1] ARBORA-IDENTITY-R029.4 Pass the caller's `session_ref` into the run lease at run start with `test_run_lease_carries_the_caller_session_ref`.
+- [ ] T194 [US1] ARBORA-IDENTITY-R654 Rewrite the ownership operations against the engine's recorded ownership fact. Size: S, 1 PR, 4 hours.
+- [ ] T195 [US1] ARBORA-IDENTITY-R005.2 Run the account ceremonies against the engine. Size: S, 1 PR, 4 hours.
+- [ ] T196 [US1] ARBORA-IDENTITY-R652 Serve the graph ownership plan and apply operations. Size: S, 1 PR, 4 hours.

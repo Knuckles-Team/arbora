@@ -3,9 +3,10 @@
 ARBORA-MCP-RESOURCES-001 (R001.1): arbora does not maintain a second,
 process-local durability store for MCP tools/prompts/resources/resource
 templates. It only claims publication once medulla hands back a
-``ReconciliationReceipt`` acknowledging the exact candidate generation and
-digest for all four families. Until that receipt exists, is stale, or does
-not match the candidate, the gate returns the typed ``reingestion-unreconciled``
+``ReconciliationReceipt`` for the tenant that acknowledges all four families.
+The engine owns the receipt's generation and digest: arbora never recomputes a
+canonical form of its own to compare them against. Until that receipt exists,
+is stale, or is not the tenant's complete acknowledgement, the gate returns the typed ``reingestion-unreconciled``
 result documented in ``docs/status.md`` / ``docs/fleet.md`` — arbora never
 claims convergence it cannot prove.
 
@@ -76,17 +77,16 @@ def gate_mcp_resource_publication(
     receipt: ReconciliationReceipt | None,
     *,
     tenant_id: str,
-    expected_generation: int,
-    expected_digest: str,
     now_ms: int,
     max_age_ms: int,
 ) -> PublicationGateResult:
     """Decide whether arbora may claim publication of a candidate generation.
 
-    Returns a ``reconciled`` result only when a receipt exists, matches the
-    candidate's exact tenant, ``catalog_generation``, and ``snapshot_digest``,
-    acknowledges every family in ``MCP_RESOURCE_FAMILIES``, and is not older
-    than ``max_age_ms``. Any other case returns the typed
+    Returns a ``reconciled`` result only when a receipt exists for the exact
+    tenant, carries the engine's generation and digest, acknowledges every family
+    in ``MCP_RESOURCE_FAMILIES``, and is not older than ``max_age_ms``. The
+    receipt's generation and digest are the engine's own fold over its catalog
+    rows; they are reported, never compared with an arbora-side digest. Any other case returns the typed
     ``reingestion-unreconciled`` result with a stable ``reason`` instead of
     raising, so a caller can report it without claiming convergence.
     """
@@ -95,8 +95,8 @@ def gate_mcp_resource_publication(
 
     if (
         receipt.tenant_id != tenant_id
-        or receipt.catalog_generation != expected_generation
-        or receipt.snapshot_digest != expected_digest
+        or receipt.catalog_generation < 0
+        or not receipt.snapshot_digest
         or receipt.acknowledged_families != MCP_RESOURCE_FAMILIES
     ):
         return _unreconciled("invalid", receipt)
@@ -143,8 +143,6 @@ def require_reconciled_for_swap(
     receipt: ReconciliationReceipt | None,
     *,
     tenant_id: str,
-    expected_generation: int,
-    expected_digest: str,
     now_ms: int,
     max_age_ms: int,
 ) -> ReconciliationReceipt:
@@ -156,8 +154,6 @@ def require_reconciled_for_swap(
     result = gate_mcp_resource_publication(
         receipt,
         tenant_id=tenant_id,
-        expected_generation=expected_generation,
-        expected_digest=expected_digest,
         now_ms=now_ms,
         max_age_ms=max_age_ms,
     )

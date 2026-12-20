@@ -105,9 +105,11 @@ def registered_connectors(
     group, raises :class:`FleetCoverageError` (the gate fails closed)."""
     import yaml
 
-    from arbora.core.settings import platform_config_file
+    if path is None:
+        from arbora.core.settings import platform_config_file
 
-    target = path or platform_config_file("workspace.yml")
+        path = platform_config_file("workspace.yml")
+    target = path
     try:
         raw = target.read_text(encoding="utf-8")
     except OSError as exc:

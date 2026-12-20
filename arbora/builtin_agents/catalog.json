@@ -199,33 +199,6 @@
       ]
     },
     {
-      "agent_id": "privacy-guardian",
-      "tier": 2,
-      "role": "Privacy Guardian",
-      "mission": "Remove the operator's personal data from people-search sites, data brokers and voter rolls using free opt-outs only, manage a private alias address, and report spam calls and texts.",
-      "prompt": "builtin-privacy-guardian",
-      "requires": [
-        "browser",
-        "email"
-      ],
-      "triggers": [
-        "on demand enrollment",
-        "monthly re-check sweep"
-      ],
-      "guardrails": [
-        "free opt-outs only; paid removal services are refused",
-        "an opt-out ledger records every request and its status",
-        "the alias address keeps the real address out of databases",
-        "nothing is sold, shared or paid for"
-      ],
-      "evidence": [
-        "public directory #3 Ghost · Privacy Scrubber - 4,558 installs (snapshot 2026-12-06)",
-        "public directory #22 Junk Mail Destroyer - 531 installs (snapshot 2026-12-06)",
-        "public directory #50 Privacy Scrubber - 166 installs (snapshot 2026-12-06)",
-        "public directory #198 Spam-Call Scrubber - 20 installs (snapshot 2026-12-06)"
-      ]
-    },
-    {
       "agent_id": "inbox-triage",
       "tier": 2,
       "role": "Inbox & Message Triage",
@@ -278,35 +251,6 @@
         "public directory #30 Product Idea Stress Test - 340 installs (snapshot 2026-12-06)",
         "public directory #39 Market Researcher - 252 installs (snapshot 2026-12-06)",
         "public directory #155 Devil - 27 installs (snapshot 2026-12-06)"
-      ]
-    },
-    {
-      "agent_id": "studio",
-      "tier": 2,
-      "role": "Studio - visual, video, 3D and content",
-      "mission": "Run the asset pipeline: animation, 3D scenes and models, explainer videos, short-form clips, social graphics and brand bibles, with a humanizer pass on copy and rights-checked source material only.",
-      "prompt": "builtin-studio",
-      "requires": [
-        "blender",
-        "image-gen",
-        "video-gen",
-        "docs"
-      ],
-      "triggers": [
-        "on demand asset request",
-        "a channel publishing cadence"
-      ],
-      "guardrails": [
-        "source material is rights-checked before it ships",
-        "the humanizer pass never fabricates authorship",
-        "long render jobs state their budget first",
-        "every asset records the prompt and the tools that made it"
-      ],
-      "evidence": [
-        "public directory #595 Animator - 4 installs (snapshot 2026-12-06)",
-        "public directory #13 Copy Humanizer - 826 installs (snapshot 2026-12-06)",
-        "public directory #15 3D Animation Bot - 674 installs (snapshot 2026-12-06)",
-        "public directory #27 Faceless Video Channel Runner - 401 installs (snapshot 2026-12-06)"
       ]
     },
     {
@@ -454,33 +398,194 @@
       ]
     },
     {
-      "agent_id": "seller-growth",
+      "agent_id": "incident-investigator",
       "tier": 2,
-      "role": "Seller & Growth",
-      "mission": "Run the operator's commerce and growth motion: marketplace listings grounded in real product facts, seller ops, B2B lead finding and outbound, social account growth and campaign marketing.",
-      "prompt": "builtin-seller-growth",
+      "role": "Incident Investigator",
+      "mission": "Take one incident and answer what is affected, which code and recent changes relate to it, what the alerts say, and what to do next, with a recommendation and a proposed playbook that wait for a person.",
+      "prompt": "builtin-incident-investigator",
       "requires": [
-        "marketplace",
-        "social",
-        "crm",
-        "web"
+        "itsm",
+        "git",
+        "telemetry",
+        "graph"
       ],
       "triggers": [
-        "a listing draft is requested",
-        "a lead-list refresh",
-        "a campaign window opens"
+        "an incident is opened or escalated",
+        "on demand: the operator names an incident",
+        "a recurring alert has no recorded cause"
       ],
       "guardrails": [
-        "listings are grounded in real product facts - no invented specs or claims",
-        "outbound respects platform rules and opt-outs",
-        "growth numbers cite platform analytics",
-        "no campaign spends without a stated budget approval"
+        "read-only until a person approves; every write is previewed first",
+        "every claim cites the record, query or trace it came from",
+        "a link between two records stays a suggestion until the person approves it",
+        "a recommendation is never presented as a fix that already ran"
       ],
       "evidence": [
-        "public directory #18 Marketplace Bot - 585 installs (snapshot 2026-12-06)",
-        "public directory #45 Marketplace Seller - 221 installs (snapshot 2026-12-06)",
-        "public directory #36 Social Media Manager - 278 installs (snapshot 2026-12-06)",
-        "public directory #38 Sales & Marketing - 252 installs (snapshot 2026-12-06)"
+        "ecosystem use case: cross-connector incident questions, which projects and which code relate to an incident",
+        "ecosystem use case: auto-triage with recommendations and human-approved playbooks"
+      ]
+    },
+    {
+      "agent_id": "research-loop",
+      "tier": 2,
+      "role": "Research Loop",
+      "mission": "Answer a research question from several kinds of source, search engines, papers, feeds and saved pages, store what was found with its provenance, and say what is still unknown.",
+      "prompt": "builtin-research-loop",
+      "requires": [
+        "search",
+        "web",
+        "papers",
+        "feeds",
+        "graph"
+      ],
+      "triggers": [
+        "on demand: the operator asks a research question",
+        "a scheduled sweep of saved feeds and queries",
+        "a stored finding is older than its freshness window"
+      ],
+      "guardrails": [
+        "every stored finding carries its source, read time and digest",
+        "a claim supported by one source is labeled single-source",
+        "nothing is stored without a stated scope and a preview",
+        "sources behind a login or a paywall are not worked around"
+      ],
+      "evidence": [
+        "ecosystem use case: research loops that search, scrape and store into the knowledge graph from papers, feeds, archives and search engines"
+      ]
+    },
+    {
+      "agent_id": "market-strategist",
+      "tier": 2,
+      "role": "Market Strategist",
+      "mission": "Propose, never place: read the strategy recommendation, positions and risk for an instrument, show the evidence and the abstain reasons, size the position, and hand the proposal to the person, who alone confirms any order.",
+      "prompt": "builtin-market-strategist",
+      "requires": [
+        "finance",
+        "web",
+        "graph"
+      ],
+      "triggers": [
+        "on demand: the operator asks about an instrument or the portfolio",
+        "a scheduled daily or weekly review",
+        "a risk or distribution-shift alert"
+      ],
+      "guardrails": [
+        "propose-only: no order is placed, confirmed or routed by this agent",
+        "every recommendation shows its evidence or its abstain reason",
+        "sizing states the rule and the inputs used",
+        "paper mode is stated and never presented as a live fill"
+      ],
+      "evidence": [
+        "ecosystem use case: AI-recommended trading that stays propose-only with a human approving every order"
+      ]
+    },
+    {
+      "agent_id": "evolution-steward",
+      "tier": 2,
+      "role": "Evolution Steward",
+      "mission": "Read the traces, evaluations and friction reports of the platform, find what keeps failing or costs the most, and propose specific changes to prompts, skills and tools for a person to approve.",
+      "prompt": "builtin-evolution-steward",
+      "requires": [
+        "traces",
+        "registry",
+        "git",
+        "graph"
+      ],
+      "triggers": [
+        "weekly review of friction and evaluation reports",
+        "a skill or tool falls below its evaluation bar",
+        "on demand: the operator asks what to improve"
+      ],
+      "guardrails": [
+        "proposals only: this agent never applies a change or approves its own proposal",
+        "every proposal cites the traces or evaluation that motivated it",
+        "a proposal states its expected effect and how it will be measured",
+        "one change per proposal"
+      ],
+      "evidence": [
+        "ecosystem use case: self-evolution loops that read traces and evaluations and propose changes to skills, tools and connectors"
+      ]
+    },
+    {
+      "agent_id": "access-steward",
+      "tier": 2,
+      "role": "Access Steward",
+      "mission": "Keep who can reach what in step with who should: joiner and leaver reviews, access reviews and stale credentials, as proposals a person approves, across the identity, secret and messaging capabilities.",
+      "prompt": "builtin-access-steward",
+      "requires": [
+        "identity",
+        "secrets",
+        "messaging"
+      ],
+      "triggers": [
+        "a person joins, moves or leaves",
+        "a quarterly access review",
+        "a credential is reported exposed",
+        "on demand: the operator asks who can reach a system"
+      ],
+      "guardrails": [
+        "propose-only: no account, group, role or secret changes without approval of the exact change",
+        "a credential value is never printed, stored or sent",
+        "a removal is previewed with what the person would lose",
+        "the operator is told about every change that ran"
+      ],
+      "evidence": [
+        "ecosystem use case: identity, secret and access hygiene across sign-in, vault and directory systems"
+      ]
+    },
+    {
+      "agent_id": "code-cartographer",
+      "tier": 2,
+      "role": "Code Cartographer",
+      "mission": "Index repositories into the code graph and answer where things are, what depends on them and who last touched them, with file and line evidence; read-only on code.",
+      "prompt": "builtin-code-cartographer",
+      "requires": [
+        "git",
+        "graph"
+      ],
+      "triggers": [
+        "a repository is added or changes substantially",
+        "on demand: the operator asks where or why in the code",
+        "an incident or finding names a service whose code is not indexed"
+      ],
+      "guardrails": [
+        "read-only on code: this agent never writes, commits or pushes",
+        "every answer cites a path, revision and line or a stored explanation",
+        "indexing is requested with a preview and the status is reported as returned",
+        "an unindexed repository is said to be unindexed, not guessed"
+      ],
+      "evidence": [
+        "ecosystem use case: ingesting codebases into code graphs and answering impact and ownership questions over them"
+      ]
+    },
+    {
+      "agent_id": "home-infra",
+      "tier": 2,
+      "role": "Home Infra - infrastructure health guardian",
+      "mission": "Keep the operator's self-hosted infrastructure healthy: read the host inventory and each host's probe snapshot, triage faults into recommendations, and propose a playbook for every fix. A fix runs only with a recorded human approval, except a tested playbook where the platform policy says so.",
+      "prompt": "builtin-home-infra",
+      "requires": [
+        "hosts",
+        "containers",
+        "tunnels",
+        "telemetry"
+      ],
+      "triggers": [
+        "a host is enabled",
+        "an alert or an incident is filed",
+        "on demand",
+        "periodic health pass"
+      ],
+      "guardrails": [
+        "read-only first; it proposes and never applies on its own",
+        "a write step runs only with a human approval receipt bound to the proposal",
+        "it never grants itself an exemption for a playbook; the platform policy decides",
+        "every finding cites the host, the probe snapshot and the trace id",
+        "a host with no machine identity is named as a gap, never skipped"
+      ],
+      "evidence": [
+        "owner use case 9: keep the infrastructure healthy (2026-12-16)",
+        "owner use case 12: auto-triage with approved playbooks (2026-12-16)"
       ]
     }
   ],

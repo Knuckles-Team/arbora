@@ -194,3 +194,32 @@ def test_each_view_text_parses_with_the_engine_grammar_and_returns_the_expected_
         "MEDULLA-FEDERATED-QUERY-R734",
         "MEDULLA-FEDERATED-QUERY-R735",
     }
+
+
+class _ClientBuildsRequest(RecordingClient):
+    """A client that builds the request body as the real engine client does."""
+
+    async def _send(
+        self, method: str, params: Any, graph: str, *, idempotency_key: Any = None
+    ) -> Any:
+        from medulla.client import _engine_method_body
+
+        _engine_method_body(method, params)
+        return {}
+
+
+@pytest.mark.spec("ARBORA-OPS-R904.1")
+def test_a_request_the_engine_client_cannot_build_is_invalid_argument() -> None:
+    """A params object that does not decode names its field and never answers INTERNAL."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    with pytest.raises(OperationRefused) as raised:
+        asyncio.run(
+            dispatch_eg_method(
+                EgMethod(service="ExplainFact", op="ExplainFact"),
+                {"request": {"fact": "x"}},
+                context(_ClientBuildsRequest()),
+            )
+        )
+    assert raised.value.code == "INVALID_ARGUMENT"
+    assert raised.value.details == {"field": "fact", "reason": "request_invalid"}

@@ -21,6 +21,7 @@ Publication is process lifecycle only. A request reads the published pin
 from __future__ import annotations
 
 import asyncio
+import functools
 import importlib
 import json
 import logging
@@ -28,12 +29,15 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
+from arbora.access.shipped_publications import TASK_PLAN_PUBLISH_KIND
+from arbora.observability.boot_phases import boot_phase
+
 logger = logging.getLogger(__name__)
 
 COMPONENT_ID = "arbora.agents.plan_run.feature_schema"
 KIND = "feature_schema"
 COMPONENT_VERSION = "1.0.0"
-PURPOSE_ID = "agent_library.task_plan_schema_publish"
+PURPOSE_ID = TASK_PLAN_PUBLISH_KIND
 EXPORT_NAME = "TASK_PLAN_FEATURE_SCHEMA"
 #: Where the engine exports the schema, searched in order. Confirm the exact
 #: module when medulla 2.27.5 publishes, then keep only that path.
@@ -193,7 +197,9 @@ def publication(
 
 
 def idempotency_key(pin: Mapping[str, Any], tenant: str) -> str:
-    return f"task-plan-schema:{tenant}:{pin['content_digest']}"
+    # Schemas that share one body digest (the ranking questions) are different
+    # mutations, so the key names the component as well as the digest.
+    return f"task-plan-schema:{tenant}:{pin['component_id']}:{pin['content_digest']}"
 
 
 class TaskPlanSchemaPins:
@@ -253,7 +259,8 @@ async def publish_at_startup(
         published[tenant] = False
         for attempt in range(1, attempts + 1):
             try:
-                await pins.publish_for(tenant, publish)
+                with boot_phase("task_plan_schema_publish", tenant=tenant):
+                    await pins.publish_for(tenant, publish)
             except Exception as exc:  # logged; the op stays UNAVAILABLE
                 if attempt == attempts:
                     logger.error(
@@ -282,6 +289,11 @@ async def publish_at_startup(
     return published
 
 
+#: The closed causes a refusal names when the task-plan schema pin is not in force.
+CAUSE_UNVERIFIED = "task_plan_schema_unverified"
+CAUSE_UNPUBLISHED = "task_plan_schema_unpublished"
+
+
 def published_pin(pins: TaskPlanSchemaPins | None, tenant: str) -> dict[str, Any]:
     """The caller tenant's published pin; read-only, never publishes.
 
@@ -292,13 +304,20 @@ def published_pin(pins: TaskPlanSchemaPins | None, tenant: str) -> dict[str, Any
 
     if pins is None:
         raise OperationRefused(
-            "UNAVAILABLE", {"reason": "no verified task-plan schema pin"}
+            "UNAVAILABLE",
+            {
+                "reason": "no verified task-plan schema pin",
+                "cause": CAUSE_UNVERIFIED,
+            },
         )
     pin = pins.pin_for(tenant)
     if pin is None:
         raise OperationRefused(
             "UNAVAILABLE",
-            {"reason": "the task-plan schema is not yet published for this tenant"},
+            {
+                "reason": "the task-plan schema is not yet published for this tenant",
+                "cause": CAUSE_UNPUBLISHED,
+            },
         )
     return pin
 
@@ -369,9 +388,8 @@ def catalog_rank_pins(
 ) -> dict[str, TaskPlanSchemaPins]:
     """One pin publisher per ranking question, from the engine's exported schemas.
 
-    PIN-LAG: the pinned engine release exports no ``CATALOG_RANK_FEATURE_SCHEMAS``
-    (``MEDULLA-DECISION-ENGINE-R829.4``); with none installed the result is empty,
-    nothing is published and ``find`` answers the floor. Delete the lag with the re-pin.
+    The engine exports ``CATALOG_RANK_FEATURE_SCHEMAS`` (``MEDULLA-DECISION-ENGINE-R829.4``);
+    a module that exports none contributes no pin.
     """
     return _export_pins(RANK_EXPORT_NAME, modules, stat)
 
@@ -393,9 +411,8 @@ def process_schema_pins(
     ``decide.schema.process.decision_table_eval`` itself (coordinator decision): the
     host publishes the engine's exported bodies once per tenant, as it does the
     catalog ranking schemas, and the control-step decision port pins each digest.
-    PIN-LAG: the pinned engine client exports no ``PROCESS_CONTROL_FEATURE_SCHEMAS``;
-    with none installed the result is empty, nothing is published and every control
-    step refuses ``decide_request_incomplete``. Delete the lag with the re-pin.
+    The engine client exports ``PROCESS_CONTROL_FEATURE_SCHEMAS``; with none exported
+    nothing is published and every control step refuses ``decide_request_incomplete``.
     """
     return _export_pins(PROCESS_EXPORT_NAME, modules, stat, PROCESS_QUESTION_IDS)
 
@@ -421,6 +438,57 @@ async def publish_all(
     if pins is not None:
         done.update(await publish_at_startup(pins, publish, tenants))
     return done
+
+
+def shipped_publication_digests() -> dict[str, str]:
+    """``component id -> content digest`` of every schema Arbora ships and publishes.
+
+    These are the installed engine's exports whose body hashes to its own digest:
+    the task-plan schema, the ranking schemas and the control-step schemas. The
+    action policy runs a publication unattended only at one of these digests.
+    """
+    digests: dict[str, str] = {}
+    try:
+        pin = generate_pin()
+    except Exception:
+        logger.warning("task-plan schema pin unreadable", exc_info=True)
+        pin = {"available": False}
+    if pin.get("available"):
+        digests[str(pin["component_id"])] = str(pin["content_digest"])
+    for published in (*catalog_rank_pins().values(), *process_schema_pins().values()):
+        digests[str(published.pin["component_id"])] = str(
+            published.pin["content_digest"]
+        )
+    return digests
+
+
+@functools.cache
+def _shipped_ids() -> frozenset[str]:
+    """The component ids of the schemas the installed engine exports.
+
+    The engine's exports do not change while the process runs. A read that found
+    none raises, so it is never remembered.
+    """
+    found = frozenset(shipped_publication_digests())
+    if not found:
+        raise LookupError("the installed engine exports no schema")
+    return found
+
+
+def is_shipped_target(target: Any) -> bool:
+    """Whether ``target`` is the component id of a schema Arbora ships and publishes."""
+    try:
+        return isinstance(target, str) and target in _shipped_ids()
+    except LookupError:
+        return False
+
+
+def is_shipped_schema(request: Any) -> bool:
+    """Whether ``request`` publishes a schema at the digest Arbora ships for its target."""
+    digest = request.params.get("content_digest")
+    return isinstance(digest, str) and (
+        shipped_publication_digests().get(request.target) == digest
+    )
 
 
 def startup_pins() -> TaskPlanSchemaPins | None:
@@ -504,6 +572,8 @@ def engine_publish(
 
 
 __all__ = [
+    "CAUSE_UNPUBLISHED",
+    "CAUSE_UNVERIFIED",
     "COMPONENT_ID",
     "EXPORT_MODULES",
     "EXPORT_NAME",
@@ -513,11 +583,13 @@ __all__ = [
     "engine_publish",
     "generate_pin",
     "idempotency_key",
+    "is_shipped_schema",
     "installed_export",
     "pin_bytes",
     "publication",
     "publish_at_startup",
     "published_pin",
+    "shipped_publication_digests",
     "startup_pins",
     "verify",
 ]

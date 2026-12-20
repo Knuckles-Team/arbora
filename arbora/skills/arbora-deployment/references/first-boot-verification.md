@@ -22,6 +22,38 @@ graph, and an agent can reach the same backend over MCP.
 - [ ] sign in through each enabled IdP; sign out signs the session out of
       arbora.
 
+## 2a. Engine identity store and agent runs
+
+- [ ] The tenant's engine identity store is claimed once per tenant graph: an
+      operator runs `config initialize` (local mode). Until then every A2A
+      message answers `DELEGATION_UNAVAILABLE` with the reason
+      `IDENTITY_NOT_INITIALIZED`.
+- [ ] Each identity-provider subject that may run an agent is an engine user.
+      The engine assigns the user's principal id (`usr:<id>`) at the first
+      federated sign-in, and the caller cannot choose it. Arbora asks the
+      identity broker for it with `external_login` once per verified token, so
+      a linked subject always answers the same id; it keeps the id in memory
+      for the token's lifetime and never persists it.
+      `external_login` is sent under the one identity broker: mint a service
+      principal distinct from the process identity that holds exactly
+      `identity:authenticate`, and name its secret reference in
+      `IDENTITY_BROKER_TOKEN_REF`. Arbora refuses to boot when the broker is
+      the process principal or holds any other scope.
+      The id is the provider's registry id (`AUTH_IDP_ID`, default
+      `primary-oidc`), never the issuer: run `arbora-identity register-idp
+      --issuer <issuer> --map <claim>=<value>=role:<id>` after `claim` and
+      `rotate`, then `link-claim` and `transition --to external`. Until the
+      store is external, `external_login` always fails.
+      Never assume it equals the subject: a run's delegation names that id,
+      and a subject the engine does not know (just-in-time policy Deny) is
+      refused `PRINCIPAL_UNKNOWN`.
+- [ ] An A2A `message/send` by a provisioned person answers a task, not
+      `DELEGATION_UNAVAILABLE`.
+- [ ] Each automated caller that no person watches, such as a monitoring
+      webhook, has one row in `standing_authorizations.json` naming its one
+      operation and its exact principal. No row grants a destructive, admin or
+      money operation or a wildcard.
+
 ## 3. Browser sign-in path
 
 Drive a real browser session (a headless browser is fine) — never only a
@@ -40,8 +72,8 @@ service token:
 - [ ] An MCP client completes `initialize` and `tools/list` over the API
       hostname with a real credential; the intent tools `ask`, `find`, `write`,
       `act`, `manage` and `why` are listed.
-- [ ] `find(action="tools")` returns fleet items for a caller holding
-      `mcp:discover`; one read-only `act(action="fleet.call")` succeeds for a caller holding
+- [ ] `find(intent="<connector> tools")` returns fleet items for a caller holding
+      `mcp:discover`; one read-only `act(op="fleet.call")` succeeds for a caller holding
       `mcp:delegate`; a caller without them is refused.
 - [ ] The same read through the HTTP API returns the same result (surfaces
       agree).

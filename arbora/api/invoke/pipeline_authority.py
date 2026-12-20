@@ -23,6 +23,7 @@ from arbora.api.invoke.steps import (
     authenticate,
     principal_rule,
     require_scopes,
+    require_tool_allowed,
 )
 from arbora.api.registry import (
     AuditClass,
@@ -34,6 +35,7 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import params_digest
 from arbora.security.operation_result import OpError, OpResult
+from arbora.security.run_tool_subset import run_tool_subset
 
 _logger = logging.getLogger(__name__)
 
@@ -134,8 +136,31 @@ async def _effect_plan(
         return await _issue_plan(op, binding, params, services)
     if op.confirm == Confirm.CONSOLE and not _console_ready(caller, surface):
         return OpError("PRINCIPAL_NOT_ALLOWED")
+    return await _consume_plan(
+        op, binding, params, plan_ref, (caller, surface), services
+    )
+
+
+async def _consume_plan(
+    op: Any,
+    binding: PlanBinding,
+    params: Mapping[str, Any],
+    plan_ref: str,
+    who: tuple[RequestCaller, Surface],
+    services: InvokeServices,
+) -> OpError | None:
+    """Consume a confirmed plan, unless its gate subject moved since it was issued."""
+    caller, surface = who
+    stale = await _subject_changed(op, binding, params, plan_ref, services)
+    if stale is not None:
+        return stale
     try:
-        return await services.plans.consume(plan_ref, binding)
+        return await services.plans.consume(
+            plan_ref,
+            binding,
+            own_confirmation=_console_ready(caller, surface),
+            confirmer_roles=_roles_of(caller),
+        )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
@@ -147,6 +172,54 @@ def _expiry(services: InvokeServices, gate: Any) -> dict[str, int]:
     return {"expires_at_ms": expiry(gate)} if callable(expiry) else {}
 
 
+async def _gate_subject(
+    op: Any, params: Mapping[str, Any], services: InvokeServices, tenant: str
+) -> str:
+    """The operation whose approval rule gates this plan (its own, but for a rule change)."""
+    from arbora.api.ops.approval_rule_admin import RULE_OPERATIONS, gate_subject
+
+    if op.id not in RULE_OPERATIONS:
+        return str(op.id)
+    return await gate_subject(op.id, params, services.gate_reader, tenant)
+
+
+async def _plan_gate(
+    op: Any, params: Mapping[str, Any], services: InvokeServices, tenant: str
+) -> Any:
+    """The gate a plan is issued under, recording the rule it was resolved from."""
+    subject = await _gate_subject(op, params, services, tenant)
+    gate = await resolve_gate(services.gate_reader, subject, tenant)
+    return gate if subject == op.id else replace(gate, subject=subject)
+
+
+async def _subject_changed(
+    op: Any,
+    binding: PlanBinding,
+    params: Mapping[str, Any],
+    plan_ref: str,
+    services: InvokeServices,
+) -> OpError | None:
+    """A rule change whose gate subject moved since its plan was issued is stale.
+
+    The rule a change replaces can itself change between the plan and the confirmation;
+    a plan issued as an ungated edit must not run as a weakening of the new rule.
+    """
+    from arbora.api.ops.approval_rule_admin import RULE_OPERATIONS
+
+    if op.id not in RULE_OPERATIONS:
+        return None
+    try:
+        now = await _gate_subject(op, params, services, binding.tenant)
+        lease, refusal = await services.plans.validate(plan_ref, binding)
+    except Exception:
+        logging.getLogger(__name__).warning("authority call failed", exc_info=True)
+        return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
+    if refusal is not None or lease is None:
+        return None
+    issued = (lease.get("grant") or {}).get("gate_subject", "")
+    return None if issued == (now if now != op.id else "") else OpError("PLAN_STALE")
+
+
 async def _issue_plan(
     op: Any,
     binding: PlanBinding,
@@ -155,7 +228,7 @@ async def _issue_plan(
 ) -> OpResult | OpError:
     unavailable = OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
     try:
-        gate = await resolve_gate(services.gate_reader, op.id, binding.tenant)
+        gate = await _plan_gate(op, params, services, binding.tenant)
         reference = await services.plans.issue(binding, params, gate)
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -202,6 +275,13 @@ def _plan_gated(op: Any, resolved_from_intent: bool, require_plan: bool) -> bool
     return _requires_plan(op, resolved_from_intent) or (
         require_plan and op.effect != Effect.READ
     )
+
+
+def _roles_of(caller: RequestCaller) -> frozenset[str]:
+    """The roles a verified caller holds, from its roles and its engine claims."""
+    roles = set(getattr(caller, "roles", None) or ())
+    roles.update(caller.engine_claims.get("roles") or ())
+    return frozenset(str(role) for role in roles)
 
 
 def _console_ready(caller: RequestCaller, surface: Surface) -> bool:
@@ -317,6 +397,11 @@ async def authorize(
     if isinstance(refreshed, OpError):
         return refreshed
     refused = await _base_authority(op, caller, services)
+    if refused is not None:
+        return refused
+    refused = require_tool_allowed(
+        op, params, run_tool_subset(), fleet_call=decision is not None
+    )
     if refused is not None:
         return refused
     if services.resource_gate is not None and decision is not None:

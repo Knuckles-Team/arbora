@@ -11,7 +11,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.fleet.credential_authority import CredentialAuthority
-from arbora.pin_lag.medulla import require_methods
 
 GRANT_METHOD = "CheckResourceAccess"
 RECEIPT_METHOD = "CredentialReceipt"
@@ -33,7 +32,6 @@ class EngineGrantSource:
         protocol: str,
         operation: str,
     ) -> Mapping[str, Any]:
-        require_methods(GRANT_METHOD)
         answer = await self._send(
             GRANT_METHOD,
             {
@@ -56,7 +54,6 @@ class EngineReceiptSink:
         self._send = send
 
     async def record(self, receipt: Mapping[str, Any]) -> None:
-        require_methods(RECEIPT_METHOD)
         await self._send(
             RECEIPT_METHOD,
             {"op": {"op": "record", "receipt": dict(receipt)}},

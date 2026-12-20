@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from types import SimpleNamespace
 from typing import Any
 
 from arbora.api.domain.fleet.admission import AdmissionGate
@@ -164,15 +163,3 @@ class World:
             surface=surface,
             idempotency_key=key,
         )
-
-
-def no_pin_lag(monkeypatch: Any) -> None:
-    """Treat the engine ``main`` shapes as served (the structural double speaks them)."""
-    from arbora.api.domain.fleet import engine_admission
-
-    monkeypatch.setattr(engine_admission, "guard_certification_read", lambda: None)
-    monkeypatch.setattr(
-        engine_admission,
-        "pin_lag",
-        SimpleNamespace(guard_skill_upgrade=lambda: None),
-    )

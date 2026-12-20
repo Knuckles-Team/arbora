@@ -135,13 +135,3 @@ def test_engine_replay_store_registers_by_assertion_id_with_its_expiry(
     assert asyncio.run(store.register("_r1", expires)) is False
     assert asyncio.run(store.register("_r2", expires)) is True
     assert world.engine.assertions["_r1"] == int(expires.timestamp() * 1000)
-
-
-@pytest.mark.pin_lag
-@pytest.mark.spec("ARBORA-IDENTITY-R012.2.3.2")
-def test_pinned_release_without_register_assertion_answers_unavailable(
-    lagged: SimpleNamespace,
-) -> None:
-    status, _, body = _post(lagged, "ok", _read(_assertion()))
-    assert status == 503 and b"IdentityOpTokenRegisterAssertion" in body
-    assert not lagged.engine.logins and not lagged.engine.assertions

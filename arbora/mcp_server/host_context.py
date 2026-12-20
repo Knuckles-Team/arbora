@@ -20,6 +20,7 @@ from arbora.agent_runs import AgentRunPort
 from arbora.api.domain.agent_host.host_port_adapters import HostPortsSlot
 from arbora.browser_control.browser_state import BrowserState
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.connector_prompt import connector_system_prompt
 from arbora.fleet.state import FleetState
 from arbora.gateway.state import GatewayState
 from arbora.mcp_server.host_caches import HostCaches, ToolTable, build_host_caches
@@ -97,7 +98,11 @@ def build_host_context() -> HostContext:
     keys = JwksCache(config)
     authority = ProcessAuthority(keys, config=config)
     return compose_host_context_over(
-        EngineHandles(process_session=authority.session, config=config),
+        EngineHandles(
+            process_session=authority.session,
+            door_session=authority.door_session,
+            config=config,
+        ),
         HostCaches(tools=ToolTable(authority), jwks=keys),
     )
 
@@ -119,7 +124,12 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
     ports = HostPortsSlot()
     config = caches.tools.authority.config
     run_port = AgentRunPort(origins=origins, ports=ports, config=config)
+    from arbora.identity.ports import identity_broker
+
     a2a = build_a2a_service(
+        identity_broker=identity_broker(
+            config, caches.jwks, caches.tools.authority.session
+        ),
         engine_provider=engine.served,
         origins=origins,
         decide=decide,
@@ -127,10 +137,17 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
         decision_principal=decide.principal,
         ports=ports,
         executor=run_port,
+        connector_prompt=connector_system_prompt,
         config=config,
         modality=default_normalizer(fleet=NativeIntentFleet(caches.tools.verbs)),
     )
     fleet = FleetState(config=caches.tools.authority.config)
+    caches.tools.declarations = fleet.declarations
+    fleet.declarations.operator_choices = lambda: config.capability_providers
+    from arbora.core.environment import bind_connector_prefixes
+    from arbora.gateway.config import declared_env_prefixes
+
+    bind_connector_prefixes(lambda: declared_env_prefixes(fleet.declarations))
     gateway = GatewayState()
     from functools import partial
 

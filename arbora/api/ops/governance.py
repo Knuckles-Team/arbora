@@ -20,8 +20,7 @@ from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
-from arbora.api.ops.pin_guards import guard, send_main
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import Effect, OpSpec, Verb
 
 #: The engine replays each of these writes by its idempotency key.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -335,7 +334,6 @@ async def _job(
     context: Any, kind: dict[str, Any], purpose: str, model: str
 ) -> dict[str, Any]:
     """Submit one analytics job as the verified caller; the engine owns the job and its result."""
-    guard("AnalyticsJob", models=(model,))
     graph = await caller_dispatch_graph(context)
     submit = {
         "graph": graph,
@@ -343,12 +341,11 @@ async def _job(
         "actor": str(context.caller.principal),
         "purpose": purpose,
     }
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "AnalyticsJob",
         {"op": {"Submit": submit}},
         idempotent=True,
-        models=(model,),
     )
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 
@@ -361,7 +358,9 @@ async def handle_quality_rule_put(
         key: params[key]
         for key in ("id", "target", "dimension", "expression", "threshold", "severity")
     }
-    answer = await send_main(context, "QualityRulePut", {"rule": rule}, idempotent=True)
+    answer = await engine_send(
+        context, "QualityRulePut", {"rule": rule}, idempotent=True
+    )
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 
 
@@ -422,7 +421,7 @@ async def handle_lineage_columns(
     }
     if params.get("max_depth") is not None:
         operation["max_depth"] = int(params["max_depth"])
-    answer = await send_main(context, "ColumnLineage", {"op": operation})
+    answer = await engine_send(context, "ColumnLineage", {"op": operation})
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 
 
@@ -501,6 +500,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=EngineAnswer,
             handler=f"{module}.handle_workspace_delete",
             scope=QUERY_WRITE_SCOPE,
+            effect=Effect.DESTRUCTIVE,
         ),
         build_write_op(
             op_id="access_request.decide",

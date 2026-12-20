@@ -20,7 +20,42 @@ from typing import Any
 
 from arbora.api.mcp.discovery import not_ready_detail
 
-__all__ = ["LateFleetGateway", "bind_fleet_gateway", "tool_ranker_for"]
+__all__ = [
+    "LateFleetGateway",
+    "LateServerAdmin",
+    "bind_fleet_gateway",
+    "tool_ranker_for",
+]
+
+
+class LateServerAdmin:
+    """The served registration service, bound once the fleet onboarding composes it.
+
+    ``fleet.server.*`` operations call :meth:`run`; the registry refusals
+    reach the caller as the operation's typed refusals.
+    """
+
+    async def run(self, caller: Any, action: str, params: Mapping[str, Any]) -> Any:
+        from arbora.api.invoke.pipeline import OperationRefused
+        from arbora.fleet.server_admin import server_admin
+        from arbora.fleet.server_class import ServerClassConflict
+        from arbora.fleet.server_registry import RegistryRefused
+
+        admin = server_admin()
+        if admin is None:
+            raise OperationRefused(
+                "UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"}
+            )
+        try:
+            if action in ("register", "update", "admit"):
+                return await getattr(admin, action)(caller, params)
+            desired = {"disable": "disabled", "enable": "enabled", "remove": "removed"}
+            return await admin.set_desired(caller, params, desired[action])
+        except (RegistryRefused, ServerClassConflict) as refusal:
+            raise OperationRefused(
+                "CONFLICT" if refusal.code.endswith("CONFLICT") else "INVALID_ARGUMENT",
+                {"code": refusal.code},
+            ) from refusal
 
 
 def _unavailable() -> Exception:
@@ -226,17 +261,12 @@ def tool_ranker_for(
 ) -> Any:
     """The engine tool ranker of the host, or ``None`` (ARBORA-OPS-R866).
 
-    Tool search orders by the engine ranking once the pinned contract names the
-    ``tool_relevance`` question; without a send, the tenant feature-schema pin, the
-    service principal or the question the catalog order stands (the inactive gate is
-    reported by ``arbora.pin_lag.gates``).
+    Tool search orders by the engine ranking; without a send, the tenant feature-schema
+    pin or the service principal the catalog order stands.
     """
     from arbora.fleet.tool_ranking import engine_tool_order
-    from arbora.pin_lag.medulla import question_kind_served
 
     if None in (engine_send, feature_schema, principal):
-        return None
-    if not question_kind_served("tool_relevance"):
         return None
     return engine_tool_order(
         engine_send, feature_schema=feature_schema, principal=principal

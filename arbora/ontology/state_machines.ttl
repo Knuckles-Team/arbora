@@ -3000,3 +3000,894 @@ arbora:ServiceEndpointMachine_E07 a owl:Class ;
     :fromState arbora:EndpointDraining ;
     :toState arbora:EndpointRetired ;
     :firedBy arbora:ServiceEndpointMachine_Event_retire .
+
+# ---------------------------------------------------------------------------
+# Sandbox run (ARBORA-DEPLOY-R019.12).
+# Python: SandboxState, SandboxEvent, EDGES in arbora/deployment/sandbox_run.py.
+# ---------------------------------------------------------------------------
+
+arbora:SandboxRunMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Sandbox run" ;
+    rdfs:comment "The local sandbox lifecycle of up and down. A run starts Idle, becomes Running when the sandbox is ready, is Driving while a client drives it, and returns to Idle when it has stopped. Any live state can fail, and a Failed run can only stop." ;
+    :initialState arbora:SandboxRunIdle ;
+    :hasState arbora:SandboxRunIdle ,
+        arbora:SandboxRunStarting ,
+        arbora:SandboxRunRunning ,
+        arbora:SandboxRunDriving ,
+        arbora:SandboxRunStopping ,
+        arbora:SandboxRunFailed .
+
+arbora:SandboxRunState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Sandbox run state" .
+
+arbora:SandboxRunTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Sandbox run transition" .
+
+arbora:SandboxRunEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Sandbox run event" .
+
+arbora:SandboxRunTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Sandbox run transition refused" ;
+    rdfs:comment "Code SANDBOX_TRANSITION_REFUSED, fields machine (SandboxRun), from_state and event. The state does not change and nothing is written." .
+
+arbora:SandboxRunIdle a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Idle" .
+
+arbora:SandboxRunStarting a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Starting" .
+
+arbora:SandboxRunRunning a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Running" .
+
+arbora:SandboxRunDriving a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Driving" .
+
+arbora:SandboxRunStopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Stopping" .
+
+arbora:SandboxRunFailed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunState ;
+    :storedForm "Failed" .
+
+arbora:SandboxRunMachine_Event_start a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "start" .
+
+arbora:SandboxRunMachine_Event_ready a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "ready" .
+
+arbora:SandboxRunMachine_Event_drive a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "drive" .
+
+arbora:SandboxRunMachine_Event_drive_done a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "drive_done" .
+
+arbora:SandboxRunMachine_Event_stop a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "stop" .
+
+arbora:SandboxRunMachine_Event_stopped a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "stopped" .
+
+arbora:SandboxRunMachine_Event_fail a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunEvent ;
+    :storedForm "fail" .
+
+arbora:SandboxRunMachine_Idle-start-Starting a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunIdle ;
+    :toState arbora:SandboxRunStarting ;
+    :firedBy arbora:SandboxRunMachine_Event_start .
+
+arbora:SandboxRunMachine_Starting-ready-Running a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStarting ;
+    :toState arbora:SandboxRunRunning ;
+    :firedBy arbora:SandboxRunMachine_Event_ready .
+
+arbora:SandboxRunMachine_Starting-fail-Failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStarting ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
+
+arbora:SandboxRunMachine_Running-drive-Driving a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunRunning ;
+    :toState arbora:SandboxRunDriving ;
+    :firedBy arbora:SandboxRunMachine_Event_drive .
+
+arbora:SandboxRunMachine_Driving-drive_done-Running a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunDriving ;
+    :toState arbora:SandboxRunRunning ;
+    :firedBy arbora:SandboxRunMachine_Event_drive_done .
+
+arbora:SandboxRunMachine_Running-fail-Failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunRunning ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
+
+arbora:SandboxRunMachine_Driving-fail-Failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunDriving ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
+
+arbora:SandboxRunMachine_Running-stop-Stopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunRunning ;
+    :toState arbora:SandboxRunStopping ;
+    :firedBy arbora:SandboxRunMachine_Event_stop .
+
+arbora:SandboxRunMachine_Driving-stop-Stopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunDriving ;
+    :toState arbora:SandboxRunStopping ;
+    :firedBy arbora:SandboxRunMachine_Event_stop .
+
+arbora:SandboxRunMachine_Failed-stop-Stopping a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunFailed ;
+    :toState arbora:SandboxRunStopping ;
+    :firedBy arbora:SandboxRunMachine_Event_stop .
+
+arbora:SandboxRunMachine_Stopping-stopped-Idle a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStopping ;
+    :toState arbora:SandboxRunIdle ;
+    :firedBy arbora:SandboxRunMachine_Event_stopped .
+
+arbora:SandboxRunMachine_Stopping-fail-Failed a owl:Class ;
+    rdfs:subClassOf arbora:SandboxRunTransition ;
+    :fromState arbora:SandboxRunStopping ;
+    :toState arbora:SandboxRunFailed ;
+    :firedBy arbora:SandboxRunMachine_Event_fail .
+
+# ---------------------------------------------------------------------------
+# Built-in agent entry (ARBORA-BUILTIN-R017.1).
+# Python: BuiltinEntryState, BuiltinEntryEvent, EDGES in arbora/api/domain/agent_host/builtin_agent.py.
+# ---------------------------------------------------------------------------
+
+arbora:BuiltinEntryMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Built-in agent entry" ;
+    rdfs:comment "The library entry of one built-in agent. It is published while its capability classes are offered, withdrawn by the registrar when the last provider goes, and retired by an operator on their own account. An operator retirement stands: the registrar never leaves OperatorRetired. Who retired an entry is data, retired_by with the values none, registrar and operator." ;
+    :initialState arbora:BuiltinEntryUnpublished ;
+    :hasState arbora:BuiltinEntryUnpublished ,
+        arbora:BuiltinEntryPublished ,
+        arbora:BuiltinEntryWithdrawn ,
+        arbora:BuiltinEntryOperatorRetired .
+
+arbora:BuiltinEntryState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Built-in agent entry state" .
+
+arbora:BuiltinEntryTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Built-in agent entry transition" .
+
+arbora:BuiltinEntryEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Built-in agent entry event" .
+
+arbora:BuiltinEntryTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Built-in agent entry transition refused" ;
+    rdfs:comment "Code BUILTIN_ENTRY_TRANSITION_ILLEGAL, fields machine (BuiltinEntry), from_state and event. The state does not change and nothing is written." .
+
+arbora:BuiltinEntryRegistrarOwns a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Entry published by the registrar" .
+
+arbora:BuiltinEntryUnpublished a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "Unpublished" .
+
+arbora:BuiltinEntryPublished a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "Published" .
+
+arbora:BuiltinEntryWithdrawn a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "Withdrawn" .
+
+arbora:BuiltinEntryOperatorRetired a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryState ;
+    :storedForm "OperatorRetired" .
+
+arbora:BuiltinEntryMachine_Event_offered a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "offered" .
+
+arbora:BuiltinEntryMachine_Event_not_offered a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "not_offered" .
+
+arbora:BuiltinEntryMachine_Event_operator_retire a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "operator_retire" .
+
+arbora:BuiltinEntryMachine_Event_operator_edit a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryEvent ;
+    :storedForm "operator_edit" .
+
+arbora:BuiltinEntryMachine_Unpublished-offered-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryUnpublished ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_offered .
+
+arbora:BuiltinEntryMachine_Published-not_offered-Withdrawn a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryPublished ;
+    :toState arbora:BuiltinEntryWithdrawn ;
+    :firedBy arbora:BuiltinEntryMachine_Event_not_offered ;
+    :guardedBy arbora:BuiltinEntryRegistrarOwns .
+
+arbora:BuiltinEntryMachine_Withdrawn-offered-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryWithdrawn ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_offered .
+
+arbora:BuiltinEntryMachine_Published-operator_retire-OperatorRetired a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryPublished ;
+    :toState arbora:BuiltinEntryOperatorRetired ;
+    :firedBy arbora:BuiltinEntryMachine_Event_operator_retire .
+
+arbora:BuiltinEntryMachine_OperatorRetired-operator_edit-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryOperatorRetired ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_operator_edit .
+
+arbora:BuiltinEntryMachine_Published-offered-Published a owl:Class ;
+    rdfs:subClassOf arbora:BuiltinEntryTransition ;
+    :fromState arbora:BuiltinEntryPublished ;
+    :toState arbora:BuiltinEntryPublished ;
+    :firedBy arbora:BuiltinEntryMachine_Event_offered .
+
+# ---------------------------------------------------------------------------
+# List-changed delivery (ARBORA-FLEET-R102.1).
+# Python: ChangeDeliveryState, ChangeDeliveryEvent, EDGES in arbora/fleet/session_notifications.py.
+# ---------------------------------------------------------------------------
+
+arbora:ChangeDeliveryMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "List-changed delivery" ;
+    rdfs:comment "The notice a session is owed when a list changed, per session and surface. A change makes it Owed, a confirmed delivery of the owed revision settles it, a send that did not go out makes it Failed and the next request of the session owes it again. Closing the session settles it." ;
+    :initialState arbora:ChangeDeliveryIdle ;
+    :hasState arbora:ChangeDeliveryIdle ,
+        arbora:ChangeDeliveryOwed ,
+        arbora:ChangeDeliveryFailed .
+
+arbora:ChangeDeliveryState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "List-changed delivery state" .
+
+arbora:ChangeDeliveryTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "List-changed delivery transition" .
+
+arbora:ChangeDeliveryEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "List-changed delivery event" .
+
+arbora:ChangeDeliveryTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "List-changed delivery transition refused" ;
+    rdfs:comment "Code CHANGE_DELIVERY_TRANSITION_ILLEGAL, fields machine (ChangeDelivery), from_state and event. The state does not change and nothing is written." .
+
+arbora:GenerationAcknowledged a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The acknowledged generation is the owed one" .
+
+arbora:ChangeDeliveryIdle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryState ;
+    :storedForm "Idle" .
+
+arbora:ChangeDeliveryOwed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryState ;
+    :storedForm "Owed" .
+
+arbora:ChangeDeliveryFailed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryState ;
+    :storedForm "Failed" .
+
+arbora:ChangeDeliveryMachine_Event_changed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "changed" .
+
+arbora:ChangeDeliveryMachine_Event_delivered a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "delivered" .
+
+arbora:ChangeDeliveryMachine_Event_send_failed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "send_failed" .
+
+arbora:ChangeDeliveryMachine_Event_session_requested a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "session_requested" .
+
+arbora:ChangeDeliveryMachine_Event_session_closed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryEvent ;
+    :storedForm "session_closed" .
+
+arbora:ChangeDeliveryMachine_Idle-changed-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryIdle ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_changed .
+
+arbora:ChangeDeliveryMachine_Owed-changed-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_changed .
+
+arbora:ChangeDeliveryMachine_Owed-delivered-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_delivered ;
+    :guardedBy arbora:GenerationAcknowledged .
+
+arbora:ChangeDeliveryMachine_Owed-send_failed-Failed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryFailed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_send_failed .
+
+arbora:ChangeDeliveryMachine_Failed-session_requested-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryFailed ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_requested .
+
+arbora:ChangeDeliveryMachine_Failed-changed-Owed a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryFailed ;
+    :toState arbora:ChangeDeliveryOwed ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_changed .
+
+arbora:ChangeDeliveryMachine_Idle-session_closed-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryIdle ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_closed .
+
+arbora:ChangeDeliveryMachine_Owed-session_closed-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryOwed ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_closed .
+
+arbora:ChangeDeliveryMachine_Failed-session_closed-Idle a owl:Class ;
+    rdfs:subClassOf arbora:ChangeDeliveryTransition ;
+    :fromState arbora:ChangeDeliveryFailed ;
+    :toState arbora:ChangeDeliveryIdle ;
+    :firedBy arbora:ChangeDeliveryMachine_Event_session_closed .
+
+# ---------------------------------------------------------------------------
+# Served use case (ARBORA-FLEET-R127.1).
+# Python: ServedCaseState, ServedCaseEvent, EDGES, reconcile in arbora/usecase/prompts.py.
+# ---------------------------------------------------------------------------
+
+arbora:ServedCaseMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Served use case" ;
+    rdfs:comment "A use case prompt is Hidden or Served. Its state is the pure function servable of the admitted connectors, the reported versions and the offered built-in agents, read in one refresh. A case labelled planned never leaves Hidden. Every event keeps a state whose guard still agrees and sends no notice." ;
+    :initialState arbora:ServedCaseHidden ;
+    :hasState arbora:ServedCaseHidden ,
+        arbora:ServedCaseServed .
+
+arbora:ServedCaseState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Served use case state" .
+
+arbora:ServedCaseTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Served use case transition" .
+
+arbora:ServedCaseEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Served use case event" .
+
+arbora:ServedCaseTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Served use case transition refused" ;
+    rdfs:comment "Code SERVED_CASE_TRANSITION_ILLEGAL, fields machine (ServedCase), from_state and event. The state does not change and nothing is written." .
+
+arbora:CaseServable a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The case is servable" .
+
+arbora:CaseNotServable a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The case is not servable" .
+
+arbora:ServedCaseHidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseState ;
+    :storedForm "Hidden" .
+
+arbora:ServedCaseServed a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseState ;
+    :storedForm "Served" .
+
+arbora:ServedCaseMachine_Event_connector_admitted a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "connector_admitted" .
+
+arbora:ServedCaseMachine_Event_connector_withdrawn a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "connector_withdrawn" .
+
+arbora:ServedCaseMachine_Event_version_reported a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "version_reported" .
+
+arbora:ServedCaseMachine_Event_builtin_offered a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "builtin_offered" .
+
+arbora:ServedCaseMachine_Event_builtin_withdrawn a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseEvent ;
+    :storedForm "builtin_withdrawn" .
+
+arbora:ServedCaseMachine_Hidden-connector_admitted-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-connector_admitted-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-connector_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-connector_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-version_reported-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-version_reported-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_offered-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_offered-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Hidden-builtin_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseHidden ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-connector_admitted-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-connector_admitted-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_admitted ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-connector_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-connector_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_connector_withdrawn ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-version_reported-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-version_reported-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_version_reported ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-builtin_offered-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-builtin_offered-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_offered ;
+    :guardedBy arbora:CaseNotServable .
+
+arbora:ServedCaseMachine_Served-builtin_withdrawn-Served a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseServed ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseServable .
+
+arbora:ServedCaseMachine_Served-builtin_withdrawn-Hidden a owl:Class ;
+    rdfs:subClassOf arbora:ServedCaseTransition ;
+    :fromState arbora:ServedCaseServed ;
+    :toState arbora:ServedCaseHidden ;
+    :firedBy arbora:ServedCaseMachine_Event_builtin_withdrawn ;
+    :guardedBy arbora:CaseNotServable .
+
+# ---------------------------------------------------------------------------
+# Use-case run (ARBORA-FLEET-R100.1).
+# Python: UsecaseRunState, UsecaseRunEvent, EDGES in arbora/usecase/runs.py.
+# ---------------------------------------------------------------------------
+
+arbora:UsecaseRunMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Use-case run" ;
+    rdfs:comment "One run of a use case. A run is Compiled, then Running a phase; an approval puts it AwaitingApproval, a granted approval with every act step of the phase done lets it Run the next phase, and a denied or expired approval Refuses it. The answer ends the run in the last phase. An act step never runs inside a phase." ;
+    :initialState arbora:UsecaseRunCompiled ;
+    :hasState arbora:UsecaseRunCompiled ,
+        arbora:UsecaseRunRunning ,
+        arbora:UsecaseRunAwaitingApproval ,
+        arbora:UsecaseRunAnswered ,
+        arbora:UsecaseRunRefused ,
+        arbora:UsecaseRunAbandoned .
+
+arbora:UsecaseRunState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Use-case run state" .
+
+arbora:UsecaseRunTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Use-case run transition" .
+
+arbora:UsecaseRunEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Use-case run event" .
+
+arbora:UsecaseRunTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Use-case run transition refused" ;
+    rdfs:comment "Code USECASE_RUN_TRANSITION_ILLEGAL, fields machine (UsecaseRun), from_state and event. The state does not change and nothing is written." .
+
+arbora:LastPhase a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "The phase is the last" .
+
+arbora:ActsDone a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Every act step of the phase is done" .
+
+arbora:UsecaseRunCompiled a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState ;
+    :storedForm "Compiled" .
+
+arbora:UsecaseRunRunning a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState ;
+    :storedForm "Running" .
+
+arbora:UsecaseRunAwaitingApproval a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState ;
+    :storedForm "AwaitingApproval" .
+
+arbora:UsecaseRunAnswered a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState, :TerminalState ;
+    :storedForm "Answered" .
+
+arbora:UsecaseRunRefused a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState, :TerminalState ;
+    :storedForm "Refused" .
+
+arbora:UsecaseRunAbandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunState, :TerminalState ;
+    :storedForm "Abandoned" .
+
+arbora:UsecaseRunMachine_Event_start a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "start" .
+
+arbora:UsecaseRunMachine_Event_phase_done a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "phase_done" .
+
+arbora:UsecaseRunMachine_Event_approval_filed a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_filed" .
+
+arbora:UsecaseRunMachine_Event_approval_granted a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_granted" .
+
+arbora:UsecaseRunMachine_Event_approval_denied a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_denied" .
+
+arbora:UsecaseRunMachine_Event_approval_expired a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "approval_expired" .
+
+arbora:UsecaseRunMachine_Event_answer a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "answer" .
+
+arbora:UsecaseRunMachine_Event_abandon a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunEvent ;
+    :storedForm "abandon" .
+
+arbora:UsecaseRunMachine_Compiled-start-Running a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunCompiled ;
+    :toState arbora:UsecaseRunRunning ;
+    :firedBy arbora:UsecaseRunMachine_Event_start .
+
+arbora:UsecaseRunMachine_Running-phase_done-Running a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunRunning ;
+    :firedBy arbora:UsecaseRunMachine_Event_phase_done .
+
+arbora:UsecaseRunMachine_Running-approval_filed-AwaitingApproval a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunAwaitingApproval ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_filed .
+
+arbora:UsecaseRunMachine_Running-answer-Answered a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunAnswered ;
+    :firedBy arbora:UsecaseRunMachine_Event_answer ;
+    :guardedBy arbora:LastPhase .
+
+arbora:UsecaseRunMachine_AwaitingApproval-approval_granted-Running a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunRunning ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_granted ;
+    :guardedBy arbora:ActsDone .
+
+arbora:UsecaseRunMachine_AwaitingApproval-approval_denied-Refused a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunRefused ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_denied .
+
+arbora:UsecaseRunMachine_AwaitingApproval-approval_expired-Refused a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunRefused ;
+    :firedBy arbora:UsecaseRunMachine_Event_approval_expired .
+
+arbora:UsecaseRunMachine_Compiled-abandon-Abandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunCompiled ;
+    :toState arbora:UsecaseRunAbandoned ;
+    :firedBy arbora:UsecaseRunMachine_Event_abandon .
+
+arbora:UsecaseRunMachine_Running-abandon-Abandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunRunning ;
+    :toState arbora:UsecaseRunAbandoned ;
+    :firedBy arbora:UsecaseRunMachine_Event_abandon .
+
+arbora:UsecaseRunMachine_AwaitingApproval-abandon-Abandoned a owl:Class ;
+    rdfs:subClassOf arbora:UsecaseRunTransition ;
+    :fromState arbora:UsecaseRunAwaitingApproval ;
+    :toState arbora:UsecaseRunAbandoned ;
+    :firedBy arbora:UsecaseRunMachine_Event_abandon .
+
+# ---------------------------------------------------------------------------
+# Capacity admission (ARBORA-CAPACITY-R750.757).
+# Python: CapacityState, CapacityEvent, EDGES in arbora/fleet/scaling/admission.py.
+# ---------------------------------------------------------------------------
+
+arbora:CapacityAdmissionMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Capacity admission" ;
+    rdfs:comment "One agent start against one model endpoint. It is Requested, then Admitted, Queued or Refused on the engine answer; an Admitted start Runs and every start ends Released. Admit and promote are guarded: used plus requested stays within the endpoint limit and a background class leaves the reserved chat share." ;
+    :initialState arbora:CapacityAdmissionRequested ;
+    :hasState arbora:CapacityAdmissionRequested ,
+        arbora:CapacityAdmissionAdmitted ,
+        arbora:CapacityAdmissionQueued ,
+        arbora:CapacityAdmissionRunning ,
+        arbora:CapacityAdmissionReleased ,
+        arbora:CapacityAdmissionRefused .
+
+arbora:CapacityAdmissionState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Capacity admission state" .
+
+arbora:CapacityAdmissionTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Capacity admission transition" .
+
+arbora:CapacityAdmissionEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Capacity admission event" .
+
+arbora:CapacityAdmissionTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Capacity admission transition refused" ;
+    rdfs:comment "Code CAPACITY_TRANSITION_ILLEGAL, fields machine (CapacityAdmission), from_state and event. The state does not change and nothing is written." .
+
+arbora:WithinEndpointLimit a owl:Class ;
+    rdfs:subClassOf :TransitionGuard ;
+    rdfs:label "Used plus requested is within the limit and the chat share" .
+
+arbora:CapacityAdmissionRequested a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Requested" .
+
+arbora:CapacityAdmissionAdmitted a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Admitted" .
+
+arbora:CapacityAdmissionQueued a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Queued" .
+
+arbora:CapacityAdmissionRunning a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState ;
+    :storedForm "Running" .
+
+arbora:CapacityAdmissionReleased a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState, :TerminalState ;
+    :storedForm "Released" .
+
+arbora:CapacityAdmissionRefused a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionState, :TerminalState ;
+    :storedForm "Refused" .
+
+arbora:CapacityAdmissionMachine_Event_admit a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "admit" .
+
+arbora:CapacityAdmissionMachine_Event_queue a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "queue" .
+
+arbora:CapacityAdmissionMachine_Event_refuse a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "refuse" .
+
+arbora:CapacityAdmissionMachine_Event_promote a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "promote" .
+
+arbora:CapacityAdmissionMachine_Event_expire a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "expire" .
+
+arbora:CapacityAdmissionMachine_Event_start a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "start" .
+
+arbora:CapacityAdmissionMachine_Event_release a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionEvent ;
+    :storedForm "release" .
+
+arbora:CapacityAdmissionMachine_Requested-admit-Admitted a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRequested ;
+    :toState arbora:CapacityAdmissionAdmitted ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_admit ;
+    :guardedBy arbora:WithinEndpointLimit .
+
+arbora:CapacityAdmissionMachine_Requested-queue-Queued a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRequested ;
+    :toState arbora:CapacityAdmissionQueued ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_queue .
+
+arbora:CapacityAdmissionMachine_Requested-refuse-Refused a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRequested ;
+    :toState arbora:CapacityAdmissionRefused ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_refuse .
+
+arbora:CapacityAdmissionMachine_Queued-promote-Admitted a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionQueued ;
+    :toState arbora:CapacityAdmissionAdmitted ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_promote ;
+    :guardedBy arbora:WithinEndpointLimit .
+
+arbora:CapacityAdmissionMachine_Queued-expire-Refused a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionQueued ;
+    :toState arbora:CapacityAdmissionRefused ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_expire .
+
+arbora:CapacityAdmissionMachine_Admitted-start-Running a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionAdmitted ;
+    :toState arbora:CapacityAdmissionRunning ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_start .
+
+arbora:CapacityAdmissionMachine_Admitted-release-Released a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionAdmitted ;
+    :toState arbora:CapacityAdmissionReleased ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_release .
+
+arbora:CapacityAdmissionMachine_Running-release-Released a owl:Class ;
+    rdfs:subClassOf arbora:CapacityAdmissionTransition ;
+    :fromState arbora:CapacityAdmissionRunning ;
+    :toState arbora:CapacityAdmissionReleased ;
+    :firedBy arbora:CapacityAdmissionMachine_Event_release .

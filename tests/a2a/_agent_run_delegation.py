@@ -182,4 +182,11 @@ class ReclaimWorkItems(FakeWorkItems):
     def cancel(self, **request: Any) -> dict[str, Any]:
         self.cancels.append(request)
         self.rows[request["work_item_id"]]["status"] = "cancelled"
-        return {"status": "cancelled"}
+        return {"outcome": "cancelled"}
+
+
+class LinkedPrincipals:
+    """An engine broker that links every subject to the engine principal of the same name."""
+
+    async def resolve(self, session: object) -> str:
+        return str(getattr(getattr(session, "actor"), "actor_id"))

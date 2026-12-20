@@ -32,7 +32,6 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.access.approval import ApprovalDecisions
 from arbora.agent_runs import AgentRunPort
 from arbora.api.domain.agent_host.host_port_adapters import (
-    HostPortsBinding,
     HostPortsSlot,
 )
 from arbora.api.invoke.privacy import mask_persisted_arguments
@@ -51,6 +50,7 @@ from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
 from tests._support import run_events
+from tests.schema_pins import SchemaPins
 from tests.test_agents_run_end_to_end import FakeEngine
 
 SCOPES = (
@@ -134,7 +134,44 @@ class FakeClient(FakeEngine):
             return {"rows": [{"id": "node:one"}]}
         if method == "GetNodesByLabel":
             return [{"id": "node:one", "labels": ["Agent"]}]
+        if method == "Decide":
+            return self._autonomy_allow(params["request"])
         raise AssertionError(f"unexpected engine method {method}")
+
+    #: The host service principal the sealed autonomy receipt names (the harness mints
+    #: its process session for this person).
+    service_principal = "person:one"
+    #: The host service principal per tenant, for a harness that serves several.
+    service_principals: dict[str, str] = {}
+
+    def _autonomy_allow(self, request: dict[str, Any]) -> dict[str, Any]:
+        """The sealed record that clears the autonomy gate for every operation (R867).
+
+        The served harness exercises the operations, not the gate: the engine fake answers
+        the typed ``autonomy_verdict`` question ``allow``. The gate itself is exercised by
+        ``tests/test_autonomy_served.py``.
+        """
+        import hashlib
+
+        principal = self.service_principals.get(
+            request["tenant_id"], self.service_principal
+        )
+        digest = hashlib.sha256(principal.encode()).hexdigest()
+        reading = {"verdict": "allow", "clean_outcomes": 3, "code": None}
+        return {
+            "records": [
+                {
+                    "caller_principal": f"principal:sha256:{digest}",
+                    "tenant_id": request["tenant_id"],
+                    "question": request["question"],
+                    "inputs": {"params": request["params"]},
+                    "record_id": "r1",
+                    "record_digest": "d1",
+                    "outcome": {"outcome": "advisory"},
+                    "answer": {"type": "autonomy", "value": reading},
+                }
+            ]
+        }
 
     def _kv(self, method: str, params: Any) -> Any:
         """EG KV semantics: versioned entries, CAS, prefix scan, delete."""
@@ -220,13 +257,10 @@ def _served(
     monkeypatch.setattr("arbora.api.ops.agent_library.current_entry", library_entry)
     ports = HostPortsSlot()
     ports.bind(
-        HostPortsBinding(
-            HostPorts(
-                decide=partial(agent_runs.decide_run, config=config),
-                models=partial(agent_runs.resolve_model, config=config),
-                events=run_events(client),
-            ),
-            None,
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=config),
+            models=partial(agent_runs.resolve_model, config=config),
+            events=run_events(client),
         )
     )
     process = request_identity.mint_graph_session(_actor(), config)
@@ -248,7 +282,11 @@ def _served(
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={"a2a": a2a, "engine": lambda: client},
+        bindings={
+            "a2a": a2a,
+            "engine": lambda: client,
+            "task_plan_schema_pins": SchemaPins(),
+        },
         fleet_effect=refused_fleet_effect,
     )
     host = build_host_context()
@@ -333,13 +371,22 @@ def test_served_api_answers_the_web_ui_operations(served: Any) -> None:
         )
     )
     assert nodes == [{"id": "node:one", "labels": ["Agent"]}]
-    assert [method for method, _params, _graph in client.sent] == [
-        "Uql",
-        "GetNodesByLabel",
-    ]
+    # The autonomy verdict ask is not the operation's own call.
+    assert [
+        method for method, _params, _graph in client.sent if method != "Decide"
+    ] == ["Uql", "GetNodesByLabel"]
+
+
+@pytest.fixture
+def plans(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """In-memory plan leases and effect journal, so a destructive call can confirm."""
+    from tests.api._served_support import confirmable_invocation
+
+    return confirmable_invocation(monkeypatch)
 
 
 @pytest.mark.spec("ARBORA-OPS-R844", "ARBORA-OPS-R845", "ARBORA-OPS-R846")
+@pytest.mark.usefixtures("plans")
 def test_served_memory_operations_round_trip_over_eg_kv(served: Any) -> None:
     """The web UI's memory.* calls reach EG KV under the caller's session."""
     app, client = served
@@ -406,8 +453,19 @@ def test_served_memory_operations_round_trip_over_eg_kv(served: Any) -> None:
     assert shared.status_code == 403, shared.text
     assert shared.json()["error"]["code"] == "SCOPE_REQUIRED"
 
+    # Deleting is destructive: the first call answers with a plan, the second runs it.
+    preview = _call(
+        app, "memory.delete", {"key": "note-1"}, **{"Idempotency-Key": "mem-5"}
+    )
+    assert preview.json()["error"]["code"] == "CONFIRMATION_REQUIRED", preview.text
+    ref = preview.json()["error"]["details"]["plan_ref"]
     deleted = _value(
-        _call(app, "memory.delete", {"key": "note-1"}, **{"Idempotency-Key": "mem-5"})
+        _call(
+            app,
+            "memory.delete",
+            {"key": "note-1"},
+            **{"Idempotency-Key": "mem-5", "Arbora-Plan-Ref": ref},
+        )
     )
     assert deleted["deleted"] is True
     assert _value(_call(app, "memory.read", {"key": "note-1"}))["found"] is False

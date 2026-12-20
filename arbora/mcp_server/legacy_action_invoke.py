@@ -58,6 +58,98 @@ def operation_params(
     return params
 
 
+def _vault_sync_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """``secrets.sync`` params from the legacy ``vault_sync`` call: the service, and the JSON
+    ``config_value`` holding ``env_keys`` and the optional ``values``. Never logged."""
+    try:
+        payload = json.loads(arguments.get("config_value") or "{}")
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise ArboraRefusal(
+            code=ArboraErrorCode.INVALID_ARGUMENT,
+            message="config_value must be a JSON object with env_keys and values",
+            details={"action": "vault_sync"},
+        )
+    params = {
+        "service": arguments.get("config_key"),
+        "env_keys": payload.get("env_keys"),
+    }
+    if payload.get("values"):
+        params["values"] = payload["values"]
+    return {k: v for k, v in params.items() if v not in ("", None, [])}
+
+
+def _operation_arguments(
+    resolved: ResolvedAction, arguments: Mapping[str, Any], spec: Any
+) -> dict[str, Any]:
+    """The mapped call's parameters; ``vault_sync`` carries its keys and values in one JSON field."""
+    if resolved.operation == "secrets.sync":
+        return _vault_sync_arguments(arguments)
+    return operation_params(resolved, arguments, spec)
+
+
+def bound_params(
+    resolved: ResolvedAction,
+    arguments: Mapping[str, Any],
+    spec: Any,
+    declarations: Any,
+) -> dict[str, Any]:
+    """The mapped call's parameters, with a capability named by the mapping bound.
+
+    A mapping that names a ``capability`` instead of a server gets the server and
+    tool of the admitted provider, or the typed refusal (ARBORA-FLEET-R121).
+    """
+    params = _operation_arguments(resolved, arguments, spec)
+    capability = params.pop("capability", None)
+    if capability is not None:
+        params.update(
+            _provider_params(str(capability), declarations, resolved.action, arguments)
+        )
+    return params
+
+
+#: The core argument a legacy argument carries for a capability the action names.
+_CAPABILITY_ARGUMENTS: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {"secrets.set": MappingProxyType({"config_key": "key", "config_value": "value"})}
+)
+
+
+def _core_arguments(capability: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The legacy arguments set on the call, under the capability's core names."""
+    return {
+        core_name: arguments[legacy]
+        for legacy, core_name in _CAPABILITY_ARGUMENTS.get(capability, {}).items()
+        if arguments.get(legacy) not in ("", None)
+    }
+
+
+def _provider_params(
+    capability: str, declarations: Any, action: str, arguments: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The server, tool and arguments of the admitted provider of a capability (ARBORA-FLEET-R121).
+
+    The arguments are the legacy ones renamed to the capability's core names, then
+    to the provider's own parameters by its declaration. They are never logged.
+    """
+    from arbora.core.capability_binding import CapabilityBinder, CapabilityUnavailable
+
+    try:
+        binding = CapabilityBinder(declarations).bind(capability)
+    except CapabilityUnavailable as unavailable:
+        raise ArboraRefusal(
+            code=ArboraErrorCode(unavailable.code),
+            message=str(unavailable),
+            details={**unavailable.details, "action": action},
+        ) from None
+    core = _core_arguments(capability, arguments)
+    return {
+        "server": binding.server,
+        "tool": binding.tool,
+        "arguments": binding.call_arguments(core),
+    }
+
+
 def _idempotency_key(spec: Any, caller: Any) -> str | None:
     """The request's own reference for a write that is not naturally idempotent.
 
@@ -121,7 +213,7 @@ async def invoke_legacy_action(
         projection,
         caller,
         operation,
-        operation_params(resolved, arguments, spec),
+        bound_params(resolved, arguments, spec, tools.declarations),
         plan_ref=None,
         idempotency_key=_idempotency_key(spec, caller),
         resolution=None,

@@ -239,9 +239,6 @@ def submit_work_item_atomic(
         ("conversation", conversation),
     ):
         if admission is not None:
-            from arbora.pin_lag.meristem import require_submit_field
-
-            require_submit_field(name)
             request[name] = dict(admission)
     if run_id is not None:
         from arbora.native_run_admission import submit
@@ -380,7 +377,7 @@ def commit_result(
         if refusal.reason == "terminal_state":
             return "noop"
         raise refusal from exc
-    status = str(result.get("status"))
+    status = str(result.get("outcome"))
     return "committed" if status == outcome else status
 
 
@@ -391,14 +388,22 @@ def defer_work_item(
     *,
     next_retry_at: float,
     reason_ref: str | None = None,
+    now: float | None = None,
 ) -> bool:
-    """Return a held WorkItem to ``ready`` (``DeferWorkItem``)."""
+    """Return a held WorkItem to ``ready`` (``DeferWorkItem``).
+
+    ``now`` is the caller's clock: a worker on an injected clock defers against
+    that clock, not the wall clock.
+    """
     fence = _fence(claim)
+    # One clock read: a caller's "retry now" is already past when a second read is taken,
+    # and the engine refuses a retry time before ``now_ms``.
+    now_ms = _now_ms(now)
     result = _work_items(engine).defer(
         work_item_id=item_id,
         idempotency_key=_key("defer", item_id, fence["fencing_token"]),
-        next_retry_at_ms=_now_ms(next_retry_at),
-        now_ms=_now_ms(),
+        next_retry_at_ms=max(_now_ms(next_retry_at), now_ms),
+        now_ms=now_ms,
         reason_ref=reason_ref,
         **fence,
     )
@@ -420,7 +425,7 @@ def cancel_work_item(
         now_ms=_now_ms(now),
         reason_ref=reason,
     )
-    return result.get("status") == "cancelled"
+    return result.get("outcome") == "cancelled"
 
 
 def list_work_items(
@@ -468,6 +473,50 @@ def cas_work_item_metadata(
     return result.get("outcome") == "applied"
 
 
+#: How long one agent run may hold its WorkItem lease.
+RUN_LEASE_SECONDS = 600.0
+#: The metadata key of a durable pause on a run's WorkItem (ARBORA-CAPACITY-R756).
+PAUSE_KEY = "arbora_paused_at_ms"
+#: How many times a pause write retries when the item's metadata changed under it.
+_PAUSE_ATTEMPTS = 3
+
+
+def paused_at(item: Mapping[str, Any]) -> int | None:
+    """When the run's WorkItem was paused, or ``None`` when it is not paused."""
+    value = (item.get("metadata") or {}).get(PAUSE_KEY)
+    return value if isinstance(value, int) else None
+
+
+def _with_pause(item: Mapping[str, Any], paused: bool) -> dict[str, Any] | None:
+    """The item's metadata with the pause set or cleared, or ``None`` when already so."""
+    if (paused_at(item) is not None) == paused:
+        return None
+    metadata = {k: v for k, v in (item.get("metadata") or {}).items() if k != PAUSE_KEY}
+    if paused:
+        metadata[PAUSE_KEY] = _now_ms()
+    return metadata
+
+
+def write_pause(engine: Any, item_id: str, *, paused: bool) -> bool:
+    """Set or clear the durable pause of a held WorkItem; ``True`` when it ends so.
+
+    The pause is a metadata key written with the engine's compare-and-set, so every
+    replica and every restart sees one record. A write that loses to a concurrent
+    metadata change reads again and retries; the item leaving ``leased``/``running``
+    (it ended) answers ``False``. A pause means something only while the item is held;
+    an item that goes back to ``ready`` for a retry keeps the record, so it is paused
+    again once it is held.
+    """
+    for _ in range(_PAUSE_ATTEMPTS):
+        item = get_work_item(engine, item_id)
+        if item is None or item.get("status") not in ("leased", "running"):
+            return False
+        metadata = _with_pause(item, paused)
+        if metadata is None or cas_work_item_metadata(engine, item, metadata=metadata):
+            return True
+    raise RuntimeError("the pause record changed under every attempt")
+
+
 def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
     """Set a not-yet-terminal WorkItem's priority bucket (``CasWorkItemMetadata``)."""
     item = get_work_item(engine, item_id)
@@ -486,7 +535,11 @@ def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
 
 __all__ = [
     "SPEC_ROW",
+    "PAUSE_KEY",
+    "RUN_LEASE_SECONDS",
     "cas_work_item_metadata",
+    "paused_at",
+    "write_pause",
     "list_work_items",
     "set_priority_bucket",
     "TERMINAL_WORK_ITEM_STATUSES",

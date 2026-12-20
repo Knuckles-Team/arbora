@@ -11,6 +11,7 @@ target_url: object = None
 drift_id: object = None
 repair_id: object = None
 contextual: object = None
+run_ref: object = None
 _ = (
     after_agent_id,
     after_version_id,
@@ -20,4 +21,5 @@ _ = (
     drift_id,
     repair_id,
     contextual,
+    run_ref,
 )

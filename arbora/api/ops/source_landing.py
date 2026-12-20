@@ -18,8 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 #: Seconds one fast-gate run may take; a timeout counts as a failed gate.
 DEFAULT_FAST_GATE_TIMEOUT_S = 300
@@ -68,10 +66,6 @@ async def land_changeset(
     runner = context.services.get("gate_runner")
     if runner is None:
         raise OperationRefused("UNAVAILABLE", {"reason": "gate runner is not composed"})
-    try:
-        require_methods("RecordGateVerdict")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from None
     timeout = fast_gate_timeout(context)
     try:
         results = await asyncio.wait_for(

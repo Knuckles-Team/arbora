@@ -95,9 +95,13 @@ The served confirm fixture rejects missing, unknown and mixed confirmation_kind 
 
 ## Additional owner requirements
 
+`ARBORA-A2A-R002.1` binds to `tests/a2a/test_tool_subset_carrier.py::test_the_native_run_plan_is_planned_with_the_subset_of_its_owner`.
+
+`ARBORA-A2A-R002.2` binds to `tests/api/test_tool_subset_door_served.py::test_a_fleet_call_outside_the_run_subset_is_refused_before_dispatch`.
+
 - `ARBORA-A2A-R001.2`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-A2A-R001.2.2.1`: `tests/a2a/test_checkpoint_resume_served.py` reclaims a run and asserts the resumed run's session sends the claim's `delegation_id`, refuses a host without `identity:delegate` and a release without the claim, and that a first run sends none; `tests/security/test_session_delegation_claim.py` asserts the envelope shape.
-- `ARBORA-A2A-R001.2.2`: `tests/a2a/test_checkpoint_resume_served.py` interrupts a run, reclaims it on a restarted host and resubscribes (no repeated step, gap-free cursor), and fails a run whose delegation was revoked with a final `failed` frame. `tests/pin_lag/test_agent_run_delegation_pin_lag.py` covers the pinned refusal and the `main` shape.
+- `ARBORA-A2A-R001.2.2`: `tests/a2a/test_checkpoint_resume_served.py` interrupts a run, reclaims it on a restarted host and resubscribes (no repeated step, gap-free cursor), and fails a run whose delegation was revoked with a final `failed` frame. `tests/a2a/test_agent_run_delegation_served.py` covers the one `agent_run` delegation record and the coded `DELEGATION_UNAVAILABLE` refusal of an engine that will not record it.
 - `ARBORA-A2A-R001.2.1`: `tests/a2a/test_event_log.py` covers the sequence fence with two writers, replay from a cursor, the gap refusal and the redaction.
 
 ## Verified caller and shared invocation acceptance
@@ -199,7 +203,7 @@ Rows below name tests that are planned or only partly built. Each entry restates
 
 | Test | Requirement | Planned test and expected observation |
 |---|---|---|
-| A2A-PL01 | ARBORA-A2A-R002.2.1 | No arbora-side test is possible against the current AU carrier contract. Verified by the fail-closed tests bound to `ARBORA-A2A-R002.1` continuing to refuse rather than silently drop the filter. Tracked as the explicit cross-repo dependency recorded in `tasks.md`. Test: `tests/a2a/test_authority.py::test_selected_tool_subset_is_refused_before_durable_admission`. |
+| A2A-PL01 | ARBORA-A2A-R002.2.1 | No arbora-side test is possible against the current AU carrier contract. Verified by `tests/a2a/test_tool_subset_carrier.py::test_the_native_run_plan_is_planned_with_the_subset_of_its_owner`, which shows the filter reaches the harness field rather than being dropped. |
 | A2A-PL02 | ARBORA-A2A-R005.2.1 | Test: `tests/a2a/test_grant_store.py::test_concurrent_consume_succeeds_once` (L2) runs 8 concurrent consumes against a control-lease double that keeps the engine revision compare-and-set and asserts one success. `::test_expired_and_revoked_grants_refuse` asserts the refusal codes. Served proof is `ARBORA-A2A-R005.2.5`. |
 | A2A-PL03 | ARBORA-A2A-R011 | Test: `tests/a2a/test_transition_history.py::test_history_matches_engine_ledger_exactly` (L3) runs `tasks/get` against a loopback engine and asserts the entries equal the ledger, plus a foreign-tenant refusal. (planned: the named files do not exist yet) |
 | A2A-PL04 | ARBORA-A2A-R012.3 | Test: `tests/a2a/test_transition_history.py::test_get_task_raises_typed_refusal_without_authority` (L2) covers the absent and the raising authority. |
@@ -229,3 +233,16 @@ Rows below name tests that are planned or only partly built. Each entry restates
 | A2A-PL20 | ARBORA-A2A-R025 | Test: `tests/a2a/test_anonymous_send.py::test_text_only_plan_admitted_and_limited` and `::test_a_second_send_over_the_inflight_limit_is_refused_typed` (served HTTP over an in-process ASGI transport and a controlled engine client). |
 | A2A-PL21 | ARBORA-A2A-R026 | Test: `tests/a2a/test_task_plan_validation.py::test_integer_task_ids_are_refused_typed_with_field_paths` (L2). |
 | A2A-PL-FORK | ARBORA-A2A-R001.3.1 | Test: `tests/a2a/test_conversation_fork.py::test_fork_keeps_prefix_binds_lineage_replays_by_key_and_leaves_source_unchanged`. It forks an earlier turn, repeats the key, changes the text under the key and reads the source. |
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-A2A-R002.1` | n/a: the row refuses nothing | ARBORA-A2A-R002.2.1 (the harness field that carries the subset) | n/a: the subset is read once from the durable route | n/a: the run is admitted whole | n/a: re-dispatch re-reads the same route | n/a: no deadline of its own | ARBORA-A2A-R002.2 (the door refuses a call outside the subset) | n/a: no migration |
+| `ARBORA-A2A-R002.2.1` | n/a: an empty subset leaves the plan unchanged | n/a: the harness is a released dependency | n/a: the plan is built once per run | n/a: the plan carries the whole subset or none | n/a: planning the same run yields the same subset | n/a: no deadline of its own | ARBORA-A2A-R002.2 (the door enforces the same subset) | n/a: no migration |
+| `ARBORA-A2A-R001.2.2.1` | ARBORA-A2A-R001.2.2.1 (a claim that names no delegation refuses DELEGATION_INVALID) | n/a: the engine is a released dependency | n/a: one consumer reclaims a lease at a time | n/a: a refused reclaim ends the run failed with no effect | n/a: a reclaim re-reads the claim | n/a: the lease bounds the reclaim | ARBORA-A2A-R001.2.2.1 (a host session without identity:delegate refuses) | n/a: no migration |
+| `ARBORA-A2A-R001.4.1` | ARBORA-A2A-R001.4.1 (a cursor ahead of the log refuses UNAVAILABLE) | ARBORA-A2A-R001.4.1 (no streaming authority refuses UNAVAILABLE) | ARBORA-A2A-R001.4.1 (a reader waits on the commit signal, never a sleep) | ARBORA-A2A-R001.4.1 (a mid-stream gap ends the stream with an error frame) | ARBORA-A2A-R001.4.1 (a resubscribe replays the events after its cursor) | ARBORA-A2A-R001.4.1 (a slow consumer gets a final error frame) | ARBORA-A2A-R001.4.1 (another tenant's task answers NOT_FOUND) | n/a: no state migrates |
+
+## Row test entries
+
+- `ARBORA-A2A-R001.4.1`: `tests/a2a/test_event_cursor_served.py::test_stream_disconnect_and_resubscribe_from_a_mid_cursor_get_exactly_the_rest` (served): a stream, a disconnect and a resubscribe from a mid cursor return exactly the rest.

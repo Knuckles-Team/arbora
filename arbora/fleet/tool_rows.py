@@ -1,15 +1,13 @@
 """The one reader of a server's tool rows (ARBORA-FLEET-R073.2).
 
 Every site that lists, counts or filters one server's tools reads them through a
-``ToolRowReader``. Two implementations exist, chosen once by the pin-lag guard
-``tool_row_reader``:
+``ToolRowReader``. Two implementations exist; ``tool_row_reader`` builds the engine one:
 
 * ``EngineToolRows`` pages the rows from the engine by server name through component
   search (R073.1). The process keeps a count and one digest per probed server, never
   the rows, so its resident catalog state is flat in catalog size.
-* ``ProbeToolRows`` answers from the probe result the caller holds. It is the process
-  copy the pinned release still needs, and it is deleted with the re-pin that carries
-  the engine search filters.
+* ``ProbeToolRows`` answers from the probe result the caller holds. It is the default
+  of a multiplexer that has no engine port bound.
 """
 
 from __future__ import annotations
@@ -143,16 +141,8 @@ class EngineToolRows:
 def tool_row_reader(
     port: Any, *, tenant_id: str, scope: Callable[[], AbstractContextManager[Any]]
 ) -> ToolRowReader:
-    """The engine reader once the pinned release has the search filters, else the probe's.
-
-    PIN-LAG (``require_component_search_filters``): delete the probe branch, and
-    ``ProbeToolRows``, with the re-pin that carries ``server_name`` and ``upstream_name``.
-    """
-    from arbora.pin_lag.medulla import component_search_filters_served
-
-    if component_search_filters_served():
-        return EngineToolRows(port, tenant_id=tenant_id, scope=scope)
-    return ProbeToolRows()
+    """The engine reader: the component search filters by server and upstream name."""
+    return EngineToolRows(port, tenant_id=tenant_id, scope=scope)
 
 
 __all__ = [

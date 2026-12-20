@@ -137,13 +137,13 @@ async def test_costs_keep_unknown_unknown_and_report_measured_totals(
 
 
 @pytest.mark.spec("ARBORA-OPS-R060.3")
-def test_session_operations_are_served_unavailable_until_the_scope_is_pinned(
+def test_session_operations_refuse_a_caller_without_the_scope(
     served: Any,  # noqa: F811
 ) -> None:
     app, _client = served
     reply = _call(app, "sessions.browse", {})
-    assert reply.status_code == 503, reply.text
-    assert reply.json()["error"]["code"] == "UNAVAILABLE"
+    assert reply.status_code == 403, reply.text
+    assert reply.json()["error"]["code"] == "SCOPE_REQUIRED"
 
 
 class _Runner:

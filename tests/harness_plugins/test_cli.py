@@ -95,3 +95,25 @@ def test_targets_prints_the_matrix(capsys: pytest.CaptureFixture[str]) -> None:
         "grok",
         "hosted",
     }
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R022.2")
+def test_bundle_with_a_group_off_carries_no_skill_of_that_group(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from arbora.core import always_on
+
+    (home / ".arbora").mkdir(exist_ok=True)
+    (home / ".arbora" / "bundle.toml").write_text("[groups]\nresearch = false\n")
+    out = home / "tree"
+    argv = ["bundle", "--harness", "claude-code", "--endpoint", ENDPOINT]
+    assert cli.main([*argv, "--out", str(out)]) == 0
+    carried = {p.parent.name for p in (out / "skills").glob("*/SKILL.md")}
+    assert carried == set(always_on.names(("research",)))
+    for entry in always_on.load():
+        assert (entry.name in carried) == (entry.group != "research")
+    # A group a layer cannot name refuses and writes no tree.
+    (home / ".arbora" / "bundle.toml").write_text("[groups]\nnope = false\n")
+    refused = home / "refused"
+    assert cli.main([*argv, "--out", str(refused)]) == 2
+    assert not refused.exists()

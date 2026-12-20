@@ -265,12 +265,12 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     ``arbora-genesis`` skills ship under ``arbora/skills`` (package data
     found by the SDK directory convention), so the SDK
     registers exactly one skills-directory provider rooted there and nothing
-    else: 46 prompts, the runtime shapes resource and the state-machine ontology
+    else: 49 prompts, the runtime shapes resource and the state-machine ontology
     (ARBORA-IDENTITY-R027.6), which also makes the SDK serve the live
     ``connector://resources`` declaration.
     """
     import anyio
-    from fastmcp.server.providers.skills import SkillsDirectoryProvider
+    from fastmcp.skills.provider import SkillsDirectoryProvider
     from scion_sdk.mcp.content import (
         ConnectorContent,
         register_connector_content,
@@ -316,8 +316,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     )
 
     assert (registration.skills, registration.prompts, registration.resources) == (
-        15,
-        46,
+        16,
+        50,
         2,
     )
     assert sorted(str(r.uri) for r in mcp.resources) == [
@@ -334,6 +334,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     (provider,) = skill_providers
     skills_root = Path(arbora.skills.__file__).resolve().parent
     assert sorted(path.parent.name for path in skills_root.glob("*/SKILL.md")) == [
+        "agent-builder",
         "arbora-deployment",
         "arbora-development",
         "arbora-evolution",
@@ -353,38 +354,53 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     skill_uris = sorted(
         str(resource.uri) for resource in anyio.run(provider.list_resources)
     )
-    assert skill_uris == [
-        "skill://arbora-deployment/SKILL.md",
-        "skill://arbora-deployment/_manifest",
-        "skill://arbora-development/SKILL.md",
-        "skill://arbora-development/_manifest",
-        "skill://arbora-evolution/SKILL.md",
-        "skill://arbora-evolution/_manifest",
-        "skill://arbora-genesis/SKILL.md",
-        "skill://arbora-genesis/_manifest",
-        "skill://arbora-repository-development/SKILL.md",
-        "skill://arbora-repository-development/_manifest",
-        "skill://autonomous-contribution/SKILL.md",
-        "skill://autonomous-contribution/_manifest",
-        "skill://graph-engine-and-modalities/SKILL.md",
-        "skill://graph-engine-and-modalities/_manifest",
-        "skill://graph-ingestion-and-integration/SKILL.md",
-        "skill://graph-ingestion-and-integration/_manifest",
-        "skill://graph-modeling-and-mutation/SKILL.md",
-        "skill://graph-modeling-and-mutation/_manifest",
-        "skill://graph-orchestration-and-automation/SKILL.md",
-        "skill://graph-orchestration-and-automation/_manifest",
-        "skill://graph-query-and-explanation/SKILL.md",
-        "skill://graph-query-and-explanation/_manifest",
-        "skill://graph-research-and-analysis/SKILL.md",
-        "skill://graph-research-and-analysis/_manifest",
-        "skill://graph-runtime-and-governance/SKILL.md",
-        "skill://graph-runtime-and-governance/_manifest",
-        "skill://meristem-source-integration/SKILL.md",
-        "skill://meristem-source-integration/_manifest",
-        "skill://using-arbora/SKILL.md",
-        "skill://using-arbora/_manifest",
-    ]
+    # Every skill serves its entry file, its manifest and each supporting file
+    # of its directory, one resource per file.
+    supporting = sorted(
+        f"skill://{path.relative_to(skills_root).as_posix()}"
+        for path in skills_root.glob("*/**/*")
+        if path.is_file()
+        and path.name != "SKILL.md"
+        and "__pycache__" not in path.parts
+        and path.suffix not in {".py", ".pyc"}
+    )
+    assert skill_uris == sorted(
+        [
+            "skill://agent-builder/SKILL.md",
+            "skill://agent-builder/_manifest",
+            "skill://arbora-deployment/SKILL.md",
+            "skill://arbora-deployment/_manifest",
+            "skill://arbora-development/SKILL.md",
+            "skill://arbora-development/_manifest",
+            "skill://arbora-evolution/SKILL.md",
+            "skill://arbora-evolution/_manifest",
+            "skill://arbora-genesis/SKILL.md",
+            "skill://arbora-genesis/_manifest",
+            "skill://arbora-repository-development/SKILL.md",
+            "skill://arbora-repository-development/_manifest",
+            "skill://autonomous-contribution/SKILL.md",
+            "skill://autonomous-contribution/_manifest",
+            "skill://graph-engine-and-modalities/SKILL.md",
+            "skill://graph-engine-and-modalities/_manifest",
+            "skill://graph-ingestion-and-integration/SKILL.md",
+            "skill://graph-ingestion-and-integration/_manifest",
+            "skill://graph-modeling-and-mutation/SKILL.md",
+            "skill://graph-modeling-and-mutation/_manifest",
+            "skill://graph-orchestration-and-automation/SKILL.md",
+            "skill://graph-orchestration-and-automation/_manifest",
+            "skill://graph-query-and-explanation/SKILL.md",
+            "skill://graph-query-and-explanation/_manifest",
+            "skill://graph-research-and-analysis/SKILL.md",
+            "skill://graph-research-and-analysis/_manifest",
+            "skill://graph-runtime-and-governance/SKILL.md",
+            "skill://graph-runtime-and-governance/_manifest",
+            "skill://meristem-source-integration/SKILL.md",
+            "skill://meristem-source-integration/_manifest",
+            "skill://using-arbora/SKILL.md",
+            "skill://using-arbora/_manifest",
+            *supporting,
+        ]
+    )
 
     (resource,) = [r for r in mcp.resources if str(r.uri).startswith("shapes://")]
     body = Path(resource.path).read_bytes()
@@ -418,3 +434,43 @@ def test_public_mcp_serves_every_declared_provider_without_relabelling(
     assert len(calls) == 1
     assert calls[0][0] is mcp
     assert [provider() for provider in cast(Any, calls[0][1])] == [arbora, au]
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.9")
+def test_the_anonymous_engine_env_binds_every_required_connector_to_the_no_auth_principal() -> (
+    None
+):
+    """The no-auth engine binds connector-pack import to the no-auth
+    principal (ARBORA-DEPLOY-R018.9), and the provisioned connector set is
+    runtime-determined — one connector per installed content-declaring
+    package. Every connector the deployment requires at startup must
+    resolve to the no-auth principal under the engine's own lookup rule (an
+    exact name wins, a ``*`` entry is the fallback); a binding that names
+    one connector leaves every other pack import refused with
+    IMPORTER_MISMATCH.
+    """
+    from arbora.mcp_server.composition import _anonymous_importer_env
+    from arbora.security.anonymous import PRINCIPAL
+    from arbora.semantic_content import required_content_connectors
+
+    configured = _anonymous_importer_env()["MEDULLA_CONNECTOR_PACK_IMPORTERS"]
+    no_auth_importer = PRINCIPAL
+
+    def bootstrap_importer(connector: str) -> str | None:
+        # The engine's lookup rule, in the form its bootstrap reads it.
+        fallback: str | None = None
+        for entry in configured.split(","):
+            name, _, principal = entry.partition("=")
+            if name == connector:
+                return principal
+            if name == "*":
+                fallback = principal
+        return fallback
+
+    required = required_content_connectors()
+    assert required, "the deployment declares no content connector to bind"
+    for connector in required:
+        assert bootstrap_importer(connector) == no_auth_importer, (
+            f"the no-auth engine env leaves {connector!r} unbound; its pack "
+            "import would be refused IMPORTER_MISMATCH"
+        )

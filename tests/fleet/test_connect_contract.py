@@ -103,7 +103,6 @@ import types  # noqa: E402
 
 from arbora import semantic_provisioning  # noqa: E402
 from arbora.access.action_policy import ActionPolicies  # noqa: E402
-from arbora.api.contracts import pack_import_authority  # noqa: E402
 from arbora.fleet.connect_contract import ContractRefused  # noqa: E402
 from arbora.fleet.declarations import Declarations  # noqa: E402
 from arbora.fleet.onboarding import FleetOnboarding
@@ -367,30 +366,6 @@ def _install_pack_shapes(monkeypatch: pytest.MonkeyPatch, *, main: bool) -> None
     monkeypatch.setattr(
         models, "PackImportReceipt", MainReceipt if main else Receipt, raising=False
     )
-
-
-@pytest.mark.spec("ARBORA-FLEET-R054")
-@pytest.mark.asyncio
-async def test_seed_parts_refuse_unavailable_on_the_pinned_release(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A pack with seed parts is never imported with its seed dropped (pin-lag)."""
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_seed_parts
-    from arbora.semantic_provisioning import import_attested_pack
-
-    _install_pack_shapes(monkeypatch, main=False)
-    with pytest.raises(PinLagUnavailable, match="PackEntryKind.seed_part"):
-        require_seed_parts()
-    with pytest.raises(PinLagUnavailable, match="seed_part"):
-        await import_attested_pack(
-            object(),
-            object(),
-            client=object(),
-            commons=object(),
-            pack=_seeded_pack(),
-            action_policies=ActionPolicies(),
-            pack_import_authority=pack_import_authority,
-        )
 
 
 @pytest.mark.spec("ARBORA-FLEET-R054")

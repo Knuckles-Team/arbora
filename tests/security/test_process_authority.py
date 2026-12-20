@@ -12,7 +12,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.ecosystem import ard_signing
 from arbora.mcp_server import bootstrap, runtime
 from arbora.mcp_server.host_context import build_host_context
-from arbora.mcp_server.served_engine import EngineHandles
+from arbora.mcp_server.served_engine import EngineHandles, ServedEngine
 from arbora.security import request_identity, run_token
 from arbora.security.actor_context import CredentialLease, LeaseState
 from arbora.security.process_authority import LeaseRenewalAuthority, ProcessAuthority
@@ -119,3 +119,18 @@ def test_the_authority_and_the_request_path_share_the_host_key_cache(
     monkeypatch.setattr(request_identity, "actor_from_bearer_token", validate)
     request_identity.mint_actor_from_token_sync("token", host.authority.keys)
     assert seen == [host.caches.jwks]
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+def test_the_door_session_serves_the_door_reads_and_is_no_request_fallback() -> None:
+    """A network transport binds the door's own session but never the stdio slot."""
+    host = build_host_context()
+    host.authority.bind_door_session("door")
+    assert host.authority.session() is None
+    assert host.authority.door_session() == "door"
+    served = ServedEngine(object(), host.authority.session, host.authority.door_session)
+    assert served.process_session() is None
+    assert served.door_session() == "door"
+    assert served.process_read_client("g")._process_session() == "door"
+    host.authority.bind_door_session(None)
+    assert host.authority.door_session() is None

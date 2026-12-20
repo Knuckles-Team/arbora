@@ -21,6 +21,11 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.api.domain.finance.markets import project_account, project_performance
+from arbora.api.domain.finance.venue_capabilities import (
+    CORPORATE_ACTIONS,
+    FORECAST_SAMPLE,
+)
+from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import (
@@ -31,16 +36,11 @@ from arbora.api.ops._common import (
 )
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.finance import _authority, _one
-from arbora.api.ops.market_compute import READ_SCOPE, VENUE_SERVER, _tool_value
-from arbora.api.ops.nested_invoke import invoke_registered
-from arbora.api.ops.pin_guards import guard
+from arbora.api.ops.market_compute import READ_SCOPE, _tool_value
+from arbora.api.ops.nested_invoke import invoke_capability, invoke_registered
 from arbora.api.registry import OpSpec
 
-#: The venue tool that answers one listing's corporate-action records in the engine shape.
-ACTIONS_TOOL = "emerald_exchange_corporate_actions"
 _LISTING = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
-#: The engine request shape the dividends tab sends (engine ``main``, unreleased).
-ENGINE_MODELS = ("FinanceMarketOpCorporateActions", "CorporateAction")
 
 
 class InstrumentDetailParams(Params):
@@ -102,8 +102,6 @@ class ForecastSampleParams(Params):
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {"market.forecast.sample": "medulla:SourceIngest"}
 )
-#: The venue tool the forecast provider adapter calls, through the governed fleet call.
-FORECAST_TOOL = "emerald_forecast_sample"
 
 
 async def handle_market_forecast_sample(
@@ -116,13 +114,18 @@ async def handle_market_forecast_sample(
         forecast = require_forecast()
     except PinLagUnavailable as missing:
         raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
-    guard("SourceIngest")
+
+    binding = (await capability_providers(context, FORECAST_SAMPLE))[0]
 
     async def call(tool: str, arguments: dict[str, Any]) -> Any:
         return await invoke_registered(
             context,
             "fleet.call",
-            {"server": VENUE_SERVER, "tool": tool, "arguments": arguments},
+            {
+                "server": binding.server,
+                "tool": tool,
+                "arguments": binding.call_arguments(arguments),
+            },
         )
 
     request = forecast.ForecastRequest(
@@ -135,7 +138,7 @@ async def handle_market_forecast_sample(
     )
     try:
         response = await forecast.request_forecast(
-            forecast.forecast_provider(call, FORECAST_TOOL), request
+            forecast.forecast_provider(call, binding.tool), request
         )
     except forecast.ForecastError as refused:
         # The provider codes of the SDK pass through unchanged.
@@ -176,7 +179,6 @@ async def handle_market_performance(
 ) -> dict[str, Any]:
     """The performance card as the engine produced it; a missing figure is never zero."""
     account, send = await _verified(context)
-    guard("FinancePerformance")
     return {"value": await project_performance(send, account=account, **params)}
 
 
@@ -247,14 +249,8 @@ async def _records(context: Any, listing_id: str) -> list[dict[str, Any]]:
     if service is not None:
         raw: Any = await service.records(context, listing_id)
     else:
-        reply = await invoke_registered(
-            context,
-            "fleet.call",
-            {
-                "server": VENUE_SERVER,
-                "tool": ACTIONS_TOOL,
-                "arguments": {"listing_id": listing_id},
-            },
+        _binding, reply = await invoke_capability(
+            context, CORPORATE_ACTIONS, {"listing_id": listing_id}, invoke_registered
         )
         value = _tool_value(reply)
         raw = value.get("records") if isinstance(value, Mapping) else value
@@ -291,7 +287,6 @@ def _dividend(row: Any) -> dict[str, Any] | None:
 async def _dividends(
     context: Any, listing_id: str, as_of: int | None
 ) -> dict[str, Any]:
-    guard("FinanceMarket", models=ENGINE_MODELS)
     op: dict[str, Any] = {
         "op": "corporate_actions",
         "records": await _records(context, listing_id),

@@ -12,10 +12,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-PLOT_COLUMNS = 8
-PLOT_PITCH = 20
-DISTRICT_PITCH = 200
-UNGROUPED = "ungrouped"
 ENVELOPE_VERSION = 1
 
 
@@ -49,46 +45,15 @@ class Override:
 def derive_placements(catalog: Iterable[CatalogEntry]) -> tuple[Placement, ...]:
     """Place each connector by group and server id; input order never matters.
 
-    The engine's ``medulla.world_view`` owns the rules once the pinned release carries
-    it; until then the copy below answers (PIN-LAG, MEDULLA-WORLD-VIEW-R002).
+    The engine's ``medulla.world_view`` owns the rules (MEDULLA-WORLD-VIEW-R002).
     """
-    from arbora.pin_lag.medulla import world_view_layout_rules
+    import importlib
 
-    rules = world_view_layout_rules()
-    if rules is None:
-        return _derive_placements_local(catalog)
+    rules = importlib.import_module("medulla.world_view")
     placed = rules.derive_placements(
         [rules.CatalogEntry(e.server_id, e.group) for e in catalog]
     )
     return tuple(Placement(p.server_id, p.district, p.plot, p.x, p.z) for p in placed)
-
-
-def _derive_placements_local(
-    catalog: Iterable[CatalogEntry],
-) -> tuple[Placement, ...]:
-    """The local copy of the engine's layout rules; delete it with the re-pin."""
-    seen: dict[str, str] = {}
-    for entry in catalog:
-        if entry.server_id in seen:
-            raise ValueError(f"WORLD_VIEW_DUPLICATE_SERVER: {entry.server_id}")
-        seen[entry.server_id] = entry.group or UNGROUPED
-    districts = sorted(set(seen.values()), key=_byte_order)
-    placements: list[Placement] = []
-    for index, district in enumerate(districts):
-        members = sorted(
-            (sid for sid, group in seen.items() if group == district), key=_byte_order
-        )
-        for plot, server_id in enumerate(members):
-            placements.append(
-                Placement(
-                    server_id=server_id,
-                    district=district,
-                    plot=plot,
-                    x=index * DISTRICT_PITCH + (plot % PLOT_COLUMNS) * PLOT_PITCH,
-                    z=(plot // PLOT_COLUMNS) * PLOT_PITCH,
-                )
-            )
-    return tuple(placements)
 
 
 def _building(placement: Placement, override: Override | None) -> dict[str, Any]:

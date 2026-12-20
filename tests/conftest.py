@@ -117,6 +117,20 @@ def _isolated_host_port_registrations() -> object:
 
 
 @pytest.fixture(autouse=True)
+def _no_server_registry_between_tests() -> Iterator[None]:
+    """A test that binds the server registry never leaves it for the next test.
+
+    A loaded registry makes every unregistered server pending (ARBORA-FLEET-R101.1).
+    """
+    yield
+    from arbora.fleet.server_admin import install_server_admin
+    from arbora.fleet.server_registry import install_registry_view
+
+    install_registry_view(None)
+    install_server_admin(None)
+
+
+@pytest.fixture(autouse=True)
 def _admitting_release_gate(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
@@ -144,3 +158,56 @@ def _admitting_release_gate(
         yield
     finally:
         release_gate.install_release_gate(None)
+
+
+#: The xdist group every module that boots a full engine stack runs in. One
+#: stack at a time is the host-wide rule (the heavy-engine slot); running all
+#: such modules on one worker keeps the rest of the suite's workers busy
+#: instead of queuing them on the slot until a wait bound fires.
+HEAVY_ENGINE_GROUP = "heavy-engine"
+_HEAVY_NAMES = ("_booted_stack", "_heavy_engine_slot")
+
+
+def boots_a_full_stack(module_namespace: dict[str, object]) -> bool:
+    """Whether a test module holds a full-stack boot (its own or the shared fixture)."""
+    return any(name in module_namespace for name in _HEAVY_NAMES) or (
+        "stack" in module_namespace
+        and getattr(module_namespace["stack"], "__module__", "").endswith(
+            "test_real_boot"
+        )
+    )
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark the full-stack modules ``heavy_engine``.
+
+    The distributed run deselects them (``-m "not heavy_engine"``) and a serial
+    step runs them one engine at a time (``scripts/local_hook.sh pytest``).
+    Under a direct ``-n`` run they still share one xdist worker.
+    """
+    for item in items:
+        module = getattr(item, "module", None)
+        if module is not None and boots_a_full_stack(vars(module)):
+            item.add_marker(pytest.mark.heavy_engine)
+            item.add_marker(pytest.mark.xdist_group(HEAVY_ENGINE_GROUP))
+
+
+@pytest.fixture
+def linked_subjects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every verified subject is a linked engine user, as on a deployment with an IdP.
+
+    A run is refused ``PRINCIPAL_UNKNOWN`` when no IdP maps its subject to an engine
+    principal (ARBORA-IDENTITY-R026.9); a test that serves a whole app over a fake engine
+    names this fixture to stand in for the IdP and the identity broker.
+    """
+    from arbora.a2a.authority import WorkItemA2AAuthority
+    from tests.a2a._agent_run_delegation import LinkedPrincipals
+
+    original = WorkItemA2AAuthority.__init__
+
+    def init(self: WorkItemA2AAuthority, *args: object, **kwargs: object) -> None:
+        if kwargs.get("principals") is None:
+            kwargs["principals"] = LinkedPrincipals()
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(WorkItemA2AAuthority, "__init__", init)

@@ -481,7 +481,7 @@ def main() -> None:
                         "ENABLE_WEB_UI": "true",
                         "WEBUI_AUTH_MODE": "eg",
                         "WEBUI_ORIGIN": origin,
-                        "WEBUI_BROKER_TOKEN_REF": "env://QUALIFICATION_BROKER_TOKEN",
+                        "IDENTITY_BROKER_TOKEN_REF": "env://QUALIFICATION_BROKER_TOKEN",
                         "SECRETS_BACKEND": "vault",
                         "SECRETS_VAULT_URL": vault_client.url,
                         "VAULT_AUTH_METHOD": "token",

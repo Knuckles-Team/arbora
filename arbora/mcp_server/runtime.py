@@ -792,6 +792,7 @@ def _build_server(
     async def readiness_check(request: Request) -> JSONResponse:  # noqa: ARG001
         health = host.observability.health
         from arbora.observability.runtime_health import (
+            approval_seed_state,
             collect_health_async,
             failing_checks,
             identity_readiness,
@@ -814,17 +815,16 @@ def _build_server(
         reason = readiness_reason(health)
         if reason is not None:
             body["reason"] = reason
+        # ARBORA-OPS-R918.8.2: a refused seed reads ``retry``; it never passes silently.
+        seed_state = approval_seed_state(report)
+        if seed_state is not None:
+            body["approval_seed"] = seed_state
         not_served = not_served_authorities(report)
         if not_served:
             # Names only: authorities this release does not serve (not applicable).
             body["not_served"] = not_served
         # Always reported, never gating (ARBORA-IDENTITY-R030.4.3, .8).
         body["identity"] = identity_readiness(health)
-        from arbora.pin_lag.gates import ready_report
-
-        # A gate the pinned engine cannot serve is named, never silent; it never gates
-        # readiness, because refusing every call on the pin would halt the system.
-        body.update(ready_report())
         catalog = host.caches.warmup.state()
         if catalog is not None:
             # Reported, never gating (ARBORA-FLEET-R078): arbora serves while
@@ -863,7 +863,11 @@ def _build_server(
 
     register_agent_surface(
         mcp,
-        deployed_surface(get_registry(), clock_ms=lambda: int(time.time() * 1000)),
+        deployed_surface(
+            get_registry(),
+            clock_ms=lambda: int(time.time() * 1000),
+            catalog=host.fleet.catalog_reader,
+        ),
     )
 
     @mcp.custom_route("/search", methods=["POST"])
@@ -953,9 +957,9 @@ def _register_graph_tool_surface(
     meristem owns the contract (``register_arbora_surface``): the
     intent tools are served on ``mcp`` and route ``action`` + ``params`` to
     the action-routed ``graph_*``/``engine_*`` operations registered on a
-    private backing server. arbora's own operations — browser control and
-    A2A here, the RLM control plane at serve time — register on that same
-    backing server and are reached through ``act``. Every operation
+    private backing server. arbora's own operations — browser control, A2A
+    and the RLM control plane — register on that same backing server and
+    are reached through ``act``. Every operation
     dispatches through meristem's ``_execute_tool`` core, and this
     process's host tool table mirrors the same functions so the REST
     gateway reaches exactly what the intent tools route to.
@@ -1008,6 +1012,25 @@ def _register_graph_tool_surface(
             canonical=canonical,
         )
     register_browser_control_tools(backing, host.caches.tools, host.browser)
+    from arbora.mcp_server.agent_control import register_graph_rlm
+
+    def _rlm_client_for_session(session: Any) -> Any:
+        # The engine pool resolves on first use (R029.2): the RLM run needs the
+        # live graph_compute of the session's own graph, and the pool exists by
+        # the time any verified call arrives.
+        return (
+            host.engine.served()
+            .graph_compute.for_graph(str(session.graph))
+            .async_client
+        )
+
+    register_graph_rlm(
+        backing,
+        host.caches.tools,
+        client_for_session=_rlm_client_for_session,
+        origins=host.runs.origins,
+        run_port=host.runs.run_port,
+    )
     if invocation is None:
         rpc_handler = register_a2a_tools(
             mcp,
@@ -1176,6 +1199,7 @@ def ensure_tools_registered(caches: HostCaches) -> None:
     host = compose_host_context_over(
         EngineHandles(
             process_session=caches.tools.authority.session,
+            door_session=caches.tools.authority.door_session,
             config=caches.tools.authority.config,
         ),
         caches,

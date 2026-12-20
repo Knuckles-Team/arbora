@@ -36,7 +36,7 @@ class _Items:
     def commit_result(self, **_: Any) -> dict[str, Any]:
         if self.error is not None:
             raise self.error
-        return {"status": self.answer}
+        return {"outcome": self.answer}
 
 
 def _commit(monkeypatch: pytest.MonkeyPatch, items: _Items, outcome: str) -> str:

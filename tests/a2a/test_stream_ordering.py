@@ -24,6 +24,8 @@ from tests.a2a.test_event_log import (
 )
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("linked_subjects")
+
 
 @pytest.mark.spec("ARBORA-A2A-R001.4.1", "ARBORA-A2A-R010")
 def test_final_event_is_held_until_the_workitem_is_terminal(bound: None) -> None:  # noqa: F811

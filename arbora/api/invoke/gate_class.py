@@ -45,6 +45,11 @@ class GateResolution:
     approver_roles: tuple[str, ...]
     expires_in_ms: int
     source: GateSource
+    #: The rule names two distinct approvers, so no single confirmation stands for it.
+    two_person: bool = False
+    #: The operation whose rule gates this plan, when it is not the plan's own operation
+    #: (a change that weakens an approval rule is gated by the rule it replaces).
+    subject: str = ""
 
     def as_grant(self) -> dict[str, Any]:
         return {
@@ -52,7 +57,9 @@ class GateResolution:
             "approver_roles": list(self.approver_roles),
             "gate_expires_in_ms": self.expires_in_ms,
             "gate_source": self.source,
+            "gate_two_person": self.two_person,
             "decide_scope": DECIDE_SCOPE,
+            "gate_subject": self.subject,
         }
 
 
@@ -76,15 +83,34 @@ async def no_engine_answer(_op_id: str, _tenant: str) -> Mapping[str, Any] | Non
 GateSend = Callable[[str, dict[str, Any], str], Awaitable[Any]]
 
 
-def engine_gate_reader(send: GateSend) -> GateReader:
+async def _seed_quietly(
+    seed: Callable[[str], Awaitable[None]] | None, tenant: str
+) -> None:
+    """Seed the tenant's default rules; a failed seed is logged and never an answer."""
+    if seed is None:
+        return
+    try:
+        await seed(tenant)
+    except Exception:
+        logging.getLogger(__name__).error(
+            "approval rule seed failed for tenant %s", tenant, exc_info=True
+        )
+
+
+def engine_gate_reader(
+    send: GateSend, seed: Callable[[str], Awaitable[None]] | None = None
+) -> GateReader:
     """Ask the engine decision capability for one operation's gate (R918.2).
 
     The engine answers from the tenant's approval rules. An explicit ``none`` is
     the graph's own answer and means no approval; ``unresolved`` gives no answer,
-    so the strict default applies. Arbora holds no class table.
+    so the strict default applies. Arbora holds no class table. ``seed(tenant)``, when
+    given, seeds the tenant's default rules before its first gate is read (R918.8); a
+    seed that fails never turns into an answer, the read below is the engine's own.
     """
 
     async def read(op_id: str, tenant: str) -> Mapping[str, Any] | None:
+        await _seed_quietly(seed, tenant)
         answer = await send(
             "ApprovalGateResolve", {"request": {"operation": op_id}}, tenant
         )
@@ -100,6 +126,7 @@ def engine_gate_reader(send: GateSend) -> GateReader:
             "gate_class": answer.get("gate_class"),
             "approver_roles": answer.get("approver_roles"),
             "expires_in_ms": DEFAULT_EXPIRY_MS if expiry is None else expiry,
+            "two_person": answer.get("gate") == "two_person",
         }
 
     return read
@@ -121,7 +148,13 @@ def _parse(answer: Mapping[str, Any]) -> GateResolution | None:
         return None
     if not 0 < expiry <= MAX_EXPIRY_MS:
         return None
-    return GateResolution(str(gate_class), tuple(roles), expiry, "engine")
+    return GateResolution(
+        str(gate_class),
+        tuple(roles),
+        expiry,
+        "engine",
+        two_person=answer.get("two_person") is True,
+    )
 
 
 async def resolve_gate(reader: GateReader, op_id: str, tenant: str) -> GateResolution:

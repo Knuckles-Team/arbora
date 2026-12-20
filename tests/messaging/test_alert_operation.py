@@ -7,7 +7,6 @@ composition rule that lets the served network host own intake.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
 from operator import attrgetter
 from types import SimpleNamespace
@@ -142,6 +141,28 @@ async def test_a_refused_send_is_a_refusal_not_a_delivery(
     assert telegram.sent == []
 
 
+def _declared() -> Any:
+    """What the Mattermost connector declares (test data): its post tool and argument names."""
+    from arbora.api.domain.fleet.conformance import DeployedPack
+    from arbora.fleet.declarations import Declarations
+
+    declarations = Declarations()
+    declarations.remember(
+        "mattermost-mcp",
+        {
+            "capabilities": [
+                {
+                    "id": "messaging.post.mattermost",
+                    "tool": "mattermost_create_post",
+                    "arguments": {"channel": "channel_id", "text": "message"},
+                }
+            ]
+        },
+    )
+    declarations.remember_deployed("mattermost-mcp", DeployedPack(1, "a" * 64, {}))
+    return declarations
+
+
 class _FleetGateway:
     def __init__(self, result: Any) -> None:
         self.result = result
@@ -163,21 +184,22 @@ async def test_mattermost_alerts_go_through_the_fleet_connector(
     monkeypatch.setenv("MESSAGING_DEFAULT_CHANNEL", "chan-1")
     gateway = _FleetGateway({"id": "post-9"})
     result = await alert_ops.handle_messaging_alert(
-        _context(fleet_gateway=gateway), {"text": "backup failed"}, _op()
+        _context(fleet_gateway=gateway, fleet_declarations=_declared()),
+        {"text": "backup failed"},
+        _op(),
     )
     assert result["message_id"] == "post-9"
     ((server, tool, arguments),) = gateway.calls
-    assert (server, tool) == ("mattermost-mcp", "mattermost_mcp_posts")
-    assert arguments["action"] == "create_post"
-    assert json.loads(arguments["params_json"]) == {
-        "channel_id": "chan-1",
-        "message": "backup failed",
-    }
+    assert (server, tool) == ("mattermost-mcp", "mattermost_create_post")
+    # The live tool takes exactly these parameters (channel_id and message required).
+    assert arguments == {"channel_id": "chan-1", "message": "backup failed"}
 
     refused = _FleetGateway({"error": "Operation failed"})
     with pytest.raises(OperationRefused) as failure:
         await alert_ops.handle_messaging_alert(
-            _context(fleet_gateway=refused), {"text": "x"}, _op()
+            _context(fleet_gateway=refused, fleet_declarations=_declared()),
+            {"text": "x"},
+            _op(),
         )
     assert failure.value.code == "UPSTREAM_FAILED"
     with pytest.raises(OperationRefused) as unbound:

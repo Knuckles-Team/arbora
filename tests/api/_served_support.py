@@ -25,6 +25,7 @@ from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
 from tests._support import bound_authority
+from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import SCOPES
 
 TENANT = "tenant:one"
@@ -77,9 +78,12 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def capturing(**kwargs: Any) -> Any:
         invocation = compose(**kwargs)
-        leases, journal = FixtureLeases(), FixtureJournal()
+        leases, journal = FixtureLeases(auto_approve=True), FixtureJournal()
+        from tests.api.test_invoke_contract import engine_gate
+
         services = dataclasses.replace(
             invocation.services,
+            gate_reader=engine_gate,
             plans=EgPlanStore(
                 SimpleNamespace(control_leases=leases),
                 lease_kind="fixture.plan",
@@ -315,6 +319,7 @@ def two_tenant_served(
     invocations: dict[str, Any] = {TENANT: confirmable["invocation"]}
     actor = person("two", TENANT_TWO, scopes)
     process = request_identity.mint_graph_session(actor, RuntimeConfig())
+    client.service_principals = {TENANT_TWO: actor.actor_id}
     invocation = harness.compose_served_invocation(
         config=RuntimeConfig(),
         keys=JwksCache(RuntimeConfig()),
@@ -322,7 +327,7 @@ def two_tenant_served(
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={},
+        bindings={"task_plan_schema_pins": SchemaPins()},
         fleet_effect=refused_fleet_effect,
     )
     leases, journal = FixtureLeases(), FixtureJournal()

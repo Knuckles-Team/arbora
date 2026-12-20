@@ -23,7 +23,6 @@ from arbora.fleet.multiplexer import MCPMultiplexer
 from arbora.fleet.state import FleetState
 from arbora.gateway import fleet as fleet_api
 from arbora.gateway.state import GatewayState
-from arbora.pin_lag.unavailable import PinLagUnavailable
 from tests.fleet.test_catalog_convergence import EnginePort
 
 NOW_S = 5_000.0
@@ -97,19 +96,6 @@ def test_unreconciled_refresh_keeps_the_last_known_good_generation() -> None:
 
     assert refused.value.result.reason == "missing"
     assert reader.published is published
-
-
-@pytest.mark.spec("ARBORA-FLEET-R051.2")
-def test_pinned_engine_without_the_receipt_method_refuses_unavailable() -> None:
-    port = EnginePort(revision=5)  # no reconciliation_receipt: the pinned engine
-    mux, reader = _mux(port)
-
-    with pytest.raises(PinLagUnavailable) as lacking:
-        asyncio.run(reader.fetch_receipt())
-    assert "catalog_reconciliation_receipt" in lacking.value.missing
-
-    asyncio.run(mux.refresh_engine_catalog())  # serves, but publishes nothing
-    assert reader.published is None
 
 
 @pytest.mark.spec("ARBORA-FLEET-R051.2")

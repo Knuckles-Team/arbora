@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from arbora.api.ops import finance
-from tests.api._market_support import MarketServed, captured  # noqa: F401
+from tests.api._market_support import MarketServed, venue_captured  # noqa: F401
 from tests.test_served_operation_api import _value, served  # noqa: F401
 
 SKILL = """---
@@ -42,12 +42,12 @@ def _venue(monkeypatch: pytest.MonkeyPatch, text: Any) -> list[dict[str, Any]]:
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R003.15")
 def test_projection_matches_skill_revision_header(
-    captured: Any,
+    venue_captured: Any,
     served: Any,
     monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
     seen = _venue(monkeypatch, SKILL)
-    market = MarketServed(captured, served, monkeypatch, {})
+    market = MarketServed(venue_captured, served, monkeypatch, {})
     expected = {
         "guide_id": "emerald-exchange-leveraged-trading",
         "revision": "7",
@@ -68,11 +68,11 @@ def test_projection_matches_skill_revision_header(
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R003.15")
 def test_a_missing_or_unparsable_revision_header_is_unavailable(
-    captured: Any,
+    venue_captured: Any,
     served: Any,
     monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
-    market = MarketServed(captured, served, monkeypatch, {})
+    market = MarketServed(venue_captured, served, monkeypatch, {})
     for text in (
         "# no header\n",
         "---\nname: x\n---\nbody",

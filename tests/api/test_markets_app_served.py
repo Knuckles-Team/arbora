@@ -12,7 +12,6 @@ import pytest
 
 from arbora.api.ops import finance_import as imp
 from arbora.api.ops import market_compute
-from arbora.api.ops import market_detail as detail
 from tests.api._market_support import MarketServed, capture_with_bindings, plain
 from tests.api.test_finance_import_served import (
     DIGEST,
@@ -22,6 +21,7 @@ from tests.api.test_finance_import_served import (
     sdk,
 )
 from tests.api.test_finance_receipts_list import VIEWS
+from tests.finance import _venue_declared as venue
 from tests.mcp_server._read_port_double import FakeReadPort
 from tests.test_served_operation_api import _value, served  # noqa: F401
 
@@ -101,11 +101,11 @@ def composed(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Sink, Nodes, list[An
             "finance_read_port": FakeReadPort(),
             "finance_import_source": Source(),
             "finance_activity_sink": sink,
+            "fleet_declarations": venue.declarations(),
         },
     )
     monkeypatch.setattr(imp, "engine_send", nodes.send)
     monkeypatch.setattr(imp, "require_csv_preview", lambda: sdk())
-    monkeypatch.setattr(detail, "guard", lambda *_a, **_k: None)
 
     async def fleet(_context: Any, op_id: str, arguments: Any, **_k: Any) -> Any:
         fleet_calls.append((op_id, dict(arguments)))
@@ -187,7 +187,7 @@ def _no_order_step(market: MarketServed, fleet_calls: list[Any]) -> None:
     sent = [name for name, *_ in market.engine.calls]
     assert not [n for n in sent if "Order" in n]
     tools = [arguments.get("tool") for _op, arguments in fleet_calls]
-    assert "emerald_orders" not in tools
+    assert not {"emerald_orders_submit", "emerald_orders_cancel"} & set(tools)
     projected = [
         plain(p) for n, p, _u in market.engine.calls if n == "FinanceAccountProject"
     ]

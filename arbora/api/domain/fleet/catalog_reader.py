@@ -28,7 +28,6 @@ from arbora.api.domain.fleet.mcp_resource_reconciliation import (
     require_reconciled_for_swap,
 )
 from arbora.core.environment import read_env
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -349,6 +348,8 @@ class FleetCatalogReadPort(Protocol):
         self, *, tenant_id: str, component_id: str, entry_revision: int
     ) -> ComponentContent: ...
 
+    async def reconciliation_receipt(self) -> ReconciliationReceipt | None: ...
+
 
 class FleetCatalogSource(Protocol):
     """A composed authority capable of returning one verified fleet view."""
@@ -445,8 +446,6 @@ class FleetCatalogReader:
         require_reconciled_for_swap(
             receipt,
             tenant_id=generation.tenant,
-            expected_generation=generation.generation,
-            expected_digest=generation.digest,
             now_ms=now_ms,
             max_age_ms=receipt_max_age_ms() if max_age_ms is None else max_age_ms,
         )
@@ -455,15 +454,8 @@ class FleetCatalogReader:
         return candidate
 
     async def fetch_receipt(self) -> ReconciliationReceipt | None:
-        """The engine's reconciliation receipt for this tenant (ARBORA-FLEET-R051.2.2).
-
-        PIN-LAG: a port whose engine adapter lacks the receipt method refuses
-        ``UNAVAILABLE`` naming it.
-        """
-        fetch = getattr(self._port, "reconciliation_receipt", None)
-        if fetch is None:
-            raise PinLagUnavailable("ConnectorPack.catalog_reconciliation_receipt")
-        return await fetch()
+        """The engine's reconciliation receipt for this tenant (ARBORA-FLEET-R051.2.2)."""
+        return await self._port.reconciliation_receipt()
 
     async def publish_from_engine(
         self, candidate: FleetCatalog, *, now_ms: int
@@ -1010,3 +1002,16 @@ class DeferredFleetCatalogReader:
                 {"reason": "catalog warming", "retry_after_s": FLEET_RETRY_AFTER_S},
             )
         return await self._reader.generation_status()
+
+    async def fetch_receipt(self) -> ReconciliationReceipt | None:
+        """The engine's reconciliation receipt, or ``None`` until the authority installs."""
+        if self._reader is None:
+            return None
+        return await self._reader.fetch_receipt()
+
+    async def active_generation(self) -> CatalogGeneration | None:
+        """The generation the published catalog was read at, or ``None`` while warming."""
+        if self._reader is None:
+            return None
+        published = self._reader.published
+        return None if published is None else published.generation

@@ -2,8 +2,7 @@
 
 Every adapter is a thin translation between a harness port and a backend callable that
 the host composition root supplies; none holds state or decides anything. The result
-types come from ``arbora.pin_lag.meristem`` so a pinned release without them refuses
-``UNAVAILABLE`` naming the missing symbol (PIN-LAG: the guard goes after the re-pin).
+types are meristem's own.
 """
 
 from __future__ import annotations
@@ -17,10 +16,12 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
+
+from meristem import host_ports as port_types
 
 from arbora.api.domain.deployment.placement import decide_params
-from arbora.pin_lag.meristem import PinLagUnavailable, changeset_types, port_types
+from arbora.pin_lag.meristem import apply_edits, changeset_types
 
 #: ``(operation id, params, run ref[, plan_ref])`` to the engine result as plain data. An
 #: answered result carries the pipeline ``code`` and ``details``: a plan-gated operation
@@ -45,8 +46,17 @@ ASSEMBLE_OP = "eg.storage.AgentAssemble"
 LOG_OP = "eg.coordination.DecisionLog"
 
 
+def _decide_refused(code: str) -> port_types.EngineDecisionRefused:
+    """The harness refusal carrying a host-side ``code``.
+
+    The harness types ``code`` as the two refusals its own port raises; the host also
+    refuses a question it cannot type or complete, and the code travels unchanged.
+    """
+    return port_types.EngineDecisionRefused(cast(Any, code))
+
+
 def _answer(raw: Mapping[str, Any]) -> Any:
-    types = port_types()
+    types = port_types
     return types.EngineAnswer(
         outcome=raw["outcome"],
         option_ids=tuple(raw.get("option_ids") or ()),
@@ -73,7 +83,7 @@ def _typed_param(name: str, value: Any) -> dict[str, Any]:
         return param(name, "int", value)
     if isinstance(value, str):
         return param(name, "iri" if name == "decision_iri" else "text", value)
-    raise port_types().EngineDecisionRefused("decide_param_untyped")
+    raise _decide_refused("decide_param_untyped")
 
 
 def _question_params(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -100,10 +110,10 @@ def _dmn_value(value: Any) -> dict[str, Any]:
     if isinstance(value, Decimal):
         sign, digits, exponent = value.as_tuple()
         if not isinstance(exponent, int) or exponent > 0:
-            raise port_types().EngineDecisionRefused("decide_param_untyped")
+            raise _decide_refused("decide_param_untyped")
         units = int("".join(map(str, digits))) * (-1 if sign else 1)
         return {"type": "decimal", "value": {"units": units, "scale": -exponent}}
-    raise port_types().EngineDecisionRefused("decide_param_untyped")
+    raise _decide_refused("decide_param_untyped")
 
 
 def _control_params(payload: Mapping[str, Any], graph: str) -> list[dict[str, Any]]:
@@ -141,14 +151,11 @@ def decide_request(
     """
     from medulla.decision_client import decide_request as build
 
-    from arbora.pin_lag.medulla import require_question_kind
-
     wire = _wire_kind(kind)
-    require_question_kind(wire)
     question_id = f"process.{wire}"
     schema = schema_of(tenant, question_id) if schema_of is not None else None
     if not tenant or schema is None:
-        raise port_types().EngineDecisionRefused("decide_request_incomplete")
+        raise _decide_refused("decide_request_incomplete")
     candidates, params = _candidates_and_params(wire, payload, graph)
     return build(
         tenant, (question_id, wire, "ordinary"), candidates, schema, params=params
@@ -162,7 +169,7 @@ def _candidates_and_params(
     if wire not in CONTROL_QUESTION_KINDS.values():
         return {"source": "declared", "options": []}, _question_params(payload)
     if not graph:
-        raise port_types().EngineDecisionRefused("decide_request_incomplete")
+        raise _decide_refused("decide_request_incomplete")
     from medulla.decision_client import DeclaredOption, declared
 
     return declared([DeclaredOption("decision")]), _control_params(payload, graph)
@@ -222,7 +229,7 @@ class EngineDecisionAdapter:
     ) -> Any:
         op_id = self._method_op(method)
         if op_id is None:
-            raise port_types().EngineDecisionRefused(
+            raise port_types.EngineDecisionRefused(
                 "engine_method_forbidden", method=method
             )
         return _answer(await self._call(op_id, dict(params), run_ref))
@@ -246,7 +253,7 @@ def decision_port(
             graph=graph_of(task_id),
         )
         raw = verdict_fields(await call(DECIDE_OP, decide_params(request), task_id))
-        return port_types().DecisionVerdict(
+        return port_types.DecisionVerdict(
             record_id=str(raw.get("record_id") or ""),
             taken_task_ids=tuple(raw.get("taken_task_ids") or ()),
             outputs=raw.get("outputs"),
@@ -345,7 +352,7 @@ def approval_waiter(
     async def wait_for_approval(
         run_id: str, task_id: str, approver_role: str, timeout_s: int, plan_ref: str
     ) -> Any:
-        types = port_types()
+        types = port_types
         answer = asyncio.ensure_future(
             decided(run_id, task_id, approver_role, plan_ref)
         )
@@ -373,7 +380,7 @@ def plan_confirmer(
     """``PlanConfirmer``: any failure of the confirm exchange denies."""
 
     async def confirmed(kind: str, payload: Mapping[str, Any], run_ref: str) -> Any:
-        types = port_types()
+        types = port_types
         try:
             raw = await confirm(kind, payload, run_ref)
             return types.ConfirmVerdict(
@@ -396,7 +403,7 @@ def summary_provider(
     """``SummaryProvider``: a disabled provider raises and leaves no receipt."""
 
     async def summarized(context: Mapping[str, Any], admission_ref: str) -> Any:
-        types = port_types()
+        types = port_types
         raw = await summarize(context, admission_ref)
         if raw is None:
             raise types.SummaryProviderDisabled("summary provider is disabled")
@@ -545,10 +552,8 @@ class ChangesetSubmitter:
 
     async def materialize(self, head: str, workspace: Any) -> None:
         """Replace the workspace with exactly the snapshot at ``head``."""
-        try:
-            from scion_sdk.source.mount import SourceMount
-        except ImportError:
-            raise PinLagUnavailable("scion_sdk.source.mount.SourceMount") from None
+        from scion_sdk.source.mount import SourceMount
+
         root = Path(workspace.backend.root)
         _empty(root)
         mount = await SourceMount.start(
@@ -635,8 +640,6 @@ class SandboxGateRunner:
 
     async def apply_edits(self, workspace: Any, edits: tuple[Any, ...]) -> bool:
         """Validate the whole edit set without writing, then write it."""
-        from arbora.pin_lag.meristem import apply_edits
-
         if not self._seams.is_sandbox(workspace.backend):
             return False
         root = Path(workspace.backend.root)
@@ -696,62 +699,76 @@ def gate_runner_factory(
     return for_run
 
 
-class HostPortsBinding:
-    """The outcome of binding the lane ports: the record, or the refusal naming the gap."""
-
-    __slots__ = ("ports", "refusal")
-
-    def __init__(self, ports: Any | None, refusal: Any | None) -> None:
-        self.ports = ports
-        self.refusal = refusal
+#: The ports the host lanes bind.
+HOST_PORT_FIELDS: tuple[str, ...] = (
+    "decide",
+    "models",
+    "scaffold_publication",
+    "native",
+    "fleet",
+    "remote",
+    "tool_client",
+    "keepalive",
+    "run_history",
+    "caller",
+    "engine_decision",
+    "decision",
+    "approval",
+    "confirm",
+    "summary_provider",
+    "study_content",
+    "run_trace",
+    "technique_measure",
+    "sandbox_processes",
+    "liveness_wait",
+    "checkpoint_store",
+    "events",
+    "changeset_submitter",
+    "gate_runner",
+    "cycle",
+    "probe",
+)
 
 
 class HostPortsSlot:
-    """The host's one ``HostPorts`` binding, set once the composition root has built it.
+    """The host's one ``HostPorts`` record, set once the composition root has built it.
 
     It lives on ``HostContext.runs`` and owns its lock. A run entry point reads
     :meth:`current` when it starts a run, so a run that starts before the host binds sees
-    the harness's empty record (every binding port fails closed) and a refused record
-    raises its refusal.
+    the harness's empty record (every binding port fails closed).
     """
 
-    __slots__ = ("_binding", "_lock")
+    __slots__ = ("_lock", "_ports")
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._binding: HostPortsBinding | None = None
+        self._ports: Any | None = None
 
-    def bind(self, binding: HostPortsBinding) -> None:
-        """Hold ``binding`` as the host's record, or the refusal naming the gap."""
+    def bind(self, ports: Any) -> None:
+        """Hold ``ports`` as the host's record."""
         with self._lock:
-            self._binding = binding
+            self._ports = ports
 
     @property
-    def binding(self) -> HostPortsBinding | None:
-        """The bound ``HostPortsBinding``, or ``None`` before the host binds."""
+    def ports(self) -> Any | None:
+        """The bound ``HostPorts``, or ``None`` before the host binds."""
         with self._lock:
-            return self._binding
+            return self._ports
 
     def current(self) -> Any:
         """The bound ``HostPorts``; the harness's empty record before the host binds."""
-        binding = self.binding
-        if binding is None:
-            from arbora.pin_lag.meristem import host_ports_type
-
-            return host_ports_type()()
-        if binding.refusal is not None:
-            raise binding.refusal
-        return binding.ports
+        ports = self.ports
+        return port_types.HostPorts() if ports is None else ports
 
 
-def bind_host_ports(**bound: Any) -> HostPortsBinding:
-    """Build the ``HostPorts`` record, or return the ``UNAVAILABLE`` that names the gap."""
-    from arbora.pin_lag.meristem import PinLagUnavailable, build_host_ports
-
-    try:
-        return HostPortsBinding(build_host_ports(**bound), None)
-    except PinLagUnavailable as refusal:
-        return HostPortsBinding(None, refusal)
+def bind_host_ports(**bound: Any) -> Any:
+    """One ``HostPorts`` with each bound port set; an unknown port refuses."""
+    for name in bound:
+        if name not in HOST_PORT_FIELDS:
+            raise ValueError(f"not a lane-bound host port: {name}")
+    return port_types.HostPorts(
+        **{name: value for name, value in bound.items() if value is not None}
+    )
 
 
 def _commit_conflict(types: Any, committed: Mapping[str, Any]) -> Any:

@@ -24,9 +24,7 @@ from pydantic import Field, field_validator, model_validator
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import refusal
 from arbora.api.registry import OpSpec
-from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
 READ_SCOPE = "memory:read"
 #: Characters that turn a CSV cell into a spreadsheet formula.
@@ -105,10 +103,6 @@ def schema_digest(model: type[Params]) -> str:
 
 
 async def _read(context: Any, method: str, request: dict[str, Any]) -> dict[str, Any]:
-    try:
-        require_methods(method)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     answer = await engine_send(context, method, {"request": request})
     if not isinstance(answer, Mapping) or "binding" not in answer:
         raise OperationRefused("UNAVAILABLE", {"reason": "engine result malformed"})

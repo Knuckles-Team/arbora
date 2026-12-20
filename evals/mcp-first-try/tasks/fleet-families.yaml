@@ -243,6 +243,15 @@ tasks:
     op: fleet.scale.evaluate
     params_match: {}
   budget: 3
+- id: fleet-server
+  area: fleet
+  family: fleet.server
+  prompt: 'Disable a registered server without removing it. For example: disable this server.'
+  expect:
+    kind: op_call
+    op: fleet.server.disable
+    params_match: {}
+  budget: 3
 - id: fleet-servers
   area: fleet
   family: fleet.servers

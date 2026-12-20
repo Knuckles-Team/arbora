@@ -959,6 +959,14 @@ def _start_engine_bootstrap(
     process session, retrying until the endpoint answers or the bounded
     deadline passes, so an unreachable engine stops startup with its cause.
     """
+    from arbora.observability.boot_phases import boot_phase
+
+    with boot_phase("engine_ready"):
+        _await_engine(engine, session, authority)
+
+
+def _await_engine(engine: Any, session: Any, authority: ProcessAuthority) -> None:
+    """Retry the engine health read until it answers or the deadline passes."""
     from arbora.security.session import use_session
 
     graph = str(session.graph)

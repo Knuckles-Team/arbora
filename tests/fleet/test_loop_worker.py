@@ -8,10 +8,8 @@ from typing import Any
 
 import pytest
 
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.fleet import loop_worker as lw
 from arbora.fleet.loop_worker import TickState
-from arbora.pin_lag import medulla as pin_lag
 
 CLAIMED = {
     "task_id": "task-1",
@@ -60,12 +58,6 @@ class Body:
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
-
-
-@pytest.fixture(autouse=True)
-def served(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pin_lag, "require_methods", lambda *_names: None)
-    monkeypatch.setattr(lw, "require_methods", lambda *_names: None)
 
 
 def worker(engine: Engine, body: Body) -> lw.LoopWorker:
@@ -136,18 +128,6 @@ def test_a_live_worker_registration_is_benign_and_any_other_refusal_is_not() -> 
     broken = Engine(WorkerRegister=RuntimeError("ACCESS_DENIED"))
     with pytest.raises(RuntimeError, match="ACCESS_DENIED"):
         asyncio.run(worker(broken, body).run_once())
-
-
-@pytest.mark.spec("ARBORA-OPS-R022.2.13")
-def test_a_pin_without_the_task_queue_refuses_unavailable_naming_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.undo()
-    engine = Engine()
-    with pytest.raises(OperationRefused) as refused:
-        asyncio.run(worker(engine, Body(lw.LoopBodyResult("Succeeded"))).run_once())
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == "WorkerRegister" and engine.sent == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R022.2.13")

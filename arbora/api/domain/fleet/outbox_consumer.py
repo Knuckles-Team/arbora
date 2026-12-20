@@ -19,13 +19,11 @@ from typing import Any
 import msgpack
 
 from arbora.api.ops.engine_calls import decode
-from arbora.api.ops.pin_guards import refusal
 from arbora.messaging.action_dispatch import (
     NotificationSpec,
     Notifier,
     send_notification,
 )
-from arbora.pin_lag.medulla import OUTBOX_MODELS, PinLagUnavailable, require_models
 from arbora.security.error_surface import carry_errors
 
 __all__ = [
@@ -96,10 +94,6 @@ def _event(lease: Mapping[str, Any]) -> OutboxEvent:
 
 def _require_pull_served() -> None:
     """Refuse ``UNAVAILABLE`` naming the outbox shape the pinned engine lacks."""
-    try:
-        require_models(OUTBOX_MODELS)
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
 
 
 async def consume_topic(
@@ -162,16 +156,36 @@ class OutboxConsumer:
     topic: str
     consumer: str
     handle: Handler
+    #: The readiness detail key reported once the engine does not serve ``topic``.
+    unavailable_key: str = ""
+
+
+def _not_served(error: Exception) -> bool:
+    """Whether the engine refused the pull because it does not serve the topic."""
+    return getattr(error, "code", None) == "ACCESS_DENIED"
 
 
 async def tick(
-    consumers: Sequence[OutboxConsumer], send: Send, *, graph: str
+    consumers: Sequence[OutboxConsumer],
+    send: Send,
+    *,
+    graph: str,
+    unavailable: dict[str, str] | None = None,
 ) -> dict[str, int]:
-    """Run every consumer once; a consumer the engine cannot serve yet counts zero."""
+    """Run every consumer once; a consumer the engine cannot serve yet counts zero.
+
+    A topic the engine refuses to serve (``ACCESS_DENIED`` on the pull) is recorded
+    in ``unavailable`` under its readiness key, logged once at info and not pulled
+    again by this process: the engine's answer, not a retry, is the served-topic list.
+    """
     from arbora.api.invoke.pipeline import OperationRefused
 
+    skipped = unavailable if unavailable is not None else {}
     done: dict[str, int] = {}
     for item in consumers:
+        if item.topic in skipped.values() or item.unavailable_key in skipped:
+            done[item.topic] = 0
+            continue
         try:
             done[item.topic] = await consume_topic(
                 send,
@@ -184,6 +198,19 @@ async def tick(
             if refused.code != "UNAVAILABLE":
                 raise
             done[item.topic] = 0
+        except Exception as error:
+            if not _not_served(error):
+                raise
+            key = item.unavailable_key or f"{item.topic}_unavailable"
+            skipped[key] = item.topic
+            done[item.topic] = 0
+            logger.info(
+                "outbox consumer %s: the engine does not serve topic %s; "
+                "it is not pulled again (readiness: %s)",
+                item.consumer,
+                item.topic,
+                key,
+            )
     return done
 
 
@@ -216,11 +243,30 @@ class OutboxRunner:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self.last: dict[str, int] = {}
+        #: ``readiness key -> topic`` of every topic the engine does not serve.
+        self.unavailable: dict[str, str] = {}
+
+    def probe(self, _session: Any = None) -> dict[str, Any]:
+        """The ``outbox_consumers`` readiness check; an unserved topic is informational."""
+        detail = {key: True for key in sorted(self.unavailable)}
+        if detail:
+            return {
+                "name": "outbox_consumers",
+                "status": "degraded",
+                "reason": "an outbox topic is not served by the engine",
+                "detail": detail,
+            }
+        return {"name": "outbox_consumers", "status": "ok"}
 
     async def run_once(self) -> dict[str, int]:
         """One tick of every consumer; an engine failure is logged, never raised."""
         try:
-            self.last = await tick(self._consumers, self._send, graph=self._graph)
+            self.last = await tick(
+                self._consumers,
+                self._send,
+                graph=self._graph,
+                unavailable=self.unavailable,
+            )
         except Exception:  # the next tick retries the same events
             logger.exception("outbox consumers: tick failed; the events stay queued")
         return self.last

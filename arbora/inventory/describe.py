@@ -377,15 +377,3 @@ def machine_query(machine: str) -> str:
     else:
         raise ValueError("machine is neither a host name nor a machine IRI")
     return MACHINE_FACTS_QUERY.format(selector=selector)
-
-
-def term_value(term: Any) -> Any:
-    """A SPARQL result term as plain data: IRIs lose their brackets, literals their type."""
-    if not isinstance(term, str):
-        return term
-    if term.startswith("<") and term.endswith(">"):
-        return term[1:-1]
-    if term.startswith('"'):
-        end = term.rfind('"')
-        return term[1:end] if end > 0 else term
-    return term

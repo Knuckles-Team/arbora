@@ -191,3 +191,25 @@ def test_an_expired_session_without_a_renewal_hook_is_still_a_retried_failure() 
     assert warmup.state()["last_error"] == "SessionExpiredError"
     warmup.stop()
     thread.join(timeout=5)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R078")
+def test_a_refused_publication_reports_its_closed_reason() -> None:
+    from arbora.api.domain.fleet.mcp_resource_reconciliation import (
+        PublicationGateResult,
+        PublicationRefusedError,
+    )
+
+    async def compose() -> None:
+        raise PublicationRefusedError(
+            PublicationGateResult(status="reingestion-unreconciled", reason="stale")
+        )
+
+    warmup = CatalogWarmup(compose, retry_base_s=30.0)
+    thread = warmup.start()
+    deadline = time.monotonic() + 5
+    while warmup.state()["status"] != "retrying" and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert warmup.state()["last_error"] == "PublicationRefusedError:stale"
+    warmup.stop()
+    thread.join(timeout=5)

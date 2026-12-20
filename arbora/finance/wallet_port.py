@@ -23,9 +23,6 @@ import msgpack
 
 from arbora.api.domain.finance.delegation import DELEGATION_PROTOCOL
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.pin_guards import guard
-from arbora.api.ops.pin_guards import refusal as pin_refusal
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 __all__ = ["EngineWalletOperations", "FleetFinanceChangePort", "reservation_id"]
 
@@ -64,14 +61,6 @@ class EngineWalletOperations:
     async def verify(
         self, projection: Mapping[str, str], proof: Any
     ) -> Mapping[str, Any]:
-        try:
-            return await self._verify(projection, proof)
-        except PinLagUnavailable as missing:
-            raise pin_refusal(missing) from missing
-
-    async def _verify(
-        self, projection: Mapping[str, str], proof: Any
-    ) -> Mapping[str, Any]:
         from scion_sdk.writeback import wallet_trust as trust
         from scion_sdk.writeback.wallet_proof import (
             WalletProofBinding,
@@ -99,7 +88,6 @@ class EngineWalletOperations:
             change_set_id=request.nonce,
             idempotency_key=request.idempotency_key,
         )
-        guard("WalletKeyTrustGet")
         verifier = WalletSignatureVerifier(
             trust.EngineWalletKeyResolver(await self._client())
         )
@@ -116,10 +104,6 @@ class EngineWalletOperations:
 
     async def authorize(self, projection: Mapping[str, str]) -> Mapping[str, Any]:
         """The engine's resource grant ledger decides; a verified signature is not enough."""
-        try:
-            guard("CheckResourceAccess")
-        except PinLagUnavailable as missing:
-            raise pin_refusal(missing) from missing
         answer = await self._wire(
             "CheckResourceAccess",
             {
@@ -192,7 +176,8 @@ class FleetFinanceChangePort:
         change: Mapping[str, Any],
         key: str | None,
     ) -> Mapping[str, Any]:
-        from arbora.api.ops.finance import ORDERS_TOOL, venue_call
+        from arbora.api.domain.finance.venue_capabilities import ORDERS_CANCEL
+        from arbora.api.ops.finance import venue_call
 
         if kind != "order" or change.get("action") != "cancel":
             # The venue publishes a cancel tool only; an amend or position change has none.
@@ -207,6 +192,6 @@ class FleetFinanceChangePort:
             # A foreign account answers exactly like an absent order.
             raise OperationRefused("NOT_FOUND")
         answer = await venue_call(
-            context, ORDERS_TOOL, {"action": "cancel", "order_id": change["order_id"]}
+            context, ORDERS_CANCEL, {"order_id": change["order_id"]}
         )
         return {"state": "applied", "venue": dict(answer)}

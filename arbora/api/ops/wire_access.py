@@ -21,7 +21,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import Field
 
 from arbora.api.ops._common import Params, bound_service, build_write_op
-from arbora.api.ops.pin_guards import send_main
+from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import AuditClass, Confirm, Effect, OpSpec, Verb
 
 SCOPE = "identity:admin"
@@ -84,12 +84,11 @@ async def handle_wire_access_grant(
         "principal": params["principal_ref"],
         "verifier": verifier,
     }
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "Identity",
         _identity_op("grant", request),
         idempotent=True,
-        models=WIRE_MODELS,
     )
     await store.put(path, password)
     granted = dict(answer) if isinstance(answer, Mapping) else {}
@@ -111,12 +110,11 @@ async def handle_wire_access_revoke(
         context, "secret_store", reason="the secret store is not composed"
     )
     identity = str(params["identity"])
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "Identity",
         _identity_op("revoke", {"login": identity}),
         idempotent=True,
-        models=WIRE_MODELS,
     )
     await store.delete(f"{STORE_PATH_ROOT}{identity}")
     revoked = dict(answer) if isinstance(answer, Mapping) else {}

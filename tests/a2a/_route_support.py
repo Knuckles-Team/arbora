@@ -65,14 +65,13 @@ def bind_run_models(
     """
     from meristem.host_ports import HostPorts
 
-    from arbora.api.domain.agent_host.host_port_adapters import HostPortsBinding
     from arbora.mcp_server import host_context
 
     build = host_context.build_host_context
 
     def build_bound() -> Any:
         host = _composed_host(build, engine)
-        host.runs.ports.bind(HostPortsBinding(HostPorts(models=provider), None))
+        host.runs.ports.bind(HostPorts(models=provider))
         return host
 
     monkeypatch.setattr(host_context, "build_host_context", build_bound)

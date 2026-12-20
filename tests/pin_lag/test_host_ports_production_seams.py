@@ -116,7 +116,7 @@ def test_production_lease_reader_decides_the_waiter_through_approvals_get(
         wait=lambda seconds: asyncio.sleep(0),
         resolve_run=lambda ref: owner if ref == RUN else None,
         seams=HostSeams(clock_ms=lambda: 1_000),
-    ).ports
+    )
     assert ports is not None and ports.approval is not None
 
     async def verdict(status: str) -> Any:
@@ -144,7 +144,7 @@ def test_production_process_table_refuses_without_policy_and_isolation(
 
     ports = compose_host_ports(
         captured["invocation"].services, wait=lambda s: asyncio.sleep(0)
-    ).ports
+    )
     assert ports is not None and ports.sandbox_processes is not None
     assert tuple(ports.sandbox_processes(RUN)) == ()
 
@@ -191,7 +191,7 @@ def test_production_confirm_is_the_human_grant_and_closed_without_a_chain(
         services,
         wait=lambda s: asyncio.sleep(0),
         resolve_run=lambda ref: owner,
-    ).ports
+    )
     assert closed is not None and closed.confirm is None
 
     issued: list[dict[str, Any]] = []
@@ -232,7 +232,7 @@ def test_production_confirm_is_the_human_grant_and_closed_without_a_chain(
         wait=lambda s: asyncio.sleep(0),
         resolve_run=lambda ref: owner,
         seams=HostSeams(approval_chain=chain, plan_for=lambda *a: _plan(*a)),
-    ).ports
+    )
     assert bound is not None and bound.confirm is not None
 
 
@@ -251,26 +251,12 @@ def _plan(owner: Any, kind: str, digest: str) -> Any:
     )
 
 
-@pytest.fixture
-def claim_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A structural double of medulla ``main``'s claim answer with its identity digests."""
-    from medulla.generated import models
-
-    from arbora.pin_lag.medulla import CLAIM_IDENTITY_FIELDS
-
-    class Claim:
-        model_fields = dict.fromkeys(CLAIM_IDENTITY_FIELDS)
-
-    monkeypatch.setattr(models, "ClaimWorkItemResult", Claim, raising=False)
-
-
 @pytest.mark.spec("ARBORA-OPS-R890.4")
 @pytest.mark.pin_lag
 def test_terminal_outcome_comes_from_the_terminal_event_and_never_a_default(
     captured: Any,
     served: Any,  # noqa: F811
     main_shape: None,  # noqa: F811
-    claim_shape: None,
 ) -> None:
     owner = _owner()
     events = RunTerminalEvents()
@@ -311,6 +297,6 @@ def test_terminal_outcome_comes_from_the_terminal_event_and_never_a_default(
     # The composed trace sink exists once the supplier does, and the sink feeds TERMINALS.
     ports = compose_host_ports(
         captured["invocation"].services, wait=lambda s: asyncio.sleep(0)
-    ).ports
+    )
     assert ports is not None and ports.run_trace is not None
     assert isinstance(TERMINALS, RunTerminalEvents)

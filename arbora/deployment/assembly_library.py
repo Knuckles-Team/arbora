@@ -37,7 +37,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from arbora.access.shipped_publications import LIBRARY_PUBLISH_KIND
 from arbora.deployment.doctor_support import PROBE_FAULTS
+from arbora.observability.boot_phases import boot_phase
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +49,7 @@ TARGETS = ("in_process", "compose", "helm", "swarm")
 ROLES = ("render-artifact", "apply", "verify")
 TEMPLATE_PREFIX = "deployment:"
 TEMPLATE_ID = "deployment-step"
-PURPOSE_ID = "agent_library.deployment_publish"
+PURPOSE_ID = LIBRARY_PUBLISH_KIND
 VERSION = "1.0.0"
 
 #: The fleet scope a deployment tool call needs, declared in its tool facts.
@@ -117,6 +119,46 @@ def load_tool_bindings(path: Path | None = None) -> dict[tuple[str, str], ToolBi
 def _digest(value: Any) -> str:
     raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def shipped_digest() -> str:
+    """The digest of the library content Arbora ships: its base components and template.
+
+    It covers the component bodies of the step agent and the template identity, so a
+    change to any shipped body changes it. The tool components an operator binds in
+    ``deploy.yaml`` are not part of it: each bound tool is a fleet call that is
+    governed when it runs. The action policy runs the library publication
+    unattended only at this digest.
+    """
+    neutral = {
+        "actor_scope": "shipped",
+        "purpose_id": PURPOSE_ID,
+        "policy_digest": "shipped",
+    }
+    return _digest(
+        {
+            "template": TEMPLATE_ID,
+            "version": VERSION,
+            "targets": list(TARGETS),
+            "slots": list(ROLES),
+            "components": sorted(
+                (draft["component_id"], draft["content_digest"])
+                for draft in base_components("shipped", neutral)
+            ),
+        }
+    )
+
+
+def is_shipped_target(target: Any) -> bool:
+    """Whether ``target`` is a component id of the library Arbora ships."""
+    return str(target).startswith(TEMPLATE_PREFIX)
+
+
+def is_shipped_library(request: Any) -> bool:
+    """Whether ``request`` publishes the library at the digest Arbora ships."""
+    return str(request.target).startswith(TEMPLATE_PREFIX) and (
+        request.params.get("content_digest") == shipped_digest()
+    )
 
 
 def tool_component_id(role: str, target: str) -> str:
@@ -557,9 +599,10 @@ async def publish_at_startup(
         results[tenant] = {target: False for target in TARGETS}
         for attempt in range(1, attempts + 1):
             try:
-                results[tenant] = await publish_deployment_library(
-                    send, context_for, tenant, bindings
-                )
+                with boot_phase("deployment_library_publish", tenant=tenant):
+                    results[tenant] = await publish_deployment_library(
+                        send, context_for, tenant, bindings
+                    )
             except PROBE_FAULTS as exc:  # logged; the targets stay unpublished
                 if attempt == attempts:
                     logger.error(
@@ -584,6 +627,7 @@ __all__ = [
     "ToolBinding",
     "base_components",
     "graph_draft",
+    "is_shipped_library",
     "load_tool_bindings",
     "publish_at_startup",
     "publish_deployment_library",

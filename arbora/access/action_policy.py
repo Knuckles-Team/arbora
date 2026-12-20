@@ -48,19 +48,30 @@ import fnmatch
 import hashlib
 import json
 import logging
-import math
 import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any
 
 from arbora.access.approval_leases import file_approval, granted_approval
 from arbora.access.assurance import verify_action
+from arbora.access.policy_receipt import (
+    POLICY_RECEIPT_SCHEMA,
+    PolicyDisposition,
+    PolicyReceipt,
+    canonical_policy_value,
+)
+from arbora.access.shipped_publications import (
+    BUILTIN_CONTENT_PACKS,
+    PACK_IMPORT_KIND,
+    is_shipped_publication,
+    shipped_rule_fields,
+    spends_blast_budget,
+)
 from arbora.core.environment import read_env
 from arbora.unique_records import create_record
 
@@ -156,100 +167,6 @@ def _budget_set(limit: Any, key: str) -> bool:
         return int(limit.get(key, 0)) > 0
     except (TypeError, ValueError):
         return False
-
-
-POLICY_RECEIPT_SCHEMA = "policy-receipt.v1"
-
-
-class PolicyDisposition(StrEnum):
-    """Closed policy outcome used at every effect boundary.
-
-    ``deny`` is an explicit policy refusal, ``unavailable`` means the policy or
-    its receipt authority could not answer, ``hold`` names a durable approval
-    wait, and ``approve`` is the only outcome that can authorize an effect.
-    """
-
-    DENY = "deny"
-    UNAVAILABLE = "unavailable"
-    HOLD = "hold"
-    APPROVE = "approve"
-
-
-def _canonical_policy_value(value: Any) -> Any:
-    """Return a deterministic JSON value or reject an unbound identity."""
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
-    if isinstance(value, float):
-        return _canonical_policy_number(value)
-    if isinstance(value, dict):
-        return _canonical_policy_mapping(value)
-    if isinstance(value, (list, tuple)):
-        return [_canonical_policy_value(item) for item in value]
-    raise TypeError(f"unsupported policy request value: {type(value).__name__}")
-
-
-def _canonical_policy_number(value: float) -> float:
-    if not math.isfinite(value):
-        raise ValueError("policy request numbers must be finite")
-    return value
-
-
-def _canonical_policy_mapping(value: dict[Any, Any]) -> dict[str, Any]:
-    if not all(isinstance(key, str) for key in value):
-        raise TypeError("policy request parameter keys must be strings")
-    return {key: _canonical_policy_value(item) for key, item in sorted(value.items())}
-
-
-def _bounded_identity(value: str | None, *, label: str) -> str:
-    if not value or len(value) > 256:
-        raise ValueError(f"{label} must be present and bounded")
-    return value
-
-
-def _sha256_identity(value: str) -> str:
-    if len(value) != 64 or set(value) - set("0123456789abcdef"):
-        raise ValueError("policy receipt request digest must be lowercase sha256")
-    return value
-
-
-@dataclass(frozen=True)
-class PolicyReceipt:
-    """Durable, request-bound evidence for one policy disposition."""
-
-    receipt_id: str
-    request_digest: str
-    disposition: PolicyDisposition
-    policy_origin: str
-    approval_id: str | None = None
-    schema: ClassVar[str] = POLICY_RECEIPT_SCHEMA
-
-    def __post_init__(self) -> None:
-        _bounded_identity(self.receipt_id, label="policy receipt id")
-        _sha256_identity(self.request_digest)
-        if not self.policy_origin or len(self.policy_origin) > 128:
-            raise ValueError("policy receipt origin must be present and bounded")
-        if self.approval_id is not None:
-            _bounded_identity(self.approval_id, label="policy approval id")
-
-    @property
-    def authorizes_effect(self) -> bool:
-        return self.disposition is PolicyDisposition.APPROVE
-
-
-#: The action kind of a connector-pack import.
-PACK_IMPORT_KIND = "connector_pack_import"
-
-#: The first-party content packs Arbora provisions at deploy time
-#: (``arbora-production-ops provision-semantic-content``): its own package,
-#: meristem and the universal skills library. Their imports are pre-authorized
-#: provisioning, run unattended by the default policy, and never spend or
-#: meet the blast-radius budget meant for fleet connector onboarding.
-BUILTIN_CONTENT_PACKS: tuple[str, ...] = ("arbora", "meristem", "universal-skills")
-
-
-def _spends_blast_budget(kind: Any, target: Any) -> bool:
-    """Whether a decision for ``kind``/``target`` counts toward the target cap."""
-    return not (kind == PACK_IMPORT_KIND and target in BUILTIN_CONTENT_PACKS)
 
 
 # The conservative shipped policy (kept byte-for-byte in sync with
@@ -450,7 +367,7 @@ class ActionRequest:
         payload = {
             "actor_id": self.actor_id,
             "kind": self.kind,
-            "params": _canonical_policy_value(self.params),
+            "params": canonical_policy_value(self.params),
             "reason": self.reason,
             "source": self.source,
             "target": self.target,
@@ -786,6 +703,13 @@ class ActionPolicy:
             file_rule = _coerce_rule(raw, origin="file")
             if file_rule is not None and file_rule.matches(request):
                 return file_rule, defaults
+        if is_shipped_publication(request):
+            return (
+                ActionRule(
+                    kind=request.kind, target=request.target, **shipped_rule_fields()
+                ),
+                defaults,
+            )
         tier = str(defaults.get("tier") or TIER_APPROVAL)
         return ActionRule(
             tier=tier if tier in _TIERS else TIER_APPROVAL, origin="default"
@@ -904,7 +828,7 @@ class ActionPolicy:
             return False
         if max_targets <= 0:
             return False
-        if not _spends_blast_budget(request.kind, request.target):
+        if not spends_blast_budget(request.kind, request.target):
             return False
         if recent is None:
             recent = self._recent_decisions(request.kind)
@@ -916,7 +840,7 @@ class ActionPolicy:
             for d in recent
             if d.get("decision") in _ALLOWING
             and float(d.get("ts") or 0) >= since
-            and _spends_blast_budget(request.kind, d.get("target"))
+            and spends_blast_budget(request.kind, d.get("target"))
         }
         targets.add(request.target)
         return len(targets) > max_targets
@@ -1106,7 +1030,7 @@ class ActionPolicy:
 
         try:
             digest = request.digest()
-            captured = replace(request, params=_canonical_policy_value(request.params))
+            captured = replace(request, params=canonical_policy_value(request.params))
             source = qualified_policy_source(self)
             if (
                 source.revision != expected_revision
@@ -1195,7 +1119,7 @@ class ActionPolicy:
         if rule.tier == TIER_FORBIDDEN:
             base.reason = "forbidden by policy"
             return base
-        granted_id = self.granted_approval_id(request)
+        granted_id = self._granted_approval_id(request, spend=True)
         if granted_id:
             base.decision = DECISION_ALLOW
             base.reason = "matching durable approval granted"
@@ -1253,6 +1177,10 @@ class ActionPolicy:
         # auto / auto_notify — run the safety pre-checks over one ledger read.
         rate = rule.rate_limit or defaults.get("rate_limit") or {}
         blast = rule.blast_radius or defaults.get("blast_radius") or {}
+        if is_shipped_publication(request):
+            # Arbora's own digest-bound, idempotent start-up publication spends no
+            # budget, whichever rule decided it (an operator rule names only its tier).
+            rate, blast = {}, {}
         recent: list[dict[str, Any]] | LedgerUnreadable = []
         if _budget_set(rate, "max") or _budget_set(blast, "max_targets"):
             recent = self._recent_decisions(request.kind)
@@ -1316,7 +1244,9 @@ class ActionPolicy:
         """
         return self._granted_approval_id(request)
 
-    def _granted_approval_id(self, request: ActionRequest) -> str | None:
+    def _granted_approval_id(
+        self, request: ActionRequest, *, spend: bool = False
+    ) -> str | None:
         """Return an approval bound to this exact request, never a target match.
 
         A consumed (approved), unexpired ``action.approval`` lease whose grant
@@ -1326,7 +1256,7 @@ class ActionPolicy:
             return None
         try:
             return granted_approval(
-                self.engine, request.digest(), now_ms=int(_now() * 1000)
+                self.engine, request.digest(), now_ms=int(_now() * 1000), spend=spend
             )
         except Exception:  # missing evidence fails closed
             logger.debug("action_policy: granted approval probe failed", exc_info=True)
@@ -1352,6 +1282,7 @@ class ActionPolicy:
             "kind": request.kind,
             "target": request.target,
             "request_digest": request.digest(),
+            "proposer": request.actor_id,
             "params_json": json.dumps(request.params, default=str)[:2000],
             "source": request.source,
             "reason": (reason or request.reason)[:2000],

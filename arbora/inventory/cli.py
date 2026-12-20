@@ -23,7 +23,6 @@ from arbora.inventory.records import (
 )
 from arbora.inventory.refusal import InventoryRefused
 from arbora.inventory.snapshot import InventoryBundle, verify_bundle
-from arbora.pin_lag.medulla import PinLagUnavailable, require_machine_functions
 
 __all__ = ["main"]
 
@@ -54,10 +53,6 @@ def _build(args: argparse.Namespace) -> int:
     if args.replay is None:
         print("live collection needs the served operation", file=sys.stderr)
         return 2
-    try:
-        require_machine_functions()
-    except PinLagUnavailable as missing:
-        return _refuse(InventoryRefused("UNAVAILABLE", {"missing": missing.missing}))
     import medulla.engine as machine
 
     yaml = args.hosts.read_text(encoding="utf-8")

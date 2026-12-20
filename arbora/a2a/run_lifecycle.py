@@ -16,9 +16,7 @@ logger = logging.getLogger(__name__)
 _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
-#: How long one agent run may hold its WorkItem lease.
-_RUN_LEASE_SECONDS = 600.0
-
+from arbora.work_items import RUN_LEASE_SECONDS as _RUN_LEASE_SECONDS
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
@@ -26,14 +24,23 @@ _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 _MAX_OUTPUT_CHARS = 65_536
 
 
-def _delegated_tools(preloaded: Any, operations: tuple[str, ...] | None) -> Any:
-    """The run's tools bounded by its delegation: ``None`` operations leave them as is."""
-    if operations is None:
+def _delegated_tools(preloaded: Any, held: tuple[str, ...] | None) -> Any:
+    """The run's tools bounded by its delegation: ``None`` scopes leave them as is.
+
+    A delegation carries the scopes its delegator held. A tool is offered only when
+    every scope it requires is among them; a tool with no declared requirement is not
+    offered, so the bound never widens.
+    """
+    if held is None:
         return preloaded
-    held = frozenset(operations)
-    if preloaded is None:
-        return tuple(op for op in operations if not op.startswith("agent:"))
-    return tuple(tool for tool in preloaded if tool in held)
+    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES
+
+    granted = frozenset(held)
+    return tuple(
+        tool
+        for tool in preloaded or ()
+        if tool in TOOL_REQUIRED_SCOPES and TOOL_REQUIRED_SCOPES[tool] <= granted
+    )
 
 
 def _acting_scope(session: Any, acting_session: Any) -> tuple[Any, Any]:
@@ -82,6 +89,7 @@ class RunLifecycle:
         outputs: Any,
         push: _Callable[[], Any],
         task_plan_config: _Callable[[], Any],
+        connector_prompt: _Callable[[], Any] = lambda: None,
     ) -> None:
         self._engine = engine
         self._get_executor = executor
@@ -95,6 +103,7 @@ class RunLifecycle:
         self.outputs = outputs
         self._get_push = push
         self._get_task_plan_config = task_plan_config
+        self._get_connector_prompt = connector_prompt
 
     def _agent_executor(self) -> Any:
         if self._get_executor() is None:
@@ -110,12 +119,31 @@ class RunLifecycle:
         """The tool subset the routing decision selected, read from the durable item."""
         from arbora import work_items
 
-        from .tool_subset import carrier_available, selected_tools_of
+        from .tool_subset import selected_tools_of
 
-        if not carrier_available():
-            return ()  # PIN-LAG: dispatch refused any selected subset at admission
         item = await asyncio.to_thread(work_items.get_work_item, work_engine, item_id)
         return selected_tools_of(item or {})
+
+    async def _connector_prompt(self, agent_name: str, session: Any) -> str | None:
+        """The admitting connector's served prompt for the run's system prompt (R040.4).
+
+        The connector is the fleet server named like the routed agent. The read goes
+        through the served relay as the run's owner; any refusal or absence keeps the
+        host default instructions.
+        """
+        host, read = self._get_hosted_invocation(), self._get_connector_prompt()
+        if host is None or read is None or not agent_name:
+            return None
+        from arbora.api.mcp.caller import caller_from_session
+
+        try:
+            caller = caller_from_session(session, credential_kind="session")
+            return await read(host.services, caller, agent_name)
+        except Exception:  # a prompt read never refuses the run
+            logging.getLogger(__name__).warning(
+                "connector prompt unavailable for %s", agent_name, exc_info=True
+            )
+            return None
 
     async def _execute_claimed_run(
         self,
@@ -149,6 +177,7 @@ class RunLifecycle:
             raise RuntimeError("UPGRADE_REQUIRED: hosted task-plan invocation")
         run_session, acting_scope = _acting_scope(session, acting_session)
         subset = await self._selected_tools(work_engine, item_id)
+        system_prompt = await self._connector_prompt(agent_name, run_session)
         with ExitStack() as scopes:
             self._enter_scopes(
                 scopes,
@@ -163,6 +192,7 @@ class RunLifecycle:
                 run_id=run_id,
                 observer=observer,
                 subset=subset,
+                system_prompt=system_prompt,
             )
             return await self._agent_executor().execute_agent(
                 AgentExecutionRequest(
@@ -192,6 +222,7 @@ class RunLifecycle:
         run_id: str | None,
         observer: Any,
         subset: Any,
+        system_prompt: str | None = None,
     ) -> None:
         """Enter the owner, claim and stream scopes one run executes inside."""
         from arbora import work_items
@@ -214,6 +245,7 @@ class RunLifecycle:
                 hosted_invocation=self._get_hosted_invocation(),
                 held_output=self._held_refs(task_id, session),
                 tool_subset=subset,
+                system_prompt=system_prompt,
             )
         )
         if native:

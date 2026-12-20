@@ -17,7 +17,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.ops._common import Params, bound_service, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.ops.pin_guards import guard_field, send_main
 from arbora.api.registry import AuditClass, OpSpec, Verb
 
 
@@ -156,14 +155,9 @@ class RetrievalSpanReadParams(Params):
     toc_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-async def _read_span(
-    context: Any, request: dict[str, Any], *, with_toc: bool
-) -> dict[str, Any]:
-    """One engine ``ReadSpan``; the digest field is an engine ``main`` field the pin lacks."""
-    models = ("MethodReadSpanParams",)
-    if with_toc:
-        guard_field("MethodReadSpanParams", "toc_digest")
-    answer = await send_main(context, "ReadSpan", request, models=models)
+async def _read_span(context: Any, request: dict[str, Any]) -> dict[str, Any]:
+    """One engine ``ReadSpan``: only document, revision and the line range are sent."""
+    answer = await engine_send(context, "ReadSpan", request)
     return dict(answer) if isinstance(answer, Mapping) else {}
 
 
@@ -176,7 +170,6 @@ async def handle_retrieval_documents_list(
         span = await _read_span(
             context,
             {"document_id": document_id, "revision": 0, "line_start": 0, "line_end": 0},
-            with_toc=True,
         )
         entries.append(
             {"document_id": document_id, "toc_digest": span.get("toc_digest")}
@@ -187,12 +180,22 @@ async def handle_retrieval_documents_list(
 async def handle_retrieval_span_read(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Read one span, forwarding ``toc_digest``; a stale digest is the engine's refusal."""
+    """Read one span for a caller's table of contents (ARBORA-OPS-R868.1).
+
+    The engine's ``ReadSpan`` takes no digest, so none is sent. The answer carries the
+    document's current ``toc_digest``; a caller's digest that differs refuses
+    ``TOC_DIGEST_STALE`` and the text is never returned.
+    """
+    from arbora.api.invoke.pipeline import OperationRefused
+
     request = {
         key: params[key]
-        for key in ("document_id", "revision", "line_start", "line_end", "toc_digest")
+        for key in ("document_id", "revision", "line_start", "line_end")
     }
-    return {"value": await _read_span(context, request, with_toc=True)}
+    answer = await _read_span(context, request)
+    if answer.get("toc_digest") != params["toc_digest"]:
+        raise OperationRefused("TOC_DIGEST_STALE", {"field": "toc_digest"})
+    return {"value": answer}
 
 
 FeedbackKind = Literal["upvote", "downvote", "cited", "ignored"]
@@ -221,7 +224,7 @@ async def handle_retrieval_feedback(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Record one feedback event; ranking stays in the engine."""
-    answer = await send_main(
+    answer = await engine_send(
         context,
         "RetrievalFeedbackRecord",
         {
@@ -372,13 +375,7 @@ async def handle_retrieval_compare(
 ) -> dict[str, Any]:
     """Forward one ranking submission; the engine computes every number."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_models
 
-    try:
-        require_models(("DecisionEvalOpRetrievalRankingSubmit",))
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     request = _comparison_request(context, params)
     answer = await engine_send(
         context,
@@ -413,13 +410,6 @@ async def handle_retrieval_context_search(
 ) -> dict[str, Any]:
     """Authorized context spans over original bytes; a bad byte map refuses the page."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.pin_guards import refusal
-    from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
-
-    try:
-        require_methods("RetrievalContextSearch")
-    except PinLagUnavailable as missing:
-        raise refusal(missing) from missing
     from arbora.api.ops import engine_calls as _engine
 
     request: dict[str, Any] = {

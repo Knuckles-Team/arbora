@@ -19,7 +19,6 @@ from pydantic import BaseModel
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import ontology_portable as portable
 from arbora.api.registry import Confirm, Effect, Idempotency, Verb
-from arbora.pin_lag import scion_sdk as pin
 
 DOCUMENT = "schema: kinship\nclasses: [Person]\n"
 TTL = "@prefix owl: <http://www.w3.org/2002/07/owl#> ."
@@ -114,7 +113,7 @@ async def test_import_converts_then_admits_and_export_returns_the_loss_report(
         assert method == "GraphSchemaGet" and body == {"source_id": "admin:kinship"}
         return {"ontology_ttl": TTL, "shapes_ttl": SHAPES, "graph": "g1"}
 
-    monkeypatch.setattr(pin, "require_interchange", lambda: codec_stub())
+    monkeypatch.setattr(portable, "codec", codec_stub())
     monkeypatch.setattr(portable, "engine_send", engine)
     context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"))
 
@@ -153,26 +152,9 @@ async def test_codec_verdicts_pass_through_unchanged(
     async def engine(_c: Any, _m: str, _b: dict[str, Any], **_k: Any) -> Any:
         raise AssertionError("the codec verdict must refuse before the engine call")
 
-    monkeypatch.setattr(
-        pin, "require_interchange", lambda: codec_stub(import_verdict=verdict)
-    )
+    monkeypatch.setattr(portable, "codec", codec_stub(import_verdict=verdict))
     monkeypatch.setattr(portable, "engine_send", engine)
     context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"))
     with pytest.raises(OperationRefused) as refused:
         await portable.handle_portable_import(context, IMPORT_PARAMS, _IMPORT)
     assert refused.value.code == verdict
-
-
-@pytest.mark.asyncio
-@pytest.mark.spec("ARBORA-OPS-R988.1")
-async def test_the_pinned_sdk_refuses_naming_the_missing_codec() -> None:
-    # PIN-LAG: remove after the re-pin that carries scion_sdk.ontology.interchange.
-    context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"))
-    with pytest.raises(OperationRefused) as refused:
-        await portable.handle_portable_import(context, IMPORT_PARAMS, _IMPORT)
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == pin.INTERCHANGE_SYMBOL
-    with pytest.raises(OperationRefused) as refused:
-        await portable.handle_portable_export(context, EXPORT_PARAMS, _EXPORT)
-    assert refused.value.code == "UNAVAILABLE"
-    assert refused.value.details["missing"] == pin.INTERCHANGE_SYMBOL

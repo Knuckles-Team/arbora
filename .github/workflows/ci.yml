@@ -228,8 +228,7 @@ jobs:
 
   tests:
     # The locked type check, the released-native journeys and the affected-test
-    # subset. It needs `gates`: both jobs run on the same self-hosted runner,
-    # and running at once made the engine tests fail on a contended runner.
+    # subset. It needs `gates` so the two jobs never run at once.
     name: tests
     needs: [changes, freeze-gate-source, gates]
     if: needs.changes.outputs.scope != 'spec'
@@ -237,8 +236,10 @@ jobs:
     # (the whole suite). The full gates job measured 23m20s on main
     # (run 44644414881), so a dependency pull request needs more than 20 minutes.
     timeout-minutes: 40
-    # Homelab self-hosted runner for same-repo PRs; a fork PR lands on a hosted runner.
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "homelab"]') || 'ubuntu-latest' }}
+    # GitHub-hosted ubuntu-latest (ARBORA-RELEASE-R001.4): the subset includes the
+    # real-sandbox execution-run tests, whose bubblewrap launches need network
+    # namespaces the homelab runner pod does not provide.
+    runs-on: ubuntu-latest
     env:
       PIPELINES_REF: ${{ needs.freeze-gate-source.outputs.sha }}
       CHANGE_SCOPE: ${{ needs.changes.outputs.scope }}

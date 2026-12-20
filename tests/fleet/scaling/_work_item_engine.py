@@ -120,10 +120,10 @@ class FakeWorkItems:
         if not self._fenced(
             item, kw["worker_id"], kw["lease_epoch"], kw["fencing_token"]
         ):
-            return {"status": "fenced"}
+            return {"outcome": "fenced"}
         item.update(status=kw["outcome"], lease=None)
         self.events.append(f"commit:{kw['outcome']}")
-        return {"status": kw["outcome"]}
+        return {"outcome": kw["outcome"]}
 
     def expire_lease(self, work_item_id: str) -> None:
         """The lease lapses: the next claim is granted."""

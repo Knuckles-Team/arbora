@@ -61,6 +61,7 @@ Check a task only after its linked code and tests land. A checked source task is
 - T21 (ARBORA-FLEET-R029): Retire `MCP_ALWAYS_LOAD` and `MCP_ALWAYS_LOAD_TOOLS` and the eager-mount path in `arbora/fleet/multiplexer.py`. A fleet call mounts what it needs.
 - T22 (ARBORA-FLEET-R029): Rename the internal `find_tools`/`load_tools`/`unload_tools`/`multiplexer_status` methods and comments in `arbora/fleet/` and `arbora/api/ops/fleet.py` to the intent operation names.
 - **ARBORA-FLEET-R029.1:** Refuse an empty unscoped `fleet.catalog.search` as `INVALID_ARGUMENT` (HTTP 400), not an internal error.
+- **ARBORA-FLEET-R029.2:** Keep the served tool table exact for the intent router's fail-closed coverage gates: serve the start-up-registered RLM operation (`graph_rlm`) only as a backing-server `act` tool (build-time registration, engine client resolved on first use), never into the tool table or its routes, while it stays the declared external skill dependency outside the ToolSpec universe.
 - **ARBORA-FLEET-R015.1:** Classify a failed `fleet.call` by the cause inside the task group. Log that cause. Keep a remote tracing-service child in the catalog without keys.
 - **ARBORA-FLEET-R015.3:** Deny an unreadable policy ledger as `ledger_unreadable` with its cause, never as a spent rate budget.
 - **ARBORA-FLEET-R015.5:** Refuse an allowed decision whose audit write failed with that cause, and log the failure at WARNING.
@@ -394,6 +395,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T126 ARBORA-FLEET-R021.1 Every workflow tool requires its declaration and grant binding.
 - [ ] T127 ARBORA-FLEET-R005.3 Integrated work-item distribution and provisioning use the R027 flow.
 - [ ] T128 ARBORA-FLEET-R027.9 Production CLI report stream.
+- [ ] T9110 [US1] ARBORA-FLEET-R027.10 An unchanged catalog renews a stale reconciliation receipt on start. Bound to tests/fleet/test_stale_receipt_renewal.py. Size: S, 1 PR, 2 hours.
 - [x] T129 ARBORA-FLEET-R003.5 Complete repository request binding.
 - [x] T130 ARBORA-FLEET-R003.6 Trusted composition through shared invoke.
 - [x] T131 ARBORA-FLEET-R003.7 Preview and approval bind the commit operation.
@@ -547,6 +549,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T276 [US1] ARBORA-FLEET-R087 The fleet serves the city edit layer. Size: S, 1 PR, 2 hours.
 - [x] T277 [US1] ARBORA-FLEET-R088 The fleet serves the city mapping registry, growth rules and seed. Size: S, 1 PR, 2 hours.
 - [ ] T280 [US1] ARBORA-FLEET-R015.7 Built-in content-pack imports leave the connector onboarding budget whole. Size: XS, 1 PR, 1 hour.
+- [ ] T355 [US1] ARBORA-FLEET-R015.8 Arbora's own shipped publications run unattended at the digest Arbora ships. Size: S, 1 PR, 3 hours.
 - [x] T281 [US1] ARBORA-FLEET-R089 Per-connector connection state is a served read. Size: XS, 1 PR, 1 hour.
 - [x] T282 [US1] ARBORA-FLEET-R024.12 The deploy rollback acts through one governed fleet call. Size: XS, 1 PR, 1 hour.
 - [x] T283 [US1] ARBORA-FLEET-R024.13 The scale actuator applies a typed request through one governed fleet call. Size: S, 1 PR, 2 hours.
@@ -585,10 +588,56 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T315 [US1] ARBORA-FLEET-R097 The fleet-catalog writer citation names a module that exists. Size: S, 1 PR, 2 hours.
 - [ ] T316 [US1] ARBORA-FLEET-R098 Skill graphs become a catalog kind served from the engine's skill rows. Size: M, 2 PRs, 8 hours.
 - [ ] T317 ARBORA-FLEET-R041.20.1 The production passes wire the renewing host's authority into the pass: lease-backed renewing hook beside `ProcessAuthority`, wired at the one-shot and warm-up construction sites, bound to the three tests in test-spec.md.
-- [ ] T318 [US1] ARBORA-FLEET-R099 Use cases are served as prompts, out of the box (rollup). Size: S, 1 PR, 2 hours.
-- [ ] T319 [US1] ARBORA-FLEET-R099.1 Each question is a prompt. Size: M, 1 PR, 4 hours.
-- [ ] T320 [US1] ARBORA-FLEET-R099.2 Native questions are enabled at first start. Size: S, 1 PR, 2 hours.
-- [ ] T321 [US1] ARBORA-FLEET-R099.3 Connector questions follow onboarding. Size: M, 1 PR, 4 hours.
-- [ ] T322 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
-- [ ] T323 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
-- [ ] T324 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
+- [ ] T318 ARBORA-FLEET-R029.2 Prove the served tool table holds exactly the ToolSpec families, serve the RLM operation outside the table through act, and keep its declared external-dependency citation outside the ToolSpec universe, bound to the tests in test-spec.md.
+- [ ] T319 [US1] ARBORA-FLEET-R099 Use cases are served as prompts, out of the box (rollup). Size: S, 1 PR, 2 hours.
+- [ ] T320 [US1] ARBORA-FLEET-R099.1 Each question is a prompt. Size: M, 1 PR, 4 hours.
+- [ ] T321 [US1] ARBORA-FLEET-R099.2 Native questions are enabled at first start. Size: S, 1 PR, 2 hours.
+- [ ] T322 [US1] ARBORA-FLEET-R099.3 Connector questions follow onboarding. Size: M, 1 PR, 4 hours.
+- [ ] T323 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
+- [ ] T324 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed. Size: M, 1 PR, 4 hours.
+- [ ] T325 [US1] ARBORA-FLEET-R100 Use-case runs are prioritised and run their hops in parallel. Size: L, 2 PRs, 8 hours.
+- [ ] T326 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
+- [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
+- [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
+- [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
+- [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
+- [ ] T332 [US1] ARBORA-FLEET-R101.3 Behavior: a changed definition holds its tool.
+- [ ] T333 [US1] ARBORA-FLEET-R101.4 Behavior: the operator declares the upstream auth.
+- [ ] T334 [US1] ARBORA-FLEET-R101.5 Rule: no arbora or caller credential reaches a non-connector.
+- [ ] T335 [US1] ARBORA-FLEET-R101.6 Rule: an external server serves under least authority.
+- [ ] T336 [US1] ARBORA-FLEET-R101.7 Behavior: external text is marked untrusted.
+- [ ] T337 [US1] ARBORA-FLEET-R101.8 Rule: a stdio external server sees only its declared environment.
+- [ ] T338 [US1] ARBORA-FLEET-R101.9 Behavior: fleet.servers reports class, reason and the admit call.
+- [ ] T339 [US1] ARBORA-FLEET-R101.10 Behavior: servers change at run time through a served operation.
+- [ ] T340 [US1] ARBORA-FLEET-R101.11 Rule: the file only seeds the registry.
+- [ ] T341 [US1] ARBORA-FLEET-R101.12 Wiring: the registry and operations are bound at boot.
+- [ ] T342 [US1] ARBORA-FLEET-R101.13 Hot-path proof: both classes side by side.
+- [ ] T343 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
+- [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
+- [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
+- [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
+- [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
+- [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.
+- [ ] T348 [US1] ARBORA-FLEET-R123 A refused release leaves the last good declaration; removal drops one connector only. Size: S, 1 PR, 3 hours.
+- [ ] T349 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
+- [ ] T350 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
+- [ ] T351 [US1] ARBORA-FLEET-R126 Sensitive capabilities, operator choice and declared environment prefixes. Size: M, 1 PR, 4 hours.
+- [ ] T620 [US1] ARBORA-FLEET-R129 The operation `secrets.sync` composes `secrets.get` and `secrets.set`, writes only missing keys and returns no value. Size: M, 1 PR, 4 hours.
+- [ ] T352 [US1] ARBORA-FLEET-R127 A case is served exactly when it can run. Size: M, 1 PR.
+- [ ] T353 [US1] ARBORA-FLEET-R128 Every agent has a use case and every use case names existing agents. Size: S, 1 PR.
+
+- [ ] T354 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
+- [ ] T342 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.
+- [ ] T343 [US1] ARBORA-FLEET-R123 A refused release leaves the last good declaration; removal drops one connector only. Size: S, 1 PR, 3 hours.
+- [ ] T344 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
+- [ ] T345 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
+- [ ] T9100 [US1] ARBORA-FLEET-R129.1 Make secrets.sync one run machine with a re-read before each write. Size: M, 1 PR, 4 hours.
+- [ ] T9101 [US1] ARBORA-FLEET-R100.1 Record the phase and approvals of a use-case run as machine data. Size: M, 1 PR, 5 hours.
+- [ ] T9102 [US1] ARBORA-FLEET-R127.1 Name the reconcile function and the serving edges of a use-case prompt. Size: S, 1 PR, 3 hours.
+- [ ] T9103 [US1] ARBORA-FLEET-R127.2 Replace the two admission readers with one projection. Size: M, 1 PR, 4 hours.
+- [ ] T9104 [US1] ARBORA-FLEET-R102.1 Merge the three list-changed trackers into one ledger. Size: M, 1 PR, 4 hours.
+- [ ] T9105 [US1] ARBORA-FLEET-R130 Drop or map the manifest actions the installed client does not serve. Size: S, 1 PR, 4 hours.
+- [ ] T9106 [US1] ARBORA-FLEET-R131 Re-anchor the city coverage fixture on classes the installed engine serves. Size: S, 1 PR, 4 hours.
+- [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.
+- [ ] T9108 [US1] ARBORA-FLEET-R133 Restore the three wire invariants the pin cutover removed as tests on the 3.3.6 path. Size: S, 1 PR, 4 hours.
+- [ ] T9109 [US1] ARBORA-FLEET-R134 Remove the pin-lag markers for capabilities the pinned engine serves. Size: S, 1 PR, 4 hours.

@@ -53,6 +53,7 @@ from arbora.core.service_endpoints import (
     transition,
     write_endpoint_state,
 )
+from arbora.core.sparql_terms import term_text as term_value
 from arbora.inventory.build import build_machines, normalized_hosts
 from arbora.inventory.describe import (
     CORE_NAMESPACE,
@@ -62,14 +63,12 @@ from arbora.inventory.describe import (
     facts_from_rows,
     machine_query,
     render_machine_markdown,
-    term_value,
 )
 from arbora.inventory.ingest import InventoryIngestWriter
 from arbora.inventory.observations import build_observations
 from arbora.inventory.probes import collect_bundle
 from arbora.inventory.refusal import InventoryRefused as BuildRefused
 from arbora.inventory.snapshot import InventoryBundle, verify_bundle
-from arbora.pin_lag.medulla import PinLagUnavailable, require_machine_functions
 
 
 class EndpointCheckParams(Params):
@@ -108,6 +107,8 @@ class EndpointTransitionResult(Params):
     previous_state: str
     state_since: str
     inventory_digest: str
+    #: Whether the enabled host reached the machine graph (ARBORA-OPS-R959.14).
+    machine_ingest: dict[str, Any] | None = None
 
 
 def _inventory_path(context: Any) -> str | None:
@@ -235,7 +236,7 @@ async def handle_endpoint_transition(
             "ROUTING_RULE_BROKEN", {"violations": _violation_rows(broken)}
         )
     replace_atomically(Path(path), changed)
-    return {
+    result = {
         "host": model.host,
         "service": model.service,
         "state": target.value,
@@ -243,6 +244,50 @@ async def handle_endpoint_transition(
         "state_since": today(),
         "inventory_digest": inventory_digest(changed),
     }
+    return await _with_enablement(context, result, target, changed)
+
+
+async def _with_enablement(
+    context: Any, result: dict[str, Any], target: EndpointState, changed: bytes
+) -> dict[str, Any]:
+    """Land the host in the machine graph when the move enabled it (R959.14)."""
+    if target is not EndpointState.SERVING:
+        return result
+    ingest = await _ingest_enabled_host(context, changed.decode(), result["host"])
+    return {**result, "machine_ingest": ingest}
+
+
+async def _ingest_enabled_host(
+    context: Any, hosts_yaml: str, host: str
+) -> dict[str, Any]:
+    """Land an enabled host in the machine graph, as the operator who enabled it.
+
+    The trigger is the operator's own verified transition, never connector
+    onboarding. The ingest runs through the caller's own context, so the graph
+    write is theirs. A refusal never undoes the inventory record: it is returned as a
+    named gap, and the host stays enabled.
+    """
+    try:
+        built = await _build(
+            context,
+            {
+                "hosts_yaml": hosts_yaml,
+                "probes": ("system", "management", "orchestrator"),
+                "allow_unreachable": True,
+                "deadline_s": 60,
+            },
+        )
+    except (OperationRefused, BuildRefused) as refused:
+        return {
+            "status": "gap",
+            "host": host,
+            "code": refused.code,
+            "details": dict(refused.details),
+        }
+    named = [m for m in built["machines"] if m.get("name") == host]
+    if not named:
+        return {"status": "gap", "host": host, "code": "NO_MACHINE_IDENTITY"}
+    return {"status": "ingested", "host": host, "machine": named[0]}
 
 
 class InventoryDescribeParams(Params):
@@ -410,10 +455,6 @@ async def handle_inventory_build(
 
 async def _build(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     """Build the machine records of a hosts file and reconcile them into the tenant graph."""
-    try:
-        require_machine_functions()
-    except PinLagUnavailable as missing:
-        raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
     yaml = params["hosts_yaml"]
     hosts = normalized_hosts(yaml)
     try:
@@ -436,7 +477,9 @@ async def _build(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         mode = "live"
     records, built = build_machines(str(context.caller.tenant), yaml, bundle)
     writer = context.services.get("inventory_ingest") or InventoryIngestWriter(
-        context.client, context.services.get("fleet_declarations")
+        context.client,
+        context.services.get("fleet_declarations"),
+        str(context.caller.tenant),
     )
     written = await writer.write(records)
     observed = await writer.write_observations(

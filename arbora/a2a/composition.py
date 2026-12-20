@@ -108,18 +108,25 @@ def build_a2a_service(
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
     decision_principal: Callable[[], str] | None = None,
     provisioning: Any = None,
+    connector_prompt: Any = None,
     capacity: Any = None,
     ports: Any = None,
     executor: Any = None,
     config: RuntimeConfig,
     modality: Any = None,
+    identity_broker: Any = None,
 ) -> A2AService:
     """One service over the WorkItem authority and its durable event cursor.
 
     The event log is the streaming authority: the card advertises
     ``streaming`` because this function wires it (ARBORA-A2A-R014).
     """
-    from .run_delegation import engine_delegation_reader, engine_run_delegations
+    from .engine_principal import EnginePrincipals
+    from .run_delegation import (
+        engine_broker_sender,
+        engine_delegation_reader,
+        engine_run_delegations,
+    )
     from .run_lifecycle import _RUN_LEASE_SECONDS
 
     log = A2AEventLog(engine_provider, config=config, clock=clock)
@@ -128,6 +135,14 @@ def build_a2a_service(
         # PIN-LAG: None until the installed engine serves agent-run delegations.
         delegations=engine_run_delegations(
             engine_provider, clock=time.time, lease_s=_RUN_LEASE_SECONDS
+        ),
+        principals=(
+            EnginePrincipals(
+                engine_broker_sender(engine_provider, identity_broker),
+                idp_id=config.auth_idp_id,
+            )
+            if config.auth_jwt_issuer and identity_broker is not None
+            else None
         ),
         delegation_reader=engine_delegation_reader(engine_provider),
         origins=origins,
@@ -141,6 +156,7 @@ def build_a2a_service(
     push = PushDeliveryWorker(authority)
     authority.push = push
     authority.provisioning = provisioning
+    authority.connector_prompt = connector_prompt
     return A2AService(
         authority=authority,
         modality=modality,

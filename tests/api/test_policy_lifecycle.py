@@ -38,9 +38,6 @@ ACTIVATED = {
 def _serve(monkeypatch: pytest.MonkeyPatch, *methods: str) -> None:
     import medulla.generated as generated
 
-    monkeypatch.setattr(policy, "require_models", lambda _names: None)
-    monkeypatch.setattr(policy, "require_methods", lambda *_names: None)
-    monkeypatch.setattr(policy_review, "require_models", lambda _names: None)
     monkeypatch.setattr(
         generated,
         "METHOD_IDS",
@@ -110,14 +107,6 @@ async def test_activation_sends_engine_op_and_returns_entity_references(
     retired = await policy.handle_policy_change(ctx, params, OPS["policy.retire"])
     assert retired["entities"][0]["state"] == "retired"
     assert client.sent[-1][1]["op"]["change"] == "retire"
-    # The engine does not report the op yet: refuse typed UNAVAILABLE, send nothing.
-    monkeypatch.undo()
-    cold = EngineDouble(DecisionLog=ACTIVATED)
-    with pytest.raises(OperationRefused) as unavailable:
-        await policy.handle_policy_change(
-            context(cold, monkeypatch), params, OPS["policy.create"]
-        )
-    assert unavailable.value.code == "UNAVAILABLE" and cold.sent == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R050.3")
@@ -129,7 +118,10 @@ async def test_served_policy_request_reaches_engine_port_and_absent_producer_ref
     for op_id in ("policy.create", "policy.update", "policy.retire"):
         op = registry.get(op_id)
         assert op is not None
-        assert op.confirm is Confirm.PLAN and op.effect is Effect.WRITE
+        assert op.confirm is Confirm.PLAN
+        assert op.effect is (
+            Effect.DESTRUCTIVE if op_id == "policy.retire" else Effect.WRITE
+        )
         assert op.scopes == {"agent:decision-write"}
         assert op.idempotency.name == "KEY_REQUIRED"
     approve = registry.get("policy.review.approve")

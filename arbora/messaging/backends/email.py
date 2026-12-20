@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import email as email_lib
 import email.policy
+import email.utils
 import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable

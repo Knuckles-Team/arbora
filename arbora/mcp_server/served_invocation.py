@@ -159,6 +159,11 @@ def _with_workstream_tools(
     return {**bindings, "workstream_tool_loader": WorkstreamTools()}
 
 
+def _fleet_declarations(bindings: Mapping[str, Any] | None) -> Any:
+    """The fleet's captured declarations the host bound, when it bound a fleet."""
+    return None if bindings is None else bindings.get("fleet_declarations")
+
+
 def _fork_port(bindings: Mapping[str, Any] | None) -> Any:
     """The composed fork port, which the A2A application binds once mounted."""
     return dict(bindings or {}).get("a2a_fork")
@@ -177,6 +182,21 @@ def _with_a2a_peer_transport(
     from arbora.a2a.peer_transport import A2APeerTransport
 
     return {**bindings, "a2a_peer_transport": A2APeerTransport()}
+
+
+def _with_usecase_runs(
+    bindings: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """Bind the use-case run gate over the bundled catalogue (ARBORA-FLEET-R100.1)."""
+    if bindings is None or "usecase_runs" in bindings:
+        return bindings
+    from arbora.usecase.catalogue import bundle_path, load_usecase_catalogue
+    from arbora.usecase.run_gate import UsecaseRunGate
+
+    bundle = bundle_path()
+    if not bundle.is_file():
+        return bindings
+    return {**bindings, "usecase_runs": UsecaseRunGate(load_usecase_catalogue(bundle))}
 
 
 def _with_meeting_summarizer(
@@ -374,6 +394,7 @@ def _with_capacity(
     graph: str,
     connect_context: Callable[[str], Any],
     session: Callable[[], Any],
+    config: RuntimeConfig,
 ) -> tuple[Mapping[str, Any], Callable[[], Coroutine[Any, Any, Any]]]:
     """Bind the throttle controller, its limiter and the engine verdict sender.
 
@@ -406,13 +427,46 @@ def _with_capacity(
         feature_schema=tenant_pin,
         principal=lambda: str(session().actor.actor_id),
     )
+    from arbora.core.model_registry import model_entry
+    from arbora.fleet.capacity_binding import model_capacity_ask
+    from arbora.fleet.model_slots import ModelObservations, declared_bounds
+
+    observations = ModelObservations()
+
+    async def model_ask(endpoint: str) -> Any:
+        """One engine ``model_capacity`` question for one configured endpoint (R752)."""
+        tenant = str(session().tenant)
+
+        async def decide(request: dict[str, Any]) -> Any:
+            return await send("Decide", {"request": request}, tenant)
+
+        async def observed(name: str) -> Any:
+            bounds = declared_bounds(
+                model_entry(name, config=config),
+                now_ms=observations.clock_ms(),
+            )
+            return observations.recorded(name), bounds
+
+        return await model_capacity_ask(
+            decide, observed, tenant=tenant, feature_schema=tenant_pin(tenant)
+        )(endpoint)
+
     capacity_bindings, capacity_startup = with_capacity(
-        {"capacity_ask": ask, **bindings},
+        {
+            "capacity_ask": ask,
+            "model_capacity_ask": model_ask,
+            "model_observations": observations,
+            **bindings,
+        },
         send,
         aimd_section=read_env("ARBORA_CAPACITY_AIMD"),
     )
 
     async def startup() -> None:
+        from arbora.core.model_registry import model_entries
+        from arbora.fleet.model_slots import warn_undeclared_endpoints
+
+        warn_undeclared_endpoints(model_entries(config))
         await capacity_startup()
 
     return capacity_bindings, startup
@@ -771,13 +825,27 @@ def compose_served_invocation(
         if loop_startup is not None:
             thread_starters.append(loop_startup)
         bindings, capacity_startup = _with_capacity(
-            bindings, pool, graph, connect_context, session
+            bindings, pool, graph, connect_context, session, config
         )
         process_startup = _chained_startup(process_startup, capacity_startup)
         bindings, drain_startup = _with_observer_drain(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
+    from arbora.identity.ports import (
+        check_identity_broker,
+        identity_broker,
+    )
+
+    broker = identity_broker(config, keys, session)
+    if broker is not None or config.auth_jwt_issuer:
+        # The broker is a distinct principal holding exactly identity:authenticate; with
+        # an external identity provider it is required. A missing, process-equal or
+        # over-scoped credential refuses the boot.
+        async def broker_startup() -> None:
+            await check_identity_broker(broker, external=bool(config.auth_jwt_issuer))
+
+        process_startup = _chained_startup(process_startup, broker_startup)
     if (
         bindings is not None
         and task_plan_config is not None
@@ -798,6 +866,7 @@ def compose_served_invocation(
             "task_plan_work_engine": ServedEngine(pool, process_session),
         }
     bindings = _with_scale_ports(bindings)
+    bindings = _with_usecase_runs(bindings)
     if bindings is not None and "media_ref_store" not in bindings:
         # ARBORA-A2A-R001.5.5: uploaded image bytes live in the engine, never here.
         from arbora.api.domain.a2a.media_refs import SessionMediaRefStore
@@ -905,13 +974,7 @@ def compose_served_invocation(
         from medulla.generated import send_by_id
 
         from arbora.api.ops.engine_calls import decode
-        from arbora.api.ops.pin_guards import refusal
-        from arbora.pin_lag.medulla import PinLagUnavailable, require_methods
 
-        try:
-            require_methods(method)
-        except PinLagUnavailable as missing:
-            raise refusal(missing) from missing
         client = await pool.connected_client(connect_context(tenant), graph)
         return decode(await send_by_id(client, method, params, graph))
 
@@ -919,7 +982,10 @@ def compose_served_invocation(
     # the capability guard (PIN-LAG); a pinned release without the method refuses.
     from arbora.access.host_ports import resource_gate_for_host
 
-    changes.setdefault("resource_gate", resource_gate_for_host(gate_send))
+    changes.setdefault(
+        "resource_gate",
+        resource_gate_for_host(gate_send, declarations=_fleet_declarations(bindings)),
+    )
 
     from arbora.api.task_plan_schema import published_pin
     from arbora.security.session import current_session
@@ -971,12 +1037,18 @@ def compose_served_invocation(
         audit_adapter=EgAuditAdapter(audit_client),
         current_session=current_session,
     )
-    from arbora.mcp_server.gate_audit import gate_inactive_startup
+    from arbora.mcp_server.process_identity import process_identity_startup
 
-    # A gate the pinned engine cannot serve is on the audit record once per process.
+    # The process writes every governance record as itself; the engine takes those from
+    # a System identity only, so a deployment that does not hold one refuses here, not at
+    # the first approval (ARBORA-OPS-R918.10).
     process_startup = _chained_startup(
         process_startup,
-        gate_inactive_startup(EgAuditAdapter(audit_client), session),
+        process_identity_startup(
+            service_client,
+            str(minted.actor.actor_id),
+            anonymous=config.arbora_auth_mode == "none",
+        ),
     )
     for starter in thread_starters:
         process_startup = _chained_startup(process_startup, starter)
@@ -997,6 +1069,9 @@ def compose_served_invocation(
 
         services.hooks.bind(host_hook_invoker(services, hook_caller))
     health_probes: dict[str, Callable[..., Any]] = {}
+    outbox_runner = (bindings or {}).get("outbox_runner")
+    if outbox_runner is not None:
+        health_probes["outbox_consumers"] = outbox_runner.probe
     invocation = HostedInvocation(
         fork_port=_fork_port(bindings),
         services=services,

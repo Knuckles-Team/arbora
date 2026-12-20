@@ -36,10 +36,10 @@ async def test_inputs_propose_status_metrics_forward_unchanged(
 
 
 @pytest.mark.spec("ARBORA-OPS-R951")
-def test_curation_operations_are_served_unavailable_until_the_scope_is_pinned(
+def test_curation_operations_refuse_a_caller_without_the_scope(
     served: Any,  # noqa: F811
 ) -> None:
     app, _client = served
     reply = _call(app, "knowledge.curation.status", {"proposal_id": "p1"})
-    assert reply.status_code == 503, reply.text
-    assert reply.json()["error"]["code"] == "UNAVAILABLE"
+    assert reply.status_code == 403, reply.text
+    assert reply.json()["error"]["code"] == "SCOPE_REQUIRED"

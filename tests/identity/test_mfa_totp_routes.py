@@ -21,7 +21,6 @@ from arbora.identity.browser_runtime import (
     BrowserAuthApplication,
     BrowserCallerResolver,
 )
-from arbora.identity.mfa_totp import TOTP_MODELS
 from tests.identity.test_browser_runtime import Authority, auth_scope, request
 from tests.identity.test_issuer import SETTINGS  # noqa: F401
 from tests.identity.test_issuer import (
@@ -30,12 +29,6 @@ from tests.identity.test_issuer import (
 from tests.identity.test_modes_and_browser import ORIGIN, TOKEN
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R006.2.1")
-
-
-def _pinned_has_models() -> bool:
-    from medulla.generated import models
-
-    return all(hasattr(models, name) for name in TOTP_MODELS)
 
 
 class _Issuer:
@@ -84,10 +77,8 @@ class _Engine:
 
 @pytest.fixture
 def engine(monkeypatch: pytest.MonkeyPatch) -> _Engine:
-    from medulla.generated import models, security
+    from medulla.generated import security
 
-    for name in TOTP_MODELS:
-        monkeypatch.setattr(models, name, object, raising=False)
     double = _Engine()
     monkeypatch.setattr(security, "send_identity", double.send)
     monkeypatch.setattr(security, "decode_identity", lambda response: None)
@@ -101,19 +92,6 @@ def _post(
         request(_app(), _scope(path, **scope), json.dumps(body or {}).encode())
     )
     return start["status"], json.loads(response)
-
-
-@pytest.mark.skipif(_pinned_has_models(), reason="the pin carries the mfa shapes")
-def test_pinned_engine_refuses_every_route_naming_the_missing_shape() -> None:
-    for path, body in (
-        ("/auth/mfa/totp/enroll", {}),
-        ("/auth/mfa/totp/confirm", {"code": "123456"}),
-        ("/auth/mfa/totp/verify", {"code": "123456"}),
-        ("/auth/mfa/totp/disable", {"code": "123456"}),
-    ):
-        status, answer = _post(path, body)
-        assert status == 503
-        assert answer == {"error": "UNAVAILABLE", "missing": "IdentityOpMfaEnroll"}
 
 
 def test_each_route_forwards_session_tenant_and_code_and_returns_the_engine_answer(
