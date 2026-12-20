@@ -188,5 +188,5 @@ class ReclaimWorkItems(FakeWorkItems):
 class LinkedPrincipals:
     """An engine broker that links every subject to the engine principal of the same name."""
 
-    async def resolve(self, session: object) -> str:
-        return str(getattr(getattr(session, "actor"), "actor_id"))
+    async def resolve(self, session: Any) -> str:
+        return str(session.actor.actor_id)
