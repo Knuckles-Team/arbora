@@ -45,6 +45,9 @@ data:
   {{- with .Values.capacity.prometheusUrl }}
   SCALING_PROMETHEUS_URL: {{ . | quote }}
   {{- end }}
+  {{- if .Values.connectorApprovals.enabled }}
+  ARBORA_CONNECTOR_IDENTITIES_FILE: /etc/arbora/connector-identities/identities.json
+  {{- end }}
   XDG_CONFIG_HOME: /var/lib/arbora/config
   XDG_DATA_HOME: /var/lib/arbora/data
   XDG_STATE_HOME: /var/lib/arbora/state
@@ -86,4 +89,16 @@ data:
   {{- range $key, $value := .Values.engine.config }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}
+{{- end }}
+{{- if .Values.connectorApprovals.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "arbora.fullname" . }}-connector-identities
+  labels:
+    {{- include "arbora.labels" . | nindent 4 }}
+data:
+  identities.json: |
+    {{- include "arbora.connectorIdentities" . | nindent 4 }}
 {{- end }}

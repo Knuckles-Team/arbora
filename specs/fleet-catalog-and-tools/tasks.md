@@ -644,6 +644,11 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9102 [US1] ARBORA-FLEET-R127.1 Name the reconcile function and the serving edges of a use-case prompt. Size: S, 1 PR, 3 hours.
 - [ ] T9103 [US1] ARBORA-FLEET-R127.2 Replace the two admission readers with one projection. Size: M, 1 PR, 4 hours.
 - [ ] T9104 [US1] ARBORA-FLEET-R102.1 Merge the three list-changed trackers into one ledger. Size: M, 1 PR, 4 hours.
+- [ ] T9190 [US1] ARBORA-FLEET-R103 Behavior: a connector learns from arbora who approved the call that it runs.
+- [ ] T9191 [US1] ARBORA-FLEET-R103.1 Rule: a proof belongs to one running call and counts once.
+- [ ] T9192 [US1] ARBORA-FLEET-R103.2 Behavior: one route redeems a proof, for the identity of a connector only.
+- [ ] T9193 [US1] ARBORA-FLEET-R103.3 Behavior: the chart gives each connector an identity of its own.
+- [ ] T9194 [US1] ARBORA-FLEET-R103.4 Planned: one approval covers a named group of calls.
 - [ ] T9105 [US1] ARBORA-FLEET-R130 Drop or map the manifest actions the installed client does not serve. Size: S, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-FLEET-R131 Re-anchor the city coverage fixture on classes the installed engine serves. Size: S, 1 PR, 4 hours.
 - [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.

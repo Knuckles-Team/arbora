@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
+from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
@@ -785,6 +786,7 @@ class FleetGateway:
         fleet_decision: Any = None,
         registry_digest: str = "",
         approval_ref: str = "",
+        approval_scope: ApprovalScope | None = None,
     ) -> Any:
         # The pipeline freezes arguments (nested objects are read-only
         # mappings, arrays are tuples). Children take plain JSON, so thaw once
@@ -804,6 +806,8 @@ class FleetGateway:
         if current_effect is not expected_effect:
             raise RuntimeError("fleet effect changed before dispatch")
         arguments = _confirmed_arguments(tool, descriptor, arguments)
+        # The proof binds the arguments exactly as they leave arbora.
+        scope = scope_or_plain(approval_scope, approval_ref)
         if descriptor.credential_mode == "service":
             if self._service_call is None:
                 raise PermissionError("service child authority changed before dispatch")
@@ -817,29 +821,25 @@ class FleetGateway:
                 registry_digest=registry_digest,
             )
             commit_native_dispatch(server, tool, caller)
-            return self._confirming_tools.refuse_cancelled(
-                await self._service_call(
+            async with scope(arguments) as reference:
+                result = await self._service_call(
                     server,
                     tool,
                     arguments,
                     caller,
                     validated_owner_ref,
                     registry_digest,
-                    **approval_kwargs(approval_ref),
-                ),
-                server,
-                tool,
-            )
+                    **approval_kwargs(reference),
+                )
+            return self._confirming_tools.refuse_cancelled(result, server, tool)
         if service_identity is True:
             raise PermissionError("delegated child cannot use service identity")
         commit_native_dispatch(server, tool, caller)
-        return self._confirming_tools.refuse_cancelled(
-            await self._delegated_call(
-                server, tool, arguments, caller, **approval_kwargs(approval_ref)
-            ),
-            server,
-            tool,
-        )
+        async with scope(arguments) as reference:
+            result = await self._delegated_call(
+                server, tool, arguments, caller, **approval_kwargs(reference)
+            )
+        return self._confirming_tools.refuse_cancelled(result, server, tool)
 
 
 def compose_fleet_gateway(
