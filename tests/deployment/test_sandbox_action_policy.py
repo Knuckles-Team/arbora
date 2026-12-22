@@ -11,12 +11,12 @@ import pytest
 from arbora.access.action_policy import (
     DECISION_ALLOW_NOTIFY,
     DEFAULT_POLICY,
-    PACK_IMPORT_KIND,
     TIER_APPROVAL,
     TIER_AUTO_NOTIFY,
     ActionPolicy,
     ActionRequest,
 )
+from arbora.access.shipped_publications import PACK_IMPORT_KIND
 from arbora.deployment import sandbox
 from arbora.deployment.sandbox_fleet import load_sandbox_profile
 

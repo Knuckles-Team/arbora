@@ -51,6 +51,9 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
         "emerald_xrpl_trust_raise": _REFUSED,
         "emerald_xrpl_trust_remove": _REFUSED,
         "emerald_xrpl_trust_set": _REFUSED,
+        # These two reach payroll and payments by their arguments.
+        "erpnext_call_method": _ASKS,
+        "erpnext_run_document_method": _ASKS,
         "erpnext_create_payroll_entry": _ASKS,
         "erpnext_submit_salary_slips": _ASKS,
         "wallet_operation_apply": _REFUSED,

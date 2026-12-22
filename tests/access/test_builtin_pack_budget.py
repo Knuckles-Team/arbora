@@ -13,14 +13,13 @@ from typing import Any
 import pytest
 
 from arbora.access.action_policy import (
-    BUILTIN_CONTENT_PACKS,
     DEFAULT_POLICY,
-    PACK_IMPORT_KIND,
     TIER_AUTO_NOTIFY,
     ActionPolicy,
     ActionPolicyPorts,
     ActionRequest,
 )
+from arbora.access.shipped_publications import BUILTIN_CONTENT_PACKS, PACK_IMPORT_KIND
 from tests._eg_fakes import HeldActions
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R015.7")

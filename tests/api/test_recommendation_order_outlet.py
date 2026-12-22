@@ -344,6 +344,8 @@ async def test_a_release_without_declarations_moves_no_money(
         ),
         ("erpnext-agent", "erpnext_submit_salary_slips"),
         ("erpnext-agent", "erpnext_create_payroll_entry"),
+        ("erpnext-agent", "erpnext_call_method"),
+        ("erpnext-agent", "erpnext_run_document_method"),
     ],
 )
 @pytest.mark.parametrize("effect", [Effect.READ, Effect.WRITE, Effect.DESTRUCTIVE])

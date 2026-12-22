@@ -512,11 +512,8 @@ def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
     default tier are kept, so any other kind or target keeps the shipped hold
     for human approval.
     """
-    from arbora.access.action_policy import (
-        DEFAULT_POLICY,
-        PACK_IMPORT_KIND,
-        TIER_AUTO_NOTIFY,
-    )
+    from arbora.access.action_policy import DEFAULT_POLICY, TIER_AUTO_NOTIFY
+    from arbora.access.shipped_publications import PACK_IMPORT_KIND
 
     fleet_size = len(profile.entries)
     until = datetime.now(UTC) + timedelta(hours=24)

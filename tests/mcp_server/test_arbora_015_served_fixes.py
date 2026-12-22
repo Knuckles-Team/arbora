@@ -179,26 +179,26 @@ def _op(effect: Any) -> Any:
 
 def test_a_keyless_write_fleet_call_derives_a_deterministic_key() -> None:
     """0.1.4: fleet.call without idempotency_key was INVALID_ARGUMENT for MCP clients."""
-    from arbora.api.invoke.pipeline import _derived_fleet_key
+    from arbora.api.invoke.call_keys import derived_fleet_key
     from arbora.api.registry import Effect
 
     args = {"server": "gitlab-mcp", "tool": "gitlab_projects", "arguments": {"a": 1}}
-    first = _derived_fleet_key(_op(Effect.WRITE), args, _caller("mcp:s1:7"))
-    again = _derived_fleet_key(_op(Effect.WRITE), args, _caller("mcp:s1:7"))
-    other = _derived_fleet_key(_op(Effect.WRITE), args, _caller("mcp:s1:8"))
+    first = derived_fleet_key(_op(Effect.WRITE), args, _caller("mcp:s1:7"))
+    again = derived_fleet_key(_op(Effect.WRITE), args, _caller("mcp:s1:7"))
+    other = derived_fleet_key(_op(Effect.WRITE), args, _caller("mcp:s1:8"))
     assert first is not None and first.startswith("derived:")
     assert first == again
     assert other != first
 
 
 def test_no_key_is_derived_for_a_read_or_without_a_request_id() -> None:
-    from arbora.api.invoke.pipeline import _derived_fleet_key
+    from arbora.api.invoke.call_keys import derived_fleet_key
     from arbora.api.registry import Effect
 
     args = {"server": "s", "tool": "t", "arguments": {}}
-    assert _derived_fleet_key(_op(Effect.READ), args, _caller("mcp:s1:7")) is None
-    assert _derived_fleet_key(_op(Effect.WRITE), args, _caller("")) is None
-    assert _derived_fleet_key(_op(Effect.WRITE), args, _caller("unassigned")) is None
+    assert derived_fleet_key(_op(Effect.READ), args, _caller("mcp:s1:7")) is None
+    assert derived_fleet_key(_op(Effect.WRITE), args, _caller("")) is None
+    assert derived_fleet_key(_op(Effect.WRITE), args, _caller("unassigned")) is None
 
 
 def test_an_in_process_request_names_itself() -> None:

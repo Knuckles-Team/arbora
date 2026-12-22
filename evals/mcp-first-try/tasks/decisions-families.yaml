@@ -118,6 +118,16 @@ tasks:
     op: evolution.schedules.list
     params_match: {}
   budget: 3
+- id: policy-action-rules
+  area: decisions
+  family: policy.action_rules
+  prompt: 'Show which stored rules hold or forbid an action and which of them are damaged. For example:
+    show the damaged rules.'
+  expect:
+    kind: op_call
+    op: policy.action_rules.list
+    params_match: {}
+  budget: 3
 - id: policy-bundle
   area: decisions
   family: policy.bundle
