@@ -691,6 +691,7 @@ The connector owns the answer and states it as facts in its pack. Importing the 
 ## Cross-repo seams
 
 - `ARBORA-FLEET-R085.2` consumes the fixture profiles of `SCION-CONNECTOR-CONTROL-R932`. Contract: [contracts/city-fixture-profiles.md](contracts/city-fixture-profiles.md).
+- `ARBORA-FLEET-R103` provides the proof of an approval that `SCION-CONNECTOR-CONTROL-R986` redeems. Contract: [contracts/scion-approval-proof.md](contracts/scion-approval-proof.md).
 - `ARBORA-FLEET-R094.4` provides the first-try report that `PIPE-GATES-R107` reads. Contract: [contracts/first-try-report.md](contracts/first-try-report.md).
 - `ARBORA-FLEET-R089` provides the connection state that `OVERSTORY-APPS-R005.3` shows. Contract: [contracts/connection-state-read.md](contracts/connection-state-read.md).
 - `ARBORA-FLEET-R137.1` and `R137.2` read the agent facts of `SCION-CONNECTOR-CONTROL-R961.9`. Contract: [contracts/agent-coverage.md](contracts/agent-coverage.md).
