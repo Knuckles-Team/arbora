@@ -224,32 +224,26 @@ async def register_idp(
     return {"idp_id": idp_id, "issuer": issuer, "jit_policy": "create"}
 
 
-def _other_owners(rows: Any) -> list[Any]:
-    """The provisioned rows of a subject that belong to another principal."""
-    owned = (r for r in rows if isinstance(rows, list) and isinstance(r, dict))
-    return [
-        r
-        for r in owned
-        if (r.get("user") or {}).get("principal_id") != BOOTSTRAP_PRINCIPAL
-    ]
+def _held_by_another(link: Any) -> bool:
+    """Whether ``link`` names a person who is not the claimed administrator."""
+    return (link or {}).get("principal_id") not in (None, "", BOOTSTRAP_PRINCIPAL)
 
 
 async def link_claim(env: Environment, provider: str, subject: str) -> dict[str, Any]:
     """Link the claimed administrator to a provider identity.
 
-    The preview is ``idp.list_provisioned``: a link never reassigns, so a
-    subject already provisioned to another principal refuses
-    ``LINK_OWNERSHIP_CHANGES`` before the link is sent.
+    The preview is ``idp.resolve_link``: a link never reassigns, so a subject
+    linked to another principal refuses ``LINK_OWNERSHIP_CHANGES`` before the
+    link is sent.
     """
-    rows = await env.identity(
+    held = await env.identity(
         "idp",
-        "list_provisioned",
-        {"idp_id": provider, "subject": subject, "limit": 1},
-        "provisioned",
+        "resolve_link",
+        {"idp_id": provider, "subject": subject},
+        "linked_principal",
     )
-    moved = _other_owners(rows)
-    if moved:
-        raise CommandRefused("LINK_OWNERSHIP_CHANGES", f"{len(moved)} principal(s)")
+    if _held_by_another(held):
+        raise CommandRefused("LINK_OWNERSHIP_CHANGES", "another person holds it")
     await env.identity(
         "idp",
         "link",

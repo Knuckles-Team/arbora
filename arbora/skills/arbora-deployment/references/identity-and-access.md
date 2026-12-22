@@ -109,8 +109,8 @@ start without one of them and names it. Never grant this identity
 `identity:admin`, `identity:authenticate`, `approvals:decide` or a place in an approver group: it records
 a person's decision and never makes one. The `arbora-identity` commands need no
 such grant: each run makes itself a credential of at most five minutes with
-only the right that its calls need (`identity:admin`; `link-claim` and
-`transition` also `identity:authenticate`), signed with the engine secret that
+only the right that its calls need (`identity:admin`; `transition` also
+`identity:authenticate`), signed with the engine secret that
 only a person on the host can read.
 
 Related symptoms once served: nobody can sign in to a fresh instance means that

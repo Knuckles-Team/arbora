@@ -26,8 +26,8 @@ RUN_SECONDS = 300
 ADMIN_SCOPE = "identity:admin"
 _AUTHENTICATE_SCOPE = "identity:authenticate"
 #: Commands with a call that the engine answers for ``identity:authenticate`` only:
-#: ``idp.list_provisioned`` and ``config.get``.
-_ALSO_AUTHENTICATE = frozenset({"link-claim", "transition"})
+#: ``config.get``.
+_ALSO_AUTHENTICATE = frozenset({"transition"})
 
 
 def _run_scopes(command: str) -> list[str]:

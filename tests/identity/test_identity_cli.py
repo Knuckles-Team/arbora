@@ -101,27 +101,27 @@ def test_claim_and_link_claim_typed_results(
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R013.1")
-def test_link_claim_previews_from_the_provisioned_list(
+def test_link_claim_previews_the_present_link(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The preview is ``idp.list_provisioned``: a link never reassigns.
+    # The preview is ``idp.resolve_link``: a link never reassigns.
     link = ["link-claim", "--provider", "idp-1", "--subject", "s-1"]
     clean: dict[tuple[str, str], Any] = {
-        ("idp", "list_provisioned"): [],
+        ("idp", "resolve_link"): None,
         ("idp", "link"): None,
     }
     code, out, admin, *_ = _run(tmp_path, capsys, link, clean)
     assert code == 0 and out["ok"] is True
-    assert [o for _, o, _ in admin.sent] == ["list_provisioned", "link"]
+    assert [o for _, o, _ in admin.sent] == ["resolve_link", "link"]
 
-    own = {("idp", "list_provisioned"): [{"user": {"principal_id": "usr:bootstrap"}}]}
+    own = {("idp", "resolve_link"): {"principal_id": "usr:bootstrap"}}
     code, out, admin, *_ = _run(tmp_path, capsys, link, {**clean, **own})
-    assert code == 0 and [o for _, o, _ in admin.sent] == ["list_provisioned", "link"]
+    assert code == 0 and [o for _, o, _ in admin.sent] == ["resolve_link", "link"]
 
-    moved = {("idp", "list_provisioned"): [{"user": {"principal_id": "usr:other"}}]}
+    moved = {("idp", "resolve_link"): {"principal_id": "usr:other"}}
     code, out, admin, *_ = _run(tmp_path, capsys, link, moved)
     assert code == 2 and out["detail"]["code"] == "LINK_OWNERSHIP_CHANGES"
-    assert [o for _, o, _ in admin.sent] == ["list_provisioned"]
+    assert [o for _, o, _ in admin.sent] == ["resolve_link"]
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R013.2")

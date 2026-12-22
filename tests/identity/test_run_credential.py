@@ -32,7 +32,7 @@ def _session() -> Any:
 def test_a_run_holds_only_what_its_command_needs(command: str) -> None:
     claims = identity_cli._run_claims(_session(), command)
     wanted = {"identity:admin"}
-    if command in {"link-claim", "transition"}:
+    if command == "transition":
         wanted.add("identity:authenticate")
     assert set(claims["scopes"]) == wanted
     assert (claims["principal"], claims["roles"], claims["delegation"]) == ("p", [], [])
