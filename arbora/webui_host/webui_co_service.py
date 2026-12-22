@@ -85,6 +85,14 @@ def compose_web_application(app: Any, host: Any) -> None:
     register_graph_routes(app, host)
 
 
+def _admit_local_page(port: int) -> None:
+    """Without sign-in the page's listener takes the same codes and sessions."""
+    from arbora.security import anonymous
+
+    if anonymous.enabled():
+        anonymous.serve_page(port)
+
+
 async def _serve_until_stopped(
     server: Any,
     stop_event: threading.Event,
@@ -169,6 +177,7 @@ def run_web_ui(
     # makes. `setdefault`, so an operator may select `redacted` instead and
     # supply a redacting access logger.
     default_env(ACCESS_LOG_POLICY_ENV, "disabled")
+    _admit_local_page(bind_port)
 
     # Import here, not at module import: arbora must start normally when the
     # `ag-ui` extra is absent, and only a deployment that asked for the WebUI

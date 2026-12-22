@@ -148,12 +148,10 @@ async def verified_bearer_session_for_request(
     Each resolution verifies the presented credential afresh. Ambient sessions
     and request-state claims cannot establish authority for this request.
     """
-    from arbora.security.anonymous import enabled, validate_request
-    from arbora.security.anonymous import session as anonymous_session
+    from arbora.security.anonymous import enabled, person_session, validate_request
 
     if enabled():
-        validate_request(request.scope)
-        return anonymous_session()
+        return person_session(validate_request(request.scope))
     scope = request.scope
     headers = tuple(scope.get("headers", ()))
     try:

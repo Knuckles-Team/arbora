@@ -9,21 +9,32 @@ own page got for a one-time code. Nothing here logs a secret, a code or a value.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import secrets
 import stat
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import platformdirs
+from filelock import FileLock, Timeout
 
-__all__ = ["LocalAccess", "LocalSecretRequired", "access_dir", "issue_code"]
+__all__ = [
+    "LocalAccess",
+    "LocalSecretRequired",
+    "access_dir",
+    "bearer_for",
+    "issue_code",
+    "secret_for",
+]
 
 #: Request header carrying the page's own session value.
 PAGE_HEADER = "x-arbora-page-session"
 CODE_TTL_S = 300
 _MAX_CODES = 3
+_MAX_PAGES = 16
 
 
 class LocalSecretRequired(PermissionError):
@@ -81,41 +92,107 @@ def issue_code(port: int, directory: Path | None = None) -> str:
     return code
 
 
+def secret_for(url: str, directory: Path | None = None) -> str:
+    """The local secret for arbora's own clients, or ``""``.
+
+    Only for a literal loopback address, and only the file of exactly its port: the
+    secret is never sent anywhere else.
+    """
+    try:
+        parsed = urlsplit(url)
+        local = ipaddress.ip_address(parsed.hostname or "").is_loopback
+        port = parsed.port
+    except ValueError:
+        return ""
+    if not local or port is None:
+        return ""
+    path = (directory or access_dir()) / f"secret-{port}"
+    try:
+        return path.read_text(encoding="ascii")
+    except OSError:
+        return ""
+
+
+def bearer_for(url: str, given: str) -> str:
+    """The token a client of ``url`` sends: the given one, else the local secret."""
+    return given or secret_for(url)
+
+
+def _remove_if_own(path: Path, secret: str) -> None:
+    try:
+        if path.read_text(encoding="ascii") == secret:
+            path.unlink()
+    except FileNotFoundError:
+        return
+
+
 class LocalAccess:
     """The secret, codes and page sessions of one serving process."""
 
     def __init__(self, port: int, directory: Path | None = None) -> None:
         self._directory = directory or access_dir()
-        self._port = port
+        self._ports = [port]
         self._secret = secrets.token_urlsafe(32)
-        self._pages: set[str] = set()
+        self._pages: dict[str, None] = {}
+        self._locks: list[FileLock] = []
         _private_dir(self._directory)
-        _write_private(self.secret_path, self._secret)
+        self._claim(port)
 
     @property
     def secret_path(self) -> Path:
-        return self._directory / f"secret-{self._port}"
+        return self._directory / f"secret-{self._ports[0]}"
+
+    def also_serve(self, port: int) -> None:
+        """A second listener of this process shares the secret, codes and sessions."""
+        if port not in self._ports:
+            self._claim(port)
+            self._ports.append(port)
+
+    def _claim(self, port: int) -> None:
+        """Write the secret of ``port``, unless another process serves it.
+
+        Codes left from an earlier start are dropped with the earlier secret.
+        """
+        lock = FileLock(self._directory / f"lock-{port}")
+        try:
+            lock.acquire(blocking=False)
+        except Timeout:
+            raise PermissionError(
+                f"Another arbora already serves port {port}"
+            ) from None
+        self._locks.append(lock)
+        for old in _codes(self._directory, port).iterdir():
+            old.unlink(missing_ok=True)
+        _write_private(self._directory / f"secret-{port}", self._secret)
 
     def remove(self) -> None:
-        """Remove this process's own secret file; another instance keeps its own."""
-        try:
-            if self.secret_path.read_text(encoding="ascii") == self._secret:
-                self.secret_path.unlink()
-        except FileNotFoundError:
-            return
+        """Remove this process's own secret files; another instance keeps its own."""
+        for port in self._ports:
+            _remove_if_own(self._directory / f"secret-{port}", self._secret)
+        for lock in self._locks:
+            lock.release()
+        self._locks.clear()
+
+    def _take_code(self, code: str) -> float:
+        """Use up the code of any of this process's listeners; return its age."""
+        for port in self._ports:
+            entry = _codes(self._directory, port) / _digest(code)
+            try:
+                age = time.time() - entry.stat().st_mtime
+                entry.unlink()
+            except FileNotFoundError:
+                continue
+            return age
+        raise LocalSecretRequired("The code is unknown or was used")
 
     def redeem(self, code: str) -> str:
         """Exchange an unused, unexpired code for a new page session value."""
-        entry = _codes(self._directory, self._port) / _digest(code)
-        try:
-            age = time.time() - entry.stat().st_mtime
-            entry.unlink()
-        except FileNotFoundError:
-            raise LocalSecretRequired("The code is unknown or was used") from None
-        if age > CODE_TTL_S:
+        if self._take_code(code) > CODE_TTL_S:
             raise LocalSecretRequired("The code has expired")
         value = secrets.token_urlsafe(32)
-        self._pages.add(value)
+        self._pages[value] = None
+        while len(self._pages) > _MAX_PAGES:
+            del self._pages[next(iter(self._pages))]
         return value
 
     def admit(self, headers: Mapping[str, str]) -> str:

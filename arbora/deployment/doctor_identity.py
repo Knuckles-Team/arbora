@@ -146,6 +146,13 @@ def _check_secrets_backend() -> dict[str, Any]:
     )
 
 
+def _reach_acknowledged() -> bool:
+    """The operator set one of the settings that reach beyond this computer."""
+    return bool(
+        read_env("ARBORA_AUTH_NONE_EXPOSE") or read_env("ARBORA_AUTH_NONE_HOSTS")
+    )
+
+
 def _check_identity_exposure(config: RuntimeConfig) -> dict[str, Any]:
     """Fail for an exposed none mode or a generated secret in production (R013.3).
 
@@ -160,7 +167,7 @@ def _check_identity_exposure(config: RuntimeConfig) -> dict[str, Any]:
     if config.arbora_auth_mode == "none":
         if not loopback(str(config.host)):
             failures.append("identity.exposed_none_mode")
-        elif read_env("ARBORA_AUTH_NONE_EXPOSE"):
+        elif _reach_acknowledged():
             failures.append("identity.exposed_none_mode")
     production = str(read_env("ARBORA_PROFILE") or "").lower() == "production"
     if production and read_env("GRAPH_SERVICE_AUTH_SECRET_GENERATED"):

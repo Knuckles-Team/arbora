@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import atexit
 import ipaddress
+from argparse import Namespace
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -28,8 +30,8 @@ HOSTS_KEY = "ARBORA_AUTH_NONE_HOSTS"
 _WIDE_HOSTS: frozenset[str] = frozenset()
 PLAIN_HTTP_RISK = (
     "Over plain HTTP, whoever can read the network traffic gets the local secret and "
-    "with it full access: publish the port on this computer's loopback only, or put a "
-    "TLS proxy or a sign-in in front."
+    "with it full access: publish the port on this computer's loopback only, or "
+    "configure a sign-in."
 )
 
 #: Answered without the local secret: a liveness word and nothing else.
@@ -85,6 +87,7 @@ def validate_startup(args: Any, runtime: RuntimeConfig) -> None:
         return
     _validate_transport(args)
     validate_configuration(runtime)
+    _require_local_profile(runtime)
 
     _ACTIVE_MODE = mode
     _serve_local_access(args)
@@ -110,6 +113,24 @@ def _serve_local_access(args: Any) -> None:
     atexit.register(_ACCESS.remove)
 
 
+def serve_page(port: int) -> None:
+    """Let the web page's listener on ``port`` admit the local person too."""
+    if _ACCESS is None:
+        _serve_local_access(Namespace(transport="http", port=port))
+    else:
+        _ACCESS.also_serve(port)
+
+
+def listener_admitted(host: str) -> bool:
+    """A page listener on loopback, or on the wide bind the Host list admits."""
+    return host == "localhost" or loopback(host) or bool(_WIDE_HOSTS)
+
+
+def wide_bind() -> bool:
+    """A non-loopback bind was admitted by the operator's Host list."""
+    return bool(_WIDE_HOSTS)
+
+
 def local_access() -> LocalAccess:
     """The secret holder of this process, or a refusal: without one nobody enters."""
     if _ACCESS is None:
@@ -125,10 +146,19 @@ def validate_configuration(runtime: RuntimeConfig) -> None:
     _validate_engine_endpoints(runtime.graph_service_endpoints or ())
 
 
+def _require_local_profile(runtime: RuntimeConfig) -> None:
+    """A wide bind without sign-in is for the tiny, non-production shape only."""
+    from arbora.core.settings import is_production_profile
+
+    if not _WIDE_HOSTS:
+        return
+    if runtime.deployment_profile != "tiny" or is_production_profile():
+        raise ValueError(f"A production profile refuses {HOSTS_KEY}")
+
+
 def _listed_hosts() -> frozenset[str]:
     """The Host names of a non-loopback bind, or a refusal naming what is missing."""
     from arbora.core.environment import read_env
-    from arbora.core.settings import is_production_profile
 
     listed = {
         name.strip().lower()
@@ -141,8 +171,6 @@ def _listed_hosts() -> frozenset[str]:
             f"--host 127.0.0.1 (or ::1), list the Host names in {HOSTS_KEY} "
             "(no '*'), or configure a login"
         )
-    if is_production_profile():
-        raise ValueError(f"A production profile refuses {HOSTS_KEY}")
     return frozenset(listed)
 
 
@@ -316,14 +344,41 @@ def validate_session(value: Any) -> None:
         raise PermissionError("Anonymous session authority is invalid")
 
 
+def _scopes(approver: bool) -> frozenset[str]:
+    """Every registered scope, with or without those that decide approvals."""
+    from arbora.security.scope_registry import scope_classes
+
+    return frozenset(
+        name for name, kind in scope_classes().items() if approver or kind != "approver"
+    )
+
+
+def person_session(admission: str) -> Any:
+    """The session of one HTTP request that proved itself as the local person.
+
+    Only such a request may hold the scopes that decide approvals. Every other
+    session of this mode (process, stdio, background work, runs) is without them.
+    """
+    base = session()
+    if admission not in {"secret", "page"}:
+        return base
+    return replace(base, scopes=_scopes(approver=True))
+
+
+def without_approvals(value: Any) -> Any:
+    """``value`` for work that runs on a person's behalf: it decides no approval."""
+    if not admitted_actor(getattr(value, "actor", None)):
+        return value
+    return replace(value, scopes=value.scopes & _scopes(approver=False))
+
+
 def session() -> Any:
     if not enabled():
         raise PermissionError("Anonymous mode is not configured")
     from arbora.security.actor_context import ActorContext, ActorType
-    from arbora.security.scope_registry import scope_classes
     from arbora.security.session import GraphSession
 
-    scopes = frozenset(scope_classes())
+    scopes = _scopes(approver=False)
     actor = ActorContext(
         actor_id=PRINCIPAL,
         actor_type=ActorType.ANONYMOUS,

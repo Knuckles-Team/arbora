@@ -9,6 +9,16 @@ from arbora.security import anonymous
 from arbora.security.local_access import LocalSecretRequired
 
 _MAX_BODY = 1024
+#: What a web listener never serves without proof of the person.
+_GUARDED = ("/api", "/mcp", "/a2a", "/metrics")
+
+
+def is_page_read(scope: Any) -> bool:
+    """A read of the page's own files, or its question which mode this is."""
+    path = str(scope.get("path", ""))
+    return scope.get("method") in {"GET", "HEAD"} and not any(
+        path == prefix or path.startswith(prefix + "/") for prefix in _GUARDED
+    )
 
 
 async def _body(receive: Any) -> bytes:

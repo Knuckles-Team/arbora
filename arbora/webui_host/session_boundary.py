@@ -230,9 +230,9 @@ def _declared_read_routes() -> frozenset[str]:
 
 
 def _loopback_listener(host: str) -> bool:
-    from arbora.security.anonymous import loopback
+    from arbora.security.anonymous import listener_admitted
 
-    return host == "localhost" or loopback(host)
+    return listener_admitted(host)
 
 
 def identity_factory_kwargs(

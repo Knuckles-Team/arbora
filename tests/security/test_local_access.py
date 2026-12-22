@@ -15,6 +15,7 @@ from arbora.security.local_access import (
     LocalAccess,
     LocalSecretRequired,
     issue_code,
+    secret_for,
 )
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
@@ -162,14 +163,55 @@ def test_the_secret_is_private_and_each_instance_keeps_its_own(tmp_path):
         LocalAccess(PORT, wide)
 
 
-def test_the_local_person_holds_every_scope(access):
+@pytest.mark.parametrize("admission", ["secret", "page"])
+def test_the_local_person_holds_every_scope(access, admission):
     from arbora.security.scope_registry import scope_classes
 
-    session = anonymous.session()
+    session = anonymous.person_session(admission)
 
     assert session.scopes == frozenset(scope_classes())
     assert session.actor.authenticated is False
     anonymous.validate_session(session)
+
+
+def test_no_other_session_of_the_mode_decides_approvals(access):
+    """Process, stdio, background and run sessions hold no approver scope."""
+    from arbora.security.scope_registry import scope_classes
+    from arbora.security.system_session import mint_local_process_session
+
+    approving = {n for n, kind in scope_classes().items() if kind == "approver"}
+    person = anonymous.person_session("page")
+    others = (
+        anonymous.session(),
+        anonymous.person_session("open"),
+        anonymous.without_approvals(person),
+        mint_local_process_session(),
+    )
+
+    assert approving <= person.scopes
+    assert all(not approving & value.scopes for value in others)
+
+
+def test_clients_get_the_secret_only_for_its_own_loopback_port(access, tmp_path):
+    directory = tmp_path / "access"
+
+    assert secret_for("http://127.0.0.1:8000", directory)
+    for url in (
+        "http://127.0.0.1:8001",
+        "http://10.0.0.5:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1",
+    ):
+        assert secret_for(url, directory) == ""
+
+
+def test_a_second_start_on_a_port_keeps_the_first_secret(access, tmp_path):
+    first = access.secret_path.read_text()
+
+    with pytest.raises(PermissionError, match="already serves"):
+        LocalAccess(PORT, tmp_path / "access")
+
+    assert access.secret_path.read_text() == first
 
 
 @pytest.fixture
@@ -194,15 +236,81 @@ def test_a_wide_bind_still_asks_every_caller_for_the_secret(wide):
         anonymous.validate_request(_scope(authorization=_bearer(wide)))
 
 
-@pytest.mark.parametrize(
-    ("hosts", "profile"), [("", ""), ("*", ""), ("localhost:8000", "prod")]
-)
-def test_a_wide_bind_needs_a_host_list_outside_production(monkeypatch, hosts, profile):
+@pytest.mark.parametrize("hosts", ["", "*"])
+def test_a_wide_bind_needs_a_host_list(monkeypatch, hosts):
     from argparse import Namespace
 
     monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
     monkeypatch.setenv(anonymous.HOSTS_KEY, hosts)
-    monkeypatch.setenv("APP_PROFILE", profile)
 
     with pytest.raises(ValueError, match=anonymous.HOSTS_KEY):
         anonymous._validate_transport(Namespace(host="0.0.0.0", auth_type="none"))
+
+
+@pytest.mark.parametrize(
+    ("deployment", "app", "admitted"),
+    [("tiny", "", True), ("single-node-prod", "", False), ("tiny", "prod", False)],
+)
+def test_a_wide_bind_is_for_the_local_shape_only(
+    monkeypatch, deployment, app, admitted
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("APP_PROFILE", app)
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset({"localhost:8000"}))
+    runtime = SimpleNamespace(deployment_profile=deployment)
+
+    if admitted:
+        anonymous._require_local_profile(runtime)
+        return
+    with pytest.raises(ValueError, match="production"):
+        anonymous._require_local_profile(runtime)
+
+
+def test_the_page_listener_takes_the_same_codes(access, tmp_path):
+    anonymous.serve_page(8080)
+
+    session = access.redeem(issue_code(8080, tmp_path / "access"))
+
+    assert access.admit({"x-arbora-page-session": session}) == "page"
+    access.remove()
+    assert not list((tmp_path / "access").glob("secret-*"))
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        ("GET", "/", 200),
+        ("GET", "/assets/app.js", 200),
+        ("GET", "/auth/session", 200),
+        ("GET", "/api/sessions", 401),
+        ("GET", "/metrics", 401),
+        ("POST", "/", 401),
+    ],
+)
+async def test_the_page_loads_before_a_session_and_the_api_does_not(
+    access, method, path, status
+):
+    from functools import partial
+
+    import httpx
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+
+    from arbora.core.settings import RuntimeConfig
+    from arbora.security.key_cache import JwksCache
+    from arbora.security.request_identity import ActorIdentityMiddleware
+    from arbora.security.signed_ingress import SignedIngressSlot
+
+    async def answer(request):
+        return PlainTextResponse("ok")
+
+    routes = [Route("/{path:path}", answer, methods=["GET", "POST"])]
+    app = partial(ActorIdentityMiddleware, public_pages=True)(
+        Starlette(routes=routes), JwksCache(RuntimeConfig()), SignedIngressSlot()
+    )
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 1234))
+
+    async with httpx.AsyncClient(transport=transport, base_url=ORIGIN) as client:
+        assert (await client.request(method, path)).status_code == status

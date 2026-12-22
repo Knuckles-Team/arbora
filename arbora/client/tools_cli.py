@@ -32,6 +32,7 @@ import httpx
 
 from arbora.client import catalog_mount, catalog_view, tool_entry
 from arbora.client.http import HttpTransport, OperationError
+from arbora.security.local_access import bearer_for
 
 __all__ = ["main"]
 
@@ -270,7 +271,7 @@ def _identity(read: EnvReader = _read_declared) -> tuple[str, str]:
     base_url = str(read("ARBORA_URL", "") or "")
     if not base_url.startswith(("http://", "https://")):
         raise _IdentityRefused("ARBORA_URL_UNCONFIGURED", EXIT_USAGE)
-    token = str(read("ARBORA_TOKEN", "") or "")
+    token = bearer_for(base_url, str(read("ARBORA_TOKEN", "") or ""))
     if not token:
         raise _IdentityRefused("UNAUTHENTICATED", EXIT_AUTH)
     return base_url, token
