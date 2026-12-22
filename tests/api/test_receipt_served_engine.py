@@ -3,13 +3,12 @@
 The released engine binary serves the node methods the receipt rests on
 (``CreateNodeIfAbsent``, ``CompareAndSetNodeFields``, ``GetNodePropertiesBatch``), so a
 double cannot stand in for them here. The test runs the binary the deployment pins, in
-its isolated local mode on a private socket. It skips when no binary is configured.
+its isolated local mode on a private socket.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 import shutil
 import subprocess
 import tempfile
@@ -22,11 +21,11 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from tests.api import test_generic_approval_receipt as fake
+from tests.test_real_boot import _server_binary
 
-BINARY = os.environ.get("ARBORA_TEST_ENGINE_BINARY") or shutil.which("medulla-server")
 GRAPH = "tenant-content"
 
-pytestmark = pytest.mark.skipif(not BINARY, reason="no released engine binary")
+pytestmark = pytest.mark.real_boot
 
 
 @pytest.fixture
@@ -34,7 +33,7 @@ def socket_path() -> Iterator[str]:
     root = Path(tempfile.mkdtemp(prefix="eg-", dir="/tmp"))
     process = subprocess.Popen(
         [
-            str(BINARY),
+            _server_binary(),
             "--auth-mode",
             "none",
             "--socket-path",

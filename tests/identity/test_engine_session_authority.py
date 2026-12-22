@@ -189,11 +189,7 @@ async def test_original_wire_types_are_not_normalized(controlled_decoder):
         await ports.sessions.resolve_session("opaque-fixture-session")
 
 
-async def test_real_generated_atomic_record_when_producer_available():
-    from medulla.generated import models
-
-    if "session_record" not in models.PrincipalResolution.model_fields:
-        pytest.skip("MEDULLA-TYPED-PACKS-R085.1 generated producer is not installed")
+async def test_real_generated_atomic_record():
     ports = build_engine_identity_ports(Client(reply_value()), graph="identity-fixture")
     state = await ports.sessions.resolve_session("opaque-fixture-session")
     assert state.session_ref == record_value()["session_ref"]
