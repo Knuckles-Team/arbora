@@ -534,6 +534,10 @@ Each test below is named by its requirement row, has no running implementation y
   - Fixture: a loopback engine with `alice` and `bob` in `access-approvers` and `release-approvers`, the administrator `carol`, and a group `readers` without an approver scope.
   - Asserts: `carol` removes `bob` from `release-approvers`: the answer holds one waiting request and `bob` is still a member; after `alice` approves he is not; a change of `readers` is done at once.
   - Negative: a member write that skips the request refuses IDENTITY_APPROVER_CHANGE_UNAPPROVED; the first member of an empty `access-approvers` without a second factor refuses REAUTH_REQUIRED; a caller without `identity:admin` refuses SCOPE_DENIED.
+- `ARBORA-IDENTITY-R051`: `tests/access/test_own_right_real_engine.py::test_a_question_that_only_a_service_may_ask_is_answered_for_a_person` (L3) proves the Outcome. `::test_a_run_started_meanwhile_gets_the_rights_of_the_person_only` proves that no run receives one of the four rights.
+  - Fixture: a real engine with one graph and two ordinary principals that may read it.
+  - Asserts: the engine refuses the person's own `CheckAccess`; through the operation the same question is answered; the lease list and the capacity status answer.
+  - Negative: a caller that may not read the graph and a graph that does not exist answer `allowed: false`.
 - `ARBORA-IDENTITY-R036`: `tests/identity/test_approver_recovery_notice.py::test_a_recovery_is_reported_on_every_channel_until_delivered` (new: `tests/identity/test_approver_recovery_notice.py`) (L2, planned) proves the Outcome.
   - Tests: `tests/identity/test_approver_recovery_notice.py::test_a_recovery_is_reported_on_every_channel_until_delivered`
   - Fixture: an engine double with one open notice and two channels, one of which fails once.

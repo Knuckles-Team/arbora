@@ -1017,7 +1017,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=FleetPackStatusParams,
             result=FleetResult,
             binding=Composite(handler="arbora.api.ops.fleet.handle_pack_status"),
-            scopes=frozenset({"agent:pack-control"}),
+            scopes=frozenset({"agent:pack-read"}),
             effect=Effect.READ,
         ),
         OpSpec(
@@ -1041,7 +1041,7 @@ def operations() -> tuple[OpSpec, ...]:
             binding=Composite(
                 handler="arbora.api.ops.fleet.handle_catalog_convergence"
             ),
-            scopes=frozenset({"agent:pack-control"}),
+            scopes=frozenset({"agent:pack-read"}),
             effect=Effect.READ,
         ),
         OpSpec(

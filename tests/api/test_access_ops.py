@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -21,7 +22,37 @@ def _context(*, principal: str = "approver", delegated: bool = False):
         engine_claims={"agent_id": principal, "tenant": "tenant-a"},
     )
     leases = SimpleNamespace(get=AsyncMock(), list=AsyncMock(), transition=AsyncMock())
-    return SimpleNamespace(caller=caller, client=SimpleNamespace(control_leases=leases))
+    client = SimpleNamespace(
+        control_leases=leases, consensus=SimpleNamespace(check_access=AsyncMock())
+    )
+    # ``own_right`` records the scopes with which arbora itself asked the engine.
+    own_right: list[tuple[str, frozenset[str]]] = []
+
+    @asynccontextmanager
+    async def as_service(tenant: str, *, required_scopes: frozenset[str]):
+        own_right.append((tenant, required_scopes))
+        yield client
+
+    return SimpleNamespace(
+        caller=caller,
+        client=client,
+        own_right=own_right,
+        operation_services=SimpleNamespace(
+            runtime=SimpleNamespace(as_service=as_service)
+        ),
+    )
+
+
+def _serve_graphs(monkeypatch: pytest.MonkeyPatch, answer: dict) -> list[str]:
+    """The engine's list of the graphs that the caller may read; the methods asked."""
+    asked: list[str] = []
+
+    async def send(_context, method: str, _params: dict, **_: object) -> dict:
+        asked.append(method)
+        return answer
+
+    patch_engine_send(monkeypatch, send)
+    return asked
 
 
 async def test_elevation_deny_does_not_disguise_revoke() -> None:
@@ -39,6 +70,59 @@ async def test_lease_listing_uses_verified_tenant() -> None:
     context.client.control_leases.list.assert_awaited_once_with(
         tenant="tenant-a", kind="action.approval", status=None, cursor=None, limit=100
     )
+    assert context.own_right == [("tenant-a", frozenset({"lease:read"}))]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R051")
+async def test_access_check_asks_only_about_a_graph_in_the_callers_own_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = _context(principal="admin")
+    asked = _serve_graphs(monkeypatch, {"graphs": [{"name": "g"}]})
+    ask = context.client.consensus.check_access
+    ask.return_value = True
+
+    question = {"graph": "g", "agent_id": "other", "action": "write"}
+    assert await service.check_access(context, question, None) == {"allowed": True}
+    ask.assert_awaited_once_with("other", "write", graph="g")
+    assert context.own_right == [("tenant-a", frozenset({"security:check"}))]
+    assert asked == ["ListGraphs"]
+
+    # A graph that is absent or closed to the caller: arbora's own right stays unused.
+    question["graph"] = "elsewhere"
+    assert await service.check_access(context, question, None) == {"allowed": False}
+    assert ask.await_count == 1 and len(context.own_right) == 1
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R051")
+async def test_access_check_raises_when_the_engine_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from medulla import EngineResponseError
+
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    context = _context()
+    question = {"graph": "g", "agent_id": "other", "action": "read"}
+    _serve_graphs(monkeypatch, {"graphs": [{"name": "g"}]})
+    ask = context.client.consensus.check_access
+    ask.side_effect = EngineResponseError("ENGINE_BUSY", "try again")
+    with pytest.raises(EngineResponseError):
+        await service.check_access(context, question, None)
+    _serve_graphs(monkeypatch, {})
+    with pytest.raises(OperationRefused) as refused:
+        await service.check_access(context, question, None)
+    assert refused.value.code == "UNAVAILABLE"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R051")
+async def test_without_a_process_identity_the_lease_list_refuses() -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    context = _context()
+    context.operation_services = None
+    with pytest.raises(OperationRefused):
+        await service.list_leases(context, {}, None)
 
 
 def test_operations_require_console_confirmation_for_decisions() -> None:

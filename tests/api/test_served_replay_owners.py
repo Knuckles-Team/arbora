@@ -100,7 +100,7 @@ def test_served_pack_status_is_a_read_and_reaches_dispatch_without_a_key() -> No
     assert op is not None and op.effect is Effect.READ
     result = run(
         services,
-        supplied=caller(effective_scopes=frozenset({"agent:pack-control"})),
+        supplied=caller(effective_scopes=frozenset({"agent:pack-read"})),
         op_id="fleet.packs.status",
         params={"connector": "gitlab-mcp"},
         surface=Surface.MCP,
@@ -115,7 +115,7 @@ def test_pack_status_tenant_comes_from_the_caller_not_the_request() -> None:
     services, runtime, _ = _served()
     result = run(
         services,
-        supplied=caller(effective_scopes=frozenset({"agent:pack-control"})),
+        supplied=caller(effective_scopes=frozenset({"agent:pack-read"})),
         op_id="fleet.packs.status",
         params={"connector": "gitlab-mcp", "tenant_id": "other"},
         surface=Surface.MCP,

@@ -23,13 +23,17 @@ from arbora.api.contracts.capacity_lease import (
     LeaseStatusResult,
 )
 from arbora.api.contracts.provisioning import opaque_principal
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import build_read_op, build_write_op
 from arbora.api.ops.ports import port_of
-from arbora.api.registry import Confirm, Effect, OpSpec, Surface
+from arbora.api.registry import Confirm, Effect, OpSpec, PrincipalRule, Surface
 
+#: A right of a service alone: the four steps of a worker that holds a slot.
 HOLDER_SCOPE = "capacity:lease"
-READ_SCOPE = "capacity:read"
-ADMIN_SCOPE = "capacity:admin"
+#: The holder reads its own lease; :data:`ANY_LEASE_SCOPE` reads every lease of the tenant.
+READ_SCOPE = "work:read"
+ANY_LEASE_SCOPE = "ops:read"
+ADMIN_SCOPE = "ops:admin"
 #: The engine replays a request, start, renew and release by the request's idempotency key;
 #: a repeated revoke is the engine's typed ``TRANSITION_REFUSED`` from a terminal state.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -105,17 +109,22 @@ async def handle_capacity_lease_revoke(
     }
 
 
+def _require_visible(context: Any, owner: Any, lease: Mapping[str, Any]) -> None:
+    """Another holder's lease answers exactly like an absent one."""
+    own = lease.get("actor_digest") == owner
+    if not own and ANY_LEASE_SCOPE not in context.caller.effective_scopes:
+        raise OperationRefused("NOT_FOUND", {"resource": "lease"})
+
+
 async def handle_capacity_lease_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
+    """The holder's own lease, or any lease of the tenant for an administrator."""
+    owner, tenant = _holder(context)
     leases = port_of(context, "capacity_leases")
-    return {
-        "value": await leases.status(
-            context,
-            tenant=str(context.caller.tenant),
-            lease_id=params["lease_id"],
-        )
-    }
+    answer = await leases.status(context, tenant=tenant, lease_id=params["lease_id"])
+    _require_visible(context, owner, answer["lease"])
+    return {"value": answer}
 
 
 _SURFACES = frozenset({Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE})
@@ -146,6 +155,7 @@ def operations() -> tuple[OpSpec, ...]:
             LeaseRequestParams,
             HOLDER_SCOPE,
             confirm=Confirm.NONE,
+            principals=PrincipalRule.SERVICE_ONLY,
         ),
         _write(
             "start",
@@ -154,6 +164,7 @@ def operations() -> tuple[OpSpec, ...]:
             LeaseFenceParams,
             HOLDER_SCOPE,
             confirm=Confirm.NONE,
+            principals=PrincipalRule.SERVICE_ONLY,
         ),
         _write(
             "renew",
@@ -162,6 +173,7 @@ def operations() -> tuple[OpSpec, ...]:
             LeaseFenceParams,
             HOLDER_SCOPE,
             confirm=Confirm.NONE,
+            principals=PrincipalRule.SERVICE_ONLY,
         ),
         _write(
             "release",
@@ -170,6 +182,7 @@ def operations() -> tuple[OpSpec, ...]:
             LeaseFenceParams,
             HOLDER_SCOPE,
             confirm=Confirm.NONE,
+            principals=PrincipalRule.SERVICE_ONLY,
         ),
         _write(
             "revoke",
@@ -179,6 +192,7 @@ def operations() -> tuple[OpSpec, ...]:
             ADMIN_SCOPE,
             confirm=Confirm.PLAN,
             effect=Effect.DESTRUCTIVE,
+            principals=PrincipalRule.HUMAN_UNDELEGATED,
         ),
         build_read_op(
             op_id="capacity.lease.get",

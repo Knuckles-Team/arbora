@@ -79,18 +79,24 @@ class EngineDouble:
 
 def patch_engine_send(monkeypatch: pytest.MonkeyPatch, send: Any) -> None:
     """Replace every binding of ``engine_send`` in the host with ``send``."""
+    _patch_bindings(monkeypatch, "engine_send", send)
+
+
+def patch_process_send(monkeypatch: pytest.MonkeyPatch, send: Any) -> None:
+    """The same for ``engine_send_as_process``, the sends with a right of arbora."""
+    _patch_bindings(monkeypatch, "engine_send_as_process", send)
+
+
+def _patch_bindings(monkeypatch: pytest.MonkeyPatch, attribute: str, new: Any) -> None:
     import sys
 
     from arbora.api.ops import engine_calls
 
-    original = engine_calls.engine_send
-    monkeypatch.setattr(engine_calls, "engine_send", send)
+    original = getattr(engine_calls, attribute)
+    monkeypatch.setattr(engine_calls, attribute, new)
     for name, module in list(sys.modules.items()):
-        if (
-            name.startswith("arbora.")
-            and getattr(module, "engine_send", None) is original
-        ):
-            monkeypatch.setattr(module, "engine_send", send)
+        if name.startswith("arbora.") and getattr(module, attribute, None) is original:
+            monkeypatch.setattr(module, attribute, new)
 
 
 def fresh_config(config: RuntimeConfig | None) -> RuntimeConfig:

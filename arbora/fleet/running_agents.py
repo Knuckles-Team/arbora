@@ -16,7 +16,7 @@ from typing import Any
 
 from arbora import work_items
 from arbora.api.contracts.running_agents import RunningAgent
-from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.engine_calls import engine_send_as_process, unavailable
 from arbora.api.ops.run_capacity import RUN_CELL_ID
 from arbora.core.capacity_leases import held_amount
 from arbora.core.model_registry import model_entries
@@ -198,7 +198,8 @@ class EngineRunningAgents:
         leases: list[Mapping[str, Any]] = []
         cursor: str | None = None
         for _ in range(_MAX_PAGES):
-            answer = await engine_send(
+            # The items are the caller's own; only their leases leave ``project``.
+            answer = await engine_send_as_process(
                 context,
                 "CapacityStatus",
                 {
@@ -211,6 +212,7 @@ class EngineRunningAgents:
                         "tenant_ref": tenant,
                     }
                 },
+                scope="capacity:read",
             )
             page = answer.get("leases") if isinstance(answer, Mapping) else None
             if not isinstance(page, list):

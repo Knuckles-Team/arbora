@@ -6,7 +6,8 @@ No handler accepts identity or tenant from operation parameters.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from typing import Any
 
 from arbora.access.external_policy_sync import (
@@ -120,30 +121,67 @@ async def deny_elevation(context: Any, params: Mapping[str, Any], op: Any) -> An
     )
 
 
+@asynccontextmanager
+async def _as_process(context: Any, scope: str) -> AsyncIterator[Any]:
+    """Arbora's own client with one right that the engine gives to no person."""
+    from arbora.api.ops.engine_calls import process_client, unavailable
+
+    async with process_client(context, scope) as client:
+        if client is None:
+            raise unavailable("the process identity is not bound")
+        yield client
+
+
 async def list_leases(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    return await context.client.control_leases.list(
-        tenant=context.caller.tenant,
-        kind=params.get("kind"),
-        status=params.get("status"),
-        cursor=params.get("cursor"),
-        limit=params.get("limit", 100),
-    )
+    async with _as_process(context, "lease:read") as client:
+        return await client.control_leases.list(
+            tenant=context.caller.tenant,
+            kind=params.get("kind"),
+            status=params.get("status"),
+            cursor=params.get("cursor"),
+            limit=params.get("limit", 100),
+        )
 
 
 async def get_lease(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    lease = await context.client.control_leases.get(
-        tenant=context.caller.tenant, lease_id=params["lease_id"]
-    )
+    async with _as_process(context, "lease:read") as client:
+        lease = await client.control_leases.get(
+            tenant=context.caller.tenant, lease_id=params["lease_id"]
+        )
     if lease is None:
         raise LookupError("control lease is unavailable")
     return lease
 
 
+async def _reads_graph(context: Any, graph: str) -> bool:
+    """Whether the engine's list of the graphs that the caller may read names ``graph``."""
+    from arbora.api.ops.engine_calls import engine_send, unavailable
+
+    answer = await engine_send(context, "ListGraphs", {})
+    rows = answer.get("graphs") if isinstance(answer, Mapping) else answer
+    if not isinstance(rows, list):
+        raise unavailable("the engine graph catalog is missing")
+    return any(isinstance(row, Mapping) and row.get("name") == graph for row in rows)
+
+
+async def _asked_as_process(context: Any, params: Mapping[str, Any]) -> bool:
+    if not await _reads_graph(context, params["graph"]):
+        return False
+    async with _as_process(context, "security:check") as client:
+        allowed = await client.consensus.check_access(
+            params["agent_id"], params["action"], graph=params["graph"]
+        )
+    return bool(allowed)
+
+
 async def check_access(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    allowed = await context.client.consensus.check_access(
-        params["agent_id"], params["action"], graph=params["graph"]
-    )
-    return {"allowed": bool(allowed)}
+    """Whether the named principal may read or write the graph now.
+
+    Arbora asks with its own right. The engine then no longer limits the question to what
+    the caller may see, so the graph must first be in the caller's own list. A graph that
+    the caller may not read and one that does not exist answer the same: not allowed.
+    """
+    return {"allowed": await _asked_as_process(context, params)}
 
 
 async def explain_policy(context: Any, params: Mapping[str, Any], op: Any) -> Any:

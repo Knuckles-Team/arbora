@@ -851,7 +851,7 @@ _TABLE: Mapping[str, tuple[str, Verb, Effect, str, dict[str, Any], str]] = (
                 "List resources",
                 Verb.FIND,
                 Effect.READ,
-                "capacity:read",
+                "ops:read",
                 {},
                 "handle_alias",
             ),

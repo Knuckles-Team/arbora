@@ -121,6 +121,13 @@ only the right that its calls need (`identity:admin`; `transition` also
 `identity:authenticate`, `add-approver` also `security:audit-write`), signed with the engine secret that
 only a person on the host can read.
 
+The generated admission file holds these roles as `process_identity_roles`; their source is `PROCESS_IDENTITY_ROLES` in
+`arbora/deployment/config_generator.py`. The engine gives four of them to a
+service and to no person: `capacity:read`, `capacity:admin`, `lease:read` and
+`security:check`. arbora uses these for a person whose own right it has just
+checked, inside that one operation. Without them the operation answers
+`UNAVAILABLE` and names the missing role.
+
 Related symptoms once served: nobody can sign in to a fresh instance means that
 the first administrator is missing (run `arbora-identity claim`); every sign-in
 answers 503 while the start log names the identity broker's missing entry: run

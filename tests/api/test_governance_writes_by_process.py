@@ -23,6 +23,7 @@ from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_rule_admin as admin
+from arbora.api.ops import engine_calls
 from arbora.api.ops.engine_calls import PROCESS_READ_SCOPE, PROCESS_SCOPE
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Executor, SubjectSource
@@ -404,3 +405,28 @@ async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
         )
         answer = await prepare_executor(op, {}, caller, runtime)
         assert answer is not None and answer.code == "SUBJECT_ACCESS_DENIED", op.id
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R051")
+async def test_a_callers_key_stays_its_own_when_arbora_sends_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine sees one principal for everybody, so the key carries the caller."""
+    keys: list[str | None] = []
+
+    async def send(*_args: Any, key: str | None) -> None:
+        keys.append(key)
+
+    monkeypatch.setattr(engine_calls, "send_on_client", send)
+    ctx, _caller_client, _process_client = stack(monkeypatch, (), [])
+    ctx.idempotency_key = "same"
+    for person in ("human:ann", "human:ann", "human:bob"):
+        ctx.caller.principal = person
+        await engine_calls.engine_send_as_process(
+            ctx, "RevokeCapacity", {}, scope="capacity:admin", idempotent=True
+        )
+    await engine_calls.engine_send_as_process(ctx, "AddNode", {})
+    ann, again, bob, plain = keys
+    assert ann == again != bob
+    assert bob is not None and "human" not in bob
+    assert plain is None
