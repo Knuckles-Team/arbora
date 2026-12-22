@@ -58,6 +58,7 @@ Use `--create-namespace` only when the contract grants namespace creation.
 | `engine.tcp.enabled`, `engine.tls.secretName` | expose the engine's TLS listener to in-cluster connectors; required TLS for any non-loopback listener |
 | `identity.mode` | forward configuration only — arbora does not read it yet (see identity-and-access.md's "Not available yet"); the chart still refuses to render `none` without `identity.noneExposeAck` set to the exact acknowledgement |
 | `identity.issuer`, `identity.tenant` | forward configuration for the same not-yet-served identity mode |
+| `identityBroker.*` | the client that arbora signs people in with: `clientId`, `clientSecretRef` (a reference, never the secret) and, for another endpoint, `tokenUrl`; required with `AUTH_JWT_ISSUER` |
 | `arbora.config` | extra runtime settings; set `AUTH_TYPE=jwt` and `AUTH_JWT_ISSUER`/`AUTH_JWT_JWKS_URI`/`AUTH_JWT_AUDIENCE` here for today's external OIDC issuer |
 | `policy.eunomia.type` | empty derives from `identity.mode`; configured but not yet enforced at request time (see fleet-and-control-plane.md) |
 | `secrets.backend`, `secrets.vaultUrl` | `vault` (OpenBao or another Vault-compatible store, default) or `engine` |

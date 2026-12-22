@@ -54,6 +54,17 @@ identity:
   noneExposeAck: ""
   noneHostname: ""
 
+# The client that arbora signs people in with. It holds exactly the scope
+# identity:authenticate and is not the client of arbora's own identity. Arbora fetches
+# its token and renews it. Required when arbora.config sets AUTH_JWT_ISSUER.
+identityBroker:
+  clientId: ""
+  # A reference, never the secret: env://NAME (a key of runtimeSecret) or
+  # openbao://<mount>/<path>#<field>.
+  clientSecretRef: ""
+  # Only when the broker uses another token endpoint than arbora's own identity.
+  tokenUrl: ""
+
 policy:
   eunomia:
     # "" derives from identity.mode: none -> none, local/external -> embedded.

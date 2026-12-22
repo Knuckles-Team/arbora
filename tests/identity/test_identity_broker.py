@@ -29,7 +29,7 @@ def _host(fixture: Any) -> IdentityBroker:
         tenant="fixture-tenant", engine_verified_context=lambda: fixture.process
     )
     return IdentityBroker(
-        "env://FIXTURE_BROKER",
+        fixture.token,
         audience="fixture",
         keys=JwksCache(RuntimeConfig()),
         session=lambda: process,
@@ -37,7 +37,11 @@ def _host(fixture: Any) -> IdentityBroker:
 
 
 def test_no_credential_means_no_broker() -> None:
-    config = SimpleNamespace(identity_broker_token_ref=None, auth_jwt_audience="a")
+    config = SimpleNamespace(
+        identity_broker_client_id=None,
+        identity_broker_client_secret_ref=None,
+        auth_jwt_audience="a",
+    )
     unused_keys: Any = object()
     assert identity_broker(config, unused_keys, lambda: None) is None
     assert asyncio.run(check_identity_broker(None)) is None
@@ -108,8 +112,9 @@ async def test_a_login_without_a_process_identity_is_refused_not_a_fault(
     from arbora.a2a.run_delegation import engine_broker_sender
     from arbora.core.a2a_errors import A2ADelegationUnavailable
 
+    unused_token: Any = object()
     broker = IdentityBroker(
-        "env://FIXTURE_BROKER",
+        unused_token,
         audience="fixture",
         keys=JwksCache(RuntimeConfig()),
         session=lambda: None,
