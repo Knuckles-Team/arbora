@@ -748,7 +748,7 @@ class MCPMultiplexer:
         publish = getattr(reader, "publish_from_engine", None)
         if publish is None or catalog.generation is None:
             return
-        await publish(catalog, now_ms=int(time.time() * 1000))
+        await publish(catalog)
 
     async def refresh_engine_catalog(self) -> dict[str, dict[str, _typing.Any]]:
         """Read and publish the authoritative EG fleet catalog.

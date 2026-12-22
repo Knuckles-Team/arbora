@@ -61,6 +61,7 @@
 
 ### Fixed
 
+- A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
 - Every refusal code of the engine now reaches the caller with a fitting HTTP status. Before, about 600 codes were answered as `INTERNAL`, which hid the reason.
 - A graph that is still opening answers HTTP 503 with `Retry-After` and `retryable: true`; it was an HTTP 400 that looked final. Other refusals that end by themselves, for example a full queue, carry `Retry-After` too. A graph whose stored data can not be read says that trying again does not help.
 - **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. The chart also refuses an identity provider address without https and a client secret in clear. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.

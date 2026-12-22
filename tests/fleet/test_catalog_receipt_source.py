@@ -78,6 +78,25 @@ def test_refresh_publishes_only_with_the_engine_receipt() -> None:
     assert reader.published.generation == candidate.generation
 
 
+@pytest.mark.spec("ARBORA-MCP-RESOURCES-R003.2")
+def test_a_receipt_issued_during_the_fetch_is_served(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine issues its receipt after the request left, so it is not from the future."""
+    port = ReceiptPort(revision=5)
+    mux, reader = _mux(port)
+    candidate = asyncio.run(reader.read())
+    assert candidate.generation is not None
+    port.digest = candidate.generation.digest
+    # The clock stands one second behind the receipt until the engine has answered.
+    monkeypatch.setattr(time, "time", lambda: NOW_S - 2 + 2 * port.receipt_calls)
+
+    asyncio.run(mux.refresh_engine_catalog())
+
+    assert reader.published is not None
+    assert reader.published.generation == candidate.generation
+
+
 @pytest.mark.spec("ARBORA-FLEET-R051.2")
 @pytest.mark.spec("ARBORA-MCP-RESOURCES-R003.2")
 def test_unreconciled_refresh_keeps_the_last_known_good_generation() -> None:

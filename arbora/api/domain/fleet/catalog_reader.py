@@ -457,12 +457,15 @@ class FleetCatalogReader:
         """The engine's reconciliation receipt for this tenant (ARBORA-FLEET-R051.2.2)."""
         return await self._port.reconciliation_receipt()
 
-    async def publish_from_engine(
-        self, candidate: FleetCatalog, *, now_ms: int
-    ) -> FleetCatalog:
-        """Fetch the engine receipt and swap ``candidate`` in through the guard."""
+    async def publish_from_engine(self, candidate: FleetCatalog) -> FleetCatalog:
+        """Fetch the engine receipt and swap ``candidate`` in through the guard.
+
+        The time is read after the fetch: the engine can issue its receipt while the
+        request is on its way, and a receipt from the future is refused.
+        """
+        receipt = await self.fetch_receipt()
         return self.publish_generation(
-            candidate, await self.fetch_receipt(), now_ms=now_ms
+            candidate, receipt, now_ms=int(time.time() * 1000)
         )
 
     async def generation_status(self) -> GenerationStatus:
@@ -985,12 +988,10 @@ class DeferredFleetCatalogReader:
             )
         return await self._reader.read(kinds=kinds)
 
-    async def publish_from_engine(
-        self, candidate: FleetCatalog, *, now_ms: int
-    ) -> FleetCatalog:
+    async def publish_from_engine(self, candidate: FleetCatalog) -> FleetCatalog:
         if self._reader is None:
             raise RuntimeError("fleet catalog authority is not installed")
-        return await self._reader.publish_from_engine(candidate, now_ms=now_ms)
+        return await self._reader.publish_from_engine(candidate)
 
     async def generation_status(self) -> GenerationStatus:
         if self._reader is None:
