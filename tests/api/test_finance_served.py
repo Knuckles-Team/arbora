@@ -211,3 +211,38 @@ def test_the_venue_order_tool_requires_the_mode_the_paper_door_sends() -> None:
         "emerald_orders_submit",
         {"mode": "paper", "symbol": "AAPL", "side": "buy", "qty": 2.0},
     )
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R003.16")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {},
+        {"modes": []},
+        {"modes": ["live"]},
+        # The tool would never see the mode, so its declaration proves nothing.
+        {"modes": ["paper"], "ignore": ["mode"]},
+        # A malformed declaration is no declaration.
+        {"modes": "paper"},
+    ],
+)
+async def test_no_order_goes_to_a_tool_that_does_not_declare_paper_mode(
+    monkeypatch: pytest.MonkeyPatch, entry: dict[str, Any]
+) -> None:
+    """A connector that ignores the mode would act before its answer is checked."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    async def fleet(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("the venue was called")
+
+    monkeypatch.setattr(finance, "invoke_registered", fleet)
+    held = venue.declarations(paper_mode=False)
+    submit = {"id": "venue.orders.submit", "tool": "emerald_orders_submit", **entry}
+    held.remember(venue.VENUE, {"capabilities": [submit]})
+    context = SimpleNamespace(services={"fleet_declarations": held}, caller=None)
+    with pytest.raises(OperationRefused) as refused:
+        await finance.handle_orders_paper_submit(
+            context, PAPER, OPS["orders.paper_submit"]
+        )
+    assert refused.value.code == "CAPABILITY_UNAVAILABLE"

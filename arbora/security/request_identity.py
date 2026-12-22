@@ -72,6 +72,7 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -80,6 +81,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import FORWARD_JWKS_PATH
 from arbora.security.key_cache import JwksCache
+from arbora.security.own_process import NO_REQUEST
 from arbora.security.signed_ingress import SignedIngressSlot
 from arbora.security.tenant_rules import tenant_for
 
@@ -123,20 +125,17 @@ def ensure_correlation_id() -> str:
     return cid
 
 
-def client_credentials_token(oauth2: Any) -> str:
-    """Mint the process token through the OAuth 2.0 client-credentials grant.
+def client_credentials_config(oauth2: Any) -> Any:
+    """The checked client-credentials settings of ``oauth2``.
 
     ``oauth2`` carries ``token_url`` (or ``issuer``), ``client_id``, a
     ``client_secret`` reference, and optional ``scope`` and ``audience``.
     """
-    from scion_sdk.auth.oidc import (
-        ClientCredentialsConfig,
-        client_credentials_auth,
-    )
+    from scion_sdk.auth.oidc import ClientCredentialsConfig
 
     fields = dict(oauth2)
     secret_ref = fields.get("client_secret_ref") or fields.get("client_secret")
-    config = ClientCredentialsConfig(
+    return ClientCredentialsConfig(
         issuer=str(fields.get("issuer") or ""),
         token_url=str(fields.get("token_url") or ""),
         client_id=str(fields.get("client_id") or ""),
@@ -144,7 +143,18 @@ def client_credentials_token(oauth2: Any) -> str:
         audience=str(fields.get("audience") or ""),
         scope=str(fields.get("scope") or ""),
     )
-    return client_credentials_auth(config).provider.get_token()
+
+
+def client_credentials_provider(config: Any, *, timeout_seconds: float = 30.0) -> Any:
+    """The token provider of an OAuth 2.0 client: it holds a token and renews it early."""
+    from scion_sdk.auth.oidc import client_credentials_auth
+
+    return client_credentials_auth(config, timeout_seconds=timeout_seconds).provider
+
+
+def client_credentials_token(oauth2: Any) -> str:
+    """Mint the process token through the OAuth 2.0 client-credentials grant."""
+    return client_credentials_provider(client_credentials_config(oauth2)).get_token()
 
 
 if TYPE_CHECKING:
@@ -771,10 +781,62 @@ def _session_ref_claim(claims: dict[str, Any]) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+async def _decode_own_token(keys: JwksCache, token: str) -> dict[str, Any]:
+    """Verify the process's own credential, which never came through a door.
+
+    Its subject is noted, so no door accepts it (ARBORA-IDENTITY-R017.9). A person's
+    token is not noted: a local harness runs as the person who signed in.
+    """
+    from arbora.security.own_process import is_person, own_process
+    from arbora.security.settings import security_settings
+
+    from .auth import _decode_jwt, fetch_jwks
+
+    config = security_settings(keys.config)
+    claims = _decode_jwt(
+        token,
+        await fetch_jwks(keys, str(config.auth_jwt_jwks_uri)),
+        issuer=config.auth_jwt_issuer,
+        audience=config.auth_jwt_audience,
+        algorithms=config.auth_jwt_algorithms,
+    )
+    if not is_person(claims):
+        own_process(keys.config).note(claims)
+    return claims
+
+
+async def _presented_claims(
+    keys: JwksCache, token: str, scope: Mapping[str, Any], own_process: bool
+) -> Mapping[str, Any]:
+    """The claims of a token a caller presented, or of this process's own credential."""
+    if own_process:
+        return await _decode_own_token(keys, token)
+    from arbora.security.settings import security_settings
+
+    from .auth import decode_door_token
+
+    config = security_settings(keys.config)
+    return await decode_door_token(
+        keys,
+        token,
+        issuer=config.auth_jwt_issuer,
+        audience=config.auth_jwt_audience,
+        scope=scope,
+    )
+
+
 async def actor_from_bearer_token(
-    token: str, *, keys: JwksCache, require_direct_service: bool = False
+    token: str,
+    *,
+    keys: JwksCache,
+    require_direct_service: bool = False,
+    scope: Mapping[str, Any] = NO_REQUEST,
+    own_process: bool = False,
 ) -> ActorContext:
     """Validate ``token`` against the configured JWKS and mint the actor.
+
+    ``scope`` is the ASGI scope of the request that presented the token.
+    ``own_process`` is only for the credential this process obtained for itself.
 
     Raises :class:`~arbora.security.auth.TokenValidationError` (401) on any validation failure, and
     ``RuntimeError`` when no ``AUTH_JWT_JWKS_URI`` is configured (the caller
@@ -784,8 +846,6 @@ async def actor_from_bearer_token(
 
     config = security_settings(keys.config)
 
-    from .auth import _decode_jwt, fetch_jwks
-
     if not isinstance(token, str) or not token or len(token.encode("utf-8")) > 16_384:
         raise RuntimeError("Bearer token is invalid")
     if not config.auth_jwt_jwks_uri:
@@ -794,15 +854,8 @@ async def actor_from_bearer_token(
         )
     if not str(config.auth_jwt_audience or "").strip():
         raise RuntimeError("Cannot validate Bearer token: audience is not configured")
-    jwks = await fetch_jwks(keys, config.auth_jwt_jwks_uri)
-    claims = _decode_jwt(
-        token,
-        jwks,
-        issuer=config.auth_jwt_issuer,
-        audience=config.auth_jwt_audience,
-        algorithms=config.auth_jwt_algorithms,
-    )
-    actor = actor_from_claims(claims, keys.config)
+    claims = await _presented_claims(keys, token, scope, own_process)
+    actor = actor_from_claims(dict(claims), keys.config)
     if require_direct_service and (
         "act" in claims
         or claims.get("aud") != config.auth_jwt_audience
@@ -815,7 +868,7 @@ async def actor_from_bearer_token(
 
 
 async def verify_local_bearer_token(
-    token: str, *, keys: JwksCache
+    token: str, *, keys: JwksCache, scope: Mapping[str, Any] = NO_REQUEST
 ) -> VerifiedLocalBearer:
     """Verify one locally-issued bearer JWT; return its claims, never authority.
 
@@ -844,8 +897,7 @@ async def verify_local_bearer_token(
     from .auth import (
         HTTP_401_UNAUTHORIZED,
         TokenValidationError,
-        _decode_jwt,
-        fetch_jwks,
+        decode_door_token,
     )
 
     if not isinstance(token, str) or not token or len(token.encode("utf-8")) > 16_384:
@@ -855,13 +907,8 @@ async def verify_local_bearer_token(
     if not config.auth_jwt_jwks_uri or not issuer or not audience:
         raise PermissionError("Verified local bearer issuer is not configured")
     try:
-        jwks = await fetch_jwks(keys, config.auth_jwt_jwks_uri)
-        claims = _decode_jwt(
-            token,
-            jwks,
-            issuer=issuer,
-            audience=audience,
-            algorithms=config.auth_jwt_algorithms,
+        claims = await decode_door_token(
+            keys, token, issuer=issuer, audience=audience, scope=scope
         )
     except TokenValidationError as exc:
         if exc.status_code == HTTP_401_UNAUTHORIZED:
@@ -966,7 +1013,7 @@ def mint_actor_from_token_sync(token: str, keys: JwksCache) -> ActorContext:
     import concurrent.futures
 
     def _drive() -> ActorContext:
-        return asyncio.run(actor_from_bearer_token(token, keys=keys))
+        return asyncio.run(actor_from_bearer_token(token, keys=keys, own_process=True))
 
     try:
         try:
@@ -1017,14 +1064,14 @@ async def _resolve_prevalidated_actor(
 
 
 async def _resolve_bearer_actor(
-    keys: JwksCache, token: str, send: Any
+    keys: JwksCache, token: str, send: Any, scope: Mapping[str, Any]
 ) -> tuple[ActorContext | None, bool]:
     """``(actor, handled)`` from a live JWKS bearer-token verification —
     same ``handled`` contract as :func:`_resolve_prevalidated_actor`."""
     from .auth import HTTP_401_UNAUTHORIZED, TokenValidationError
 
     try:
-        return await actor_from_bearer_token(token, keys=keys), False
+        return await actor_from_bearer_token(token, keys=keys, scope=scope), False
     except TokenValidationError as exc:
         if exc.status_code == HTTP_401_UNAUTHORIZED:
             await _send_json(send, 401, {"error": "Token validation failed"})
@@ -1048,7 +1095,12 @@ async def _resolve_bearer_actor(
 
 
 async def _resolve_request_actor(
-    keys: JwksCache, token: str | None, prevalidated: Any, config: Any, send: Any
+    keys: JwksCache,
+    token: str | None,
+    prevalidated: Any,
+    config: Any,
+    send: Any,
+    scope: Mapping[str, Any] = NO_REQUEST,
 ) -> tuple[ActorContext | None, bool]:
     """``(actor, handled)`` — tries prevalidated claims first, then a live
     bearer-token verification, in the SAME order and under the SAME JWKS
@@ -1060,7 +1112,7 @@ async def _resolve_request_actor(
         await _send_json(send, 401, {"error": "Token validation unavailable"})
         return None, True
     if token and actor is None:
-        actor, handled = await _resolve_bearer_actor(keys, token, send)
+        actor, handled = await _resolve_bearer_actor(keys, token, send, scope)
         if handled:
             return None, True
     return actor, False
@@ -1353,7 +1405,12 @@ class ActorIdentityMiddleware:
             return
 
         actor, handled = await _resolve_request_actor(
-            self._keys, token, prevalidated, config, send
+            self._keys,
+            token,
+            prevalidated,
+            config,
+            send,
+            scope,
         )
         if handled:
             return

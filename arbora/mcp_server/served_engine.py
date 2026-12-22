@@ -48,9 +48,13 @@ def no_process_session() -> None:
 
 def _session_context(session: Any) -> Any:
     """The pool's :class:`ClientContext` for one verified session."""
+    return _claims_context(session_context(session))
+
+
+def _claims_context(claims: Mapping[str, Any]) -> Any:
+    """The pool's :class:`ClientContext` for one set of verified claims."""
     from arbora.epistemic import ClientContext
 
-    claims: Mapping[str, Any] = session_context(session)
     return ClientContext(
         auth_mode=str(claims.get("auth_mode", "authenticated")),
         principal=str(claims["principal"]),
@@ -105,6 +109,12 @@ class SessionRoutedClient(SessionRouted):
     def graph_name(self) -> str:
         return self._graph
 
+    def under(self, claims: Mapping[str, Any]) -> SessionRoutedClient:
+        """The same graph view, sending every request under ``claims``."""
+        view = _ClaimsClient(self._pool, self._graph)
+        view._context = _claims_context(claims)
+        return view
+
     async def _bound(self) -> tuple[Any, Any]:
         context = _session_context(_ambient_session(self._process_session))
         client = await self._pool.connected_client(context, self._graph)
@@ -131,6 +141,16 @@ class SessionRoutedClient(SessionRouted):
         if name.startswith("__"):
             raise AttributeError(name)
         return _RoutedAttribute(self, (name,))
+
+
+class _ClaimsClient(SessionRoutedClient):
+    """The view under given verified claims; the ambient session is never read."""
+
+    _context: Any
+
+    async def _bound(self) -> tuple[Any, Any]:
+        client = await self._pool.connected_client(self._context, self._graph)
+        return client, self._context
 
 
 class _ProcessReadClient(SessionRoutedClient):
@@ -515,10 +535,50 @@ class ServedEngine:
         ``CreateNodeIfAbsent`` on the same graph is admitted. Returns whether
         this call created the node.
         """
+        return self._create(
+            self._session_client(),
+            node_id,
+            label,
+            properties,
+            key=f"arbora:create-node:{node_id}",
+        )
+
+    def create_governance_node(
+        self,
+        node_id: str,
+        label: str,
+        properties: Mapping[str, Any] | None = None,
+    ) -> bool:
+        """Create one governance record as the process identity, whoever the caller is.
+
+        The engine takes these records from its System identity only
+        (MEDULLA-IDENTITY-R760.8). The record stays on the graph and in the tenant of
+        the caller's verified session. The caller of this method has already checked
+        what the record states; no generic write reaches it. Each call has a key of its
+        own: with one key for a record the engine would repeat the answer of the first
+        create, and two callers would both read that they created it.
+        """
+        from uuid import uuid4
+
+        from arbora.security.session import current_session
+
+        client = self._session_client()
+        if current_session() is not None:
+            client = self.process_read_client(client.graph_name)
+        return self._create(client, node_id, label, properties, key=uuid4().hex)
+
+    @staticmethod
+    def _create(
+        client: SessionRoutedClient,
+        node_id: str,
+        label: str,
+        properties: Mapping[str, Any] | None,
+        *,
+        key: str,
+    ) -> bool:
         import msgpack
         from medulla.generated.graph import send_create_node_if_absent
 
-        client = self._session_client()
         body = record_body(label, properties)
         params = {
             "node_id": node_id,
@@ -530,7 +590,7 @@ class ServedEngine:
                 client,
                 params,
                 client.graph_name,
-                idempotency_key=f"arbora:create-node:{node_id}",
+                idempotency_key=key,
             )
 
         return bool(run_blocking(run))

@@ -295,10 +295,10 @@ class LocalEngineConfig:
 _RANGES: Mapping[str, tuple[float, float]] = MappingProxyType(
     {
         "ENGINE_LOCAL_PORT": (1024, 65535),
-        "ENGINE_START_TIMEOUT_S": (5, 600),
+        "ENGINE_START_TIMEOUT_S": (5, 7200),
         "ENGINE_PROBE_TIMEOUT_S": (0.1, 30),
         "ENGINE_IDLE_SHUTDOWN_S": (30, 86400),
-        "ENGINE_STOP_GRACE_S": (1, 120),
+        "ENGINE_STOP_GRACE_S": (1, 1800),
     }
 )
 
@@ -354,6 +354,16 @@ def _persist_dir(config: LocalEngineConfig) -> Path:
     import platformdirs
 
     return Path(platformdirs.user_data_dir("arbora")) / "engine"
+
+
+def _open_store_mark(config: LocalEngineConfig) -> Path:
+    """The file beside the store that exists until the store is known to be closed.
+
+    It lies outside the store, whose files belong to the engine, and on the same disk,
+    so it survives a host that ends arbora and its engine before the store is closed.
+    """
+    persist = _persist_dir(config)
+    return persist.with_name(f"{persist.name}.open")
 
 
 def _engine_binary(config: LocalEngineConfig) -> str:
@@ -430,6 +440,38 @@ def _write_marker(endpoint: EngineEndpoint, pid: int) -> None:
     )
 
 
+def _wait_until_closed(endpoint: EngineEndpoint, config: LocalEngineConfig) -> None:
+    """Wait for the last engine, which holds its store until it has closed it.
+
+    A second engine on the same store would refuse at once, and its refusal does not say
+    that waiting helps.
+    """
+    from arbora.deployment import engine_lock
+
+    marker = engine_lock.engine_marker_path(endpoint.address)
+    try:
+        pid = _owned_pid(endpoint, marker)
+    except EngineRefusal:
+        return  # no earlier engine of this host is left
+    logger.warning("waiting for the engine (pid %s) that still closes its store", pid)
+    if not _ended_within(config.start_timeout_s, pid, None):
+        raise EngineRefusal(
+            "ENGINE_START_TIMEOUT",
+            f"the last engine (pid {pid}) is still closing its store",
+        )
+
+
+def _mark_store_open(config: LocalEngineConfig) -> None:
+    """Set the mark, and say so when the last engine left it behind."""
+    mark = _open_store_mark(config)
+    if mark.exists():
+        logger.warning(
+            "the last engine on this store was not seen to close it cleanly;"
+            " the engine recovers the store while it starts"
+        )
+    mark.touch()
+
+
 def _spawn_engine(
     endpoint: EngineEndpoint, config: LocalEngineConfig
 ) -> subprocess.Popen[bytes]:
@@ -439,6 +481,7 @@ def _spawn_engine(
 
     binary = _engine_binary(config)
     _check_launch_contract(binary)
+    _wait_until_closed(endpoint, config)
     persist = _persist_dir(config)
     persist.mkdir(parents=True, exist_ok=True)
     command = [
@@ -452,6 +495,7 @@ def _spawn_engine(
         str(config.idle_shutdown_s),
         *config.extra_args,
     ]
+    _mark_store_open(config)
     with open(engine_lock.engine_log_path(endpoint.address), "ab") as log:
         process = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argv
             command,
@@ -490,14 +534,33 @@ def _wait_until_running(
     )
 
 
-def _abandon(endpoint: EngineEndpoint, process: subprocess.Popen[bytes]) -> None:
+def _end_child(process: subprocess.Popen[bytes], grace_s: float, marker: Path) -> None:
+    """Stop the process within ``grace_s``, then remove its marker.
+
+    An engine that needs longer keeps its marker and closes its store by itself.
+    """
+    try:
+        process.terminate()
+        process.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        logger.error("the engine (pid %s) is still stopping", process.pid)
+        return
+    except OSError:
+        pass
+    with contextlib.suppress(OSError):
+        marker.unlink()
+
+
+def _abandon(
+    endpoint: EngineEndpoint,
+    config: LocalEngineConfig,
+    process: subprocess.Popen[bytes],
+) -> None:
+    """End an engine that did not start; the refusal that names why stays the error."""
     from arbora.deployment import engine_lock
 
-    with contextlib.suppress(OSError):
-        process.terminate()
-        process.wait(timeout=10)
-    with contextlib.suppress(OSError):
-        engine_lock.engine_marker_path(endpoint.address).unlink()
+    marker = engine_lock.engine_marker_path(endpoint.address)
+    _end_child(process, config.stop_grace_s, marker)
 
 
 def ensure_local_engine(
@@ -541,7 +604,7 @@ def ensure_local_engine(
                         try:
                             _wait_until_running(endpoint, config, attachment.process)
                         except BaseException:
-                            _abandon(endpoint, attachment.process)
+                            _abandon(endpoint, config, attachment.process)
                             raise
         except BaseException:
             _release_client_lock(fd)
@@ -659,7 +722,16 @@ def _pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    return not _is_zombie(pid)
+
+
+def _is_zombie(pid: int) -> bool:
+    """Whether ``pid`` ended and only waits for its parent, which still has the pid."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+    except OSError:
+        return False  # no /proc on this platform: the pid is the evidence
+    return state[:1] == ["Z"]
 
 
 def stand_down_engine(endpoint: EngineEndpoint, attachments: EngineAttachments) -> bool:
@@ -734,20 +806,49 @@ def _stop_marked_engine(
     except ProcessLookupError:
         marker.unlink(missing_ok=True)
         return False
-    deadline = time.monotonic() + attachment.config.stop_grace_s
-    while time.monotonic() < deadline:
-        if process is not None and process.pid == pid:
-            if process.poll() is not None:
-                break
-        elif not _pid_alive(pid):
-            break
-        time.sleep(0.1)
-    else:
-        logger.warning(
-            "the engine on %s did not stop within the grace", endpoint.address
+    if not _ended_within(attachment.config.stop_grace_s, pid, process):
+        # The marker stays: the engine still owns its store until it has closed it.
+        logger.error(
+            "the engine on %s (pid %s) is still closing its store",
+            endpoint.address,
+            pid,
         )
+        return False
     marker.unlink(missing_ok=True)
+    _report_exit(attachment, pid)
     return True
+
+
+def _ended_within(
+    grace_s: float, pid: int, process: subprocess.Popen[bytes] | None
+) -> bool:
+    """Whether the engine ended in time; an own child is reaped, so its status is known."""
+    own = process if process is not None and process.pid == pid else None
+    deadline = time.monotonic() + grace_s
+    while time.monotonic() < deadline:
+        if (own.poll() is not None) if own is not None else not _pid_alive(pid):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _report_exit(attachment: _Attachment, pid: int) -> None:
+    """Record a clean close; name the status of an engine that did not close cleanly.
+
+    Only the process that started the engine learns its status. For any other the mark
+    of the open store stays, because a clean close was not seen.
+    """
+    process = attachment.process
+    if process is None or process.pid != pid:
+        return
+    if process.returncode == 0:
+        _open_store_mark(attachment.config).unlink(missing_ok=True)
+        return
+    logger.error(
+        "the engine on %s ended with status %s: its store did not close cleanly",
+        attachment.endpoint.address,
+        process.returncode,
+    )
 
 
 def _stand_down_all(attachments: EngineAttachments) -> None:

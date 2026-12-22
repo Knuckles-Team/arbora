@@ -9,7 +9,8 @@ each connector declared at ``connector://resources`` and onboarding captured:
          "arguments": {"query": "q"},          # core argument name -> tool parameter
          "fixed": {"action": "membership"},    # constants the tool needs
          "ignore": ["cluster"],                # core arguments the tool does not take
-         "json_into": "params_json"},          # send the rest as one JSON object text
+         "json_into": "params_json",           # send the rest as one JSON object text
+         "modes": ["paper"]},                  # order modes the tool obeys (money tools)
         {"id": "venue.guide",
          "uri": "skill://x/SKILL.md"}          # a resource capability: uri, not tool
     ]
@@ -129,10 +130,16 @@ class Binding:
     json_into: str = ""
     #: The resource a resource capability reads (``tool`` is empty then).
     uri: str = ""
+    #: The order modes the tool declares to obey; it refuses an account of another mode.
+    modes: frozenset[str] = frozenset()
 
     @property
     def id(self) -> str:
         return f"{self.server}/{self.tool or self.uri}"
+
+    def obeys_mode(self, mode: str) -> bool:
+        """Whether the tool declares ``mode`` and is sent the ``mode`` argument."""
+        return mode in self.modes and "mode" not in self.ignore
 
     def call_arguments(self, core: Mapping[str, Any]) -> dict[str, Any]:
         """The tool's arguments: core names renamed by the declaration, constants added.
@@ -170,6 +177,11 @@ def _text_map(value: Any, *, values: bool) -> bool:
     )
 
 
+def _text_list(value: Any) -> bool:
+    """Whether ``value`` is a list of strings."""
+    return isinstance(value, list) and all(isinstance(n, str) for n in value)
+
+
 def _names(value: Any, shape: re.Pattern[str]) -> bool:
     return value == "" or (isinstance(value, str) and bool(shape.fullmatch(value)))
 
@@ -205,9 +217,10 @@ def _option_refusal(raw: Mapping[str, Any]) -> str | None:
             "priority is not an integer",
         ),
         (
-            isinstance(ignore, list) and all(isinstance(n, str) for n in ignore),
+            _text_list(ignore),
             "ignore is not a list of argument names",
         ),
+        (_text_list(raw.get("modes", [])), "modes is not a list of order modes"),
         (_names(raw.get("json_into", ""), _NAME), "json_into is not a parameter name"),
     )
     return next((reason for ok, reason in checks if not ok), None)
@@ -235,6 +248,7 @@ def _entry(server: str, raw: Any) -> Binding | str:
         frozenset(raw.get("ignore") or []),
         raw.get("json_into", ""),
         raw.get("uri", ""),
+        frozenset(raw.get("modes", [])),
     )
 
 

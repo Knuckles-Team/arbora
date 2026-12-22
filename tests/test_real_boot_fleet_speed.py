@@ -1,6 +1,6 @@
 """120 connectors over real HTTP are callable within seconds of a start.
 
-ARBORA-FLEET-R101.22 and .27: the installed arbora and medulla on a store without packs.
+ARBORA-FLEET-R101.30 and .27: the installed arbora and medulla on a store without packs.
 110 healthy connectors, one of them with a pack that the engine refuses and one with a
 pack that it cannot project; five that answer too late for a first try, four that do not
 listen and one that proves no release. Each group is timed on its own.
@@ -227,7 +227,7 @@ async def _healthy_fleet(
     return served_s, callable_s - served_s
 
 
-@pytest.mark.spec("ARBORA-FLEET-R101.22")
+@pytest.mark.spec("ARBORA-FLEET-R101.30")
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
 async def test_the_fleet_is_callable_within_seconds_of_every_start(
     stack: dict[str, Any], fleet: _Fleet

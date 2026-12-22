@@ -31,6 +31,7 @@ _SENSITIVE_KEYS = frozenset(
         "apikey",
         "cookie",
         "set-cookie",
+        "x-arbora-own-call",
     }
 )
 

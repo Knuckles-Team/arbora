@@ -395,10 +395,20 @@ class ArboraConfig(BaseModel):
         alias="WEBUI_AUTH_MODE",
         description="Explicit WebUI identity mode; no-auth is never a verifier fallback.",
     )
-    identity_broker_token_ref: str | None = Field(
+    identity_broker_client_id: str | None = Field(
         default=None,
-        alias="IDENTITY_BROKER_TOKEN_REF",
-        description="Existing secret reference for the one identity broker (a service identity distinct from the process principal that holds exactly identity:authenticate); every external login uses it, the web UI and A2A alike. Never token material.",
+        alias="IDENTITY_BROKER_CLIENT_ID",
+        description="Client of the one identity broker: a service identity other than the process principal that holds exactly identity:authenticate. Every external login uses it, the web UI and A2A alike.",
+    )
+    identity_broker_client_secret_ref: str | None = Field(
+        default=None,
+        alias="IDENTITY_BROKER_CLIENT_SECRET_REF",
+        description="Secret reference (env:// or openbao://) for the identity broker's client secret. Arbora fetches the token and renews it. Never secret material.",
+    )
+    identity_broker_token_url: str | None = Field(
+        default=None,
+        alias="IDENTITY_BROKER_TOKEN_URL",
+        description="Token endpoint of the identity broker. Unset, it is the endpoint of the process identity, or the one that the configured issuer names.",
     )
     webui_origin: str | None = Field(
         default=None,
@@ -651,6 +661,20 @@ class ArboraConfig(BaseModel):
         le=8,
         alias="A2A_MAX_IMAGE_PARTS",
         description="Most image parts one A2A message may carry.",
+    )
+    a2a_runs_per_person_per_day: int = Field(
+        default=1_000,
+        ge=1,
+        le=100_000,
+        alias="A2A_RUNS_PER_PERSON_PER_DAY",
+        description="New agent runs one signed-in person may start over A2A per day.",
+    )
+    a2a_runs_per_service_per_day: int = Field(
+        default=1_000,
+        ge=1,
+        le=100_000,
+        alias="A2A_RUNS_PER_SERVICE_PER_DAY",
+        description="New agent runs one service identity may start over A2A per day.",
     )
     a2a_stream_buffer_events: int = Field(
         default=256,

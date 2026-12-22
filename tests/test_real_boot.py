@@ -19,6 +19,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -428,19 +429,32 @@ class _Issuer:
         self._key = RSAKey.generate_key(2048, parameters={"kid": "boot-test"})
         body = json.dumps({"keys": [self._key.as_dict(is_private=False)]}).encode()
 
+        #: Service clients of the token endpoint: id -> (secret, subject, roles).
+        self.clients: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+        issuer = self
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802 - http.server API
-                self.send_response(200)
+                self._answer(200, body)
+
+            def do_POST(self) -> None:  # noqa: N802 - http.server API
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self._answer(*issuer.grant(self.headers.get("Authorization", "")))
+
+            def _answer(self, status: int, content: bytes) -> None:
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
-                self.wfile.write(body)
+                self.wfile.write(content)
 
             def log_message(self, *_args: Any) -> None:
                 return
 
         self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.jwks_uri = f"http://127.0.0.1:{self._server.server_address[1]}/jwks"
+        origin = f"http://127.0.0.1:{self._server.server_address[1]}"
+        self.jwks_uri = f"{origin}/jwks"
+        self.token_url = f"{origin}/token"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
 
@@ -486,6 +500,20 @@ class _Issuer:
             self._key,
         )
 
+    def grant(self, authorization: str) -> tuple[int, bytes]:
+        """One client-credentials answer: the client's service token, or a refusal."""
+        for client_id, (secret, subject, roles) in self.clients.items():
+            basic = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
+            if hmac.compare_digest(authorization, f"Basic {basic}"):
+                token = self.token(subject, roles=roles, email=False)
+                answer = {
+                    "access_token": token,
+                    "token_type": "Bearer",
+                    "expires_in": 300,
+                }
+                return 200, json.dumps(answer).encode()
+        return 401, b'{"error": "invalid_client"}'
+
     def fresh_tokens(self, stack: dict[str, Any]) -> None:
         """Replace the stack's served tokens with freshly minted ones (the
         fixture's renewal point: boot outlives one access token's lifetime)."""
@@ -499,9 +527,7 @@ class _Issuer:
         self._server.server_close()
 
 
-async def _admit_process_identity(
-    socket_path: Path, secret: str, signer_key: str
-) -> None:
+async def _admit_process_only(socket_path: Path, secret: str, signer_key: str) -> None:
     from medulla import MedullaClient
 
     client = await MedullaClient.connect(
@@ -525,6 +551,13 @@ async def _admit_process_identity(
         )
     finally:
         await client.close()
+
+
+async def _admit_process_identity(
+    socket_path: Path, secret: str, signer_key: str
+) -> None:
+    """Admit the process and claim the tenant's identity store for it."""
+    await _admit_process_only(socket_path, secret, signer_key)
     await _initialize_tenant_identity(socket_path, secret)
 
 
@@ -535,7 +568,8 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed. The store is
     external, as in production: the deployment's OIDC provider is registered under
     ``IDP_ID`` with the create policy, so the first sign-in provisions the delegating
-    user, whose role holds ``identity:self``.
+    user. Its role holds what a run needs and its tools' scopes, and not the other scopes
+    of the caller's token: those must not stop a message.
     """
     from medulla import MedullaClient
 
@@ -583,7 +617,13 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
             {
                 "role_id": "caller",
                 "name": "caller",
-                "scopes": ["identity:self"],
+                "scopes": [
+                    "identity:self",
+                    "kg:read",
+                    "kg:write",
+                    "mcp:delegate",
+                    "mcp:discover",
+                ],
                 "graph_grants": [],
             },
             "done",
@@ -647,6 +687,10 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
         )
     finally:
         await client.close()
+
+
+#: By ``claim_tenant``: how a booted stack admits its process.
+_ADMIT = {True: _admit_process_identity, False: _admit_process_only}
 
 
 def _wait(predicate: Any, *, timeout: float, what: str, logs: Any = None) -> None:
@@ -846,11 +890,15 @@ def _booted_stack(
     before_serve: Any = None,
     boot_stage: Any = None,
     empty_store: bool = False,
+    claim_tenant: bool = True,
+    signer_grants: tuple[str, ...] = (),
 ) -> Iterator[dict[str, Any]]:
     """Boot a native stack while holding the single heavy-engine slot.
 
     ``empty_store`` skips both provisioning steps and does not wait for readiness: the
     first start of a deployment, timed by the caller.
+    ``claim_tenant=False`` leaves the tenant's identity store unclaimed, for a caller
+    that claims it itself with local accounts: the engine takes one first administrator.
     """
     with _heavy_engine_slot():
         yield from _do_booted_stack(
@@ -863,6 +911,8 @@ def _booted_stack(
             before_serve=before_serve,
             boot_stage=boot_stage,
             empty_store=empty_store,
+            claim_tenant=claim_tenant,
+            signer_grants=signer_grants,
         )
 
 
@@ -876,6 +926,8 @@ def _do_booted_stack(
     before_serve: Any = None,
     boot_stage: Any = None,
     empty_store: bool = False,
+    claim_tenant: bool = True,
+    signer_grants: tuple[str, ...] = (),
 ) -> Iterator[dict[str, Any]]:
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
     issuer = _Issuer()
@@ -922,9 +974,9 @@ def _do_booted_stack(
                 {
                     PROCESS_SUBJECT: {
                         "key": signer_key,
-                        "allowed_roles": [],
+                        "allowed_roles": list(signer_grants),
                         "may_grant_system": True,
-                    }
+                    },
                 }
             ),
         }
@@ -963,7 +1015,7 @@ def _do_booted_stack(
         # arbora process principal as the system identity, signing as itself.
         if boot_stage is not None:
             boot_stage("native_system_bootstrap")
-        asyncio.run(_admit_process_identity(socket_path, secret, signer_key))
+        asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key))
 
         model_port = _free_port()
         processes.append(
@@ -1093,18 +1145,23 @@ def _do_booted_stack(
             email=process_token_email,
         )
         service_token = issuer.token(PROCESS_SUBJECT, ttl=7200, email=False)
-        # First boot mints the one identity broker: a service principal distinct from
-        # the process, holding exactly identity:authenticate.
-        broker_token = issuer.token(
-            BROKER_SUBJECT, ttl=7200, roles=("identity:authenticate",), email=False
+        # The one identity broker: a client of a service principal distinct from the
+        # process, holding exactly identity:authenticate. Arbora fetches its token.
+        broker_secret = uuid.uuid4().hex
+        issuer.clients[BROKER_SUBJECT] = (
+            broker_secret,
+            BROKER_SUBJECT,
+            ("identity:authenticate",),
         )
         gos_env = {
             **base_env,
             "ARBORA_CONFIG_DIR": str(config_dir),
             "GRAPH_SERVICE_AUTH_SECRET": secret,
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
-            "ARBORA_BOOT_BROKER_TOKEN": broker_token,
-            "IDENTITY_BROKER_TOKEN_REF": "env://ARBORA_BOOT_BROKER_TOKEN",
+            "ARBORA_BOOT_BROKER_SECRET": broker_secret,
+            "IDENTITY_BROKER_CLIENT_ID": BROKER_SUBJECT,
+            "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://ARBORA_BOOT_BROKER_SECRET",
+            "IDENTITY_BROKER_TOKEN_URL": issuer.token_url,
             "ARBORA_BOOT_MODEL_KEY": "boot-model-key",  # sanitizer:ignore - synthetic
             # The pack import is a non-heavy engine RPC (60 s client default);
             # on the shared CI pod, six workers contend for the engine's CPU
@@ -1143,6 +1200,7 @@ def _do_booted_stack(
                 {
                     "socket_path": str(socket_path),
                     "secret": secret,
+                    "signer_key": signer_key,
                     "issuer": issuer,
                     "process_token": process_token,
                     "root": root,
@@ -2123,27 +2181,35 @@ def test_message_stream_serves_the_run_as_an_event_stream(
     assert all("error" not in event for event in events), response.text
 
 
-@pytest.mark.spec("ARBORA-OPS-R001")
-def test_a2a_message_send_completes_through_the_model(stack: dict[str, Any]) -> None:
-    """A message completes through the model.
+@pytest.mark.spec("ARBORA-A2A-R022.3")
+def test_a_waiting_message_send_is_refused_before_a_run_starts(
+    stack: dict[str, Any],
+) -> None:
+    """The refusal names the method that works, and no task was created."""
+    token = stack["token"]
+    known = _a2a(stack, "tasks/list", {}, token).json()["result"]
+    prompt = f"refused-{uuid.uuid4().hex}"
+    response = _a2a(stack, "message/send", {"message": _boot_message(prompt)}, token)
+    assert response.status_code == 501, f"{response.text}\n{stack['logs']()}"
+    error = response.json()["error"]
+    assert error["code"] == -32004
+    assert error["data"]["reason"] == "OUTPUT_REVIEW_UNAVAILABLE"
+    assert "message/stream" in error["message"]
+    assert _a2a(stack, "tasks/list", {}, token).json()["result"] == known
 
-    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
-    """
-    response = _a2a(
-        stack, "message/send", {"message": _boot_message("hello")}, stack["token"]
-    )
-    assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
-    task = response.json()["result"]
-    for _ in range(60):
-        if task["status"]["state"] in {"completed", "failed"}:
-            break
-        time.sleep(1)
-        task = _a2a(stack, "tasks/get", {"id": task["id"]}, stack["token"]).json()[
-            "result"
-        ]
-    assert task["status"]["state"] == "completed", f"{task}\n{stack['logs']()}"
-    assert "example.org/arbora-boot" in json.dumps(task.get("artifacts"))
-    assert "not persisted" not in stack["logs"](), stack["logs"]()
+    import httpx
+
+    card = httpx.get(
+        f"{stack['base_url']}/.well-known/agent-card.json",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=60,
+    ).json()
+    [skill] = card["skills"]
+    assert "message/stream" in skill["description"] and "unary" not in skill["tags"]
+
+    # The method that the refusal names answers the same message.
+    streamed = _a2a(stack, "message/stream", {"message": _boot_message(prompt)}, token)
+    assert "example.org/arbora-boot" in streamed.text, stack["logs"]()
 
 
 @pytest.mark.spec("ARBORA-OPS-R001")

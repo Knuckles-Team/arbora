@@ -49,7 +49,7 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
     }
     digests = _digests(name, probe)
     describe = {
-        "connector": _no_detail,
+        "connector": _connector_detail,
         "pending": _pending_detail,
         "external": _external_detail,
     }[registration.kind]
@@ -58,6 +58,18 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
         **describe(registration, digests),
         **_refused_detail(registration),
         **stdio_notice(registration),
+    }
+
+
+def _connector_detail(registration: Any, _digests: Any) -> dict[str, Any]:
+    """Why a connector gets no service credential (ARBORA-FLEET-R101.21)."""
+    from arbora.security.service_addresses import SETTING_HINT, named_by_deployment
+
+    if not registration.url or named_by_deployment(registration.url):
+        return {}
+    return {
+        "service_credential": "not_sent",
+        "service_credential_hint": SETTING_HINT,
     }
 
 
@@ -81,10 +93,6 @@ def _digests(name: str, probe: Mapping[str, Any] | None) -> dict[str, str]:
     if not probe or probe.get("error"):
         return {}
     return _taken_digests(name, probe)
-
-
-def _no_detail(_registration: Any, _digests: dict[str, str]) -> dict[str, Any]:
-    return {}
 
 
 def _pending_detail(registration: Any, digests: dict[str, str]) -> dict[str, Any]:

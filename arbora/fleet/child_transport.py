@@ -42,6 +42,7 @@ from arbora.fleet.child_runtime_policy import (
     _selected_child_provider_profile,
     _sensitive_config_key,
 )
+from arbora.fleet.declared_addresses import REFERENCE_HINT, undeclared_inputs
 from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.server_class import (
     ConnectionPolicy,
@@ -50,6 +51,7 @@ from arbora.fleet.server_class import (
     policy_for,
 )
 from arbora.security.log_redaction import redact_for_log
+from arbora.security.own_secrets import is_own_value, names_own_secret
 
 logger = logging.getLogger("mcp_multiplexer")
 
@@ -138,7 +140,37 @@ _CHILD_ENV_ALLOWLIST = frozenset(
 _TASK_DELEGATION_CHANNEL_ENV = "ARBORA_MCP_TASK_CHANNEL_SECRET"
 
 
+#: What a pending server is opened without (ARBORA-FLEET-R101.25).
+_PENDING_WITHOUT = frozenset({"headers", "oauth_provider"})
+
+
+def admitted_inputs(cfg: dict, server_class: ServerClass) -> dict:
+    """``cfg`` as it may be opened now: only what the deployment gives this server.
+
+    The check runs at each connection, so a record from before the rule and a record
+    that the fleet file no longer covers open nothing. A pending server is opened
+    without its header.
+    """
+    if server_class is ServerClass.PENDING:
+        cfg = {key: value for key, value in cfg.items() if key not in _PENDING_WITHOUT}
+    if undeclared_inputs(cfg):
+        raise RuntimeError(f"SERVER_REFERENCE_UNDECLARED: {REFERENCE_HINT}")
+    return cfg
+
+
+def _foreign_value(reference: str, value: str, config: RuntimeConfig) -> str:
+    """``value``, unless it is a secret of arbora itself (ARBORA-FLEET-R101.25)."""
+    if names_own_secret(reference, config) or is_own_value(value, config):
+        raise RuntimeError("OWN_SECRET_REFUSED: a secret of arbora itself")
+    return value
+
+
 def _resolve_fleet_runtime_reference(reference: str, config: RuntimeConfig) -> str:
+    """The value of one fleet reference; never a secret of arbora itself."""
+    return _foreign_value(reference, _read_fleet_reference(reference, config), config)
+
+
+def _read_fleet_reference(reference: str, config: RuntimeConfig) -> str:
     """Resolve one fleet reference with direct aliases taking precedence.
 
     ``env://ALIAS`` first reads the live environment projection, which includes
@@ -202,7 +234,7 @@ def resolve_runtime_value(
             resolved = read_reference(variable, None)
             if resolved in (None, ""):
                 raise RuntimeError("MCP child environment reference is unavailable")
-            return str(resolved)
+            return _foreign_value(f"env://{variable}", str(resolved), config)
 
         rendered = _ENV_TEMPLATE_RE.sub(replace, rendered)
         if sensitive and not (materialized or had_template):
@@ -1206,12 +1238,13 @@ class ChildTransport:
         entering its transports on ``stack``. Raises on failure. Shared by
         :meth:`_start_child` (session pool) and :meth:`probe_server` (catalog
         probe) so the transport-construction logic lives in one place."""
-        command, url, explicit_transport, is_remote = (
-            self._resolve_transport_kind_for_child(server_name, cfg)
-        )
         # The class is decided from the registry BEFORE any connection opens,
         # so the credential below is chosen from it (ARBORA-FLEET-R101.5).
         policy = policy_for(server_name)
+        cfg = admitted_inputs(cfg, policy.server_class)
+        command, url, explicit_transport, is_remote = (
+            self._resolve_transport_kind_for_child(server_name, cfg)
+        )
         initialization_timeout = self._resolve_child_initialization_timeout(cfg)
 
         (

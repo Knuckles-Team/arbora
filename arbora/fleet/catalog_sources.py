@@ -565,7 +565,7 @@ def _same(left: tuple[Any, ...], right: tuple[Any, ...]) -> bool:
 
 
 class _ProbedItems:
-    """The items of each server's probe, made once per probe (ARBORA-FLEET-R101.23)."""
+    """The items of each server's probe, made once per probe (ARBORA-FLEET-R101.31)."""
 
     def __init__(self) -> None:
         self._made: dict[str, tuple[tuple[Any, ...], tuple[CatalogItem, ...]]] = {}
@@ -633,7 +633,7 @@ class CombinedFleetSource:
         """The merged items; the last result while nothing that it was made from changed.
 
         Every fleet call reads this several times, so its cost must not grow with the
-        fleet (ARBORA-FLEET-R101.23).
+        fleet (ARBORA-FLEET-R101.31).
         """
         snapshot = await self._verified()
         probe = await self._live()

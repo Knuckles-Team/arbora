@@ -93,6 +93,24 @@ def _mount_scim(app: FastAPI, scim_ports: Any) -> None:
     app.mount("/scim/v2", scim_app(scim_ports))
 
 
+def _mount_redemption(app: FastAPI, services: Any) -> None:
+    """ARBORA-FLEET-R103.2: connectors redeem approval proofs, when any has an identity."""
+    from arbora.api.domain.fleet.approval_scope import PROOFS_BINDING
+
+    runtime = getattr(services, "runtime", None)
+    proofs = getattr(runtime, "bindings", {}).get(PROOFS_BINDING)
+    if proofs is None:
+        return
+    from .approval_redeem import mount_approval_redeem_route
+
+    mount_approval_redeem_route(
+        app,
+        digest=services.registry.digest,
+        identities=proofs.identities,
+        proofs=proofs,
+    )
+
+
 def create_api_application(
     *,
     services: Any,
@@ -124,6 +142,7 @@ def create_api_application(
     )
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     _mount_scim(app, scim_ports)
+    _mount_redemption(app, services)
     from fastapi.exceptions import RequestValidationError
     from starlette.exceptions import HTTPException
 

@@ -69,7 +69,7 @@ def secrets_are_references(value: Any, path: str = "config") -> None:
                     },
                 )
             secrets_are_references(child, where)
-    elif isinstance(value, list):
+    elif isinstance(value, (list, tuple)):
         for index, child in enumerate(value):
             secrets_are_references(child, f"{path}[{index}]")
 
@@ -89,7 +89,7 @@ def masked(value: Any) -> Any:
             )
             for key, child in value.items()
         }
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [masked(child) for child in value]
     return value
 

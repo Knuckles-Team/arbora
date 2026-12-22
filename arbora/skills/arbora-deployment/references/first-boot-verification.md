@@ -34,11 +34,14 @@ graph, and an agent can reach the same backend over MCP.
       identity broker for it with `external_login` once per verified token, so
       a linked subject always answers the same id; it keeps the id in memory
       for the token's lifetime and never persists it.
-      `external_login` is sent under the one identity broker: mint a service
-      principal distinct from the process identity that holds exactly
-      `identity:authenticate`, and name its secret reference in
-      `IDENTITY_BROKER_TOKEN_REF`. Arbora refuses to boot when the broker is
-      the process principal or holds any other scope.
+      `external_login` is sent under the one identity broker: create a
+      confidential client at the provider, distinct from the process identity,
+      that holds exactly `identity:authenticate`. Name it in
+      `IDENTITY_BROKER_CLIENT_ID` and its secret reference in
+      `IDENTITY_BROKER_CLIENT_SECRET_REF`; arbora fetches the token and renews
+      it. Arbora refuses to boot when the broker is the process principal or
+      holds any other scope. When the provider does not answer, arbora boots
+      and `/health/ready` reports `sign_in` as `unavailable`.
       The id is the provider's registry id (`AUTH_IDP_ID`, default
       `primary-oidc`), never the issuer: run `arbora-identity register-idp
       --issuer <issuer> --map <claim>=<value>=role:<id>` after `claim` and
@@ -47,12 +50,21 @@ graph, and an agent can reach the same backend over MCP.
       Never assume it equals the subject: a run's delegation names that id,
       and a subject the engine does not know (just-in-time policy Deny) is
       refused `PRINCIPAL_UNKNOWN`.
-- [ ] An A2A `message/send` by a provisioned person answers a task, not
+- [ ] The engine role of such a user (the `role:<id>` of `--map`) holds
+      `identity:self`, `kg:read` and `kg:write`. Without them a message answers
+      `DELEGATION_UNAVAILABLE` with the reason
+      `IDENTITY_DELEGATION_EXCEEDS_GRANTS` and the needed scopes. For the
+      agent's tools the role also holds `mcp:discover` and `mcp:delegate`; a
+      run without one is not offered that tool when it is resumed. No other
+      scope of the token is needed, so do not widen the role for it.
+- [ ] An A2A `message/stream` by a provisioned person answers, not
       `DELEGATION_UNAVAILABLE`.
 - [ ] Each automated caller that no person watches, such as a monitoring
       webhook, has one row in `standing_authorizations.json` naming its one
       operation and its exact principal. No row grants a destructive, admin or
-      money operation or a wildcard.
+      money operation, `fleet.call` or a wildcard: any of them stops the start.
+- [ ] An approval rule for `fleet.call` exists, so a destructive connector tool
+      can be approved. A rule for `fleet.call:<server>:<tool>` gates one tool.
 
 ## 3. Browser sign-in path
 

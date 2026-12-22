@@ -16,7 +16,11 @@ from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("linked_subjects")
 
-_TOKENS = {"fixture-verified": "tenant:one", "fixture-foreign": "tenant:two"}
+_TOKENS = {
+    "fixture-verified": ("person:one", "tenant:one"),
+    "fixture-foreign": ("person:one", "tenant:two"),
+    "fixture-colleague": ("person:two", "tenant:one"),
+}
 
 
 def _served(
@@ -35,10 +39,11 @@ def _served(
     monkeypatch.setenv("KG_POLICY_VERSION", "policy:fixture")
 
     async def credential_owner(credential: str, **_kw) -> ActorContext:
+        person, tenant = _TOKENS[credential]
         return ActorContext(
-            actor_id="person:one",
+            actor_id=person,
             actor_type=ActorType.HUMAN,
-            tenant_id=_TOKENS[credential],
+            tenant_id=tenant,
             authenticated=True,
             roles=("kg:read", "kg:write"),
             credential_expires_at=int(time.time()) + 3600,
@@ -233,3 +238,59 @@ def test_message_stream_sends_then_streams_the_events_in_order(
     assert frames[0][0] is None and frames[0][1]["result"]["kind"] == "task"
     assert [frame_id for frame_id, _ in frames[1:]] == ["1", "2", "3", "4"]
     assert frames[-1][1]["result"]["final"] is True
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.4.1", "ARBORA-A2A-R022.3")
+def test_a_reply_goes_to_the_caller_of_its_run_only(
+    engine: FakeEngine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another person of the same tenant gets the answer of an unknown task."""
+    gate, started = asyncio.Event(), asyncio.Event()
+    gate.set()
+    app = _served(monkeypatch, gate, started, engine)
+    message = {
+        "role": "user",
+        "messageId": "message-stream-3",
+        "parts": [{"kind": "text", "text": "answer only me"}],
+        "metadata": {"agent_name": "helper"},
+    }
+
+    async def scenario() -> dict[str, Any]:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://served"
+        ) as client:
+
+            async def ask(token: str, method: str, params: dict[str, Any]) -> Any:
+                return await client.post(
+                    "/a2a", headers=_headers(token), json=_rpc(method, params)
+                )
+
+            stream = await client.post(
+                "/a2a",
+                headers=_headers(key="stream-3"),
+                json=_rpc("message/stream", {"message": message}),
+            )
+            task_id = _frames(stream.text)[0][1]["result"]["id"]
+            reads = ("tasks/get", "tasks/resubscribe")
+            return {
+                "own": [
+                    await ask("fixture-verified", read, {"id": task_id})
+                    for read in reads
+                ],
+                "other": [
+                    await ask("fixture-colleague", read, {"id": task_id})
+                    for read in reads
+                ],
+                "listed": await ask("fixture-colleague", "tasks/list", {}),
+            }
+
+    out = asyncio.run(scenario())
+    task, events = out["own"]
+    assert task.json()["result"]["status"]["state"] == "completed"
+    assert "the reply" in events.text
+    for answer in out["other"]:
+        assert answer.status_code == 404
+        assert answer.json()["error"]["code"] == -32001
+        assert "the reply" not in answer.text
+    assert out["listed"].json()["result"]["tasks"] == []

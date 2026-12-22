@@ -292,7 +292,7 @@ def compose_multiplexer_ops(
     async def verified() -> Any:
         """The engine's catalog; the last one, or none, while the engine has no answer.
 
-        The live servers are served either way (ARBORA-FLEET-R101.22).
+        The live servers are served either way (ARBORA-FLEET-R101.30).
         """
         last = getattr(mux, "_fleet_catalog", None)
         if last is None and getattr(mux, "_catalog", None) is not None:

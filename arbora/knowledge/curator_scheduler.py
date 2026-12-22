@@ -21,7 +21,9 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from arbora.api.errors import EngineRefusal
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.service_caller import ServiceCallers
+from arbora.security.operation_result import OpError
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +32,7 @@ CURATOR_AGENT_ID = "knowledge-curator"
 CURATE_GRANT = "knowledge:curate"
 _LEASE_HELD = "LOOP_LEASE_HELD"
 _NOT_DUE = "CURATION_NOT_DUE"
-_LOOPS_SCOPES = frozenset({"loops:control"})
+_LOOPS_SCOPES = frozenset({"agent:loop-write"})
 _CURATE_SCOPES = frozenset({CURATE_GRANT})
 
 TickResult = Literal["started", "not_due", "lease_held", "failed"]
@@ -126,7 +128,12 @@ class CuratorScheduler:
             )
         except Exception as exc:  # one tenant must not stop the rest
             code = _code(exc)
-            logger.warning("curation tick failed for a tenant: %s", code, exc_info=True)
+            logger.warning(
+                "curation tick failed for a tenant: %s %s",
+                code,
+                _reason(exc),
+                exc_info=True,
+            )
             await self._curation.release(tenant, self._loop_id, epoch)
             return TickReport(tenant, "failed", code=code)
         return TickReport(tenant, "started", run_id=run_id)
@@ -175,7 +182,13 @@ class EngineCuration:
         return _epoch(answer)
 
     async def inputs(self, tenant: str, loop_id: str, epoch: int) -> bool:
-        op = {"op": "inputs", "loop_id": loop_id, "epoch": epoch, "force": False}
+        op = {
+            "op": "inputs",
+            "graph": self._callers.graph,
+            "loop_id": loop_id,
+            "epoch": epoch,
+            "force": False,
+        }
         try:
             answer = await self._send(
                 tenant, "KnowledgeCuration", op, _CURATE_SCOPES, None
@@ -198,11 +211,11 @@ class EngineCuration:
         scopes: frozenset[str],
         key: str | None,
     ) -> Any:
-        graph = self._callers.graph
+        """Send ``op`` as it was built: the engine refuses a field it does not know."""
         return await self._callers.send(
             tenant,
             method,
-            {"op": {**op, "graph": graph}},
+            {"op": op},
             scopes=scopes,
             key=None if key is None else f"curation-{op['op']}:{tenant}:{key}",
         )
@@ -220,9 +233,9 @@ def _epoch(answer: Any) -> int:
 class AgentsRunStarter:
     """Starts the curator through the served ``agents.run`` operation.
 
-    The call is the tenant's service caller invoking ``agents.run``. The curation
-    lease epoch rides in the message metadata so the agent's ``knowledge.curation``
-    calls carry it; the delegated grant is :data:`CURATE_GRANT` and nothing wider.
+    The call is the tenant's service caller invoking ``agents.run`` for the named agent;
+    a tenant that has not registered it gets a refusal and no run. The message text
+    gives the agent the loop id and the lease epoch its ``knowledge.curation`` calls need.
     """
 
     def __init__(self, callers: ServiceCallers) -> None:
@@ -236,25 +249,44 @@ class AgentsRunStarter:
                 "role": "user",
                 "messageId": key,
                 "parts": [
-                    {"kind": "text", "text": "Run one knowledge curation cycle."}
+                    {
+                        "kind": "text",
+                        "text": (
+                            "Run one knowledge curation cycle with "
+                            f"loop_id {loop_id} and epoch {epoch}."
+                        ),
+                    }
                 ],
                 "metadata": {
-                    "agent_id": agent_id,
+                    "agent_name": agent_id,
                     "delegated_grants": [CURATE_GRANT],
                     "curation": {"loop_id": loop_id, "epoch": epoch},
                 },
             }
         }
         result = await self._callers.invoke(tenant, "agents.run", params, key)
-        value = result.get("value") if isinstance(result, Mapping) else None
-        task = (
-            value.get("task_id") or value.get("id")
-            if isinstance(value, Mapping)
-            else None
-        )
-        if not isinstance(task, str):
+        if isinstance(result, OpError):
+            raise OperationRefused(result.code, dict(result.details))
+        task = _run_id(result)
+        if task is None:
             raise ValueError("agents.run answered without a task id")
         return task
+
+
+def _reason(exc: Exception) -> str:
+    """The reason that a refusal names, or an empty text."""
+    details = getattr(exc, "details", None) or {}
+    return str(details.get("reason", ""))
+
+
+def _run_id(result: Any) -> str | None:
+    """The task id in the operation's answer: ``{"value": <the A2A task>}``."""
+    answer = result if isinstance(result, Mapping) else getattr(result, "value", None)
+    task = answer.get("value") if isinstance(answer, Mapping) else None
+    if not isinstance(task, Mapping):
+        return None
+    found = task.get("task_id") or task.get("id")
+    return found if isinstance(found, str) else None
 
 
 def build_curator_scheduler(

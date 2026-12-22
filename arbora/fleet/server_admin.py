@@ -99,6 +99,10 @@ class ServerAdmin:
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
 
+    async def registration(self, name: str) -> ServerRegistration | None:
+        """The engine's record of ``name``, read now."""
+        return await self._write(self._registry.get, name)
+
     async def _apply(self, registration: ServerRegistration) -> None:
         """Make the running multiplexer follow the record, for this one server."""
         enabled = registration.desired == "enabled"

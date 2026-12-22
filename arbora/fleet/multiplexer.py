@@ -784,7 +784,7 @@ class MCPMultiplexer:
         return installed
 
     def install_registered(self) -> None:
-        """Serve the servers of the registry view before any engine read (ARBORA-FLEET-R101.22)."""
+        """Serve the servers of the registry view before any engine read (ARBORA-FLEET-R101.30)."""
         self._install(self._installable({}))
 
     def _require_running_children(self, installed: _typing.Mapping[str, _typing.Any]):

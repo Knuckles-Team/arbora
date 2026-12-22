@@ -249,6 +249,8 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T088 ARBORA-IDENTITY-R017.6 Bearer refusals.
 - [ ] T089 ARBORA-IDENTITY-R017.7 Bearer evidence.
 - [ ] T090 ARBORA-IDENTITY-R017.8 Bearer hot-path proof.
+- [ ] T9190 [US1] ARBORA-IDENTITY-R017.10 A connector proves who it is with a short token of its own workload.
+- [ ] T9143 [US1] ARBORA-IDENTITY-R017.9 The service credential of arbora opens no door of arbora.
 - [ ] T091 ARBORA-IDENTITY-R018 Identity administration operations (rollup).
 - [ ] T092 ARBORA-IDENTITY-R019 Access operations for elevation and approval decisions (rollup).
 - [ ] T093 ARBORA-IDENTITY-R019.1 Resource access model.
@@ -273,6 +275,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T112 ARBORA-IDENTITY-R026.1 Client session record.
 - [ ] T113 ARBORA-IDENTITY-R026.2 Record at session open.
 - [ ] T197 [US1] ARBORA-IDENTITY-R026.9 First boot claims the engine identity store and provisions the agent runners. Bound to tests/skills/test_first_boot_identity_claim.py. Size: S, 1 PR, 1 hour.
+- [ ] T198 [US1] ARBORA-IDENTITY-R026.10 Arbora fetches and renews the identity broker's token. Bound to tests/identity/test_broker_token.py. Size: S, 1 PR, 3 hours.
 - [ ] T114 ARBORA-IDENTITY-R026.3 Runs carry the session id.
 - [ ] T115 ARBORA-IDENTITY-R026.4 Audit event per run.
 - [ ] T116 ARBORA-IDENTITY-R026.5 Caller-scoped client listing.

@@ -34,7 +34,7 @@ def test_browser_environment_never_inherits_credentials(
     controller, monkeypatch, tmp_path
 ):
     for name in (
-        "QUALIFICATION_BROKER_TOKEN",
+        "QUALIFICATION_BROKER_SECRET",
         "VAULT_TOKEN",
         "GITHUB_TOKEN",
         "DEBUG",
@@ -88,7 +88,7 @@ def test_private_files_removed_even_when_termination_fails(
     private = tmp_path / "private"
     private.mkdir()
     (private / "fixture.key").write_text("synthetic-private-placeholder")
-    monkeypatch.setenv("QUALIFICATION_BROKER_TOKEN", "synthetic-private-placeholder")
+    monkeypatch.setenv("QUALIFICATION_BROKER_SECRET", "synthetic-private-placeholder")
 
     def fail(process):
         raise OSError("fixture termination failed")
@@ -97,7 +97,7 @@ def test_private_files_removed_even_when_termination_fails(
     with pytest.raises(OSError):
         controller.cleanup(private, object())
     assert not private.exists()
-    assert "QUALIFICATION_BROKER_TOKEN" not in controller.os.environ
+    assert "QUALIFICATION_BROKER_SECRET" not in controller.os.environ
 
 
 def test_missing_process_group_is_safe(controller, monkeypatch):
@@ -198,6 +198,8 @@ def test_prepare_failure_stage_reaches_public_receipt(
 
     @contextmanager
     def boot(**kwargs):
+        # The engine takes one first administrator, and ``prepare`` creates it.
+        assert kwargs["claim_tenant"] is False
         config_dir = tmp_path / "config"
         config_dir.mkdir()
         (config_dir / "config.json").write_text("{}")

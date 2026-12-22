@@ -296,6 +296,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T234 ARBORA-OPS-R009.9 Hooks fail closed and record their decisions. Deliver as written in requirements.md.
 - [ ] T735 [US1] ARBORA-OPS-R009.10 Every write operation names its replay owner. Deliver as written in requirements.md.
 - [ ] T813 [US1] ARBORA-OPS-R009.11 An engine refusal keeps the engine's code on every dispatch path. Deliver as written in requirements.md.
+- [x] T840 [US1] ARBORA-OPS-R009.12 A caller learns that the effect took place when its record failed. Evidence: `tests/api/test_invoke_governance.py::test_a_failed_record_says_whether_the_effect_took_place`.
 - [ ] T235 ARBORA-OPS-R024.6 Derivation status read. Deliver as written in requirements.md.
 - [x] T478 ARBORA-OPS-R024.7 Preferences are one versioned engine record per principal.
 - [ ] T236 ARBORA-OPS-R897 Participant memory, scopes, profiles and document sets are served operations (rollup). Deliver as written in requirements.md.
@@ -405,6 +406,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T338 ARBORA-OPS-R867 Block an action until approval when medulla requires confirmation.
 - [ ] T826 ARBORA-OPS-R867.2 Every write can be previewed, confirmed and executed once, including the engine-replayed writes.
 - [ ] T827 [US1] ARBORA-OPS-R867.3 An automated caller holds a standing authorization for one operation, granted at provisioning. Bound to tests/api/test_standing_authorization.py. Size: S, 1 PR, 3 hours.
+- [ ] T9140 [US1] ARBORA-OPS-R867.4 A connector call is judged by the tool it calls: autonomy question, approval rule, plan and audit use its action class. Bound to tests/api/test_fleet_call_action_class.py. Size: M, 1 PR, 4 hours.
 - [ ] T825 ARBORA-OPS-R867.1 A refusal is never a bare UNAVAILABLE; it carries its typed reason and cause.
 - [ ] T339 ARBORA-OPS-R868 Carry the table-of-contents identity in space directory listings.
 - [ ] T340 ARBORA-OPS-R869 Gate generated-code materialization on a committed admission record.
@@ -541,6 +543,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T464 [US1] ARBORA-OPS-R956 Serve the ablation and canary operations. Size: M, 2 PRs, 5 hours.
 - [x] T465 [US1] ARBORA-OPS-R957 Serve the skill tier and persona operations. Size: M, 2 PRs, 5 hours.
 - [ ] T466 [US1] ARBORA-OPS-R958 Run the knowledge curator on the engine cadence. Size: M, 2 PRs, 5 hours.
+- [x] T9179 [US1] ARBORA-OPS-R958.1 Send only the fields that the engine takes.
 - [ ] T467 [US1] ARBORA-OPS-R857.3 Wiring: the graph store carries six RDF media types.
 - [ ] T468 [US1] ARBORA-OPS-R857.4 Refusal: media type and parse errors pass through.
 - [ ] T469 [US1] ARBORA-OPS-R857.5 Hot-path proof: a Turtle write and a JSON-LD read.
@@ -641,6 +644,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9130 [US1] ARBORA-OPS-R918.8.1 The seed writes every default rule and marker in one engine batch. Bound to tests/api/test_approval_seed_batch.py. Size: S, 1 PR, 2 hours.
 - [ ] T9131 [US1] ARBORA-OPS-R918.8.2 A refused seed is visible in readiness, and the seeded rules are proven in the real engine. Bound to tests/api/test_approval_seed_readiness.py. Size: S, 1 PR, 2 hours.
 - [ ] T824 [US1] ARBORA-OPS-R918.9 A deployment of one person approves its own proposal after a fresh sign-in. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
+- [ ] T9140 [US1] ARBORA-OPS-R918.15 One function decides whether an approval counts. Bound to tests/access/test_approval_decision.py. Size: M, 1 PR, 6 hours.
+- [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
+- [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-OPS-R992.1 Bind the weakening theorem to the rule write path. Size: S, 1 PR, 3 hours.
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.

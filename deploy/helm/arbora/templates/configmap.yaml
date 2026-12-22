@@ -24,6 +24,15 @@ data:
   {{- with .Values.identity.noneHostname }}
   ARBORA_AUTH_NONE_HOSTNAME: {{ . | quote }}
   {{- end }}
+  {{- with .Values.identityBroker.clientId }}
+  IDENTITY_BROKER_CLIENT_ID: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.identityBroker.clientSecretRef }}
+  IDENTITY_BROKER_CLIENT_SECRET_REF: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.identityBroker.tokenUrl }}
+  IDENTITY_BROKER_TOKEN_URL: {{ . | quote }}
+  {{- end }}
   EUNOMIA_TYPE: {{ include "arbora.eunomiaType" . | quote }}
   {{- with .Values.policy.eunomia.policyFile }}
   EUNOMIA_POLICY_FILE: {{ . | quote }}
@@ -45,6 +54,9 @@ data:
   {{- with .Values.capacity.prometheusUrl }}
   SCALING_PROMETHEUS_URL: {{ . | quote }}
   {{- end }}
+  {{- if .Values.connectorApprovals.enabled }}
+  ARBORA_CONNECTOR_IDENTITIES_FILE: /etc/arbora/connector-identities/identities.json
+  {{- end }}
   XDG_CONFIG_HOME: /var/lib/arbora/config
   XDG_DATA_HOME: /var/lib/arbora/data
   XDG_STATE_HOME: /var/lib/arbora/state
@@ -60,6 +72,8 @@ data:
   KG_DAEMON_ROLE: "host"
   {{- else }}
   # child placement: arbora starts and supervises the engine itself.
+  ENGINE_START_TIMEOUT_S: {{ .Values.engine.startLimitSeconds | toString | quote }}
+  ENGINE_STOP_GRACE_S: {{ .Values.engine.stopLimitSeconds | toString | quote }}
   GRAPH_SERVICE_ENDPOINTS: ""
   GRAPH_SERVICE_PERSIST_DIR: "/var/lib/arbora/engine"
   ENGINE_LIFECYCLE: "persistent"
@@ -86,4 +100,16 @@ data:
   {{- range $key, $value := .Values.engine.config }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}
+{{- end }}
+{{- if .Values.connectorApprovals.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "arbora.fullname" . }}-connector-identities
+  labels:
+    {{- include "arbora.labels" . | nindent 4 }}
+data:
+  identities.json: |
+    {{- include "arbora.connectorIdentities" . | nindent 4 }}
 {{- end }}

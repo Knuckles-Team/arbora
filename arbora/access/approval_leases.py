@@ -167,20 +167,24 @@ def file_approval(engine: Any, grant: Mapping[str, Any], *, now_ms: int) -> str:
 
 
 def _spend(engine: Any, lease_id: str, request_digest: str, now_ms: int) -> bool:
-    """Claim the one execution an approval authorises; true for exactly one caller."""
-    from arbora.unique_records import create_record, has_record_writer
+    """Claim the one execution an approval authorises; true for exactly one caller.
 
-    if not has_record_writer(engine):
+    The mark is a governance record, so the process identity writes it, also when a
+    person runs the approved action (ARBORA-OPS-R918.16).
+    """
+    create = getattr(engine, "create_governance_node", None)
+    if not callable(create):
         return False
-    return create_record(
-        engine,
-        f"approval-spent:{lease_id}",
-        "ApprovalSpend",
-        {
-            "approval_id": lease_id,
-            "request_digest": request_digest,
-            "spent_at_ms": now_ms,
-        },
+    return bool(
+        create(
+            f"approval-spent:{lease_id}",
+            "ApprovalSpend",
+            {
+                "approval_id": lease_id,
+                "request_digest": request_digest,
+                "spent_at_ms": now_ms,
+            },
+        )
     )
 
 

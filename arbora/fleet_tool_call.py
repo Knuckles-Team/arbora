@@ -109,11 +109,16 @@ async def call_fleet_tool(
 
 
 def _require_unattended(server: str, tool: str) -> None:
-    """This path carries no approval, so an attended-only external tool is refused."""
+    """This path carries no approval, so a tool that needs one is refused."""
     from arbora.fleet.server_class import call_needs_approval
 
     if call_needs_approval(server, tool):
         raise FleetToolCallError("APPROVAL_REQUIRED")
+
+
+def _registered(policy: Any, server: str) -> str:
+    """The registered name of the target, also when the caller named its address."""
+    return policy.registration.name if policy.registration is not None else server
 
 
 def _class_of(server: str, url: str) -> Any:
@@ -148,6 +153,7 @@ async def _call_connector(
     if client is None:
         from fastmcp import Client
 
+        _require_unattended(_registered(policy, server), tool)
         mounted: Any = url or {"mcpServers": {server: _server_entry(server)}}
         # release-gate: covered by arbora.fleet_tool_call._gated_call
         client = Client(mounted, timeout=timeout)

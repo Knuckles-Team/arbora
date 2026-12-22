@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import contextmanager
-from functools import partial
+from functools import lru_cache, partial
 from secrets import token_hex
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -28,7 +29,11 @@ from arbora.api.domain.a2a.tool_action_admission import (
     ConfirmRefusal,
 )
 from arbora.api.http.auth import HTTPAuthenticationError
-from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
+from arbora.core.a2a_errors import (
+    A2ADelegationUnavailable,
+    A2AIdempotencyConflict,
+    A2ARunLimitReached,
+)
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
 
@@ -39,7 +44,12 @@ from .authority import (
     A2ATransitionHistoryUnavailable,
 )
 from .confirm import UNQUALIFIED, ApprovalChain, ApprovalRefused, confirm_dispatch
-from .critique_gate import release_output
+from .critique_gate import (
+    OutputReviewUnavailable,
+    refuse_unreviewed_send,
+    release_output,
+    send_is_answered,
+)
 from .event_log import A2AEventGap, A2AEventStream, wire_event
 from .push import PushRefused
 from .routing import A2AAssemblyUnavailable, A2AOperationBridgeUnavailable
@@ -234,7 +244,12 @@ async def _request_envelope(
 
 
 async def _send_message(
-    service: A2AService, request: Request, raw_params: Any, *, stream: bool = False
+    service: A2AService,
+    request: Request,
+    raw_params: Any,
+    approvals: ApprovalChain | None = None,
+    *,
+    stream: bool = False,
 ) -> Any:
     send_params = _SendParams.model_validate(raw_params)
     key = request.headers.get("Idempotency-Key", "")
@@ -245,6 +260,9 @@ async def _send_message(
     # once; an absent ``blocking`` keeps the blocking behavior.
     blocking = not stream and (
         configuration is None or configuration.blocking is not False
+    )
+    refuse_unreviewed_send(
+        service.authority, approvals, send_params.message, waits=blocking
     )
     return await service.send_message(
         message=send_params.message,
@@ -388,7 +406,7 @@ async def _invoke_method(
     if method == "arbora.plan/confirm":
         return await confirm_dispatch(raw_params, caller=caller, chain=approvals)
     if method == "message/send":
-        sent = await _send_message(service, request, raw_params)
+        sent = await _send_message(service, request, raw_params, approvals)
         # ARBORA-A2A-R022: the reply is held until the engine admits its exact output.
         return await release_output(
             sent, approvals, tenant=str(getattr(caller, "tenant", ""))
@@ -428,9 +446,57 @@ _ERROR_CODES: Mapping[type[Exception], tuple[int, int]] = MappingProxyType(
         A2AStreamingUnavailable: (-32010, 501),
         A2AEventGap: (-32010, 409),
         A2AOperationBridgeUnavailable: (-32011, 501),
+        # The A2A code for an operation that this agent does not support.
+        OutputReviewUnavailable: (-32004, 501),
         A2ATransitionHistoryUnavailable: (-32012, 501),
     }
 )
+
+
+#: How many refused fields one log line names.
+_MAX_LOGGED_FIELDS = 16
+
+
+@lru_cache(maxsize=1)
+def _declared_fields() -> frozenset[str]:
+    """Every field name and alias that the A2A wire models declare."""
+    from arbora.api.domain.a2a import models
+
+    known: set[str] = set()
+    for item in (*vars(models).values(), *globals().values()):
+        if isinstance(item, type) and issubclass(item, BaseModel):
+            for name, field in item.model_fields.items():
+                known |= {name, str(field.alias or name)}
+    return frozenset(known)
+
+
+def _refused_fields(error: Exception) -> list[str]:
+    """The fields a validation error is about; a name that the caller chose reads ``?``."""
+    if not isinstance(error, ValidationError):
+        return []
+    known = _declared_fields()
+    found = error.errors(include_input=False, include_url=False, include_context=False)
+    return [
+        ".".join(
+            str(part) if isinstance(part, int) or part in known else "?"
+            for part in item["loc"]
+        )
+        for item in found[:_MAX_LOGGED_FIELDS]
+    ]
+
+
+def _assembly_reason(error: Exception) -> dict[str, Any] | None:
+    """The closed reason of an error that carries one."""
+    reason = getattr(error, "reason", None)
+    named = isinstance(error, (A2AAssemblyUnavailable, OutputReviewUnavailable))
+    return {"reason": reason} if named and reason else None
+
+
+def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
+    """ARBORA-A2A-R001.2.2.3: the limit of a day and the seconds to wait."""
+    answer = _error(request_id, -32029, "RATE_LIMITED", 429, error.details())
+    answer.headers["Retry-After"] = str(error.retry_after_s)
+    return answer
 
 
 def _application_error(request_id: Any, error: Exception) -> JSONResponse:
@@ -451,7 +517,7 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
             -32019,
             "DELEGATION_UNAVAILABLE",
             403,
-            {"reason": error.reason},
+            error.details(),
         )
     if isinstance(error, FilePartRefused):
         # ARBORA-A2A-R001.5: a closed reason, never caller input.
@@ -501,15 +567,16 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     mapped = _ERROR_CODES.get(type(error))
     if mapped is not None:
         code, status = mapped
-        reason = getattr(error, "reason", None)
-        data = (
-            {"reason": reason}
-            if isinstance(error, A2AAssemblyUnavailable) and reason
-            else None
-        )
-        return _error(request_id, code, str(error), status, data)
-    # Pydantic errors may echo caller text in ``input_value``. Keep the wire
-    # error stable and privacy-safe; details belong in local logs.
+        return _error(request_id, code, str(error), status, _assembly_reason(error))
+    if isinstance(error, A2ARunLimitReached):
+        return _run_limited(request_id, error)
+    # The text of an error may echo the caller's message, in its own message and in the
+    # ``input_value`` of a validation error. Neither the answer nor the log carries it.
+    logging.getLogger(__name__).warning(
+        "A2A request refused as invalid params: %s fields=%s",
+        type(error).__name__,
+        ",".join(_refused_fields(error)),
+    )
     return _error(request_id, -32602, "Invalid params")
 
 
@@ -660,12 +727,14 @@ async def _unary_request(
         A2ADelegationUnavailable,
         A2ATerminalEventUnavailable,
         A2AIdempotencyConflict,
+        A2ARunLimitReached,
         A2AAssemblyUnavailable,
         A2AOperationBridgeUnavailable,
         A2AStreamingUnavailable,
         A2AEventGap,
         A2ATransitionHistoryUnavailable,
         A2ATaskNotCancelable,
+        OutputReviewUnavailable,
         ModalityRefused,
         MediaCapabilityRefused,
         MediaStoreUnavailable,
@@ -693,7 +762,10 @@ def _unary_response(result: Any, request_id: Any) -> Any:
 
 
 async def _agent_card_request(
-    service: A2AService, authenticator: A2AAuthenticator, request: Request
+    service: A2AService,
+    authenticator: A2AAuthenticator,
+    request: Request,
+    approvals: ApprovalChain | None = None,
 ) -> JSONResponse:
     try:
         await authenticator.authenticate(request, scope="kg:read")
@@ -701,7 +773,9 @@ async def _agent_card_request(
         return _authentication_error(None, error)
     endpoint = str(request.url.replace(path="/a2a", query=""))
     return JSONResponse(
-        service.agent_card(endpoint).model_dump(mode="json", by_alias=True),
+        service.agent_card(
+            endpoint, answers_send=send_is_answered(service.authority, approvals)
+        ).model_dump(mode="json", by_alias=True),
         headers={"Cache-Control": "no-store"},
     )
 
@@ -720,7 +794,7 @@ def create_a2a_handlers(
     _validate_operation_composition(operation_services, operation_authenticator)
 
     async def agent_card(request: Request) -> JSONResponse:
-        return await _agent_card_request(service, authenticator, request)
+        return await _agent_card_request(service, authenticator, request, approvals)
 
     async def json_rpc(request: Request) -> JSONResponse:
         envelope = await _request_envelope(request)

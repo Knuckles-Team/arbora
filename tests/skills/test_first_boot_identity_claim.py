@@ -25,6 +25,7 @@ def test_the_checklist_names_the_identity_claim_and_the_standing_grants() -> Non
         "usr:<id>",
         "Never assume it equals the subject",
         "DELEGATION_UNAVAILABLE",
+        "IDENTITY_DELEGATION_EXCEEDS_GRANTS",
         "standing_authorizations.json",
     ):
         assert needed in text, needed

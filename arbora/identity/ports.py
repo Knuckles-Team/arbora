@@ -45,6 +45,15 @@ async def check_identity_broker(broker: Any, *, external: bool = False) -> None:
     await check(broker, external=external)
 
 
+async def sign_in_readiness(broker: Any) -> dict[str, Any]:
+    """The readiness entry while nobody can sign in, empty otherwise (R026.10).
+
+    Reported, never gating: calls with a token that arbora already accepts still work.
+    """
+    state = None if broker is None else await broker.sign_in_state()
+    return {} if state is None else {"sign_in": state}
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class CredentialState:
     """Exact credential's current owner response, supplied by an injected port."""
@@ -200,6 +209,17 @@ def engine_identity_admin(graph: str) -> IdentityAdminPort:
     from .engine_admin import EngineIdentityAdmin
 
     return EngineIdentityAdmin(graph=graph)
+
+
+def identity_read_port(
+    admin: Any, runtime: Any, service_claims: Any, tenant: str
+) -> Any:
+    """The directory of one tenant, read as the host service identity (R918.15)."""
+    from .host_services import ServiceIdentityPort
+
+    return ServiceIdentityPort(
+        admin, runtime, service_claims, lambda: tenant, frozenset({"identity:read"})
+    )
 
 
 def service_identity_port(

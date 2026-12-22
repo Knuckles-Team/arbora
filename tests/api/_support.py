@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.steps import VerifiedCaller
 from arbora.api.registry import (
     AuditClass,
@@ -81,6 +82,30 @@ def make_verified_caller(default_scope: str) -> Callable[..., VerifiedCaller]:
         return VerifiedCaller(**facts)
 
     return _caller
+
+
+def bound_runtime(client: Any = None) -> BoundOperationRuntime:
+    """The product's operation runtime over one structural engine client."""
+
+    async def current(caller: Any) -> Any:
+        return caller
+
+    async def engine(_tenant: str) -> Any:
+        return client
+
+    async def refuse(*_args: Any) -> Any:
+        raise AssertionError("the caller-executed operation needs no other port")
+
+    return BoundOperationRuntime(
+        service_principal="service:one",
+        verify_current=current,
+        caller_client=engine,
+        service_client=refuse,
+        service_claims=refuse,
+        check_access=refuse,
+        eg_dispatch=refuse,
+        service_scopes=frozenset(),
+    )
 
 
 class IdentityReadInput(BaseModel):

@@ -1,6 +1,19 @@
 {{- $root := . -}}
 {{- range $kind, $items := dict "connector" .Values.connectors "component" .Values.components }}
 {{- range $item := $items }}
+{{- $identity := and (eq $kind "connector") $root.Values.connectorApprovals.enabled $item.package }}
+{{- $approvals := $root.Values.connectorApprovals }}
+{{- if $identity }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "arbora.connectorAccountName" (dict "root" $root "item" $item) }}
+  labels:
+    {{- include "arbora.labels" $root | nindent 4 }}
+    arbora.extension/name: {{ $item.name }}
+automountServiceAccountToken: false
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -23,7 +36,11 @@ spec:
         app.kubernetes.io/component: {{ $kind }}
         arbora.extension/name: {{ $item.name }}
     spec:
+      {{- if $identity }}
+      serviceAccountName: {{ include "arbora.connectorAccountName" (dict "root" $root "item" $item) }}
+      {{- else }}
       serviceAccountName: {{ include "arbora.serviceAccountName" $root }}
+      {{- end }}
       automountServiceAccountToken: false
       enableServiceLinks: {{ $root.Values.enableServiceLinks }}
       securityContext:
@@ -40,11 +57,22 @@ spec:
           command:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with $item.env }}
+          {{- if or $item.env $identity }}
           env:
-            {{- range $key, $value := . }}
+            {{- range $key, $value := $item.env }}
+            {{- if and $identity (hasPrefix "CONNECTOR_APPROVAL_" $key) }}
+            {{- fail (printf "connector %s: %s comes from connectorApprovals" $item.name $key) }}
+            {{- end }}
             - name: {{ $key }}
               value: {{ $value | toString | quote }}
+            {{- end }}
+            {{- if $identity }}
+            - {name: CONNECTOR_APPROVAL_URL, value: {{ $approvals.url | quote }}}
+            - {name: CONNECTOR_APPROVAL_CONNECTOR, value: {{ $item.name | quote }}}
+            - {name: CONNECTOR_APPROVAL_DISPATCHER, value: {{ $approvals.dispatcher | quote }}}
+            - {name: CONNECTOR_APPROVAL_DISPATCHER_ISSUER, value: {{ $approvals.dispatcherIssuer | quote }}}
+            - {name: CONNECTOR_APPROVAL_DISPATCHER_TENANT, value: {{ $approvals.dispatcherTenant | quote }}}
+            - {name: CONNECTOR_APPROVAL_TOKEN_FILE, value: /var/run/arbora-approval/token}
             {{- end }}
           {{- end }}
           {{- with $item.secretName }}
@@ -67,9 +95,21 @@ spec:
             {{- toYaml (default (dict) $item.resources) | nindent 12 }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            {{- if $identity }}
+            - {name: approval-token, mountPath: /var/run/arbora-approval, readOnly: true}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if $identity }}
+        - name: approval-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ $approvals.audience | quote }}
+                  expirationSeconds: 600
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

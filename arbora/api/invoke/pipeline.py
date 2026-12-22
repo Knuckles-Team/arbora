@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.errors import EngineRefusal, FleetRefusal
+from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION, action_class
 from arbora.api.invoke.agent_ref import bind_agent_ref
 from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.audit_evidence import result_evidence
@@ -136,7 +137,7 @@ async def _effective_op(
     caller: RequestCaller,
     services: InvokeServices,
 ) -> tuple[Any, FleetCallDecision | None] | OpError:
-    if op.id != "fleet.call":
+    if op.id != CALLED_TOOL_OPERATION:
         return _local_effective_op(op, params), None
     if services.fleet_effect is None:
         return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
@@ -294,6 +295,11 @@ class _Call:
     envelope: Mapping[str, Any] = field(default_factory=dict)
 
     @property
+    def action_class(self) -> str:
+        """What every gate of this call decides about (ARBORA-OPS-R867.4)."""
+        return action_class(self.op.id, self.arguments)
+
+    @property
     def needs_plan(self) -> bool:
         return _plan_gated(self.op, self.resolved_from_intent, self.require_plan)
 
@@ -335,13 +341,23 @@ class _Call:
         )
 
 
+#: What a failed record adds to its error: the marker only when the effect took place.
+_APPLIED_DETAIL: Mapping[bool, Mapping[str, bool]] = MappingProxyType(
+    {True: {"effect_applied": True}, False: {}}
+)
+
+
 async def _record(
     call: _Call,
     audit_ref: str,
     reservation: EffectReservation | None,
     result: OpResult | OpError,
     evidence: Mapping[str, str] | None = None,
+    *,
+    applied: bool = False,
 ) -> OpResult | OpError:
+    """Record the outcome. ``applied`` says that the operation's effect took place, so a
+    failed record tells the caller that and does not invite a repeat."""
     services = call.services
     try:
         if audit_ref:
@@ -376,8 +392,15 @@ async def _record(
             call.caller.request_id,
             exc_info=True,
         )
-        return OpError("INDETERMINATE", {"audit_ref": audit_ref})
+        return OpError(
+            "INDETERMINATE", {"audit_ref": audit_ref, **_APPLIED_DETAIL[applied]}
+        )
     return _with_audit_ref(result, audit_ref)
+
+
+def _took_effect(call: _Call, outcome: OpResult | OpError) -> bool:
+    """Whether a dispatched operation succeeded and was no read."""
+    return isinstance(outcome, OpResult) and call.op.effect != Effect.READ
 
 
 def _with_audit_ref(result: OpResult | OpError, audit_ref: str) -> OpResult | OpError:
@@ -394,9 +417,15 @@ def _with_audit_ref(result: OpResult | OpError, audit_ref: str) -> OpResult | Op
     return replace(result, details={**result.details, "audit_ref": audit_ref})
 
 
+def _class_evidence(call: _Call) -> dict[str, str]:
+    """The called tool of a connector call, for the audit entry (ARBORA-OPS-R867.4)."""
+    judged = call.action_class
+    return {} if judged == call.op.id else {"action_class": judged}
+
+
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
-    merged = {**call.admission_evidence, **(extra or {})}
+    merged = {**_class_evidence(call), **call.admission_evidence, **(extra or {})}
     if call.hook_records and "hooks" not in merged:
         merged["hooks"] = json.dumps(
             [record.as_json() for record in call.hook_records], separators=(",", ":")
@@ -593,7 +622,7 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
         return refused
     cleared = await require_autonomy_clearance(
         call.services.autonomy,
-        op_id=call.op.id,
+        op_id=call.action_class,
         tenant=call.caller.tenant,
         is_read=call.op.effect == Effect.READ,
         plan_approved=call.plan_ref is not None,
@@ -672,13 +701,25 @@ async def _bind_caller(call: _Call) -> RequestCaller | OpError:
 
 
 async def _audit_preflight(call: _Call) -> str | OpError:
+    """Reserve the audit entry of a governed call.
+
+    The engine closes a reservation only for an outcome with the same evidence, so
+    the reservation carries everything that is known before the call runs.
+    """
     op = call.op
     if op.audit == AuditClass.NONE:
         return OpError("UNAVAILABLE", {"reason": "audit class unavailable"})
     unavailable = OpError("UNAVAILABLE", {"reason": "audit reservation unavailable"})
     try:
         audit_ref = await call.services.audit_preflight(
-            audit_event(op, call.arguments, call.caller, call.surface, "PENDING"),
+            audit_event(
+                op,
+                call.arguments,
+                call.caller,
+                call.surface,
+                "PENDING",
+                evidence=_evidence(call, None),
+            ),
             op.audit,
             call.caller,
         )
@@ -760,7 +801,9 @@ async def _record_authorized_replay(
     refused = _browser_replay_refusal(call)
     if refused is not None:
         return refused
-    recorded = await _record(call, audit_ref, None, outcome)
+    recorded = await _record(
+        call, audit_ref, None, outcome, applied=_took_effect(call, outcome)
+    )
     # Audit writes may await I/O while the originating call is revoked.
     return _browser_replay_refusal(call) or recorded
 
@@ -1037,13 +1080,16 @@ async def _execute(
         indeterminate = OpError("INDETERMINATE", {"audit_ref": audit_ref})
         await _record(call, audit_ref, reservation, indeterminate)
         raise
+    applied = _took_effect(call, result)
     result = gate_result(call.op.id, result)
     result = _require_source_block(call.op, result)
     result, evidence = _screen_outcome(call, result)
     result, hook_records = await _output_hooks(call, result)
     if hook_records:
         call = replace(call, hook_records=(*call.hook_records, *hook_records))
-    return await _record(call, audit_ref, reservation, result, evidence)
+    return await _record(
+        call, audit_ref, reservation, result, evidence, applied=applied
+    )
 
 
 def _require_source_block(op: Any, result: OpResult | OpError) -> OpResult | OpError:

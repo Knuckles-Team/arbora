@@ -200,3 +200,21 @@ def test_route_decision_carries_the_library_tool_refs_as_candidates() -> None:
         )
     )
     assert routed.tool_refs == ()
+
+
+@pytest.mark.spec("ARBORA-OPS-R958.1")
+async def test_an_agent_named_under_another_key_never_becomes_the_default() -> None:
+    """``agent_id`` is not the routing key; ignoring it would run the default agent."""
+    from types import SimpleNamespace
+
+    from arbora.api.domain.agent_host.default_agent import run_agent_name
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    metadata = {"agent_id": "knowledge-curator"}
+    with pytest.raises(ValueError, match="agent_name"):
+        await OrchestratorA2ARouter(lambda: None).route(
+            _message(**metadata), context_budget_tokens=None
+        )
+    with pytest.raises(OperationRefused) as refused:
+        await run_agent_name(SimpleNamespace(services={}), {"metadata": metadata})
+    assert refused.value.code == "INVALID_ARGUMENT"

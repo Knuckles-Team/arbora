@@ -621,12 +621,17 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T343 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
 - [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
-- [ ] T9122 [US1] ARBORA-FLEET-R101.22 Every server that the deployment names is served as soon as its handshake succeeds.
-- [ ] T9123 [US1] ARBORA-FLEET-R101.23 The cost of one fleet call does not grow with the fleet.
+- [ ] T9122 [US1] ARBORA-FLEET-R101.30 Every server that the deployment names is served as soon as its handshake succeeds.
+- [ ] T9123 [US1] ARBORA-FLEET-R101.31 The cost of one fleet call does not grow with the fleet.
 - [ ] T9124 [US1] ARBORA-FLEET-R101.26 A running call goes on while its own admission holds.
 - [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
+- [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.
+- [ ] T9181 [US1] ARBORA-FLEET-R101.22 Planned: a start of a local command by a person who is no administrator needs an approval.
+- [ ] T9182 [US1] ARBORA-FLEET-R101.23 Planned: each connector gets a login token of its own.
+- [ ] T9183 [US1] ARBORA-FLEET-R101.24 Planned: connections to connectors inside a cluster are encrypted.
+- [ ] T9184 [US1] ARBORA-FLEET-R101.25 A server gets only the secrets that the deployment gives it.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
 - [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.
@@ -648,6 +653,11 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9102 [US1] ARBORA-FLEET-R127.1 Name the reconcile function and the serving edges of a use-case prompt. Size: S, 1 PR, 3 hours.
 - [ ] T9103 [US1] ARBORA-FLEET-R127.2 Replace the two admission readers with one projection. Size: M, 1 PR, 4 hours.
 - [ ] T9104 [US1] ARBORA-FLEET-R102.1 Merge the three list-changed trackers into one ledger. Size: M, 1 PR, 4 hours.
+- [ ] T9190 [US1] ARBORA-FLEET-R103 Behavior: a connector learns from arbora who approved the call that it runs.
+- [ ] T9191 [US1] ARBORA-FLEET-R103.1 Rule: a proof belongs to one running call and counts once.
+- [ ] T9192 [US1] ARBORA-FLEET-R103.2 Behavior: one route redeems a proof, for the identity of a connector only.
+- [ ] T9193 [US1] ARBORA-FLEET-R103.3 Behavior: the chart gives each connector an identity of its own.
+- [ ] T9194 [US1] ARBORA-FLEET-R103.4 Planned: one approval covers a named group of calls.
 - [ ] T9105 [US1] ARBORA-FLEET-R130 Drop or map the manifest actions the installed client does not serve. Size: S, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-FLEET-R131 Re-anchor the city coverage fixture on classes the installed engine serves. Size: S, 1 PR, 4 hours.
 - [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.

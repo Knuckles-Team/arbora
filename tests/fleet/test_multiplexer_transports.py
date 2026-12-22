@@ -17,6 +17,7 @@ import pytest
 from arbora.fleet import child_transport as _mod_child_transport
 from arbora.fleet import multiplexer as mod
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
+from tests.fleet.external_support import declare
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R021")
 
@@ -269,13 +270,12 @@ async def test_explicit_transport_without_url_is_remote(transports, tmp_path):
 async def test_header_var_expansion(transports, tmp_path, monkeypatch):
     monkeypatch.setenv("MY_TOKEN", "secret123")
     mux = _mux(tmp_path / "c.json")
-    await mux._start_child(
-        "auth-mcp",
-        {
-            "url": "http://auth.example/mcp",
-            "headers": {"Authorization": "Bearer ${MY_TOKEN}"},
-        },
-    )
+    child = {
+        "url": "http://auth.example/mcp",
+        "headers": {"Authorization": "Bearer ${MY_TOKEN}"},
+    }
+    declare({"auth-mcp": child})
+    await mux._start_child("auth-mcp", child)
     # SDK v2 carries headers on the pre-configured client, not a transport kwarg.
     http_client = transports["http"][0]["kwargs"]["http_client"]
     assert http_client.headers["Authorization"] == "Bearer secret123"
@@ -315,7 +315,8 @@ async def test_remote_child_gets_per_request_service_auth(
     # so the auth+header contract is asserted on the client the multiplexer
     # built and handed over — the object that actually signs each request.
     http_client = transports["http"][0]["kwargs"]["http_client"]
-    assert isinstance(http_client.auth, cc.ClientCredentialsAuth)
+    assert isinstance(http_client.auth, cc.DeploymentBoundAuth)
+    assert isinstance(http_client.auth.credential, cc.ClientCredentialsAuth)
     # No baked-in (freezable) bearer in the session headers.
     assert "Authorization" not in http_client.headers
 
@@ -333,13 +334,12 @@ async def test_child_own_authorization_not_overridden(
     # this child's own bearer must be a runtime reference or ${VAR} template.
     monkeypatch.setenv("CHILD_OWN_TOKEN", "child-own")
     mux = _mux(tmp_path / "c.json")
-    await mux._start_child(
-        "auth-mcp",
-        {
-            "url": "http://auth.example/mcp",
-            "headers": {"Authorization": "Bearer ${CHILD_OWN_TOKEN}"},
-        },
-    )
+    child = {
+        "url": "http://auth.example/mcp",
+        "headers": {"Authorization": "Bearer ${CHILD_OWN_TOKEN}"},
+    }
+    declare({"auth-mcp": child})
+    await mux._start_child("auth-mcp", child)
     http_client = transports["http"][0]["kwargs"]["http_client"]
     assert http_client.auth is None
     assert http_client.headers["Authorization"] == "Bearer child-own"

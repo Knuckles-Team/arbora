@@ -410,6 +410,7 @@ class AuthenticationBoundaryMiddleware:
             identity = await authenticate_header_values(
                 self._keys,
                 authorization=_header_values(scope, b"authorization"),
+                scope=scope,
             )
         except PermissionError:
             if scope.get("type") == "websocket":

@@ -9,6 +9,7 @@ both read the engine's own vocabulary and never a message Arbora wrote.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,6 +18,7 @@ import msgpack
 from arbora.api.engine_errors import ENGINE_ERRORS
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
+from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.claims import claim_values
 from arbora.security.anonymous import client_scope
@@ -54,25 +56,40 @@ def node_rows(raw: Any) -> list[tuple[str, dict[str, Any]]]:
     return rows
 
 
+async def _caller_graph(context: Any) -> str:
+    """The caller's graph, also inside an operation that the service identity executes.
+
+    ``caller_dispatch_graph`` refuses a service context, because an engine method that is
+    bound to an operation runs as the caller. A send of this module is bounded by its own
+    claims: the caller's, or the exact scope of a process record. So only the caller's
+    session is checked here.
+    """
+    if isinstance(context, ExecutionContext) and context.service_identity:
+        context = replace(context, service_identity=False)
+    return await caller_dispatch_graph(context)
+
+
 async def engine_send(
     context: Any, method: str, params: dict[str, Any], *, idempotent: bool = False
 ) -> Any:
     """Send one engine method as the verified caller and return plain data."""
     _require_method(method)
-    graph = await caller_dispatch_graph(context)
+    graph = await _caller_graph(context)
     key = context.idempotency_key if idempotent else None
     with client_scope(context.client, claim_values(context.caller.engine_claims)):
         return await send_on_client(context.client, method, params, graph, key=key)
 
 
-#: The scope the process identity holds for the approval records it writes.
-PROCESS_SCOPE = "approvals:decide"
+#: The scope the engine asks of the process identity for the records it writes.
+PROCESS_SCOPE = "node:write"
+#: The scope for reading such a record back: the engine shows it to its writer only.
+PROCESS_READ_SCOPE = "node:read"
 
 
 async def engine_send_as_process(
-    context: Any, method: str, params: dict[str, Any]
+    context: Any, method: str, params: dict[str, Any], *, scope: str = PROCESS_SCOPE
 ) -> Any:
-    """Send one engine write as the process identity, whoever the caller is.
+    """Send one engine call as the process identity, whoever the caller is.
 
     A governance record (a receipt, a confirmation, a re-authentication, a spent mark, a
     playbook run, an approval rule) is written by the System identity only
@@ -80,18 +97,34 @@ async def engine_send_as_process(
     write. The caller's role check happens before the handler calls this.
     """
     _require_method(method)
-    graph = await caller_dispatch_graph(context)
+    graph = await _caller_graph(context)
+    runtime = getattr(getattr(context, "operation_services", None), "runtime", None)
+    if runtime is not None:
+        async with runtime.as_service(
+            context.caller.tenant, required_scopes=frozenset({scope})
+        ) as client:
+            return await send_on_client(client, method, params, graph, key=None)
     if getattr(context, "service_identity", False):
         # A service-executor operation already runs inside the process identity's claims
         # (``BoundOperationRuntime.as_service``); do not re-scope it to the caller.
         return await send_on_client(context.client, method, params, graph, key=None)
-    runtime = getattr(getattr(context, "operation_services", None), "runtime", None)
-    if runtime is None:
-        return await engine_send(context, method, params)
-    async with runtime.as_service(
-        context.caller.tenant, required_scopes=frozenset({PROCESS_SCOPE})
-    ) as client:
-        return await send_on_client(client, method, params, graph, key=None)
+    return await engine_send(context, method, params)
+
+
+async def governance_record(context: Any, node_id: str) -> dict[str, Any] | None:
+    """One record that the process wrote, read back as the process.
+
+    The engine hides a row of the process from every other reader, so a read as the
+    caller answers that the record is absent. The caller of this function compares the
+    record's tenant with the caller's tenant.
+    """
+    answer = await engine_send_as_process(
+        context,
+        "GetNodePropertiesBatch",
+        {"node_ids": [node_id]},
+        scope=PROCESS_READ_SCOPE,
+    )
+    return dict(node_rows(answer)).get(node_id)
 
 
 async def engine_send_on(
@@ -140,7 +173,7 @@ async def engine_graph_op(
     context: Any, method: str, op: dict[str, Any], *, idempotent: bool = False
 ) -> Any:
     """Send one ``{op: ...}`` engine method with the caller's graph in the op."""
-    graph = await caller_dispatch_graph(context)
+    graph = await _caller_graph(context)
     return await engine_send(
         context, method, {"op": {**op, "graph": graph}}, idempotent=idempotent
     )

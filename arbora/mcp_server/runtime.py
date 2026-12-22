@@ -793,6 +793,7 @@ def _build_server(
     async def readiness_check(request: Request) -> JSONResponse:  # noqa: ARG001
         health = host.observability.health
         from arbora.fleet.server_registry import fleet_readiness
+        from arbora.identity.ports import sign_in_readiness
         from arbora.observability.runtime_health import (
             approval_seed_state,
             collect_health_async,
@@ -837,6 +838,7 @@ def _build_server(
                 if key in catalog
             }
         body.update(fleet_readiness())
+        body.update(await sign_in_readiness(host.runs.identity_broker))
         return JSONResponse(
             body,
             status_code=200 if ready else 503,

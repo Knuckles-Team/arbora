@@ -125,6 +125,7 @@ def build_a2a_service(
     from .run_delegation import (
         engine_broker_sender,
         engine_delegation_reader,
+        engine_process_reader,
         engine_run_delegations,
     )
     from .run_lifecycle import _RUN_LEASE_SECONDS
@@ -134,7 +135,10 @@ def build_a2a_service(
         engine_provider,
         # PIN-LAG: None until the installed engine serves agent-run delegations.
         delegations=engine_run_delegations(
-            engine_provider, clock=time.time, lease_s=_RUN_LEASE_SECONDS
+            engine_provider,
+            clock=time.time,
+            lease_s=_RUN_LEASE_SECONDS,
+            read=engine_process_reader(engine_provider, identity_broker),
         ),
         principals=(
             EnginePrincipals(

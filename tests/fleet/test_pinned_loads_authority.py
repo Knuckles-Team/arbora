@@ -62,7 +62,7 @@ async def test_pin_needs_load_authority_and_call_uses_caller_credential() -> Non
     # a call to the pinned tool takes the fleet.call path with her own
     # delegated credential
     await state.gateway.call(
-        state.alice, "s", "secret", {}, expected_effect=Effect.WRITE
+        state.alice, "s", "secret", {}, expected_effect=Effect.DESTRUCTIVE
     )
     server, tool, arguments, caller = state.delegated_calls[-1]
     assert (server, tool, arguments) == ("s", "secret", {})

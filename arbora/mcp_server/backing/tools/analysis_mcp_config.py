@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from arbora.core.environment import read_env
+from arbora.core.settings import config_dir
 from arbora.security.config_sensitivity import (
     ENDPOINT_KEY_PARTS as _ENDPOINT_MCP_KEY_PARTS,
 )
@@ -294,6 +295,11 @@ def _assert_resolved_mcp_config_in_workspace(candidate: Path, root: Path) -> Non
         ) from None
 
 
+def _assert_not_the_deployments_config(candidate: Path) -> None:
+    if candidate.resolve(strict=False).is_relative_to(config_dir().resolve()):
+        raise PermissionError("the deployment's configuration is not writable here")
+
+
 def _workspace_mcp_config_path() -> Path:
     """Resolve the active MCP config strictly beneath the declared workspace.
 
@@ -311,6 +317,7 @@ def _workspace_mcp_config_path() -> Path:
         raise ValueError("MCP config must be a JSON file")
     _assert_no_symlink_components(root, relative)
     _assert_resolved_mcp_config_in_workspace(candidate, root)
+    _assert_not_the_deployments_config(candidate)
     return candidate
 
 

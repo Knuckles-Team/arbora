@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-__all__ = ["A2ADelegationUnavailable", "A2AIdempotencyConflict"]
+from collections.abc import Iterable
+from typing import Any
+
+__all__ = [
+    "A2ADelegationUnavailable",
+    "A2AIdempotencyConflict",
+    "A2ARunLimitReached",
+]
 
 
 class A2AIdempotencyConflict(RuntimeError):
@@ -10,8 +17,31 @@ class A2AIdempotencyConflict(RuntimeError):
 
 
 class A2ADelegationUnavailable(RuntimeError):
-    """The engine would not record the run's delegation; ``reason`` is a closed code."""
+    """The engine would not record the run's delegation; ``reason`` is a closed code.
 
-    def __init__(self, reason: str) -> None:
+    ``scopes`` names registered scopes that the run needed. The engine does not say which
+    of them the user's role lacks, so a named scope may be one that the caller holds.
+    """
+
+    def __init__(self, reason: str, scopes: Iterable[str] = ()) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.scopes = tuple(sorted(scopes))
+
+    def details(self) -> dict[str, Any]:
+        """What the caller may read: the closed code, and the scopes that were needed."""
+        named = {"required_scopes": list(self.scopes)} if self.scopes else {}
+        return {"reason": self.reason, **named}
+
+
+class A2ARunLimitReached(RuntimeError):
+    """The caller started as many new runs as one day allows; a later try may succeed."""
+
+    def __init__(self, limit: int, retry_after_s: int) -> None:
+        super().__init__("RATE_LIMITED")
+        self.limit = limit
+        self.retry_after_s = retry_after_s
+
+    def details(self) -> dict[str, int]:
+        """What the caller may read: the limit of a day, and the seconds to wait."""
+        return {"limit_per_day": self.limit, "retry_after_seconds": self.retry_after_s}

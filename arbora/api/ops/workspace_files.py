@@ -77,6 +77,19 @@ def resolve_under_root(root: Path, path: str) -> Path:
     return target
 
 
+def _writable(root: Path, path: str) -> Path:
+    """A path that an operation may change: arbora's own configuration is not one."""
+    from arbora.core.settings import config_dir
+
+    target = resolve_under_root(root, path)
+    if target.is_relative_to(config_dir().resolve()):
+        raise OperationRefused(
+            "INVALID_ARGUMENT",
+            {"field": "path", "reason": "the configuration belongs to the deployment"},
+        )
+    return target
+
+
 def _modified(stat: os.stat_result) -> str:
     moment = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
     return moment.isoformat(timespec="microseconds").replace("+00:00", "Z")
@@ -132,7 +145,7 @@ async def handle_files_write(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     root = configured_root()
-    target = resolve_under_root(root, params["path"])
+    target = _writable(root, params["path"])
     try:
         data = base64.b64decode(params["content_base64"], validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -169,7 +182,7 @@ async def handle_files_delete(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     root = configured_root()
-    target = resolve_under_root(root, params["path"])
+    target = _writable(root, params["path"])
     if target == root or not target.is_file():
         raise OperationRefused("NOT_FOUND")
     target.unlink()

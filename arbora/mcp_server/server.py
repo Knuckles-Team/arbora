@@ -241,6 +241,7 @@ def _served_invocation(
         action_policies=host.policy.action_policies,
         bindings={
             "a2a": host.runs.a2a,
+            "identity_broker": host.runs.identity_broker,
             "builtin_agents": BuiltinAgentRegistrar(),
             "default_agent": DefaultAgentRegistrar(
                 DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME)
@@ -554,6 +555,10 @@ def mcp_server(
     from arbora.core.settings import load_config
 
     load_config()  # resolve settings through the one shared XDG config.json
+    from arbora.fleet.declared_addresses import declares
+    from arbora.security.service_addresses import bind_address_rule
+
+    bind_address_rule(declares)  # before any connection to a fleet server
     from arbora.core.environment_manifest import enforce_startup
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.serving_options import parse_serving_options
@@ -720,7 +725,7 @@ def mcp_server(
         health, bootstrap_session
     )
 
-    # ARBORA-FLEET-R101.22: every configured server is known from here on, and switched
+    # ARBORA-FLEET-R101.30: every configured server is known from here on, and switched
     # off until the engine has said what was changed at run time.
     from arbora.fleet.fleet_start import (
         FleetStart,
@@ -792,7 +797,7 @@ def mcp_server(
             boot_mark("base_graphs_ensured")
 
             # The records first, then the handshakes, beside the rest of the start
-            # (ARBORA-FLEET-R101.22): no switched-off server is ever contacted.
+            # (ARBORA-FLEET-R101.30): no switched-off server is ever contacted.
             fleet_start = start_configured_fleet(
                 fleet_mux,
                 host_context.engine.served(),

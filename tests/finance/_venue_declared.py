@@ -50,10 +50,21 @@ FIXTURE_CAPABILITIES: list[dict[str, Any]] = [
 ]
 
 
-def declarations() -> Declarations:
+def with_paper_mode(entry: dict[str, Any]) -> dict[str, Any]:
+    """The recorded entry with the order modes the connector still has to declare."""
+    if entry["id"] != "venue.orders.submit":
+        return entry
+    return {**entry, "modes": ["paper"]}
+
+
+def _entries(paper_mode: bool) -> list[dict[str, Any]]:
+    return [with_paper_mode(e) for e in CAPABILITIES] if paper_mode else CAPABILITIES
+
+
+def declarations(*, paper_mode: bool = True) -> Declarations:
     """The captured, admitted declaration of the venue connector."""
     held = Declarations()
-    held.remember(VENUE, {"capabilities": CAPABILITIES})
+    held.remember(VENUE, {"capabilities": _entries(paper_mode)})
     held.remember_deployed(VENUE, DeployedPack(1, "a" * 64, {}))
     held.remember(FIXTURE, {"capabilities": FIXTURE_CAPABILITIES})
     held.remember_deployed(FIXTURE, DeployedPack(1, "b" * 64, {}))

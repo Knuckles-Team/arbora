@@ -54,6 +54,17 @@ identity:
   noneExposeAck: ""
   noneHostname: ""
 
+# The client that arbora signs people in with. It holds exactly the scope
+# identity:authenticate and is not the client of arbora's own identity. Arbora fetches
+# its token and renews it. Required when arbora.config sets AUTH_JWT_ISSUER.
+identityBroker:
+  clientId: ""
+  # A reference, never the secret: env://NAME (a key of runtimeSecret) or
+  # openbao://<mount>/<path>#<field>.
+  clientSecretRef: ""
+  # Only when the broker uses another token endpoint than arbora's own identity.
+  tokenUrl: ""
+
 policy:
   eunomia:
     # "" derives from identity.mode: none -> none, local/external -> embedded.
@@ -147,6 +158,14 @@ engine:
     pullPolicy: IfNotPresent
   replicas: 1
   port: 9100
+  # How long the engine may take to start, in seconds. After an unclean stop it reads
+  # and checks the whole store before it answers, and a large store needs more than
+  # half an hour for this. A shorter limit ends the engine in the middle of the read,
+  # and the next start begins again from zero.
+  startLimitSeconds: 5400
+  # How long the engine may take to stop, in seconds. It writes its open state and
+  # closes the store. A kill before the end makes the next start an unclean one.
+  stopLimitSeconds: 1800
   # Expose the engine's TCP listener (required for out-of-process-shared, and for
   # fleet connectors that must reach the same engine). Non-loopback TCP requires TLS.
   tcp:
@@ -211,11 +230,33 @@ networkPolicy:
     # selectors for the identity provider, secret store, models and connectors.
     extra: []
 
+# Approvals that a connector checks before it runs a destructive tool. When enabled, each
+# connector below that names its `package` gets a service account of its own and a token
+# that lives ten minutes and opens one route of arbora. A connector without an identity
+# refuses its destructive tools.
+connectorApprovals:
+  enabled: false
+  # The https address of arbora, as the connectors reach it.
+  url: ""
+  # The tenant whose calls these connectors serve.
+  tenant: ""
+  # The issuer of the cluster's service account tokens, and where its keys are read.
+  # arbora needs an egress rule to that address.
+  issuer: ""
+  jwksUri: ""
+  audience: arbora-redeem
+  # Who calls the connectors: subject, issuer and tenant claim of arbora's own token.
+  dispatcher: ""
+  dispatcherIssuer: ""
+  dispatcherTenant: ""
+
 # Fleet MCP connectors arbora multiplexes (resolved by arbora-deployment).
 connectors: []
 # - name: example-mcp
 #   image: {repository: registry.invalid/arbora/example-mcp, tag: replace-me, digest: ""}
 #   port: 8000
+#   package: example-mcp        # with connectorApprovals: gives it an identity
+#   url: ""                     # only when it is registered at another address
 #   args: []
 #   env: {TRANSPORT: streamable-http, PORT: "8000"}
 #   secretName: example-mcp-runtime

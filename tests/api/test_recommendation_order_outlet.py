@@ -148,7 +148,11 @@ def _venue(
         {
             "capabilities": (
                 [
-                    {"id": "venue.orders.submit", "tool": ORDERS_TOOL},
+                    {
+                        "id": "venue.orders.submit",
+                        "tool": ORDERS_TOOL,
+                        "modes": ["paper"],
+                    },
                     {"id": "venue.orders.cancel", "tool": CANCEL_TOOL},
                 ]
                 if capabilities is None

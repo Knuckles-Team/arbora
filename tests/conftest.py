@@ -140,8 +140,10 @@ def _no_server_registry_between_tests() -> Iterator[None]:
     yield
     from arbora.fleet.server_admin import install_server_admin
     from arbora.fleet.server_registry import install_registry_view
+    from arbora.security.service_addresses import bind_address_rule
 
     install_registry_view(None)
+    bind_address_rule(None)
     install_server_admin(None)
 
 

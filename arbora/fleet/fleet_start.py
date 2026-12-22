@@ -1,4 +1,4 @@
-"""Shake hands with every configured server at once, off the boot path (ARBORA-FLEET-R101.22).
+"""Shake hands with every configured server at once, off the boot path (ARBORA-FLEET-R101.30).
 
 The start needs no engine: it reads the fleet file, asks each server what it serves and
 puts the answers where the catalog reads them. A server that is slow or does not answer

@@ -350,7 +350,7 @@ class FleetOnboarding:
         """What the release check says; a fault stops only a server added at run time.
 
         A server that the deployment names stays served, and the reason is a note in the
-        status (ARBORA-FLEET-R101.22). Serving another package stays a refusal.
+        status (ARBORA-FLEET-R101.30). Serving another package stays a refusal.
         """
         from scion_sdk.runner.errors import ReleaseVerificationError
 

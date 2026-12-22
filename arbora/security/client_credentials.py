@@ -65,6 +65,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 import anyio
 import httpx
@@ -356,6 +357,16 @@ def read_rotating_bearer_token(path: Path) -> str:
     return token
 
 
+def _read_own_bearer(path: Path, config: RuntimeConfig) -> str:
+    """The token of the file, noted as arbora's own unless a person holds it."""
+    from arbora.security.own_process import is_person
+
+    token = read_rotating_bearer_token(path)
+    if not is_person(unverified_claims(token)):
+        _note_own_token(config, token)
+    return token
+
+
 class RotatingFileBearerAuth(httpx.Auth):
     """Per-request ``Authorization: Bearer`` sourced fresh from a local file.
 
@@ -376,15 +387,19 @@ class RotatingFileBearerAuth(httpx.Auth):
     and is not silently retried forever.
     """
 
-    def __init__(self, token_path: Path) -> None:
+    def __init__(self, token_path: Path, config: RuntimeConfig) -> None:
         self._token_path = token_path
+        self._config = config
+
+    def _read(self) -> str:
+        return _read_own_bearer(self._token_path, self._config)
 
     def _flow(self, request: httpx.Request, token: str):
         request.headers["Authorization"] = f"Bearer {token}"
         response = yield request
         if response.status_code == 401:
             try:
-                fresh = read_rotating_bearer_token(self._token_path)
+                fresh = self._read()
             except RuntimeError as exc:
                 # This module's logger is fastmcp.MultiplexerClientAuth, OUTSIDE
                 # the meristem.* privacy boundary installed by
@@ -406,22 +421,18 @@ class RotatingFileBearerAuth(httpx.Auth):
             yield request
 
     def auth_flow(self, request: httpx.Request):
-        token = read_rotating_bearer_token(self._token_path)
+        token = self._read()
         yield from self._flow(request, token)
 
     async def async_auth_flow(self, request: httpx.Request):
         # The read is blocking file I/O; offload it so a rotation never stalls
         # the caller's event loop.
-        token = await anyio.to_thread.run_sync(
-            read_rotating_bearer_token, self._token_path
-        )
+        token = await anyio.to_thread.run_sync(self._read)
         request.headers["Authorization"] = f"Bearer {token}"
         response = yield request
         if response.status_code == 401:
             try:
-                fresh = await anyio.to_thread.run_sync(
-                    read_rotating_bearer_token, self._token_path
-                )
+                fresh = await anyio.to_thread.run_sync(self._read)
             except RuntimeError as exc:
                 # See the sync _flow() branch above: this logger sits outside
                 # the meristem.* privacy boundary, so redact by hand.
@@ -544,8 +555,48 @@ class ClientCredentialsTokenProvider:
             self._token = token
             self._ttl_seconds = ttl
             self._expires_at = now + self._ttl_seconds
+            _note_own_token(self.config, token)
             logger.info("Minted multiplexer service token")
             return self._token
+
+
+def _note_own_token(config: RuntimeConfig, token: str) -> None:
+    """Tell the doors whose token this is: it must not come back (ARBORA-IDENTITY-R017.9)."""
+    from arbora.security.own_process import own_process
+
+    own_process(config).note(unverified_claims(token))
+
+
+def unverified_claims(token: str) -> dict[str, Any]:
+    """The claims of a token this process holds, unverified; empty for an opaque one."""
+    try:
+        payload = token.split(".")[1]
+        claims = json.loads(
+            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+        )
+    except (IndexError, ValueError):  # an opaque token is no JWT; no door accepts it
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def rotating_file_claims() -> dict[str, Any]:
+    """The claims of the token now in the bearer file; empty in another mode."""
+    try:
+        path = _bearer_token_file()
+        return (
+            {} if path is None else unverified_claims(read_rotating_bearer_token(path))
+        )
+    except RuntimeError:  # without a readable file this process sends nothing
+        logger.warning("the rotating bearer file is unreadable", exc_info=True)
+        return {}
+
+
+def outbound_client() -> tuple[str, Callable[[], str]]:
+    """The configured outbound client id and how to read its secret."""
+    return (
+        _configured_text("OIDC_CLIENT_ID"),
+        lambda: _resolve_runtime_secret("OIDC_CLIENT_SECRET_REF") or "",
+    )
 
 
 def get_provider(config: RuntimeConfig) -> ClientCredentialsTokenProvider | None:
@@ -608,11 +659,11 @@ def _basic_header_value(user: str, password: str) -> str:
     return f"Basic {token}"
 
 
-def _rotating_file_bearer_header() -> dict[str, str]:
+def _rotating_file_bearer_header(config: RuntimeConfig) -> dict[str, str]:
     path = _bearer_token_file()
     if path is None:  # defensive: mode=rotating-file-bearer always has a path
         raise RuntimeError("Outbound MCP service identity is unavailable")
-    return {"Authorization": f"Bearer {read_rotating_bearer_token(path)}"}
+    return {"Authorization": f"Bearer {_read_own_bearer(path, config)}"}
 
 
 def _oidc_bearer_header(config: RuntimeConfig) -> dict[str, str]:
@@ -654,7 +705,7 @@ def child_auth_header(existing: dict | None, config: RuntimeConfig) -> dict:
     if mode == _MODE_BASIC and basic is not None:
         return {"Authorization": _basic_header_value(*basic)}
     if mode == _MODE_ROTATING_FILE_BEARER:
-        return _rotating_file_bearer_header()
+        return _rotating_file_bearer_header(config)
     return _oidc_bearer_header(config)
 
 
@@ -727,7 +778,73 @@ class ClientCredentialsAuth(httpx.Auth):
             yield request
 
 
+class DeploymentBoundAuth(httpx.Auth):
+    """The service credential, sent only to an address the deployment names.
+
+    The check runs for each request, so an address that an operation registered or
+    changed gets no credential, and a redirect gets none either (ARBORA-FLEET-R101.21).
+    """
+
+    def __init__(self, credential: httpx.Auth) -> None:
+        self.credential = credential
+
+    @staticmethod
+    def _allows(request: httpx.Request) -> bool:
+        from arbora.security.own_process import PROOF_HEADER
+        from arbora.security.service_addresses import named_by_deployment
+
+        request.headers.pop(PROOF_HEADER, None)  # never leaves the pod
+        if named_by_deployment(request.url):
+            return True
+        logger.warning(
+            "no service credential sent: the deployment's fleet file does not name %s",
+            redact_for_log(request.url.host),
+        )
+        return False
+
+    @staticmethod
+    def _explain(response: httpx.Response) -> None:
+        """Name the setting to change when the server asks for the login."""
+        from arbora.security.service_addresses import LoginNotSent
+
+        if response.status_code == 401:
+            raise LoginNotSent
+
+    def auth_flow(self, request: httpx.Request):
+        yield from self._flow(request)(request)
+
+    def _flow(self, request: httpx.Request) -> Any:
+        """The credential's own flow, or a flow that sends no login."""
+        return self.credential.auth_flow if self._allows(request) else self._without
+
+    def _without(self, request: httpx.Request):
+        self._explain((yield request))
+
+    async def async_auth_flow(self, request: httpx.Request):
+        if not self._allows(request):
+            self._explain((yield request))
+            return
+        flow = self.credential.async_auth_flow(request)
+        try:
+            outgoing = await anext(flow)
+            while True:
+                response = yield outgoing
+                outgoing = await flow.asend(response)
+        except StopAsyncIteration:  # the credential has nothing more to send
+            return
+        finally:
+            await flow.aclose()
+
+
 def child_auth(existing: dict | None, config: RuntimeConfig) -> httpx.Auth | None:
+    """The service credential of a remote child, bound to the deployment's addresses."""
+    credential = _service_credential(existing, config)
+    return None if credential is None else DeploymentBoundAuth(credential)
+
+
+def _service_credential(
+    existing: dict | None, config: RuntimeConfig
+) -> httpx.Auth | None:
     """An :class:`httpx.Auth` that authenticates a remote child.
 
     Preferred over :func:`child_auth_header` for the multiplexer's long-lived child
@@ -754,7 +871,7 @@ def child_auth(existing: dict | None, config: RuntimeConfig) -> httpx.Auth | Non
         path = _bearer_token_file()
         if path is None:  # defensive: mode=rotating-file-bearer always has a path
             raise RuntimeError("Outbound MCP service identity is unavailable")
-        return RotatingFileBearerAuth(path)
+        return RotatingFileBearerAuth(path, config)
     provider = get_provider(config)
     if provider is None:
         raise RuntimeError("Outbound MCP service identity is unavailable")

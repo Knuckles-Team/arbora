@@ -101,6 +101,29 @@ async def observed_client(
     return client
 
 
+def _configured_broker(context: dict[str, Any], subject: str) -> Any:
+    """Give the broker a client at the fixture's issuer, for this process and arbora."""
+    from arbora.core.environment import write_env
+    from arbora.identity.broker_token import broker_token
+
+    secret = secrets.token_urlsafe(32)
+    issuer = context["issuer"]
+    issuer.clients[subject] = (secret, subject, ("identity:authenticate",))
+    settings = {
+        "QUALIFICATION_BROKER_SECRET": secret,
+        "IDENTITY_BROKER_CLIENT_ID": subject,
+        "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://QUALIFICATION_BROKER_SECRET",
+        "IDENTITY_BROKER_TOKEN_URL": issuer.token_url,
+    }
+    context["env"].update(settings)
+    for name, value in settings.items():
+        write_env(name, value)
+    token = broker_token(RuntimeConfig())
+    if token is None:
+        raise RuntimeError("the fixture's identity broker is not configured")
+    return token
+
+
 async def prepare(
     context: dict[str, Any], backend: Any, credentials: dict, denied: dict
 ) -> dict[str, str]:
@@ -164,12 +187,7 @@ async def prepare(
             username="browser-broker",
             system_principal_id=boot.PROCESS_SUBJECT,
         )
-        broker_token = context["issuer"].token(
-            broker_subject, email=False, roles=("identity:authenticate",)
-        )
-        context["env"]["QUALIFICATION_BROKER_TOKEN"] = broker_token
-        os.environ["QUALIFICATION_BROKER_TOKEN"] = broker_token
-        del broker_token
+        token = _configured_broker(context, broker_subject)
         process_actor = await actor_from_bearer_token(
             context["process_token"], keys=JwksCache(RuntimeConfig())
         )
@@ -179,7 +197,7 @@ async def prepare(
             return admin
 
         broker_authority = ConfiguredBrowserBroker(
-            "env://QUALIFICATION_BROKER_TOKEN",
+            token,
             tenant=boot.TENANT,
             audience=boot.AUDIENCE,
             process_claims=process_session.engine_verified_context,
@@ -304,7 +322,7 @@ def cleanup(private: Path, browser: subprocess.Popen[Any] | None) -> None:
         if browser is not None:
             terminate(browser)
     finally:
-        os.environ.pop("QUALIFICATION_BROKER_TOKEN", None)
+        os.environ.pop("QUALIFICATION_BROKER_SECRET", None)
         shutil.rmtree(private, ignore_errors=False)
 
 
@@ -481,7 +499,6 @@ def main() -> None:
                         "ENABLE_WEB_UI": "true",
                         "WEBUI_AUTH_MODE": "eg",
                         "WEBUI_ORIGIN": origin,
-                        "IDENTITY_BROKER_TOKEN_REF": "env://QUALIFICATION_BROKER_TOKEN",
                         "SECRETS_BACKEND": "vault",
                         "SECRETS_VAULT_URL": vault_client.url,
                         "VAULT_AUTH_METHOD": "token",
@@ -503,6 +520,8 @@ def main() -> None:
                 boot_stage=lambda stage: context.update(fixture_step=stage),
                 process_token_email=False,
                 process_token_roles=boot.ROLES,
+                # ``prepare`` claims the store with the local accounts that sign in here.
+                claim_tenant=False,
             ):
                 phase = "installed-browser-lifecycle"
                 tls = ssl.create_default_context(cafile=str(ca))

@@ -222,7 +222,7 @@ async def admit_connection(session: Any, label: str, policy: Any) -> Mapping[str
     A connector that somebody added at run time passes the release gate and fails
     closed. Another server passes the claim check instead; it never gains the
     connector class. The deployment vouches for the servers it names: their release is
-    checked after they are served, and a fault is a note (ARBORA-FLEET-R101.22).
+    checked after they are served, and a fault is a note (ARBORA-FLEET-R101.30).
     """
     return await _admission(policy)(session, label, policy)
 

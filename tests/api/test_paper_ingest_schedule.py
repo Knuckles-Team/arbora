@@ -28,7 +28,7 @@ async def test_six_hour_clock_dedupe_restart_and_exclusions(
     params = schedules.ScheduleWriteParams(
         name="paper-intake",
         task_kind="paper_intake",
-        spec={"interval": {"every_ms": SIX_HOURS_S * 1000}},
+        spec={"interval": {"every_ms": SIX_HOURS_S * 1000, "start_ms": 0}},
         period_s=SIX_HOURS_S,
         exclusion_group="intake",
         min_spacing_s=300,

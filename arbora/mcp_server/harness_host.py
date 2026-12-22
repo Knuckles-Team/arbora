@@ -96,7 +96,8 @@ def fleet_catalog_view(multiplexer: Any) -> Callable[[], Mapping[str, Any]]:
     from meristem.host_ports import FleetServer
 
     def view() -> dict[str, FleetServer]:
-        from arbora.fleet.child_transport import resolve_runtime_value
+        from arbora.fleet.child_transport import admitted_inputs, resolve_runtime_value
+        from arbora.fleet.server_class import ServerClass
 
         servers: dict[str, FleetServer] = {}
         for name, config in dict(multiplexer.load_catalog()).items():
@@ -107,7 +108,7 @@ def fleet_catalog_view(multiplexer: Any) -> Callable[[], Mapping[str, Any]]:
                 try:
                     url = str(
                         resolve_runtime_value(
-                            config.get("url", ""),
+                            admitted_inputs(config, ServerClass.PENDING)["url"],
                             sensitive=False,
                             config=multiplexer.fleet.config,
                         )

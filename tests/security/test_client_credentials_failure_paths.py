@@ -88,7 +88,7 @@ def test_a_vanished_token_file_degrades_to_the_401(
     path = tmp_path / "token"
     path.write_text("abc")
     path.chmod(0o600)
-    flow = cc.RotatingFileBearerAuth(path).auth_flow(_request())
+    flow = cc.RotatingFileBearerAuth(path, RuntimeConfig()).auth_flow(_request())
     request = next(flow)
     path.unlink()
     with caplog.at_level(logging.WARNING), pytest.raises(StopIteration):
@@ -102,7 +102,7 @@ async def test_a_vanished_token_file_degrades_in_the_async_flow(
     path = tmp_path / "token"
     path.write_text("abc")
     path.chmod(0o600)
-    flow = cc.RotatingFileBearerAuth(path).async_auth_flow(_request())
+    flow = cc.RotatingFileBearerAuth(path, RuntimeConfig()).async_auth_flow(_request())
     request = await flow.__anext__()
     path.unlink()
     with pytest.raises(StopAsyncIteration):

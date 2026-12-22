@@ -68,6 +68,12 @@ logger = logging.getLogger(__name__)
 __all__ = ["A2ACardMetadata", "A2AService"]
 
 
+#: The card's note on a host that cannot check a reply (ARBORA-A2A-R022.3).
+_STREAM_ONLY = (
+    " Use message/stream: a message/send that waits for the reply is refused."
+)
+
+
 @runtime_checkable
 class _CommittedTerminalAuthority(Protocol):
     async def get_committed_task(self, task_id: str) -> A2ATask | None: ...
@@ -88,6 +94,22 @@ def _caller_owner() -> str:
     if session is None:
         return ""
     return f"{session.tenant}:{session.actor.actor_id}"
+
+
+def _delegation_skill(answers_send: bool) -> A2ASkill:
+    """The one skill of the card, with the way a caller gets the reply."""
+    note, transport = ("", "unary") if answers_send else (_STREAM_ONLY, "streaming")
+    return A2ASkill(
+        id="arbora-delegate",
+        name="Governed task delegation",
+        description=(
+            "Route a text task to an authorized existing agent and "
+            "manage its durable WorkItem lifecycle." + note
+        ),
+        tags=["orchestration", "knowledge-graph", transport],
+        input_modes=["text/plain", "audio/*"],
+        output_modes=["text/plain"],
+    )
 
 
 @dataclass(frozen=True)
@@ -379,7 +401,10 @@ class A2AService:
             return None
         return self.history
 
-    def agent_card(self, endpoint_url: str) -> A2AAgentCard:
+    def agent_card(
+        self, endpoint_url: str, *, answers_send: bool = True
+    ) -> A2AAgentCard:
+        """The card; ``answers_send`` says whether a waiting send returns the reply."""
         metadata = self.card_metadata
         served = self.tool_task_admitter is not None and self.attestation_signer
         capabilities = A2AAgentCapabilities.from_wired_authorities(
@@ -394,17 +419,5 @@ class A2AService:
             version=metadata.version,
             url=endpoint_url,
             media=MediaLimits.from_config(self.config).card(),
-            skills=[
-                A2ASkill(
-                    id="arbora-delegate",
-                    name="Governed task delegation",
-                    description=(
-                        "Route a text task to an authorized existing agent and "
-                        "manage its durable WorkItem lifecycle."
-                    ),
-                    tags=["orchestration", "knowledge-graph", "unary"],
-                    input_modes=["text/plain", "audio/*"],
-                    output_modes=["text/plain"],
-                )
-            ],
+            skills=[_delegation_skill(answers_send)],
         )

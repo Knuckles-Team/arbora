@@ -122,12 +122,18 @@ def _state(lease: Mapping[str, Any], now_ms: int) -> str:
     return "expired" if status != "active" or now_ms >= deadline else "pending"
 
 
+def _judged_class(props: Mapping[str, Any]) -> Any:
+    """What the approval decides about: the called tool of a connector call (R867.4)."""
+    return props.get("gate_subject") or props.get("op_id")
+
+
 def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
     props = approval_lease_to_props(lease)
     return {
         "approval_id": props.get("id"),
         "state": _state(lease, now_ms),
         "op": props.get("op_id"),
+        "action_class": _judged_class(props),
         "plan_digest": props.get("request_digest"),
         "proposer": props.get("proposer"),
         "gate_class": props.get("gate_class"),

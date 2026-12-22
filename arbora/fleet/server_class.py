@@ -114,14 +114,10 @@ def policy_for(server: str) -> ConnectionPolicy:
 def policy_for_url(url: str) -> ConnectionPolicy:
     """The class of the server a bare URL names, before any connection.
 
-    arbora's own advertised hosts are the door itself and keep the service
-    credential. Any other URL carries it only when the registry holds that URL
-    as a connector; a URL the registry does not hold is pending.
+    A URL carries the service credential only when the registry holds that URL
+    as a connector; a URL the registry does not hold is pending. arbora's own
+    door is no exception: a run calls it as itself, never as the service.
     """
-    from arbora.core.transport import is_self_url
-
-    if is_self_url(url):
-        return ConnectionPolicy(ServerClass.CONNECTOR)
     view = registry_view()
     if view is None:
         return ConnectionPolicy(ServerClass.CONNECTOR)
@@ -215,11 +211,22 @@ def tool_needs_approval(registration: ServerRegistration, tool: str) -> bool:
 
 
 def call_needs_approval(server: str, tool: str) -> bool:
-    """:func:`tool_needs_approval` for the server's current registration."""
+    """:func:`tool_needs_approval` for the server's current registration.
+
+    Every tool of a connector whose release is not proven yet needs one too.
+    """
     registration = policy_for(server).registration
     if registration is None or registration.kind != "external":
-        return False
+        return _awaits_proof(server)
     return tool_needs_approval(registration, tool)
+
+
+def _awaits_proof(server: str) -> bool:
+    """Whether a configured connector still has to prove its release (R101.27)."""
+    from arbora.fleet.configured_fleet import is_configured
+    from arbora.fleet.release_proof import proven_evidence
+
+    return is_configured(server) and not proven_evidence(server)
 
 
 def mark_description(server: str, description: str) -> str:

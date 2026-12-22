@@ -50,7 +50,7 @@ def _emit(event: Mapping[str, str]) -> None:
 class ServiceIdentityPort:
     """``IdentityAdminPort.identity`` as the host service identity of one tenant.
 
-    The runtime mints the exact ``identity:admin`` service claims for the tenant, so the
+    The runtime mints exactly ``scopes`` for the tenant (``identity:admin`` by default), so the
     port takes no client or claims from a caller.
     """
 
@@ -60,7 +60,9 @@ class ServiceIdentityPort:
         runtime: Any,
         service_claims: Callable[[str, frozenset[str]], Awaitable[Mapping[str, Any]]],
         tenant: Callable[[], str],
+        scopes: frozenset[str] = SERVICE_SCOPES,
     ) -> None:
+        self._scopes = scopes
         self._admin = admin
         self._runtime = runtime
         self._claims = service_claims
@@ -78,9 +80,9 @@ class ServiceIdentityPort:
     ) -> Any:
         tenant = self._tenant()
         async with self._runtime.as_service(
-            tenant, required_scopes=SERVICE_SCOPES
+            tenant, required_scopes=self._scopes
         ) as service_client:
-            service_claims = await self._claims(tenant, SERVICE_SCOPES)
+            service_claims = await self._claims(tenant, self._scopes)
             return await self._admin.identity(
                 service_client, service_claims, family, op, request, expect=expect
             )

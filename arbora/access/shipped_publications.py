@@ -44,7 +44,7 @@ def bind_configured_servers(check: Callable[[Any], bool]) -> None:
     """Set how a server that the deployment's fleet file names is told.
 
     The deployment named it, so the import of its proven pack asks nobody and spends no
-    budget (ARBORA-FLEET-R101.22). An approval is for a server that somebody added later.
+    budget (ARBORA-FLEET-R101.30). An approval is for a server that somebody added later.
     """
     global _configured
     _configured = check
