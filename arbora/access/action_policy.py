@@ -28,9 +28,10 @@ Decision pipeline (most-specific rule wins; KG rules beat file rules):
 4. **rate limit** — more than ``max`` allowed executions for the same
    action+target inside ``window_s`` ⇒ deny (a looping remediation is broken;
    denying is safer than flooding the approval queue).
-   A rule can carry ``until``, an RFC 3339 time with an offset. After it the next
-   matching rule or the default decides. A rule that lifts the target cap applies
-   only with such an end.
+   An automatic rule can carry ``until``, an RFC 3339 time with an offset at most 30
+   days ahead. After it the next matching rule or the default decides. An automatic
+   rule that lifts the target cap applies only with such an end. A rule that asks for
+   approval or forbids never ends by itself.
 5. **blast radius** — more than ``max_targets`` distinct targets for the same
    action kind inside ``window_s`` ⇒ queue-approval (a wide change wave needs
    a human, not a refusal).
@@ -57,12 +58,18 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
 from itertools import chain
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from arbora.access.action_policy_limits import (
+    cap_text,
+    cap_widens,
+    counts_targets,
+    read_cap,
+    rule_end,
+)
 from arbora.access.approval_leases import file_approval, granted_approval
 from arbora.access.assurance import verify_action
 from arbora.access.policy_receipt import (
@@ -126,6 +133,8 @@ TIER_AUTO_NOTIFY = "auto_notify"
 TIER_APPROVAL = "approval_required"
 TIER_FORBIDDEN = "forbidden"
 _TIERS = frozenset({TIER_AUTO, TIER_AUTO_NOTIFY, TIER_APPROVAL, TIER_FORBIDDEN})
+#: The tiers that run without a person; only their rules can end by themselves.
+_UNATTENDED_TIERS = frozenset({TIER_AUTO, TIER_AUTO_NOTIFY})
 
 DECISION_ALLOW = "allow"
 DECISION_ALLOW_NOTIFY = "allow_notify"
@@ -548,40 +557,20 @@ def in_maintenance_window(window: str | None, now: float | None = None) -> bool:
     return minute >= start or minute < end
 
 
-def rule_end(until: Any) -> float | None:
-    """The end of a rule in seconds, or None for a rule without an end.
-
-    Raises ``ValueError`` for a value that is no RFC 3339 time with an offset.
-    """
-    if until is None:
-        return None
-    if not isinstance(until, str):
-        raise ValueError("the end of a policy rule is not a quoted text")
-    end = datetime.fromisoformat(until)
-    if end.tzinfo is None:
-        raise ValueError("the end of a policy rule has no offset")
-    return end.timestamp()
-
-
 def _readable_end(raw: dict[str, Any], tier: str) -> tuple[float | None, str, bool]:
-    """The end and tier of a rule, and whether it runs without a person.
+    """The end and tier of a rule, and whether it was written to run without a person.
 
-    An end that cannot be read never widens a rule: it asks for approval instead.
+    An automatic rule with a refused end asks for approval. When it also widens the
+    target cap it does not apply at all, and the next rule or the default decides.
+    A rule that restricts keeps its tier and never ends.
     """
-    unattended = tier in (TIER_AUTO, TIER_AUTO_NOTIFY)
+    unattended = tier in _UNATTENDED_TIERS
     try:
-        return rule_end(raw.get("until")), tier, unattended
+        end = rule_end(raw.get("until"), unattended=unattended, now=_now())
+        return end, tier, unattended
     except ValueError as exc:
         logger.warning("action_policy: %s", exc)
         return None, TIER_APPROVAL if unattended else tier, unattended
-
-
-def _target_cap(cap: Any) -> float:
-    """The number of targets a cap admits; no cap, or zero, admits any number."""
-    try:
-        return int((cap or {}).get("max_targets", 0)) or math.inf
-    except (AttributeError, TypeError, ValueError):
-        return math.inf
 
 
 def _applies(
@@ -605,7 +594,7 @@ def _widens_without_end(rule: ActionRule, defaults: Mapping[str, Any]) -> bool:
     """Whether ``rule`` lifts the default target cap and names no readable end."""
     if rule.until is not None or not rule.unattended or not rule.blast_radius:
         return False
-    return _target_cap(rule.blast_radius) > _target_cap(defaults.get("blast_radius"))
+    return cap_widens(rule.blast_radius, defaults.get("blast_radius"))
 
 
 def _coerce_rule(raw: dict[str, Any], origin: str) -> ActionRule | None:
@@ -895,16 +884,16 @@ class ActionPolicy:
     ) -> bool:
         """True when allowing this target widens the kind's window beyond the cap.
 
-        Built-in content-pack imports neither count toward the cap nor meet it.
+        A cap that cannot be read admits nothing. Built-in content-pack imports neither
+        count toward the cap nor meet it.
         """
-        try:
-            max_targets = int(cap.get("max_targets", 0))
-            window_s = float(cap.get("window_s", 3600))
-        except (TypeError, ValueError):
-            return False
-        if max_targets <= 0:
-            return False
         if not spends_blast_budget(request.kind, request.target):
+            return False
+        read = read_cap(cap)
+        if read is None:
+            return True
+        max_targets, window_s = read
+        if math.isinf(max_targets):
             return False
         if recent is None:
             recent = self._recent_decisions(request.kind)
@@ -1258,7 +1247,7 @@ class ActionPolicy:
             # budget, whichever rule decided it (an operator rule names only its tier).
             rate, blast = {}, {}
         recent: list[dict[str, Any]] | LedgerUnreadable = []
-        if _budget_set(rate, "max") or _budget_set(blast, "max_targets"):
+        if _budget_set(rate, "max") or counts_targets(blast):
             recent = self._recent_decisions(request.kind)
         if isinstance(recent, LedgerUnreadable):
             # Fail closed, and say why: an unreadable ledger is not a spent budget.
@@ -1278,11 +1267,10 @@ class ActionPolicy:
             base.retry_after_s = self._rate_retry_after(request, rate, recent)
             return base
 
-        if isinstance(blast, dict) and self._blast_exceeded(request, blast, recent):
+        if self._blast_exceeded(request, blast, recent):
             return self._hold(
                 base,
-                f"blast-radius cap ({blast.get('max_targets')} targets/"
-                f"{blast.get('window_s')}s) — queued for approval",
+                f"blast-radius cap ({cap_text(blast)}) — queued for approval",
             )
 
         # CONCEPT:MERISTEM-OS.safety.irreversibility-aversion — irreversibility aversion (opt-in). An irreversible

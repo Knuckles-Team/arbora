@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import time
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -56,7 +56,7 @@ def test_a_retrying_warmup_reports_its_typed_state_and_stops() -> None:
     assert warmup.state()["status"] == "stopped"
 
 
-def _refused(reason: str) -> Exception:
+def _refused(reason: Literal["stale", "missing", "invalid"]) -> Exception:
     from arbora.api.domain.fleet import mcp_resource_reconciliation as gate
 
     result = gate.PublicationGateResult("reingestion-unreconciled", reason=reason)
@@ -65,7 +65,9 @@ def _refused(reason: str) -> Exception:
 
 @pytest.mark.parametrize("reason", ["stale", "missing"])
 @pytest.mark.spec("ARBORA-FLEET-R027.11")
-def test_a_receipt_past_its_age_is_renewed_before_the_onboarding(reason: str) -> None:
+def test_a_receipt_past_its_age_is_renewed_before_the_onboarding(
+    reason: Literal["stale", "missing"],
+) -> None:
     order: list[str] = []
 
     async def compose() -> None:
