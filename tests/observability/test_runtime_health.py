@@ -189,3 +189,39 @@ def test_the_readiness_route_answers_within_its_wall_bound(
     body = reply.json()
     assert body["status"] == "not_ready"
     assert "collection" in body["failing"]
+
+
+@pytest.mark.parametrize("name", ["engine", "fleet_supervision", "kg_mirrors"])
+@pytest.mark.spec("ARBORA-HOST-R008.1007")
+def test_the_report_never_repeats_the_text_of_an_error(name, health):
+    """Every signed-in person reads it; an engine refusal names graphs and people."""
+    refusal = "usr:ann lacks Write access to graph 'person__ann__notes'"
+
+    def probe(_session):
+        raise PermissionError(refusal)
+
+    health.probes.bind(name, probe)
+    report = rh.collect_health(health)
+    check = _check(report, name)
+    assert (check["status"], check["reason"]) == (
+        "unhealthy",
+        "probe raised PermissionError",
+    )
+    assert "ann" not in str(report)
+
+
+@pytest.mark.spec("ARBORA-HOST-R008.1007")
+def test_a_refresh_in_the_background_keeps_the_text_to_itself(health, monkeypatch):
+    class Now:
+        """A thread that runs at once."""
+
+        def __init__(self, *, target, **_):
+            self.start = target
+
+    def compute():
+        raise PermissionError("graph 'person__ann__notes'")
+
+    monkeypatch.setattr(rh.threading, "Thread", Now)
+    cache = rh._FleetSupervisionCache(ttl_s=60.0, max_staleness_s=120.0)
+    cache._refresh_in_background(compute)
+    assert cache._result["reason"] == "background refresh raised PermissionError"

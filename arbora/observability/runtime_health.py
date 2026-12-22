@@ -177,6 +177,15 @@ def _unhealthy(
     return out
 
 
+def _raised(what: str, exc: BaseException) -> str:
+    """The reason of a check that raised: the kind of error only.
+
+    Every signed-in person may read the report, and the text of an engine refusal names
+    graphs and people. The log keeps the error under its own rule for secrets.
+    """
+    return f"{what} raised {type(exc).__name__}"
+
+
 def _not_configured(name: str, reason: str | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {"name": name, "status": "not_configured"}
     if reason:
@@ -471,7 +480,7 @@ class _FleetSupervisionCache:
                     )
                     result = _unhealthy(
                         "fleet_supervision",
-                        f"background refresh raised {type(exc).__name__}: {exc}",
+                        _raised("background refresh", exc),
                     )
             self._store(result)
 
@@ -702,7 +711,7 @@ def _finish_check(
         # healthy — any exception here becomes an explicit "unhealthy", never
         # a swallowed pass. (CONCEPT:MERISTEM-OS.observability.no-op-without-metrics)
         logger.warning("health probe %s raised", name, exc_info=exc)
-        result = _unhealthy(name, f"probe raised {type(exc).__name__}: {exc}")
+        result = _unhealthy(name, _raised("probe", exc))
     result.setdefault("name", name)
     result["latency_ms"] = round((time.monotonic() - started) * 1000.0, 1)
     return result
@@ -796,9 +805,7 @@ def collect_health(health: HealthState) -> HealthReport:
             checks=[
                 cast(
                     HealthCheck,
-                    _unhealthy(
-                        "config", f"AgentConfig() raised {type(exc).__name__}: {exc}"
-                    ),
+                    _unhealthy("config", _raised("AgentConfig()", exc)),
                 )
             ],
             generated_at=_now_iso(),
