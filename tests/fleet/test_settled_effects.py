@@ -1,0 +1,192 @@
+"""A pack that is not through may make a call stricter, never milder (ARBORA-FLEET-R101.37).
+
+The pass, the merged catalog and the gateway that decides about a call run together here;
+only the engine and the server are stand-ins.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from arbora.fleet import release_proof
+from arbora.fleet.catalog_sources import CombinedFleetSource
+from arbora.fleet.configured_fleet import ConfiguredView
+from arbora.fleet.server_registry import install_registry_view
+from arbora.fleet.settled_effects import hold_effects, settle_effects
+from tests.fleet.external_support import FakeEngine
+from tests.fleet.test_fleet_census_summary import _served
+from tests.fleet.test_fleet_import import _Onboarding, _run
+from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
+
+HINTS = {
+    "read": {"readOnlyHint": True, "destructiveHint": False},
+    "destructive": {"readOnlyHint": False, "destructiveHint": True},
+}
+
+
+@pytest.fixture(autouse=True)
+def _clean() -> Iterator[None]:
+    install_registry_view(None)
+    yield
+    install_registry_view(None)
+
+
+def _pack(**effects: str) -> Any:
+    """The engine catalog with the pack of ``one``, whose tools have these effects."""
+    tools = tuple(
+        SimpleNamespace(
+            entry=SimpleNamespace(
+                kind="tool",
+                server_name="one",
+                upstream_name=name,
+                summary=name,
+                tool_hints=HINTS[effect],
+            ),
+            content=SimpleNamespace(body=b'{"input_schema": {"type": "object"}}'),
+        )
+        for name, effect in effects.items()
+    )
+    server = SimpleNamespace(
+        component=SimpleNamespace(server_name="one"),
+        registration=object(),
+        content=SimpleNamespace(body=b"{}"),
+        provides=tools,
+    )
+    return SimpleNamespace(servers=(server,))
+
+
+class _Door:
+    """Arbora's door to the tools of ``one``, over what the engine holds now."""
+
+    def __init__(self, tmp_path: Any, pack: Any) -> None:
+        self.pack = pack
+        #: The server proved its release; the rows of its tools are in the engine.
+        self.evidence = _evidence()
+
+        async def verified() -> Any:
+            return self.pack
+
+        async def live() -> Any:
+            info: dict[str, Any] = {
+                "tools": [],
+                "tool_count": 1,
+                "tools_digest": "rows",
+            }
+            info |= {"error": None, release_proof.EVIDENCE: self.evidence}
+            return {"one": info}
+
+        async def sdk() -> Any:
+            return ()
+
+        source = CombinedFleetSource(verified=verified, live=live, sdk=sdk)
+        self._served = _served(tmp_path, source, registered=["one"])
+        caller = self._served.caller
+        caller.effective_scopes |= {"mcp:delegate"}
+        caller.session = object()
+
+    async def effect(self, tool: str = "wipe") -> str:
+        """What the gateway decides about a call of this tool."""
+        decided = await self._served.gateway.effect(
+            None, {"server": "one", "tool": tool}, self._served.caller
+        )
+        asks = decided.confirm.value != "none"
+        assert asks == (decided.effect.value == "destructive")
+        return decided.effect.value
+
+
+class _Pass(_Onboarding):
+    """A pass that holds and settles the effects at the steps of the real one."""
+
+    def __init__(self, door: _Door, pack: Any) -> None:
+        super().__init__()
+        self.door, self.next = door, pack
+
+    async def import_prepared(self, item: Any, *_with: Any) -> None:
+        hold_effects(item.name)
+        self.door.pack = self.next
+
+    async def finish(self, item: Any) -> None:
+        settle_effects(item.name)
+
+    async def once(self, *, refused: bool) -> None:
+        self.refused = {"one": "catalogs"} if refused else {}
+        await _run(self, [SimpleNamespace(name="one", url=ONE)])
+
+
+def _proven(tmp_path: Any) -> ConfiguredView:
+    view = _view(tmp_path, one=ONE)
+    view.replace(())
+    release_proof.keep_proof("one", _evidence())
+    return view
+
+
+@pytest.mark.parametrize(
+    ("before", "after"), [("read", "destructive"), ("destructive", "read")]
+)
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_a_changed_effect_counts_milder_only_once_the_pack_is_through(
+    tmp_path: Any, before: str, after: str
+) -> None:
+    _proven(tmp_path)
+    door = _Door(tmp_path, _pack(wipe=before))
+    first = _Pass(door, door.pack)
+    await first.once(refused=False)
+    assert await door.effect() == before
+
+    update = _Pass(door, _pack(wipe=after, new="read"))
+    await update.once(refused=True)  # the pack is in, its catalog is not
+    assert await door.effect() == "destructive"
+    assert await door.effect("new") == "destructive"  # only the new pack allows it
+    await update.once(refused=False)
+    assert await door.effect() == after
+    assert await door.effect("new") == "read"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_a_restart_does_not_loosen_what_waits_for_its_catalog(
+    tmp_path: Any,
+) -> None:
+    engine = FakeEngine()
+    registry = _registry(engine, _view(tmp_path, one=ONE))
+    registry.load()
+    release_proof.keep_proof("one", _evidence())
+    door = _Door(tmp_path, _pack(wipe="destructive"))
+    await _Pass(door, door.pack).once(refused=False)
+    assert await door.effect() == "destructive"
+    registry.remember_packs()
+    await _Pass(door, _pack(wipe="read")).once(refused=True)
+    assert await door.effect() == "destructive"
+    registry.remember_packs()
+
+    _registry(engine, _view(tmp_path, one=ONE)).load()  # a restart
+    release_proof.keep_proof("one", _evidence())
+    again = _Door(tmp_path, door.pack)
+    assert await again.effect() == "destructive"
+    settle_effects("one")
+    assert await again.effect() == "read"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
+    tmp_path: Any,
+) -> None:
+    """The proof of a changed release comes before its pack is imported and read."""
+    view = _proven(tmp_path)
+    door = _Door(tmp_path, _pack(wipe="read"))
+    settle_effects("one")
+    assert await door.effect() == "read"
+    row = {"name": "wipe", "annotations": HINTS["destructive"]}
+    changed = json.loads(_evidence("b"))
+    info = {"tools": [row], release_proof.EVIDENCE: json.dumps(changed)}
+    release_proof.note_live_effects("one", info)
+    door.evidence = info[release_proof.EVIDENCE]
+    release_proof.keep_proof("one", door.evidence)
+    assert await door.effect() == "destructive"
+    door.pack = _pack(wipe="destructive")
+    assert await door.effect() == "destructive"
+    assert not view.live_effects  # the pack says it itself now

@@ -40,6 +40,7 @@ from arbora.fleet.server_class import (
     tool_needs_approval,
 )
 from arbora.fleet.server_registry import ServerRegistration, registry_view
+from arbora.fleet.settled_effects import with_settled_effects
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -727,7 +728,9 @@ class CombinedFleetSource:
             merged, admitted, probe, held, self._probed
         )
         self.held = held
-        effects = self._known_effects(snapshot, merged, packs)
+        effects = with_settled_effects(
+            merged, self._known_effects(snapshot, merged, packs)
+        )
         self._marked = _mark_unproven(merged, probe, effects, self._marked)
         note_catalog(effects, map(operator.itemgetter(3), self._marked.values()))
         _merge_sdk_items(merged, sdk)

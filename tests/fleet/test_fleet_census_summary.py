@@ -66,6 +66,7 @@ def _served(tmp_path, source, *, registered, unadmitted=(), health=None):
         catalog=FleetCatalog([source], allowed),
         sessions=SessionLoads(),
         loadable=allowed,
+        callable_item=allowed,
         mount=never,
         notify=notify,
         invoke=never,
