@@ -491,6 +491,11 @@ async def test_a_server_taken_out_of_the_file_is_not_served_after_a_restart(
     with pytest.raises(RegistryRefused, match="SERVER_UNKNOWN"):
         registry.set_desired("gone", "enabled", actor="op")
 
+    swap, engine.compare_and_set_node = engine.compare_and_set_node, _refuse  # type: ignore[method-assign]
+    with pytest.raises(EngineConflict):
+        registry.set_desired("gone", "removed", actor="op")
+    assert removed_servers() == ("gone",)  # a write that failed ends nothing
+    engine.compare_and_set_node = swap  # type: ignore[method-assign]
     registry.set_desired("gone", "removed", actor="op")
     assert removed_servers() == ()
     assert "fleet-server:gone" in engine.nodes  # the record stays for history
@@ -546,6 +551,28 @@ def test_a_file_without_a_usable_entry_removes_nothing(
     assert policy_for("one").callable
     assert set(registry_faults()) == {"fleet_file"}
     assert removed_servers() == ()
+
+
+def _refuse(*_args: Any, **_kwargs: Any) -> bool:
+    raise EngineConflict("refused")
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+def test_a_record_whose_event_failed_is_the_base_of_the_next_write(tmp_path) -> None:
+    engine, view = FakeEngine(), _view(tmp_path, one=INSIDE)
+    registry = _registry(engine, view)
+    registry.load()
+    release_proof.keep_proof("one", "evidence")
+    view.pack_effects = {"one": {"read": "read"}}
+    event = registry._event
+    registry._event = _refuse  # type: ignore[method-assign, assignment]
+    registry.remember_packs()
+    registry._event = event  # type: ignore[method-assign]
+    view.pack_effects = {"one": {"read": "write"}}
+    registry.remember_packs()
+    assert release_proof.recorded_effects() == {"one": {"read": "write"}}
+    stored = registry.get("one")
+    assert stored is not None and stored.effects == {"read": "write"}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")

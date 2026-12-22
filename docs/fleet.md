@@ -46,7 +46,8 @@ on an empty store.
   `removed_from_configuration` until you use `fleet.server.remove`. To take it out
   without a restart, use `fleet.server.disable` or `fleet.server.remove`.
 - A file that is missing, unreadable or without a usable entry removes nothing. The
-  recorded servers stay, and `fleet.status` shows the fault `fleet_file`.
+  recorded servers stay, and `fleet.status` shows the fault `fleet_file`. To take out the
+  last server of the file, use `fleet.server.remove`.
 - Arbora records what an external server serves first. A tool that changes later is
   held until an operator approves it. The other tools stay callable.
 - A server that somebody adds at run time with `fleet.server.register`, and that is

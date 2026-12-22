@@ -12,7 +12,15 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+)
+from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -473,13 +481,12 @@ class ConfiguredRegistry(ServerRegistry):
         """Write one record; a failure keeps no other from its own, and is retried."""
         try:
             self._swap(current, seen, action)
+            self._view.put_seen(seen)  # stored, so the next write starts from it
             self._event(action, seen, action)
         except Exception:  # each record on its own
             logger.warning(
                 "%s: %s is not recorded", current.name, action, exc_info=True
             )
-        else:
-            self._view.put_seen(seen)
 
     def _props(self, registration: ServerRegistration, actor: str) -> dict[str, Any]:
         """The record; it says when the fleet file names the server."""
@@ -503,9 +510,19 @@ class ConfiguredRegistry(ServerRegistry):
         self, name: str, desired: Desired, *, actor: str
     ) -> ServerRegistration:
         """Record a person's decision; ``remove`` also ends the note of an old entry."""
-        if desired == "removed":
-            self._view.gone -= {name}
-        return super().set_desired(name, desired, actor=actor)
+        with self._note_ends(name, desired):
+            return super().set_desired(name, desired, actor=actor)
+
+    @contextmanager
+    def _note_ends(self, name: str, desired: Desired) -> Iterator[None]:
+        """End the note of a server that left the file, unless its record can not be written."""
+        ends = self._view.gone & {"removed": {name}}.get(desired, set())
+        self._view.gone -= ends
+        try:
+            yield
+        except Exception:
+            self._view.gone |= ends
+            raise
 
     def update(
         self, name: str, changes: Mapping[str, Any], *, actor: str
