@@ -500,7 +500,9 @@ def test_onboard_renews_the_servers_lease_when_the_pack_is_unchanged(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.16.1")
-def test_a_pack_of_an_older_engine_is_imported_again(eg: _Registry) -> None:
+def test_a_pack_of_an_older_engine_is_imported_again(
+    eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from medulla.client import EngineResponseError
 
     status, refused = eg._on_status, []
@@ -513,7 +515,7 @@ def test_a_pack_of_an_older_engine_is_imported_again(eg: _Registry) -> None:
             "PACK_RECORD_UNDECODABLE", "schema version 2, current 3: re-import the pack"
         )
 
-    eg._on_status = older_form  # type: ignore[method-assign]
+    monkeypatch.setattr(eg, "_on_status", older_form)
     report = _run_in_session(onboard_fleet(_onboarding(eg), (ALPHA,)))
     assert refused
     assert report.failed == {}
