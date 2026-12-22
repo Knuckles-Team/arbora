@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +12,17 @@ import pytest
 import yaml
 
 from arbora.core.settings import RuntimeConfig
-from arbora.mcp_server.composition import local_engine_config
+from arbora.mcp_server import composition
+from arbora.mcp_server.composition import (
+    EngineAttachments,
+    EngineRefusal,
+    LocalEngineConfig,
+    ensure_local_engine,
+    local_engine_config,
+)
 from tests.deployment.test_helm_daemon_sidecar import _deployment
 from tests.deployment.test_helm_extensions import _render
+from tests.fleet.external_support import free_port
 
 pytestmark = pytest.mark.spec("ARBORA-DEPLOY-R016.1")
 
@@ -94,3 +105,44 @@ def test_swarm_asks_for_life_only() -> None:
     text = (DEPLOY / "swarm/stack.yml").read_text()
     check = yaml.safe_load(text)["services"]["arbora"]["healthcheck"]["test"][-1]
     assert "/health'" in check and "/health/ready" not in check
+
+
+def _child(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
+    """Let arbora start ``code`` in place of an engine."""
+
+    def spawn(_endpoint: Any, _config: Any) -> subprocess.Popen[bytes]:
+        return subprocess.Popen([sys.executable, "-c", code])
+
+    monkeypatch.setattr(composition, "_spawn_engine", spawn)
+
+
+def _config(**limits: float) -> LocalEngineConfig:
+    return LocalEngineConfig(port=free_port(), **limits)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        ("import time; time.sleep(0.5); raise SystemExit(3)", 3),
+        ("import os, time; time.sleep(0.5); os.kill(os.getpid(), 9)", -9),
+    ],
+)
+def test_a_child_engine_that_dies_while_it_starts_is_noticed_at_once(
+    monkeypatch: pytest.MonkeyPatch, code: str, status: int
+) -> None:
+    _child(monkeypatch, code)
+    begun = time.monotonic()
+    with pytest.raises(EngineRefusal, match=f"exited with status {status} while"):
+        ensure_local_engine(_config(start_timeout_s=START_S), EngineAttachments())
+    assert time.monotonic() - begun < 60  # not the 90 minutes of the limit
+
+
+def test_a_child_engine_that_stops_slowly_keeps_the_first_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    slow = "import signal, time; signal.signal(15, lambda *_: None); time.sleep(4)"
+    _child(monkeypatch, slow + "; time.sleep(4)")
+    config = _config(start_timeout_s=2, stop_grace_s=0.5)
+    with pytest.raises(EngineRefusal, match="did not answer within 2 seconds"):
+        ensure_local_engine(config, EngineAttachments())
+    assert "is still stopping" in caplog.text
