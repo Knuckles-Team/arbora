@@ -153,8 +153,11 @@ async def _call_connector(
     if client is None:
         from fastmcp import Client
 
+        from arbora.fleet.launch_gate import admit_commands
+
         _require_unattended(_registered(policy, server), tool)
         mounted: Any = url or {"mcpServers": {server: _server_entry(server)}}
+        admit_commands(mounted, settings=config)
         # release-gate: covered by arbora.fleet_tool_call._gated_call
         client = Client(mounted, timeout=timeout)
     return await _gated_call(

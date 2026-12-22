@@ -18,7 +18,7 @@ from typing import Any
 from arbora.access.shipped_publications import bind_configured_servers
 from arbora.fleet.configured_fleet import (
     ConfiguredView,
-    configured_registrations,
+    configured_file,
     is_configured,
 )
 from arbora.fleet.server_registry import install_registry_view, registry_view
@@ -207,13 +207,13 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
 
     fault = ""
     try:
-        configured = configured_registrations(
+        configured, trusted = configured_file(
             mcp_config_path(), multiplexer.fleet.config.mcp_http_allowed_private_hosts
         )
     except (OSError, ValueError) as exc:
         logger.error("the fleet file is not readable: %s", exc, exc_info=True)
-        configured, fault = {}, type(exc).__name__
-    view = ConfiguredView(configured)
+        configured, trusted, fault = {}, False, type(exc).__name__
+    view = ConfiguredView(configured, trusted=trusted)
     if fault:
         view.faults["fleet_file"] = fault
     install_registry_view(view)

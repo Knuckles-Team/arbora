@@ -579,6 +579,9 @@ def mcp_server(
     host_context = build_host_context()
     boot_mark("host_context_built")
     validate_startup(startup_args, host_context.config)
+    from arbora.fleet.launch_gate import note_served
+
+    note_served(str(getattr(startup_args, "transport", "stdio")), host_context.config)
     _require_browser_identity_factory(
         host_context.config, browser_boundary_factory, invocation
     )

@@ -26,6 +26,7 @@ from arbora.fleet.child_resilience import (
     MCPError,
 )
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
+from tests.fleet.external_support import declare
 
 
 class GatedSession:
@@ -308,6 +309,7 @@ async def test_stdio_child_ignores_pool_size_and_keeps_one_pipe(tmp_path, monkey
     monkeypatch.setattr(_mod_child_transport, "stdio_client", fake_stdio)
     monkeypatch.setattr(_mod_child_transport, "ClientSession", FakeSessionCM)
 
+    declare({"stdio-child": {"command": "child", "args": []}})
     mux = multiplexer_from_fixture(tmp_path / "c.json")
     res = await mux._start_child(
         "stdio-child", {"command": "child", "args": [], "pool_size": 3}

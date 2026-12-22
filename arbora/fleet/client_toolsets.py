@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -111,12 +112,17 @@ def build_url_toolset(
         trust.cleanup()
 
 
-def load_config_toolsets(config_path: Path) -> list[Any]:
-    """The toolsets a client configuration file (``mcpServers``) declares."""
+def load_config_toolsets(config_path: Path, *, config: RuntimeConfig) -> list[Any]:
+    """The toolsets a client configuration file (``mcpServers``) declares.
+
+    A command in it starts only when a person approved exactly this command.
+    """
     from pydantic_ai.mcp import load_mcp_toolsets
 
+    from arbora.fleet.launch_gate import admit_commands
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
 
+    admit_commands(json.loads(Path(config_path).read_text("utf-8")), settings=config)
     return list(force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path))))
 
 
@@ -273,7 +279,10 @@ async def open_tool_client(
     A bare HTTP(S) URL carries arbora's outbound service credential only when
     the registry holds it as a connector or it is arbora's own door.
     """
+    from arbora.fleet.launch_gate import admit_commands
+
     policy = _target_policy(target)
+    admit_commands(target, settings=config)
     async with _client_for(target, policy, config, timeout) as client:
         yield _HostToolClient(client, _registered_name(policy))
 
@@ -284,7 +293,7 @@ def remote_toolset_provider(config: RuntimeConfig) -> Any:
 
     return RemoteToolsetProvider(
         build_url_toolset=functools.partial(build_url_toolset, config=config),
-        load_config_toolsets=load_config_toolsets,
+        load_config_toolsets=functools.partial(load_config_toolsets, config=config),
     )
 
 

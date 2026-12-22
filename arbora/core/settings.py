@@ -821,10 +821,10 @@ class ArboraConfig(BaseModel):
     mcp_jwt_issuer: str | None = Field(
         default=None, alias="FASTMCP_SERVER_AUTH_JWT_ISSUER", description=""
     )
-    mcp_stdio_prohibited: bool = Field(
-        default=False,
+    mcp_stdio_prohibited: bool | None = Field(
+        default=None,
         alias="MCP_STDIO_PROHIBITED",
-        description="Prohibit spawning stdio-transport MCP children in THIS process. Default permissive (False) so no other deployment's behavior changes. A stdio child is a subprocess spawned inside the calling process itself (not a network peer) -- a deployment that fans out across the whole MCP catalog (e.g....",
+        description="Prohibit spawning stdio-transport MCP children in THIS process. Unset, a process that serves a network transport with sign-in starts only the commands of installed connectors from the operator's fleet file, and every other process starts approved commands; ``false`` allows approved commands there too, ``true`` starts none. A stdio child is a subprocess spawned inside the calling process itself (not a network peer) -- a deployment that fans out across the whole MCP catalog (e.g....",
     )
     mcp_url: str | None = Field(default=None, alias="MCP_URL", description="")
     memento_raw_encryption_key_ref: str | None = Field(

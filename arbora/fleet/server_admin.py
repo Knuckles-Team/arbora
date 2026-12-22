@@ -20,6 +20,12 @@ from pydantic import ValidationError
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.configured_fleet import ConfiguredRegistry
+from arbora.fleet.launch_gate import (
+    endpoint_digest,
+    endpoint_text,
+    launch_detail,
+    needs_endpoint_approval,
+)
 from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -63,6 +69,25 @@ def admit_call(name: str, digest: str) -> dict[str, Any]:
         "op": "fleet.server.admit",
         "params": {"name": name, "definitions_digest": digest},
     }
+
+
+def approve_endpoint_call(registration: ServerRegistration) -> dict[str, Any]:
+    """The exact operation call that approves this endpoint, as a person reads it."""
+    return {
+        "op": "fleet.server.approve_endpoint",
+        "params": {
+            "name": registration.name,
+            "endpoint": endpoint_text(registration),
+            "endpoint_digest": endpoint_digest(registration),
+        },
+    }
+
+
+def endpoint_notice(registration: ServerRegistration) -> dict[str, Any]:
+    """The approval an endpoint still needs, or nothing."""
+    if not needs_endpoint_approval(registration):
+        return {}
+    return {"approve_endpoint": approve_endpoint_call(registration)}
 
 
 def definitions_digest(digests: Mapping[str, str]) -> str:
@@ -140,9 +165,10 @@ class ServerAdmin:
         """Read what a pending server serves now, so the operator sees its digest.
 
         The probe sends no arbora credential. An unreachable server is listed
-        without a digest and never fails the registration (rule 6).
+        without a digest and never fails the registration (rule 6). A server whose
+        endpoint needs a person's approval is recorded and not probed.
         """
-        if registration.kind != "pending" or registration.desired != "enabled":
+        if not _may_look_at(registration):
             return
         try:
             await self._mux.probe_server(registration.name, force=True)
@@ -169,6 +195,26 @@ class ServerAdmin:
         await self._apply(changed)
         return self._report(changed)
 
+    async def approve_endpoint(
+        self, caller: Any, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """A person approves exactly the command or endpoint they read, then it is probed."""
+        name = str(params["name"])
+        current = await self._write(self._registry.get, name)
+        if current is None:
+            raise RegistryRefused("SERVER_UNKNOWN", name)
+        if params.get("endpoint") != endpoint_text(current):
+            raise RegistryRefused("ENDPOINT_CHANGED", name)
+        approved = await self._write(
+            self._registry.approve_endpoint,
+            name,
+            str(params["endpoint_digest"]),
+            actor=_actor(caller),
+        )
+        await self._apply(approved)
+        await self._look_at(approved)
+        return self._report(approved)
+
     async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """Approve what the server serves now, and its effects, as an external server.
 
@@ -192,11 +238,7 @@ class ServerAdmin:
 
     async def _observe(self, name: str) -> tuple[Any, dict[str, str]]:
         """Probe a pending server now: what it serves and the digest of each definition."""
-        current = await self._write(self._registry.get, name)
-        if current is None:
-            raise RegistryRefused("SERVER_UNKNOWN", name)
-        if current.kind == "connector":
-            raise ServerClassConflict(name, "registered as a connector")
+        _check_observable(name, await self._write(self._registry.get, name))
         info = await self._mux.probe_server(name, force=True)
         if self._mux.transport.release_refusals.get(name) == ServerClassConflict.code:
             raise ServerClassConflict(name, "serves connector resources")
@@ -214,6 +256,8 @@ class ServerAdmin:
             "transport": registration.transport,
             "auth": registration.auth.kind,
             **stdio_notice(registration),
+            **launch_detail(registration),
+            **endpoint_notice(registration),
         }
         if registration.kind == "pending":
             info = self._mux._probe_cache.get(registration.name) or {}
@@ -225,6 +269,25 @@ class ServerAdmin:
             else:
                 report["admit"] = admit_call(registration.name, "<probe first>")
         return report
+
+
+def _may_look_at(registration: ServerRegistration) -> bool:
+    """Whether a new or changed server is probed without being asked."""
+    return (
+        registration.kind == "pending"
+        and registration.desired == "enabled"
+        and not needs_endpoint_approval(registration)
+    )
+
+
+def _check_observable(name: str, registration: ServerRegistration | None) -> None:
+    """Only a known external server with an approved endpoint is probed for admission."""
+    if registration is None:
+        raise RegistryRefused("SERVER_UNKNOWN", name)
+    if registration.kind == "connector":
+        raise ServerClassConflict(name, "registered as a connector")
+    if needs_endpoint_approval(registration):
+        raise RegistryRefused("ENDPOINT_NOT_APPROVED", name)
 
 
 def _check_effects(

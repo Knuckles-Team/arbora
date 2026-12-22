@@ -19,6 +19,7 @@ from arbora.fleet.onboarding_capture import FleetEndpoint
 from arbora.fleet.release_gate import install_release_gate
 from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
 from arbora.security.session import use_session
+from tests.fleet.external_support import declare
 from tests.fleet.test_fleet_onboarding import (
     _HEAD_CATALOG,
     ALPHA,
@@ -111,11 +112,13 @@ def gate(eg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:  # no
 
 
 async def _launch(mux: Any) -> Any:
+    declare({"fakeconn": {"command": "arbora", "args": []}})
     with use_session(_session()):
         return await mux._start_child("fakeconn", {"command": "arbora", "args": []})
 
 
 async def _open(mux: Any) -> None:
+    declare({"fakeconn": {"command": "arbora", "args": []}})
     async with contextlib.AsyncExitStack() as stack:
         with use_session(_session()):
             await mux.transport._open_one_session(

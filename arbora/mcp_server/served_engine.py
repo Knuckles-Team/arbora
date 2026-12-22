@@ -567,6 +567,21 @@ class ServedEngine:
             client = self.process_read_client(client.graph_name)
         return self._create(client, node_id, label, properties, key=uuid4().hex)
 
+    def protects_records(self, kind: str) -> bool:
+        """Whether the engine takes records of ``kind`` from its System identity only."""
+        from medulla.generated import send_by_id
+
+        client = self.process_read_client(self._session_client().graph_name)
+
+        async def run() -> Any:
+            return await send_by_id(
+                client, "Introspect", {"section": "build"}, client.graph_name
+            )
+
+        page = run_blocking(run)
+        rows = page.get("rows") if isinstance(page, Mapping) else None
+        return kind in ((rows[0].get("protected_kinds") if rows else None) or ())
+
     @staticmethod
     def _create(
         client: SessionRoutedClient,

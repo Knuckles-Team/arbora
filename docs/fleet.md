@@ -86,6 +86,36 @@ imports a connector package. Langfuse reads do not trigger a Arbora-owned
 knowledge-graph ingestion side effect: durable source ingestion belongs to
 scion-sdk and the medulla contract.
 
+## Servers that run as a local command
+
+An MCP server with the transport `stdio` runs as a process with the rights of
+Arbora. So Arbora starts only a command that somebody allowed:
+
+- **An entry of `mcp_config.json`.** The entry is the approval of exactly this
+  command with its arguments and environment. This holds while the file belongs to root
+  or to the account that runs Arbora, and nobody else can write it. Otherwise the
+  commands of the file do not start. Its remote servers still work. Correct the rights
+  and restart Arbora, for example with `chmod 600 mcp_config.json`.
+- **A server that came another way**, for example from an operation, the console, an
+  agent or a catalog. An administrator approves exactly this command in the console with
+  `fleet.server.approve_endpoint`. `fleet.servers` shows the text to check and
+  the call to use. Any change of the command, its arguments or its environment
+  needs a new approval. The engine must protect the server records, because a stored
+  approval proves nothing without that.
+
+Every program that runs with the account of Arbora can write the file too. Do not give an
+agent a shell or a file tool with this account outside a sandbox.
+
+An installation that serves people over the network with a sign-in starts only the
+commands of installed connectors that `mcp_config.json` names. Set
+`MCP_STDIO_PROHIBITED=false` to allow other commands there, such as `npx`, `uvx` or a
+shell. With `true`, no Arbora process starts a command. `fleet.servers` names the reason
+and says what to do.
+
+A pending remote server is probed without its declared credential and only on
+public addresses. It needs the same approval before Arbora uses a credential or
+a private address.
+
 ## Composition invariants
 
 The MCP composition owns `attach_fleet_loader`, installs the gateway
@@ -135,6 +165,7 @@ the scope `fleet:control`.
   `REGISTRATION_INVALID`. A pending server is called without its header, so a server
   that asks for the header even for its tool list cannot be approved in this version.
   arbora's own client secret, the engine secret and arbora's signing keys are never sent.
-- **Rights.** The scope `fleet:control` equals administrator rights. A server that is
-  registered with a command starts that command with the rights of arbora's own process.
-  Give the scope only to administrators.
+- **Rights.** Whoever holds the scope `fleet:control` decides which servers arbora
+  uses. A server that is registered with a command does not start before an
+  administrator approved the command with `fleet.server.approve_endpoint`, which needs
+  the scope `mcp:admin` too.

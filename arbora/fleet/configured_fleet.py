@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from arbora.fleet.mcp_catalog import parse_mcp_servers
+from arbora.fleet.operator_file import read_operator_file
 from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
@@ -46,6 +47,7 @@ from arbora.unique_records import create_record
 __all__ = [
     "ConfiguredRegistry",
     "ConfiguredView",
+    "configured_file",
     "configured_registrations",
     "is_configured",
 ]
@@ -136,23 +138,42 @@ def configured_registrations(
     path: Path | None, private_hosts: Collection[str] = ()
 ) -> dict[str, ServerRegistration]:
     """The registration of each usable entry of the fleet file, by name."""
+    return configured_file(path, private_hosts)[0]
+
+
+def configured_file(
+    path: Path | None, private_hosts: Collection[str] = ()
+) -> tuple[dict[str, ServerRegistration], bool]:
+    """The registrations of the fleet file, and whether only the operator writes it."""
     if path is None or not path.is_file():
-        return {}
+        return {}, False
+    content, trusted = read_operator_file(path)
     read = (
         _registration(str(name), entry, private_hosts)
-        for name, entry in parse_mcp_servers(path.read_bytes()).items()
+        for name, entry in parse_mcp_servers(content).items()
     )
     found = {item.name: item for item in read if item is not None}
     _log_kept_back(found)
-    return found
+    commands = sorted(n for n, item in found.items() if item.transport == "stdio")
+    if commands and not trusted:
+        logger.error(
+            "not started, because others than the operator can write %s: %s",
+            path,
+            ", ".join(commands),
+        )
+    return found, trusted
 
 
 class ConfiguredView(ServerRegistryView):
     """The registry view of a deployment: its fleet file under the engine's records."""
 
-    def __init__(self, configured: Mapping[str, ServerRegistration]) -> None:
+    def __init__(
+        self, configured: Mapping[str, ServerRegistration], *, trusted: bool = False
+    ) -> None:
         super().__init__()
         self.configured = dict(configured)
+        #: Whether only the operator writes the file, so that a command in it may start.
+        self.trusted = trusted
         #: Whether the engine's records were read; no server is contacted before.
         self.recorded = False
         self._proofs: dict[str, tuple[tuple[Any, ...], str]] = {}
@@ -305,7 +326,13 @@ class ConfiguredView(ServerRegistryView):
         desired = _desired(stored, named)
         if _admitted_outside(stored, named):
             return stored.model_copy(update={"desired": desired})
-        kept = {"desired": desired, "revision": stored.revision}
+        kept = {
+            "desired": desired,
+            "revision": stored.revision,
+            # It names the digest of what a person approved, so it holds for that only.
+            "endpoint_approved": stored.endpoint_approved,
+            "endpoint_approved_by": stored.endpoint_approved_by,
+        }
         return named.model_copy(update=kept | _kept_effects(stored, named))
 
 
@@ -411,13 +438,10 @@ class ConfiguredRegistry(ServerRegistry):
 
     def load(self) -> tuple[ServerRegistration, ...]:
         """Read every record with one query and refresh the view."""
-        rows = self._engine.query_cypher(
-            f"MATCH (n:{REGISTRATION_LABEL}) "
-            "RETURN n.id AS id, n.name AS name, n.body_json AS body"
-        )
+        self._read_protection()
         found: list[ServerRegistration] = []
         unreadable: list[str] = []
-        for row in rows or ():
+        for row in self._rows():
             try:
                 found.append(_decode(row["body"]))
             except (KeyError, TypeError, ValueError):

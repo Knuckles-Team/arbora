@@ -11,7 +11,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from arbora.fleet.catalog_sources import external_definitions
-from arbora.fleet.server_admin import admit_call, definitions_digest
+from arbora.fleet.launch_gate import launch_detail
+from arbora.fleet.server_admin import (
+    admit_call,
+    definitions_digest,
+    endpoint_notice,
+)
 from arbora.fleet.server_class import held_items, stdio_notice
 from arbora.fleet.server_registry import registry_view
 
@@ -58,6 +63,8 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
         **describe(registration, digests),
         **_refused_detail(registration),
         **stdio_notice(registration),
+        **launch_detail(registration),
+        **endpoint_notice(registration),
     }
 
 

@@ -28,6 +28,10 @@ __all__ = [
 ]
 
 
+#: The server operations with their own method; the others set the desired state.
+_OWN_METHOD = frozenset({"register", "update", "admit", "approve_endpoint"})
+
+
 class LateServerAdmin:
     """The served registration service, bound once the fleet onboarding composes it.
 
@@ -47,7 +51,7 @@ class LateServerAdmin:
                 "UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"}
             )
         try:
-            if action in ("register", "update", "admit"):
+            if action in _OWN_METHOD:
                 return await getattr(admin, action)(caller, params)
             desired = {"disable": "disabled", "enable": "enabled", "remove": "removed"}
             return await admin.set_desired(caller, params, desired[action])

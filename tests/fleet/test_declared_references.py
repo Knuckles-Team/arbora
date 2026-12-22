@@ -155,8 +155,9 @@ async def test_the_first_look_at_a_pending_server_carries_no_header(
     declare({"ext": _entry(url)})
     row = await admin.register(CALLER, _wanted(url))
     assert row["class"] == "pending"
-    assert app.requests, "the first look reached the server"
-    assert _keys(app) == {None}
+    # A server with a credential is not even looked at before a person approved it.
+    assert row["approve_endpoint"]["op"] == "fleet.server.approve_endpoint"
+    assert app.requests == []
 
 
 @pytest.mark.asyncio
@@ -198,7 +199,7 @@ async def test_a_stored_entry_from_before_the_rule_sends_no_secret(
     registry._view.put(stored)
     await admin._apply(stored)
     info = await admin._mux.probe_server("ext", force=True)
-    assert bool(info["error"]) is (kind != "pending")
+    assert info["error"]
     if kind == "external":
         with pytest.raises(Exception, match="SERVER_REFERENCE_UNDECLARED"):
             await _call()

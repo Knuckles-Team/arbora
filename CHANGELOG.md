@@ -20,6 +20,9 @@
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 - Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
 - A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
+- **A command of an MCP server needs an approval, and an entry of your `mcp_config.json` is one.** Arbora starts a command that this file names without a further step, if the file belongs to root or to the account that runs arbora and nobody else can write it. If others can write the file, its commands do not start until you correct its rights; its remote servers go on. A command that came any other way starts only after an administrator approved exactly this command with `fleet.server.approve_endpoint` in the console, and the engine must protect the server records (medulla 3.3.6 or later). `fleet.servers` shows each server that waits, with the call to use.
+- **Action needed: an installation that serves people over the network with a sign-in starts only the commands of installed connectors from `mcp_config.json`.** Set `MCP_STDIO_PROHIBITED=false` to allow other commands there, such as `npx`, `uvx` or a shell.
+- A pending remote server is probed without its declared credential and only on public addresses until a person approved its endpoint.
 
 ### Fixed
 
