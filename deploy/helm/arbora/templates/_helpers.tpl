@@ -150,3 +150,24 @@ envFrom:
 {{ toYaml . }}
 {{- end }}
 {{- end }}
+
+{{/* The service account of one connector that has an identity (ARBORA-FLEET-R103.3). */}}
+{{- define "arbora.connectorAccountName" -}}
+{{- printf "%s-%s" (include "arbora.fullname" .root) .item.name -}}
+{{- end -}}
+
+{{/* The connector identities arbora accepts at the redemption of an approval. */}}
+{{- define "arbora.connectorIdentities" -}}
+{{- $root := . -}}
+{{- $approvals := .Values.connectorApprovals -}}
+{{- $entries := list -}}
+{{- range $item := .Values.connectors -}}
+{{- if $item.package -}}
+{{- $account := include "arbora.connectorAccountName" (dict "root" $root "item" $item) -}}
+{{- $address := printf "http://%s:%v/mcp" $account $item.port -}}
+{{- $entries = append $entries (dict "issuer" $approvals.issuer "subject" (printf "system:serviceaccount:%s:%s" $root.Release.Namespace $account) "tenant" $approvals.tenant "connector" $item.name "package" $item.package "url" (default $address $item.url)) -}}
+{{- end -}}
+{{- end -}}
+{{- $issuer := dict "issuer" $approvals.issuer "jwks_uri" $approvals.jwksUri "audience" $approvals.audience "jwks_token_file" "/var/run/arbora-issuer/token" "ca_file" "/var/run/arbora-issuer/ca.crt" -}}
+{{- dict "issuers" (list $issuer) "connectors" $entries | toPrettyJson -}}
+{{- end -}}

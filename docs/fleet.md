@@ -57,3 +57,19 @@ The Medulla-backed catalog reader and durable resource/template reconciliation a
 explicit capability gates. Without their generated engine contracts, the
 affected refresh path returns a typed failure and does not fall back to a
 static catalog or process-local durability. See [Capability status](status.md).
+
+## Approvals that a connector checks
+
+A call of a destructive tool needs the approval of a person. arbora uses the approval up
+before the call leaves. The connector then checks it once more:
+
+1. arbora sends a proof with the call. The proof is bound to the plan, the connector, the
+   tool, the arguments and the caller.
+2. The connector posts the proof to `/ops/approvals.redeem`, with the token of its own
+   workload.
+3. arbora answers once, with the approver and the person. A second redemption, an unknown
+   proof and a proof of another connector get the same refusal.
+
+A proof ends with its call, and a restart of arbora voids every open proof. The chart gives
+each connector its identity with `connectorApprovals`; see `values.yaml`. A connector
+without an identity gets only the reference of the used up approval.

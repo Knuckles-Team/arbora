@@ -114,6 +114,10 @@ spec:
             {{- if and $engineTls (not $sidecar) }}
             - {name: engine-tls, mountPath: /etc/arbora/engine-tls, readOnly: true}
             {{- end }}
+            {{- if .Values.connectorApprovals.enabled }}
+            - {name: connector-identities, mountPath: /etc/arbora/connector-identities, readOnly: true}
+            - {name: issuer-access, mountPath: /var/run/arbora-issuer, readOnly: true}
+            {{- end }}
             {{- with .Values.arbora.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -134,6 +138,18 @@ spec:
         - name: engine-tls
           secret:
             secretName: {{ .Values.engine.tls.secretName }}
+        {{- end }}
+        {{- if .Values.connectorApprovals.enabled }}
+        - name: connector-identities
+          configMap:
+            name: {{ include "arbora.fullname" . }}-connector-identities
+        - name: issuer-access
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
         {{- end }}
         {{- with .Values.arbora.extraVolumes }}
         {{- toYaml . | nindent 8 }}

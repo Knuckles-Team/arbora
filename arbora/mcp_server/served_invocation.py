@@ -921,6 +921,11 @@ def compose_served_invocation(
     async def service_client() -> Any:
         return await pool.connected_client(connect_context(session().tenant), graph)
 
+    from arbora.mcp_server.approval_proofs import with_approval_proofs
+
+    bindings, late_approvals = with_approval_proofs(
+        bindings, config, PoolLeases(service_client)
+    )
     service_claims = build_service_claims(
         lambda: session().actor,
         audience=str(minted.audience),
@@ -1026,7 +1031,12 @@ def compose_served_invocation(
         admission_sources=_admission_sources(bindings),
         **changes,
     )
-    _bind_late_doors(services, step_invoke, (bindings or {}).get("finance_paper_door"))
+    _bind_late_doors(
+        services,
+        step_invoke,
+        (bindings or {}).get("finance_paper_door"),
+        late_approvals,
+    )
     from arbora.a2a.chain_composition import compose_approval_chain
     from arbora.a2a.engine_decide import build_ask_decide
     from arbora.api.invoke.eg_audit import EgAuditAdapter

@@ -304,6 +304,86 @@
       "items": {
         "$ref": "#/$defs/extension"
       }
+    },
+    "connectorApprovals": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^(|https://[^\\s]+)$"
+        },
+        "tenant": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "jwksUri": {
+          "type": "string",
+          "pattern": "^(|https://[^\\s]+)$"
+        },
+        "audience": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dispatcher": {
+          "type": "string"
+        },
+        "dispatcherIssuer": {
+          "type": "string"
+        },
+        "dispatcherTenant": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "then": {
+        "properties": {
+          "url": {
+            "minLength": 1
+          },
+          "tenant": {
+            "minLength": 1
+          },
+          "issuer": {
+            "minLength": 1
+          },
+          "jwksUri": {
+            "minLength": 1
+          },
+          "dispatcher": {
+            "minLength": 1
+          },
+          "dispatcherIssuer": {
+            "minLength": 1
+          },
+          "dispatcherTenant": {
+            "minLength": 1
+          }
+        },
+        "required": [
+          "url",
+          "tenant",
+          "issuer",
+          "jwksUri",
+          "dispatcher",
+          "dispatcherIssuer",
+          "dispatcherTenant"
+        ]
+      }
     }
   },
   "$defs": {
@@ -761,6 +841,14 @@
         },
         "resources": {
           "type": "object"
+        },
+        "package": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^(|https?://[^\\s]+)$"
         }
       },
       "additionalProperties": false
