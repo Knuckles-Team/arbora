@@ -1,0 +1,208 @@
+"""In the mode without sign-in only the secret or arbora's own page is the person."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import time
+
+import pytest
+
+from arbora.security import anonymous, local_exchange
+from arbora.security.local_access import (
+    CODE_TTL_S,
+    LocalAccess,
+    LocalSecretRequired,
+    issue_code,
+)
+
+pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+
+PORT = 8000
+HOST = "127.0.0.1:8000"
+ORIGIN = "http://127.0.0.1:8000"
+
+
+@pytest.fixture
+def access(monkeypatch, tmp_path):
+    holder = LocalAccess(PORT, tmp_path / "access")
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    monkeypatch.setattr(anonymous, "_ACCESS", holder)
+    return holder
+
+
+def _scope(method="POST", path="/mcp", **headers):
+    pairs = {"host": HOST} | {k.replace("_", "-"): v for k, v in headers.items()}
+    return {
+        "type": "http",
+        "scheme": "http",
+        "method": method,
+        "path": path,
+        "client": ("127.0.0.1", 50000),
+        "headers": [(k.encode(), v.encode()) for k, v in pairs.items()],
+    }
+
+
+def _bearer(holder):
+    return f"Bearer {holder.secret_path.read_text()}"
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"authorization": "Bearer wrong"}, {"x_arbora_page_session": "no"}]
+)
+def test_a_loopback_address_alone_is_nobody(access, headers):
+    scope = _scope(**headers)
+    scope[anonymous.ADMISSION_KEY] = "page"
+
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(scope)
+
+    assert anonymous.ADMISSION_KEY not in scope
+
+
+def test_the_secret_admits_and_says_how(access):
+    scope = _scope(authorization=_bearer(access))
+    scope[anonymous.ADMISSION_KEY] = "page"
+
+    assert anonymous.validate_request(scope) == "secret"
+    assert scope[anonymous.ADMISSION_KEY] == "secret"
+
+
+def test_liveness_needs_no_secret(access):
+    for path in ("/health", "/health/ready"):
+        assert anonymous.validate_request(_scope("GET", path)) == "open"
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(_scope("GET", "/health/subsystems"))
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(_scope("POST", "/health"))
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"origin": "http://127.0.0.1:9999"},
+        {"origin": "null"},
+        {"sec_fetch_site": "cross-site"},
+        {"sec_fetch_site": "same-site"},
+        {"host": "evil.example"},
+    ],
+)
+def test_another_site_is_refused_even_with_the_secret(access, headers):
+    with pytest.raises(PermissionError) as refused:
+        anonymous.validate_request(_scope(authorization=_bearer(access), **headers))
+
+    assert not isinstance(refused.value, LocalSecretRequired)
+
+
+def test_a_code_works_once_and_only_for_a_while(access, tmp_path):
+    code = issue_code(PORT, tmp_path / "access")
+    session = access.redeem(code)
+    scope = _scope(origin=ORIGIN, x_arbora_page_session=session)
+
+    assert anonymous.validate_request(scope) == "page"
+    with pytest.raises(LocalSecretRequired):
+        access.redeem(code)
+
+    late = issue_code(PORT, tmp_path / "access")
+    for entry in (tmp_path / "access" / f"codes-{PORT}").iterdir():
+        past = time.time() - CODE_TTL_S - 1
+        os.utime(entry, (past, past))
+    with pytest.raises(LocalSecretRequired, match="expired"):
+        access.redeem(late)
+
+
+def test_only_a_few_unused_codes_exist(access, tmp_path):
+    for _ in range(6):
+        issue_code(PORT, tmp_path / "access")
+
+    assert len(list((tmp_path / "access" / f"codes-{PORT}").iterdir())) == 3
+
+
+async def _exchange(headers, body):
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": body}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = _scope(path=anonymous.EXCHANGE_PATH, **headers)
+    assert await local_exchange.answer_exchange(scope, receive, send)
+    return sent[0]["status"], json.loads(sent[1]["body"])
+
+
+async def test_the_page_exchanges_its_code(access, tmp_path):
+    body = json.dumps({"code": issue_code(PORT, tmp_path / "access")}).encode()
+
+    assert (await _exchange({}, body))[0] == 403
+    status, answer = await _exchange({"origin": ORIGIN}, body)
+    assert (
+        status == 200
+        and access.admit({"x-arbora-page-session": answer["session"]}) == "page"
+    )
+    status, answer = await _exchange({"origin": ORIGIN}, body)
+    assert (status, answer["code"]) == (401, "LOCAL_SECRET_REQUIRED")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX")
+def test_the_secret_is_private_and_each_instance_keeps_its_own(tmp_path):
+    first = LocalAccess(PORT, tmp_path / "access")
+    second = LocalAccess(PORT + 1, tmp_path / "access")
+
+    assert stat.S_IMODE(first.secret_path.stat().st_mode) == 0o600
+    first.remove()
+    assert second.secret_path.is_file() and not first.secret_path.exists()
+
+    wide = tmp_path / "wide"
+    wide.mkdir(mode=0o755)
+    wide.chmod(0o755)
+    with pytest.raises(PermissionError, match="0700"):
+        LocalAccess(PORT, wide)
+
+
+def test_the_local_person_holds_every_scope(access):
+    from arbora.security.scope_registry import scope_classes
+
+    session = anonymous.session()
+
+    assert session.scopes == frozenset(scope_classes())
+    assert session.actor.authenticated is False
+    anonymous.validate_session(session)
+
+
+@pytest.fixture
+def wide(access, monkeypatch):
+    from argparse import Namespace
+
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
+    monkeypatch.setenv(anonymous.HOSTS_KEY, "localhost:8000")
+    anonymous._validate_transport(Namespace(host="0.0.0.0", auth_type="none"))
+    return access
+
+
+def test_a_wide_bind_still_asks_every_caller_for_the_secret(wide):
+    def bridge(**headers):
+        scope = _scope(host="localhost:8000", **headers)
+        return scope | {"client": ("172.20.0.3", 4000)}
+
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(bridge())
+    assert anonymous.validate_request(bridge(authorization=_bearer(wide))) == "secret"
+    with pytest.raises(PermissionError, match="not listed"):
+        anonymous.validate_request(_scope(authorization=_bearer(wide)))
+
+
+@pytest.mark.parametrize(
+    ("hosts", "profile"), [("", ""), ("*", ""), ("localhost:8000", "prod")]
+)
+def test_a_wide_bind_needs_a_host_list_outside_production(monkeypatch, hosts, profile):
+    from argparse import Namespace
+
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
+    monkeypatch.setenv(anonymous.HOSTS_KEY, hosts)
+    monkeypatch.setenv("APP_PROFILE", profile)
+
+    with pytest.raises(ValueError, match=anonymous.HOSTS_KEY):
+        anonymous._validate_transport(Namespace(host="0.0.0.0", auth_type="none"))

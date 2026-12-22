@@ -127,7 +127,7 @@ async def test_http_mcp_discovery_and_invoke_policy_parity(local_mode, denied):
         client=("127.0.0.1", 1234),
     )
     async with httpx.AsyncClient(
-        transport=transport, base_url="http://127.0.0.1"
+        transport=transport, base_url="http://127.0.0.1", headers=local_mode
     ) as client:
         registry = await client.get("/api/v1/registry")
         assert registry.status_code == 200

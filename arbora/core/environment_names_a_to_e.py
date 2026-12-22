@@ -152,6 +152,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_AUTH_NONE_HOSTS",
+        "string",
+        None,
+        "ARBORA-IDENTITY-R004",
+        ("arbora.security.anonymous",),
+        False,
+    ),
+    (
         "ARBORA_BACKUP_PRINCIPAL",
         "string",
         None,

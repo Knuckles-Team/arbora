@@ -53,6 +53,14 @@ def _run_tools(argv: list[str]) -> None:
         raise SystemExit(tools_main(argv[2:]))
 
 
+def _run_open(argv: list[str]) -> None:
+    """``arbora open`` prints a one-time address for the local page."""
+    if argv[1:2] == ["open"]:
+        from arbora.security.local_open import main as open_main
+
+        raise SystemExit(open_main(argv[2:]))
+
+
 def main() -> None:
     """Process composition root: inject concrete browser identity exactly once."""
     import sys
@@ -108,6 +116,7 @@ def main() -> None:
 
         raise SystemExit(skills_export_main(sys.argv[3:]))
     _run_tools(sys.argv)
+    _run_open(sys.argv)
     if sys.argv[1:3] == ["deploy", "render"]:
         from arbora.deployment.cli import main as deployment_main
 

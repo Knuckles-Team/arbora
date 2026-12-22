@@ -1350,6 +1350,40 @@ class ActorIdentityMiddleware:
             reset_session(session_token)
             reset_actor(ctx_token)
 
+    async def _serve_local(self, scope: Any, receive: Any, send: Any) -> None:
+        """The mode without sign-in: the local person, or a refusal."""
+        from arbora.security.anonymous import session as anonymous_session
+        from arbora.security.anonymous import validate_request
+        from arbora.security.local_access import LocalSecretRequired
+        from arbora.security.local_exchange import answer_exchange
+
+        if await answer_exchange(scope, receive, send):
+            return
+        try:
+            validate_request(scope)
+            local_session = anonymous_session()
+        except LocalSecretRequired as exc:
+            await _send_json(send, 401, {"error": str(exc), "code": exc.code})
+            return
+        except (PermissionError, ValueError, UnicodeError):
+            await _send_json(send, 403, {"error": "Anonymous local request refused"})
+            return
+
+        async def anonymous_send(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                kept = [
+                    (key, value)
+                    for key, value in message.get("headers", ())
+                    if key.lower() != b"x-arbora-auth-mode"
+                ]
+                headers = [*kept, (b"x-arbora-auth-mode", b"none")]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self._dispatch_authenticated(
+            scope, receive, anonymous_send, local_session.actor, local_session
+        )
+
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
@@ -1359,39 +1393,12 @@ class ActorIdentityMiddleware:
 
         config = security_settings(self._keys.config)
 
-        from arbora.security.anonymous import enabled, validate_request
-        from arbora.security.anonymous import session as anonymous_session
+        from arbora.security.anonymous import enabled
 
         from .auth import parse_bearer_authorization
 
         if enabled():
-            try:
-                validate_request(scope)
-                local_session = anonymous_session()
-            except (PermissionError, ValueError, UnicodeError):
-                await _send_json(
-                    send, 403, {"error": "Anonymous local request refused"}
-                )
-                return
-
-            async def anonymous_send(message: Any) -> None:
-                if message.get("type") == "http.response.start":
-                    message = {
-                        **message,
-                        "headers": [
-                            *(
-                                (key, value)
-                                for key, value in message.get("headers", ())
-                                if key.lower() != b"x-arbora-auth-mode"
-                            ),
-                            (b"x-arbora-auth-mode", b"none"),
-                        ],
-                    }
-                await send(message)
-
-            await self._dispatch_authenticated(
-                scope, receive, anonymous_send, local_session.actor, local_session
-            )
+            await self._serve_local(scope, receive, send)
             return
 
         path = scope.get("path", "")

@@ -62,7 +62,6 @@ checkpoints on its own; do this by hand only to pause on purpose.
 | `AUTH_REQUIRED` in a hook | Run `arbora plugin login --harness <harness>` once, finish the browser sign-in. |
 | `SCOPE_REQUIRED`, `SUBJECT_ACCESS_DENIED` | The person lacks the grant; say so, do not retry another way. |
 | A preview came back, nothing ran | Resubmit the identical call with `plan_ref` and `execute=true` before it expires. |
-| `INTERNAL` with `unmapped_code` `ANONYMOUS_EFFECT_NOT_ADMITTED` | The door runs without sign-in and admits no effect that runs a model; sign in, then retry. |
 | `UNAVAILABLE` | A dependency is down; report it, do not invent a result. |
 
 Install: `arbora plugin install --harness claude-code` (also `opencode`,
