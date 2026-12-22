@@ -13,7 +13,7 @@ from test_invoke_contract import caller, operation, run, setup_services
 
 from arbora.api.errors import to_envelope
 from arbora.api.invoke import FleetCallDecision, OpError, OpResult, invoke
-from arbora.api.invoke.eg_audit import EgAuditAdapter
+from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
 from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.plan import bind_plan
 from arbora.api.policy.eunomia import PolicyGate
@@ -492,7 +492,10 @@ def test_eg_audit_uses_actual_keyword_and_links_receipt(monkeypatch):
     receipts = []
     override = {}
 
-    async def append(*, op, surface, params_sha256, status, request_id, audit_class):
+    async def append(
+        *, op, surface, params_sha256, status, request_id, audit_class, evidence
+    ):
+        assert evidence["actor"] == "person:one"
         receipts.append((status, audit_class))
         return {
             "graph": "tenant:one",
@@ -506,7 +509,7 @@ def test_eg_audit_uses_actual_keyword_and_links_receipt(monkeypatch):
 
     @contextmanager
     def context(claims):
-        assert claims["principal"] == "person:one"
+        assert claims["principal"] == "svc:arbora"
         yield
 
     async def client(tenant):
@@ -514,7 +517,9 @@ def test_eg_audit_uses_actual_keyword_and_links_receipt(monkeypatch):
             admin=SimpleNamespace(audit_append=append), use_verified_context=context
         )
 
-    adapter = EgAuditAdapter(client)
+    adapter = EgAuditAdapter(
+        ProcessAudit(client, lambda tenant: {"principal": "svc:arbora"})
+    )
     event = {
         "tenant": "tenant:one",
         "principal": "person:one",

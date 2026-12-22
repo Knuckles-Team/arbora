@@ -16,6 +16,7 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.api.invoke.eg_audit import ProcessAudit, actor_facts
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.registry import OpSpec, Verb
@@ -48,29 +49,31 @@ class EngineOperatorAudit:
     """The ``operator_audit`` port over the engine's operator-only audit chain.
 
     The write is an ``AuditAppend`` of class ``operator`` holding the request id and
-    the withheld count; the read is ``AuditList`` on the operator chain by request id
-    (scope ``audit:operator``). Both go as the verified caller, so the engine's ``audit:operator`` scope check
+    the withheld count. The process writes it, as every audit entry, and it names the
+    caller (ARBORA-OPS-R036.1). The read is ``AuditList`` on the operator chain by request
+    id; it goes as the verified caller, so the engine's ``audit:operator`` scope check
     decides who may read. Arbora keeps no copy.
     """
+
+    def __init__(self, process: ProcessAudit) -> None:
+        self._process = process
 
     async def record_withheld(
         self, context: Any, *, withheld: int, request_id: str
     ) -> None:
-        from arbora.api.ops.engine_calls import engine_send
-
-        await engine_send(
-            context,
-            "AuditAppend",
-            {
-                "audit_class": "operator",
-                "op": "query.projections",
-                "surface": context.surface or "http",
-                "params_sha256": hashlib.sha256(request_id.encode()).hexdigest(),
-                "request_id": request_id,
-                "status": "ok",
-                "evidence": {"withheld_count": str(int(withheld))},
-            },
-        )
+        async with self._process.client(context.caller.tenant) as client:
+            await client.admin.audit_append(
+                audit_class="operator",
+                op="query.projections",
+                surface=context.surface or "http",
+                params_sha256=hashlib.sha256(request_id.encode()).hexdigest(),
+                request_id=request_id,
+                status="ok",
+                evidence={
+                    "withheld_count": str(int(withheld)),
+                    **actor_facts(context.caller),
+                },
+            )
 
     async def read(self, context: Any, *, request_id: str) -> Mapping[str, Any] | None:
         from arbora.api.ops.engine_calls import engine_send

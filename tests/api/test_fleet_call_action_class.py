@@ -93,9 +93,7 @@ def test_every_audit_event_names_the_called_tool() -> None:
     sent = EgAuditAdapter._evidence(
         {"action_class": TRUSTED, "standing_authorization": "monitoring", "op": "x"}
     )
-    assert sent == {
-        "evidence": {"action_class": TRUSTED, "standing_authorization": "monitoring"}
-    }
+    assert sent == {"action_class": TRUSTED, "standing_authorization": "monitoring"}
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.3")
@@ -113,7 +111,7 @@ def test_the_audit_outcome_carries_the_evidence_of_its_reservation(
     expected = {"action_class": TRUSTED if trusted else OTHER}
     if not trusted:
         expected["standing_authorization"] = "monitoring"
-    assert reserved == outcome == {"evidence": expected}
+    assert reserved == outcome == expected
 
 
 @pytest.mark.parametrize(

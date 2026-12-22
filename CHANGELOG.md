@@ -54,6 +54,10 @@
 - The check that a server configuration holds secrets only as references also covers lists.
 - An unexpected fault of an A2A request answers with the code `INTERNAL` and a reference (`data.request_id`) that the log holds too. It was a bare HTTP 500 before. A stream ends with the same error in its last frame.
 - The engine tools for a shortest path and for community detection answer with fields again. With medulla 3.3.6 the answer was one line of text.
+- People without administrator rights can change things again: writes, connector calls and agent runs were refused with "audit reservation unavailable", because arbora wrote the audit entry with the right of the caller. Arbora now writes each entry itself, and the entry names the person, the client, the agent and the run.
+- Ending somebody's session and sending an inbox message answer with success again and leave an audit entry that names the affected person and session. Both took effect, answered with an error and left no such entry.
+- The audit entry of a run that has not failed has the status `ok`. It had `error`.
+- People can start a named agent: arbora asked the engine for the route with the identity of the person and then refused the answer.
 
 ### Security
 

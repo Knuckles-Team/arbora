@@ -378,6 +378,8 @@ class ActorContext:
     # ``actor_type`` is provenance only and proves neither.
     delegated: bool = False
     verified_service: bool = False
+    # The OAuth client that the verified bearer names; recorded, never an access gate.
+    client: str = ""
     credential_lease: CredentialLease | None = field(
         default=None,
         compare=False,

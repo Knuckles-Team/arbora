@@ -27,7 +27,9 @@ def test_authorized_delivery_and_zero_enqueue_on_refusal(
     ada = context(caller("person:ada"))
     send = {"recipient_session_id": "a2", "body": "hello"}
     asyncio.run(messaging.handle_inbox_send(ada, send, _op("messaging.inbox.send")))
-    assert len(ada.events) == 1 and ada.events[0]["sender"] == "person:ada"
+    [entry] = ada.events
+    assert (entry["principal"], entry["subject"]) == ("person:ada", "person:ada")
+    assert entry["subject_session"] == "a2"
     read = asyncio.run(
         messaging.handle_inbox_read(
             ada, {"session_id": "a2"}, _op("messaging.inbox.read")

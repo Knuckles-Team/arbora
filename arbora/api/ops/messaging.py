@@ -25,6 +25,7 @@ import msgpack
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.domain.fleet.fleet_tool_call import call_capability
+from arbora.api.invoke.audit import recorded_effect
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import AuditClass, Composite, Effect, HttpShape, OpSpec, Verb
@@ -270,12 +271,6 @@ async def _session_props(context: Any, session_id: str) -> Mapping[str, Any] | N
     return None
 
 
-async def _audit_inbox(context: Any, event: Mapping[str, str]) -> None:
-    services = context.operation_services
-    if services is not None:
-        await services.audit_write(dict(event), AuditClass.EVENT, context.caller)
-
-
 async def handle_inbox_send(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -295,32 +290,25 @@ async def handle_inbox_send(
     if not own and "identity:admin" not in caller.effective_scopes:
         raise OperationRefused("INBOX_SEND_DENIED")
     stream = _inbox_topic(str(caller.tenant), params["recipient_session_id"])
-    await engine_send(context, "StreamDeclare", {"stream": stream}, idempotent=True)
-    offset = await engine_send(
-        context,
-        "StreamPublish",
-        {
-            "stream": stream,
-            "payload": msgpack.packb(
-                {"sender": str(caller.principal), "body": params["body"]}
-            ),
-            "now_ms": _now_ms(context),
-        },
-        idempotent=True,
-    )
-    delivery = {"offset": offset}
-    await _audit_inbox(
-        context,
-        {
-            "op": "messaging.inbox.send",
-            "sender": str(caller.principal),
-            "recipient": str(recipient.get("principal")),
-            "recipient_session_id": params["recipient_session_id"],
-            "delivery_id": str(delivery.get("offset", delivery.get("id", ""))),
-            "tenant": str(caller.tenant),
-        },
-    )
-    return {"value": delivery}
+    touched = {
+        "subject": str(recipient.get("principal")),
+        "subject_session": params["recipient_session_id"],
+    }
+    async with recorded_effect(context, op.id, params, touched):
+        await engine_send(context, "StreamDeclare", {"stream": stream}, idempotent=True)
+        offset = await engine_send(
+            context,
+            "StreamPublish",
+            {
+                "stream": stream,
+                "payload": msgpack.packb(
+                    {"sender": str(caller.principal), "body": params["body"]}
+                ),
+                "now_ms": _now_ms(context),
+            },
+            idempotent=True,
+        )
+    return {"value": {"offset": offset}}
 
 
 async def handle_inbox_read(

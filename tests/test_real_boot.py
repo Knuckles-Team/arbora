@@ -1885,7 +1885,9 @@ async def _check_foreign_native_mcp(
             _assert_native_read_refusal(result)
 
 
-def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
+def _post_op_keyed(
+    stack: dict[str, Any], op_id: str, params: dict[str, Any], **headers: str
+) -> Any:
     """One write of a cold engine: preview, confirm with the plan, execute once.
 
     A fresh engine has no clean outcome of the action class, so its autonomy
@@ -1909,6 +1911,7 @@ def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) ->
             **auth,
             "Idempotency-Key": f"boot-{uuid.uuid4().hex[:12]}",
             "Arbora-Plan-Ref": plan_ref,
+            **headers,
         },
         timeout=120,
     )

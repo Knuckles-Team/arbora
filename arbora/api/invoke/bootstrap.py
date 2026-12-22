@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any, Protocol
 
-from arbora.api.invoke.eg_audit import EgAuditAdapter
+from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
 from arbora.api.invoke.executor import (
     BoundOperationRuntime,
     ClientFactory,
@@ -356,7 +356,7 @@ def build_invoke_services(
     runtime: BoundOperationRuntime,
     plans: EgPlanStore,
     policy_gate: PolicyGate,
-    audit_client_factory: ClientFactory,
+    process_audit: ProcessAudit,
     config: RuntimeConfig,
     gate_send: Any = None,
     admission_sources: tuple[Any, Any] = (None, None),
@@ -364,13 +364,11 @@ def build_invoke_services(
 ) -> InvokeServices:
     """Wire the real EG audit adapter (ARBORA-HOST-R024.1); no fake audit sink.
 
-    ``audit_client_factory`` need not be ``runtime``'s own caller/service
-    factory -- the audit log can live on a different graph than operation
-    data -- but reusing the same :func:`build_client_factory` output is the
-    expected common case.
+    ``process_audit`` writes each entry as arbora itself and need not share a
+    graph with the operation data.
     """
 
-    audit = EgAuditAdapter(audit_client_factory)
+    audit = EgAuditAdapter(process_audit)
     if gate_send is not None:
         from arbora.api.invoke.approval_rules import tenant_seeder
         from arbora.api.invoke.gate_class import engine_gate_reader
