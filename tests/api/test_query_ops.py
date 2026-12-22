@@ -111,6 +111,24 @@ def test_query_dispatch_uses_verified_graph(
     assert "graph" not in payload
 
 
+@pytest.mark.spec("ARBORA-OPS-R009.4")
+def test_an_engine_without_a_planner_names_the_missing_setting() -> None:
+    class _NoPlanner(RecordingClient):
+        async def _send(self, *_args: Any, **_keywords: Any) -> Any:
+            raise EngineResponseError("NL_PLANNER_UNCONFIGURED", "no planner")
+
+    with pytest.raises(OperationRefused) as refused:
+        asyncio.run(
+            dispatch_eg_method(
+                EgMethod(service="NlQuery", op="NlQuery"),
+                {"text": "why"},
+                context(_NoPlanner()),
+            )
+        )
+    assert refused.value.code == "UNAVAILABLE"
+    assert refused.value.details == {"reason": "medulla_nl_endpoint_is_not_set"}
+
+
 def test_nl_dispatch_refuses_graph_retargeting_before_send() -> None:
     client = RecordingClient()
     with pytest.raises(OperationRefused) as error:

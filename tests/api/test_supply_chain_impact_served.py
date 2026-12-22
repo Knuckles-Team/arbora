@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,31 +16,15 @@ from tests.test_served_operation_api import (  # noqa: F401
     served,
 )
 
-TENANT = "tenant:one"
 AUTHORITATIVE = {"gitlab": "SoftwareComponent", "netbox": "Service"}
-
-
-class Fleet:
-    """The composed fleet gateway: which connectors the tenant has admitted."""
-
-    def __init__(self, connected: list[str], tenant: str = TENANT) -> None:
-        self.connected = connected
-        self.tenant = tenant
-
-    async def read_catalog(self, caller: Any) -> Any:
-        return SimpleNamespace(
-            context=SimpleNamespace(tenant_id=self.tenant),
-            servers=[
-                SimpleNamespace(component=SimpleNamespace(server_name=name))
-                for name in self.connected
-            ],
-        )
 
 
 class Engine:
     """A loopback engine: unconnected authoritative sources become abstentions."""
 
     def __init__(self) -> None:
+        #: The engine reads this from its own source authority rows.
+        self.connected = ["gitlab", "netbox"]
         self.sent: list[dict[str, Any]] = []
         self.print_block = True
 
@@ -49,7 +32,7 @@ class Engine:
         self.sent.append(body)
         used, abstained = [], []
         for source, cls in sorted(AUTHORITATIVE.items()):
-            if source in body["connected_sources"]:
+            if source in self.connected:
                 used.append(
                     {
                         "source": source,
@@ -74,7 +57,7 @@ class Engine:
                     ],
                 }
             ]
-            if "gitlab" in body["connected_sources"]
+            if "gitlab" in self.connected
             else []
         )
         report = {
@@ -98,14 +81,13 @@ class Engine:
 
 @pytest.fixture
 def stack(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Compose the served stack with a fleet gateway bound (request before ``served``)."""
+    """Keep the composed served stack (request before ``served``)."""
     import tests.test_served_operation_api as harness
 
-    held: dict[str, Any] = {"fleet": Fleet(["gitlab", "netbox"])}
+    held: dict[str, Any] = {}
     compose = harness.compose_served_invocation
 
     def composing(**kwargs: Any) -> Any:
-        kwargs["bindings"] = {**kwargs["bindings"], "fleet_gateway": held["fleet"]}
         held["invocation"] = compose(**kwargs)
         return held["invocation"]
 
@@ -153,7 +135,7 @@ def test_report_shape_and_argument_refusals(
     assert served_value["sources_used"] == served_value["report"]["sources_used"]
     assert [s["source"] for s in served_value["sources_used"]] == ["gitlab", "netbox"]
     assert served_value["abstentions"] == []
-    assert engine.sent[-1]["class_roots"] == ["Service"]
+    assert engine.sent[-1] == {"roots": ["Service"]}
     assert (
         _call(app, "report.supply_chain_impact", {"class_roots": []}).status_code == 400
     )
@@ -172,31 +154,22 @@ def test_removing_a_connector_turns_its_source_into_an_abstention(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app, client = served
-    fleet = stack["fleet"]
     engine = _route(client, monkeypatch)
     both = _value(
         _call(app, "report.supply_chain_impact", {"class_roots": ["Service"]})
     )
-    assert engine.sent[-1]["connected_sources"] == ["gitlab", "netbox"]
     assert both["abstentions"] == []
     assert both["report"]["service_impacts"]
 
-    fleet.connected.remove("gitlab")
+    engine.connected.remove("gitlab")
     fewer = _value(
         _call(app, "report.supply_chain_impact", {"class_roots": ["Service"]})
     )
-    assert engine.sent[-1]["connected_sources"] == ["netbox"]
     # The engine's abstention passes through unchanged.
     assert fewer["abstentions"] == [
         {"Unconnected": {"source": "gitlab", "class": "SoftwareComponent"}}
     ]
     assert [s["source"] for s in fewer["sources_used"]] == ["netbox"]
-
-    # A catalog snapshot of another tenant is never read.
-    fleet.tenant = "tenant:two"
-    other = _call(app, "report.supply_chain_impact", {"class_roots": ["Service"]})
-    assert other.status_code >= 400
-    assert len(engine.sent) == 2
 
 
 @pytest.mark.spec("ARBORA-FLEET-R052.1")

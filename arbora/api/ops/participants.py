@@ -18,7 +18,7 @@ from pydantic import Field
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import caller_body, engine_send
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.registry import OpSpec, Verb
 
@@ -113,7 +113,8 @@ def _observer(value: str) -> Any:
 
 async def _participant(context: Any, op: dict[str, Any], *, write: bool) -> Any:
     method = "Participant" if write else "ParticipantRead"
-    return await engine_send(context, method, {"op": op}, idempotent=write)
+    with caller_body():
+        return await engine_send(context, method, {"op": op}, idempotent=write)
 
 
 async def handle_participant_put(

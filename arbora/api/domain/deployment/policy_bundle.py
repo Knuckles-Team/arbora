@@ -69,19 +69,26 @@ def bundle_name_ok(name: str) -> bool:
     return _NAME.fullmatch(name) is not None
 
 
+def _unreadable(fault: Exception) -> BundleRefused:
+    """A missing file is not found; any other fault is one of the file's content."""
+    if isinstance(fault, FileNotFoundError):
+        return BundleRefused("NOT_FOUND")
+    return BundleRefused(
+        "INVALID_ARGUMENT", {"field": "name", "reason": type(fault).__name__}
+    )
+
+
 def load_bundle(root: Path, name: str) -> PolicyBundle:
     """Read ``<root>/<name>.yaml`` with the strict loader."""
     if not bundle_name_ok(name):
-        raise BundleRefused("POLICY_BUNDLE_INVALID", {"field": "name"})
+        raise BundleRefused("INVALID_ARGUMENT", {"field": "name"})
     try:
         document = load_strict((root / f"{name}.yaml").read_text(encoding="utf-8"))
         bundle = PolicyBundle.model_validate(document)
     except (OSError, yaml.YAMLError, ValidationError) as exc:
-        raise BundleRefused(
-            "POLICY_BUNDLE_INVALID", {"reason": type(exc).__name__}
-        ) from exc
+        raise _unreadable(exc) from exc
     if not _ID.fullmatch(bundle.bundle_id) or (
         bundle.scope.kind == "graph" and not bundle.scope.graph
     ):
-        raise BundleRefused("POLICY_BUNDLE_INVALID", {"field": "bundle_id"})
+        raise BundleRefused("INVALID_ARGUMENT", {"field": "bundle_id"})
     return bundle

@@ -14,6 +14,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from arbora.api.ops import _common
 from arbora.api.registry import OpSpec
+from arbora.api.registry.offer import not_offered
 
 SecurityPostureReadParams, SecurityPostureReadResult = _common.read_op_models(
     "SecurityPostureRead"
@@ -33,6 +34,7 @@ class SecurityPostureReader(Protocol):
     async def read(self, *, tenant: str) -> SecurityPosture: ...
 
 
+@not_offered("ARBORA-OPS-R024.2")
 async def handle_security_posture_read(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

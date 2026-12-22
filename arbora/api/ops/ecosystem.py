@@ -150,7 +150,7 @@ async def widget_tool(context: Any, server: str) -> str:
     for row in rows:
         if not isinstance(row, Mapping) or not _needs_no_argument(row):
             continue
-        item = await gateway.catalog.get(str(row.get("id")), context.caller)
+        item = await gateway.catalog_item(context.caller, str(row.get("id")))
         hints = getattr(item, "annotations", None)
         if _hint(hints, "readOnlyHint", "read_only_hint"):
             chosen.append((not _hint(hints, "widget"), str(row["name"])))

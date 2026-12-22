@@ -53,7 +53,7 @@ async def test_the_port_writes_and_reads_the_engine_operator_chain(
     sent.clear()
     record = await port.read(_call_context(), request_id="req-9")
     assert sent == [
-        ("AuditList", {"chain": "operator", "request_id": "req-9", "limit": 1})
+        ("AuditList", {"chain": "graph", "request_id": "req-9", "limit": 1})
     ]
     assert record == {
         "request_id": "req-9",

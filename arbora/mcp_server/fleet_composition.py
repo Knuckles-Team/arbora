@@ -14,7 +14,7 @@ the admitted catalog item. Until binding, every port refuses ``UNAVAILABLE``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -139,6 +139,18 @@ class LateFleetGateway:
     async def tools(self, caller: Any, **params: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().tools(caller, **params)
+
+    async def server_groups(self, caller: Any, servers: Iterable[str]) -> Any:
+        with _caller_session(caller):
+            return await self._bound().server_groups(caller, servers)
+
+    async def with_capability(self, caller: Any, capability: str) -> Any:
+        with _caller_session(caller):
+            return await self._bound().with_capability(caller, capability)
+
+    async def catalog_item(self, caller: Any, item_id: str) -> Any:
+        with _caller_session(caller):
+            return await self._bound().catalog_item(caller, item_id)
 
     async def load(self, caller: Any, **params: Any) -> Any:
         with _caller_session(caller):

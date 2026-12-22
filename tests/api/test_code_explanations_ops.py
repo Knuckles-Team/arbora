@@ -64,7 +64,8 @@ async def test_explanation_and_notes_forward_engine_reads_and_refuse_stale_revis
         )
     )["value"]
     assert got == EXPLANATION  # a denied step reads denied, unchanged
-    assert sent[0][1]["request"]["tenant"] == "tenant-a"
+    # The engine takes the tenant from the verified caller; the body has none.
+    assert "tenant" not in sent[0][1]["request"]
     # An answer for another digest or revision is stale, as is an engine refusal.
     with pytest.raises(EngineRefusal) as stale:
         await code_explanations.handle_code_explanations_get(

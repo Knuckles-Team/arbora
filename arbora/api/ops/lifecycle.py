@@ -17,9 +17,11 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 READ_SCOPE = "kg:read"
 WRITE_SCOPE = "lifecycle:write"
@@ -27,14 +29,17 @@ _TEXT = Field(min_length=1, max_length=4096)
 _REPO = Field(min_length=1, max_length=512)
 
 DefectStatus = Literal[
-    "open", "triaged", "fixed", "verified", "rejected", "reopened", "closed"
+    "new", "triaged", "fixing", "fixed", "verified", "closed", "rejected"
+]
+DefectIntake = Literal[
+    "gate_failure", "run_failure", "incident", "connector_issue", "direct"
 ]
 Severity = Literal["low", "medium", "high", "critical"]
 
 
 class DefectFileParams(Params):
     repo: str = _REPO
-    intake: str = Field(min_length=1, max_length=64)
+    intake: DefectIntake
     title: str = Field(min_length=1, max_length=512)
     severity: Severity | None = None
     source_record_id: str = Field(min_length=1, max_length=512)
@@ -120,6 +125,7 @@ async def handle_defect_file(
     return _value(answer)
 
 
+@not_offered("ARBORA-OPS-R853.1")
 async def handle_defect_triage(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -187,8 +193,11 @@ async def handle_deployment_record(
 async def handle_spec_status(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    request = _given(params, "repo", "rev", "spec_id")
-    return _value(await engine_send(context, "SpecStatus", {"request": request}))
+    request = {
+        **_given(params, "repo", "rev", "spec_id"),
+        "graph": await caller_dispatch_graph(context),
+    }
+    return _value(await engine_send(context, "SpecStatus", request))
 
 
 async def handle_lifecycle_trace(

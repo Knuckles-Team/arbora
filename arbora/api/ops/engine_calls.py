@@ -8,7 +8,8 @@ both read the engine's own vocabulary and never a message Arbora wrote.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -78,6 +79,29 @@ async def engine_send(
     key = context.idempotency_key if idempotent else None
     with client_scope(context.client, claim_values(context.caller.engine_claims)):
         return await send_on_client(context.client, method, params, graph, key=key)
+
+
+#: How the engine's client starts its refusal of a body that it cannot read.
+_UNREADABLE_BODY = "is not a valid engine request"
+
+
+@contextmanager
+def caller_body() -> Iterator[None]:
+    """Mark an engine call whose request body the caller wrote.
+
+    The engine's client reads the body before it sends it. A body that it cannot
+    read is the caller's mistake here, so the refusal is ``INVALID_ARGUMENT`` with
+    the client's reason. In every other call the body is arbora's own and the same
+    failure stays a fault of arbora. Nothing was sent in either case.
+    """
+    try:
+        yield
+    except ValueError as exc:
+        text = str(exc)
+        if _UNREADABLE_BODY not in text:
+            raise
+        reason = text.rsplit("typed Request: ", 1)[-1][:300]
+        raise OperationRefused("INVALID_ARGUMENT", {"reason": reason}) from exc
 
 
 #: The scope the engine asks of the process identity for the records it writes.

@@ -48,7 +48,7 @@ class EngineOperatorAudit:
     """The ``operator_audit`` port over the engine's operator-only audit chain.
 
     The write is an ``AuditAppend`` of class ``operator`` holding the request id and
-    the withheld count; the read is ``AuditList`` on the operator chain by request id
+    the withheld count; the read is ``AuditList`` on the graph's chain by request id
     (scope ``audit:operator``). Both go as the verified caller, so the engine's ``audit:operator`` scope check
     decides who may read. Arbora keeps no copy.
     """
@@ -78,7 +78,7 @@ class EngineOperatorAudit:
         answer = await engine_send(
             context,
             "AuditList",
-            {"chain": "operator", "request_id": request_id, "limit": 1},
+            {"chain": "graph", "request_id": request_id, "limit": 1},
         )
         if hasattr(answer, "model_dump"):
             answer = answer.model_dump(mode="json")

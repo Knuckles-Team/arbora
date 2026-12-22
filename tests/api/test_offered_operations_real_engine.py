@@ -77,6 +77,13 @@ def _fault(reply: httpx.Response) -> str:
         return f"HTTP {reply.status_code} without a JSON answer"
 
 
+def _plan_to_confirm(op: Any, reply: httpx.Response) -> str | None:
+    """The plan of a preview that the caller itself may confirm."""
+    if "plan_ref" in reply.text and op.confirm in {Confirm.PLAN, Confirm.NONE}:
+        return _error(reply)["details"]["plan_ref"]
+    return None
+
+
 class _Caller:
     """Calls the operations of one started arbora as its signed-in person."""
 
@@ -85,18 +92,23 @@ class _Caller:
         self._slots = asyncio.Semaphore(4)
         self.answers: dict[str, dict[str, Any]] = {}
 
-    async def _post(self, op: Any, headers: dict[str, str]) -> httpx.Response:
+    async def _post(
+        self, op: Any, headers: dict[str, str], **more: Any
+    ) -> httpx.Response:
         return await self._client.post(
-            f"/api/v1/ops/{op.id}", json=example_params(op), headers=headers
+            f"/api/v1/ops/{op.id}", json={**example_params(op), **more}, headers=headers
         )
 
     async def _call(self, op: Any) -> httpx.Response:
         headers = {"Idempotency-Key": uuid.uuid4().hex}
         reply = await self._post(op, headers)
-        if op.confirm is Confirm.PLAN and "plan_ref" in reply.text:
-            plan_ref = _error(reply)["details"]["plan_ref"]
-            reply = await self._post(op, {**headers, "Arbora-Plan-Ref": plan_ref})
-        return reply
+        if "preview_with_require_plan" in reply.text:
+            # The caller's rule asks for a confirmation that the operation itself does not.
+            reply = await self._post(op, headers, require_plan=True)
+        plan_ref = _plan_to_confirm(op, reply)
+        if plan_ref is None:
+            return reply
+        return await self._post(op, {**headers, "Arbora-Plan-Ref": plan_ref})
 
     async def ask(self, op: Any) -> None:
         async with self._slots:

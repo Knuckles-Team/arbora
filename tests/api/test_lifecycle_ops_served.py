@@ -52,6 +52,14 @@ def test_registry_lists_lifecycle_operations() -> None:
             assert op_id in lifecycle.NATIVE_IDEMPOTENCY
 
 
+def _requests(engine: Any) -> list[Any]:
+    return [request for _, request, _ in engine.sent]
+
+
+async def _graph_one(_context: Any) -> str:
+    return "graph:one"
+
+
 @pytest.mark.spec("ARBORA-OPS-R853", "ARBORA-OPS-R853.2")
 async def test_defect_to_deployment_trace(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = EngineDouble(monkeypatch)
@@ -75,6 +83,7 @@ async def test_defect_to_deployment_trace(monkeypatch: pytest.MonkeyPatch) -> No
     engine.serve("RecordRelease", release)
     engine.serve("RecordDeployment", deployment)
     engine.serve("SpecStatus", lambda p: {"rows": [{"id": "R1", "state": "VERIFIED"}]})
+    monkeypatch.setattr(lifecycle, "caller_dispatch_graph", _graph_one)
     engine.serve(
         "LifecycleTrace",
         lambda p: {
@@ -91,7 +100,7 @@ async def test_defect_to_deployment_trace(monkeypatch: pytest.MonkeyPatch) -> No
         ctx,
         {
             "repo": "r",
-            "intake": "verdict",
+            "intake": "gate_failure",
             "title": "gate failed",
             "source_record_id": "verdict-1",
             "observed_at": 5,
@@ -157,6 +166,8 @@ async def test_defect_to_deployment_trace(monkeypatch: pytest.MonkeyPatch) -> No
     writes = {m: idem for m, _, idem in engine.sent}
     assert writes["FileDefect"] and writes["RecordDeployment"]
     assert not writes["SpecStatus"] and not writes["LifecycleTrace"]
+    status_request = {"repo": "r", "rev": "c1", "graph": "graph:one"}
+    assert status_request in _requests(engine)
     # The triage carries the verified tenant, never a request field.
     triage = next(p for m, p, _ in engine.sent if m == "TriageDefect")
     assert triage["request"]["tenant_id"] == "tenant:one"

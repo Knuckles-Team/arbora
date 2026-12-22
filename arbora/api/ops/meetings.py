@@ -276,7 +276,7 @@ async def provider_choices(context: Any) -> list[ProviderChoice]:
     gateway = bound_service(
         context, "fleet_gateway", reason="the fleet catalog is not composed"
     )
-    items = await gateway.catalog.with_capability(context.caller, "meeting_summary")
+    items = await gateway.with_capability(context.caller, "meeting_summary")
     choices = []
     for item in items:
         note = item.annotations or {}

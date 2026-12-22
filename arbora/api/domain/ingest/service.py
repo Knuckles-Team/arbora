@@ -21,6 +21,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.registry.offer import not_offered
 
 IngestSyncMode = Literal["full", "incremental"]
 IngestJobStatus = Literal["queued", "running", "completed", "failed"]
@@ -556,6 +557,7 @@ _QUARANTINE_KEYS = MappingProxyType(
 )
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def list_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """List this tenant's detected source drift through the composed runner."""
     runner = _bound_runner(context)
@@ -566,6 +568,7 @@ async def list_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return {"value": {"drift": _shaped_rows(DriftRecord, rows, _DRIFT_KEYS)}}
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def get_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Show one drift record through the composed runner."""
     runner = _bound_runner(context)
@@ -598,6 +601,7 @@ async def list_quarantine(context: Any, params: Mapping[str, Any], op: Any) -> A
     }
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def propose_repair(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Record a repair proposal with its preview; nothing is applied."""
     key = _require_key(context)
@@ -610,6 +614,7 @@ async def propose_repair(context: Any, params: Mapping[str, Any], op: Any) -> An
     return {"value": dict(proposal)}
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def approve_repair(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Apply a previewed repair, but only against an approval reference."""
     key = _require_key(context)
@@ -632,6 +637,7 @@ async def approve_repair(context: Any, params: Mapping[str, Any], op: Any) -> An
     return {"value": dict(applied)}
 
 
+@not_offered("ARBORA-OPS-R020.5")
 async def admit_embedding(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Admit an embedding model/dimension through the composed runner."""
     key = _require_key(context)
@@ -645,6 +651,7 @@ async def admit_embedding(context: Any, params: Mapping[str, Any], op: Any) -> A
     return {"value": dict(receipt)}
 
 
+@not_offered("ARBORA-OPS-R020.5")
 async def reembed(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Request a durable re-embedding job through the composed runner."""
     key = _require_key(context)

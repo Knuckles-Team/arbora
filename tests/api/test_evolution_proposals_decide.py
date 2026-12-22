@@ -32,8 +32,8 @@ class Reviews:
         self.author = "person:author"
 
     def review(self, params: dict[str, Any], principal: str) -> Any:
-        op = params["op"]
-        assert op["op"] == "review"
+        assert params["op"]["op"] == "review"
+        op = params["op"]["review"]
         self.reviews.append(op)
         rev = op["revision_id"]
         if rev not in self.stages:

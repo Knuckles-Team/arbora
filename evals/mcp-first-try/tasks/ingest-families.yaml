@@ -36,24 +36,6 @@ tasks:
     op: bundle.upload
     params_match: {}
   budget: 4
-- id: ingest-drift
-  area: ingest
-  family: ingest.drift
-  prompt: 'Show one drift record. For example: show this drift.'
-  expect:
-    kind: op_call
-    op: ingest.drift.get
-    params_match: {}
-  budget: 3
-- id: ingest-embedding
-  area: ingest
-  family: ingest.embedding
-  prompt: 'Admit an embedding model for this tenant. For example: admit this embedding model.'
-  expect:
-    kind: op_call
-    op: ingest.embedding.admit
-    params_match: {}
-  budget: 4
 - id: ingest-jobs
   area: ingest
   family: ingest.jobs

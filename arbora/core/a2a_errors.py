@@ -9,7 +9,12 @@ __all__ = [
     "A2ADelegationUnavailable",
     "A2AIdempotencyConflict",
     "A2ARunLimitReached",
+    "A2ATaskIdInvalid",
 ]
+
+
+class A2ATaskIdInvalid(ValueError):
+    """The text is no id of an A2A task, so no task can have it."""
 
 
 class A2AIdempotencyConflict(RuntimeError):

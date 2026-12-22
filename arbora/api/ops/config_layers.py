@@ -26,7 +26,7 @@ class ConfigLayersParams(Params):
 async def handle_config_layers(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    return {"value": await engine_send(context, "ConfigLayers", {})}
+    return {"value": await engine_send(context, "ConfigLayers", {"request": {}})}
 
 
 def operations() -> tuple[OpSpec, ...]:

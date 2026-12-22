@@ -28,12 +28,11 @@ exist: search with `find(intent="...")`.
 
 | Need | Operation |
 |---|---|
-| Is it healthy | `ops.doctor`, `fleet.status`, `telemetry.read` |
+| Is it healthy | `ops.doctor`, `fleet.status` |
 | Settings of this arbora and what differs from the default | `ops.config`, `config.layers.get`, `ops.config.set` |
 | Runs and their failures | `runs.metrics`, `runs.events`, `runs.execution_graph` |
 | Harness sessions and their cost | `sessions.browse`, `sessions.search`, `sessions.costs`, `usage.read` |
 | Audit trail and whether it is intact | `identity.audit.list`, `identity.audit.verify`, `identity.audit.export` |
-| Security posture | `security.posture.read` |
 | May this caller do this | `access.check`, `access.explain_policy` |
 | Temporary rights | `access.elevation.request`, `access.elevation.list`, `access.elevation.revoke` |
 | Policies | `policy.read`, `policy.bundle.validate`, `policy.bundle.bind` |

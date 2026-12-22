@@ -76,29 +76,45 @@ def test_budgets_lower_never_raise() -> None:
         ProgramBudget(memory_mb=256)
 
 
+async def _expired_during_its_call(spy: _SandboxSpy) -> FakeGateway:
+    """Run a never-settling call into its deadline, on a host of any speed.
+
+    A deadline that passes before the program reached its call proves nothing about the
+    call, so the program then gets a longer one. The last one is the default budget.
+    """
+    for timeout_ms in (500, 2_000, 8_000, 30_000):
+        gateway = FakeGateway(
+            {("srv", "hang"): FakeTool(effect=Effect.READ, hang=True)}
+        )
+        started = time.monotonic()
+        with pytest.raises(OperationRefused) as refusal:
+            await handle_execution_run(
+                execution_context(gateway=gateway),
+                _params(
+                    "await call_tool('srv/hang', {})",
+                    ["srv/hang"],
+                    timeout_ms=timeout_ms,
+                ),
+                _OP,
+            )
+        assert refusal.value.code == "TIMEOUT"
+        assert refusal.value.details["timeout_ms"] == timeout_ms
+        assert refusal.value.details["sandbox_disposed"] is True
+        assert refusal.value.details["run_id"].startswith("run:")
+        spy.assert_disposed()
+        # Bounded by the deadline plus the grace.
+        assert time.monotonic() - started < timeout_ms / 1000 + 4.5
+        if gateway.calls:
+            return gateway
+    pytest.fail("the program never reached its call")
+
+
 async def test_wall_clock_expiry_settles_and_reaps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A never-settling call settles when the run ends; no process is left."""
-    spy = _SandboxSpy(monkeypatch)
-    gateway = FakeGateway({("srv", "hang"): FakeTool(effect=Effect.READ, hang=True)})
-    context = execution_context(gateway=gateway)
-    started = time.monotonic()
-    with pytest.raises(OperationRefused) as refusal:
-        await handle_execution_run(
-            context,
-            _params("await call_tool('srv/hang', {})", ["srv/hang"], timeout_ms=500),
-            _OP,
-        )
-    assert refusal.value.code == "TIMEOUT"
-    assert refusal.value.details["timeout_ms"] == 500
-    assert refusal.value.details["sandbox_disposed"] is True
-    assert refusal.value.details["run_id"].startswith("run:")
-    # The in-flight call settled and the sandbox left nothing behind.
+    gateway = await _expired_during_its_call(_SandboxSpy(monkeypatch))
     assert gateway.settled == [("srv", "hang")]
-    spy.assert_disposed()
-    # Bounded by the deadline plus the grace, not by wall-clock luck.
-    assert time.monotonic() - started < 5.0
 
 
 async def test_a_cpu_bound_program_ends_at_the_deadline(

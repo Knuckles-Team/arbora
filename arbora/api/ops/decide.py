@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import bound_service
 from arbora.api.ops._decide import committed_record, record_digest
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import caller_body, engine_send
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -55,9 +55,10 @@ async def handle_decide_commit(
     if getattr(context, "client", None) is None:
         raise OperationRefused("UNAVAILABLE", {"reason": "engine client is not bound"})
     request = dict(params["request"])
-    answer = await engine_send(
-        context, "DecisionCommit", {"request": request}, idempotent=True
-    )
+    with caller_body():
+        answer = await engine_send(
+            context, "DecisionCommit", {"request": request}, idempotent=True
+        )
     value = dict(answer) if isinstance(answer, Mapping) else {"result": answer}
     value["record_digest"] = params_digest(request.get("record", request))
     return {
