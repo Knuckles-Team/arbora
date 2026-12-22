@@ -142,6 +142,7 @@ async def _item(runtime: Runtime) -> tuple[str, dict[str, Any]]:
     now = int(time.time() * 1000)
     lease_id = f"action_approval:{uuid.uuid4().hex}"
     grant = {"op_id": "host.remove", "proposer": AGENT, "request_digest": "d"}
+    grant["proposer_kind"] = "service"
     async with runtime.as_principal(PROCESS_SUBJECT, "lease:write") as client:
         done = await client.control_leases.issue(
             tenant=TENANT,
@@ -281,7 +282,49 @@ async def _keys(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     assert await grants.read("action_approval:x") == {"op": "a"}
 
 
-@pytest.mark.parametrize("scenario", [_scenario, _keys])
+async def _planted(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
+    """Only the process identity writes a decision record; an ordinary writer cannot."""
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    records = ProcessDecisionRecords(runtime, TENANT_GRAPH)
+    if not await records.guarded(TENANT):
+        pytest.skip("this engine does not reserve decision records yet")
+    row = {"type": "ApprovalReauth", "node_type": "ApprovalReauth", "tenant": TENANT}
+    await records.create(TENANT, "approval-reauth:own", {**row, "subject": OWNER})
+    async with runtime.as_principal(AGENT, "node:write", "kg:write") as client:
+        for method in ("CreateNodeIfAbsent", "AddNode"):
+            for node_id in ("approval-reauth:own", f"approval-reauth:{method}"):
+                await _refused_write(client, method, node_id, {**row, "subject": AGENT})
+    assert (await records.read(TENANT, "approval-reauth:own") or {})["subject"] == OWNER
+    for method in ("CreateNodeIfAbsent", "AddNode"):
+        assert await records.read(TENANT, f"approval-reauth:{method}") is None
+
+
+async def _refused_write(
+    client: Any, method: str, node_id: str, row: dict[str, Any]
+) -> None:
+    from medulla import EngineResponseError
+    from medulla.generated import send_by_id
+
+    packed = msgpack.packb(row, use_bin_type=True)
+    try:
+        answer = await send_by_id(
+            client,
+            method,
+            {"node_id": node_id, "properties_msgpack": packed},
+            TENANT_GRAPH,
+            idempotency_key=uuid.uuid4().hex,
+        )
+    except EngineResponseError as refused:
+        assert refused.code in {"ACCESS_DENIED", "POLICY_DENIED"}, (method, refused)
+        return
+    # Creating a record that exists already changes nothing and is no refusal.
+    if isinstance(answer, bytes):
+        answer = msgpack.unpackb(answer, raw=False)
+    assert (method, answer) == ("CreateNodeIfAbsent", False), (node_id, answer)
+
+
+@pytest.mark.parametrize("scenario", [_scenario, _keys, _planted])
 def test_a_real_engine_backs_the_check(
     scenario: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

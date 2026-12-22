@@ -14,13 +14,16 @@ from arbora.access.approval_decision import (
     length_delimited_digest,
     principal_fingerprint,
 )
+from arbora.api.ops.approval_ports import ExpectedGrants
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-OPS-R918.15")]
 
 NOW = 1_000_000
 T = "t1"
 GATE = Gate(frozenset({"operator"}))
-GRANT = {"op_id": "host.remove", "request_digest": "d", "proposer": "agent:a"}
+GRANT = {"op_id": "host.remove", "request_digest": "d", "proposer": "agent:a"} | {
+    "proposer_kind": "service"
+}
 
 
 class Coded(RuntimeError):
@@ -102,6 +105,11 @@ class Case:
             "expires_at_ms": NOW + 600_000,
             "hard_expires_at_ms": NOW + 600_000,
         }
+
+    def propose_as(self, proposer: str) -> None:
+        self.proposer = proposer
+        self.expected = {**GRANT, "proposer": proposer, "proposer_kind": "human"}
+        self.lease["grant"] = dict(self.expected)
 
     async def record(self, subject: str, *, mfa: int | None = NOW) -> Any:
         return await self.authority.record(
@@ -254,7 +262,7 @@ async def test_an_occupied_record_id_is_accepted_only_with_equal_content() -> No
 
 async def test_the_sole_approver_approves_an_own_request_in_person() -> None:
     case = Case()
-    case.proposer = "sub-ann"
+    case.propose_as("sub-ann")
     await case.approve(mfa=NOW - 300_000 + 5)
     done = await case.verify()
     assert done.sole_approver is True
@@ -262,7 +270,7 @@ async def test_the_sole_approver_approves_an_own_request_in_person() -> None:
 
 async def test_an_own_request_needs_a_fresh_second_factor_until_the_decision() -> None:
     case = Case()
-    case.proposer = "sub-ann"
+    case.propose_as("sub-ann")
     for mfa in (None, NOW - 300_001, NOW + 1):
         with pytest.raises(ApprovalRefusal) as refused:
             await case.record("sub-ann", mfa=mfa)
@@ -274,7 +282,7 @@ async def test_an_own_request_needs_a_fresh_second_factor_until_the_decision() -
 
 async def test_with_a_second_approver_nobody_approves_an_own_request() -> None:
     case = Case()
-    case.proposer = "sub-ann"
+    case.propose_as("sub-ann")
     await case.approve()
     case.directory.members["usr:bob"] = "local"
     assert await case.reason() == "another_approver_exists"
@@ -284,7 +292,7 @@ async def test_a_second_identity_of_the_same_person_is_the_same_person() -> None
     case = Case()
     case.directory.links["idp", "sub-ann-2"] = "usr:ann"
     case.directory.members["usr:bob"] = "local"
-    case.proposer = "sub-ann-2"
+    case.propose_as("sub-ann-2")
     with pytest.raises(ApprovalRefusal) as refused:
         await case.record("sub-ann")
     assert refused.value.reason == "another_approver_exists"
@@ -296,7 +304,7 @@ async def test_a_proposer_linked_twice_is_still_the_same_person() -> None:
     case.directory.providers.append("other")
     case.directory.links["idp", "sub-p"] = "usr:bob"
     case.directory.links["other", "sub-p"] = "usr:ann"
-    case.proposer = "sub-p"
+    case.propose_as("sub-p")
     with pytest.raises(ApprovalRefusal, match="another_approver_exists"):
         await case.record("sub-ann")
 
@@ -316,9 +324,46 @@ async def test_an_engine_that_does_not_reserve_the_records_supports_no_approval(
         await case.record("sub-ann")
 
 
+async def test_a_proposer_named_by_the_directory_is_the_same_person() -> None:
+    case = Case()
+    case.directory.members["usr:bob"] = "local"
+    case.propose_as("usr:ann")
+    with pytest.raises(ApprovalRefusal, match="another_approver_exists"):
+        await case.record("sub-ann")
+
+
+@pytest.mark.parametrize("proposer", ["", principal_fingerprint("agent:a"), "agent:b"])
+async def test_a_check_that_does_not_name_the_proposer_refuses(proposer: str) -> None:
+    case = Case()
+    await case.approve()
+    case.proposer = proposer
+    assert await case.reason() == "proposer_unknown"
+    with pytest.raises(ApprovalRefusal, match="proposer_unknown"):
+        await case.record("sub-ann")
+
+
+async def test_a_person_without_an_entry_cannot_be_compared() -> None:
+    case = Case()
+    case.propose_as("sub-unknown")
+    with pytest.raises(ApprovalRefusal, match="proposer_not_linked"):
+        await case.record("sub-ann")
+    # A verified service has no entry and is still not the person.
+    case.expected["proposer_kind"] = "service"
+    case.lease["grant"] = dict(case.expected)
+    await case.approve()
+    assert (await case.verify()).sole_approver is False
+
+
+async def test_an_item_of_another_tenant_is_absent() -> None:
+    case = Case()
+    await case.approve()
+    case.lease["tenant"] = "t2"
+    assert await case.reason() == "approval_absent"
+
+
 async def test_an_own_money_request_needs_a_tenant_of_one_person() -> None:
     case = Case()
-    case.proposer = "sub-ann"
+    case.propose_as("sub-ann")
     case.gate = Gate(GATE.approver_roles, money=True)
     with pytest.raises(ApprovalRefusal) as refused:
         await case.record("sub-ann")
@@ -363,7 +408,7 @@ async def test_every_page_of_the_directory_is_read() -> None:
         | {"status": "active", "roles": ["operator"] if i == 250 else []}
         for i in range(300)
     ]
-    case.proposer = "sub-ann"
+    case.propose_as("sub-ann")
     with pytest.raises(ApprovalRefusal) as refused:
         await case.record("sub-ann")
     assert refused.value.reason == "another_approver_exists"
@@ -380,27 +425,46 @@ async def test_the_lease_itself_must_be_closed_in_time() -> None:
     assert await case.reason() == "approval_absent"
 
 
-async def test_a_running_call_is_judged_by_the_time_its_plan_was_consumed() -> None:
+async def test_an_item_nobody_decided_expires() -> None:
     case = Case()
-    await case.approve()
-
-    async def verify(consumed_at_ms: int) -> Any:
-        return await case.authority.verify(
-            case.lease,
-            tenant=T,
-            proposer=case.proposer,
-            gate=case.gate,
-            expected=case.expected,
-            now_ms=NOW + 700_000,
-            consumed_at_ms=consumed_at_ms,
-        )
-
-    assert (await verify(NOW + 599_999)).person == "usr:ann"
+    with pytest.raises(ApprovalRefusal, match="approval_pending"):
+        await _verify_consumed(case, NOW + 1, NOW + 2)
     with pytest.raises(ApprovalRefusal, match="approval_expired"):
-        await verify(NOW + 600_000)
+        await _verify_consumed(case, NOW + 1, NOW + 700_000)
+
+
+async def _verify_consumed(case: Case, consumed_at_ms: int, now_ms: int) -> Any:
+    return await case.authority.verify(
+        case.lease,
+        tenant=T,
+        proposer=case.proposer,
+        gate=case.gate,
+        expected=case.expected,
+        now_ms=now_ms,
+        consumed_at_ms=consumed_at_ms,
+    )
+
+
+async def test_a_running_call_is_judged_by_the_time_its_plan_was_consumed() -> None:
+    case, later = Case(), NOW + 700_000
+    await case.approve()
+    in_time = NOW + 599_999
+    assert (await _verify_consumed(case, in_time, later)).person == "usr:ann"
+    with pytest.raises(ApprovalRefusal, match="approval_expired"):
+        await _verify_consumed(case, NOW + 600_000, later)
     case.directory.members = {}
     with pytest.raises(ApprovalRefusal, match="decider_not_approver"):
-        await verify(NOW + 599_999)
+        await _verify_consumed(case, in_time, later)
+
+
+@pytest.mark.parametrize("consumed_at_ms", [0, -1, NOW + 4, NOW + 11])
+async def test_a_plan_is_consumed_after_its_approval_and_not_in_the_future(
+    consumed_at_ms: int,
+) -> None:
+    case = Case()
+    await case.approve()
+    with pytest.raises(ApprovalRefusal, match="consumption_time_invalid"):
+        await _verify_consumed(case, consumed_at_ms, NOW + 10)
 
 
 async def test_without_a_provider_the_directory_id_signs_in_itself() -> None:
@@ -411,3 +475,18 @@ async def test_without_a_provider_the_directory_id_signs_in_itself() -> None:
 
 async def test_a_digest_over_parts_has_no_ambiguous_border() -> None:
     assert length_delimited_digest("a", "bc") != length_delimited_digest("ab", "c")
+
+
+async def test_an_expected_grant_that_another_request_wrote_first_is_an_error() -> None:
+    """The write that lost the race reads back what is stored and does not go on."""
+    stored: list[str] = []
+
+    async def send(
+        method: str, _params: dict[str, Any], _key: str | None = None
+    ) -> Any:
+        if method == "KvCas":
+            stored.append('{"op": "b"}')
+        return {"value": stored[0] if stored else None}
+
+    with pytest.raises(ValueError, match="already uses"):
+        await ExpectedGrants(send).write("action_approval:x", {"op": "a"})

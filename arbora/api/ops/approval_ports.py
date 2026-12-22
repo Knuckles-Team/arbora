@@ -131,7 +131,8 @@ class ExpectedGrants:
                 },
                 f"approval-expected:{lease_id}",
             )
-        elif found != dict(grant):
+            found = await self.read(lease_id)
+        if found != dict(grant):
             raise ValueError("another request already uses this approval id")
 
     async def read(self, lease_id: str) -> dict[str, Any] | None:
