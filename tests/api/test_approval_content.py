@@ -1,0 +1,155 @@
+"""What an approver reads, and whether they can decide now (ARBORA-OPS-R918.51)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+
+from arbora.access.shown_arguments import shown_plan_arguments
+from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops import approvals
+from arbora.api.ops.approval_content import call_of, circumstances
+from tests.api.approval_support import EngineLeases, person_context
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.51")
+
+NOW = 1_000_000
+PEOPLE = {"ed-1": ("editors",), "ed-2": ("editors",)}
+SECRET = "hunter2-hunter2"  # sanitizer:ignore - synthetic
+ITEM = "action_approval:one"
+
+
+def _call_grant(arguments: dict[str, Any]) -> dict[str, Any]:
+    params = {"server": "mail", "tool": "send", "arguments": arguments}
+    return {
+        "request_digest": "digest-one",
+        "op_id": "fleet.call",
+        "arguments": shown_plan_arguments("fleet.call", params, {"password"}),
+        "proposer": "agent-1",
+        "proposer_kind": "service",
+        "asked_over": "agent run",
+        "gate_class": "publishing",
+        "gate_source": "builtin",
+        "approver_roles": ["editors"],
+    }
+
+
+def _leases(*, recorded: bool = True, expires: int = NOW + 60_000) -> Any:
+    leases = EngineLeases.checked(lambda: NOW, PEOPLE)
+    grant = _call_grant({"to": "team", "note": "hello", "password": SECRET})
+    leases.rows[ITEM] = {
+        "tenant": "tenant:one",
+        "lease_id": ITEM,
+        "kind": "action.approval",
+        "status": "active",
+        "revision": 1,
+        "issued_at_ms": NOW - 5,
+        "expires_at_ms": expires,
+        "hard_expires_at_ms": expires,
+        "grant": grant,
+    }
+    if recorded:
+        leases.check.expected.rows[ITEM] = dict(grant)
+    return leases
+
+
+def _context(leases: Any, who: str, *roles: str, **facts: Any) -> Any:
+    return person_context(leases, leases.check.host, who, *roles, **facts)
+
+
+def _get(context: Any) -> dict[str, Any]:
+    read = approvals.handle_approvals_get(context, {"approval_id": ITEM}, None)  # type: ignore[arg-type]
+    answer = asyncio.run(read)
+    return approvals.ApprovalsGetResult.model_validate(answer).model_dump()["item"]
+
+
+def _decide(context: Any, decision: str) -> Any:
+    params = {"approval_id": ITEM, "decision": decision}
+    params |= {"plan_digest": "digest-one", "reason": "read"}
+    return asyncio.run(approvals.handle_approvals_decide(context, params, None))  # type: ignore[arg-type]
+
+
+def test_an_approver_reads_the_exact_call_and_who_asked() -> None:
+    item = _get(_context(_leases(), "ed-1", "editors"))
+    call = item["call"]
+    assert (call["kind"], call["target"], call["name"]) == (
+        "connector_tool",
+        "mail",
+        "send",
+    )
+    assert call["arguments"]["to"] == "team"
+    assert call["arguments"]["note"] == "hello"
+    assert call["arguments"]["password"] != SECRET
+    assert SECRET not in json.dumps(item)
+    assert item["asked_by"] == {
+        "id": "agent-1",
+        "kind": "service",
+        "over": "agent run",
+    }
+    assert (item["asked_at_ms"], item["expires_at_ms"]) == (NOW - 5, NOW + 60_000)
+    assert "no approval rule covers it" in item["why_asked"]
+    assert item["approvers_needed"] == 1
+    assert item["decide"]["approve"]["allowed"] and item["decide"]["deny"]["allowed"]
+
+
+def test_who_asked_reads_the_state_and_not_the_content() -> None:
+    context = _context(_leases(), "agent-1", principal_kind="service")
+    item = _get(context)
+    listed = asyncio.run(approvals.handle_approvals_list(context, {"limit": 5}, None))  # type: ignore[arg-type]
+    for seen in (item, listed["items"][0]):
+        assert seen["state"] == "pending"
+        assert seen.get("call") is None and "request" not in seen
+    assert item["decide"]["approve"]["reason"] == "decider_not_approver"
+    assert item["decide"]["deny"]["allowed"] is False
+
+
+@pytest.mark.parametrize(
+    ("leases", "facts", "reason", "deny"),
+    [
+        (_leases(recorded=False), {}, "approval_not_verifiable", True),
+        (_leases(expires=NOW - 1), {}, "approval_expired", False),
+        (_leases(), {"principal_kind": "service"}, "decider_not_a_person", False),
+        (_leases(), {"delegated": True}, "decider_not_a_person", False),
+        (_leases(), {"mfa_at_ms": None}, "approval_client_unknown", True),
+    ],
+)
+def test_the_answer_is_the_one_that_the_decision_gives(
+    leases: Any, facts: dict[str, Any], reason: str, deny: bool
+) -> None:
+    context = _context(leases, "ed-1", "editors", **facts)
+    decide = _get(context)["decide"]
+    assert decide["approve"]["reason"] == reason
+    assert decide["approve"]["next_step"]
+    assert decide["deny"]["allowed"] is deny
+    with pytest.raises(OperationRefused) as refused:
+        _decide(context, "approved")
+    assert refused.value.code == decide["approve"]["code"]
+
+
+def test_changed_arguments_are_another_request() -> None:
+    leases = _leases()
+    leases.rows[ITEM]["grant"] = {
+        **leases.rows[ITEM]["grant"],
+        "arguments": _call_grant({"to": "everybody"})["arguments"],
+    }
+    item = _get(_context(leases, "ed-1", "editors"))
+    assert item["state"] == "not_verifiable"
+    assert item["call"] is None
+    assert item["decide"]["approve"]["reason"] == "approval_content_changed"
+
+
+def test_a_held_action_and_a_process_step_say_what_waits() -> None:
+    action = {"kind": "restart", "target": "host-1", "params_json": '{"a": 1}'}
+    read = call_of({**action, "params_shortened": False})
+    assert (read.kind, read.name, read.target) == ("action", "restart", "host-1")
+    assert read.arguments == {"a": 1} and read.note is None
+    cut = call_of({**action, "params_json": '{"a": ', "params_shortened": True})
+    assert cut.arguments == {"text": '{"a": '} and cut.note
+    step = {"op_id": "process.run", "run_id": "run-1", "step_id": "review"}
+    assert call_of(step).name == "review"
+    two = circumstances({"grant": {**step, "gate_two_person": True}})
+    assert two["approvers_needed"] == 2
+    assert "process" in two["why_asked"]

@@ -12,6 +12,7 @@
 - `ontology.portable.import` and `deploy.ontology.import` count only from a person on the approval page. Connector packs keep their own way.
 - A decision on the approval page takes effect at once, also while the engine has no experience with it yet. `standing_authorizations.json` cannot name `approvals.decide`.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
+- `approvals.list` and `approvals.get` return named fields for the exact call, who asked, when, why and how many people decide. Only a person who may decide reads the call; who asked reads the state. `approvals.get` also says whether the reader could approve or deny now, and what is missing.
 - For arbora's own operations an approver reads the values that matter, for example which person joins which group.
 - An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.
 - One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied.

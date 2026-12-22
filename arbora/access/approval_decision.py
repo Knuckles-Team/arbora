@@ -456,6 +456,31 @@ class ApprovalAuthority:
         )
         return person, own
 
+    async def admit(
+        self,
+        lease: Mapping[str, Any],
+        *,
+        tenant: str,
+        subject: str,
+        proposer: str,
+        gate: Gate,
+        expected: Mapping[str, Any] | None,
+        way: Way,
+        now_ms: int,
+    ) -> tuple[_Person, bool]:
+        """Who ``subject`` is and whether the request is their own; writes nothing.
+
+        Raises:
+            ApprovalRefusal: ``subject`` can not approve ``lease`` this way now.
+        """
+        _require(
+            lambda: _input_refusal(lease, tenant, proposer, expected),
+            lambda: grant_refusal(lease, expected),
+            lambda: _undecided_refusal(lease, now_ms),
+        )
+        await self._require_guard(tenant)
+        return await self._admit(tenant, subject, expected or {}, gate, way, now_ms)
+
     async def record(
         self,
         lease: Mapping[str, Any],
@@ -473,14 +498,15 @@ class ApprovalAuthority:
         The caller moves the lease afterwards, as the person. The record names one
         revision, so it supports exactly that step and nothing later.
         """
-        _require(
-            lambda: _input_refusal(lease, tenant, proposer, expected),
-            lambda: grant_refusal(lease, expected),
-            lambda: _undecided_refusal(lease, now_ms),
-        )
-        await self._require_guard(tenant)
-        person, own = await self._admit(
-            tenant, subject, expected or {}, gate, way, now_ms
+        person, own = await self.admit(
+            lease,
+            tenant=tenant,
+            subject=subject,
+            proposer=proposer,
+            gate=gate,
+            expected=expected,
+            way=way,
+            now_ms=now_ms,
         )
         revision = int(lease["revision"])
         lease_id = str(lease["lease_id"])

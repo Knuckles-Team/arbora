@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -307,6 +307,25 @@ class Approvals:
 
     async def record(self, lease: Mapping[str, Any], caller: Any) -> Approved:
         """Record that ``caller`` approves ``lease``; the caller then closes it."""
+        return await self._judged(self._authority.record, lease, caller)
+
+    async def refusal_for(
+        self, lease: Mapping[str, Any], caller: Any
+    ) -> ApprovalRefusal | None:
+        """Why ``caller`` could not approve ``lease`` now, by the check of :meth:`record`."""
+        try:
+            await self._judged(self._authority.admit, lease, caller)
+        except ApprovalRefusal as refusal:
+            return refusal
+        return None
+
+    async def _judged[Answer](
+        self,
+        step: Callable[..., Awaitable[Answer]],
+        lease: Mapping[str, Any],
+        caller: Any,
+    ) -> Answer:
+        """``step`` of the authority for ``caller``, as a person and over their own way."""
         request = await self.request_of(caller.tenant, lease)
         if request is None:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "approval_not_verifiable")
@@ -314,7 +333,7 @@ class Approvals:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_a_person")
         in_person = caller.credential_kind == "session"
         try:
-            return await self._authority.record(
+            return await step(
                 lease,
                 tenant=caller.tenant,
                 subject=caller.principal,
