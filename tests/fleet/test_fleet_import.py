@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from medulla import EngineResponseError
 
+from arbora import semantic_content
 from arbora.fleet import catalog_write, fleet_import
 from arbora.fleet.catalog_graph import RDF_TYPE, connector_iri
 from arbora.fleet.catalog_replay import CatalogDeltaReceipt
@@ -223,7 +224,7 @@ class _Passing:
     ("code", "times", "sent", "stopped"),
     [
         ("INTERNAL", 2, 3, False),
-        ("UNAVAILABLE", 9, 4, True),
+        ("UNAVAILABLE", 9, 3, True),
         ("PACK_HEAD_CONFLICT", 1, 1, True),
         ("ACCESS_DENIED", 1, 1, True),
     ],
@@ -231,7 +232,7 @@ class _Passing:
 async def test_only_a_passing_fault_is_tried_again_and_not_for_ever(
     code: str, times: int, sent: int, stopped: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(fleet_import, "REPEAT_PAUSES_S", (0.01, 0.01, 0.01))
+    monkeypatch.setattr(semantic_content, "REPEAT_PAUSES_S", (0.01, 0.01))
     onboarding = _Onboarding()
     onboarding.on_import = _Passing(onboarding, code, times)
     results = await _run(onboarding, FLEET[:3])
@@ -248,7 +249,7 @@ async def test_a_connector_that_is_tried_again_holds_up_no_other_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(fleet_import, "GATHER_SECONDS", 0.01)
-    monkeypatch.setattr(fleet_import, "REPEAT_PAUSES_S", (0.4,))
+    monkeypatch.setattr(semantic_content, "REPEAT_PAUSES_S", (0.4,))
     onboarding = _Onboarding()
     second = asyncio.Event()
     onboarding.slow = {"c-002": second}
@@ -268,7 +269,7 @@ async def test_a_connector_that_is_tried_again_holds_up_no_other_one(
 async def test_a_pack_whose_answer_was_lost_counts_as_changed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(fleet_import, "REPEAT_PAUSES_S", (0.01,))
+    monkeypatch.setattr(semantic_content, "REPEAT_PAUSES_S", (0.01,))
     onboarding = _Onboarding()
 
     def lose_the_answer(name: str) -> None:
@@ -402,3 +403,65 @@ async def test_a_refused_catalog_leaves_the_others_written(
     store.refuse = None
     assert await ledger.write([_catalog("c-011")]) == {}
     assert "c-011" in store.sent[-1]
+
+
+def _losing(head: Any) -> _Onboarding:
+    """An engine whose first answer is lost; ``head`` is what a read finds then."""
+    onboarding = _Onboarding()
+    heads: list[Any] = [(1, "old")]
+
+    def lose(name: str) -> None:
+        onboarding.calls.append(f"send {name}")
+        heads.append(head)
+        if len(heads) == 2:
+            raise EngineResponseError("INTERNAL")
+
+    async def read(item: Prepared) -> None:
+        onboarding.calls.append("head")
+        if isinstance(heads[-1], Exception):
+            raise heads[-1]
+        item.terms.head = heads[-1]
+        item.changed = heads[-1] != (2, "ours")
+
+    onboarding.on_import = lose
+    onboarding.compare_head = read  # type: ignore[method-assign]
+    return onboarding
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+@pytest.mark.parametrize(
+    ("head", "sent", "fault"),
+    [
+        ((2, "ours"), 1, ""),  # it was written, only the answer was lost
+        ((1, "old"), 2, ""),  # it was not written
+        ((2, "other"), 1, "PACK_HEAD_CONFLICT"),
+        (EngineResponseError("UNAVAILABLE"), 1, "UNAVAILABLE"),
+    ],
+)
+async def test_after_a_lost_answer_the_head_says_whether_to_send_again(
+    head: Any, sent: int, fault: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(semantic_content, "REPEAT_PAUSES_S", (0.01, 0.01))
+    onboarding = _losing(head)
+    changed, stopped = (await _run(onboarding, FLEET[1:2]))["c-001"]
+    assert onboarding.calls.count("send c-001") == sent
+    assert getattr(stopped, "code", "") == fault and changed is not bool(fault)
+    # The second read decides; one that fails is not repeated.
+    assert onboarding.calls.count("head") == 2
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+async def test_an_import_that_rests_on_an_approval_is_sent_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(semantic_content, "REPEAT_PAUSES_S", (0.01, 0.01))
+    onboarding = _Onboarding()
+    onboarding.on_import = _Passing(onboarding, "INTERNAL", 1)
+    monkeypatch.setattr(
+        onboarding,
+        "decide_imports",
+        lambda _names: SimpleNamespace(approved={"c-001"}),
+    )
+    results = await _run(onboarding, FLEET[:3])
+    assert onboarding.calls.count("send c-001") == 1
+    assert results["c-001"][1] is not None and results["c-002"][1] is None

@@ -5,19 +5,18 @@ connector that is ready: it reads what they need, the policy judges all of their
 once, and the packs are imported a few at a time. While it works, the next group gathers in
 front of it, so a slow connector delays nobody. The second takes every connector whose pack
 is in: their catalogs and receipts share one write, beside the import of the next group.
-A connector that met a passing fault is tried again after a moment, up to three times.
+A connector that met a passing fault is tried again after a moment, three times in all.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import random
-from collections import Counter
 from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Collection,
     Iterable,
     Sequence,
 )
@@ -26,6 +25,7 @@ from functools import partial
 from typing import Any
 
 from arbora.fleet.catalog_write import CatalogWrite
+from arbora.semantic_content import ImportTerms, PackHeadMoved
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +39,6 @@ IMPORTS_AT_ONCE = 4
 GATHER_SECONDS = 0.2
 #: How long no connector was ready before the catalog is read with the imported ones.
 QUIET_SECONDS = 0.5
-#: How long a step waits before it tries the connectors with a passing fault again.
-REPEAT_PAUSES_S = (0.2, 0.5, 1.0)
 #: Refusals of the engine that a moment later may be gone. An unclassified one is here,
 #: since it can hide one of the others. A changed pack head is not: the next pass
 #: reads it and checks again.
@@ -58,6 +56,10 @@ class Prepared:
     changed: bool = False
     #: Whether this pass has sent the pack, even if the answer was lost.
     sent: bool = False
+    #: The release evidence that the pack was read under.
+    evidence: str = ""
+    #: The head that the import is judged against, and the tries that are left.
+    terms: ImportTerms = field(default_factory=ImportTerms)
     #: What a failed projection leaves for a server that somebody added at run time.
     projection_failure: Exception | None = None
     #: What the policy says about the source mappings of the pack.
@@ -121,7 +123,21 @@ class GroupImport:
 
     async def _read(self) -> None:
         """What the engine holds of each pack, before the group writes anything."""
-        await self._each(self.group, self.onboarding.compare_head, READ_AT_ONCE)
+        await self._each(self.group, self._compare, READ_AT_ONCE)
+
+    async def _compare(self, item: Prepared) -> None:
+        """Read the head; after a lost answer it says whether to send the pack again.
+
+        Then the head is this pack, or still the one that was judged. Any other head,
+        and one that can not be read, waits for the next pass.
+        """
+        judged, tries = item.terms.head, item.terms.pauses
+        if item.sent:
+            item.terms.pauses = []
+        await self.onboarding.compare_head(item)
+        if item.sent and item.changed and item.terms.head != judged:
+            raise PackHeadMoved(f"{item.name}: another pack arrived meanwhile")
+        item.terms.pauses = tries
 
     async def _register(self) -> None:
         """The registrations that an import needs; one that is long enough stays."""
@@ -133,6 +149,7 @@ class GroupImport:
         if changed:
             decisions = self.onboarding.decide_imports([item.name for item in changed])
             components = await self.onboarding.published_components()
+            _try_approved_once(changed, getattr(decisions, "approved", ()))
 
             async def step(item: Prepared) -> None:
                 await self._ensure_authority()
@@ -169,6 +186,13 @@ class GroupImport:
         self.failed |= refused
 
 
+def _try_approved_once(items: Iterable[Prepared], approved: Collection[str]) -> None:
+    """An approval is good for one import, so nothing repeats that one."""
+    for item in items:
+        if item.name in approved:
+            item.terms.close()
+
+
 #: An endpoint with its prepared pack, or with what stopped it.
 _Read = tuple[Any, Prepared | None, Exception | None]
 #: An endpoint, whether its pack changed, and what stopped it.
@@ -192,9 +216,8 @@ class _FleetImport:
     #: Set while the first step has nothing to import.
     idle: asyncio.Event = field(default_factory=asyncio.Event)
     imports_over: bool = False
-    #: The connectors that are neither imported nor stopped yet, and their tries.
+    #: The connectors that are neither imported nor stopped yet.
     open: set[str] = field(init=False)
-    tries: Counter[str] = field(default_factory=Counter)
 
     def __post_init__(self) -> None:
         self.open = {str(item.name) for item in self.endpoints}
@@ -254,12 +277,11 @@ class _FleetImport:
 
     def _again(self, item: Prepared, fault: Exception | None) -> bool:
         """Whether a passing fault stopped it; then it joins a later group."""
-        tried = self.tries[item.name]
-        if not _passes(fault) or tried == len(REPEAT_PAUSES_S):
+        pause = item.terms.next_pause() if _passes(fault) else None
+        if pause is None:
             return False
-        self.tries[item.name] += 1
         ready = partial(self.ready.put_nowait, (item.endpoint, item, None))
-        asyncio.get_running_loop().call_later(_pause(REPEAT_PAUSES_S[tried]), ready)
+        asyncio.get_running_loop().call_later(pause, ready)
         return True
 
     async def _bring_in(self) -> None:
@@ -316,10 +338,6 @@ def _passes(fault: Exception | None) -> bool:
     return isinstance(fault, ConnectionError) or code in PASSING_FAULTS
 
 
-def _pause(longest: float) -> float:
-    return random.uniform(longest / 2, longest)  # nosec B311 - no secret
-
-
 async def _repeated(
     step: Callable[[list[Prepared]], Awaitable[dict[str, Exception]]],
     group: list[Prepared],
@@ -329,11 +347,12 @@ async def _repeated(
     The step starts from what the engine holds then, so nothing is sent twice.
     """
     failed = await step(group) if group else {}
-    for pause in REPEAT_PAUSES_S:
-        again = [item for item in group if _passes(failed.get(item.name))]
-        if not again:
+    pauses = iter(ImportTerms().next_pause, None)
+    while again := [item for item in group if _passes(failed.get(item.name))]:
+        pause = next(pauses, None)
+        if pause is None:
             break
-        await asyncio.sleep(_pause(pause))
+        await asyncio.sleep(pause)
         kept = {k: v for k, v in failed.items() if not _passes(v)}
         failed = kept | await step(again)
     return failed

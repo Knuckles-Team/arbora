@@ -214,11 +214,17 @@ def _by_request(decisions: Sequence[ActionDecision]) -> dict[str, ActionDecision
     return {decision.request.digest(): decision for decision in decisions}
 
 
+def _approved(decisions: Sequence[ActionDecision]) -> frozenset[str]:
+    return frozenset(d.request.target for d in decisions if d.approval_id)
+
+
 class PackImportDecisions:
     """The policy's verdict on each connector of one group, each used once."""
 
     def __init__(self, decisions: Sequence[ActionDecision]) -> None:
         self._decisions = _by_request(decisions)
+        #: Whose verdict rests on an approval, which is good for one import.
+        self.approved = _approved(decisions)
 
     def take(self, request: ActionRequest) -> ActionDecision:
         decision = self._decisions.pop(request.digest(), None)

@@ -66,10 +66,11 @@ from arbora.fleet.pack_projection import (
     failed_projection,
     projection_of,
 )
+from arbora.fleet.release_proof import proven_evidence, require_as_read
 from arbora.fleet.settled_effects import hold_effects, settle_effects
 from arbora.fleet.surfaces import pack_surface_report
 from arbora.security.anonymous import session_context
-from arbora.semantic_content import read_pack_status
+from arbora.semantic_content import ImportTerms, head_key, read_pack_status
 
 if TYPE_CHECKING:
     from arbora.fleet.release_record import SourceCommit
@@ -228,6 +229,8 @@ class FleetOnboarding:
     seen: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: How the engine projected each unchanged pack, from the read that compared it.
     projections: dict[str, Projection] = field(default_factory=dict)
+    #: The head of each pack as last read, until its import is judged against it.
+    heads: dict[str, Any] = field(default_factory=dict)
     #: The pack digest for which this process has requested a projection again.
     reprojected: dict[str, str] = field(default_factory=dict)
     #: The last captured connect contract per connector (ARBORA-FLEET-R036).
@@ -475,6 +478,7 @@ class FleetOnboarding:
         pack: Any,
         decisions: Any = None,
         components: Mapping[str, Any] | None = None,
+        terms: ImportTerms | None = None,
     ) -> None:
         """Import one pack; an engine contract refusal marks the connector."""
         from arbora.api.contracts import pack_import_authority
@@ -493,6 +497,7 @@ class FleetOnboarding:
                 allow_mass_withdrawal=endpoint.name in self.allow_mass_withdrawal,
                 decisions=decisions,
                 components=components,
+                terms=terms,
             )
         except Exception as exc:
             code = contract_rejection_code(exc)
@@ -744,7 +749,8 @@ class FleetOnboarding:
                 "release_digest": trigger.release_digest,
             }
         receipts = await self._admit_definitions(endpoint, pack)
-        return Prepared(endpoint, pack, receipts)
+        evidence = proven_evidence(endpoint.name)
+        return Prepared(endpoint, pack, receipts, evidence=evidence)
 
     async def _captured(
         self, endpoint: FleetEndpoint, *, auth: Any
@@ -754,7 +760,7 @@ class FleetOnboarding:
         The start has proven most releases already. Then one session is enough: it
         shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27).
         """
-        from arbora.fleet.release_proof import proven_evidence, proven_report
+        from arbora.fleet.release_proof import proven_report
 
         capture = self.capture or capture_server_pack
         evidence = proven_evidence(endpoint.name)
@@ -779,6 +785,7 @@ class FleetOnboarding:
         """
         with onboarding_step("ConnectorPackStatus"):
             item.changed = not await self.pack_unchanged(item.endpoint, item.pack)
+        item.terms.head = self.heads.pop(item.name, None)
 
     def decide_imports(self, connectors: Sequence[str]) -> Any:
         """The policy's verdict on the import of each of these proven connectors."""
@@ -811,7 +818,10 @@ class FleetOnboarding:
     ) -> None:
         hold_effects(item.name)
         with onboarding_step("ConnectorPackImport"), proven_import(item.name):
-            await self._import_pack(item.endpoint, item.pack, decisions, components)
+            require_as_read(item.name, item.endpoint.url, item.evidence)
+            await self._import_pack(
+                item.endpoint, item.pack, decisions, components, item.terms
+            )
         item.projection_failure = await self._check_projection(
             item.name, await self.projection_state(item.name)
         )
@@ -997,6 +1007,7 @@ class FleetOnboarding:
                 graph,
             )
         head = status.head
+        self.heads[endpoint.name] = head_key(head)
         if head is None:
             return False
         digest = pack_digest(

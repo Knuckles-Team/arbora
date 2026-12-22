@@ -130,6 +130,31 @@ def proven_evidence(server: str) -> str:
     return view.proven_evidence(server) if view is not None else ""
 
 
+class ConnectorChanged(RuntimeError):
+    """The connector is no longer what this pass has read and judged."""
+
+    code = "CONNECTOR_CHANGED"
+
+
+def _enabled_at(name: str) -> str | None:
+    """Where the registry has this connector now; ``None`` when it is not enabled."""
+    view: Any = registry_view()
+    found = view.get(name)
+    return found.url if found is not None and found.desired == "enabled" else None
+
+
+def require_as_read(name: str, url: str, evidence: str) -> None:
+    """Refuse a connector that was switched off, moved or lost its proof meanwhile.
+
+    A group takes a while, so this is asked directly before each import.
+    """
+    view = registry_view()
+    if view is None or not view.loaded:
+        return
+    if _enabled_at(name) != url or proven_evidence(name) != evidence:
+        raise ConnectorChanged(f"{name} has changed since this pass read it")
+
+
 def proven_report(evidence: str) -> dict[str, Any]:
     """What the release check says about evidence that is proven already."""
     version = read_release_evidence(evidence).version

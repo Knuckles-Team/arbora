@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from medulla import EngineResponseError
 
+from arbora.semantic_content import ImportTerms, PackHeadMoved
 from arbora.semantic_provisioning import (
     TENANT_GRAPH_TYPE,
     _ImportResultRecorder,
@@ -55,7 +56,7 @@ class _Contested:
 @pytest.mark.spec("ARBORA-FLEET-R041.17.8")
 @pytest.mark.parametrize("method", ["BlobBegin", "ConnectorPack"])
 async def test_a_write_that_lost_to_another_writer_is_sent_again(method: str) -> None:
-    params = {"op": {"op": "import"}}
+    params = {"op": {"op": "import", "request": {}}}
     engine = _Contested("WRITE_CONFLICT", "WRITE_CONFLICT")
     answer = await _ImportResultRecorder(engine)._send(
         method, params, idempotency_key="k"
@@ -68,7 +69,7 @@ async def test_a_write_that_lost_to_another_writer_is_sent_again(method: str) ->
 @pytest.mark.spec("ARBORA-FLEET-R041.17.8")
 @pytest.mark.parametrize(
     ("code", "sent"),
-    [("PACK_HEAD_CONFLICT", 1), ("INTERNAL", 1), ("WRITE_CONFLICT", 4)],
+    [("PACK_HEAD_CONFLICT", 1), ("INTERNAL", 1), ("WRITE_CONFLICT", 3)],
 )
 async def test_no_other_refusal_is_sent_again_and_a_conflict_not_for_ever(
     code: str, sent: int
@@ -77,3 +78,23 @@ async def test_no_other_refusal_is_sent_again_and_a_conflict_not_for_ever(
     with pytest.raises(EngineResponseError, match=code):
         await _ImportResultRecorder(engine)._send("BlobBegin", {}, idempotency_key="k")
     assert len(engine.sent) == sent
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.8")
+@pytest.mark.parametrize("judged", [None, (3, "sha256:a")])
+async def test_an_import_replaces_only_the_head_that_was_judged(judged: Any) -> None:
+    def request(head: Any) -> dict[str, Any]:
+        named = {} if head is None else {"expected_head": head}
+        return {"op": {"op": "import", "request": named}}
+
+    engine = _Contested()
+    recorder = _ImportResultRecorder(engine, ImportTerms(head=judged))
+    moved = {"binding_revision": 4, "pack_digest": "sha256:a"}
+    with pytest.raises(PackHeadMoved):
+        await recorder._send("ConnectorPack", request(moved), idempotency_key="k")
+    assert not engine.sent
+    same = judged and {"binding_revision": 3, "pack_digest": "sha256:a"}
+    await _ImportResultRecorder(engine, ImportTerms(head=judged))._send(
+        "ConnectorPack", request(same), idempotency_key="k"
+    )
+    assert len(engine.sent) == 1

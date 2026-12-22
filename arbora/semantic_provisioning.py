@@ -21,7 +21,6 @@ import asyncio
 import contextlib
 import hashlib
 import json
-import random
 import secrets
 import threading
 import time
@@ -44,6 +43,7 @@ from arbora.observability.boot_phases import boot_phase
 from arbora.security.anonymous import session_context
 from arbora.semantic_content import (
     ContentProvider,
+    ImportTerms,
     default_content_providers,
     read_pack_status,
     verify_semantic_content,
@@ -443,10 +443,6 @@ async def _owner_principal(
 _BLOB_WRITER = threading.Lock()
 
 
-#: The longest pause before each repetition of a write that lost to another writer.
-CONFLICT_PAUSES_S = (0.05, 0.1, 0.2)
-
-
 @contextlib.asynccontextmanager
 async def _in_turn(method: str) -> AsyncIterator[None]:
     """One blob write at a time; the threads of the start have loops of their own."""
@@ -470,12 +466,14 @@ class _ImportResultRecorder:
     A refused import is sent only once. After a head conflict the SDK would read the new
     head and import over it, and nobody has judged that one: the next pass does
     (ARBORA-FLEET-R041.17.7). A commit that lost to another writer wrote nothing, so
-    exactly that request is sent again (ARBORA-FLEET-R041.17.8). Every other attribute
-    and call passes through unchanged.
+    exactly that request is sent again (ARBORA-FLEET-R041.17.8). The import names the
+    head that was judged, or it is not sent. Every other attribute and call passes
+    through unchanged.
     """
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, terms: ImportTerms | None = None) -> None:
         self._client = client
+        self._terms = ImportTerms.or_new(terms)
         self.last_import: Any = None
         self._refused: Exception | None = None
 
@@ -490,6 +488,7 @@ class _ImportResultRecorder:
         if self._refused is not None:
             raise self._refused
         try:
+            self._terms.require_head(params["op"]["request"])
             self.last_import = await self._until_written(
                 method, params, *args, **kwargs
             )
@@ -499,14 +498,18 @@ class _ImportResultRecorder:
         return self.last_import
 
     async def _until_written(self, method: str, *args: Any, **kwargs: Any) -> Any:
-        for pause in CONFLICT_PAUSES_S:
+        while True:
             try:
                 return await self._once(method, *args, **kwargs)
             except EngineResponseError as refusal:
-                if refusal.code != "WRITE_CONFLICT":
+                pause = self._pause_after(refusal)
+                if pause is None:
                     raise
-            await asyncio.sleep(random.uniform(pause / 2, pause))
-        return await self._once(method, *args, **kwargs)
+            await asyncio.sleep(pause)
+
+    def _pause_after(self, refusal: EngineResponseError) -> float | None:
+        """How long to wait before the same request; ``None`` when it is not repeated."""
+        return self._terms.next_pause() if refusal.code == "WRITE_CONFLICT" else None
 
     async def _once(self, method: str, *args: Any, **kwargs: Any) -> Any:
         async with _in_turn(method):
@@ -595,6 +598,7 @@ async def import_attested_pack(
     allow_mass_withdrawal: bool = False,
     decisions: Any = None,
     components: Mapping[str, Mapping[str, Any]] | None = None,
+    terms: ImportTerms | None = None,
 ) -> Any:
     """Attest ``pack``'s catalog with EG, then import it under EG's binding.
 
@@ -609,6 +613,7 @@ async def import_attested_pack(
     ``allow_mass_withdrawal`` is the operator's decision to publish a pack
     that withdraws more than half of the published surface; EG then
     requires ``admin:connector-pack``.
+    ``terms`` names the head that the import was judged against.
     """
 
     from scion_sdk.sinks.medulla import MedullaSink
@@ -628,7 +633,7 @@ async def import_attested_pack(
         owner = await _owner_principal(
             client, tenant_id=tenant_id, graph=graph, connector=pack.connector
         )
-        recorder = _ImportResultRecorder(client)
+        recorder = _ImportResultRecorder(client, terms)
         sink = MedullaSink(
             recorder,
             pack_import_authority(

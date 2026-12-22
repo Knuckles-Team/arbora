@@ -298,6 +298,7 @@ async def test_a_failed_projection_is_a_note_for_a_server_the_deployment_names(
     ProjectionOnboarding.reprojects = []
     crm = {"name": "crm", "transport": "streamable-http", "url": ENDPOINT.url}
     view = ConfiguredView({"crm": ServerRegistration.model_validate(crm)})
+    view.replace(())  # the engine holds no record yet
     monkeypatch.setattr("arbora.fleet.server_registry._installed", view)
     assert await onboarding.onboard(ENDPOINT, auth=None)
     record = onboarding.surfaces["crm"]
