@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+
+def drop_git_variables() -> None:
+    """Remove the variables that git gives to its hooks.
+
+    With ``GIT_DIR`` set, ``git init`` in a temporary directory changes the real
+    repository. This runs at import, before any fixture is built.
+    """
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        del os.environ[name]
+
+
+drop_git_variables()
 
 
 @pytest.fixture(autouse=True)
