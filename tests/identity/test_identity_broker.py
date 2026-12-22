@@ -53,8 +53,13 @@ def test_an_external_store_without_a_broker_refuses_the_boot() -> None:
     asyncio.run(check_identity_broker(None, external=False))
 
 
-def test_the_process_claims_are_those_of_the_hosts_session(broker_fixture) -> None:  # noqa: F811
-    assert _host(broker_fixture).process_claims() == broker_fixture.process
+def test_the_process_claims_are_those_of_the_hosts_session() -> None:
+    from tests.security.test_session_delegation_claim import _session
+
+    host = _session()
+    unused: Any = None
+    broker = IdentityBroker(unused, audience="a", keys=unused, session=lambda: host)
+    assert broker.process_claims() == host.engine_verified_context()
 
 
 def test_the_broker_holds_exactly_identity_authenticate(broker_fixture) -> None:  # noqa: F811
