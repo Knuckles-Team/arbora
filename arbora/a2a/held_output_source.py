@@ -142,6 +142,11 @@ class HeldOutputSource:
         self._send = send
         self._critic = critic
 
+    @property
+    def reviews(self) -> bool:
+        """Whether a critic can check a reply; without one every output stays held."""
+        return self._critic is not None and self._send is not None
+
     async def _record_critique(
         self,
         tenant: str,

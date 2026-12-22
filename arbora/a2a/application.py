@@ -44,7 +44,12 @@ from .authority import (
     A2ATransitionHistoryUnavailable,
 )
 from .confirm import UNQUALIFIED, ApprovalChain, ApprovalRefused, confirm_dispatch
-from .critique_gate import release_output
+from .critique_gate import (
+    OutputReviewUnavailable,
+    refuse_unreviewed_send,
+    release_output,
+    send_is_answered,
+)
 from .event_log import A2AEventGap, A2AEventStream, wire_event
 from .push import PushRefused
 from .routing import A2AAssemblyUnavailable, A2AOperationBridgeUnavailable
@@ -239,7 +244,12 @@ async def _request_envelope(
 
 
 async def _send_message(
-    service: A2AService, request: Request, raw_params: Any, *, stream: bool = False
+    service: A2AService,
+    request: Request,
+    raw_params: Any,
+    approvals: ApprovalChain | None = None,
+    *,
+    stream: bool = False,
 ) -> Any:
     send_params = _SendParams.model_validate(raw_params)
     key = request.headers.get("Idempotency-Key", "")
@@ -250,6 +260,9 @@ async def _send_message(
     # once; an absent ``blocking`` keeps the blocking behavior.
     blocking = not stream and (
         configuration is None or configuration.blocking is not False
+    )
+    refuse_unreviewed_send(
+        service.authority, approvals, send_params.message, waits=blocking
     )
     return await service.send_message(
         message=send_params.message,
@@ -393,7 +406,7 @@ async def _invoke_method(
     if method == "arbora.plan/confirm":
         return await confirm_dispatch(raw_params, caller=caller, chain=approvals)
     if method == "message/send":
-        sent = await _send_message(service, request, raw_params)
+        sent = await _send_message(service, request, raw_params, approvals)
         # ARBORA-A2A-R022: the reply is held until the engine admits its exact output.
         return await release_output(
             sent, approvals, tenant=str(getattr(caller, "tenant", ""))
@@ -433,6 +446,8 @@ _ERROR_CODES: Mapping[type[Exception], tuple[int, int]] = MappingProxyType(
         A2AStreamingUnavailable: (-32010, 501),
         A2AEventGap: (-32010, 409),
         A2AOperationBridgeUnavailable: (-32011, 501),
+        # The A2A code for an operation that this agent does not support.
+        OutputReviewUnavailable: (-32004, 501),
         A2ATransitionHistoryUnavailable: (-32012, 501),
     }
 )
@@ -471,10 +486,10 @@ def _refused_fields(error: Exception) -> list[str]:
 
 
 def _assembly_reason(error: Exception) -> dict[str, Any] | None:
-    """The closed reason of an agent that could not be assembled, if it has one."""
+    """The closed reason of an error that carries one."""
     reason = getattr(error, "reason", None)
-    named = isinstance(error, A2AAssemblyUnavailable) and reason
-    return {"reason": reason} if named else None
+    named = isinstance(error, (A2AAssemblyUnavailable, OutputReviewUnavailable))
+    return {"reason": reason} if named and reason else None
 
 
 def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
@@ -719,6 +734,7 @@ async def _unary_request(
         A2AEventGap,
         A2ATransitionHistoryUnavailable,
         A2ATaskNotCancelable,
+        OutputReviewUnavailable,
         ModalityRefused,
         MediaCapabilityRefused,
         MediaStoreUnavailable,
@@ -746,7 +762,10 @@ def _unary_response(result: Any, request_id: Any) -> Any:
 
 
 async def _agent_card_request(
-    service: A2AService, authenticator: A2AAuthenticator, request: Request
+    service: A2AService,
+    authenticator: A2AAuthenticator,
+    request: Request,
+    approvals: ApprovalChain | None = None,
 ) -> JSONResponse:
     try:
         await authenticator.authenticate(request, scope="kg:read")
@@ -754,7 +773,9 @@ async def _agent_card_request(
         return _authentication_error(None, error)
     endpoint = str(request.url.replace(path="/a2a", query=""))
     return JSONResponse(
-        service.agent_card(endpoint).model_dump(mode="json", by_alias=True),
+        service.agent_card(
+            endpoint, answers_send=send_is_answered(service.authority, approvals)
+        ).model_dump(mode="json", by_alias=True),
         headers={"Cache-Control": "no-store"},
     )
 
@@ -773,7 +794,7 @@ def create_a2a_handlers(
     _validate_operation_composition(operation_services, operation_authenticator)
 
     async def agent_card(request: Request) -> JSONResponse:
-        return await _agent_card_request(service, authenticator, request)
+        return await _agent_card_request(service, authenticator, request, approvals)
 
     async def json_rpc(request: Request) -> JSONResponse:
         envelope = await _request_envelope(request)
