@@ -35,7 +35,10 @@ def hold_effects(connector: str) -> None:
     if view is None:
         return
     present = view.pack_effects.get(connector)
-    if connector in view.settled and present is not None:
+    if present is None:  # its first pack: until now it ran as it declared itself
+        present = dict(view.live_effects.get(connector, {}))
+        view.held_effects.setdefault(connector, present)
+    elif connector in view.settled:
         view.held_effects[connector] = present
     view.settled.discard(connector)
 
@@ -58,12 +61,22 @@ def with_settled_effects(
         return packs
     before = {**recorded_effects(), **view.held_effects}
     known = {
-        name: _strictest(effects, None if name in view.settled else before.get(name))
+        name: _strictest(effects, _floor(view, name, before))
         for name, effects in packs.items()
     }
     _apply(merged, {name: known[name] for name in known if known[name] != packs[name]})
     _apply(merged, _declared(view, known))
     return known
+
+
+def _floor(view: ConfiguredView, name: str, before: PackEffects) -> _Effects | None:
+    """The effects that still count beside those of the pack; ``None`` for none.
+
+    Without any trace of what counted before, nothing did, and every tool asks.
+    """
+    if name in view.settled or view.get(name) is None:
+        return None
+    return before.get(name, {})
 
 
 def _strictest(effects: _Effects, floor: _Effects | None) -> _Effects:

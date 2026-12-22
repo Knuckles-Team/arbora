@@ -173,6 +173,26 @@ async def test_a_restart_does_not_loosen_what_waits_for_its_catalog(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_a_pack_without_a_record_asks_until_it_is_through(tmp_path: Any) -> None:
+    """The record was not written before the restart, so nobody knows what counted."""
+    _proven(tmp_path)
+    door = _Door(tmp_path, _pack(look="read"))
+    assert await door.effect("look") == "destructive"
+    settle_effects("one")
+    assert await door.effect("look") == "read"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_a_first_pack_keeps_what_the_server_declared(tmp_path: Any) -> None:
+    view = _proven(tmp_path)
+    view.live_effects["one"] = {"look": "read", "wipe": "destructive"}
+    hold_effects("one")
+    door = _Door(tmp_path, _pack(look="read", wipe="read", new="read"))
+    effects = [await door.effect(tool) for tool in ("look", "wipe", "new")]
+    assert effects == ["read", "destructive", "destructive"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
 async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     tmp_path: Any,
 ) -> None:
@@ -198,7 +218,8 @@ async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
     tmp_path, monkeypatch
 ) -> None:
     """The real pass, not the double above, holds and settles at the right steps."""
-    view = _proven(tmp_path)
+    view = _view(tmp_path, crm=ENDPOINT.url)
+    view.replace(())
     view.pack_effects = {"crm": {"wipe": "destructive"}}
     view.settled = {"crm"}
     held_at: dict[str, Any] = {}
@@ -223,3 +244,22 @@ async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
     assert "crm" not in view.settled and view.held_effects == present
     await onboarding.onboard(ENDPOINT, auth=None)
     assert "crm" in view.settled and not view.held_effects
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+@pytest.mark.parametrize("change", ["address", "removed", "proof"])
+async def test_a_connector_that_changed_since_it_was_read_is_not_imported(
+    change: str, tmp_path, monkeypatch
+) -> None:
+    view = _view(tmp_path, crm=ENDPOINT.url)
+    view.replace(())
+    onboarding, imports = make_onboarding([contract_pack()], monkeypatch)
+    item = await onboarding.prepare(ENDPOINT, auth=None)
+    if change == "proof":
+        release_proof.keep_proof("crm", _evidence())
+    else:
+        _view(tmp_path, crm="http://other/mcp") if change == "address" else _view(
+            tmp_path, one=ONE
+        )
+    failed = await onboarding.import_group([item])
+    assert failed["crm"].code == "CONNECTOR_CHANGED" and not imports
