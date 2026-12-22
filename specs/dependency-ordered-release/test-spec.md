@@ -29,6 +29,7 @@ Governing [spec](spec.md). Evidence remains PENDING.
 | T-RL-23 | ARBORA-RELEASE-R003.7 | Served (planned) | `tests/release/test_exit_login_probe.py::test_browser_login_through_the_issuer_reaches_a_verified_session` with the loopback issuer | Login reaches a verified session. |
 | T-RL-24 | ARBORA-RELEASE-R003.8 | Served (planned) | `tests/release/test_exit_typed_abstention.py::test_capability_question_with_no_agent_returns_typed_abstention` | The reply carries `uncovered_capability` unchanged. |
 | T-RL-25 | ARBORA-RELEASE-R003.10 | Integration (planned) | `tests/deployment/test_exit_criteria_served.py::test_release_plan_refuses_unmet_obligation` through the real CLI with a junit file | Exit 1 with `EXIT_CRITERIA_UNMET` and the missing obligation id; skipped tests count as missing. |
+| T-RL-40 | ARBORA-RELEASE-R003.11 | L2 | `tests/test_real_boot_connectors.py::test_every_connector_stays_served_through_every_restart`, `tests/deployment/test_release_workflow_sources.py::test_nothing_is_published_before_the_connectors_survive_their_restarts` | Every connector is served and one real read succeeds after each step. A missing connector, a refused read or a skip stops the publish. |
 
 ## Verification record
 
@@ -68,6 +69,7 @@ fresh decision holds or denies the request. Check the audit ID and disposition.
 | `ARBORA-RELEASE-R001.4` | `tests/deployment/test_ci_workflow.py::test_hooks_and_tests_run_as_serialized_jobs_and_the_hook_cache_is_pruned` |
 | `ARBORA-RELEASE-R001.5` | `tests/test_heavy_engine_grouping.py::test_a_module_with_its_own_boot_or_the_shared_stack_is_marked_heavy`; `tests/observability/test_boot_phases.py::test_a_phase_logs_its_time_even_when_it_raises` |
 | `ARBORA-RELEASE-R001.6` | `tests/release/test_reproducible_release_build.py::test_the_release_build_exports_the_commit_and_calls_the_shared_step` |
+| `ARBORA-RELEASE-R003.11` | ARBORA-RELEASE-R003.11 (an old manifest withdraws no connector) | ARBORA-RELEASE-R003.11 (a connector that cannot be installed fails the gate) | n/a: the steps run one after another | ARBORA-RELEASE-R003.11 (one missing connector fails the step) | ARBORA-RELEASE-R003.11 (a restart at once writes no record twice) | ARBORA-RELEASE-R003.11 (each step waits a bounded time) | ARBORA-RELEASE-R003.11 (each import and the external server need a named admission) | ARBORA-RELEASE-R003.11 (a start after SIGKILL recovers the stored state) |
 | `ARBORA-RELEASE-R003.4.3` | `tests/architecture/test_dependency_manifest_pins_published_packages.py::test_manifest_declares_each_split_repository_package` and `tests/api/test_plan_run_ops.py::test_engine_without_task_plan_refuses_unavailable` |
 | `ARBORA-RELEASE-R003.4.14` | `tests/api/test_plan_run_ops.py::test_foreach_runs_one_call_per_item_in_order_and_enforces_max_items` |
 | `ARBORA-RELEASE-R003.4.15` | `tests/api/test_plan_run_ops.py::test_duplicate_write_item_fails_without_a_call_and_keeps_earlier_calls` |

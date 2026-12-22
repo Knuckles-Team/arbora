@@ -9,6 +9,7 @@ pending and not callable.
 
 from __future__ import annotations
 
+import json
 import sys
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,7 @@ import pytest
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_sources import CombinedFleetSource, external_definitions
 from arbora.fleet.client_toolsets import open_tool_client
+from arbora.fleet.onboarding_service import FAULT_RETRY_S
 from arbora.fleet.server_admin import ServerAdmin, admit_call, definitions_digest
 from arbora.fleet.server_class import (
     ServerClass,
@@ -32,11 +34,13 @@ from arbora.fleet.server_registry import (
     ServerRegistration,
     ServerRegistryView,
     install_registry_view,
+    registry_faults,
 )
 from arbora.fleet_tool_call import FleetToolCallError, call_fleet_tool
 from tests.fleet.external_support import (
     CALLER_TOKEN,
     SECRET,
+    EngineConflict,
     FakeEngine,
     mcp_app,
     redirect_app,
@@ -613,6 +617,192 @@ def test_seed_never_undoes_a_run_time_change_or_resurrects_a_removal(registry) -
     assert registry.get("a") is None  # a tombstone is not resurrected
     registry.register(_reg("a"), actor="op")  # an operator may register it again
     assert registry.get("a").revision == 3
+
+
+_FLEET_FILE = {
+    "github-mcp": {"url": "http://127.0.0.1:9/github", "package": "github_agent"},
+    "impostor-mcp": {"url": "http://127.0.0.1:9/other", "package": "something-else"},
+    "nameless-mcp": {"url": "http://127.0.0.1:9/nameless"},
+    "external-mcp": {"url": "http://127.0.0.1:9/external", "package": "external"},
+}
+_MANIFEST = {
+    "github-mcp": "github-agent",
+    "impostor-mcp": "plane-agent",
+    "nameless-mcp": "gitlab-api",
+}
+
+
+def _kinds(registry: Any) -> dict[str, str]:
+    return {name: registry.get(name).kind for name in _FLEET_FILE}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.17")
+def test_the_manifest_makes_a_connector_only_for_the_same_package(registry) -> None:
+    registry.seed(_FLEET_FILE, connectors=frozenset(), packages=_MANIFEST)
+    # A connector's name on another package, on no package, or no manifest entry: pending.
+    assert _kinds(registry) == {
+        "github-mcp": "connector",
+        "impostor-mcp": "pending",
+        "nameless-mcp": "pending",
+        "external-mcp": "pending",
+    }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.17")
+def test_a_later_manifest_repairs_what_only_the_seed_left_pending(registry) -> None:
+    registry.seed(_FLEET_FILE, connectors=frozenset())  # the manifest was forgotten
+    assert set(_kinds(registry).values()) == {"pending"}
+    assert registry.seed(_FLEET_FILE, connectors=frozenset(), packages=_MANIFEST) == (
+        "github-mcp",
+    )
+    assert registry.get("github-mcp").package == "github-agent"
+    assert _kinds(registry)["external-mcp"] == "pending"
+    # The next start changes nothing.
+    assert registry.seed(_FLEET_FILE, connectors=frozenset(), packages=_MANIFEST) == ()
+
+
+@pytest.mark.parametrize("decision", ["update", "disable", "remove", "admit"])
+@pytest.mark.spec("ARBORA-FLEET-R101.17")
+def test_a_later_manifest_never_touches_a_person_s_decision(
+    registry, decision: str
+) -> None:
+    registry.seed(_FLEET_FILE, connectors=frozenset())
+    decide = {
+        "update": lambda: registry.update(
+            "github-mcp", {"url": "http://127.0.0.1:9/mine"}, actor="op"
+        ),
+        "disable": lambda: registry.set_desired("github-mcp", "disabled", actor="op"),
+        "remove": lambda: registry.set_desired("github-mcp", "removed", actor="op"),
+        "admit": lambda: registry.admit_external(
+            "github-mcp", approved={}, effects={}, unattended=(), actor="op"
+        ),
+    }
+    decide[decision]()
+    before = registry.get("github-mcp")
+    assert registry.seed(_FLEET_FILE, connectors=frozenset(), packages=_MANIFEST) == ()
+    assert registry.get("github-mcp") == before
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.17")
+def test_a_pending_record_without_an_origin_stays_pending_and_listed(registry) -> None:
+    """A record written before the origin was recorded is doubtful, never promoted."""
+    old = _reg("github-mcp")
+    assert old.origin == ""
+    _write_old_record(registry, old)
+    assert registry.seed(_FLEET_FILE, connectors=frozenset(), packages=_MANIFEST) != ()
+    assert registry.get("github-mcp").kind == "pending"
+
+
+def _write_old_record(registry: Any, old: ServerRegistration) -> None:
+    from arbora.fleet import server_registry as module
+
+    module.create_record(
+        registry._engine,
+        module._node_id(old.name),
+        module.REGISTRATION_LABEL,
+        registry._props(old, "seed"),
+    )
+    registry.load()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.17")
+def test_a_server_that_serves_another_package_is_refused(registry) -> None:
+    from arbora.fleet.release_gate import refuse_other_package
+
+    registry.seed(_FLEET_FILE, connectors=frozenset(), packages=_MANIFEST)
+    refuse_other_package("github-mcp", "GitHub.Agent")
+    with pytest.raises(ServerClassConflict):
+        refuse_other_package("github-mcp", "plane-agent")
+
+
+def _bind(engine: Any, seed: Any, catalog: tuple[str, ...] = ()) -> Any:
+    from arbora.fleet.onboarding_service import bind_server_registry
+
+    mux = _Mux()
+    mux.load_catalog = lambda: dict.fromkeys(catalog, {})  # type: ignore[attr-defined]
+    mux._skip_servers = set()  # type: ignore[attr-defined]
+    return bind_server_registry(engine, SimpleNamespace(actor=None), mux, seed)
+
+
+@pytest.fixture
+def boot(tmp_path, monkeypatch) -> Any:
+    """The fleet file and the manifest of one deployment, and a clean process."""
+    from arbora.fleet.server_admin import install_server_admin
+
+    monkeypatch.setenv("ARBORA_CONFIG_DIR", str(tmp_path))
+    seed = tmp_path / "mcp_config.json"
+    seed.write_text(json.dumps({"mcpServers": _FLEET_FILE}))
+    install_registry_view(None)
+    yield SimpleNamespace(seed=seed, manifest=tmp_path / "workspace.yml")
+    install_server_admin(None)
+    install_registry_view(None)
+
+
+_MANIFEST_FILE = """
+subdirectories:
+  connectors:
+    repositories:
+      - {url: "https://example.test/github-agent.git", mcp_server: github-mcp}
+"""
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.18")
+def test_a_second_start_keeps_every_class_and_writes_nothing(boot, monkeypatch) -> None:
+    clock = iter(range(1, 10_000))
+    monkeypatch.setattr("time.time", lambda: float(next(clock)))
+    boot.manifest.write_text(_MANIFEST_FILE)
+    engine = FakeEngine()
+    assert _bind(engine, boot.seed).get("github-mcp").kind == "connector"
+    before = json.dumps(engine.nodes, sort_keys=True)
+    install_registry_view(None)  # the process ends; the engine keeps its records
+    assert _bind(engine, boot.seed) is not None
+    assert json.dumps(engine.nodes, sort_keys=True) == before
+    assert policy_for("github-mcp").server_class is ServerClass.CONNECTOR
+    assert registry_faults() == {}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.18")
+def test_a_failed_read_keeps_the_last_state_and_names_the_fault(
+    boot, monkeypatch
+) -> None:
+    boot.manifest.write_text(_MANIFEST_FILE)
+    engine = FakeEngine()
+    _bind(engine, boot.seed)
+
+    def broken(*_args: Any, **_kwargs: Any) -> Any:
+        raise EngineConflict("busy")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(engine, "query_cypher", broken)
+        assert _bind(engine, boot.seed) is None
+    assert policy_for("github-mcp").callable
+    assert registry_faults() == {"server_registry": "IDEMPOTENCY_CONFLICT"}
+    _bind(engine, boot.seed)
+    assert registry_faults() == {}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.18")
+def test_a_manifest_that_arrives_late_repairs_the_running_process(boot) -> None:
+    from arbora.fleet.onboarding_service import FleetOnboardingService
+
+    engine = FakeEngine()
+    _bind(engine, boot.seed)
+    assert set(registry_faults()) == {"manifest"}
+    assert not policy_for("github-mcp").callable
+    service = FleetOnboardingService(
+        onboarding=SimpleNamespace(),  # type: ignore[arg-type]
+        multiplexer=None,
+        interval_s=FAULT_RETRY_S,
+        stop=SimpleNamespace(  # type: ignore[arg-type]
+            wait=lambda _s: bool(boot.manifest.write_text(_MANIFEST_FILE)) and False,
+            is_set=lambda: False,
+        ),
+        rebind=lambda: _bind(engine, boot.seed),
+    )
+    assert service._stopped_before_next_pass() is False
+    assert registry_faults() == {}
+    assert policy_for("github-mcp").callable
+    assert not policy_for("external-mcp").callable
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.11")

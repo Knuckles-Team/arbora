@@ -99,9 +99,11 @@ class ReleaseGate:
         report: Mapping[str, Any] = {"state": "unreported"}
         served = await self._served(view)
         if served is not None:
+            refuse_other_package(connector, served.distribution)
             report = await self.recorder.record(served, self.send, self.source_index)
         await verify_release(view, connector, self.pins)
-        return {**report, "verified": True}
+        version = getattr(served, "version", "")
+        return {**report, "version": version, "verified": True}
 
     @staticmethod
     async def _served(view: _ReleaseView) -> Any:
@@ -116,6 +118,22 @@ class ReleaseGate:
             return read_release_evidence(await view.read_resource(RELEASE_URI))
         except ReleaseDigestError:
             return None
+
+
+def refuse_other_package(connector: str, distribution: str) -> None:
+    """Refuse a server that serves the release of another package than it is registered for.
+
+    The registration names the package when the manifest made it a connector
+    (ARBORA-FLEET-R101.17). A valid release of some other package is no proof for it.
+    """
+    from arbora.fleet.server_class import ServerClassConflict
+    from arbora.fleet.server_registry import registry_view, same_package
+
+    view = registry_view()
+    registration = view.get(connector) if view is not None and view.loaded else None
+    wanted = registration.package if registration is not None else ""
+    if wanted and not same_package(wanted, distribution):
+        raise ServerClassConflict(connector, "the server serves another package")
 
 
 class _Unset:

@@ -56,6 +56,51 @@ def test_a_retrying_warmup_reports_its_typed_state_and_stops() -> None:
     assert warmup.state()["status"] == "stopped"
 
 
+def _refused(reason: str) -> Exception:
+    from arbora.api.domain.fleet import mcp_resource_reconciliation as gate
+
+    result = gate.PublicationGateResult("reingestion-unreconciled", reason=reason)
+    return gate.PublicationRefusedError(result)
+
+
+@pytest.mark.parametrize("reason", ["stale", "missing"])
+@pytest.mark.spec("ARBORA-FLEET-R027.11")
+def test_a_receipt_past_its_age_is_renewed_before_the_onboarding(reason: str) -> None:
+    order: list[str] = []
+
+    async def compose() -> None:
+        order.append("compose")
+        if "renew" not in order:
+            raise _refused(reason)
+
+    async def renew() -> None:
+        order.append("renew")
+
+    CatalogWarmup(
+        compose,
+        after=lambda: order.append("onboard"),
+        renew_receipt=renew,
+        retry_base_s=0.0,
+    ).run()
+    assert order == ["compose", "renew", "compose", "onboard"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R027.11")
+def test_an_invalid_receipt_is_never_renewed() -> None:
+    renewed: list[int] = []
+
+    async def compose() -> None:
+        raise _refused("invalid")
+
+    async def renew() -> None:
+        renewed.append(1)
+
+    warmup = CatalogWarmup(compose, renew_receipt=renew)
+    assert warmup._attempt() is False
+    assert warmup.state()["last_error"] == "PublicationRefusedError:invalid"
+    assert renewed == []
+
+
 @pytest.mark.spec("ARBORA-FLEET-R078")
 def test_a_catalog_read_before_install_is_a_retryable_refusal() -> None:
     from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader

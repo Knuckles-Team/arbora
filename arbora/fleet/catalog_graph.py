@@ -120,9 +120,105 @@ def _tool_action(definition: Mapping[str, Any]) -> str:
     return f"{SCHEMA}UpdateAction"
 
 
+def pack_classes(pack: Any) -> dict[str, str]:
+    """The IRI of each class the pack's own ontology declares, by its local name.
+
+    A connector names a class without its namespace (``DeckBoard``) and declares it
+    in its own ontology. An ontology the parser cannot read declares nothing here;
+    the engine refuses such a pack at the import.
+    """
+    from rdflib import OWL, RDF, Graph, URIRef
+
+    graph = Graph()
+    for entry in pack.archive.entries:
+        if str(getattr(entry, "uri", "")).startswith("ontology://"):
+            try:
+                graph.parse(data=_body(pack, entry), format="turtle")
+            except (SyntaxError, ValueError, UnicodeError) as exc:
+                logger.warning("ontology %s is unreadable: %s", entry.uri, exc)
+    iris = sorted(
+        str(s) for s in graph.subjects(RDF.type, OWL.Class) if isinstance(s, URIRef)
+    )
+    return {re.split(r"[#/]", iri)[-1]: iri for iri in iris}
+
+
+def _class_iri(name: Any, classes: Mapping[str, str]) -> str | None:
+    """The class a declaration names: its own IRI, the pack's class, else the core one."""
+    text = str(name or "")
+    if text.startswith(("http://", "https://", "urn:")):
+        return text
+    if not _CLASS_NAME.match(text):
+        return None
+    return classes.get(text, f"{KG}{text}")
+
+
+def _served_class(
+    source: Mapping[str, Any], mappings: Any, classes: Mapping[str, str]
+) -> str | None:
+    """The one class the records of ``source`` land as, else ``None``.
+
+    A raw record type is a class only when no mapping names another: the engine
+    refuses a served class that neither the pack ontology nor the parent graph
+    declares (UNRESOLVED_REFERENCE).
+    """
+    record_type = str(source.get("record_type") or "")
+    mapping = mappings.get(record_type) if isinstance(mappings, Mapping) else None
+    named = mapping.get("ontology_class") if isinstance(mapping, Mapping) else None
+    return _class_iri(named or record_type, classes)
+
+
+def _data_sources(
+    declaration: Mapping[str, Any], classes: Mapping[str, str]
+) -> list[tuple[Mapping[str, Any], str | None]]:
+    """Each declared source with an id, and the class it serves."""
+    mappings = declaration.get("schema_mappings")
+    return [
+        (source, _served_class(source, mappings, classes))
+        for source in declaration.get("sources") or ()
+        if isinstance(source, Mapping) and source.get("source_id")
+    ]
+
+
+def _mapped_fields(declaration: Mapping[str, Any], source: Mapping[str, Any]) -> Any:
+    """The field mapping of the record type ``source`` returns."""
+    mappings = declaration.get("schema_mappings") or {}
+    mapping = mappings.get(str(source.get("record_type") or ""))
+    return mapping.get("fields") if isinstance(mapping, Mapping) else None
+
+
+def catalog_gaps(pack: Any) -> dict[str, Any]:
+    """What the catalog cannot hold, named for the onboarding result.
+
+    ``unmapped_fields`` names the fields of each source that have no ontology
+    property. ``sources_without_class`` names each source that is no data resource,
+    because it declares no single class for its records.
+    """
+    declaration = _declaration(pack)
+    unmapped: dict[str, list[str]] = {}
+    classless: list[str] = []
+    for source, served in _data_sources(declaration, pack_classes(pack)):
+        sid = str(source["source_id"])
+        if served is None:
+            classless.append(sid)
+            continue
+        fields = _mapped_fields(declaration, source)
+        if names := _unmapped(fields):
+            unmapped[sid] = names
+    gaps = {"unmapped_fields": unmapped, "sources_without_class": classless}
+    return {key: value for key, value in gaps.items() if value}
+
+
+def _unmapped(fields: Any) -> list[str]:
+    """The fields of one mapping that name no ontology property, sorted."""
+    if not isinstance(fields, Mapping):
+        return []
+    return sorted(str(n) for n, value in fields.items() if _property_iri(value) is None)
+
+
 def catalog_triples(connector: str, pack: Any) -> list[Triple]:
     """The catalog triples for one captured pack, in a stable order."""
     triples: list[Triple] = []
+    classes = pack_classes(pack)
     conn = connector_iri(connector)
     triples += [(conn, RDF_TYPE, f"{CP}Connector"), (conn, RDFS_LABEL, (connector,))]
     tools: dict[str, str] = {}
@@ -158,11 +254,12 @@ def catalog_triples(connector: str, pack: Any) -> list[Triple]:
                     (task, RDFS_LABEL, (target,)),
                 ]
                 if _CLASS_NAME.match(target):
-                    triples.append((task, f"{CP}servesClass", f"{KG}{target}"))
+                    served = classes.get(target, f"{KG}{target}")
+                    triples.append((task, f"{CP}servesClass", served))
         elif kind == "skill":
             node = asset_iri(connector, "skill", name)
             triples += _asset(node, f"{CAT}SkillAsset", name, conn, digest)
-    triples += _data_resources(connector, conn, pack, tools)
+    triples += _data_resources(connector, conn, pack, tools, classes)
     return triples
 
 
@@ -176,49 +273,33 @@ def _asset(node: str, cls: str, name: str, conn: str, digest: str) -> list[Tripl
 
 
 def _data_resources(
-    connector: str, conn: str, pack: Any, tools: Mapping[str, str]
+    connector: str,
+    conn: str,
+    pack: Any,
+    tools: Mapping[str, str],
+    classes: Mapping[str, str],
 ) -> Iterator[Triple]:
-    """One ``cat:DataResource`` per declared source, with class and lineage."""
-    for entry in pack.archive.entries:
-        if str(getattr(entry, "uri", "")) != RESOURCES_URI:
+    """One ``cat:DataResource`` per declared source of one class, with its lineage.
+
+    A source that returns records of several types names no single class. It is no
+    data resource, and the onboarding result names it (``sources_without_class``).
+    """
+    for source, served in _data_sources(_declaration(pack), classes):
+        if served is None:
             continue
-        body = _body(pack, entry)
-        declaration = _json(body)
-        mappings = declaration.get("schema_mappings") or {}
-        for source in declaration.get("sources") or ():
-            if not isinstance(source, Mapping) or not source.get("source_id"):
-                continue
-            node = asset_iri(connector, "resource", str(source["source_id"]))
-            digest = hashlib.sha256(
-                json.dumps(source, sort_keys=True).encode("utf-8")
-            ).hexdigest()
-            yield from _asset(
-                node, f"{CAT}DataResource", str(source["source_id"]), conn, digest
-            )
-            description = source.get("description")
-            if isinstance(description, str) and description.strip():
-                yield (node, RDFS_COMMENT, (description.strip()[:500],))
-            record_type = str(source.get("record_type") or "")
-            mapping = (
-                mappings.get(record_type) if isinstance(mappings, Mapping) else None
-            )
-            cls = (
-                (mapping or {}).get("ontology_class")
-                if isinstance(mapping, Mapping)
-                else None
-            )
-            # The class the records land as. A raw record type is a class only when no
-            # mapping names another: the engine refuses a served class that neither the
-            # pack ontology nor the parent graph declares (UNRESOLVED_REFERENCE).
-            served = cls or record_type
-            for name in dict.fromkeys(
-                c for c in (served,) if c and _CLASS_NAME.match(str(c))
-            ):
-                yield (node, f"{CP}servesClass", f"{KG}{name}")
-            for tool in source.get("tools") or ():
-                if tool in tools:
-                    yield (tools[tool], f"{CAT}lineageTo", node)
-        break
+        sid = str(source["source_id"])
+        node = asset_iri(connector, "resource", sid)
+        digest = hashlib.sha256(
+            json.dumps(source, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        yield from _asset(node, f"{CAT}DataResource", sid, conn, digest)
+        description = source.get("description")
+        if isinstance(description, str) and description.strip():
+            yield (node, RDFS_COMMENT, (description.strip()[:500],))
+        yield (node, f"{CP}servesClass", served)
+        for tool in source.get("tools") or ():
+            if tool in tools:
+                yield (tools[tool], f"{CAT}lineageTo", node)
 
 
 def _term(value: str | tuple[str]) -> str:
@@ -338,17 +419,16 @@ def _source_nodes(
     """Schema, resource and field nodes of one source.
 
     The engine's ``cat:Field`` shape needs exactly one ``cp:servesProperty`` IRI, so only
-    a mapped field is a node; an unmapped field is flagged on its resource instead.
+    a mapped field is a node. A resource with an unmapped field carries the flag
+    ``field_unmapped``; the onboarding result names the fields (:func:`catalog_gaps`).
     """
     sid = str(source["source_id"])
     resource = asset_iri(connector, "resource", sid)
     out = _node(connector, "schema", sid, "SchemaAsset", source)
     out.append((asset_iri(connector, "schema", sid), f"{CAT}schemaTable", resource))
-    for name in sorted(fields if isinstance(fields, Mapping) else ()):
-        prop = _property_iri(fields[name])
-        if prop is None:
-            out.append((resource, FLAG, (f"field_unmapped:{name}",)))
-            continue
+    if _unmapped(fields):
+        out.append((resource, FLAG, ("field_unmapped",)))
+    for name, prop in _mapped(fields):
         node = asset_iri(connector, "field", f"{sid}.{name}")
         out += _node(connector, "field", f"{sid}.{name}", "Field", [name, fields[name]])
         out += [
@@ -358,6 +438,13 @@ def _source_nodes(
         ]
         out += _hop(resource, node, "resource")
     return out
+
+
+def _mapped(fields: Any) -> list[tuple[str, str]]:
+    """The fields of one mapping that name an ontology property, sorted by name."""
+    named = sorted(fields.items()) if isinstance(fields, Mapping) else []
+    found = ((str(name), _property_iri(value)) for name, value in named)
+    return [(name, prop) for name, prop in found if prop is not None]
 
 
 def _key_nodes(connector: str, source: Mapping[str, Any]) -> list[Triple]:
@@ -374,16 +461,14 @@ def _key_nodes(connector: str, source: Mapping[str, Any]) -> list[Triple]:
     ]
 
 
-def _schema_nodes(connector: str, declaration: Mapping[str, Any]) -> list[Triple]:
+def _schema_nodes(connector: str, pack: Any) -> list[Triple]:
+    """The schema, field and key nodes of each source that is a data resource."""
     out: list[Triple] = []
-    mappings = declaration.get("schema_mappings")
-    for source in declaration.get("sources") or ():
-        if not isinstance(source, Mapping) or not source.get("source_id"):
-            continue
-        mapping = (mappings or {}).get(str(source.get("record_type") or ""))
-        fields = mapping.get("fields") if isinstance(mapping, Mapping) else None
-        out += _source_nodes(connector, source, fields)
-        out += _key_nodes(connector, source)
+    declaration = _declaration(pack)
+    for source, served in _data_sources(declaration, pack_classes(pack)):
+        if served is not None:
+            out += _source_nodes(connector, source, _mapped_fields(declaration, source))
+            out += _key_nodes(connector, source)
     return out
 
 
@@ -422,7 +507,7 @@ def enrichment_triples(
     version: str | None,
 ) -> list[Triple]:
     """Owner, version, lineage-hop and schema nodes for the asset set (R041.17.1)."""
-    extra = _schema_nodes(connector, _declaration(pack))
+    extra = _schema_nodes(connector, pack)
     subjects = _asset_subjects(base + extra)
     out = extra + _ownership(subjects, declared_owner(pack), importer)
     out += _hop_triples(connector_iri(connector), base)

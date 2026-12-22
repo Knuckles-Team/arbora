@@ -62,6 +62,8 @@ class VersionedDefinition(_Closed):
     kind: Literal["tool", "prompt", "skill"]
     producer_id: str = Field(min_length=1)
     version: str
+    #: ``release`` when the entry declares no version and takes its release's own.
+    version_source: Literal["declared", "release"] = "declared"
     input_schema: dict[str, Any]
     output_schema: dict[str, Any] | None = None
     schema_digest: Digest
@@ -82,6 +84,28 @@ class VersionedDefinition(_Closed):
         match = cast("re.Match[str]", _SEMVER.fullmatch(self.version))
         major, minor, patch = match.groups()
         return int(major), int(minor), int(patch)
+
+
+def needs_decision(
+    prior: VersionedDefinition | None, candidate: VersionedDefinition
+) -> bool:
+    """Whether the engine must judge the change from ``prior`` to ``candidate``.
+
+    A declared version says itself what it claims. A release version numbers the
+    connector and not the entry, so only a change of the entry's content is judged.
+    """
+    if prior is None:
+        return False
+    if candidate.version_source == "release":
+        return not _same_content(prior, candidate)
+    return candidate.semver > prior.semver
+
+
+def _same_content(prior: VersionedDefinition, candidate: VersionedDefinition) -> bool:
+    return (prior.schema_digest, prior.body_digest) == (
+        candidate.schema_digest,
+        candidate.body_digest,
+    )
 
 
 def parse_definition(data: Mapping[str, Any]) -> VersionedDefinition:
@@ -149,10 +173,21 @@ def admit_definition(
 
     if prior is None:
         return receipt(decision.decision_id if decision else None)
+    if candidate.version_source == "release":
+        return receipt(_release_decision(prior, candidate, decision))
+    return receipt(_declared_decision(prior, candidate, decision))
+
+
+def _declared_decision(
+    prior: VersionedDefinition,
+    candidate: VersionedDefinition,
+    decision: CompatibilityDecision | None,
+) -> str | None:
+    """The engine decision that admits an entry with its own version, or a refusal."""
     old, new = prior.semver, candidate.semver
     if new == old:
         _require_same_content(prior, candidate)
-        return receipt(None)
+        return None
     if new < old:
         raise DefinitionRefused(
             "DEFINITION_VERSION_CONFLICT",
@@ -161,17 +196,31 @@ def admit_definition(
     if decision is None:
         raise DefinitionRefused("PRODUCER_UNAVAILABLE")
     _require_compatible(old, new, decision)
-    return receipt(decision.decision_id)
+    return decision.decision_id
+
+
+def _release_decision(
+    prior: VersionedDefinition,
+    candidate: VersionedDefinition,
+    decision: CompatibilityDecision | None,
+) -> str | None:
+    """The decision that admits an entry under a release version; ``None`` if unchanged."""
+    if _same_content(prior, candidate):
+        return None
+    if decision is None:
+        raise DefinitionRefused("PRODUCER_UNAVAILABLE")
+    if decision.verdict != "compatible":
+        raise DefinitionRefused(
+            "SCHEMA_INCOMPATIBLE", {"decision": decision.decision_id}
+        )
+    return decision.decision_id
 
 
 def _require_same_content(
     prior: VersionedDefinition, candidate: VersionedDefinition
 ) -> None:
     """A resubmitted version must carry the schema and body already admitted."""
-    if (prior.schema_digest, prior.body_digest) != (
-        candidate.schema_digest,
-        candidate.body_digest,
-    ):
+    if not _same_content(prior, candidate):
         raise DefinitionRefused(
             "DEFINITION_VERSION_CONFLICT", {"version": candidate.version}
         )

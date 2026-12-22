@@ -192,7 +192,10 @@ async def _served_pack(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
 
     @server.tool
     def lookup(query: str) -> str:
-        """Look one record up."""
+        """Look one record up.
+
+        Version: 1.0.0
+        """
         return query
 
     async with McpTransport().session(TransportEndpoint(in_process=server)) as session:
@@ -493,6 +496,27 @@ def test_onboard_renews_the_servers_lease_when_the_pack_is_unchanged(
     assert eg.attested == []
     registered = {params["name"]: params["url"] for params, _key in eg.registers}
     assert registered["alpha-mcp"] == ALPHA.url
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.16.1")
+def test_a_pack_of_an_older_engine_is_imported_again(eg: _Registry) -> None:
+    from medulla.client import EngineResponseError
+
+    status, refused = eg._on_status, []
+
+    def older_form(params: Any, key: Any) -> Any:
+        if _RecordingSink.imported:  # the import replaced the old rows
+            return status(params, key)
+        refused.append(params)
+        raise EngineResponseError(
+            "PACK_RECORD_UNDECODABLE", "schema version 2, current 3: re-import the pack"
+        )
+
+    eg._on_status = older_form  # type: ignore[method-assign]
+    report = _run_in_session(onboard_fleet(_onboarding(eg), (ALPHA,)))
+    assert refused
+    assert report.failed == {}
+    assert report.onboarded == ["alpha-mcp"]
 
 
 def test_other_engine_error_checking_status_stays_failed(eg: _Registry) -> None:

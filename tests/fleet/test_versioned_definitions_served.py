@@ -25,13 +25,18 @@ ENDPOINT = FleetEndpoint("crm-mcp", "http://crm-mcp.example/mcp")
 
 
 def _pack(version: str, properties: dict[str, Any]) -> Any:
+    text = f"Look a record up.\n\nVersion: {version}\n"
+    return _described_pack(text, properties)
+
+
+def _described_pack(description: str, properties: dict[str, Any]) -> Any:
     import hashlib
 
     from medulla.generated.connector_pack import PackEntryKind, PackSection
 
     document = {
         "name": "lookup",
-        "description": f"Look a record up.\n\nVersion: {version}\n",
+        "description": description,
         "input_schema": {"type": "object", "properties": properties},
     }
     body_bytes = json.dumps(document).encode()
@@ -82,6 +87,7 @@ class _Onboarding(FleetOnboarding):
 
 class _Stack:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.monkeypatch = monkeypatch
         self.events: list[str] = []
         self.written: list[tuple[str, str]] = []
         self.pack = _pack("1.0.0", {"q": {"type": "string"}})
@@ -187,3 +193,40 @@ async def test_breaking_forged_stale_refuse(monkeypatch) -> None:
         "import",
         "receipt",
     ]
+
+
+def _release(stack: _Stack, version: str) -> None:
+    async def admitted(self: Any, endpoint: Any, *, auth: Any) -> dict[str, Any]:
+        return {"version": version, "verified": True}
+
+    stack.monkeypatch.setattr(FleetOnboarding, "_admit_release", admitted)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R002.10")
+async def test_a_new_release_asks_only_about_changed_entries(monkeypatch) -> None:
+    stack = _Stack(monkeypatch)
+    q, r = {"q": {"type": "string"}}, {"r": {"type": "string"}}
+    asked: list[str] = []
+    decide = DefinitionAdmission._decide
+
+    async def counted(self: Any, tenant: str, prior: Any, candidate: Any) -> Any:
+        asked.append(candidate.version)
+        return await decide(self, tenant, prior, candidate)
+
+    monkeypatch.setattr(DefinitionAdmission, "_decide", counted)
+    stack.pack = _described_pack("Look a record up.", q)
+    for version in ("1.4.0", "2.0.0", "1.4.0"):  # an upgrade and a rollback
+        _release(stack, version)
+        assert await stack.run() is True
+    assert asked == []  # the content never changed
+    stack.pack = _described_pack("Look a record up.", {**q, **r})
+    _release(stack, "2.1.0")
+    assert await stack.run() is True
+    assert asked == ["2.1.0"]
+    stack.pack = _described_pack(
+        "Look a record up.", {}
+    )  # drops both fields: the engine calls it breaking
+    _release(stack, "2.2.0")
+    with pytest.raises(OnboardingStepRefused) as refused:
+        await stack.run()
+    assert refused.value.code == "SCHEMA_INCOMPATIBLE"

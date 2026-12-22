@@ -208,6 +208,7 @@ Preserve all existing R003 tasks and receipts. These added runtime cases have no
 - [ ] T002 ARBORA-FLEET-R024.10 Deliver every requirement in requirements.md.
 - [ ] T003 ARBORA-FLEET-R024.11 Deliver every requirement in requirements.md.
 - [ ] T004 ARBORA-FLEET-R002.9 Deliver every requirement in requirements.md.
+- [ ] T622 ARBORA-FLEET-R002.10 An entry without its own version takes the version of its release.
 - [ ] T005 ARBORA-FLEET-R034.13 Deliver every requirement in requirements.md.
 - [ ] T006 ARBORA-FLEET-R034.14 Deliver every requirement in requirements.md.
 
@@ -396,6 +397,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T127 ARBORA-FLEET-R005.3 Integrated work-item distribution and provisioning use the R027 flow.
 - [ ] T128 ARBORA-FLEET-R027.9 Production CLI report stream.
 - [ ] T9110 [US1] ARBORA-FLEET-R027.10 An unchanged catalog renews a stale reconciliation receipt on start. Bound to tests/fleet/test_stale_receipt_renewal.py. Size: S, 1 PR, 2 hours.
+- [ ] T9111 [US1] ARBORA-FLEET-R027.11 A restart past the receipt age renews the receipt before the first publication.
 - [x] T129 ARBORA-FLEET-R003.5 Complete repository request binding.
 - [x] T130 ARBORA-FLEET-R003.6 Trusted composition through shared invoke.
 - [x] T131 ARBORA-FLEET-R003.7 Preview and approval bind the commit operation.
@@ -445,6 +447,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T174 ARBORA-FLEET-R041.14 Onboarding follows discovery and list changes.
 - [ ] T175 ARBORA-FLEET-R041.15 Captured pack bodies are read from the archive section.
 - [ ] T176 ARBORA-FLEET-R041.16 Connector pack status is a served read.
+- [ ] T623 ARBORA-FLEET-R041.16.1 A stored pack that the engine cannot decode is imported again.
 - [ ] T177 ARBORA-FLEET-R041.17 Onboarding writes the agent-library catalog into EG.
 - [ ] T178 ARBORA-FLEET-R041.18 Off-loop passes own temporary EG transports.
 - [ ] T179 ARBORA-FLEET-R041.19 A committed import with a failed projection is reported with its cause.
@@ -472,6 +475,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T201 ARBORA-FLEET-R044.4 arbora's own prompts.
 - [ ] T202 ARBORA-FLEET-R044.5 Package content onboards like connector content.
 - [ ] T203 ARBORA-FLEET-R041.17.1 Onboarding writes owner, version, term, lineage-hop and schema nodes with the asset set.
+- [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused catalog write is not onboarded.
+- [ ] T9114 ARBORA-FLEET-R041.17.3 A data resource serves the class that the connector declares.
 - [ ] T204 ARBORA-FLEET-R051.2.1 Convergence status is a served read.
 - [ ] T205 ARBORA-FLEET-R052.5 Serve the cross-source questions through the intent surface.
 - [x] T206 ARBORA-FLEET-R054 Onboarding sends the seed as SeedPart entries of the pack.
@@ -615,6 +620,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T343 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
 - [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
+- [ ] T9111 [US1] ARBORA-FLEET-R101.17 The manifest makes a server a connector, also after an upgrade.
+- [ ] T621 [US1] ARBORA-FLEET-R101.18 A restart keeps the class of every server, and an unread registry is reported.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
 - [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.

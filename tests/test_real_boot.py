@@ -239,7 +239,9 @@ def _fixture_index_handler(
             found = re.fullmatch(r"/pypi/([^/]+)/([^/]+)/json", self.path)
             if found is not None:
                 distribution, version = found.groups()
-                if version != FIXTURE_WHEEL_VERSION or distribution not in digests:
+                if distribution not in digests or (
+                    f"-{version}-" not in wheels[distribution].name
+                ):
                     self.send_error(404)
                     return
                 body = json.dumps(
@@ -669,6 +671,12 @@ def _wait_for_model(process: subprocess.Popen[Any], port: int, log_path: Path) -
         what="the model fixture",
         logs=lambda: log_path.read_text(errors="replace")[-4000:],
     )
+
+
+def _kill(process: subprocess.Popen[Any]) -> None:
+    """End the process with SIGKILL: no shutdown code runs."""
+    process.kill()
+    process.wait(timeout=10)
 
 
 def _terminate(process: subprocess.Popen[Any]) -> None:
@@ -1204,9 +1212,9 @@ def _do_booted_stack(
                     logs=lambda: (root / "eg.log").read_text(errors="replace"),
                 )
 
-        def restart_arbora() -> None:
+        def restart_arbora(stop: Callable[[Any], None] = _terminate) -> None:
             """Stop and start the arbora process on the same engine and port."""
-            _terminate(processes[-1])
+            stop(processes[-1])
             processes[-1] = subprocess.Popen(
                 arbora_command,
                 env=gos_env,

@@ -1,0 +1,125 @@
+{
+  "schema_mappings": {
+    "AccessToken": {
+      "fields": {
+        "architecture": "xsd:string",
+        "digest": "xsd:string",
+        "imageSize": "xsd:integer",
+        "isPrivate": "xsd:boolean",
+        "lastPushed": "xsd:string",
+        "permission": "xsd:string",
+        "pullCount": "xsd:integer",
+        "scopes": "xsd:string",
+        "starCount": "xsd:integer"
+      },
+      "ontology_class": null
+    },
+    "ContainerImage": {
+      "fields": {
+        "architecture": "xsd:string",
+        "digest": "xsd:string",
+        "imageSize": "xsd:integer",
+        "isPrivate": "xsd:boolean",
+        "lastPushed": "xsd:string",
+        "permission": "xsd:string",
+        "pullCount": "xsd:integer",
+        "scopes": "xsd:string",
+        "starCount": "xsd:integer"
+      },
+      "ontology_class": null
+    },
+    "Namespace": {
+      "fields": {
+        "architecture": "xsd:string",
+        "digest": "xsd:string",
+        "imageSize": "xsd:integer",
+        "isPrivate": "xsd:boolean",
+        "lastPushed": "xsd:string",
+        "permission": "xsd:string",
+        "pullCount": "xsd:integer",
+        "scopes": "xsd:string",
+        "starCount": "xsd:integer"
+      },
+      "ontology_class": null
+    },
+    "Organization": {
+      "fields": {
+        "architecture": "xsd:string",
+        "digest": "xsd:string",
+        "imageSize": "xsd:integer",
+        "isPrivate": "xsd:boolean",
+        "lastPushed": "xsd:string",
+        "permission": "xsd:string",
+        "pullCount": "xsd:integer",
+        "scopes": "xsd:string",
+        "starCount": "xsd:integer"
+      },
+      "ontology_class": "Namespace"
+    },
+    "Repository": {
+      "fields": {
+        "architecture": "xsd:string",
+        "digest": "xsd:string",
+        "imageSize": "xsd:integer",
+        "isPrivate": "xsd:boolean",
+        "lastPushed": "xsd:string",
+        "permission": "xsd:string",
+        "pullCount": "xsd:integer",
+        "scopes": "xsd:string",
+        "starCount": "xsd:integer"
+      },
+      "ontology_class": "SoftwareProject"
+    },
+    "Team": {
+      "fields": {
+        "architecture": "xsd:string",
+        "digest": "xsd:string",
+        "imageSize": "xsd:integer",
+        "isPrivate": "xsd:boolean",
+        "lastPushed": "xsd:string",
+        "permission": "xsd:string",
+        "pullCount": "xsd:integer",
+        "scopes": "xsd:string",
+        "starCount": "xsd:integer"
+      },
+      "ontology_class": "Team"
+    },
+    "Vulnerability": {
+      "fields": {
+        "architecture": "xsd:string",
+        "digest": "xsd:string",
+        "imageSize": "xsd:integer",
+        "isPrivate": "xsd:boolean",
+        "lastPushed": "xsd:string",
+        "permission": "xsd:string",
+        "pullCount": "xsd:integer",
+        "scopes": "xsd:string",
+        "starCount": "xsd:integer"
+      },
+      "ontology_class": null
+    }
+  },
+  "sources": [
+    {
+      "cursor_field": "last_updated",
+      "id_field": "name",
+      "page_param": "page",
+      "page_size_param": "page_size",
+      "pagination": "page",
+      "preset": {
+        "doc_type": "repository",
+        "page_kind": "number",
+        "params_style": "args"
+      },
+      "record_type": "Repository",
+      "records_path": "data.results",
+      "server": "dockerhub-mcp",
+      "source_id": "dockerhub-repositories",
+      "text_field": "description",
+      "title_field": "name",
+      "tools": [
+        "dockerhub_get_repositories"
+      ]
+    }
+  ]
+}

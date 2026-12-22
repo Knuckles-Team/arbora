@@ -44,6 +44,7 @@ from arbora.fleet.onboarding_capture import (
 )
 from arbora.fleet.surfaces import pack_surface_report
 from arbora.security.anonymous import session_context
+from arbora.semantic_content import read_pack_status
 
 if TYPE_CHECKING:
     from arbora.fleet.release_record import SourceCommit
@@ -356,8 +357,16 @@ class FleetOnboarding:
             return ()
         with onboarding_step("DefinitionAdmission"):
             return await self.definition_admission.admit(
-                str(self.session.tenant), endpoint.name, pack
+                str(self.session.tenant),
+                endpoint.name,
+                pack,
+                release=self._release_version(endpoint.name),
             )
+
+    def _release_version(self, connector: str) -> str:
+        """The version of the release this pass verified, empty when it names none."""
+        release = self.surfaces.get(connector, {}).get("release") or {}
+        return str(release.get("version") or "")
 
     async def _record_definitions(self, receipts: tuple[Any, ...]) -> None:
         """Write the admission receipts after the import (R002.7)."""
@@ -440,9 +449,8 @@ class FleetOnboarding:
     async def projection_state(self, connector: str) -> tuple[str, str]:
         """The engine pack status read: the projection state and its stable code."""
         from medulla.generated.connector_pack import ConnectorPackStatusRequest
-        from medulla.generated.storage import send_connector_pack_status
 
-        status = await send_connector_pack_status(
+        status = await read_pack_status(
             self.tenant_client,
             ConnectorPackStatusRequest(connector=connector, tenant_id=self._tenant()),
             str(self.session.graph),
@@ -607,11 +615,12 @@ class FleetOnboarding:
 
         Runs on every pass, imported or renewed: ``AddTriples`` of the same
         set is idempotent, and a store that predates the catalog gains it on
-        the next pass. A failed write never fails onboarding; it is reported
-        as a ``catalog`` surface gap.
+        the next pass. The surface report names what the catalog cannot hold. A
+        failed write fails this connector: it is not onboarded, and its report
+        keeps the engine's code (ARBORA-FLEET-R041.17.2).
         """
 
-        from arbora.fleet.catalog_graph import write_catalog
+        from arbora.fleet.catalog_graph import catalog_gaps, write_catalog
         from arbora.semantic_provisioning import (
             bind_session_graph,
             catalog_content_digest,
@@ -619,8 +628,9 @@ class FleetOnboarding:
 
         report = self.surfaces.setdefault(endpoint.name, {})
         try:
+            report.update(catalog_gaps(pack))
             graph = str(self.session.graph)
-            with bind_session_graph(graph):
+            with onboarding_step(CATALOG_STEP), bind_session_graph(graph):
                 count = await write_catalog(
                     self.tenant_client,
                     graph,
@@ -630,15 +640,10 @@ class FleetOnboarding:
                     importer=str(getattr(self.session.actor, "actor_id", "")),
                     version=catalog_content_digest(pack),
                 )
-        except Exception as exc:  # reported, never fatal
-            logger.warning(
-                "%s: catalog write failed: %s", endpoint.name, exc, exc_info=True
-            )
-            if isinstance(report, dict):
-                report["catalog_error"] = _failure(exc)
-            return
-        if isinstance(report, dict):
-            report["catalog_triples"] = count
+        except Exception as exc:
+            report["catalog_error"] = _failure(exc)
+            raise
+        report["catalog_triples"] = count
 
     async def handshake_pass(
         self,
@@ -726,14 +731,13 @@ class FleetOnboarding:
 
         from medulla.connector_pack import pack_digest
         from medulla.generated.connector_pack import ConnectorPackStatusRequest
-        from medulla.generated.storage import send_connector_pack_status
 
         from arbora.semantic_provisioning import bind_session_graph
 
         tenant_id = str(session_context(self.session)["tenant"])
         graph = str(self.session.graph)
         with bind_session_graph(graph):
-            status = await send_connector_pack_status(
+            status = await read_pack_status(
                 self.tenant_client,
                 ConnectorPackStatusRequest(
                     connector=endpoint.name, tenant_id=tenant_id
@@ -829,7 +833,6 @@ class FleetOnboarding:
             PackHeadRef,
         )
         from medulla.generated.models import ConnectorPackSourceApprovalResult
-        from medulla.generated.storage import send_connector_pack_status
 
         from arbora.api.errors import ArboraRefusal
         from arbora.semantic_provisioning import bind_session_graph, shell_context
@@ -838,7 +841,7 @@ class FleetOnboarding:
         graph = str(self.session.graph)
         try:
             with bind_session_graph(graph):
-                status = await send_connector_pack_status(
+                status = await read_pack_status(
                     self.tenant_client,
                     ConnectorPackStatusRequest(
                         connector=endpoint.name, tenant_id=tenant_id
@@ -1021,6 +1024,13 @@ def _failure_state(report: Mapping[str, Any], error: Exception) -> tuple[str, st
         return "imported_projection_failed", error.code
     if isinstance(error, ContractRefused):
         return "contract_rejected", error.code
+    return _step_state(error)
+
+
+def _step_state(error: Exception) -> tuple[str, str]:
+    """The state of a pass that a refused step or an unclassified fault ended."""
+    if isinstance(error, OnboardingStepRefused) and error.step == CATALOG_STEP:
+        return "catalog_refused", error.code
     if "expired" in str(error).lower():
         return "onboarding_failed", "authority_expired"
     return "onboarding_failed", type(error).__name__
@@ -1029,6 +1039,9 @@ def _failure_state(report: Mapping[str, Any], error: Exception) -> tuple[str, st
 def _failure(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"[:512]
 
+
+#: The step that writes a connector's catalog nodes.
+CATALOG_STEP = "catalog"
 
 #: The engine's own detail when it could not classify a refusal.
 _UNCLASSIFIED = "unclassified engine refusal"
