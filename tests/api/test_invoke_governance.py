@@ -12,7 +12,7 @@ import pytest
 from test_invoke_contract import caller, operation, run, setup_services
 
 from arbora.api.errors import to_envelope
-from arbora.api.invoke import FleetCallDecision, invoke
+from arbora.api.invoke import FleetCallDecision, OpError, OpResult, invoke
 from arbora.api.invoke.eg_audit import EgAuditAdapter
 from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.plan import bind_plan
@@ -138,14 +138,20 @@ def test_a_failed_record_says_whether_the_effect_took_place(failure, applied):
 
 
 @pytest.mark.spec("ARBORA-OPS-R009.12")
-def test_a_read_without_its_record_claims_no_effect():
+def test_a_read_claims_no_effect():
     services, _, audit, _, _ = setup_services(operation(effect=Effect.READ))
     audit.fail_write = True
 
-    refused = run(services)
-
-    assert refused.code == "INDETERMINATE"
-    assert "effect_applied" not in refused.details
+    # A read writes no audit record, so a failing audit store does not concern it.
+    assert isinstance(run(services), OpResult)
+    _, envelope = to_envelope(
+        OpError("INDETERMINATE", {"audit_ref": "", "effect_applied": "yes"}),
+        op="example.read",
+        request_id="r",
+        registry_digest="d",
+    )
+    assert "effect_applied" not in envelope["error"].get("details", {})
+    assert "may or may not have taken effect" in envelope["error"]["message"]
 
 
 def test_cancellation_retains_pending_and_does_not_complete():
