@@ -370,6 +370,79 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     assert waits is not None and waits.code == "APPROVAL_REQUIRED"
 
 
+async def _process_question(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
+    """Inside an operation the process asks as itself, and the caller stays the caller."""
+    from medulla import MedullaClient
+    from medulla.generated import send_by_id
+
+    from arbora.api.invoke.approval_rules import rule_node_id, rule_properties
+    from arbora.epistemic import ClientContext, EpistemicClientPool
+    from arbora.mcp_server.served_invocation import PoolLeases, process_send
+
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+
+    def context(who: str) -> ClientContext:
+        scopes = ("kg:read", "kg:write", "node:read", "lease:read", "lease:write")
+        claims = {**runtime.claims(who, scopes)}
+        return ClientContext(**{**claims, "roles": (), "delegation": ()})
+
+    pool = EpistemicClientPool(
+        MedullaClient.connect,
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
+    )
+    question = {"request": {"operation": "notes.write"}}
+    rule_id = rule_node_id(TENANT, "notes.write")
+
+    async def as_itself(tenant: str = TENANT) -> str:
+        send = process_send(pool, TENANT_GRAPH, lambda _: context(PROCESS_SUBJECT))
+        return str((await send("ApprovalGateResolve", question, tenant))["gate"])
+
+    async def as_bound(client: Any) -> str:
+        answer = await send_by_id(client, "ApprovalGateResolve", question, TENANT_GRAPH)
+        return str(answer["gate"])
+
+    async def rule(quorum: int) -> None:
+        body = rule_properties(
+            TENANT,
+            "notes.write",
+            role="operator",
+            quorum=quorum,
+            gate_class="production_qa",
+            expiry_ms=600_000,
+        )
+        async with pool.bind(context(PROCESS_SUBJECT), TENANT_GRAPH) as client:
+            await client.nodes.add(rule_id, body)
+
+    leases = PoolLeases(lambda: pool.bind(context(PROCESS_SUBJECT), TENANT_GRAPH))
+
+    async def inside(who: str) -> tuple[str, str, str]:
+        async with pool.bind(context(who), TENANT_GRAPH) as client:
+            before = await as_bound(client)
+            asked = await as_itself()
+            with pytest.raises(Exception):  # noqa: B017 - any refusal of the engine
+                await leases.issue(tenant="tenant:other", lease_id="x")
+            return before, asked, await as_bound(client)
+
+    try:
+        assert await as_itself() == "unresolved"  # no rule: the strict default applies
+        await rule(1)
+        # A caller learns nothing of the rule, before and after the process has asked,
+        # also with two callers at the same time and after a request that failed.
+        expected = ("unresolved", "single", "unresolved")
+        assert await asyncio.gather(inside(OWNER), inside(AGENT)) == [expected] * 2
+        await rule(0)
+        assert (await inside(OWNER))[1] == "none"
+        async with runtime.as_principal(
+            PROCESS_SUBJECT, "kg:write", "node:write"
+        ) as client:
+            await client.nodes.remove(rule_id)
+        assert (await inside(OWNER))[1] == "unresolved"
+    finally:
+        await pool.close()
+
+
 async def _keys(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     """What the process keeps for itself is out of reach of every other principal."""
     from medulla.generated import send_by_id
@@ -439,7 +512,9 @@ async def _refused_write(
     assert (method, answer) == ("CreateNodeIfAbsent", False), (node_id, answer)
 
 
-@pytest.mark.parametrize("scenario", [_scenario, _keys, _planted, _bypass])
+@pytest.mark.parametrize(
+    "scenario", [_scenario, _keys, _planted, _bypass, _process_question]
+)
 def test_a_real_engine_backs_the_check(
     scenario: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

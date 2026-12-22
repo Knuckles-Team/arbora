@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -208,6 +208,10 @@ class FakePool[ClientT]:
 
     async def connected_client(self, _context: Any, _graph: str) -> ClientT:
         return self.client
+
+    @contextlib.asynccontextmanager
+    async def bind(self, _context: Any, _graph: str) -> AsyncIterator[ClientT]:
+        yield self.client
 
 
 def _actor() -> ActorContext:

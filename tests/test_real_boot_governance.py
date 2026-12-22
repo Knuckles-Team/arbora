@@ -23,6 +23,7 @@ from tests.access.test_approval_decision_real_engine import (
     OWNER,
     Runtime,
     _prepare,
+    enter_people,
 )
 from tests.test_real_boot import (
     PROCESS_SUBJECT,
@@ -75,6 +76,7 @@ def doors() -> Iterator[dict[str, Any]]:
     def two_people(value: dict[str, Any]) -> None:
         held["issuer"], held["runtime"] = value["issuer"], Runtime(value)
         asyncio.run(_prepare(held["runtime"], value["signer_key"]))
+        asyncio.run(enter_people(held["runtime"], OWNER, AGENT))
 
     with _booted_stack(
         before_serve=two_people, signer_grants=(f"tenant:{TENANT}",)
@@ -144,6 +146,31 @@ def test_a_served_arbora_refuses_the_operation_and_changes_no_rule(
     assert rule_of(doors["runtime"], RULE["action_kind"]) == before
 
 
+def carried_out(door: Door, op_id: str, params: dict[str, Any], **key: str) -> Any:
+    """The answer to a call and, when it answers with a plan, to that plan sent back."""
+    response = door.post(op_id, params, **key)
+    details = response.json().get("error", {}).get("details", {})
+    if "plan_ref" not in details:
+        return response
+    return door.post(op_id, params, **{"Arbora-Plan-Ref": details["plan_ref"]}, **key)
+
+
+async def _write_rule(runtime: Runtime, op_id: str, quorum: int) -> None:
+    """An operator's own rule for one operation, as the engine reads it."""
+    from arbora.api.invoke.approval_rules import rule_node_id, rule_properties
+
+    body = rule_properties(
+        TENANT,
+        op_id,
+        role="operator",
+        quorum=quorum,
+        gate_class="production_qa",
+        expiry_ms=600_000,
+    )
+    async with runtime.as_principal(PROCESS_SUBJECT, "kg:write", "node:write") as held:
+        await held.nodes.add(rule_node_id(TENANT, op_id), body)
+
+
 async def _write_damaged_rule(runtime: Runtime, rule_id: str) -> None:
     from medulla.generated import send_by_id
 
@@ -157,7 +184,7 @@ async def _write_damaged_rule(runtime: Runtime, rule_id: str) -> None:
 
 def _stored_rules(door: Door) -> dict[str, dict[str, Any]]:
     found = door.answer("policy.action_rules.list", {"after": ""})
-    return {rule["rule_id"]: rule for rule in found["rules"]}
+    return {rule["rule_id"]: rule for rule in found["value"]["rules"]}
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.34")
@@ -183,13 +210,15 @@ def test_an_operator_lists_and_removes_a_stored_action_rule(
     assert waiting["code"] == "APPROVAL_REQUIRED", waiting
     wanted = {"approval_id": waiting["details"]["approval_id"]}
     item = doors["bob"].answer("approvals.get", wanted)["item"]
+    assert item["state"] == "pending", json.dumps(item)
     assert json.loads(item["request"]["arguments"])["effect"] == rule["effect"]
     decision = {"decision": "approved", "reason": "read"}
     decision["plan_digest"] = item["plan_digest"]
     key = {"Idempotency-Key": uuid.uuid4().hex}
     doors["bob"].answer("approvals.decide", {**wanted, **decision}, **key)
 
-    assert ask(**plan)["result"]["removed"] == "rule:served"
+    done = ask(**plan)
+    assert done["result"]["value"]["removed"] == "rule:served", done
     assert "rule:served" not in _stored_rules(doors["bob"])
 
 
@@ -203,6 +232,33 @@ def test_no_agent_removes_a_stored_action_rule(
     rule = _stored_rules(doors["bob"])[f"rule:{other}"]
     params = {"rule_id": rule["rule_id"], "effect": rule["effect"]}
     key = {"Idempotency-Key": uuid.uuid4().hex}
-    refused = doors[other].post("policy.action_rules.remove", params, **key)
+    refused = carried_out(doors[other], "policy.action_rules.remove", params, **key)
     assert refused.status_code == 403, refused.text
     assert rule["rule_id"] in _stored_rules(doors["bob"])
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.2")
+def test_a_stored_rule_holds_an_ordinary_write_also_inside_another_operation(
+    doors: dict[str, Any],
+) -> None:
+    """The inner call of a command asks for the same rule as the call at the door."""
+    wish = {"value": {"theme": "dark"}}
+    command = {"command": "preferences.set", "args": wish}
+
+    def answers() -> list[tuple[int, dict[str, Any]]]:
+        calls = (("preferences.set", wish), ("commands.execute", command))
+        found = []
+        for op_id, params in calls:
+            key = {"Idempotency-Key": uuid.uuid4().hex}
+            response = carried_out(doors["ann"], op_id, params, **key)
+            found.append((response.status_code, response.json()))
+        return found
+
+    free = answers()
+    assert [status for status, _ in free] == [200, 200], json.dumps(free)
+    asyncio.run(_write_rule(doors["runtime"], "preferences.set", 1))
+    held = answers()
+    assert [body["error"]["code"] for _, body in held if "error" in body] == [
+        "APPROVAL_REQUIRED",
+        "APPROVAL_REQUIRED",
+    ], json.dumps(held)

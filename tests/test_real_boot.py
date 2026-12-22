@@ -2008,7 +2008,8 @@ def _process_engine(
             cast(ConnectClient, MedullaClient.connect),
             socket_path=stack["socket_path"],
             auth_secret=stack["secret"],
-        )
+        ),
+        door_session=lambda: session,
     )
     return session, engine
 

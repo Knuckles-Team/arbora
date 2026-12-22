@@ -71,16 +71,40 @@ __all__ = [
 PLAN_LEASE_KIND = "arbora.plan"
 
 
-class PoolLeases:
-    """``control_leases`` of the service-authorized EG client, resolved per call."""
+def process_send(
+    pool: Any, graph: str, connect_context: Callable[[str], Any]
+) -> Callable[[str, dict[str, Any], str], Coroutine[Any, Any, Any]]:
+    """``send(method, params, tenant)`` as the process, whoever's request is running.
 
-    def __init__(self, service_client: Callable[[], Any]) -> None:
-        self._service_client = service_client
+    The callers of one graph share a client, and inside an operation it speaks for the
+    caller. The engine shows a rule of the process to nobody else and answers another
+    asker as if there were none. So the process names itself for each request.
+    """
+
+    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        from medulla.generated import send_by_id
+
+        async with pool.bind(connect_context(tenant), graph) as client:
+            return await send_by_id(client, method, params, graph)
+
+    return send
+
+
+class PoolLeases:
+    """``control_leases`` as the process, bound for each call.
+
+    ``as_process()`` yields the engine client under the claims of the process. The bound
+    claims matter: the pool shares one client, and inside an operation it speaks for the
+    caller until somebody binds other claims.
+    """
+
+    def __init__(self, as_process: Callable[[], Any]) -> None:
+        self._as_process = as_process
 
     def __getattr__(self, name: str) -> Any:
         async def call(*args: Any, **kwargs: Any) -> Any:
-            client = await self._service_client()
-            return await getattr(client.control_leases, name)(*args, **kwargs)
+            async with self._as_process() as client:
+                return await getattr(client.control_leases, name)(*args, **kwargs)
 
         return call
 
@@ -412,11 +436,7 @@ def _with_capacity(
         return bindings, nothing
     from arbora.fleet.capacity_binding import with_capacity
 
-    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
-        from medulla.generated import send_by_id
-
-        client = await pool.connected_client(connect_context(tenant), graph)
-        return await send_by_id(client, method, params, graph)
+    send = process_send(pool, graph, connect_context)
 
     from arbora.api.task_plan_schema import published_pin
     from arbora.fleet.capacity_binding import capacity_verdict_ask
@@ -1002,10 +1022,13 @@ def compose_served_invocation(
     async def service_client() -> Any:
         return await pool.connected_client(connect_context(session().tenant), graph)
 
+    def as_process() -> Any:
+        return pool.bind(connect_context(session().tenant), graph)
+
     from arbora.mcp_server.approval_proofs import with_approval_proofs
 
     bindings, late_approvals = with_approval_proofs(
-        bindings, config, PoolLeases(service_client)
+        bindings, config, PoolLeases(as_process)
     )
     service_claims = build_service_claims(
         lambda: session().actor,
@@ -1063,14 +1086,13 @@ def compose_served_invocation(
         op_id for op_id in EXTERNAL_EFFECT_OPERATIONS if registry.get(op_id) is not None
     )
 
+    as_process = process_send(pool, graph, connect_context)
+
     async def gate_send(method: str, params: dict[str, Any], tenant: str) -> Any:
         """The engine as the service identity, for the approval gate question."""
-        from medulla.generated import send_by_id
-
         from arbora.api.ops.engine_calls import decode
 
-        client = await pool.connected_client(connect_context(tenant), graph)
-        return decode(await send_by_id(client, method, params, graph))
+        return decode(await as_process(method, params, tenant))
 
     # ARBORA-IDENTITY-R019.3: the resource gate asks the engine for each decision, behind
     # the capability guard (PIN-LAG); a pinned release without the method refuses.
@@ -1101,7 +1123,7 @@ def compose_served_invocation(
     )
     from arbora.api.ops.approval_ports import ExpectedGrants
 
-    leases = _LeaseClient(PoolLeases(service_client))
+    leases = _LeaseClient(PoolLeases(as_process))
     authority = _approval_authority(
         config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
     )
@@ -1151,7 +1173,7 @@ def compose_served_invocation(
             feature_schema=tenant_pin,
             principal=confirm_principal,
         ),
-        leases=_LeaseClient(PoolLeases(service_client)),
+        leases=_LeaseClient(PoolLeases(as_process)),
         client=service_client,
         graph=graph,
         tenant=minted.tenant,

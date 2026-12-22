@@ -8,6 +8,8 @@ is a recorded ``Decide`` answer that echoes the request; nothing sleeps.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -32,8 +34,9 @@ class Pins:
 
 
 class Pool:
-    async def connected_client(self, context: Any, graph: str) -> Any:
-        return SimpleNamespace(graph=graph)
+    @asynccontextmanager
+    async def bind(self, _context: Any, graph: str) -> AsyncIterator[Any]:
+        yield SimpleNamespace(graph=graph)
 
 
 def _engine(monkeypatch: pytest.MonkeyPatch, option: str, asked: list[Any]) -> None:
