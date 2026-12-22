@@ -300,6 +300,21 @@ def _data_resources(
                 yield (tools[tool], f"{CAT}lineageTo", node)
 
 
+#: What an IRI never holds: with one of these it could end its place in a triple.
+_NOT_IN_AN_IRI = re.compile(r"[\x00-\x20\x7f-\x9f<>\"{}|^`\\]")
+
+
+def is_iri(text: str) -> bool:
+    """Whether the text can stand as an IRI in N-Triples and in a query."""
+    return bool(text) and not _NOT_IN_AN_IRI.search(text)
+
+
+def _iri(text: str) -> str:
+    if not is_iri(text):
+        raise ValueError(f"not an IRI: {text[:200]!r}")
+    return f"<{text}>"
+
+
 def _term(value: str | tuple[str]) -> str:
     if isinstance(value, tuple):
         text = value[0]
@@ -310,12 +325,12 @@ def _term(value: str | tuple[str]) -> str:
             .replace("\r", "\\r")
         )
         return f'"{escaped}"'
-    return f"<{value}>"
+    return _iri(value)
 
 
 def to_ntriples(triples: Iterable[Triple]) -> str:
     """N-Triples for ``triples``, each line once."""
-    lines = dict.fromkeys(f"<{s}> <{p}> {_term(o)} ." for s, p, o in triples)
+    lines = dict.fromkeys(f"{_iri(s)} {_iri(p)} {_term(o)} ." for s, p, o in triples)
     return "\n".join(lines) + "\n"
 
 

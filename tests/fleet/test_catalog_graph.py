@@ -29,7 +29,8 @@ from arbora.fleet.catalog_graph import (
     task_iri,
     to_ntriples,
 )
-from arbora.fleet.catalog_write import CatalogLedger
+from arbora.fleet.catalog_replay import CatalogDeltaReceipt
+from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
 from arbora.fleet.onboarding import OnboardingStepRefused
 
 
@@ -247,7 +248,6 @@ def _fleet() -> SimpleNamespace:
 async def _catalog_pass(fleet: Any, connector: str, pack: Any) -> None:
     """The catalog step of a pass, for one connector; its refusal is raised."""
     from arbora.fleet.fleet_import import Prepared
-
     from arbora.fleet.onboarding import FleetOnboarding
 
     endpoint = _onboarding_capture.FleetEndpoint(name=connector, url="http://c/mcp")
@@ -539,6 +539,48 @@ async def test_a_renewed_item_changes_in_one_commit(
     owners = [o for (_s, p), o in held.items() if p == f"{CAT}principal"]
     assert owners and all(o == ["<urn:team:two>"] for o in owners)
     assert foreign <= graph.lines
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.25")
+async def test_a_forged_receipt_or_link_removes_no_foreign_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whoever may write triples can write a receipt; arbora must not delete for them."""
+    graph = _Graph(monkeypatch)
+    await _write(graph, _rich_pack(owner=None, tools=("a", "b")), monkeypatch)
+    victim, gone = asset_iri("other", "tool", "x"), asset_iri("c", "tool", "b")
+    plan = "urn:acme:plan"
+    foreign = {
+        f'<{victim}> <{CP}digest> "f" .',
+        f'<{plan}> <{CAT}title> "secret" .',
+        f"<{plan}> <{CAT}assignedTo> <{gone}> .",  # looks like an attachment
+    }
+    graph.lines |= foreign
+    for sequence, node in enumerate((connector_iri("c"), "urn:acme:nobody"), 2):
+        named = ((victim, "0"), (plan, "0"), (gone, "0"), ("urn:x> <urn:y", "0"))
+        forged = CatalogDeltaReceipt("acme", 1, sequence, node, "upsert", named)
+        graph.lines |= set(to_ntriples(forged.triples()).splitlines())
+    await _write(graph, _rich_pack(owner=None, tools=("a",)), monkeypatch)
+    assert foreign <= graph.lines
+    assert not any(line.startswith(f"<{gone}>") for line in graph.lines)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.2")
+@pytest.mark.parametrize("field", ["owner", "property", "ontology_class"])
+def test_a_declaration_cannot_bring_a_triple_of_its_own(field: str) -> None:
+    bad = "urn:a> <urn:b> <urn:c> .\n<urn:victim"
+    pack = _rich_pack(owner=bad if field == "owner" else None)
+    if field != "owner":
+        entry = pack.archive.entries[-1]
+        declared = json.loads(entry.body)
+        mapping = declared["schema_mappings"]["Incident"]
+        if field == "property":
+            mapping["fields"]["number"]["property"] = bad
+        else:
+            mapping["ontology_class"] = bad
+        entry.body = json.dumps(declared).encode()
+    with pytest.raises(ValueError, match="not an IRI"):
+        CatalogWrite.of("c", pack)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R022")

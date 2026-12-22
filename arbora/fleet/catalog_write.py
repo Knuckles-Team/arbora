@@ -30,6 +30,7 @@ from arbora.fleet.catalog_graph import (
     catalog_triples,
     connector_iri,
     enrichment_triples,
+    is_iri,
     item_digests,
     to_ntriples,
 )
@@ -76,7 +77,10 @@ class CatalogWrite:
     ) -> CatalogWrite:
         base = catalog_triples(connector, pack)
         extra = enrichment_triples(connector, pack, base, version=version)
-        return cls(connector, base + extra, list(receipts))
+        write = cls(connector, base + extra, list(receipts))
+        # An unsafe name in the declaration refuses this connector, not its group.
+        to_ntriples([*write.triples, *write.receipts])
+        return write
 
     def digests(self) -> dict[str, str]:
         """The digest of each item, and one over the whole set for the connector.
@@ -118,7 +122,41 @@ async def _known(client: Any, graph: str, tenant: str) -> _Known:
     receipts = await read_receipts(client, graph, tenant)
     state: dict[str, dict[str, str]] = {}
     replay_deltas(receipts, state=state, applied=set())
-    return _Known(tenant, next_position(receipts), state)
+    return _Known(tenant, next_position(receipts), _owned_state(state))
+
+
+def _owned_state(state: Mapping[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    owned = {node: _owned(node, items) for node, items in state.items()}
+    return {node: items for node, items in owned.items() if items}
+
+
+def _asset_prefix(node: str) -> str:
+    """What the name of every asset of this connector starts with."""
+    return node.replace("urn:arbora:connector:", "urn:arbora:asset:", 1) + ":"
+
+
+def _owned(node: str, items: Mapping[str, str]) -> dict[str, str]:
+    """The items that belong to this connector.
+
+    A receipt is an ordinary record, so one that names a foreign node counts for
+    nothing: arbora would take that node out with its own rights.
+    """
+    name = unquote(node.removeprefix("urn:arbora:connector:"))
+    ours = node == connector_iri(name)
+    kept = {
+        item: digest
+        for item, digest in items.items()
+        if ours
+        and is_iri(item)
+        and (item == node or item.startswith(_asset_prefix(node)))
+    }
+    if len(kept) < len(items):
+        logger.warning(
+            "a catalog receipt of %.200r names %d items that are not its own",
+            node,
+            len(items) - len(kept),
+        )
+    return kept
 
 
 #: Two writers at a time would give their receipts the same numbers.
@@ -195,7 +233,7 @@ class _New:
         self.triples = set(write.triples)
         self.items = write.digests().keys()
         self.node = connector_iri(write.connector)
-        self.asset = f"urn:arbora:asset:{quote(write.connector, safe='')}:"
+        self.asset = _asset_prefix(self.node)
 
     def replaces(self, item: str, triple: Triple) -> bool:
         """Whether a stored triple is to go.
@@ -203,15 +241,18 @@ class _New:
         A departed item takes its attachments along. Of the others only the values go
         that a catalog alone writes: the engine and other packs link to them as well.
         """
+        subject, predicate, _value = triple
         if triple in self.triples:
             return False
         if item not in self.items:
-            return True
-        subject, predicate, _value = triple
+            return self._leaves_with(item, subject)
         ours = predicate in _LABELS or predicate.startswith((CAT, CP))
         if subject == item:
             return ours and predicate not in _SHARED
         return self._attached(subject) and (ours or predicate == RDF_TYPE)
+
+    def _leaves_with(self, item: str, subject: str) -> bool:
+        return subject == item or self._attached(subject)
 
     def _attached(self, subject: str) -> bool:
         """Whether this connector's catalog writes the node: a steward, or an edge from it."""
