@@ -379,6 +379,8 @@ HIDDEN = {
     "conformance_checked rollback_proven connector_overlap",
     "deploy.placement.apply": "step_arguments choices_digest config_digest artifact_digest",
     "deploy.promotions.apply": "step_arguments",
+    "fleet.deploy_watch.dispatch": "probes",
+    "fleet.reconcile.run": "controller_id",
     "fleet.servers.register": "config",  # but for ``SHOWN_INSIDE``
     "fleet.servers.update": "config",
     "identity.providers.upsert": "config_json secret_ref",

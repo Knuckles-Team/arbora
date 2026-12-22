@@ -29,7 +29,14 @@ from arbora.api.domain.control_plane.fleet_watch.service import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import bound_service, build_write_op
-from arbora.api.registry import Composite, Effect, OpSpec, Verb
+from arbora.api.registry import (
+    Composite,
+    Confirm,
+    Effect,
+    OpSpec,
+    PrincipalRule,
+    Verb,
+)
 
 
 class _Params(BaseModel):
@@ -81,9 +88,13 @@ async def handle_fleet_deploy_watch_dispatch(
 ) -> dict[str, Any]:
     """Dispatch the rollback only after a ``failed`` verdict (ARBORA-FLEET-R024.2).
 
-    ``success`` and ``unobserved`` dispatch nothing: no evidence never rolls back.
+    ``success`` and ``unobserved`` dispatch nothing: no evidence never rolls back. The
+    caller supplies the probes, so the verdict is a claim; the plan is what admits it.
     """
 
+    from arbora.api.domain.deployment.assembly import require_confirmed_plan
+
+    require_confirmed_plan(op)
     verdict = await handle_fleet_deploy_watch_evaluate(context, params, op)
     if verdict["outcome"] != "failed":
         return {**verdict, "dispatched": False}
@@ -108,7 +119,9 @@ def operations() -> tuple[OpSpec, ...]:
             handler=(
                 "arbora.api.ops.fleet_deploy_watch.handle_fleet_deploy_watch_dispatch"
             ),
-            scope="mcp:delegate",
+            scope="fleet:control",
+            principals=PrincipalRule.HUMAN,
+            confirm=Confirm.PLAN,
         ),
         OpSpec(
             id="fleet.deploy_watch.evaluate",

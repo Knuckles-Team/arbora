@@ -11,7 +11,7 @@ import json
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -98,6 +98,7 @@ class _Host:
         clients: frozenset[str] = frozenset(),
         *,
         built_in: bool = False,
+        people: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
         **bindings: Any,
     ) -> None:
         self.rules, self.effects = dict(rules), dict(effects or {})
@@ -137,7 +138,7 @@ class _Host:
         )
         check = approval_check(
             self.leases,
-            {"person:ed": ("editors", "operator")},
+            {"person:ed": ("editors", "operator"), **people},
             gate=reader,
             plan_lease_kind="fixture.plan",
             clients=clients,
@@ -440,5 +441,6 @@ def test_every_listed_operation_exists_and_every_nesting_module_is_known() -> No
         "api/ops/market_detail.py",
         "api/ops/ontology_objects.py",
         "api/ops/operator_surface.py",
+        "fleet/scaling/fleet_actuator.py",
     }
     assert callable(finance.paper_order_call)

@@ -78,6 +78,7 @@
   - An agent you saved needs a skill, and may use only the skills that arbora ships and the tools that a run offers.
   - `agents.run` refuses a skill that is not the agent's own, unless the run names a workflow that holds it.
 - A message that names its agent in `metadata.agent_id`, `agentId`, `agentName` or `agent` is refused unless `metadata.agent_name` names the same one; only that field is read. It ran on the default agent before.
+- **`fleet.deploy_watch.dispatch` and `fleet.reconcile.run` need `fleet:control` and a confirmed plan, and only a person may call them.** Before, `mcp:delegate` was enough to roll a service back with probes that the caller supplied. The plan names the connector, the tool and the workload that it changes.
 
 ### Removed
 

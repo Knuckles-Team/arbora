@@ -57,6 +57,8 @@ _DEFINED = MappingProxyType(
         "a2a.peer.delete": "name",
         "apps.admit": "app_name source_id source_version prior_connector tenant_scope approve dry_run",
         "apps.retire_connector": "run_id approve",
+        "fleet.deploy_watch.dispatch": "service",
+        "fleet.reconcile.run": "intent dry_run",
         "fleet.server.remove": "name",
         "fleet.server.set_readers": "name readers replaces",
         "fleet.servers.register": "name",
