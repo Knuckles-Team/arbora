@@ -35,6 +35,9 @@ def test_the_local_file_works_alone_with_the_released_image():
         if line and not line.startswith("#")
     )
 
+    # The web page stays off until it accepts the local secret.
+    wiring.pop("ENABLE_WEB_UI"), wiring.pop("ARBORA_WEBUI_PORT")
+    assert service["environment"]["ENABLE_WEB_UI"] == "false"
     assert wiring.items() <= service["environment"].items()
     version = re.search(
         r'__version__ = "([^"]+)"', (ROOT / "arbora" / "version.py").read_text()

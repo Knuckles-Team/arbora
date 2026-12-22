@@ -35,14 +35,14 @@ services:
       ARBORA_AUTH_MODE: none
       # The names under which a browser or a client on this computer reaches
       # the service. A bind inside a container is never loopback without this.
-      ARBORA_AUTH_NONE_HOSTS: localhost:8000,127.0.0.1:8000,localhost:8080,127.0.0.1:8080
+      ARBORA_AUTH_NONE_HOSTS: localhost:8000,127.0.0.1:8000
       ALLOWED_HOSTS: localhost,127.0.0.1
       EUNOMIA_TYPE: none
       # Secrets stay in the encrypted store on the data volume.
       SECRETS_BACKEND: engine
       # The engine runs as a child process of arbora, in this container.
-      ENABLE_WEB_UI: "true"
-      ARBORA_WEBUI_PORT: "8080"
+      # The web page is off: it does not accept the local secret yet.
+      ENABLE_WEB_UI: "false"
       GRAPH_SERVICE_ENDPOINTS: ""
       GRAPH_SERVICE_PERSIST_DIR: /var/lib/arbora/engine
       ENGINE_LIFECYCLE: persistent
@@ -60,7 +60,6 @@ services:
         required: false
     ports:
       - "127.0.0.1:8000:8000"
-      - "127.0.0.1:8080:8080"
     volumes:
       # The data and the local secret (mode 0600) live here.
       - arbora-data:/var/lib/arbora
