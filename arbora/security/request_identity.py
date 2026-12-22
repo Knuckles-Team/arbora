@@ -1128,6 +1128,19 @@ async def _mint_request_session(
         return None
 
 
+def _refused_anonymous_socket(scope: Any) -> bool:
+    """Whether anonymous mode refuses this WebSocket, by the check of an HTTP request."""
+    from arbora.security.anonymous import enabled, validate_request
+
+    if scope.get("type") != "websocket" or not enabled():
+        return False
+    try:
+        validate_request(scope)
+    except (PermissionError, ValueError, UnicodeError):
+        return True
+    return False
+
+
 class ActorIdentityMiddleware:
     """Pure-ASGI middleware that mints the request's ActorContext from a JWT.
 
@@ -1298,9 +1311,16 @@ class ActorIdentityMiddleware:
             reset_session(session_token)
             reset_actor(ctx_token)
 
+    async def _serve_socket(self, scope: Any, receive: Any, send: Any) -> None:
+        """Pass on a WebSocket or lifespan scope, unless anonymous mode refuses it."""
+        if _refused_anonymous_socket(scope):
+            await send({"type": "websocket.close", "code": 4403})
+            return
+        await self.app(scope, receive, send)
+
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
-            await self.app(scope, receive, send)
+            await self._serve_socket(scope, receive, send)
             return
 
         from arbora.security.settings import security_settings

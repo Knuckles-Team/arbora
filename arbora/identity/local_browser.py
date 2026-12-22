@@ -33,8 +33,8 @@ def _canonical_origin(origin: str, parsed: SplitResult) -> bool:
 class LocalBrowserTransport:
     """Owner-configured transport only; never an admitted caller or grant.
 
-    This boundary is deliberately separate from raw anonymous clients, which
-    continue to reject every Origin header. It cannot register a channel or
+    This boundary is deliberately separate from raw anonymous requests, which
+    admit only the page of their own listener. It cannot register a channel or
     authorize a proposal. The composed owner must separately qualify those
     operations, their bounded durable authority and exact-request policy.
     """

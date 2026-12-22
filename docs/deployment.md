@@ -133,10 +133,11 @@ the fleet covers the city: the SDK coverage check accepts the profiles,
 refuses with `SANDBOX_FLEET_INCOMPLETE`, naming it.
 
 Last, `up` fetches `/apps/city` from the web UI co-service and requires a success
-status and the city page shell. The demo flag of the city route is never set and
+status and the city page shell. It then loads every script and style the page names
+and reads the fleet once, with the headers a browser sends. The demo flag of the city route is never set and
 is removed from the environment of every process the sandbox starts, so the city
 reads live data. Any other answer refuses with `SANDBOX_CITY_ROUTE_UNAVAILABLE`,
-naming the status. The summary then prints the city address and the sandbox
+naming the request and its status. The summary then prints the city address and the sandbox
 health (`mode: sandbox`, `fleet.fixture_only: true`) that the evaluation harness
 reads before it runs a task.
 
