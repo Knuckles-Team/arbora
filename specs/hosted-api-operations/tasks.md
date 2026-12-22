@@ -1412,3 +1412,8 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.
   - Refusal triggers: UNAVAILABLE, SCOPE_REQUIRED.
   - Accept: `pytest tests/api/test_retrieval_text.py -q`.
+- [x] T9197 [US1] ARBORA-OPS-R939 Serve the evaluation reads.
+  - Files: new: `arbora/api/ops/decision_evaluations.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_decision_evaluations_served.py`.
+  - Outcome: Both views reach the engine as reads of the caller, with the tenant of the caller and the given cursor.
+  - Refusal triggers: SCOPE_REQUIRED, INVALID_ARGUMENT, UNAVAILABLE.
+  - Accept: `pytest tests/api/test_decision_evaluations_served.py::test_receipts_and_timeline_are_read_as_the_caller -q`.
