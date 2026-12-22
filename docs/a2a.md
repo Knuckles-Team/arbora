@@ -27,6 +27,10 @@ A `message/send` on `/a2a` that waits for its reply is refused with
 `OUTPUT_REVIEW_UNAVAILABLE` while the host has no reviewer for agent replies. No
 agent runs. Use `message/stream` instead; the Agent Card says so too.
 
+This version does not review agent replies. A reply over `message/stream`, and a task
+that is read after `blocking: false`, is returned without a review. Over A2A, only
+the caller that started a run can read its reply.
+
 `message/send` requires an `Idempotency-Key` header on the native A2A route and
 an `idempotency_key` argument on MCP/REST. Reusing a key with the same normalized
 request returns the same task. Reusing it with a different request is a conflict.

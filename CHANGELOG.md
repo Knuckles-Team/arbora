@@ -13,7 +13,7 @@
   - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
-- **A2A `message/send` that waits for the reply is refused before the agent runs.** It ran the agent and then refused the reply, because arbora has no reviewer for replies yet. The error is `-32004` with reason `OUTPUT_REVIEW_UNAVAILABLE`. Use `message/stream`. A send with `blocking: false` works as before.
+- **A2A `message/send` that waits for the reply is refused before the agent runs.** It ran the agent and then refused the reply, because arbora has no reviewer for replies yet. The error is `-32004` with reason `OUTPUT_REVIEW_UNAVAILABLE`. Use `message/stream`. A send with `blocking: false` works as before. This version does not review agent replies. A reply over `message/stream`, and a task that is read after `blocking: false`, is returned without a review.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 
 ### Fixed

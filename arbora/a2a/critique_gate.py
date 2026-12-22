@@ -48,7 +48,7 @@ class OutputReviewUnavailable(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "message/send cannot return the reply: this server has no reviewer for "
-            "agent replies. Send the message with message/stream."
+            "agent replies. message/stream answers the message, without a review."
         )
 
 
