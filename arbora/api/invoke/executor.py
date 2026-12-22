@@ -319,6 +319,8 @@ class BoundOperationRuntime:
             raise RuntimeError("operation has no executable binding")
         module_name, function_name = binding.handler.rsplit(".", 1)
         handler = getattr(import_module(module_name), function_name)
+        # The admitted arguments stay frozen; a handler gets its own plain JSON copy.
+        arguments = claim_values(params)
         if inspect.iscoroutinefunction(handler):
-            return await handler(context, params, op)
-        return await asyncio.to_thread(handler, context, params, op)
+            return await handler(context, arguments, op)
+        return await asyncio.to_thread(handler, context, arguments, op)
