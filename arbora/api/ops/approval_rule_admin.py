@@ -40,7 +40,7 @@ from arbora.api.invoke.gate_class import (
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.approvals import caller_roles
-from arbora.api.ops.engine_calls import engine_send_as_process
+from arbora.api.ops.engine_calls import PROCESS_SCOPE, engine_send_as_process
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -250,7 +250,7 @@ def _op(
         idempotency=Idempotency.KEY_REQUIRED,
         audit=AuditClass.IDENTITY_CHAIN,
         scopes=frozenset({SCOPE}),
-        executor_scopes=frozenset({SCOPE}),
+        executor_scopes=frozenset({PROCESS_SCOPE}),
         principals=PrincipalRule.HUMAN_UNDELEGATED,
         confirm=Confirm.PLAN,
     )

@@ -27,9 +27,9 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.engine_calls import (
-    engine_send,
+    PROCESS_SCOPE,
     engine_send_as_process,
-    node_rows,
+    governance_record,
 )
 from arbora.api.registry import (
     AuditClass,
@@ -123,12 +123,9 @@ def _checked_approval(approval: Any, params: Mapping[str, Any], tenant: str) -> 
 
 
 async def _run_node(context: Any, node_id: str, tenant: str) -> dict[str, Any]:
-    answer = await engine_send(
-        context, "GetNodePropertiesBatch", {"node_ids": [node_id]}
-    )
-    for found, props in node_rows(answer):
-        if found == node_id and props.get("tenant_id") == tenant:
-            return props
+    props = await governance_record(context, node_id)
+    if props is not None and props.get("tenant_id") == tenant:
+        return props
     raise _refuse("UNAVAILABLE", "the run record is unreadable")
 
 
@@ -208,7 +205,7 @@ def _op(op_id: str, summary: str, params: Any, handler: str) -> OpSpec:
         result=StepResult,
         binding=Composite(handler=f"arbora.api.ops.step_admission.{handler}"),
         scopes=frozenset({SCOPE}),
-        executor_scopes=frozenset({SCOPE}),
+        executor_scopes=frozenset({PROCESS_SCOPE}),
         effect=Effect.WRITE,
         executor=Executor.SERVICE,
         principals=PrincipalRule.SERVICE_ONLY,

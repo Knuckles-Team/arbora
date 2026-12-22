@@ -26,7 +26,11 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
-from arbora.api.ops.engine_calls import engine_send, engine_send_as_process
+from arbora.api.ops.engine_calls import (
+    PROCESS_SCOPE,
+    engine_send,
+    engine_send_as_process,
+)
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -142,7 +146,7 @@ def operations() -> tuple[OpSpec, ...]:
                 handler="arbora.api.ops.finance_orders.handle_order_proposal_confirm"
             ),
             scopes=frozenset({SCOPE}),
-            executor_scopes=frozenset({SCOPE}),
+            executor_scopes=frozenset({PROCESS_SCOPE}),
             effect=Effect.WRITE,
             executor=Executor.SERVICE,
             principals=PrincipalRule.HUMAN_UNDELEGATED,

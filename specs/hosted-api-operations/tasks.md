@@ -644,6 +644,8 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9131 [US1] ARBORA-OPS-R918.8.2 A refused seed is visible in readiness, and the seeded rules are proven in the real engine. Bound to tests/api/test_approval_seed_readiness.py. Size: S, 1 PR, 2 hours.
 - [ ] T824 [US1] ARBORA-OPS-R918.9 A deployment of one person approves its own proposal after a fresh sign-in. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
 - [ ] T9140 [US1] ARBORA-OPS-R918.15 One function decides whether an approval counts. Bound to tests/access/test_approval_decision.py. Size: M, 1 PR, 6 hours.
+- [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
+- [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-OPS-R992.1 Bind the weakening theorem to the rule write path. Size: S, 1 PR, 3 hours.
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.

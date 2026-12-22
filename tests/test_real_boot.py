@@ -789,6 +789,7 @@ def _booted_stack(
     before_serve: Any = None,
     boot_stage: Any = None,
     claim_tenant: bool = True,
+    signer_grants: tuple[str, ...] = (),
 ) -> Iterator[dict[str, Any]]:
     """Boot a native stack while holding the single heavy-engine slot.
 
@@ -806,6 +807,7 @@ def _booted_stack(
             before_serve=before_serve,
             boot_stage=boot_stage,
             claim_tenant=claim_tenant,
+            signer_grants=signer_grants,
         )
 
 
@@ -819,6 +821,7 @@ def _do_booted_stack(
     before_serve: Any = None,
     boot_stage: Any = None,
     claim_tenant: bool = True,
+    signer_grants: tuple[str, ...] = (),
 ) -> Iterator[dict[str, Any]]:
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
     issuer = _Issuer()
@@ -865,9 +868,9 @@ def _do_booted_stack(
                 {
                     PROCESS_SUBJECT: {
                         "key": signer_key,
-                        "allowed_roles": [],
+                        "allowed_roles": list(signer_grants),
                         "may_grant_system": True,
-                    }
+                    },
                 }
             ),
         }
@@ -1134,6 +1137,7 @@ def _do_booted_stack(
                 {
                     "socket_path": str(socket_path),
                     "secret": secret,
+                    "signer_key": signer_key,
                     "issuer": issuer,
                     "process_token": process_token,
                     "root": root,

@@ -359,6 +359,18 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "node:write",
     "identity:read",
     "observe:read",
+    # Operations that the service identity executes for a verified caller
+    # (ARBORA-OPS-R918.17): committing a decision, the paper shortfall run, the
+    # positions of an account, and a paper order. A staged order needs a person and
+    # ``finance:approve-live-order``, which this list never holds.
+    "decide:commit",
+    "agent:decision-write",
+    "finance:read",
+    "finance:propose-order",
+    # Work of the process itself: the curation schedule and the usage of a run.
+    "loops:control",
+    "knowledge:curate",
+    "usage:write",
 )
 
 

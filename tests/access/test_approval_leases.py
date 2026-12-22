@@ -41,6 +41,9 @@ class _Engine:
         self.created[node_id] = (label, dict(properties))
         return True
 
+    def create_governance_node(self, node_id: str, label: str, props: Any) -> bool:
+        return self.create_node(node_id, label, props)
+
     def query_cypher(self, query: str, params: Any = None) -> list[Any]:
         return []
 
