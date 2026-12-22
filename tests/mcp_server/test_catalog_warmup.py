@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import threading
 import time
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -134,6 +135,8 @@ def test_boot_returns_while_the_catalog_composition_is_still_running(
     monkeypatch.setattr(
         session_module, "use_session", lambda _s: contextlib.nullcontext()
     )
+    asked = threading.Event()
+    asked.set()
     began = time.monotonic()
     slot = WarmupSlot()
     warmup = server._start_catalog_warmup(
@@ -145,6 +148,8 @@ def test_boot_returns_while_the_catalog_composition_is_still_running(
         ActionPolicies(),
         ProcessAuthority(config=RuntimeConfig()),
         object(),
+        served_url="http://127.0.0.1:1/mcp",
+        fleet_asked=asked,
     )
     assert time.monotonic() - began < 1.0
     state = slot.state()
@@ -180,6 +185,14 @@ def test_the_warmup_composes_inside_its_own_client_scope(monkeypatch) -> None:
     monkeypatch.setattr(
         "arbora.fleet.onboarding_service.start_fleet_onboarding", lambda **_k: None
     )
+
+    async def own_packs(**_kwargs: Any) -> None:
+        scoped.append(epistemic._temporary_clients.get() is not None)
+
+    monkeypatch.setattr(
+        "arbora.mcp_server.own_packs.import_missing_own_packs", own_packs
+    )
+    asked = threading.Event()
     slot = WarmupSlot()
     warmup = server._start_catalog_warmup(
         slot,
@@ -190,11 +203,52 @@ def test_the_warmup_composes_inside_its_own_client_scope(monkeypatch) -> None:
         ActionPolicies(),
         ProcessAuthority(config=RuntimeConfig()),
         object(),
+        served_url="http://127.0.0.1:1/mcp",
+        fleet_asked=asked,
     )
+    time.sleep(0.05)
+    assert scoped == []  # the handshakes with the configured servers come first
+    asked.set()
     deadline = time.monotonic() + 5
     while warmup.state()["status"] != "ready" and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert scoped == [True]
+    assert scoped == [True, True]
+
+
+@pytest.mark.parametrize("head", [None, "sha256:held"])
+@pytest.mark.spec("ARBORA-FLEET-R078")
+async def test_a_start_imports_its_own_packs_only_when_the_store_lacks_them(
+    monkeypatch, head: str | None
+) -> None:
+    from arbora import semantic_provisioning
+    from arbora.mcp_server import own_packs
+    from arbora.security import anonymous
+
+    imported: list[str] = []
+
+    async def status(_client: Any, _request: Any, _graph: str) -> Any:
+        return SimpleNamespace(head=head, projection=None)
+
+    async def provision(*, served_url: str, **_kwargs: Any) -> None:
+        imported.append(served_url)
+
+    monkeypatch.setattr(own_packs, "read_pack_status", status)
+    monkeypatch.setattr(semantic_provisioning, "provision_semantic_content", provision)
+    monkeypatch.setattr(anonymous, "session_context", lambda _s: {"tenant": "t"})
+    monkeypatch.setattr(
+        semantic_provisioning, "bind_session_graph", lambda _g: contextlib.nullcontext()
+    )
+    view = SimpleNamespace(async_client=object())
+    engine = SimpleNamespace(graph_compute=SimpleNamespace(for_graph=lambda _g: view))
+    done = await own_packs.import_missing_own_packs(
+        engine=engine,
+        session=SimpleNamespace(graph="g"),
+        action_policies=None,
+        served_url="http://127.0.0.1:1/mcp",
+        providers=[lambda: SimpleNamespace(connector="arbora")],
+    )
+    assert done == (() if head else ("arbora",))
+    assert imported == ([] if head else ["http://127.0.0.1:1/mcp"])
 
 
 @pytest.mark.spec("ARBORA-FLEET-R078")

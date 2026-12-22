@@ -1,0 +1,197 @@
+"""The servers the deployment names, served without the engine (ARBORA-FLEET-R101.22).
+
+``mcp_config.json`` is the authority for the servers it names: arbora reads it at the
+start, writes none of it to the engine and serves each server as soon as its handshake
+succeeds. The engine's records add what changed at run time: a server that somebody
+registered, and a configured server that somebody disabled, removed or admitted.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import logging
+from collections.abc import Collection, Mapping
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from arbora.fleet.mcp_catalog import parse_mcp_servers
+from arbora.fleet.server_registry import (
+    _NAME,
+    REGISTRATION_LABEL,
+    RegistryRefused,
+    ServerRegistration,
+    ServerRegistry,
+    ServerRegistryView,
+    _from_file_entry,
+    _node_id,
+    registry_view,
+)
+from arbora.unique_records import create_record
+
+__all__ = [
+    "ConfiguredRegistry",
+    "ConfiguredView",
+    "configured_registrations",
+    "is_configured",
+]
+
+logger = logging.getLogger(__name__)
+
+#: Name endings that no public address has.
+_INSIDE = (
+    ".svc",
+    ".cluster.local",
+    ".local",
+    ".localhost",
+    ".internal",
+    ".lan",
+    ".home.arpa",
+    ".arpa",
+)
+
+
+def _inside(url: str, private_hosts: Collection[str]) -> bool:
+    """Whether the address is in the cluster or the own network, without a lookup."""
+    host = (urlsplit(url).hostname or "").lower()
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        named = {item.lower() for item in private_hosts}
+        return "." not in host or host in named or host.endswith(_INSIDE)
+
+
+def _kind(entry: Mapping[str, Any], private_hosts: Collection[str]) -> str:
+    """What the entry says it is; else a connector, except at an outside address.
+
+    Only a connector receives arbora's login. An address outside the own network gets
+    it only when the entry says ``"kind": "connector"``.
+    """
+    said = str(entry.get("kind") or "")
+    if said in ("connector", "external"):
+        return said
+    url = str(entry.get("url") or "")
+    return "connector" if not url or _inside(url, private_hosts) else "external"
+
+
+def _registration(
+    name: str, entry: Any, private_hosts: Collection[str]
+) -> ServerRegistration | None:
+    """One entry of the fleet file as a registration; ``None`` for an unusable one."""
+    usable = isinstance(entry, Mapping) and _NAME.fullmatch(name)
+    found = _from_file_entry(name, entry, frozenset()) if usable else None
+    if found is None:
+        logger.warning("the entry %r of the fleet file is not usable", name)
+        return None
+    package = entry.get("package")
+    return found.model_copy(
+        update={
+            "kind": _kind(entry, private_hosts),
+            "package": package if isinstance(package, str) else "",
+        }
+    )
+
+
+def _log_kept_back(found: Mapping[str, ServerRegistration]) -> None:
+    """Name what the file asked for and arbora does not do; never a value."""
+    for name, item in found.items():
+        if item.refused:
+            logger.warning(
+                "server %s: %s held a literal secret and was not taken; give it in the "
+                "fleet file as a reference (env://NAME, vault://PATH or secret://NAME)",
+                name,
+                ", ".join(item.refused),
+            )
+    outside = sorted(name for name, item in found.items() if item.kind == "external")
+    if outside:
+        logger.info(
+            "servers outside the own network are served without arbora's login: %s",
+            ", ".join(outside),
+        )
+
+
+def configured_registrations(
+    path: Path | None, private_hosts: Collection[str] = ()
+) -> dict[str, ServerRegistration]:
+    """The registration of each usable entry of the fleet file, by name."""
+    if path is None or not path.is_file():
+        return {}
+    read = (
+        _registration(str(name), entry, private_hosts)
+        for name, entry in parse_mcp_servers(path.read_bytes()).items()
+    )
+    found = {item.name: item for item in read if item is not None}
+    _log_kept_back(found)
+    return found
+
+
+class ConfiguredView(ServerRegistryView):
+    """The registry view of a deployment: its fleet file under the engine's records."""
+
+    def __init__(self, configured: Mapping[str, ServerRegistration]) -> None:
+        super().__init__()
+        self.configured = dict(configured)
+        self.replace(())
+
+    def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
+        merged = {**self.configured}
+        merged.update((item.name, self._merged(item)) for item in registrations)
+        super().replace(tuple(merged.values()))
+
+    def put(self, registration: ServerRegistration) -> None:
+        super().put(self._merged(registration))
+
+    def _merged(self, stored: ServerRegistration) -> ServerRegistration:
+        """The file decides address and class; the record decides whether it is served.
+
+        A server that a person admitted as external keeps that admission at its address.
+        """
+        named = self.configured.get(stored.name)
+        if named is None:
+            return stored
+        same = stored.endpoint_fields() == named.endpoint_fields()
+        if stored.kind == "external" and same:
+            return stored
+        desired = named.desired if stored.origin == "seed" else stored.desired
+        return named.model_copy(
+            update={"desired": desired, "revision": stored.revision}
+        )
+
+
+class ConfiguredRegistry(ServerRegistry):
+    """The registry of record; a configured server gets a record with its first change."""
+
+    _view: ConfiguredView
+
+    def _record(self, name: str) -> ServerRegistration | None:
+        stored = super()._record(name)
+        if stored is None:
+            return self._view.configured.get(name)
+        return self._view._merged(stored)
+
+    def update(
+        self, name: str, changes: Mapping[str, Any], *, actor: str
+    ) -> ServerRegistration:
+        """Change a server of the registry; a configured one is changed in its file."""
+        if name in self._view.configured:
+            raise RegistryRefused("SERVER_CONFIGURED", "change it in mcp_config.json")
+        return super().update(name, changes, actor=actor)
+
+    def _swap(
+        self, old: ServerRegistration, new: ServerRegistration, actor: str
+    ) -> None:
+        if super()._record(new.name) is not None:
+            super()._swap(old, new, actor)
+        elif not create_record(
+            self._engine,
+            _node_id(new.name),
+            REGISTRATION_LABEL,
+            self._props(new, actor),
+        ):
+            raise RegistryRefused("REGISTRATION_CONFLICT", new.name)
+
+
+def is_configured(name: Any) -> bool:
+    """Whether the deployment's fleet file names this server."""
+    view = registry_view()
+    return isinstance(view, ConfiguredView) and name in view.configured

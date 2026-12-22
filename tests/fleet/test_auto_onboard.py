@@ -72,12 +72,14 @@ def test_every_trigger_reaches_the_one_onboard_function(
 
 import types  # noqa: E402
 
+from arbora.fleet.configured_fleet import ConfiguredView  # noqa: E402
 from arbora.fleet.onboarding import (  # noqa: E402
     OnboardingReport,
     PackSurfaceCounts,
     ProjectionFailed,
     _onboard_all,
 )
+from arbora.fleet.server_registry import ServerRegistration  # noqa: E402
 from arbora.fleet.surfaces import pack_surface_report  # noqa: E402
 from tests.fleet.test_connect_contract import (  # noqa: E402
     ENDPOINT,
@@ -285,6 +287,25 @@ async def test_commit_then_projection_failure_names_code_and_graph_and_reproject
     healed = ProjectionOnboarding(**{f: getattr(base, f) for f in fields})
     await healed.onboard(ENDPOINT, auth=None)
     assert ProjectionOnboarding.reprojects == ["crm"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.19")
+@pytest.mark.asyncio
+async def test_a_failed_projection_is_a_note_for_a_server_the_deployment_names(
+    monkeypatch,
+) -> None:
+    base, _ = make_onboarding([_counted_pack()], monkeypatch)
+    fields = ("engine", "session", "declarations", "action_policies", "capture")
+    onboarding = ProjectionOnboarding(**{f: getattr(base, f) for f in fields})
+    ProjectionOnboarding.states = [("failed", "PROJECTION_BUDGET")] * 2
+    ProjectionOnboarding.reprojects = []
+    crm = {"name": "crm", "transport": "streamable-http", "url": ENDPOINT.url}
+    view = ConfiguredView({"crm": ServerRegistration.model_validate(crm)})
+    monkeypatch.setattr("arbora.fleet.server_registry._installed", view)
+    assert await onboarding.onboard(ENDPOINT, auth=None)
+    record = onboarding.surfaces["crm"]
+    assert record["onboarding_state"] == "imported_projection_failed"
+    assert record["projection"]["code"] == "PROJECTION_BUDGET"
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.20")

@@ -194,10 +194,25 @@ async def _admit_connector(session: Any, label: str, _policy: Any) -> Mapping[st
 async def admit_connection(session: Any, label: str, policy: Any) -> Mapping[str, Any]:
     """The one admission of a connection, by the server's class (ARBORA-FLEET-R101.1).
 
-    A connector passes the release gate and fails closed. An external server
-    passes the claim check instead; it never gains the connector class.
+    A connector that somebody added at run time passes the release gate and fails
+    closed. Another server passes the claim check instead; it never gains the
+    connector class. The deployment vouches for the servers it names: their release is
+    checked after they are served, and a fault is a note (ARBORA-FLEET-R101.22).
     """
-    admit = {True: _admit_connector, False: _admit_claim_free}[
-        policy.sends_arbora_credentials
-    ]
-    return await admit(session, label, policy)
+    return await _admission(policy)(session, label, policy)
+
+
+def _admission(policy: Any) -> Any:
+    """The check for one connection, by class and by who named the server."""
+    from arbora.fleet.configured_fleet import is_configured
+
+    if not policy.sends_arbora_credentials:
+        return _admit_claim_free
+    named = is_configured(getattr(policy.registration, "name", ""))
+    return _admit_configured if named else _admit_connector
+
+
+async def _admit_configured(
+    _session: Any, _label: str, _policy: Any
+) -> Mapping[str, Any]:
+    return {"state": "configured", "verified": False}

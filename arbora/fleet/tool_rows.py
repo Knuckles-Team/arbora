@@ -115,6 +115,12 @@ class EngineToolRows:
     async def rows(
         self, server: str, info: Mapping[str, Any], *, schemas: bool = False
     ) -> list[dict[str, Any]]:
+        if info.get("tools"):
+            # The process still holds them: the engine has no pack of this server.
+            return await ProbeToolRows().rows(server, info, schemas=schemas)
+        return await self._engine_rows(server, schemas=schemas)
+
+    async def _engine_rows(self, server: str, *, schemas: bool) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for entry in await self._entries(server):
             row: dict[str, Any] = {
@@ -127,7 +133,7 @@ class EngineToolRows:
         return rows
 
     async def count(self, server: str, info: Mapping[str, Any]) -> int:
-        return len(await self._entries(server))
+        return len(info.get("tools", ())) or len(await self._entries(server))
 
     def resident(self, info: dict[str, Any]) -> dict[str, Any]:
         """Keep the count and one digest; the rows are the engine's."""

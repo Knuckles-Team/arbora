@@ -303,18 +303,26 @@ class FleetProbe:
     def _resident(self, server_name: str, info: dict) -> dict:
         """What the process keeps of a probe.
 
-        The engine holds the rows of a connector, so the cache slims them. A server of
-        any other class has no engine rows, so its probe is kept whole: the catalog
+        The engine holds the rows of a connector whose pack it admitted, so the cache
+        slims them. A server of any other class, or without an admitted pack, has no
+        engine rows, so its probe is kept whole: the catalog
         serves an external server's approved tools from it (ARBORA-FLEET-R101.3), and
         a pending server's digest is taken from it (ARBORA-FLEET-R101.10).
         """
-        from arbora.fleet.server_class import ServerClass, policy_for
-
         slim = {
             True: self._tool_rows().resident,
             False: lambda kept: kept,
-        }[policy_for(server_name).server_class is ServerClass.CONNECTOR]
+        }[self._rows_in_engine(server_name)]
         return slim(info)
+
+    def _rows_in_engine(self, server_name: str) -> bool:
+        """Whether this is a connector whose pack the last engine catalog holds."""
+        from arbora.fleet.server_class import ServerClass, policy_for
+
+        servers = getattr(self._fleet_catalog(), "servers", ()) or ()
+        held = {s.registration.name for s in servers if s.registration is not None}
+        connector = policy_for(server_name).server_class is ServerClass.CONNECTOR
+        return connector and server_name in held
 
     def _record_discovery_binding(
         self, server_name: str, info: dict[str, _typing.Any], binding: _typing.Any
@@ -613,7 +621,7 @@ class FleetProbe:
                         server_name, runtime_cfg, stack
                     )
                     tools = await _list_all_tools(session)
-                    _bounded_tool_catalog(tools)
+                    bounded = _bounded_tool_catalog(tools)
                     if force:
                         # An explicit refresh also re-onboards a changed
                         # catalog into the engine (ARBORA-FLEET-R070).
@@ -626,6 +634,7 @@ class FleetProbe:
                             runtime_policy,
                             tools,
                         )
+                        bounded = _bounded_tool_catalog(tools)
                     (
                         resources,
                         templates,
@@ -641,7 +650,7 @@ class FleetProbe:
                     if discovery_binding is None:
                         discovery_binding = _tenant_local_discovery_binding()
                     return (
-                        _bounded_tool_catalog(tools),
+                        bounded,
                         resources,
                         templates,
                         native_prompts,

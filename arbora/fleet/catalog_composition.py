@@ -14,6 +14,7 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
+from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
@@ -37,6 +38,10 @@ from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
 logger = logging.getLogger(__name__)
+
+
+#: The engine's catalog before its first read.
+_NOTHING_READ = SimpleNamespace(servers=())
 
 
 class VerifiedReader(Protocol):
@@ -284,8 +289,24 @@ def compose_multiplexer_ops(
         # ARBORA-FLEET-R040.3: a redeployed connector's cached probe is stale.
         mux._probe_cache.pop(server, None)
 
+    async def verified() -> Any:
+        """The engine's catalog; the last one, or none, while the engine has no answer.
+
+        The live servers are served either way (ARBORA-FLEET-R101.22).
+        """
+        last = getattr(mux, "_fleet_catalog", None)
+        if last is None and getattr(mux, "_catalog", None) is not None:
+            return _NOTHING_READ
+        try:
+            return await reader.read()
+        except Exception as exc:
+            if last is None:
+                raise
+            logger.warning("the last engine catalog is served: %s", exc, exc_info=True)
+            return last
+
     source = CombinedFleetSource(
-        verified=reader.read, live=live, sdk=sdk_entries, on_redeploy=drop_probe
+        verified=verified, live=live, sdk=sdk_entries, on_redeploy=drop_probe
     )
     virtual = getattr(getattr(mux, "fleet", None), "virtual_catalog", None)
     catalog = FleetCatalog(

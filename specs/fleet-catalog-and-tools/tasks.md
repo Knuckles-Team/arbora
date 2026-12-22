@@ -615,14 +615,15 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T337 [US1] ARBORA-FLEET-R101.8 Rule: a stdio external server sees only its declared environment.
 - [ ] T338 [US1] ARBORA-FLEET-R101.9 Behavior: fleet.servers reports class, reason and the admit call.
 - [ ] T339 [US1] ARBORA-FLEET-R101.10 Behavior: servers change at run time through a served operation.
-- [ ] T340 [US1] ARBORA-FLEET-R101.11 Rule: the file only seeds the registry.
+- [ ] T340 [US1] ARBORA-FLEET-R101.11 Rule: a literal secret of the fleet file is never taken.
 - [ ] T341 [US1] ARBORA-FLEET-R101.12 Wiring: the registry and operations are bound at boot.
 - [ ] T342 [US1] ARBORA-FLEET-R101.13 Hot-path proof: both classes side by side.
 - [ ] T343 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
 - [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
-- [ ] T9111 [US1] ARBORA-FLEET-R101.17 The manifest makes a server a connector, also after an upgrade.
-- [ ] T621 [US1] ARBORA-FLEET-R101.18 A restart keeps the class of every server, and an unread registry is reported.
+- [ ] T9122 [US1] ARBORA-FLEET-R101.22 Every server that the deployment names is served as soon as its handshake succeeds.
+- [ ] T9123 [US1] ARBORA-FLEET-R101.23 The cost of one fleet call does not grow with the fleet.
+- [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
 - [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.

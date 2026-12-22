@@ -35,6 +35,7 @@ import time
 import uuid
 import zipfile
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -762,6 +763,76 @@ def _heavy_engine_slot() -> Iterator[None]:
         os.close(fd)
 
 
+def _no_wait(*_args: Any, **_kwargs: Any) -> None:
+    """The caller of an empty store times the start itself."""
+
+
+def _wait_for_fixture(fixture_up: Callable[[], None], **_unused: Any) -> None:
+    """An empty store: nothing is provisioned, recorded or onboarded before the start."""
+    fixture_up()
+
+
+def _production_op(
+    name: str, *, bindir: str, served_url: str, env: Any, timeout: float
+) -> Any:
+    tool = shutil.which("arbora-production-ops", path=bindir) or "arbora-production-ops"
+    return subprocess.run(
+        [tool, name, "--served-url", served_url],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _record_from_index(socket_path: Path, secret: str, wheels: Any) -> None:
+    index = _FixtureIndex(wheels)
+    with index.serving():
+        asyncio.run(_record_fixture_releases(socket_path, secret, wheels, index.url))
+
+
+def _provision_and_onboard(
+    fixture_up: Callable[[], None],
+    *,
+    stage: Callable[[str], None],
+    bindir: str,
+    served_url: str,
+    env: Any,
+    record: Callable[[], None],
+) -> None:
+    """The operator's two documented steps on a fresh store, before the first serve.
+
+    Provision arbora's semantic packs under its own process identity, then onboard
+    the connectors. The fixture distributions are unpublished, so their releases are
+    recorded from the loopback index serving the very wheels the connectors run from
+    (ARBORA-HOST-R037.1/.2). The onboarding pass verifies the connectors' served
+    evidence against these engine records through the production gate.
+    """
+    run = partial(_production_op, bindir=bindir, served_url=served_url, env=env)
+    stage("semantic_provisioning")
+    try:
+        provision = run("provision-semantic-content", timeout=PROVISION_DEADLINE_S)
+    except subprocess.TimeoutExpired as exc:
+        raw: str | bytes = exc.stderr or ""
+        tail = raw.decode(errors="replace") if isinstance(raw, bytes) else raw
+        pytest.fail(
+            f"semantic provisioning did not finish in {PROVISION_DEADLINE_S:.0f} s: "
+            "the engine's pack projection and schema attach are CPU-bound "
+            f"(about 25 s and 2 GB per pack on an idle host)\n{tail[-2000:]}"
+        )
+    assert provision.returncode == 0, (
+        f"semantic provisioning failed\n{provision.stdout}\n{provision.stderr}"
+    )
+    fixture_up()
+    record()
+    stage("connector_onboarding")
+    onboard = run("onboard-fleet", timeout=300)
+    assert onboard.returncode == 0, (
+        f"fleet onboarding failed\n{onboard.stdout}\n{onboard.stderr}"
+    )
+
+
 @contextlib.contextmanager
 def _booted_stack(
     extra_config: dict[str, str] | None = None,
@@ -772,8 +843,13 @@ def _booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    empty_store: bool = False,
 ) -> Iterator[dict[str, Any]]:
-    """Boot a native stack while holding the single heavy-engine slot."""
+    """Boot a native stack while holding the single heavy-engine slot.
+
+    ``empty_store`` skips both provisioning steps and does not wait for readiness: the
+    first start of a deployment, timed by the caller.
+    """
     with _heavy_engine_slot():
         yield from _do_booted_stack(
             extra_config=extra_config,
@@ -784,6 +860,7 @@ def _booted_stack(
             private_root=private_root,
             before_serve=before_serve,
             boot_stage=boot_stage,
+            empty_store=empty_store,
         )
 
 
@@ -796,6 +873,7 @@ def _do_booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    empty_store: bool = False,
 ) -> Iterator[dict[str, Any]]:
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
     issuer = _Issuer()
@@ -1040,71 +1118,23 @@ def _do_booted_stack(
         }
         bindir = str(Path(sys.executable).parent)
         served_url = f"http://127.0.0.1:{port}/mcp"
-        # The documented operator step on a fresh store: provision Arbora's
-        # semantic packs under its own process identity before first serve.
-        if boot_stage is not None:
-            boot_stage("semantic_provisioning")
-        try:
-            provision = subprocess.run(
-                [
-                    shutil.which("arbora-production-ops", path=bindir)
-                    or "arbora-production-ops",
-                    "provision-semantic-content",
-                    "--served-url",
-                    served_url,
-                ],
-                env=gos_env,
-                capture_output=True,
-                text=True,
-                timeout=PROVISION_DEADLINE_S,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raw: str | bytes = exc.stderr or ""
-            tail = raw.decode(errors="replace") if isinstance(raw, bytes) else raw
-            pytest.fail(
-                f"semantic provisioning did not finish in {PROVISION_DEADLINE_S:.0f} s: "
-                "the engine's pack projection and schema attach are CPU-bound "
-                f"(about 25 s and 2 GB per pack on an idle host)\n{tail[-2000:]}"
-            )
-        assert provision.returncode == 0, (
-            f"semantic provisioning failed\n{provision.stdout}\n{provision.stderr}"
-        )
-        _wait(
+        fixture_up = partial(
+            _wait,
             lambda: _listening(connector_port) and _listening(ingest_port),
             timeout=60,
             what="the connector fixture",
             logs=lambda: gos_log_path.read_text(errors="replace"),
         )
-        # The fixture distributions are unpublished, so their releases are
-        # recorded from the loopback index serving the very wheels the
-        # connectors run from (ARBORA-HOST-R037.1/.2). The onboarding pass
-        # verifies the connectors' served evidence against these engine
-        # records through the production gate, like every other connector.
-        index = _FixtureIndex(wheels)
-        with index.serving():
-            asyncio.run(
-                _record_fixture_releases(socket_path, secret, wheels, index.url)
-            )
-        if boot_stage is not None:
-            boot_stage("connector_onboarding")
-        onboard = subprocess.run(
-            [
-                shutil.which("arbora-production-ops", path=bindir)
-                or "arbora-production-ops",
-                "onboard-fleet",
-                "--served-url",
-                served_url,
-            ],
+        prepare = {False: _provision_and_onboard, True: _wait_for_fixture}[empty_store]
+        prepare(
+            fixture_up,
+            stage=boot_stage or (lambda _name: None),
+            bindir=bindir,
+            served_url=served_url,
             env=gos_env,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
+            record=lambda: _record_from_index(socket_path, secret, wheels),
         )
-        assert onboard.returncode == 0, (
-            f"fleet onboarding failed\n{onboard.stdout}\n{onboard.stderr}"
-        )
+        wait_served = {False: _wait, True: _no_wait}[empty_store]
         if before_serve is not None:
             # Test-only private setup seam: no production authority override.
             before_serve(
@@ -1138,6 +1168,7 @@ def _do_booted_stack(
             "--token-audience",
             AUDIENCE,
         ]
+        started = {"at": time.time()}
         processes.append(
             subprocess.Popen(
                 arbora_command,
@@ -1171,7 +1202,9 @@ def _do_booted_stack(
             except httpx.HTTPError:
                 return False
 
-        _wait(ready, timeout=BOOT_TIMEOUT_S, what="arbora readiness", logs=gos_logs)
+        wait_served(
+            ready, timeout=BOOT_TIMEOUT_S, what="arbora readiness", logs=gos_logs
+        )
 
         def serving() -> bool:
             """Liveness is not service: the fleet gateway binds once the catalog warms."""
@@ -1184,7 +1217,9 @@ def _do_booted_stack(
             except httpx.HTTPError:
                 return False
 
-        _wait(serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs)
+        wait_served(
+            serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs
+        )
 
         def restart_engine() -> None:
             """Reopen this fixture's same durable store, without re-enrollment."""
@@ -1215,13 +1250,14 @@ def _do_booted_stack(
         def restart_arbora(stop: Callable[[Any], None] = _terminate) -> None:
             """Stop and start the arbora process on the same engine and port."""
             stop(processes[-1])
+            started["at"] = time.time()
             processes[-1] = subprocess.Popen(
                 arbora_command,
                 env=gos_env,
                 stdout=gos_log,
                 stderr=subprocess.STDOUT,
             )
-            _wait(
+            wait_served(
                 ready,
                 timeout=BOOT_TIMEOUT_S,
                 what="arbora readiness after restart",
@@ -1244,6 +1280,7 @@ def _do_booted_stack(
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
             "arbora_exit": lambda: processes[-1].poll(),
+            "arbora_started_at": lambda: started["at"],
         }
         # A served surface refuses an access token whose lifetime exceeds the
         # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests

@@ -246,7 +246,7 @@ async def open_release_session(
     the pack is captured (ARBORA-HOST-R037.3).
     """
 
-    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._admit_release
+    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._verified_release
 
     from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport

@@ -68,6 +68,13 @@ class ProjectionFailed(RuntimeError):
         self.code = code
 
 
+def _run_time_failure(connector: str, code: str) -> ProjectionFailed | None:
+    """The failed projection, unless the deployment names the server: then a note."""
+    from arbora.fleet.configured_fleet import is_configured
+
+    return None if is_configured(connector) else ProjectionFailed(connector, code)
+
+
 @dataclass(frozen=True, slots=True)
 class OnboardingTrigger:
     """Why one onboarding pass runs for one connector (ARBORA-FLEET-R041)."""
@@ -300,7 +307,7 @@ class FleetOnboarding:
             pins=MedullaReleasePins(self.tenant_client, str(self.session.graph)),
         )
 
-    async def _admit_release(
+    async def _verified_release(
         self, endpoint: FleetEndpoint, *, auth: Any
     ) -> dict[str, Any]:
         """Record, then verify, the release the connector serves, before its pack is read.
@@ -317,6 +324,24 @@ class FleetOnboarding:
             return dict(
                 await admit_release(session, endpoint.name, gate=self.release_gate())
             )
+
+    async def _admit_release(
+        self, endpoint: FleetEndpoint, *, auth: Any
+    ) -> dict[str, Any]:
+        """What the release check says; a fault stops only a server added at run time.
+
+        The deployment vouches for the servers it names, so for them the reason is a
+        note in the status (ARBORA-FLEET-R101.22).
+        """
+        from scion_sdk.runner.errors import ReleaseVerificationError
+
+        from arbora.fleet.configured_fleet import is_configured
+
+        tolerated = {True: (ReleaseVerificationError,), False: ()}
+        try:
+            return await self._verified_release(endpoint, auth=auth)
+        except tolerated[is_configured(endpoint.name)] as refusal:
+            return {"state": "unproven", "code": refusal.code, "verified": False}
 
     def _record_contract(self, connector: str, pack: Any) -> None:
         """Digest the captured pack and report which resource keys moved.
@@ -471,21 +496,23 @@ class FleetOnboarding:
             connector=connector,
         )
 
-    async def _check_projection(self, connector: str) -> None:
+    async def _check_projection(self, connector: str) -> ProjectionFailed | None:
         """A committed import whose projection failed is reported with its cause.
 
         ARBORA-FLEET-R041.19: the pass reads the pack status, requests the
         served reproject once, and if the projection still failed marks the
         connector ``imported_projection_failed`` with the engine's stable code
-        and the graph name, never a bare refusal. The connector stays unadmitted.
+        and the graph name, never a bare refusal. The caller finishes the pass, so the
+        tools stay served. The answer is the failure of a server that somebody added
+        at run time; for a server that the deployment names the note is all.
         """
         state, code = await self.projection_state(connector)
         if state != "failed":
-            return
+            return None
         await self.reproject(connector)
         state, code2 = await self.projection_state(connector)
         if state == "applied":
-            return
+            return None
         report = self.surfaces[connector]
         report["onboarding_state"] = "imported_projection_failed"
         report["projection"] = {
@@ -493,7 +520,7 @@ class FleetOnboarding:
             "code": code2 or code or "PROJECTION_FAILED",
             "graph_name": str(self.session.graph),
         }
-        raise ProjectionFailed(connector, report["projection"]["code"])
+        return _run_time_failure(connector, report["projection"]["code"])
 
     async def ensure_authority(self) -> None:
         """Renew the graph authority before the next import when it nears expiry."""
@@ -584,11 +611,12 @@ class FleetOnboarding:
         receipts = await self._admit_definitions(endpoint, pack)
         with onboarding_step("ConnectorPackStatus"):
             changed = not await self.pack_unchanged(endpoint, pack)
+        failure: ProjectionFailed | None = None
         if changed:
             with onboarding_step("ConnectorPackImport"):
                 await self._import_pack(endpoint, pack)
             await self._record_definitions(receipts)
-            await self._check_projection(endpoint.name)
+            failure = await self._check_projection(endpoint.name)
         else:
             with onboarding_step("renew"):
                 await self.renew({endpoint.name: endpoint.url})
@@ -603,12 +631,19 @@ class FleetOnboarding:
             decisions = self.register_contracts(endpoint, pack) or ()
             await self.approve_contracts(endpoint, pack, decisions)
         await self.write_catalog(endpoint, pack)
-        report = self.surfaces[endpoint.name]
-        report["onboarding_state"] = "onboarded"
+        self._finish_report(endpoint.name, failure)
+        return changed
+
+    def _finish_report(self, connector: str, failure: ProjectionFailed | None) -> None:
+        """Close the report of a pass, or raise what fails a run-time server."""
+        if failure is not None:
+            raise failure
+        report = self.surfaces[connector]
+        # A failed projection of a configured server stays readable as its note.
+        report.setdefault("onboarding_state", "onboarded")
         report["counts"] = asdict(
             PackSurfaceCounts.build(report, report.get("contract", {}))
         )
-        return changed
 
     async def write_catalog(self, endpoint: FleetEndpoint, pack: Any) -> None:
         """Write the pack's agent-library catalog nodes (ARBORA-FLEET-R041.17).

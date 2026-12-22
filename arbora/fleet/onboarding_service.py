@@ -614,29 +614,25 @@ def registered_fleet_endpoints(
     return tuple(sorted(found, key=lambda e: e.name))
 
 
-#: The fault sources of :attr:`ServerRegistryView.faults`.
-_REGISTRY, _FLEET_FILE, _MANIFEST = "server_registry", "fleet_file", "manifest"
+#: The fault source of an unread registry in :attr:`ServerRegistryView.faults`.
+_REGISTRY = "server_registry"
 
 
-def bind_server_registry(
-    engine: Any, session: Any, multiplexer: Any, seed_file: Any = None
-) -> Any:
-    """Compose the registry of record, seed it from the fleet file and install it.
+def bind_server_registry(engine: Any, session: Any, multiplexer: Any) -> Any:
+    """Read the registry of record under the configured servers and install it.
 
-    The seed never undoes a run-time change. A failed read keeps the last read state;
-    with no state read yet, every server is pending (fail closed). A failed seed keeps
-    the records that were read. Each fault is named in the view, and the next pass
-    tries again (ARBORA-FLEET-R101.18).
+    A failed read keeps what the view holds: the configured servers and the records of
+    the last read. The fault is named in the view, and the next pass tries again
+    (ARBORA-FLEET-R101.18).
     """
+    from arbora.fleet.configured_fleet import ConfiguredRegistry, ConfiguredView
+    from arbora.fleet.fleet_start import install_configured_fleet
     from arbora.fleet.server_admin import ServerAdmin, install_server_admin
-    from arbora.fleet.server_registry import (
-        ServerRegistry,
-        ServerRegistryView,
-        install_registry_view,
-    )
 
-    view = ServerRegistryView()
-    registry = ServerRegistry(
+    view = registry_view()
+    if not isinstance(view, ConfiguredView):
+        view = install_configured_fleet(multiplexer)
+    registry = ConfiguredRegistry(
         engine,
         view,
         reserved=lambda: frozenset(
@@ -647,13 +643,9 @@ def bind_server_registry(
         registry.load()
     except Exception as exc:
         logger.error("server registry not read: %s", exc, exc_info=True)
-        last = registry_view()
-        kept = last if last is not None and last.loaded else view
-        kept.faults[_REGISTRY] = _fault(exc)
-        install_registry_view(kept)
+        view.faults[_REGISTRY] = _fault(exc)
         return None
-    _seed_registry(registry, view, multiplexer, seed_file)
-    install_registry_view(view)
+    view.faults.pop(_REGISTRY, None)
     install_server_admin(ServerAdmin(registry, multiplexer, session))
     return registry
 
@@ -663,38 +655,13 @@ def _fault(exc: Exception) -> str:
     return str(getattr(exc, "code", "") or type(exc).__name__)
 
 
-def _seed_registry(
-    registry: Any, view: Any, multiplexer: Any, seed_file: Any = None
-) -> None:
-    """Bring the fleet file into a registry that was read; a fault keeps what it holds."""
-    from arbora.fleet.mcp_catalog import parse_mcp_servers
-
-    path = seed_file if seed_file is not None else _fleet_file()
-    if path is None or not path.is_file():
-        return
-    try:
-        registry.seed(
-            parse_mcp_servers(path.read_bytes()),
-            connectors=multiplexer.admitted_connectors() | _installed_connectors(),
-            packages=_manifest_packages(view.faults),
-        )
-    except Exception as exc:
-        logger.error("fleet file not taken into the registry: %s", exc, exc_info=True)
-        view.faults[_FLEET_FILE] = _fault(exc)
-
-
-def _bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> None:
-    """Bind the registry and mount its servers; an unread registry mounts none."""
+def bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> None:
+    """Bind the registry and make the running catalog follow what it changed."""
     from arbora.observability.gateway_metrics import publish_fleet_faults
 
     mounted = _registered()
     registry = bind_server_registry(engine, session, multiplexer)
     publish_fleet_faults(registry_faults())
-    _mount_changes(multiplexer, registry, mounted)
-
-
-def _mount_changes(multiplexer: Any, registry: Any, mounted: Mapping[str, Any]) -> None:
-    """Mount what the bind changed; an unread registry mounts nothing."""
     if registry is not None:
         _apply_registered(multiplexer, mounted)
 
@@ -705,59 +672,29 @@ def _registered() -> dict[str, Any]:
     return {} if view is None else {item.name: item for item in view.snapshot()}
 
 
+def _changed_names(current: Mapping[str, Any], mounted: Mapping[str, Any]) -> list[str]:
+    """The servers whose registration is new, gone or different."""
+    names = sorted({*current, *mounted})
+    return [name for name in names if current.get(name) != mounted.get(name)]
+
+
+def _served_config(registration: Any) -> dict[str, Any] | None:
+    """How to reach the server, or ``None`` when it is not to be served."""
+    enabled = registration is not None and registration.desired == "enabled"
+    return registration.child_config() if enabled else None
+
+
 def _apply_registered(multiplexer: Any, mounted: Mapping[str, Any]) -> None:
-    """Make the running catalog hold every registered server the engine catalog lacks.
-
-    A server that an earlier bind ``mounted`` with the same registration keeps its
-    running child.
-    """
-    engine_held = multiplexer.admitted_connectors()
-
-    def missing(item: Any) -> bool:
-        served = item.kind == "connector" and item.name in engine_held
-        return (
-            item.desired == "enabled" and not served and item != mounted.get(item.name)
-        )
+    """Mount, change or unmount each server whose registration the bind changed."""
+    current = _registered()
 
     async def apply_all() -> None:
-        for registration in filter(missing, _registered().values()):
+        for name in _changed_names(current, mounted):
             await multiplexer.apply_registration(
-                registration.name, registration.child_config()
+                name, _served_config(current.get(name))
             )
 
     asyncio.run(apply_all())
-
-
-def _fleet_file() -> Any:
-    from arbora.core.settings import mcp_config_path
-
-    return mcp_config_path()
-
-
-def _installed_connectors() -> frozenset[str]:
-    from scion_sdk.connector import installed_connectors
-
-    try:
-        return frozenset(resolved.name for resolved in installed_connectors())
-    except Exception as exc:  # an unreadable package set names no connector
-        logger.warning("installed connectors unreadable: %s", exc, exc_info=True)
-        return frozenset()
-
-
-def _manifest_packages(faults: dict[str, str]) -> dict[str, str]:
-    """The package of each server the workspace manifest lists as a connector.
-
-    A manifest that cannot be read names none and is a fault. The servers stay pending
-    until a pass reads it (ARBORA-FLEET-R101.17).
-    """
-    from arbora.fleet.coverage import FleetCoverageError, registered_connectors
-
-    try:
-        return {c.server: c.repo for c in registered_connectors()}
-    except FleetCoverageError as exc:
-        logger.error("the connector manifest names no connector: %s", exc)
-        faults[_MANIFEST] = str(exc)
-        return {}
 
 
 def configured_served_url() -> str:
@@ -803,7 +740,6 @@ def start_fleet_onboarding(
         declare_data_prep_at_boot,
     )
 
-    _bind_and_apply_registry(engine, session, multiplexer)
     ports = compose_onboarding_ports(
         gateway, engine, session, spawn=spawn_worker, feature_schema=feature_schema
     )
@@ -824,7 +760,7 @@ def start_fleet_onboarding(
         served_url=configured_served_url() if served_url is None else served_url,
         smoke=smoke_service,
         after_pass=after_pass,
-        rebind=lambda: _bind_and_apply_registry(engine, session, multiplexer),
+        rebind=lambda: bind_and_apply_registry(engine, session, multiplexer),
     )
     onboarder = HandshakeOnboarder(
         onboarding=service.onboarding,

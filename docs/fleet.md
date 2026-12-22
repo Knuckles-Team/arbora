@@ -7,10 +7,27 @@ collision-free tool prefixes, and per-session dynamic loading/unloading.
 
 The catalog boundary is `FleetCatalogReader`, which joins EG's live
 `RegisterServer` rows with current `AgentComponent` records and checked
-content. A serving composition passes that reader to `attach_fleet_loader()`
-and awaits `MCPMultiplexer.refresh_engine_catalog()` before starting children.
-The reader refuses reads without a checked snapshot and never falls back to a
-static config file.
+content. A serving composition passes that reader to `attach_fleet_loader()`.
+The reader refuses reads without a checked snapshot.
+
+## The servers of a deployment
+
+`mcp_config.json` names the servers of a deployment, and Arbora serves each one
+as soon as its handshake succeeds. This needs no engine content, so it also works
+on an empty store.
+
+- All handshakes start at once, at most 32 at the same time. A server that is dead
+  or slow holds up no other one, and Arbora asks it again until it answers.
+- A missing release record, a refused pack or a failed projection is a note in
+  `fleet.status`. The tools stay callable. Only the features that read the pack wait
+  for it.
+- Arbora sends its own login to a server inside the cluster or the own network. An
+  address outside is an external server and gets no login. Write
+  `"kind": "connector"` or `"kind": "external"` in the entry to decide it yourself.
+- Change a configured server in the file. `fleet.server.disable`, `.enable` and
+  `.remove` work at run time and stay in force after a restart.
+- A server that somebody adds at run time with `fleet.server.register`, and that is
+  not in the file, stays pending until an operator admits it.
 
 ## Served-loop ownership
 
