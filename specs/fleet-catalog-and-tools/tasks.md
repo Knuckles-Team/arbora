@@ -603,6 +603,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T325 [US1] ARBORA-FLEET-R100 A use-case run is the served plan operation, in parallel, with approvals as arbora enforces them. Size: L, 2 PRs, 8 hours.
 - [ ] T326 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
 - [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
+- [ ] T9115 [US1] ARBORA-FLEET-R041.23 A pass onboards each registered connector that the engine does not hold.
 - [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
 - [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
 - [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.

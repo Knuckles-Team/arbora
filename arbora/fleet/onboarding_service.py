@@ -110,7 +110,7 @@ class FleetOnboardingService:
             self.onboarding,
             endpoints,
             served_url=self.served_url,
-            admitted=set(self.multiplexer.load_catalog()),
+            admitted=self.multiplexer.admitted_connectors(),
         )
         fleet = [item.name for item in endpoints]
         await refresh_serving_catalog(self.multiplexer, report, fleet)
@@ -675,7 +675,7 @@ def _seed_registry(
     try:
         registry.seed(
             parse_mcp_servers(path.read_bytes()),
-            connectors=frozenset(multiplexer.load_catalog()) | _installed_connectors(),
+            connectors=multiplexer.admitted_connectors() | _installed_connectors(),
             packages=_manifest_packages(view.faults),
         )
     except Exception as exc:
@@ -687,26 +687,40 @@ def _bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> Non
     """Bind the registry and mount its servers; an unread registry mounts none."""
     from arbora.observability.gateway_metrics import publish_fleet_faults
 
+    mounted = _registered()
     registry = bind_server_registry(engine, session, multiplexer)
     publish_fleet_faults(registry_faults())
-    mount = {True: _apply_registered, False: _mount_nothing}[registry is not None]
-    mount(multiplexer, registry_view())
+    _mount_changes(multiplexer, registry, mounted)
 
 
-def _mount_nothing(_multiplexer: Any, _view: Any) -> None:
-    return None
+def _mount_changes(multiplexer: Any, registry: Any, mounted: Mapping[str, Any]) -> None:
+    """Mount what the bind changed; an unread registry mounts nothing."""
+    if registry is not None:
+        _apply_registered(multiplexer, mounted)
 
 
-def _apply_registered(multiplexer: Any, view: Any) -> None:
-    """Make the running catalog hold every registered server the engine catalog lacks."""
-    engine_held = set(multiplexer.load_catalog())
+def _registered() -> dict[str, Any]:
+    """The registrations of the installed registry view, by server name."""
+    view = registry_view()
+    return {} if view is None else {item.name: item for item in view.snapshot()}
+
+
+def _apply_registered(multiplexer: Any, mounted: Mapping[str, Any]) -> None:
+    """Make the running catalog hold every registered server the engine catalog lacks.
+
+    A server that an earlier bind ``mounted`` with the same registration keeps its
+    running child.
+    """
+    engine_held = multiplexer.admitted_connectors()
+
+    def missing(item: Any) -> bool:
+        served = item.kind == "connector" and item.name in engine_held
+        return (
+            item.desired == "enabled" and not served and item != mounted.get(item.name)
+        )
 
     async def apply_all() -> None:
-        for registration in view.snapshot():
-            if registration.desired != "enabled":
-                continue
-            if registration.kind == "connector" and registration.name in engine_held:
-                continue
+        for registration in filter(missing, _registered().values()):
             await multiplexer.apply_registration(
                 registration.name, registration.child_config()
             )

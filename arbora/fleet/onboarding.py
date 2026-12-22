@@ -1158,7 +1158,7 @@ async def refresh_serving_catalog(
     no child session exists.
     """
 
-    current = set(multiplexer.load_catalog())
+    current = multiplexer.admitted_connectors()
     changed = (set(report.onboarded) | set(report.renewed)) & set(fleet)
     if not changed - current:
         return False

@@ -719,7 +719,7 @@ def _bind(engine: Any, seed: Any, catalog: tuple[str, ...] = ()) -> Any:
     from arbora.fleet.onboarding_service import bind_server_registry
 
     mux = _Mux()
-    mux.load_catalog = lambda: dict.fromkeys(catalog, {})  # type: ignore[attr-defined]
+    mux.admitted_connectors = lambda: frozenset(catalog)  # type: ignore[attr-defined]
     mux._skip_servers = set()  # type: ignore[attr-defined]
     return bind_server_registry(engine, SimpleNamespace(actor=None), mux, seed)
 
@@ -803,6 +803,34 @@ def test_a_manifest_that_arrives_late_repairs_the_running_process(boot) -> None:
     assert registry_faults() == {}
     assert policy_for("github-mcp").callable
     assert not policy_for("external-mcp").callable
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.23")
+def test_a_repeated_bind_mounts_only_what_changed(boot, monkeypatch) -> None:
+    from arbora.fleet import onboarding_service as module
+
+    engine, applied = FakeEngine(), []
+
+    class Mux:
+        _skip_servers: frozenset[str] = frozenset()
+
+        def admitted_connectors(self) -> frozenset[str]:
+            return frozenset()
+
+        async def apply_registration(self, name: str, _config: Any) -> bool:
+            applied.append(name)
+            return True
+
+    monkeypatch.setattr(module, "_fleet_file", lambda: boot.seed)
+    session = SimpleNamespace(actor=None)
+    module._bind_and_apply_registry(engine, session, Mux())
+    assert set(applied) == set(_FLEET_FILE)
+    applied.clear()
+    module._bind_and_apply_registry(engine, session, Mux())
+    assert applied == []  # a running child is not closed again
+    boot.manifest.write_text(_MANIFEST_FILE)
+    module._bind_and_apply_registry(engine, session, Mux())
+    assert applied == ["github-mcp"]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.11")
@@ -934,7 +962,7 @@ async def test_the_server_operations_are_served_through_the_bound_registry(
         )
         assert op.scopes == frozenset({"fleet:control"})
     mux = _Mux()
-    mux.load_catalog = lambda: {"known-connector": {}}  # type: ignore[attr-defined]
+    mux.admitted_connectors = lambda: frozenset({"known-connector"})  # type: ignore[attr-defined]
     mux._skip_servers = set()  # type: ignore[attr-defined]
     seed = tmp_path / "mcp_config.json"
     seed.write_text('{"mcpServers": {"copied": {"url": "http://127.0.0.1:9/mcp"}}}')

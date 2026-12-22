@@ -259,7 +259,7 @@ async def _write(graph: _Graph, pack: Any, monkeypatch: pytest.MonkeyPatch) -> N
     await onboarding.FleetOnboarding.write_catalog(_fleet(), endpoint, pack)  # type: ignore[arg-type]
 
 
-@pytest.mark.spec("ARBORA-FLEET-R041.17")
+@pytest.mark.spec("ARBORA-FLEET-R041.17.2")
 async def test_a_refused_catalog_write_fails_the_connector_with_its_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
