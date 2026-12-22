@@ -8,6 +8,7 @@ the engine, and the same question through the operation is answered.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -93,6 +94,44 @@ def test_a_question_that_only_a_service_may_ask_is_answered_for_a_person(
 @pytest.mark.spec("ARBORA-IDENTITY-R051")
 def test_a_deployment_gives_the_process_these_rights() -> None:
     assert OWN_RIGHTS <= set(PROCESS_IDENTITY_ROLES)
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-IDENTITY-R051")
+@pytest.mark.parametrize("right", sorted(OWN_RIGHTS))
+async def test_a_run_started_meanwhile_gets_the_rights_of_the_person_only(
+    right: str,
+) -> None:
+    from arbora.security.actor_context import ActorContext, ActorType, use_actor
+    from arbora.security.delegation import (
+        DelegationMode,
+        enforce_ceiling,
+        resolve_principal_identity,
+    )
+
+    opened: list[frozenset[str]] = []
+
+    @asynccontextmanager
+    async def as_service(_tenant: str, *, required_scopes: frozenset[str]) -> Any:
+        opened.append(required_scopes)
+        yield object()
+
+    runtime = SimpleNamespace(as_service=as_service, service_scopes=OWN_RIGHTS)
+    context = SimpleNamespace(
+        caller=SimpleNamespace(tenant=TENANT, principal=OWNER),
+        operation_services=SimpleNamespace(runtime=runtime),
+    )
+    person = ActorContext(
+        OWNER, ActorType.HUMAN, roles=("ops:read", "work:read"), tenant_id=TENANT
+    )
+    with use_actor(person):
+        async with engine_calls.process_client(context, right):
+            identity = resolve_principal_identity()
+            lent = enforce_ceiling(
+                [*OWN_RIGHTS, "work:read"], identity.ceiling, mode=DelegationMode.ON
+            )
+    assert opened == [frozenset({right})]
+    assert (identity.principal, lent.effective) == (OWNER, ("work:read",))
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R051")
