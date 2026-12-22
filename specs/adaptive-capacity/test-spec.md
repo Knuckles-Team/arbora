@@ -46,6 +46,15 @@ Property tests should generate outcome sequences and assert `floor <= effective 
 - `ARBORA-CAPACITY-R756`: `tests/api/test_agent_run_controls.py::test_pause_resume_stop_and_prioritise_change_the_next_read` (planned; each control changes the next running-agents read; a background agent cannot outrank the chat reserve)
 - `ARBORA-CAPACITY-R752`: `tests/fleet/test_model_capacity.py::test_limit_comes_from_engine_decision` (the gate returns the engine limit, breaker state and fallback of 1 against a recorded engine)
 - `ARBORA-CAPACITY-R750.755`: `tests/fleet/scaling/test_resource_reservation.py::test_transport_fails_closed` (the transports fail closed on an unsupported client or a missing advertisement)
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-CAPACITY-R757`: `tests/api/test_model_endpoint_registry.py::test_register_admit_and_release_hold_the_bounds_and_refuse_by_name` (new: `tests/api/test_model_endpoint_registry.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/api/test_model_endpoint_registry.py::test_register_admit_and_release_hold_the_bounds_and_refuse_by_name`
+  - Fixture: `endpoint_registry_two`, two endpoints (`max_concurrency` 1 and 2) in one tenant and one foreign-tenant endpoint with the same name.
+  - Asserts: registration then `get` returns the entry without any credential value; admission returns a token and a second concurrent admit on the 1-slot endpoint refuses; release frees the slot; the idempotent admit returns the same token.
+  - Negative: an unknown name refuses MODEL_ENDPOINT_UNREGISTERED; a payload above `max_payload_bytes` or a full endpoint refuses MODEL_ENDPOINT_CAPACITY_EXCEEDED; a foreign tenant name reads as unregistered; a loopback url refuses INVALID_ARGUMENT.
 
 ## Failure modes
 
@@ -58,3 +67,4 @@ Property tests should generate outcome sequences and assert `floor <= effective 
 | `ARBORA-CAPACITY-R752` | `ARBORA-CAPACITY-R752` (a malformed engine answer falls back to the limit of 1) | n/a: the engine decision is the only dependency; no decision is the fallback of 1 | `ARBORA-CAPACITY-R750.756` (the per-model gate and admission share the engine decision) | n/a: a failed ask falls back to the limit of 1; no request is half-limited | n/a: a repeat ask re-reads the engine answer; the limit is stateless | `ARBORA-CAPACITY-R750.755` (the transport refuses a status result larger than the requested limit) | n/a: the gate is fleet-internal; the engine decides, the host applies | n/a: no migration; the gate asks the pinned engine each time |
 | `ARBORA-CAPACITY-R750.755` | `ARBORA-CAPACITY-R750.755` (an async client is refused with a typed cause) | n/a: the engine must advertise the operation; otherwise the unavailable refusal | n/a: the typed synchronous operations are single-call per request | n/a: a refused transport returns no partial result | n/a: a repeat call re-runs the same typed operation | `ARBORA-CAPACITY-R750.755` (a status result larger than the requested limit is refused) | n/a: the transport carries the caller's engine credentials; no new door | n/a: the typed engine operations are pinned per release; no migration |
 | `ARBORA-CAPACITY-R753` | ARBORA-CAPACITY-R753 (a grant above the knob refuses LOAD_CAP_EXCEEDED) | n/a: the engine knob is a released dependency | n/a: the ledger admits one grant at a time | n/a: an admission is admit-or-refuse | n/a: a refused job reserves nothing | ARBORA-CAPACITY-R753 (the knob read pages the Introspect section) | ARBORA-CAPACITY-R753 (the request carries no bound a caller could raise) | n/a: no migration |
+| `ARBORA-CAPACITY-R757` | ARBORA-CAPACITY-R757 | n/a: covered by the dependency rows | ARBORA-CAPACITY-R757 | n/a: the row reports the engine or connector answer unchanged | ARBORA-CAPACITY-R757 | n/a: bounded by the limits of the row | ARBORA-CAPACITY-R757 | n/a: no stored format of arbora changes |

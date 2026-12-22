@@ -31,6 +31,7 @@ from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect
 from arbora.fleet.declarations import Declarations
+from tests.api._knowledge_support import NO_OP
 from tests.finance.test_dca_served import Evaluator, Host, ReceiptMachine, plan
 
 ROOT = Path(__file__).resolve().parents[2] / "arbora"
@@ -255,10 +256,10 @@ async def test_the_paper_door_is_paper_only_and_the_only_submit(
     params = {"account_id": "a1", "symbol": "X", "side": "buy", "qty": 1}
     with pytest.raises(OperationRefused) as live:
         await finance.handle_orders_paper_submit(
-            _context(), {**params, "mode": "live"}, None
-        )  # type: ignore[arg-type]
+            _context(), {**params, "mode": "live"}, NO_OP
+        )
     assert live.value.code == "POLICY_DENIED" and venue == []
-    done = await finance.handle_orders_paper_submit(_context(), params, None)  # type: ignore[arg-type]
+    done = await finance.handle_orders_paper_submit(_context(), params, NO_OP)
     assert done["value"]["order_id"] == "paper-1"
     assert [a["symbol"] for a in venue] == ["X"]
     # Outside the paper door the same venue call is refused.

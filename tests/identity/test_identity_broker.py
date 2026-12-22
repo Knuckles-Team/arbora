@@ -38,7 +38,8 @@ def _host(fixture: Any) -> IdentityBroker:
 
 def test_no_credential_means_no_broker() -> None:
     config = SimpleNamespace(identity_broker_token_ref=None, auth_jwt_audience="a")
-    assert identity_broker(config, object(), lambda: None) is None
+    unused_keys: Any = object()
+    assert identity_broker(config, unused_keys, lambda: None) is None
     assert asyncio.run(check_identity_broker(None)) is None
 
 

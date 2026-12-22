@@ -137,7 +137,8 @@ async def test_a_paused_run_keeps_no_model_slot_from_others(store) -> None:
         async def limit_for(self, endpoint):
             return ModelCapacity(1, "closed", 1)
 
-    slots = ModelSlots(OneSlot(), ModelObservations())
+    gate: Any = OneSlot()
+    slots = ModelSlots(gate, ModelObservations())
     running = {"run": _run("w1")}
 
     def model(run_key: str) -> GatedModel:

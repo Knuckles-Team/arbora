@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -97,8 +98,11 @@ def _onboard(monkeypatch: pytest.MonkeyPatch, *argv: str) -> PackageIndex:
 
     class Host:
         @contextmanager
-        def open(self) -> Any:
+        def open(self) -> Iterator[tuple[Any, Any]]:
             yield SimpleNamespace(actor=None), SimpleNamespace()
+
+        def renewer(self, session: Any) -> Callable[[], Any]:
+            return lambda: session
 
     monkeypatch.setattr(onboarding, "onboard_fleet", one_pass)
     monkeypatch.setattr(
@@ -106,7 +110,7 @@ def _onboard(monkeypatch: pytest.MonkeyPatch, *argv: str) -> PackageIndex:
     )
     monkeypatch.setattr(onboarding_capture, "self_served_connectors", lambda: ())
     args = production_ops._parser().parse_args(["onboard-fleet", *argv])
-    production_ops._run(args, Host())  # type: ignore[arg-type]
+    production_ops._run(args, Host())
     return built[0].index
 
 

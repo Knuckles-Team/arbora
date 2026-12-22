@@ -52,3 +52,6 @@ specs/*/status.json
 # (ARBORA-FLEET-R099.5); the generated bundle is never committed.
 arbora/usecase/data/
 arbora/deployment/data/
+
+# Logs, including downloaded build logs
+*.log

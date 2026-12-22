@@ -78,9 +78,11 @@ def test_the_route_invokes_the_served_operation_as_the_caller() -> None:
 
     assert response.status_code == 200
     assert response.json()["result"] == {"sentinel": "answer"}
-    op_id, params = invoke.await_args.args
+    awaited = invoke.await_args
+    assert awaited is not None
+    op_id, params = awaited.args
     assert op_id == "schema.context"
-    assert params["schema"] == "public" and "request" in invoke.await_args.kwargs
+    assert params["schema"] == "public" and "request" in awaited.kwargs
 
 
 def test_register_schema_context_routes_is_idempotent() -> None:

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -168,7 +169,7 @@ HEAVY_ENGINE_GROUP = "heavy-engine"
 _HEAVY_NAMES = ("_booted_stack", "_heavy_engine_slot")
 
 
-def boots_a_full_stack(module_namespace: dict[str, object]) -> bool:
+def boots_a_full_stack(module_namespace: Mapping[str, object]) -> bool:
     """Whether a test module holds a full-stack boot (its own or the shared fixture)."""
     return any(name in module_namespace for name in _HEAVY_NAMES) or (
         "stack" in module_namespace
@@ -205,7 +206,7 @@ def linked_subjects(monkeypatch: pytest.MonkeyPatch) -> None:
 
     original = WorkItemA2AAuthority.__init__
 
-    def init(self: WorkItemA2AAuthority, *args: object, **kwargs: object) -> None:
+    def init(self: WorkItemA2AAuthority, *args: Any, **kwargs: Any) -> None:
         if kwargs.get("principals") is None:
             kwargs["principals"] = LinkedPrincipals()
         original(self, *args, **kwargs)

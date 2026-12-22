@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -81,7 +82,7 @@ def test_the_binder_and_the_multiplexer_never_disagree() -> None:
     binder = CapabilityBinder(declarations)
     served = {binding.server for binding in binder.providers("records_read")}
 
-    mux = MCPMultiplexer.__new__(MCPMultiplexer)
+    mux: Any = MCPMultiplexer.__new__(MCPMultiplexer)
     mux._catalog_state = SimpleNamespace(value="serving")
     mux._fleet_catalog = SimpleNamespace(
         servers=[

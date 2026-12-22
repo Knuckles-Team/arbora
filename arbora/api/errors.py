@@ -559,8 +559,11 @@ class FleetRefusal(Exception):
 class OpErrorLike(Protocol):
     """Invocation pipeline refusal without importing its implementation."""
 
-    code: str
-    details: Mapping[str, Any]
+    @property
+    def code(self) -> str: ...
+
+    @property
+    def details(self) -> Mapping[str, Any]: ...
 
 
 _INDETERMINATE_MESSAGE = (

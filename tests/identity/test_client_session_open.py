@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Any
 
 import pytest
 
@@ -100,7 +101,7 @@ def test_initialize_writes_the_session_node_as_the_verified_caller(
 
     from types import SimpleNamespace
 
-    context = SimpleNamespace(fastmcp_context=SimpleNamespace(session_id="s9"))
+    context: Any = SimpleNamespace(fastmcp_context=SimpleNamespace(session_id="s9"))
 
     async def run() -> str:
         return await middleware.on_initialize(context, initialize)

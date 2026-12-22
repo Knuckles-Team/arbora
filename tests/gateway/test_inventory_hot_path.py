@@ -93,7 +93,7 @@ def _term(value: Any, *, predicate: bool = False) -> dict[str, Any]:
 def _recorded_answer() -> dict[str, Any]:
     """The engine's answer for the recorded machine rows, terms included."""
     recorded = json.loads((FIXTURES / "describe-alpha-rows.json").read_text("utf-8"))
-    rows = [
+    rows: list[list[dict[str, Any] | None]] = [
         [_term(row["s"]), _term(row["p"], predicate=True), _term(row["o"])]
         for row in recorded
     ]

@@ -184,6 +184,9 @@ class FakeFleetCatalogPort:
     ) -> ComponentContent:
         return self.contents[component_id]
 
+    async def reconciliation_receipt(self) -> ReconciliationReceipt | None:
+        return None
+
 
 def reconciled_reader(port: FakeFleetCatalogPort) -> FleetCatalogReader:
     """A reader whose engine receipt acknowledges the generation it just read."""
@@ -206,8 +209,10 @@ def reconciled_reader(port: FakeFleetCatalogPort) -> FleetCatalogReader:
             issued_at_ms=int(time.time() * 1000),
         )
 
-    reader.read = read_and_note  # type: ignore[method-assign]
-    port.reconciliation_receipt = engine_receipt  # type: ignore[attr-defined]
+    patched: Any = reader
+    patched.read = read_and_note
+    source: Any = port
+    source.reconciliation_receipt = engine_receipt
     return reader
 
 

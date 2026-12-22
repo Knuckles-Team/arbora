@@ -255,7 +255,9 @@ def test_only_a_connector_probe_is_kept_slim(monkeypatch: pytest.MonkeyPatch) ->
             self.server_class = kind
 
     probe: Any = SimpleNamespace(
-        _tool_rows=lambda: EngineToolRows(None, tenant_id="t", scope=lambda: None)
+        _tool_rows=lambda: EngineToolRows(
+            None, tenant_id="t", scope=contextlib.nullcontext
+        )
     )
     for kind, kept in (
         (server_class.ServerClass.CONNECTOR, False),

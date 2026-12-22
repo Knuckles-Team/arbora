@@ -14,7 +14,10 @@ name: Checks
 # cccc/kiss/dupehound/jscpd toolchain on the runner and is advisory.
 
 on:
-  workflow_call: {}
+  workflow_call:
+    secrets:
+      PROHIBITED_IDENTITY_CATALOG:
+        required: false
 
 permissions:
   contents: read
@@ -179,11 +182,24 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}-${{ env.PIPELINES_REF }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # ARBORA-FLEET-R124: the connector-name gate reads the connectors group of
+      # the workspace manifest at run time and refuses to run without it under
+      # CI. The public copy of that manifest is the packaged seed of
+      # repository-manager. It is read at main, so a connector the registry gains
+      # is forbidden from the next run on.
+      - name: Fetch the connector registry (packaged seed)
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://raw.githubusercontent.com/Knuckles-Team/repository-manager/main/repository_manager/workspace.yml" \
+            -o "$RUNNER_TEMP/connector-registry.yml"
+          echo "ARBORA_CONNECTOR_REGISTRY=$RUNNER_TEMP/connector-registry.yml" >> "$GITHUB_ENV"
+
       # The prohibited-identity catalog is operator-owned and never committed;
       # a missing catalog makes the tracked-privacy hook fail closed.
       - name: Commit- and push-stage hooks (.pre-commit-config.yaml)
         env:
-          PROHIBITED_IDENTITY_CATALOG: ${{ vars.PROHIBITED_IDENTITY_CATALOG }}
+          PROHIBITED_IDENTITY_CATALOG: ${{ secrets.PROHIBITED_IDENTITY_CATALOG }}
         run: |
           set -euo pipefail
           if [ -n "${PROHIBITED_IDENTITY_CATALOG:-}" ]; then
