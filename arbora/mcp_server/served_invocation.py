@@ -1133,17 +1133,11 @@ def compose_served_invocation(
             raise RuntimeError("EG browser requires the process-root identity factory")
         return invocation
 
-    def browser_broker_claims() -> Any:
-        current = session()
-        current.ensure_authority_current()
-        return connect_context(current.tenant).to_claims()
-
     boundary = browser_boundary_factory(
         invocation,
         service_client,
         graph=graph,
         tenant=minted.tenant,
-        broker_claims=browser_broker_claims,
     )
     return replace(invocation, browser_boundary=boundary)
 

@@ -53,6 +53,10 @@ def test_an_external_store_without_a_broker_refuses_the_boot() -> None:
     asyncio.run(check_identity_broker(None, external=False))
 
 
+def test_the_process_claims_are_those_of_the_hosts_session(broker_fixture) -> None:  # noqa: F811
+    assert _host(broker_fixture).process_claims() == broker_fixture.process
+
+
 def test_the_broker_holds_exactly_identity_authenticate(broker_fixture) -> None:  # noqa: F811
     broker_fixture.issue()
     claims = asyncio.run(_host(broker_fixture)())
