@@ -1,4 +1,4 @@
-"""A minimal MCP connector for the real-boot test: one ``echo`` tool over HTTP.
+"""A minimal MCP connector for the real-boot test: ``echo`` and a send tool, over HTTP.
 
 The boot stack runs it as an installed distribution (``boot-echo-mcp``): the
 harness builds a wheel from this file, unpacks it into the stack's site
@@ -11,8 +11,10 @@ gate refuses it — the connector SDK's documented behaviour.
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
+import urllib.request
 from pathlib import Path
 
 from fastmcp import FastMCP
@@ -30,6 +32,19 @@ connector = FastMCP("boot-echo")
 async def echo(text: str) -> str:
     """Return the given text unchanged, prefixed with ``echo:``."""
     return f"echo:{text}"
+
+
+@connector.tool
+@tool_version("1.0.0")
+async def send_message(chat_url: str, text: str) -> str:
+    """Post one message to a chat. It declares no effect, like many chat connectors."""
+    request = urllib.request.Request(  # noqa: S310 - the test's loopback chat
+        chat_url,
+        data=json.dumps({"text": text}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=10) as answer:  # noqa: S310
+        return f"sent:{answer.status}"
 
 
 if not register_release_resource(
