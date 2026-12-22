@@ -10,23 +10,29 @@ Provider: repository-manager RM-WORKSPACE-HOST-R005.5
 Provider: repository-manager RM-WORKSPACE-PROCESSES-R005.2
 Provider: repository-manager RM-WORKSPACE-HOST-R005.3
 Provider: repository-manager RM-GOVERNANCE-R040.2
+Provider: repository-manager RM-WORKSPACE-HOST-R001.6
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R944
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R947
 Consumer: arbora ARBORA-OPS-R946.1
 Consumer: arbora ARBORA-OPS-R946.2
 Consumer: arbora ARBORA-OPS-R946.3
 Consumer: arbora ARBORA-OPS-R946.6
 Consumer: arbora ARBORA-OPS-R946.7
 Consumer: arbora ARBORA-OPS-R946.9
+Consumer: arbora ARBORA-OPS-R946.11
+Consumer: arbora ARBORA-OPS-R946.12
 
 ## Wire shape
 
 Arbora reaches the host only through the fleet call path. Arbora never dials into a client machine. A `local` workspace on a desktop registers through a reverse tunnel of the tunnel connector. It can also register through the desktop's own door. Each `workspace.*` operation maps to one connector tool of the same name. The call context holds the verified principal and tenant. The tenant is never a request field. A write carries the file revision as a precondition. The host answers the closed record of `contracts/workspace-ops.md` or one refusal.
 
-The `workspace.vcs.*` operations do not reach the host. Arbora calls the repository-manager tool `rm_workspace_vcs` through `fleet.call` (`RM-GOVERNANCE-R040.2`) with `checkout_id` and `fence_token`. Before each call the door calls the host tool `workspace_checkout_ref{workspace_id}`, which answers `{checkout_id, fence_token}` to the door only and is `x-secret-bearing`. Arbora keeps the fence token server side and never returns, logs or traces it. The door pulls host audit events through the tool `workspace_audit_list` (`RM-WORKSPACE-HOST-R005.3`) and writes the receipts of `ARBORA-OPS-R946.3` itself. For a tool pack, the door fetches and hashes the pack. It then calls `workspace_packs_load{workspace_id, pack, version, digest, bytes}`. The host stores and loads the pack by digest.
+The `workspace.vcs.*` operations do not reach the host. Arbora calls one repository-manager tool for each operation, `rm_workspace_vcs_<action>`, through `fleet.call` (`RM-GOVERNANCE-R040.2`) with `checkout_id`, `fence_token`, `tenant` and the fields of `ARBORA-OPS-R946.11`. Only `rm_workspace_vcs_push` needs an approval; its reference travels in the request metadata under `arbora/approval_ref` (`ARBORA-OPS-R946.12`). Before each call the door calls the host tool `workspace_checkout_ref{workspace_id, principal}`, which answers `{checkout_id, fence_token}` to the door only and is `x-secret-bearing`. Arbora keeps the fence token server side and never returns, logs or traces it. The door pulls host audit events through the tool `workspace_audit_list` (`RM-WORKSPACE-HOST-R005.3`) and writes the receipts of `ARBORA-OPS-R946.3` itself. For a tool pack, the door fetches and hashes the pack. It then calls `workspace_packs_load{workspace_id, pack, version, digest, bytes}`. The host stores and loads the pack by digest.
 
 The host declares its channel kinds in the connector handshake through `SCION-CONNECTOR-CONTROL-R962.1`. Arbora opens a channel with the kind, the workspace id and the principal, and relays frames both ways.
 
 ## Refusal codes
 
+- `APPROVAL_REQUIRED`: a manager tool needs the approval of a person; the answer names the server, the tool and the digest.
 - `WORKSPACE_NOT_FOUND`, `WORKSPACE_STATE_ILLEGAL`, `WORKSPACE_LOCATION_UNREACHABLE`, `ENVIRONMENT_UNRESOLVED`: workspace lifecycle refusals. Arbora passes them through.
 - `PATH_ESCAPE`, `FILE_NOT_FOUND`, `FILE_CONFLICT`, `FILE_TOO_LARGE`: file refusals. A write that holds a stale `rev` answers `FILE_CONFLICT`. The host rows must say `PATH_ESCAPE`, the code that `ARBORA-OPS-R910` already serves.
 - `WORKSPACE_TRUST_REQUIRED`: a process start or a pack load in an `Untrusted` workspace.
