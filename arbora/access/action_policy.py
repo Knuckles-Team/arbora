@@ -68,6 +68,7 @@ from arbora.access.action_policy_limits import (
     cap_text,
     cap_widens,
     counts_targets,
+    is_rate,
     read_cap,
     rule_end,
 )
@@ -539,13 +540,23 @@ def _policy_receipt(decision: ActionDecision) -> PolicyReceipt | None:
         return None
 
 
+_MINUTES_OF_A_DAY = 24 * 60
+
+
+def _minutes(text: str) -> int:
+    """``"HH:MM"`` as minutes of the day."""
+    hours, minutes = (list(map(int, text.strip().split(":"))) + [0])[:2]
+    found = hours * 60 + minutes
+    if not 0 <= found <= _MINUTES_OF_A_DAY:
+        raise ValueError("no time of day")
+    return found
+
+
 def _parse_window(window: str) -> tuple[int, int] | None:
     """Parse ``"HH:MM-HH:MM"`` into start/end minutes-of-day (UTC)."""
     try:
         start_s, end_s = str(window).split("-", 1)
-        sh, sm = (list(map(int, start_s.strip().split(":"))) + [0])[:2]
-        eh, em = (list(map(int, end_s.strip().split(":"))) + [0])[:2]
-        return sh * 60 + sm, eh * 60 + em
+        return _minutes(start_s), _minutes(end_s)
     except (ValueError, AttributeError):
         logger.warning("action_policy: unparsable maintenance_window %r", window)
         return None
@@ -636,6 +647,25 @@ def _coerce_rule(raw: dict[str, Any], origin: str) -> ActionRule | None:
     )
 
 
+#: What limits a rule, and whether a value of it has an effect at all.
+_APPLIES: Mapping[str, Callable[[Any], bool]] = MappingProxyType(
+    {
+        "maintenance_window": lambda value: _parse_window(value) is not None,
+        "rate_limit": is_rate,
+        "blast_radius": lambda value: read_cap(value) is not None,
+    }
+)
+
+
+def _require_applicable(raw: Mapping[str, Any]) -> None:
+    for name in ("rate_limit", "blast_radius"):
+        if not isinstance(raw.get(name), dict | None):
+            raise ValueError(f"{name} is no limit")
+    for name, applies in _APPLIES.items():
+        if raw.get(name) and not applies(raw[name]):
+            raise ValueError(f"{name} can not be applied")
+
+
 def coerce_stored_rule(raw: Mapping[str, Any]) -> ActionRule:
     """The stored rule in ``raw``; a value that would be ignored makes it damaged.
 
@@ -645,9 +675,7 @@ def coerce_stored_rule(raw: Mapping[str, Any]) -> ActionRule:
     for name in ("kind", "target"):
         if name in raw and not (isinstance(raw[name], str) and raw[name].strip()):
             raise ValueError(f"{name} is no name")
-    for name in ("rate_limit", "blast_radius"):
-        if not isinstance(raw.get(name), dict | None):
-            raise ValueError(f"{name} is no limit")
+    _require_applicable(raw)
     if raw.get("tier") and raw["tier"] not in _TIERS:
         raise ValueError("the tier is unknown")
     rule = _coerce_rule(dict(raw), origin="kg")

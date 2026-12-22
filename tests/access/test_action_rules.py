@@ -99,6 +99,12 @@ DAMAGE: dict[str, dict[str, Any]] = {
     "a tier that is no text": {"tier": ["forbidden"]},
     "a limit in words": {"rate_limit": "five"},
     "a priority in words": {"priority": "high"},
+    "a window that is no time": {"maintenance_window": "at night"},
+    "a window outside the day": {"maintenance_window": "22:00-29:00"},
+    "a number of actions in words": {"rate_limit": {"max": "five"}},
+    "a limit without a number": {"rate_limit": {"window_s": 60}},
+    "a limit without time": {"rate_limit": {"max": 5, "window_s": 0}},
+    "a number of targets in words": {"blast_radius": {"max_targets": "few"}},
 }
 
 
@@ -150,6 +156,48 @@ def test_the_effect_of_a_rule_is_told_in_words() -> None:
     inside = rule(1, rule_json=json.dumps({"tier": "auto", "target": "*"}))
     assert "allows the action 'restart' for the target '*'" in rule_effect(inside)
     assert "unreadable" in rule_effect(rule(1, rule_json="{"))
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "shown"),
+    [
+        ("until", "2027-01-01T00:00:00+00:00", '"2027-01-01T00:00:00+00:00"'),
+        ("maintenance_window", "22:00-04:00", '"22:00-04:00"'),
+        ("rate_limit", {"max": 5}, '{"max": 5}'),
+        ("blast_radius", {"max_targets": 3}, '{"max_targets": 3}'),
+        ("priority", 7, "7"),
+    ],
+)
+def test_the_effect_names_every_limit_of_a_rule(
+    name: str, value: Any, shown: str
+) -> None:
+    """So a rule that got another limit is not removed under its old words."""
+    words = rule_effect(rule(1, **ALLOW, **{name: value}))
+    assert f"Its {name} is {shown}." in words
+    assert words != rule_effect(rule(1, **ALLOW))
+
+
+def test_the_rules_come_from_the_tenants_own_graph() -> None:
+    """A session that names another graph for a while is held by the same rules."""
+    from arbora.mcp_server.served_engine import ServedEngine
+    from arbora.security.request_identity import home_graph
+
+    engine = ServedEngine.__new__(ServedEngine)
+    engine.pool = None  # type: ignore[assignment]
+    engine.door_session = lambda: service_session("process", "control")  # type: ignore[method-assign]
+    caller = service_session("t1", "another-graph")
+    view = engine._process_view(caller)
+    assert view._graph == home_graph(str(caller.tenant)) != "another-graph"
+
+
+def test_without_sign_in_the_rules_come_from_the_local_graph(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.security import anonymous
+    from arbora.security.request_identity import home_graph
+
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    assert home_graph("local") == anonymous.session().graph
 
 
 def test_health_names_a_damaged_rule_by_its_id() -> None:

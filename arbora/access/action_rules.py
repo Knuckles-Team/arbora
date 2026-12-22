@@ -235,6 +235,18 @@ _VERBS = MappingProxyType(
 )
 
 
+#: What else limits a rule; a person who removes it reads each of these.
+_MORE = ("until", "maintenance_window", "rate_limit", "blast_radius", "priority")
+
+
+def _limits(content: Mapping[str, Any]) -> str:
+    return "".join(
+        f" Its {name} is {json.dumps(content[name], sort_keys=True, default=str)}."
+        for name in _MORE
+        if content.get(name) not in (None, "", {}, 0)
+    )
+
+
 def rule_effect(row: Mapping[str, Any]) -> str:
     """What the rule in ``row`` does as far as it is legible, and what decides without it."""
     try:
@@ -248,7 +260,7 @@ def rule_effect(row: Mapping[str, Any]) -> str:
     ]
     active = "" if _is_active(row) else " It is switched off."
     return (
-        f"This rule {verb} the action {parts[0]} for the target {parts[1]}.{active} "
+        f"This rule {verb} the action {parts[0]} for the target {parts[1]}.{active}{_limits(content)} "
         "Without it the other stored rules decide, then the rule file of this "
         "deployment, then its default."
     )
