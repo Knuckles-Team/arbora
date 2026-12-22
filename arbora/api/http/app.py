@@ -13,6 +13,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from arbora.api.http.held_write import say_next_step
 from arbora.api.otlp_logs import body_key
 from arbora.api.registry import Invoke
 from arbora.core.settings import RuntimeConfig
@@ -72,7 +73,9 @@ def _outcome_response(
             registry_digest=digest,
         )
         return JSONResponse(
-            payload, status_code=status, headers=_refusal_headers(outcome.code)
+            say_next_step(payload),
+            status_code=status,
+            headers=_refusal_headers(outcome.code),
         )
     value = getattr(outcome, "value", outcome)
     meta = {"registry_digest": digest, "api_version": "v1"}

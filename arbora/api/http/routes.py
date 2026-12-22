@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from arbora.api.http.held_write import planned_call, with_plan
 from arbora.api.registry import Invoke
 
 from .auth import HTTPAuthenticationError
@@ -202,17 +203,23 @@ def make_endpoint(
                 )
             except IdentityUnavailable:
                 return error_response("UNAVAILABLE", digest=digest, op=op.id)
-        with caller_session_scope(caller):
-            outcome = await invoke(
+        surface = _surface_for(request, caller, is_console_request)
+
+        async def run(require_plan: bool) -> Any:
+            return await invoke(
                 op.id,
                 params,
                 caller,
-                _surface_for(request, caller, is_console_request),
+                surface,
                 services=services,
                 plan_ref=plan_ref,
                 idempotency_key=key,
                 require_plan=require_plan,
             )
+
+        with caller_session_scope(caller):
+            outcome = await run(planned_call(require_plan, plan_ref))
+            outcome = await with_plan(outcome, lambda: run(True))
         return response(outcome, op, caller.request_id)
 
     async def endpoint(request: Request) -> JSONResponse:

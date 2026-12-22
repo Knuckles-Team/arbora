@@ -939,3 +939,4 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `uv run pytest tests/api/test_plan_propose.py`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9203 [US1] ARBORA-OPS-R867.10 A person's decision about an approval is the confirmation the engine asks for. Bound to tests/api/test_person_decision_hold.py. Size: S, 1 PR, 3 hours.
+- [ ] T9205 [US1] ARBORA-OPS-R867.12 A held call answers with its plan and says how to confirm it. Bound to tests/api/test_held_write.py. Size: S, 1 PR, 3 hours.

@@ -25,12 +25,13 @@ import json
 import os
 import sys
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import httpx
 
-from arbora.client import catalog_mount, catalog_view, tool_entry
+from arbora.client import catalog_mount, catalog_view, held_call, tool_entry
 from arbora.client.http import HttpTransport, OperationError
 
 __all__ = ["main"]
@@ -213,6 +214,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--timeout", type=_timeout, default=TIMEOUT_MAX_S)
     run.add_argument("--idempotency-key", dest="idempotency_key", default=None)
+    run.add_argument(
+        "--plan",
+        default=None,
+        metavar="<plan_ref>",
+        help="confirm the plan that an earlier run of the same call printed",
+    )
 
     mount = commands.add_parser(
         "mount",
@@ -604,19 +611,23 @@ async def _call_tool(
     arguments: Mapping[str, Any],
     *,
     idempotency_key: str | None = None,
+    plan: str | None = None,
 ) -> int:
     """The one call path ``run`` and ``exec`` share (R005, R008.3).
 
     A tool runs only through the served ``fleet.call``; the served result
     passes through unchanged: the CLI prints the value as JSON and reshapes
-    nothing (R005).
+    nothing (R005). A call that waits for a confirmation is shown to the person
+    at the terminal, who says yes or no (ARBORA-OPS-R867.12).
     """
-    headers = {"idempotency-key": idempotency_key} if idempotency_key else None
-    response = await _invoke(
-        transport,
-        "fleet.call",
-        {"server": member, "tool": name, "arguments": dict(arguments)},
-        headers,
+    call = {"server": member, "tool": name, "arguments": dict(arguments)}
+    headers = {"idempotency-key": idempotency_key or f"cli-{uuid.uuid4().hex}"}
+
+    async def send(confirms: Mapping[str, str]) -> Mapping[str, Any]:
+        return await _invoke(transport, "fleet.call", call, headers | dict(confirms))
+
+    response = await held_call.answered(
+        send, f"{member}/tool/{name}", arguments, plan=plan
     )
     print(json.dumps(_value(response)))
     return EXIT_OK
@@ -637,7 +648,12 @@ async def _run(
         # operation; a non-tool path has no served invocation seam here.
         raise _PathRefused(f"run invokes a tool, not a {kind}")
     return await _call_tool(
-        transport, member, name, arguments, idempotency_key=args.idempotency_key
+        transport,
+        member,
+        name,
+        arguments,
+        idempotency_key=args.idempotency_key,
+        plan=args.plan,
     )
 
 

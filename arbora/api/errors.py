@@ -1083,6 +1083,7 @@ def _confirmation_details(
     if effect not in {"read", "write", "admin", "destructive"}:
         return {}
     projected = {"plan_ref": plan_ref, "op": op, "effect": effect}
+    projected.update(_typed_reason(details))
     if code == ArboraErrorCode.STEP_UP_REQUIRED:
         console_url = details.get("console_url")
         if console_url == f"/console/confirm/{plan_ref}":
