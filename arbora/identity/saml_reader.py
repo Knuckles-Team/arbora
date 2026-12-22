@@ -90,6 +90,7 @@ def _assertion_of(element: Any, source: bytes) -> SignedAssertion:
             data.get("Recipient", ""),
             _instant(conditions.get("NotBefore")),
             _instant(conditions.get("NotOnOrAfter")),
+            data.get("InResponseTo", ""),
             _attributes(element),
             source,
         )

@@ -228,3 +228,35 @@ def test_a_person_signs_in_on_a_freshly_claimed_store() -> None:
         again = browser()
         assert again.sign_in("alice", password).status_code == 200
         assert again.session()["authenticated"] is True
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R013.8")
+def test_arbora_starts_without_the_provider_and_signs_in_when_it_is_back() -> None:
+    seen: dict[str, Any] = {}
+    down = {"now": True}
+
+    def prepare(value: dict[str, Any], _origin: str) -> None:
+        issuer = value["issuer"]
+        grant = issuer.grant
+        issuer.grant = lambda proof: (503, b"{}") if down["now"] else grant(proof)
+        seen.update(value)
+
+    with installation(prepare=prepare) as (stack, env, browser):
+        refused = browser().sign_in("alice", "a-password")
+        assert refused.status_code == 503, refused.text
+        assert "arbora starts, but" in stack["logs"]()
+
+        down["now"] = False
+        code, out = run_command(env, "claim", "--username", "root", typed=PASSWORD)
+        assert (code, out["detail"]["broker"]) == (0, "registered"), out
+        password = secrets.token_urlsafe(24)
+        person = {"username": "alice", "kind": "human", "password": password}
+        more = {"must_change": False, "roles": [], "groups": []}
+        asyncio.run(administer(seen, "user", "create", person | more, "principal"))
+        alice = browser()
+
+        def signed_in() -> bool:
+            return bool(alice.sign_in("alice", password).status_code == 200)
+
+        _wait(signed_in, timeout=60, what="the sign-in", logs=stack["logs"])
+        assert alice.session()["authenticated"] is True

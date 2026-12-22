@@ -18,7 +18,7 @@ People sign in through your identity provider, and arbora checks what the provid
 3. Put a TLS endpoint in front of any non-loopback browser listener. Keep the `none` profile loopback-only. Do not use `ARBORA_AUTH_NONE_EXPOSE` to turn a demo into a production deployment.
 4. Back up the engine store and test restore before changing a live identity mode. Record the running image digest as the rollback anchor.
 
-The first administrator of a fresh store is created on the host that runs arbora, with a terminal: `arbora-identity claim --username <name>`. The web interface has no page for this step. The command makes itself a credential for this one run; do not grant `identity:admin` to the arbora service identity. The command also gives the identity broker its entry in the engine's directory; without that entry nobody can sign in through arbora. A second run answers `CLAIM_ALREADY_DONE`, unless the first one stopped before the broker's entry: then it adds that entry. For a store that was claimed by an earlier version, run `arbora-identity register-broker` once. The start of arbora names this command in its log while the entry is missing.
+The first administrator of a fresh store is created on the host that runs arbora, with a terminal: `arbora-identity claim --username <name>`. The web interface has no page for this step. The command makes itself a credential for this one run; do not grant `identity:admin` to the arbora service identity. The command also gives the identity broker its entry in the engine's directory; without that entry nobody can sign in through arbora. A second run answers `CLAIM_ALREADY_DONE`, unless the first one stopped before the broker's entry: then it adds that entry. If the identity broker was set up after the claim, run `arbora-identity register-broker` once. The start of arbora names this command in its log while the entry is missing.
 
 The claimed administrator is an emergency account: it does not sign in through the web interface. This version has no documented way to set up local accounts for other people. Use an identity provider for them. The CLI prompts for passwords and second factors. Do not pass them on a command line or write them into a log.
 
@@ -28,7 +28,7 @@ The claimed administrator is an emergency account: it does not sign in through t
 2. Claim the store with `arbora-identity claim`. Keep the password in the operator's secret store: the account is for emergencies on the host.
 3. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
 4. Configure an external IdP only after its issuer, redirect URI, trust roots and scope mappings are reviewed. Dry-run mapping rules on sample claims, especially rules that could grant `identity:admin` or an approver group.
-5. Link the claimed administrator to the IdP before the transition. Run the link migration dry-run and require **zero ownership changes**. Then transition to `external` and verify the browser path with an ordinary user of the provider.
+5. A claimed store changes to `external` only when the claimed administrator is linked to an identity of the provider. Run the link migration dry-run and require **zero ownership changes**. Link with `arbora-identity link-claim`, then run `arbora-identity transition --to external`. The link does not open the web interface for this account; verify the browser path with an ordinary user of the provider.
 6. Prove that a normal user and an administrator can sign in through the browser with the identity provider. Inspect `/auth/session` after each sign-in; a health request or a service-token call does not prove human login.
 7. Export and verify the identity audit chain. Recheck sign-in, session revocation and engine authorization after the cutover.
 
@@ -37,6 +37,8 @@ Mode transitions rotate the local issuer signer and revoke sessions. Plan a main
 ## Native MCP client sign-in
 
 Coding clients connect to the served `/mcp` endpoint with their own OAuth login (authorization code with PKCE). Arbora owns the OAuth client they sign in with. It declares the client and its client scopes, and it reconciles them in the identity provider at start and every five minutes. A client that a cleanup deletes is recreated without an operator.
+
+This section needs a provider that has realms and an admin interface of the Keycloak kind. With another provider, leave `ARBORA_IDENTITY_CLIENT_CONTRACT` unset and create the client there yourself.
 
 What arbora declares:
 
@@ -61,7 +63,7 @@ The deployment supplies configuration only, as one JSON object in `ARBORA_IDENTI
 }
 ```
 
-The first four keys are required. The others have the defaults shown above. `admin_client_secret_ref` is a secret reference (`env://`, `vault://` or `secret://`), never a value. The admin client must be limited to managing clients and client scopes of the served realm. Arbora refuses a token that holds the realm role `admin` or `create-realm`, reporting `identity_admin_too_broad`.
+`admin_url`, `realm`, `admin_client_id` and `admin_client_secret_ref` are required. Without the other keys, `admin_realm` is `master`, `native_client_id` is `arbora-native-mcp`, `native_redirect_uris` holds the two loopback addresses named above, `audience` is empty and the system trust store checks the certificate. `admin_client_secret_ref` is a secret reference (`env://`, `vault://` or `secret://`), never a value. The admin client must be limited to managing clients and client scopes of the served realm. Arbora refuses a token that holds the realm role `admin` or `create-realm`, reporting `identity_admin_too_broad`.
 
 Reconciliation only creates and updates the items arbora declares. It never deletes or changes any other client or scope, and it never removes a dynamically registered client. If the provider cannot be reconciled, arbora keeps serving: issued tokens stay valid, and native clients can still register dynamically. `/health/ready` then reports `"identity": {"status": "degraded", "reason": "identity_<code>"}` without changing `status`. It reports `"identity": {"status": "ready"}` once the contract matches. The codes are `admin_credential_missing`, `admin_refused`, `admin_too_broad`, `admin_unreachable`, `client_drift`, `client_missing` and `scope_missing`. A degraded reconciler retries with exponential backoff, capped at five minutes.
 
@@ -74,6 +76,27 @@ arbora identity reconcile
 It prints one JSON line with `state`, `code`, `items` and `changed`. It exits `0` when the contract has converged, `1` when it is degraded, and `2` when `ARBORA_IDENTITY_CLIENT_CONTRACT` is not set. Do not keep a separate provisioning script with its own copy of the client definition.
 
 ## External identity provider
+
+People start at `/auth/oidc/login?provider=<provider id>` or, with SAML 2.0, at
+`/auth/saml/login?provider=<provider id>`. Arbora accepts only the answer to a sign-in
+that the same browser started in the last ten minutes. A SAML sign-in that starts at the
+provider's own portal is refused. While the provider does not answer, arbora starts and
+serves, and `/health/ready` reports the sign-in as unavailable.
+
+`ARBORA_IDENTITY_SAML_PROVIDERS` is a JSON list with one entry for each SAML provider:
+
+```json
+[{
+  "id": "corp",
+  "entity_id": "https://arbora.example",
+  "acs_url": "https://arbora.example/auth/saml/acs",
+  "sso_url": "https://idp.example/saml/sso",
+  "idp_certificate_ref": "vault://<path>#certificate"
+}]
+```
+
+All five keys are required. `sso_url` is the provider's address for the HTTP-Redirect
+binding. The provider must sign the assertion and post its answer to `acs_url`.
 
 A provider that carries the tenant in a group name, a namespaced claim or a path claim
 needs one setting: `ARBORA_TENANT_RULES`, a JSON list tried in order. Each rule has a

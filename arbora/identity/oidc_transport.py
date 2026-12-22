@@ -7,12 +7,15 @@ so the one check owner stays one (ARBORA-IDENTITY-R009.2.2, R009.2.3).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import logging
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
 from .engine import IdentityUnavailable
 
+logger = logging.getLogger(__name__)
 _ALGORITHMS = ("RS256", "RS384", "RS512", "ES256", "ES384", "PS256", "EdDSA")
 _TIMEOUT_SECONDS = 5.0
 
@@ -31,9 +34,24 @@ class HttpOidcTransport:
     def __init__(self, client_factory: Callable[[], Any] | None = None) -> None:
         self._factory = client_factory or _default_client
 
+    @asynccontextmanager
+    async def _open(self) -> AsyncIterator[Any]:
+        """One client; a provider that does not answer is "unavailable", never a crash."""
+        import httpx
+
+        try:
+            async with self._factory() as http:
+                yield http
+        except httpx.HTTPError as error:
+            logger.warning(
+                "the OIDC provider does not answer (%s); people can not sign in with it",
+                type(error).__name__,
+            )
+            raise IdentityUnavailable("OIDC provider does not answer") from None
+
     async def _discovery(self, issuer: str) -> dict[str, Any]:
         url = issuer.rstrip("/") + "/.well-known/openid-configuration"
-        async with self._factory() as http:
+        async with self._open() as http:
             reply = await http.get(url)
         document = _json(reply)
         if document.get("issuer") != issuer:
@@ -61,7 +79,7 @@ class HttpOidcTransport:
     ) -> Exchanged:
         """Swap the code (with the PKCE verifier) for a signature-verified ID token."""
         document = await self._discovery(issuer)
-        async with self._factory() as http:
+        async with self._open() as http:
             reply = await http.post(
                 _endpoint(document, "token_endpoint"),
                 data={

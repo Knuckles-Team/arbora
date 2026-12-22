@@ -217,7 +217,11 @@ async def _complete_claim(env: Environment) -> dict[str, Any]:
     """What a claim can still do in a claimed store: add the broker's missing entry."""
     if await _claim_broker(env) != "registered":
         raise CommandRefused("CLAIM_ALREADY_DONE")
-    return {"principal": BOOTSTRAP_PRINCIPAL, "completed": "broker"}
+    return {
+        "principal": BOOTSTRAP_PRINCIPAL,
+        "completed": "broker",
+        "administrator": "unchanged; the name and password given now were not used",
+    }
 
 
 async def claim(env: Environment, username: str) -> dict[str, Any]:

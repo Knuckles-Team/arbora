@@ -7,13 +7,16 @@ clock, the registered assertion ids and the opened sessions. Arbora holds none o
 from __future__ import annotations
 
 import asyncio
+import base64
+import itertools
 import json
 import re
+import zlib
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 
@@ -22,6 +25,8 @@ from arbora.identity.browser_runtime import (
     BrowserCallerResolver,
 )
 from arbora.identity.federated import (
+    SAML_LOGIN,
+    SIGN_IN_COOKIE,
     Federation,
     oidc_providers,
     saml_providers,
@@ -49,6 +54,7 @@ SAML_CONFIG = json.dumps(
             "entity_id": "urn:arbora:sp",
             "acs_url": ORIGIN + "/auth/saml/acs",
             "idp_certificate_ref": "env://SAML_CERT",
+            "sso_url": "https://idp.invalid/sso?tenant=1",
         }
     ]
 )
@@ -67,7 +73,8 @@ class Engine:
         self.assertions: dict[str, int] = {}
         self.logins: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
-        self.last: dict[str, Any] = {}
+        #: The nonce each sign-in sent, by its verifier; the provider returns it.
+        self.nonces: dict[str, str] = {}
         self.login_outcome = "ok"
 
     def _hold(self, body: dict[str, Any]) -> None:
@@ -78,7 +85,7 @@ class Engine:
             raise EngineResponseError("IDENTITY_INVALID")
         assert body["ttl_ms"] <= 600_000
         self.states[body["state"]] = {**body, "expires": self.now_ms + body["ttl_ms"]}
-        self.last = body
+        self.nonces[body["pkce_verifier"]] = body["nonce"]
 
     async def send(self, client: Any, req: Any, graph: str) -> Any:
         from medulla import EngineResponseError
@@ -152,7 +159,7 @@ class Transport:
             "iss": ISSUER,
             "aud": CLIENT_ID,
             "exp": NOW.timestamp() + 300,
-            "nonce": self.engine.last["nonce"],
+            "nonce": self.engine.nonces[kwargs["verifier"]],
             "sub": "alice-subject",
             "preferred_username": "alice",
             "groups": ["staff"],
@@ -214,16 +221,23 @@ def _world(monkeypatch: pytest.MonkeyPatch, reader: Any = ...) -> SimpleNamespac
         reader=reader,
         audit=audit,
         federation=federation,
+        started={},
     )
+
+
+def _starts(world: SimpleNamespace) -> str:
+    return "; ".join(f"{name}={value}" for name, value in world.started.items())
+
+
+def _held(*cookies: str) -> list[tuple[bytes, bytes]]:
+    return [(b"cookie", held.encode()) for held in cookies if held]
 
 
 def get(
     world: SimpleNamespace, path: str, query: dict[str, str], cookies: str = ""
 ) -> Any:
     """One top-level GET navigation; answers ``(status, headers, body)``."""
-    headers = [(b"host", b"console.invalid")]
-    if cookies:
-        headers.append((b"cookie", cookies.encode()))
+    headers = [(b"host", b"console.invalid"), *_held(cookies, _starts(world))]
     scope = {
         "type": "http",
         "method": "GET",
@@ -247,6 +261,7 @@ def post_form(world: SimpleNamespace, path: str, form: dict[str, str]) -> Any:
             (b"host", b"console.invalid"),
             (b"origin", b"https://idp.invalid"),
             (b"content-type", b"application/x-www-form-urlencoded"),
+            (b"cookie", _starts(world).encode()),
         ],
     }
     return _run(world, scope, urlencode(form).encode())
@@ -265,6 +280,15 @@ def post_json(world: SimpleNamespace, path: str, cookies: str) -> Any:
     return _run(world, scope, b"{}")
 
 
+def _keep_start(world: SimpleNamespace, headers: list[tuple[bytes, bytes]]) -> None:
+    """The one browser of this world keeps each cookie until it is taken back."""
+    for name, value in headers:
+        if name == b"set-cookie" and value.startswith(SIGN_IN_COOKIE.encode()):
+            cookie, _, held = value.decode().split(";")[0].partition("=")
+            world.started.pop(cookie, None)
+            world.started |= {cookie: held} if held else {}
+
+
 def _run(world: SimpleNamespace, scope: dict[str, Any], body: bytes) -> Any:
     messages: list[Any] = []
 
@@ -276,6 +300,7 @@ def _run(world: SimpleNamespace, scope: dict[str, Any], body: bytes) -> Any:
 
     asyncio.run(world.app(scope, receive, send))
     start = messages[0]
+    _keep_start(world, start["headers"])
     data = b"".join(m.get("body", b"") for m in messages[1:])
     return (
         start["status"],
@@ -285,4 +310,22 @@ def _run(world: SimpleNamespace, scope: dict[str, Any], body: bytes) -> Any:
 
 
 def cookie_values(headers: list[tuple[str, str]]) -> list[str]:
-    return [value for name, value in headers if name.lower() == "set-cookie"]
+    """The cookies an answer sets, without the one that marks a started sign-in."""
+    values = [value for name, value in headers if name.lower() == "set-cookie"]
+    return list(itertools.filterfalse(lambda v: v.startswith(SIGN_IN_COOKIE), values))
+
+
+def ask_saml(world: SimpleNamespace) -> str:
+    """Start a SAML sign-in; the id of the request the provider gets."""
+    status, headers, _ = get(world, SAML_LOGIN, {"provider": "saml1"})
+    assert status == 303
+    return request_of(dict(headers)["location"])["ID"]
+
+
+def request_of(location: str) -> dict[str, str]:
+    """The fields of the sign-in request in a provider's address."""
+    from lxml import etree
+
+    packed = parse_qs(urlsplit(location).query)["SAMLRequest"][0]
+    request = etree.fromstring(zlib.decompress(base64.b64decode(packed), wbits=-15))
+    return {str(name): str(value) for name, value in request.attrib.items()}

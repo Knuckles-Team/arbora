@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 
 from arbora.identity import broker_entry, cli
+from arbora.identity.broker_token import BrokerUnavailable
+from arbora.identity.ports import report_broker_entry
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R013.8")
 BROKER = "service:fixture-broker"
@@ -74,7 +76,11 @@ class Directory:
         if any(u["username"] == request["username"] for u in self.users.values()):
             raise Refused("IDENTITY_COLLISION")
         self.writes.append("user")
-        self.users[request["principal_id"]] = {**request, "status": "active"}
+        self.users[request["principal_id"]] = {
+            **request,
+            "status": "active",
+            "source": "local",
+        }
 
 
 def _environment(
@@ -129,7 +135,11 @@ def test_the_next_claim_completes_one_that_stopped(tmp_path: Path, step: str) ->
     assert stopped.value.code == "BROKER_NOT_REGISTERED"
     assert "the store is claimed" in stopped.value.detail
     directory.fail_on = ""
-    assert _claim(directory, tmp_path)["completed"] == "broker"
+    done = _claim(directory, tmp_path)
+    assert (done["completed"], done["administrator"]) == (
+        "broker",
+        "unchanged; the name and password given now were not used",
+    )
     assert BROKER in directory.users
 
 
@@ -139,6 +149,7 @@ def _taken(directory: Directory, **changes: Any) -> None:
         "username": "somebody",
         "kind": "service",
         "status": "active",
+        "source": "local",
         "roles": [broker_entry.BROKER_ROLE],
         **changes,
     }
@@ -151,6 +162,11 @@ def _taken(directory: Directory, **changes: Any) -> None:
         {"roles": ["admin"]},
         {"roles": [broker_entry.BROKER_ROLE, "admin"]},
         {"status": "disabled"},
+        {"has_password": True},
+        {"totp_enrolled": True},
+        {"recovery_codes_left": 3},
+        {"is_bootstrap": True},
+        {"source": "oidc"},
     ],
 )
 def test_an_account_of_somebody_else_refuses_and_stays(
@@ -217,6 +233,7 @@ def test_without_a_broker_claim_says_so_and_the_command_refuses(tmp_path: Path) 
                 "principal_id": BROKER,
                 "kind": "service",
                 "status": "active",
+                "source": "local",
                 "roles": [broker_entry.BROKER_ROLE],
             },
             "",
@@ -237,3 +254,27 @@ def test_the_start_names_the_missing_entry_and_the_command(
     assert (said in caplog.text) if said else not caplog.records
     if said:
         assert broker_entry.REGISTER_COMMAND in caplog.text
+
+
+def test_the_start_goes_on_while_the_broker_has_no_token_and_checks_with_one(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    down = True
+
+    async def broker() -> dict[str, Any]:
+        if down:
+            raise BrokerUnavailable
+        return {"principal": BROKER}
+
+    async def connect() -> object:
+        return object()
+
+    def start() -> None:
+        asyncio.run(report_broker_entry(broker, Directory(claimed=True), connect, dict))
+
+    with caplog.at_level(logging.WARNING):
+        start()
+        assert not caplog.records
+        down = False
+        start()
+    assert "has no entry" in caplog.text

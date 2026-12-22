@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from cryptography.x509.oid import NameOID
 
+from tests.identity._federated_fixture import request_of
 from tests.identity.test_host_commands_real_boot import run_command
 from tests.identity.test_local_sign_in_real_boot import (
     PASSWORD,
@@ -167,7 +168,7 @@ def _register_saml(value: dict[str, Any]) -> None:
     asyncio.run(administer(value, "idp", "upsert", provider, "done"))
 
 
-def _saml_response(provider: Provider, acs: str) -> str:
+def _saml_response(provider: Provider, acs: str, asked: str) -> str:
     """A response with one signed assertion for ``bob``, valid now."""
     import base64
 
@@ -185,7 +186,7 @@ def _saml_response(provider: Provider, acs: str) -> str:
 <saml:Issuer>{provider.issuer}</saml:Issuer>
 <saml:Subject><saml:NameID>bob-saml</saml:NameID>
 <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-<saml:SubjectConfirmationData Recipient="{acs}"/></saml:SubjectConfirmation>
+<saml:SubjectConfirmationData Recipient="{acs}" InResponseTo="{asked}"/></saml:SubjectConfirmation>
 </saml:Subject>
 <saml:Conditions NotBefore="{before}" NotOnOrAfter="{after}">
 <saml:AudienceRestriction><saml:Audience>urn:arbora:sp</saml:Audience></saml:AudienceRestriction>
@@ -224,8 +225,20 @@ def _oidc(provider: Provider, browser: Any, logs: Any) -> httpx.Response:
     return browser.send("GET", "/auth/oidc/callback?" + urlencode(back))
 
 
+def _an_answer_of_another_browser_is_refused(provider: Provider, browser: Any) -> None:
+    starter, other = browser(), browser()
+    start = starter.send("GET", f"/auth/oidc/login?provider={IDP_ID}")
+    back = provider.approve(start.headers["location"])
+    stolen = other.send("GET", "/auth/oidc/callback?" + urlencode(back))
+    assert stolen.status_code == 401 and other.session()["authenticated"] is False
+
+
 def _saml(provider: Provider, browser: Any, origin: str) -> httpx.Response:
-    form = {"SAMLResponse": _saml_response(provider, origin + "/auth/saml/acs")}
+    start = browser.send("GET", f"/auth/saml/login?provider={SAML_ID}")
+    assert start.status_code == 303, start.text
+    assert start.headers["location"].startswith(provider.issuer + "/sso?")
+    asked = request_of(start.headers["location"])["ID"]
+    form = {"SAMLResponse": _saml_response(provider, origin + "/auth/saml/acs", asked)}
     headers = {"Origin": provider.issuer}
     return browser.send("POST", "/auth/saml/acs", data=form, headers=headers)
 
@@ -243,6 +256,7 @@ def _provide(origin: str, provider: Provider) -> dict[str, str]:
         "entity_id": "urn:arbora:sp",
         "acs_url": origin + "/auth/saml/acs",
         "idp_certificate_ref": "env://BOOT_SAML_CERTIFICATE",
+        "sso_url": provider.issuer + "/sso",
     }
     return {
         "ARBORA_IDENTITY_OIDC_PROVIDERS": json.dumps([oidc]),
@@ -327,6 +341,7 @@ def test_oidc_and_saml_sign_in_and_out(claimed: bool) -> None:
                     _repair(env, provider, browser, logs)
                 else:
                     _claim_and_set_up(seen, env, provider)
+                _an_answer_of_another_browser_is_refused(provider, browser)
                 person = browser()
                 left = _signs_in_works_and_leaves(
                     person, _oidc(provider, person, logs), logs

@@ -15,7 +15,11 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from arbora.identity.browser import SESSION_COOKIE
-from arbora.identity.federated import HINT_COOKIE, OIDC_CALLBACK, OIDC_LOGIN
+from arbora.identity.federated import (
+    HINT_COOKIE,
+    OIDC_CALLBACK,
+    OIDC_LOGIN,
+)
 from tests.identity._federated_fixture import (
     ISSUER,
     cookie_values,
@@ -43,8 +47,10 @@ def _callback(world: SimpleNamespace, state: str, code: str = "code-1"):
 @pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
 def test_pkce_state_nonce_mapping_and_hinted_logout(world: SimpleNamespace) -> None:
     query = _start(world)
-    # The engine holds a digest of the state, because it refuses the dot in it.
-    held = world.engine.states[hashlib.sha256(query["state"].encode()).hexdigest()]
+    # The engine holds a digest of the state and of the browser's own secret.
+    (browser,) = world.started.values()
+    named = f"{query['state']}\0{browser}".encode()
+    held = world.engine.states[hashlib.sha256(named).hexdigest()]
     # It also holds the nonce and verifier; the browser gets a S256 challenge.
     digest = hashlib.sha256(held["pkce_verifier"].encode()).digest()
     assert (
@@ -142,3 +148,68 @@ def test_unknown_provider_and_malformed_callback_are_refused_alike(
         == 401
     )
     assert world.engine.calls == []
+
+
+@pytest.mark.pin_lag
+@pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
+@pytest.mark.parametrize("brings", ["nothing", "another sign-in", "another value"])
+def test_the_answer_of_somebody_elses_sign_in_opens_no_session(
+    world: SimpleNamespace, brings: str
+) -> None:
+    state = _start(world)["state"]
+    own, world.started = world.started, {}
+    _start(world)
+    held = {
+        "nothing": {},
+        "another sign-in": world.started,
+        "another value": dict.fromkeys(own, "of-another-browser"),
+    }
+    world.started = held[brings]
+    status, headers, body = _callback(world, state)
+    assert (status, body) == (401, UNIFORM) and not cookie_values(headers)
+    assert world.audit[-1]["outcome"] == "OIDC_STATE_MISMATCH"
+    assert not world.transport.exchanged and not world.engine.logins
+
+
+@pytest.mark.pin_lag
+@pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
+def test_one_answer_opens_one_session_and_ends_the_cookie(
+    world: SimpleNamespace,
+) -> None:
+    state = _start(world)["state"]
+    own = dict(world.started)
+    # A refusal in another browser leaves the sign-in to the browser that started it.
+    world.started = {}
+    assert _callback(world, state)[0] == 401
+    world.started = dict(own)
+    assert _callback(world, state)[0] == 303
+    assert world.started == {}
+    world.started = own
+    assert _callback(world, state)[0] == 401
+    assert world.started == {}
+
+
+@pytest.mark.pin_lag
+@pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
+def test_two_tabs_of_one_browser_both_sign_in(world: SimpleNamespace) -> None:
+    first, second = _start(world)["state"], _start(world)["state"]
+    assert len(world.started) == 2
+    assert _callback(world, first)[0] == 303 and len(world.started) == 1
+    assert _callback(world, second)[0] == 303 and world.started == {}
+
+
+@pytest.mark.pin_lag
+@pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
+def test_the_cookie_of_a_start_is_for_this_host_and_ends_with_the_state(
+    world: SimpleNamespace,
+) -> None:
+    _, headers, _ = get(world, OIDC_LOGIN, {"provider": "corp"})
+    held = dict(headers)["set-cookie"].split("; ")
+    assert held[0].startswith("__Host-")
+    assert held[1:] == [
+        "Max-Age=600",
+        "Secure",
+        "HttpOnly",
+        "SameSite=Lax",
+        "Path=/",
+    ]

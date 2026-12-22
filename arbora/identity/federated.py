@@ -36,18 +36,22 @@ from .saml import (
     SamlAssertionRefused,
     SamlRefusalReason,
     SamlServiceProvider,
+    authn_request_url,
     check_assertion_replay,
     verify_assertion,
 )
 
-OIDC_LOGIN, OIDC_CALLBACK, SAML_ACS = (
+OIDC_LOGIN, OIDC_CALLBACK, SAML_LOGIN, SAML_ACS = (
     "/auth/oidc/login",
     "/auth/oidc/callback",
+    "/auth/saml/login",
     "/auth/saml/acs",
 )
 #: The engine refuses a longer life; the state and verifier live ten minutes at most.
 LOGIN_STATE_TTL_MS = 600_000
 HINT_COOKIE = "__Host-arbora_oidc_hint"
+#: Begins the name of the cookie that marks the browser of one started sign-in.
+SIGN_IN_COOKIE = "__Host-arbora_sign_in_"
 _SPENT = "IDENTITY_TOKEN_SPENT"
 _REPLAY = "IDENTITY_REPLAY"
 _SAML_CODES = MappingProxyType(
@@ -58,6 +62,7 @@ _SAML_CODES = MappingProxyType(
         SamlRefusalReason.EXPIRED: "SAML_EXPIRED",
         SamlRefusalReason.INVALID_SIGNATURE: "SAML_SIGNATURE_INVALID",
         SamlRefusalReason.REPLAYED: "SAML_REPLAYED",
+        SamlRefusalReason.NOT_REQUESTED: "SAML_NOT_REQUESTED",
     }
 )
 
@@ -100,6 +105,8 @@ class SamlProvider:
     entity_id: str
     acs_url: str
     idp_certificate_ref: str
+    #: Where the provider takes the sign-in request.
+    sso_url: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +129,12 @@ class SamlResponseReader(Protocol):
     def verify(self, assertion: ParsedSamlAssertion, idp_certificate_pem: str) -> bool:
         """True only when the read assertion is validly signed by the certificate."""
         ...
+
+
+def _https(value: Any) -> str:
+    if not isinstance(value, str) or not value.startswith("https://"):
+        raise IdentityUnavailable("the provider's sign-in address must use https")
+    return value
 
 
 def _ident(value: Any) -> str:
@@ -155,6 +168,7 @@ def saml_providers(text: str) -> dict[str, SamlProvider]:
                 item["entity_id"],
                 item["acs_url"],
                 item["idp_certificate_ref"],
+                _https(item["sso_url"]),
             )
             for item in json.loads(text or "[]")
         }
@@ -241,13 +255,43 @@ def _s256(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-def _state_key(state: str) -> str:
+@dataclass(frozen=True, slots=True)
+class SignInStart:
+    """Where to send the browser, and the cookie that keeps its secret until the answer."""
+
+    url: str
+    cookie: str
+    browser: str
+
+
+def _start_cookie(state: str) -> str:
+    """Each sign-in has its own cookie, so two of them in two tabs both end well."""
+    return SIGN_IN_COOKIE + hashlib.sha256(state.encode()).hexdigest()[:16]
+
+
+class BroughtStarts:
+    """The started sign-ins of one browser, read from the cookies of its request."""
+
+    def __init__(self, read: Callable[[str], str]) -> None:
+        self._read = read
+        #: The cookies this answer used up; they are deleted, after a refusal too.
+        self.ended: list[str] = []
+
+    def take(self, state: str) -> str:
+        """The browser's secret for the sign-in ``state``, or an empty text."""
+        name = _start_cookie(state)
+        self.ended.append(name)
+        return self._read(name)
+
+
+def _state_key(state: str, browser: str) -> str:
     """The name the engine keeps a login state under.
 
-    The state in the address starts with the provider's id, and the engine takes only the
-    letters of URL-safe base64. The digest binds the whole state, the provider included.
+    The digest binds the whole state, the provider included, to the browser that started
+    the sign-in. An answer that another browser brings finds no state. The engine also
+    takes only the letters of URL-safe base64, and a state has a dot.
     """
-    return hashlib.sha256(state.encode()).hexdigest()
+    return hashlib.sha256(f"{state}\0{browser}".encode()).hexdigest()
 
 
 class Federation:
@@ -288,26 +332,46 @@ class Federation:
 
     # -- OIDC ---------------------------------------------------------------
 
-    async def oidc_start(self, provider_id: str | None) -> str:
-        """Seal state, nonce and verifier in the engine; the URL to send the browser to."""
-        provider = self._oidc.get(provider_id or "")
-        if provider is None:
-            raise self._refuse("oidc", str(provider_id), "OIDC_PROVIDER_UNKNOWN")
-        state = f"{provider.id}.{secrets.token_urlsafe(24)}"
-        nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+    async def _register(self, state: str, nonce: str, verifier: str) -> str:
+        """Hold one sign-in in the engine; the new secret of the browser that starts it."""
+        browser = secrets.token_urlsafe(32)
         await token_op(
             self._client,
             self._graph,
             "register_login_state",
             {
-                "state": _state_key(state),
+                "state": _state_key(state, browser),
                 "nonce": nonce,
                 "pkce_verifier": verifier,
                 "ttl_ms": LOGIN_STATE_TTL_MS,
             },
             "done",
         )
+        return browser
+
+    async def _spend(self, state: str, browser: str) -> dict[str, Any]:
+        """The held sign-in, once and only for the browser that started it."""
+        if not browser:
+            raise FederatedRefused(_SPENT)
+        return dict(
+            await token_op(
+                self._client,
+                self._graph,
+                "consume_login_state",
+                {"state": _state_key(state, browser)},
+                "login_state",
+            )
+        )
+
+    async def oidc_start(self, provider_id: str | None) -> SignInStart:
+        """Seal state, nonce and verifier in the engine; the URL to send the browser to."""
+        provider = self._oidc.get(provider_id or "")
+        if provider is None:
+            raise self._refuse("oidc", str(provider_id), "OIDC_PROVIDER_UNKNOWN")
         endpoint = await self._transport.authorization_endpoint(provider.issuer)
+        state = f"{provider.id}.{secrets.token_urlsafe(24)}"
+        nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+        browser = await self._register(state, nonce, verifier)
         query = urlencode(
             {
                 "response_type": "code",
@@ -320,22 +384,20 @@ class Federation:
                 "code_challenge_method": "S256",
             }
         )
-        return f"{endpoint}{'&' if '?' in endpoint else '?'}{query}"
+        join = "&" if "?" in endpoint else "?"
+        return SignInStart(f"{endpoint}{join}{query}", _start_cookie(state), browser)
 
-    async def oidc_complete(self, query: Mapping[str, str]) -> FederatedIdentity:
+    async def oidc_complete(
+        self, query: Mapping[str, str], starts: BroughtStarts
+    ) -> FederatedIdentity:
         """Consume the state, exchange the code, check the token; refuse uniformly."""
         state, code = query.get("state", ""), query.get("code", "")
+        browser = starts.take(state)
         provider = self._oidc.get(state.partition(".")[0])
         if provider is None or not code or "error" in query:
             raise self._refuse("oidc", state.partition(".")[0], "OIDC_STATE_MISMATCH")
         try:
-            released = await token_op(
-                self._client,
-                self._graph,
-                "consume_login_state",
-                {"state": _state_key(state)},
-                "login_state",
-            )
+            released = await self._spend(state, browser)
         except FederatedRefused:
             raise self._refuse("oidc", provider.id, "OIDC_STATE_MISMATCH") from None
         exchanged = await self._exchange(provider, code, released["pkce_verifier"])
@@ -413,8 +475,27 @@ class Federation:
 
     # -- SAML ---------------------------------------------------------------
 
-    async def saml_complete(self, form: Mapping[str, str]) -> FederatedIdentity:
-        """Signature, conditions, replay, mapping, in that order (R012.2.3.2)."""
+    async def saml_start(self, provider_id: str | None) -> SignInStart:
+        """Hold one request in the engine; the provider's address with that request."""
+        provider = self._saml.get(provider_id or "")
+        if provider is None:
+            raise self._refuse("saml", str(provider_id), "SAML_PROVIDER_UNKNOWN")
+        request_id = "_" + secrets.token_hex(20)
+        state = f"{provider.id}.{request_id}"
+        browser = await self._register(state, request_id, request_id)
+        url = authn_request_url(
+            provider.sso_url,
+            entity_id=provider.entity_id,
+            acs_url=provider.acs_url,
+            request_id=request_id,
+            now=self._clock(),
+        )
+        return SignInStart(url, _start_cookie(state), browser)
+
+    async def saml_complete(
+        self, form: Mapping[str, str], starts: BroughtStarts
+    ) -> FederatedIdentity:
+        """Signature, conditions, request, replay, in that order (R012.2.3.2)."""
         if self._reader is None:
             raise IdentityUnavailable("no SAML response reader is configured")
         try:
@@ -427,8 +508,10 @@ class Federation:
         )
         if provider is None:
             raise self._refuse("saml", "", "SAML_AUDIENCE_MISMATCH")
+        state = f"{provider.id}.{assertion.in_response_to}"
+        browser = starts.take(state)
         self._check_signatures(provider, read)
-        await self._verify_saml(provider, assertion)
+        await self._verify_saml(provider, assertion, state, browser)
         claims = {name: list(values) for name, values in read.attributes.items()}
         return FederatedIdentity("saml", provider.id, assertion.subject, claims)
 
@@ -439,7 +522,11 @@ class Federation:
             raise self._refuse("saml", provider.id, "SAML_SIGNATURE_WRAPPING")
 
     async def _verify_saml(
-        self, provider: SamlProvider, assertion: ParsedSamlAssertion
+        self,
+        provider: SamlProvider,
+        assertion: ParsedSamlAssertion,
+        state: str,
+        browser: str,
     ) -> None:
         pem = self._resolve(provider.idp_certificate_ref)
         if not pem:
@@ -447,6 +534,7 @@ class Federation:
         service = SamlServiceProvider(provider.entity_id, provider.acs_url, pem)
         try:
             verify_assertion(service, assertion, self._reader, self._clock())
+            await self._check_requested(state, browser)
             await check_assertion_replay(
                 assertion,
                 EngineSamlReplayStore(self._client, self._graph, provider.id),
@@ -454,6 +542,15 @@ class Federation:
         except SamlAssertionRefused as refused:
             code = _SAML_CODES.get(refused.reason, "SAML_SIGNATURE_INVALID")
             raise self._refuse("saml", provider.id, code) from None
+
+    async def _check_requested(self, state: str, browser: str) -> None:
+        """Refuse an assertion that does not answer this browser's own open request."""
+        try:
+            await self._spend(state, browser)
+        except FederatedRefused:
+            raise SamlAssertionRefused(
+                SamlRefusalReason.NOT_REQUESTED, "this browser did not ask for it"
+            ) from None
 
 
 def _resolve_secret(ref: str) -> str | None:

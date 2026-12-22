@@ -32,15 +32,23 @@ REGISTER_COMMAND = "arbora-identity register-broker"
 _NOT_FOUND = "IDENTITY_NOT_FOUND"
 
 
+def _signs_in_itself(view: Mapping[str, Any]) -> bool:
+    """Whether somebody could sign in as this account; nobody does that as the broker."""
+    proofs = ("has_password", "totp_enrolled", "recovery_codes_left", "is_bootstrap")
+    return any(view.get(proof) for proof in proofs) or view.get("source") != "local"
+
+
 def entry_fault(view: Mapping[str, Any], broker: str) -> str | None:
     """Why ``view`` is not the broker's entry, or ``None``."""
-    if view.get("principal_id") != broker or view.get("kind") != "service":
-        return "another account holds the broker's name"
-    if view.get("status") != "active":
-        return "the broker's entry is not active"
-    if set(view.get("roles") or ()) != {BROKER_ROLE}:
-        return "the broker's entry holds other roles"
-    return None
+    faults = {
+        "another account holds the broker's name": view.get("principal_id") != broker
+        or view.get("kind") != "service",
+        "the broker's entry is not active": view.get("status") != "active",
+        "the broker's entry holds other roles": set(view.get("roles") or ())
+        != {BROKER_ROLE},
+        "somebody can sign in with the broker's entry": _signs_in_itself(view),
+    }
+    return next((fault for fault, found in faults.items() if found), None)
 
 
 async def _role_exists(env: Environment) -> bool:

@@ -5,6 +5,7 @@ facts. Composition must supply them from qualified authority or remain
 unavailable. No port is selected from request headers or ASGI state.
 """
 
+import contextlib
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
@@ -60,8 +61,11 @@ async def report_broker_entry(
     """Warn at the start when the engine's directory does not hold the broker (R013.8).
 
     ``connect`` gives the client of the process and ``claims`` its own verified claims.
+    While the broker's issuer does not answer there is nothing to compare: arbora starts,
+    and the readiness reports the sign-in as unavailable until the issuer is back.
     """
     from .broker_entry import report_missing_entry
+    from .broker_token import BrokerUnavailable
 
     async def read(principal: str) -> Any:
         return await admin.identity(
@@ -73,7 +77,8 @@ async def report_broker_entry(
             expect="user",
         )
 
-    await report_missing_entry(read, str((await broker())["principal"]))
+    with contextlib.suppress(BrokerUnavailable):
+        await report_missing_entry(read, str((await broker())["principal"]))
 
 
 @dataclass(frozen=True, slots=True, repr=False)
