@@ -19,7 +19,7 @@ The run counter and the stop mark are one engine node per run, moved by compare 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 
 import msgpack
 from pydantic import Field
@@ -122,7 +122,7 @@ def _checked_approval(approval: Any, params: Mapping[str, Any], tenant: str) -> 
     return limit
 
 
-def _is_run_of(props: Any, tenant: str) -> bool:
+def _is_run_of(props: Any, tenant: str) -> TypeGuard[dict[str, Any]]:
     return (
         props is not None
         and props.get("type") == _NODE_TYPE

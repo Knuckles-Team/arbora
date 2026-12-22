@@ -62,6 +62,7 @@ from arbora.inventory.describe import (
     MachineFacts,
     facts_from_rows,
     machine_query,
+    related_subjects,
     render_machine_markdown,
 )
 from arbora.inventory.ingest import InventoryIngestWriter
@@ -513,14 +514,12 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 MACHINES_QUERY = (
     f"PREFIX core: <{CORE_NAMESPACE}>\n"
     "SELECT ?m ?s ?p ?o WHERE {{\n"
-    "  {{ SELECT ?m WHERE {{ ?m a core:Machine . ?m core:identityTier ?tier . {cursor}"
-    "ORDER BY ?m LIMIT {limit} }} }}\n"
-    "  {{ {{ BIND(?m AS ?s) ?s ?p ?o }}\n"
-    "    UNION {{ ?m ?owns ?s . ?s ?p ?o .\n"
-    "      VALUES ?owns {{ core:hasProcessor core:hasMemoryModule core:hasStorageDevice"
-    " core:hasNetworkInterface core:hasNetworkBond core:hasAccelerator"
-    " core:hasManagementController }} }}\n"
-    "    UNION {{ ?s core:observesMachine ?m . ?s ?p ?o }} }}\n"
+    "  {{ SELECT ?m WHERE {{ ?m a core:Machine . ?m core:identityTier ?tier . {cursor}}}"
+    " ORDER BY ?m LIMIT {limit} }}\n"
+    "  "
+    + related_subjects("observesMachine").replace("{", "{{").replace("}", "}}")
+    + "\n"
+    "  {{ ?s ?p ?o }}\n"
     "}}\n"
     "ORDER BY ?m"
 )
@@ -566,7 +565,7 @@ _OBSERVATION_METRICS: Mapping[str, tuple[str, Callable[[Sequence[Any]], Any]]] =
 
 def machines_query(after: str | None, limit: int) -> str:
     """``MACHINES_QUERY`` for one page, after a validated machine IRI when given."""
-    cursor = f"FILTER(?m > <{after}>) " if after else ""
+    cursor = f'FILTER(STR(?m) > "{after}") ' if after else ""
     return MACHINES_QUERY.format(cursor=cursor, limit=limit)
 
 

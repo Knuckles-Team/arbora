@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from secrets import token_hex
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from arbora.api.registry import Invoke
+from arbora.api.registry import Effect, Invoke
 
 from .auth import HTTPAuthenticationError
 
@@ -136,6 +137,43 @@ async def _request_params(
     return params, value
 
 
+#: ``request.state.invoked`` before the call: operation, only reads, request ID.
+NOTHING_INVOKED = ("", True, "")
+
+
+def answer_failures(app: FastAPI, *, digest: str) -> None:
+    """Answer every request of ``app`` that raises with the error envelope.
+
+    The framework sends this answer and then raises the cause again.
+    """
+
+    @app.exception_handler(Exception)
+    async def failed(request: Request, exc: Exception) -> JSONResponse:
+        return _unanswered(request, exc, digest=digest)
+
+
+def _unanswered(request: Request, exc: Exception, *, digest: str) -> JSONResponse:
+    """The envelope of a request whose answer could not be built.
+
+    An operation that is no read may have taken effect once it was invoked, so it
+    answers ``INDETERMINATE``. So does a request of a route that names no operation,
+    unless its method only reads. Everything else answers ``INTERNAL``. The log has
+    the cause under the same request ID.
+    """
+    by_method = ("", request.method in {"GET", "HEAD"}, "")
+    op_id, read, request_id = getattr(request.state, "invoked", by_method)
+    op_id, request_id = op_id or "api.request", request_id or token_hex(12)
+    logging.getLogger(__name__).error(
+        "operation %s has no answer (%s)", op_id, request_id, exc_info=exc
+    )
+    return error_response(
+        "INTERNAL" if read else "INDETERMINATE",
+        digest=digest,
+        op=op_id,
+        request_id=request_id,
+    )
+
+
 def _invalid_header(value: str | None) -> bool:
     """A present idempotency or plan-ref header must be nonempty and bounded."""
 
@@ -202,6 +240,11 @@ def make_endpoint(
                 )
             except IdentityUnavailable:
                 return error_response("UNAVAILABLE", digest=digest, op=op.id)
+        request.state.invoked = (
+            op.id,
+            getattr(op, "effect", None) is Effect.READ,
+            getattr(caller, "request_id", ""),
+        )
         with caller_session_scope(caller):
             outcome = await invoke(
                 op.id,
@@ -219,6 +262,8 @@ def make_endpoint(
         from contextlib import AsyncExitStack
 
         from arbora.identity.engine import IdentityUnavailable
+
+        request.state.invoked = NOTHING_INVOKED
 
         async with AsyncExitStack() as lifetime:
             try:

@@ -27,8 +27,8 @@ from arbora.api.http.app import _subapp_path, create_api_application
 from arbora.api.http.auth import AmbientHTTPAuthenticator
 from arbora.api.http.openapi import document
 from arbora.api.http.protocol_routes import PROTOCOL_ROUTES
-from arbora.api.http.routes import _params, make_endpoint
-from arbora.api.registry import Surface
+from arbora.api.http.routes import _params, answer_failures, make_endpoint
+from arbora.api.registry import Effect, Surface
 from arbora.core.settings import RuntimeConfig
 
 
@@ -305,6 +305,55 @@ def _endpoint_kwargs(fake_invoke, *, generic):
         response=lambda outcome, op, request_id: JSONResponse({"ok": True}),
         generic=generic,
     )
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.14")
+@pytest.mark.parametrize(
+    ("effect", "code"),
+    [(Effect.READ, "INTERNAL"), (Effect.WRITE, "INDETERMINATE")],
+)
+@pytest.mark.parametrize("broken", ["invoke", "response"])
+def test_a_call_without_an_answer_is_still_one_envelope(
+    caplog: pytest.LogCaptureFixture, effect: Effect, code: str, broken: str
+) -> None:
+    async def fake_invoke(*_args: Any, **_kwargs: Any) -> Any:
+        if broken == "invoke":
+            raise RuntimeError("private detail")
+        return SimpleNamespace(value=float("nan"))
+
+    _, kwargs = _endpoint_kwargs(fake_invoke, generic=True)
+    kwargs["response"] = lambda outcome, op, request_id: JSONResponse(outcome.value)
+    endpoint = make_endpoint(SimpleNamespace(id="x.y", effect=effect), **kwargs)
+    app = FastAPI()
+    answer_failures(app, digest="digest")
+    app.add_api_route("/ops/x.y", endpoint, methods=["POST"])
+    root = FastAPI()
+    root.mount("/api/v1", app)
+    client = TestClient(root, raise_server_exceptions=False)
+    reply = client.post("/api/v1/ops/x.y", json={})
+    assert reply.status_code == 500
+    error = reply.json()["error"]
+    assert (error["code"], error["op"], error["request_id"]) == (code, "x.y", "req")
+    assert "private detail" not in reply.text
+    assert "operation x.y has no answer (req)" in caplog.text
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.14")
+@pytest.mark.parametrize(
+    ("method", "code"), [("GET", "INTERNAL"), ("POST", "INDETERMINATE")]
+)
+def test_a_route_without_an_operation_is_judged_by_its_method(
+    method: str, code: str
+) -> None:
+    async def broken(_request: Request) -> JSONResponse:
+        raise RuntimeError("private detail")
+
+    app = FastAPI()
+    answer_failures(app, digest="digest")
+    app.add_route("/git", broken, methods=["GET", "POST"])
+    client = TestClient(app, raise_server_exceptions=False)
+    reply = client.request(method, "/git")
+    assert (reply.status_code, reply.json()["error"]["code"]) == (500, code)
 
 
 @pytest.mark.spec("ARBORA-OPS-R013")

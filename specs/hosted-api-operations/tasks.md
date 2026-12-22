@@ -301,6 +301,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9230 [US1] ARBORA-OPS-R009.13 A refusal for now says so, and one that lasts says what to do. Evidence: `tests/test_served_operation_api.py::test_a_graph_that_is_still_opening_is_answered_as_try_again`.
 - [ ] T9233 [US1] ARBORA-OPS-R009.15 arbora knows every refusal code of the engine that it is locked to. Size: S, 1 PR
 - [x] T840 [US1] ARBORA-OPS-R009.12 A caller learns that the effect took place when its record failed. Evidence: `tests/api/test_invoke_governance.py::test_a_failed_record_says_whether_the_effect_took_place`.
+- [x] T9231 [US1] ARBORA-OPS-R009.14 A failed call always answers in the error envelope. Evidence: `tests/api/test_http_projection.py::test_a_call_without_an_answer_is_still_one_envelope`.
 - [ ] T235 ARBORA-OPS-R024.6 Derivation status read. Deliver as written in requirements.md.
 - [x] T478 ARBORA-OPS-R024.7 Preferences are one versioned engine record per principal.
 - [ ] T236 ARBORA-OPS-R897 Participant memory, scopes, profiles and document sets are served operations (rollup). Deliver as written in requirements.md.

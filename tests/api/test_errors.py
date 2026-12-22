@@ -214,19 +214,29 @@ def test_audit_reference_is_never_projected_for_other_sources(source, monkeypatc
     assert envelope["error"]["details"] == {}
 
 
-@pytest.mark.parametrize("source", ["engine", "unknown"])
-def test_audit_reference_does_not_bypass_unknown_code_refusal(source, monkeypatch):
-    from arbora.api.registry.eg_binding import EgContractError
+def test_an_unknown_error_source_is_refused() -> None:
+    with pytest.raises(ValueError):
+        to_envelope(InvokeError("NOT_IN_CONTRACT", {}, "unknown"), **CONTEXT)
 
-    monkeypatch.setattr(engine_errors, "ENGINE_ERRORS", {})
-    expected = EgContractError if source == "engine" else ValueError
-    with pytest.raises(expected):
-        to_envelope(
-            InvokeError(
-                "NOT_IN_CONTRACT", {"audit_ref": json.dumps(["a" * 64, 1])}, source
-            ),
-            **CONTEXT,
-        )
+
+@pytest.mark.spec("ARBORA-OPS-R009.14")
+@pytest.mark.parametrize(
+    ("code", "details"),
+    [("LATER_CODE", {"unmapped_code": "LATER_CODE"}), ("not a code", {})],
+)
+def test_an_engine_code_that_arbora_does_not_know_is_a_typed_internal(
+    caplog: pytest.LogCaptureFixture, code: str, details: dict[str, str]
+) -> None:
+    status, envelope = to_envelope(
+        InvokeError(code, {"audit_ref": json.dumps(["a" * 64, 1])}, "engine"), **CONTEXT
+    )
+    error = envelope["error"]
+    assert (status, error["code"], error["retryable"]) == (500, "INTERNAL", False)
+    assert error["details"] == details
+    assert a2a_error_status(code, source="engine") == (-32603, 500)
+    named = code if details else "(no code)"
+    assert f"refusal code {named} has no wire mapping" in caplog.text
+    assert "not a code" not in caplog.text
 
 
 def test_an_unmapped_arbora_code_is_internal_and_projects_no_audit_reference():
@@ -371,7 +381,6 @@ def test_invocation_keeps_structured_child_code_and_bounds_provenance() -> None:
 @pytest.mark.parametrize("retryable", [False, True])
 def test_generated_engine_table_controls_envelope(monkeypatch, retryable):
     from arbora.api.errors import EngineRefusal
-    from arbora.api.registry.eg_binding import EgContractError
 
     monkeypatch.setattr(
         engine_errors, "ENGINE_ERRORS", {"SYNTHETIC_REFUSAL": (409, retryable)}
@@ -385,8 +394,9 @@ def test_generated_engine_table_controls_envelope(monkeypatch, retryable):
     assert envelope["error"]["details"] == {}
     assert "tenant-secret" not in str(envelope)
     assert a2a_error_status(refusal.code, source="engine") == (-32000, 409)
-    with pytest.raises(EgContractError):
-        to_envelope(EngineRefusal("UNKNOWN"), **CONTEXT)
+    status, envelope = to_envelope(EngineRefusal("UNKNOWN"), **CONTEXT)
+    assert (status, envelope["error"]["code"]) == (500, "INTERNAL")
+    assert envelope["error"]["details"] == {"unmapped_code": "UNKNOWN"}
 
 
 # spec: ARBORA-OPS-R010
