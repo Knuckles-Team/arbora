@@ -14,7 +14,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Literal
+
+from arbora.api.invoke.action_class import parent_class
 
 #: The closed class set, strictest first.
 GateClass = Literal["legal_filing", "money_movement", "publishing", "production_qa"]
@@ -47,8 +50,9 @@ class GateResolution:
     source: GateSource
     #: The rule names two distinct approvers, so no single confirmation stands for it.
     two_person: bool = False
-    #: The operation whose rule gates this plan, when it is not the plan's own operation
-    #: (a change that weakens an approval rule is gated by the rule it replaces).
+    #: The action class whose rule gates this plan, when it is not the plan's own operation:
+    #: the called tool of a connector call (ARBORA-OPS-R867.4), or the replaced rule's
+    #: operation for a change that weakens an approval rule.
     subject: str = ""
 
     def as_grant(self) -> dict[str, Any]:
@@ -97,6 +101,37 @@ async def _seed_quietly(
         )
 
 
+def _rule_answer(answer: Mapping[str, Any]) -> Mapping[str, Any]:
+    expiry = answer.get("expires_after_ms")
+    return {
+        "gate_class": answer.get("gate_class"),
+        "approver_roles": answer.get("approver_roles"),
+        "expires_in_ms": DEFAULT_EXPIRY_MS if expiry is None else expiry,
+        "two_person": answer.get("gate") == "two_person",
+    }
+
+
+#: What each engine gate means to ``resolve_gate``; ``None`` says that no rule exists.
+_GATE_ANSWERS: Mapping[str, Callable[[Mapping[str, Any]], Mapping[str, Any] | None]] = (
+    MappingProxyType(
+        {
+            "none": lambda _: {"gate": "none"},
+            "single": _rule_answer,
+            "two_person": _rule_answer,
+            "unresolved": lambda _: None,
+        }
+    )
+)
+
+
+def _gate_answer(answer: Any) -> Mapping[str, Any] | None:
+    """One engine answer. An unknown one is unreadable (empty), never "no rule"."""
+    if not isinstance(answer, Mapping):
+        return {}
+    known = _GATE_ANSWERS.get(str(answer.get("gate")))
+    return {} if known is None else known(answer)
+
+
 def engine_gate_reader(
     send: GateSend, seed: Callable[[str], Awaitable[None]] | None = None
 ) -> GateReader:
@@ -114,20 +149,7 @@ def engine_gate_reader(
         answer = await send(
             "ApprovalGateResolve", {"request": {"operation": op_id}}, tenant
         )
-        if isinstance(answer, Mapping) and answer.get("gate") == "none":
-            return {"gate": "none"}
-        if not isinstance(answer, Mapping) or answer.get("gate") not in {
-            "single",
-            "two_person",
-        }:
-            return None
-        expiry = answer.get("expires_after_ms")
-        return {
-            "gate_class": answer.get("gate_class"),
-            "approver_roles": answer.get("approver_roles"),
-            "expires_in_ms": DEFAULT_EXPIRY_MS if expiry is None else expiry,
-            "two_person": answer.get("gate") == "two_person",
-        }
+        return _gate_answer(answer)
 
     return read
 
@@ -157,14 +179,26 @@ def _parse(answer: Mapping[str, Any]) -> GateResolution | None:
     )
 
 
+async def _read_rule(
+    reader: GateReader, name: str, tenant: str
+) -> Mapping[str, Any] | None:
+    """The rule of ``name``; without one, the rule of the class above it."""
+    answer = await reader(name, tenant)
+    parent = parent_class(name)
+    if answer is not None or parent is None:
+        return answer
+    return await reader(parent, tenant)
+
+
 async def resolve_gate(reader: GateReader, op_id: str, tenant: str) -> GateResolution:
     """The engine's gate for ``op_id``, or the strict default.
 
     A malformed answer and a failed read fail closed to the default; neither
-    raises, so a plan is never minted without a gate.
+    raises, so a plan is never minted without a gate. A called tool without a rule of
+    its own is gated by the rule of ``fleet.call`` (ARBORA-OPS-R867.4).
     """
     try:
-        answer = await reader(op_id, tenant)
+        answer = await _read_rule(reader, op_id, tenant)
     except Exception:
         logging.getLogger(__name__).debug(
             "an unreadable answer is no answer", exc_info=True

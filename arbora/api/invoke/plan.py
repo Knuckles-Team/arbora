@@ -377,7 +377,7 @@ class EgPlanStore:
         """A plan the engine gated runs only after an approver approved its item."""
         grant = lease.get("grant")
         if not isinstance(grant, Mapping) or grant.get("gate_source") != "engine":
-            return _ungated_refusal(binding)
+            return _ungated_refusal(binding, grant)
         item = await self._leases.get(
             tenant=binding.tenant, lease_id=approval_id_for(plan_ref)
         )
@@ -418,9 +418,16 @@ class EgPlanStore:
         return OpError("APPROVAL_REQUIRED", {"reason": "the approval item changed"})
 
 
-def _ungated_refusal(binding: PlanBinding) -> OpError | None:
+def _judged_class(binding: PlanBinding, grant: Any) -> str:
+    """The action class whose rule is missing: the called tool, else the operation."""
+    subject = grant.get("gate_subject") if isinstance(grant, Mapping) else None
+    return str(subject or binding.op_id)
+
+
+def _ungated_refusal(binding: PlanBinding, grant: Any) -> OpError | None:
     """No gate came back: only a plan that cannot lose anything or move money continues."""
-    return _no_gate_refusal(binding) if _needs_approval(binding) else None
+    judged = _judged_class(binding, grant)
+    return _no_gate_refusal(binding, judged) if _needs_approval(binding) else None
 
 
 def _own_may_approve(
@@ -471,7 +478,7 @@ def _with_approvers(
     return OpError(refusal.code, _approvers(plan_ref, grant))
 
 
-def _no_gate_refusal(binding: PlanBinding) -> OpError:
+def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
     return OpError(
         "APPROVAL_REQUIRED",
         {
@@ -479,6 +486,7 @@ def _no_gate_refusal(binding: PlanBinding) -> OpError:
             "approver_roles": [OPERATOR_ROLE],
             "where": "an operator adds an ApprovalRule for the operation",
             "op": binding.op_id,
+            "action_class": action_class,
         },
     )
 

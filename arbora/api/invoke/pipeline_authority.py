@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
+from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.executor import (
     prepare_executor,
 )
@@ -172,14 +173,23 @@ def _expiry(services: InvokeServices, gate: Any) -> dict[str, int]:
     return {"expires_at_ms": expiry(gate)} if callable(expiry) else {}
 
 
+def _judged_class(gate: Any) -> dict[str, str]:
+    """``action_class`` when another class than the plan's operation is gated."""
+    return {"action_class": gate.subject} if gate.subject else {}
+
+
 async def _gate_subject(
     op: Any, params: Mapping[str, Any], services: InvokeServices, tenant: str
 ) -> str:
-    """The operation whose approval rule gates this plan (its own, but for a rule change)."""
+    """The action class whose approval rule gates this plan.
+
+    It is the plan's own operation, but for a rule change and for a connector call, which
+    is gated as the tool it calls (ARBORA-OPS-R867.4).
+    """
     from arbora.api.ops.approval_rule_admin import RULE_OPERATIONS, gate_subject
 
     if op.id not in RULE_OPERATIONS:
-        return str(op.id)
+        return action_class(str(op.id), params)
     return await gate_subject(op.id, params, services.gate_reader, tenant)
 
 
@@ -240,6 +250,7 @@ async def _issue_plan(
         "op": op.id,
         "effect": op.effect.value,
     }
+    details.update(_judged_class(gate))
     details.update(_expiry(services, gate))
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"

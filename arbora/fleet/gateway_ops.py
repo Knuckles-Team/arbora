@@ -183,13 +183,20 @@ def _hint(annotations: Any, snake: str, camel: str) -> bool | None:
     return value
 
 
+def _undeclared_or_write(annotations: Any) -> Effect:
+    """A write only when the tool says that it destroys nothing."""
+    declared = _hint(annotations, "destructive_hint", "destructiveHint")
+    return Effect.WRITE if declared is False else Effect.DESTRUCTIVE
+
+
 def annotation_effect(
     annotations: Any, *, override: str | None = None, confirming: bool = False
 ) -> tuple[Effect, Confirm, PrincipalRule]:
     """Classify a child call conservatively, before invoke's effect gate.
 
     Manifest overrides are only admitted from the trusted child catalog, not
-    from request parameters. Unknown or unannotated tools are writes.
+    from request parameters. A tool that does not say whether it is destructive counts
+    as destructive (ARBORA-OPS-R867.4), which is also the protocol's default for the hint.
     """
     if override is not None:
         if override not in {"read", "write", "destructive", "admin"}:
@@ -203,7 +210,7 @@ def annotation_effect(
     elif _hint(annotations, "read_only_hint", "readOnlyHint") is True:
         effect = Effect.READ
     else:
-        effect = Effect.WRITE
+        effect = _undeclared_or_write(annotations)
     confirm = {
         Effect.READ: Confirm.NONE,
         Effect.WRITE: Confirm.NONE,
