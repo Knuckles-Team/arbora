@@ -1,10 +1,9 @@
-"""The operations that write a governance record, through the served door.
+"""A served arbora refuses each change of an approval rule, and the rule stays as it was.
 
 Two signed-in people and a service call a booted arbora over HTTP; arbora works with
-exactly the roles that a deployment gives its process. Two operations cannot succeed here:
-``approvals.step.admit`` needs a playbook approval authority, which no host binds yet, and
-``order.proposal.confirm`` needs an order that the engine admitted. For these the door must
-answer the reason of the operation itself, never a refusal of arbora's own identity.
+exactly the roles that a deployment gives its process. The operations that write a
+governance record on the caller's tenant stay refused until their own check of the
+approval is complete.
 """
 
 from __future__ import annotations
@@ -23,16 +22,23 @@ from tests.access.test_approval_decision_real_engine import (
     Runtime,
     _prepare,
 )
-from tests.test_real_boot import ROLES, TENANT, _booted_stack, pytestmark
+from tests.test_real_boot import (
+    PROCESS_SUBJECT,
+    ROLES,
+    TENANT,
+    TENANT_GRAPH,
+    _booted_stack,
+    pytestmark,
+)
 
 __all__ = ["pytestmark"]
 
 PERSON_ROLES = (*ROLES, "operator", "approvals:decide", "approvals:read", "kg:write")
 RULE = {
-    "action_kind": "files.remove",
+    "action_kind": "approvals.rules.remove",
     "required_role": "operator",
     "quorum": 1,
-    "gate_class": "destructive",
+    "gate_class": "production_qa",
     "expiry_ms": 60_000,
 }
 
@@ -59,32 +65,14 @@ class Door:
         )
         return response.json()["result"]
 
-    def previewed(self, op_id: str, params: dict[str, Any]) -> dict[str, Any]:
-        response = self.post(op_id, {**params, "require_plan": True})
-        assert response.status_code == 428, (op_id, response.text)
-        return dict(response.json()["error"]["details"])
-
-    def confirm(self, op_id: str, params: dict[str, Any], plan_ref: str) -> Any:
-        headers = {"Idempotency-Key": uuid.uuid4().hex, "Arbora-Plan-Ref": plan_ref}
-        return self.post(op_id, {**params, "require_plan": True}, **headers)
-
-    def confirmed(self, op_id: str, params: dict[str, Any]) -> Any:
-        plan_ref = self.previewed(op_id, params)["plan_ref"]
-        response = self.confirm(op_id, params, plan_ref)
-        assert response.status_code == 200, (
-            f"{op_id} answered {response.status_code}: {response.text}\n"
-            f"{self._stack['logs']()}"
-        )
-        return response.json()["result"]
-
 
 @pytest.fixture(scope="module")
-def doors() -> Iterator[dict[str, Door]]:
+def doors() -> Iterator[dict[str, Any]]:
     held: dict[str, Any] = {}
 
     def two_people(value: dict[str, Any]) -> None:
-        held["issuer"] = value["issuer"]
-        asyncio.run(_prepare(Runtime(value), value["signer_key"]))
+        held["issuer"], held["runtime"] = value["issuer"], Runtime(value)
+        asyncio.run(_prepare(held["runtime"], value["signer_key"]))
 
     with _booted_stack(
         before_serve=two_people, signer_grants=(f"tenant:{TENANT}",)
@@ -96,6 +84,7 @@ def doors() -> Iterator[dict[str, Door]]:
 
         service = (*ROLES, "agent:decision-write")
         yield {
+            "runtime": held["runtime"],
             "ann": person(OWNER),
             "bob": person(AGENT),
             "worker": Door(
@@ -105,69 +94,44 @@ def doors() -> Iterator[dict[str, Door]]:
         }
 
 
-@pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_a_person_sets_and_removes_an_approval_rule(doors: dict[str, Door]) -> None:
-    ann = doors["ann"]
-    done = ann.confirmed("approvals.rules.set", RULE)
-    assert done["value"]["rule"]["approvalRequiredRole"] == "operator"
-    removed = ann.confirmed("approvals.rules.remove", {"action_kind": "files.remove"})
-    assert removed["value"]["removed"] == "files.remove"
+REFUSED: dict[str, tuple[str, dict[str, Any]]] = {
+    "approvals.rules.set": ("ann", RULE),
+    "approvals.rules.remove": ("ann", {"action_kind": RULE["action_kind"]}),
+    "approvals.receipt.issue": (
+        "ann",
+        {"approval_id": "a1", "operation": "o1", "proposal_digest": "b" * 64},
+    ),
+    "approvals.step.report": (
+        "worker",
+        {"playbook_id": "p1", "run_id": "r1", "healthy": True},
+    ),
+}
 
 
+def rule_of(runtime: Runtime, kind: str) -> dict[str, Any]:
+    """The rule that the engine applies to one operation, asked of the engine itself."""
+    from medulla.generated import send_by_id
+
+    async def ask() -> Any:
+        async with runtime.as_principal(PROCESS_SUBJECT, "kg:read") as client:
+            question = {"request": {"operation": kind}}
+            return await send_by_id(
+                client, "ApprovalGateResolve", question, TENANT_GRAPH
+            )
+
+    return dict(asyncio.run(ask()))
+
+
+@pytest.mark.parametrize("op_id", sorted(REFUSED))
 @pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_a_receipt_is_issued_by_the_approver_and_spent_once(
-    doors: dict[str, Door],
+def test_a_served_arbora_refuses_the_operation_and_changes_no_rule(
+    doors: dict[str, Any], op_id: str
 ) -> None:
-    ann, bob, worker = doors["ann"], doors["bob"], doors["worker"]
-    params = {"action_kind": "files.write"}
-    ann.previewed("approvals.rules.remove", params)
-    items = bob.answer("approvals.list", {})["items"]
-    (item,) = [i for i in items if i["op"] == "approvals.rules.remove"]
-    decision = {
-        "approval_id": item["approval_id"],
-        "decision": "approved",
-        "plan_digest": item["plan_digest"],
-        "reason": "reviewed",
-    }
-    bob.confirmed("approvals.decide", decision)
-    receipt = {
-        "approval_id": item["approval_id"],
-        "operation": item["op"],
-        "proposal_digest": item["plan_digest"],
-    }
-    issued = bob.confirmed("approvals.receipt.issue", receipt)["value"]
-    spend = {**receipt, "receipt_digest": issued["receipt_digest"]}
-    first = worker.post(
-        "approvals.receipt.spend", spend, **{"Idempotency-Key": uuid.uuid4().hex}
-    )
-    assert first.status_code == 200, first.text
-    again = worker.post(
-        "approvals.receipt.spend", spend, **{"Idempotency-Key": uuid.uuid4().hex}
-    )
-    assert again.json()["error"]["code"] == "PLAN_CONSUMED", again.text
-
-
-@pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_an_operation_without_its_authority_answers_its_own_reason(
-    doors: dict[str, Door],
-) -> None:
-    key = {"Idempotency-Key": uuid.uuid4().hex}
-    run = {"playbook_id": "p1", "run_id": "r1"}
-    reported = doors["worker"].post(
-        "approvals.step.report", {**run, "healthy": True}, **key
-    )
-    assert reported.json()["error"]["details"]["reason"] == (
-        "the run record is unreadable"
-    ), reported.text
-    step = {**run, "server": "s", "tool": "t", "target": "x"}
-    admitted = doors["worker"].post("approvals.step.admit", step, **key)
-    assert admitted.json()["error"]["code"] == "APPROVAL_REQUIRED", admitted.text
-    order = {
-        "proposal_id": "o1",
-        "admission_digest": "b" * 64,
-        "approver_set_digest": "c" * 64,
-    }
-    ann = doors["ann"]
-    plan_ref = ann.previewed("order.proposal.confirm", order)["plan_ref"]
-    refused = ann.confirm("order.proposal.confirm", order, plan_ref)
-    assert refused.json()["error"]["code"] == "ORDER_RECEIPT_NOT_FOUND", refused.text
+    who, params = REFUSED[op_id]
+    before = rule_of(doors["runtime"], RULE["action_kind"])
+    assert before["gate"] not in (None, "unresolved"), before
+    for plan in ({}, {"require_plan": True}):
+        key = {"Idempotency-Key": uuid.uuid4().hex}
+        refused = doors[who].post(op_id, {**params, **plan}, **key)
+        assert refused.json()["error"]["code"] == "SUBJECT_ACCESS_DENIED", refused.text
+    assert rule_of(doors["runtime"], RULE["action_kind"]) == before

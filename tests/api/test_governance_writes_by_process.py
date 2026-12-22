@@ -19,12 +19,14 @@ import pytest
 from arbora.access import approval_leases
 from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
 from arbora.api.invoke.approval_rules import rule_node_id
+from arbora.api.invoke.bootstrap import deny_subject_access
+from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_rule_admin as admin
 from arbora.api.ops.engine_calls import PROCESS_READ_SCOPE, PROCESS_SCOPE
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry import Executor
+from arbora.api.registry import Executor, SubjectSource
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.knowledge import curator_scheduler
 from arbora.mcp_server.served_engine import ServedEngine
@@ -383,7 +385,11 @@ class _Pool:
             self.sent.append((context.principal, context.tenant, params["node_id"]))
             return answer
 
-        return SimpleNamespace(_send=send, graph_name=graph)
+        return SimpleNamespace(
+            _send=send,
+            graph_name=graph,
+            use_verified_context=lambda _claims: contextlib.nullcontext(),
+        )
 
 
 def _session(actor_id: str) -> GraphSession:
@@ -406,3 +412,44 @@ def test_the_process_writes_the_spent_mark_of_a_persons_action_once() -> None:
         spent = [approval_leases._spend(engine, "l1", "d", 1) for _ in range(2)]
     assert spent == [True, False]
     assert {(who, tenant) for who, tenant, _ in pool.sent} == {("arbora", "t1")}
+
+
+#: The operations that the service identity executes on the caller's own tenant. Their own
+#: check of the approval is not complete, so a served arbora refuses each one.
+ON_THE_OWN_TENANT = {
+    "approvals.receipt.issue",
+    "approvals.receipt.spend",
+    "approvals.rules.remove",
+    "approvals.rules.set",
+    "approvals.step.admit",
+    "approvals.step.report",
+    "decide.commit",
+    "harness.evolution.adopt",
+    "maintenance.paper_shortfall.run",
+    "order.proposal.confirm",
+}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.16")
+async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
+    """A new operation of this kind has to be put on the list here on purpose."""
+    found = {
+        op.id: op
+        for op in get_registry()
+        if op.executor is Executor.SERVICE
+        and op.subject is not None
+        and op.subject.source is SubjectSource.CALLER_TENANT
+    }
+    assert set(found) == ON_THE_OWN_TENANT
+
+    async def served_check(caller: Any, subject: str) -> bool:
+        return await deny_subject_access(None, caller, subject)
+
+    caller = SimpleNamespace(tenant="acme", principal="ann")
+    for op in found.values():
+        runtime = SimpleNamespace(
+            service_scopes=frozenset(op.executor_scopes),
+            check_subject_access=served_check,
+        )
+        answer = await prepare_executor(op, {}, caller, runtime)
+        assert answer is not None and answer.code == "SUBJECT_ACCESS_DENIED", op.id
