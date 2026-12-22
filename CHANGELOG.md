@@ -12,6 +12,7 @@
 - `messaging.channels.list` shows the channels that the operator allows in `MESSAGING_CHANNELS`, and `messaging.send` sends one message to one of them after a person has approved exactly this message. The default channel is always allowed.
 - `memory.write` takes `expires_in_s`. No read or list returns the entry after its end. The next write with an end time in the same namespace removes the ended content; until then it is still in the store.
 - `charts.describe` says in text what a rendered chart shows.
+- `execution.run` on a host that cannot isolate a program says why, not only which layer is missing.
 - `arbora-identity setup` prepares sign-in with an OpenID Connect provider in one run, from the settings alone. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` say who gets more rights than a new person. It checks arbora's own clients at the provider first and names what is missing.
 - `arbora-identity rotate --stolen` replaces arbora's own keys at once and refuses what the old ones signed.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.

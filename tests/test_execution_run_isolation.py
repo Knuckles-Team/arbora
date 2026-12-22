@@ -15,9 +15,11 @@ import os
 import socket
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
@@ -151,6 +153,47 @@ async def test_missing_runtime_refuses_unavailable_with_no_degraded_path(
     assert refusal.value.details["reason"] == "harness code step unavailable"
     assert refusal.value.details["run_id"].startswith("run:")
     assert gateway.calls == []
+
+
+@pytest.mark.spec("ARBORA-PTE-R006")
+@pytest.mark.parametrize(
+    ("detail", "passed_on"),
+    [
+        (
+            "netns: the host network namespace is shared",
+            {"sandbox_detail": "netns: the host network namespace is shared"},
+        ),
+        (
+            "PermissionError: [Errno 13] denied: '/opt/one/venv/bin/python3'",
+            {"sandbox_detail": "PermissionError: [Errno 13] denied: '<path>'"},
+        ),
+        ("bad key " + "k" * 40, {"sandbox_detail": "bad key <hidden>"}),
+        (
+            "two\nlines\x1b " + "word " * 100,
+            {"sandbox_detail": ("two lines " + "word " * 40)[:200]},
+        ),
+        ("", {}),
+    ],
+)
+def test_the_reason_of_the_sandbox_is_passed_on_without_a_path_or_a_token(
+    detail: str, passed_on: dict[str, str]
+) -> None:
+    refused = SimpleNamespace(
+        code="SANDBOX_CAPABILITY_MISSING", layers=("netns",), detail=detail
+    )
+    refusal = composed_execution._sandbox_refusal(refused)
+    status, answer = to_envelope(
+        ArboraRefusal(ArboraErrorCode(refusal.code), details=refusal.details),
+        op="execution.run",
+        request_id="one",
+        registry_digest="d",
+    )
+    assert status == 503
+    assert answer["error"]["details"] == {
+        "reason": "sandbox_capability_missing",
+        "layers": ["netns"],
+        **passed_on,
+    }
 
 
 async def test_a_missing_sandbox_layer_refuses_unavailable_naming_it(
