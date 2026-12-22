@@ -25,8 +25,6 @@ from urllib.parse import quote
 
 from scion_sdk.ontology_namespaces import CORE_NAMESPACE, module_namespace
 
-from arbora.core.environment import read_env
-
 logger = logging.getLogger(__name__)
 
 KG = CORE_NAMESPACE
@@ -476,25 +474,29 @@ def _asset_subjects(triples: Iterable[Triple]) -> list[str]:
     return sorted({s for s, p, o in triples if p == RDF_TYPE and o in _ASSET_KINDS})
 
 
-def _ownership(
-    subjects: Iterable[str], owner: str | None, importer: str
-) -> list[Triple]:
-    out: list[Triple] = []
-    for asset in subjects:
-        out += _stewardship(asset, owner or importer)
-        if owner is None:
-            out.append((asset, FLAG, ("owner_missing",)))
-    return out
+def _without_owner(subjects: Iterable[str]) -> list[Triple]:
+    return [(asset, FLAG, ("owner_missing",)) for asset in subjects]
+
+
+def _ownership(subjects: Iterable[str], owner: str | None) -> list[Triple]:
+    """The declared owner of each asset, or the mark that the pack declares none."""
+    if owner is None:
+        return _without_owner(subjects)
+    return [t for asset in subjects for t in _stewardship(asset, owner)]
 
 
 def _hop_triples(conn: str, base: list[Triple]) -> list[Triple]:
-    """The connector-to-tool and tool-to-resource lineage hops of ``base``."""
+    """The connector-to-tool and tool-to-resource lineage hops of ``base``.
+
+    The first hop is the direct edge alone: it says all that ``cp:ofConnector`` leaves
+    open, and lineage reads follow it.
+    """
     out: list[Triple] = []
     for s, p, o in base:
         if p == f"{CAT}lineageTo" and isinstance(o, str):
             out += _hop(s, o, "operation")
         if p == RDF_TYPE and o == f"{CAT}ToolAsset":
-            out += _hop(conn, s, "connector")
+            out.append((conn, f"{CAT}lineageTo", s))
     return out
 
 
@@ -503,13 +505,12 @@ def enrichment_triples(
     pack: Any,
     base: list[Triple],
     *,
-    importer: str,
     version: str | None,
 ) -> list[Triple]:
     """Owner, version, lineage-hop and schema nodes for the asset set (R041.17.1)."""
     extra = _schema_nodes(connector, pack)
     subjects = _asset_subjects(base + extra)
-    out = extra + _ownership(subjects, declared_owner(pack), importer)
+    out = extra + _ownership(subjects, declared_owner(pack))
     out += _hop_triples(connector_iri(connector), base)
     return out + [(asset, PACK_VERSION, (version,)) for asset in subjects if version]
 
@@ -519,114 +520,3 @@ def item_digests(triples: Iterable[Triple]) -> dict[str, str]:
     return {
         s: o[0] for s, p, o in triples if p == f"{CP}digest" and isinstance(o, tuple)
     }
-
-
-def _chunks(lines: list[str], size: int) -> Iterator[list[str]]:
-    for start in range(0, len(lines), size):
-        yield lines[start : start + size]
-
-
-def batch_max_triples() -> int:
-    """The batch bound: the engine value ``catalog.onboard_batch_max_triples``."""
-
-    return int(read_env("ARBORA_CATALOG_ONBOARD_BATCH_MAX_TRIPLES"))
-
-
-def _term_from_row(term: Any) -> str | tuple[str]:
-    value = str(term["value"] if isinstance(term, Mapping) else term)
-    literal = isinstance(term, Mapping) and term.get("kind") == "literal"
-    return (value,) if literal else value
-
-
-async def _select(client: Any, graph: str, query: str) -> list[list[Any]]:
-    from medulla.generated.reasoning import send_sparql
-
-    result = await send_sparql(client, {"query": query}, graph)
-    payload = getattr(result, "payload", result)
-    rows = payload.get("rows", []) if isinstance(payload, Mapping) else []
-    return [list(row) for row in rows]
-
-
-def _departed_query(subjects: list[str]) -> str:
-    values = " ".join(f"<{s}>" for s in subjects)
-    links = " UNION ".join(
-        f"{{ ?n <{CAT}{link}> ?s . ?n ?p ?o }}" for link in ("assignedTo", "from", "to")
-    )
-    return (
-        f"SELECT ?n ?p ?o WHERE {{ VALUES ?s {{ {values} }} "
-        f"{{ BIND(?s AS ?n) ?n ?p ?o }} UNION {links} }}"
-    )
-
-
-async def departed_triples(
-    client: Any, graph: str, subjects: list[str]
-) -> list[Triple]:
-    """Every stored triple of nodes that left the pack, and of their attachments."""
-    out: list[Triple] = []
-    for start in range(0, len(subjects), 100):
-        rows = await _select(
-            client, graph, _departed_query(subjects[start : start + 100])
-        )
-        out += [(_value_iri(n), _value_iri(p), _term_from_row(o)) for n, p, o in rows]
-    return out
-
-
-def _value_iri(term: Any) -> str:
-    return str(term["value"] if isinstance(term, Mapping) else term)
-
-
-async def _prior_state(
-    client: Any, graph: str, tenant: str
-) -> tuple[Any, dict[str, str]]:
-    from arbora.fleet.catalog_replay import read_receipts, replay_deltas
-
-    receipts = await read_receipts(client, graph, tenant)
-    state: dict[str, str] = {}
-    replay_deltas(receipts, state=state, applied=set())
-    return receipts, state
-
-
-async def write_catalog(
-    client: Any,
-    graph: str,
-    connector: str,
-    pack: Any,
-    *,
-    tenant: str = "",
-    importer: str = "",
-    version: str | None = None,
-) -> int:
-    """Write ``pack``'s catalog into ``graph``; return the triple count.
-
-    One pass sends ``RemoveTriples`` for nodes that left the pack, then the
-    ``AddTriples`` batches (split above the batch bound), the last of which
-    carries one delta receipt per change (ARBORA-FLEET-R022).
-    """
-    base = catalog_triples(connector, pack)
-    triples = base + enrichment_triples(
-        connector, pack, base, importer=importer, version=version
-    )
-    await _write_pass(client, graph, connector, triples, tenant)
-    return len(triples)
-
-
-async def _write_pass(
-    client: Any, graph: str, connector: str, triples: list[Triple], tenant: str
-) -> None:
-    from medulla.generated.graph import send_add_triples, send_remove_triples
-
-    from arbora.fleet.catalog_replay import next_position, plan_deltas
-
-    current = item_digests(triples)
-    receipts, state = await _prior_state(client, graph, tenant)
-    prefix = f"urn:arbora:asset:{quote(connector, safe='')}:"
-    prior = {k: v for k, v in state.items() if k.startswith(prefix)}
-    deltas = plan_deltas(tenant, prior, current, next_position(receipts))
-    departed = sorted(item for item in prior if item not in current)
-    if departed:
-        gone = await departed_triples(client, graph, departed)
-        await send_remove_triples(client, {"ntriples": to_ntriples(gone)}, graph)
-    receipt_triples = [t for delta in deltas for t in delta.triples()]
-    lines = to_ntriples(triples + receipt_triples).splitlines()
-    for chunk in _chunks(lines, batch_max_triples()):
-        await send_add_triples(client, {"ntriples": "\n".join(chunk) + "\n"}, graph)

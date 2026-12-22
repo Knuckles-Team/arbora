@@ -10,13 +10,15 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.domain.fleet.engine_admission import EngineAdmission
+from arbora.fleet.catalog_graph import to_ntriples
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.definition_admission import DefinitionAdmission
+from arbora.fleet.definition_admission import DefinitionAdmission, admission_triples
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingStepRefused
 from arbora.fleet.onboarding_capture import FleetEndpoint
 from tests.fleet.test_skill_upgrade_served import UpgradeEngine
@@ -52,7 +54,8 @@ def _described_pack(description: str, properties: dict[str, Any]) -> Any:
             sha256=hashlib.sha256(body_bytes).hexdigest(),
         ),
     )
-    return SimpleNamespace(archive=SimpleNamespace(entries=[entry], data=body_bytes))
+    archive = SimpleNamespace(server=None, entries=[entry], data=body_bytes)
+    return SimpleNamespace(archive=archive)
 
 
 class _Onboarding(FleetOnboarding):
@@ -67,8 +70,25 @@ class _Onboarding(FleetOnboarding):
     async def approve_contracts(self, *a: Any, **k: Any) -> None:
         return None
 
-    async def write_catalog(self, *a: Any, **k: Any) -> None:
+    async def renew(self, *a: Any, **k: Any) -> tuple[()]:
+        return ()
+
+    def decide_imports(self, connectors: Any) -> None:
         return None
+
+    async def published_components(self) -> dict[str, Any]:
+        return {}
+
+    def catalog_ledger(self) -> Any:
+        return AsyncMock()
+
+    def catalog_of(self, item: Any) -> Any:
+        self.receipts = admission_triples("tenant-a", item.name, item.receipts)
+        self.events.append("receipt")
+        return item
+
+    async def write_catalogs(self, writes: Any) -> dict[str, Exception]:
+        return {}
 
     def _record_contract(self, connector: str, pack: Any) -> None:
         return None
@@ -80,8 +100,11 @@ class _Onboarding(FleetOnboarding):
         return None
 
     events: list[str]
+    receipts: list[Any]
 
-    async def _import_pack(self, endpoint: Any, pack: Any) -> None:
+    async def _import_pack(
+        self, endpoint: Any, pack: Any, decisions: Any = None, components: Any = None
+    ) -> None:
         self.events.append("import")
 
 
@@ -89,19 +112,14 @@ class _Stack:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.monkeypatch = monkeypatch
         self.events: list[str] = []
-        self.written: list[tuple[str, str]] = []
         self.pack = _pack("1.0.0", {"q": {"type": "string"}})
         self.engine = UpgradeEngine()
-
-        async def write(ntriples: str, tenant: str) -> None:
-            self.events.append("receipt")
-            self.written.append((tenant, ntriples))
 
         async def capture(endpoint: Any, *, auth: Any) -> Any:
             return self.pack
 
         self.admission = DefinitionAdmission(
-            EngineAdmission(self.engine.send, lambda _t: {}), write
+            EngineAdmission(self.engine.send, lambda _t: {})
         )
         self.onboarding = _Onboarding(
             engine=SimpleNamespace(
@@ -109,7 +127,11 @@ class _Stack:
                     for_graph=lambda graph: SimpleNamespace(async_client=object())
                 )
             ),
-            session=SimpleNamespace(graph="g", tenant="tenant-a"),
+            session=SimpleNamespace(
+                graph="g",
+                tenant="tenant-a",
+                engine_verified_context=lambda: {"tenant": "tenant-a"},
+            ),
             declarations=Declarations(),
             action_policies=ActionPolicies(),
             capture=capture,
@@ -119,9 +141,6 @@ class _Stack:
         # not callable on a subclass instance before Python 3.14, so bind the
         # subclass's own attribute directly.
         object.__setattr__(self.onboarding, "events", self.events)
-        monkeypatch.setattr(
-            "arbora.fleet.onboarding._remember_declaration", lambda *a: None
-        )
 
     async def run(self) -> bool:
         return await self.onboarding.onboard(ENDPOINT, auth=None)
@@ -149,8 +168,8 @@ async def test_receipt_names_consumed_definition(monkeypatch) -> None:
     await stack.run()
     stack.pack = _pack("1.1.0", {"q": {"type": "string"}, "r": {"type": "string"}})
     await stack.run()
-    tenant, ntriples = stack.written[-1]
-    assert tenant == "tenant-a"
+    ntriples = to_ntriples(stack.onboarding.receipts)
+    assert '"tenant-a"' in ntriples
     assert '"1.0.0"' in ntriples and '"1.1.0"' in ntriples  # old and new versions
     assert "DefinitionAdmissionReceipt" in ntriples
     assert '"dec-1"' in ntriples  # the engine decision id

@@ -7,31 +7,43 @@ import pytest
 from arbora.fleet.catalog_replay import (
     CatalogDeltaReceipt,
     CatalogReplayRefused,
+    changed_items,
     next_position,
-    plan_deltas,
+    receipts_from_rows,
     replay_deltas,
 )
 
 
 def _r(
-    seq: int, item: str, op: str = "upsert", digest: str = "d1"
+    seq: int, connector: str, op: str = "upsert", **items: str
 ) -> CatalogDeltaReceipt:
-    return CatalogDeltaReceipt("acme", 1, seq, item, op, digest)  # type: ignore[arg-type]
+    pairs = tuple(sorted(items.items()))
+    return CatalogDeltaReceipt("acme", 1, seq, connector, op, pairs)  # type: ignore[arg-type]
 
 
-SEQUENCE = [_r(1, "a"), _r(2, "b"), _r(3, "a", digest="d2"), _r(4, "b", "remove")]
+SEQUENCE = [
+    _r(1, "crm", read="d1", write="d1"),
+    _r(2, "wiki", page="d1"),
+    _r(3, "crm", read="d2"),
+    _r(4, "wiki", "remove"),
+]
+
+
+def _row(receipt: CatalogDeltaReceipt) -> list[str]:
+    """The receipt as the engine answers it: the values of its triples."""
+    return [value[0] for _, _, value in receipt.triples()[1:]]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R022")
 def test_replay_twice_same_state() -> None:
-    state: dict[str, str] = {}
+    state: dict[str, dict[str, str]] = {}
     applied: set[tuple[str, int, int, str]] = set()
     assert replay_deltas(SEQUENCE, state=state, applied=applied) == 4
     once = dict(state)
-    assert once == {"a": "d2"}
+    assert once == {"crm": {"read": "d2"}}
     assert replay_deltas(SEQUENCE, state=state, applied=applied) == 0  # a no-op
     assert state == once
-    fresh: dict[str, str] = {}
+    fresh: dict[str, dict[str, str]] = {}
     replay_deltas(reversed(SEQUENCE), state=fresh, applied=set())  # order is by key
     assert fresh == once
 
@@ -39,26 +51,24 @@ def test_replay_twice_same_state() -> None:
 @pytest.mark.spec("ARBORA-FLEET-R022")
 def test_gap_and_digest_mismatch_refuse() -> None:
     with pytest.raises(CatalogReplayRefused) as gap:
-        replay_deltas([_r(1, "a"), _r(3, "b")], state={}, applied=set())
+        replay_deltas([_r(1, "crm"), _r(3, "wiki")], state={}, applied=set())
     assert gap.value.code == "CATALOG_REPLAY_GAP"
+    row = _row(_r(1, "crm", read="d1"))
+    assert receipts_from_rows([row]) == [_r(1, "crm", read="d1")]
+    row[-1] = row[-1].replace("d1", "d9")  # an item digest that the receipt never had
     with pytest.raises(CatalogReplayRefused) as bad:
-        replay_deltas(
-            [_r(1, "a", digest="d1")],
-            state={},
-            applied=set(),
-            stored_digest=lambda _item: "other",
-        )
+        receipts_from_rows([row])
     assert bad.value.code == "CATALOG_REPLAY_DIGEST_MISMATCH"
 
 
 @pytest.mark.spec("ARBORA-FLEET-R022")
-def test_plan_covers_upserts_and_removals_in_order() -> None:
-    planned = plan_deltas(
-        "acme", {"a": "d1", "gone": "d9"}, {"a": "d2", "n": "d3"}, (1, 5)
-    )
-    assert [(r.sequence, r.item_id, r.op) for r in planned] == [
-        (5, "a", "upsert"),
-        (6, "n", "upsert"),
-        (7, "gone", "remove"),
-    ]
-    assert next_position(planned) == (1, 8)
+def test_a_change_names_the_items_that_changed() -> None:
+    prior = {"same": "d1", "read": "d1", "gone": "d9"}
+    current = {"same": "d1", "read": "d2", "new": "d3"}
+    assert changed_items(prior, current) == {
+        "new": "upsert",
+        "read": "upsert",
+        "gone": "remove",
+    }
+    assert changed_items(current, current) == {}
+    assert next_position(SEQUENCE) == (1, 5)

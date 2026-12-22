@@ -13,8 +13,9 @@ the receipt holds digests and ids, never a body.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -37,7 +38,6 @@ from arbora.fleet.catalog_graph import (
     _body,
     _json,
     _kind,
-    to_ntriples,
 )
 
 __all__ = ["DefinitionAdmission", "definitions_from_pack", "receipt_triples"]
@@ -149,14 +149,48 @@ def receipt_triples(receipt: DefinitionAdmissionReceipt) -> list[tuple[Any, ...]
     return triples
 
 
+def admission_triples(
+    tenant: str, connector: str, receipts: Sequence[DefinitionAdmissionReceipt]
+) -> list[tuple[Any, ...]]:
+    """What one admission leaves in the tenant graph (ARBORA-FLEET-R002.7).
+
+    One receipt names every admitted definition of the connector with its version and
+    schema digest. A definition whose schema changed, or that the engine decided about,
+    has a receipt of its own with the old and the new version.
+    """
+    if not receipts:
+        return []
+    admitted = sorted(
+        (r.definition_key, r.new_version, r.new_schema_digest) for r in receipts
+    )
+    whole = {
+        "tenant": tenant,
+        "producer_id": connector,
+        "generation": max(r.generation for r in receipts),
+        "definitions_digest": canonical_digest(admitted),
+        "definitions": json.dumps(admitted, separators=(",", ":")),
+    }
+    node = f"urn:arbora:definition-admission:{canonical_digest(whole)}"
+    triples: list[tuple[Any, ...]] = [
+        (node, RDF_TYPE, f"{KG}DefinitionAdmissionReceipt")
+    ]
+    triples += [(node, f"{KG}{name}", (str(value),)) for name, value in whole.items()]
+    for receipt in receipts:
+        if receipt.decision_id is not None or _schema_changed(receipt):
+            triples += receipt_triples(receipt)
+    return triples
+
+
+def _schema_changed(receipt: DefinitionAdmissionReceipt) -> bool:
+    return receipt.old_schema_digest not in (None, receipt.new_schema_digest)
+
+
 @dataclass
 class DefinitionAdmission:
     """The admitted definition generation of one fleet, advanced by whole publishes."""
 
     #: The engine port: ``async skill_upgrade(tenant, SkillUpgradeQuestion)``.
     port: Any
-    #: ``async (ntriples, tenant)`` writes receipts into the caller's tenant graph.
-    write: Callable[[str, str], Awaitable[None]] | None = None
     generation: DefinitionGeneration = field(default_factory=DefinitionGeneration)
 
     async def admit(
@@ -176,19 +210,6 @@ class DefinitionAdmission:
         )
         self.generation = published
         return receipts
-
-    async def record(
-        self, tenant: str, receipts: tuple[DefinitionAdmissionReceipt, ...]
-    ) -> None:
-        """Write the receipts after the import step; an unwired sink fails closed."""
-        if not receipts:
-            return
-        if self.write is None:
-            raise DefinitionRefused(
-                "PRODUCER_UNAVAILABLE", {"reason": "no receipt sink"}
-            )
-        triples = [t for r in receipts for t in receipt_triples(r)]
-        await self.write(to_ntriples(triples), tenant)
 
     async def _decide(
         self, tenant: str, prior: VersionedDefinition, candidate: VersionedDefinition
