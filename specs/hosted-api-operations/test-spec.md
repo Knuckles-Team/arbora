@@ -1235,6 +1235,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R918.12` | ARBORA-OPS-R918.12 | n/a: covered by the dependency rows | ARBORA-OPS-R918.12 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R918.12 | n/a: bounded by the limits of the row | ARBORA-OPS-R918.12 | n/a: no stored format of arbora changes |
 | `ARBORA-OPS-R940` | ARBORA-OPS-R940 | n/a: covered by the dependency rows | ARBORA-OPS-R940 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R940 | n/a: bounded by the limits of the row | ARBORA-OPS-R940 | n/a: no stored format of arbora changes |
 | `ARBORA-OPS-R941.1` | ARBORA-OPS-R941.1 | n/a: covered by the dependency rows | ARBORA-OPS-R941.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R941.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R941.1 | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R943` | ARBORA-OPS-R943 | n/a: covered by the dependency rows | ARBORA-OPS-R943 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R943 | n/a: bounded by the limits of the row | ARBORA-OPS-R943 | n/a: no stored format of arbora changes |
 | `ARBORA-OPS-R941.2` | ARBORA-OPS-R941.2 | n/a: covered by the dependency rows | ARBORA-OPS-R941.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R941.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R941.2 | n/a: no stored format of arbora changes |
 | `ARBORA-OPS-R945.1` | ARBORA-OPS-R945.1 | n/a: covered by the dependency rows | ARBORA-OPS-R945.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R945.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R945.1 | n/a: no stored format of arbora changes |
 | `ARBORA-OPS-R945.2` | ARBORA-OPS-R945.2 | n/a: covered by the dependency rows | ARBORA-OPS-R945.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R945.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R945.2 | n/a: no stored format of arbora changes |
@@ -1374,6 +1375,11 @@ Each entry names the test that proves the row Outcome.
   - Fixture: `elevation_engine_double`, one requester and three approvers.
   - Asserts: after two distinct approvals the action is `Applied` and the list read shows the window.
   - Negative: the same approver twice refuses GOVERNED_DUPLICATE_APPROVER; the requester approving refuses GOVERNED_SELF_APPROVAL; a late approval refuses GOVERNED_EXPIRED.
+- `ARBORA-OPS-R943`: `tests/api/test_network_design_ops.py::test_the_view_parts_pass_through_and_each_approval_binds_its_digest` (new: `tests/api/test_network_design_ops.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_network_design_ops.py::test_the_view_parts_pass_through_and_each_approval_binds_its_digest`
+  - Fixture: `network_records`, a Ranked, a Final and a Refused record from the engine double.
+  - Asserts: the read returns every listed part unchanged and the `phrase` field; the design action binds the candidate digest; the deploy action binds artifact and machine; `RecordNetworkEvent` is called only after `begin`.
+  - Negative: an unknown machine refuses DESIGN_RECORD_NOT_FOUND; a caller without scope refuses NETWORK_SCOPE_DENIED; the Refused record returns NO_CANDIDATE_FITS with its limits; a wrong digest refuses GOVERNED_DIGEST_MISMATCH; the proposer approving refuses GOVERNED_SELF_APPROVAL.
 - `ARBORA-OPS-R945.1`: `tests/api/test_governed_actions_served.py::test_propose_transition_and_read_forward_the_engine_record_and_the_mirror_equals_the_machine_table` (new: `tests/api/test_governed_actions_served.py`) (L3, planned) proves the Outcome.
   - Tests: `tests/api/test_governed_actions_served.py::test_propose_transition_and_read_forward_the_engine_record_and_the_mirror_equals_the_machine_table`
   - Fixture: `governed_engine_double`, the engine double with the machine table and one kind `fixture.kind`.
