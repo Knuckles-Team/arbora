@@ -12,10 +12,12 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable
+from concurrent.futures import Future
 from functools import partial
 from typing import Any
 
 from arbora.access.shipped_publications import bind_configured_servers
+from arbora.api.domain.fleet.catalog_reader import forget_snapshots
 from arbora.fleet.configured_fleet import (
     ConfiguredView,
     configured_registrations,
@@ -40,6 +42,8 @@ PAUSE_S = 1.0
 LAST_PAUSE_S = 300.0
 #: The wait between two reads of the records while the engine refuses them.
 RECORDS_PAUSE_S = 2.0
+#: The wait of an onboarding pass for the names of the servers that are asked.
+LISTED_PAUSE_S = 0.05
 #: The waits before each try of what follows a served server.
 #: How often what the packs say is compared with the records; equal ones cost nothing.
 REMEMBER_PAUSE_S = 5.0
@@ -73,8 +77,37 @@ class FleetStart:
         self._stopped = asyncio.Event()
         self._ended = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
-        #: Set once every server was asked; heavy start-up work waits for it.
-        self.asked = threading.Event()
+        #: Per server whether it answered its first handshake; set after its proof.
+        self._firsts: dict[str, Future[bool]] = {}
+        self._listed = threading.Event()
+        #: Called when a server answers that did not at first.
+        self.late_answer: Callable[[], None] = lambda: None
+        #: Holds the releases this start has checked, for the pass that records them.
+        self.release_recorder: Any = None
+
+    async def first_answer(self, name: str) -> bool:
+        """Whether this server answered at first; waits until that is known.
+
+        Safe on any thread. A server that this start does not ask counts as answering.
+        """
+        while not self._listed.is_set():
+            await asyncio.sleep(LISTED_PAUSE_S)
+        first = self._firsts.get(name)
+        return first is None or await asyncio.shield(asyncio.wrap_future(first))
+
+    def _expect(self, names: list[str]) -> None:
+        self._firsts = {name: Future() for name in names}
+        self._listed.set()
+
+    def _release_waiting(self) -> None:
+        self._listed.set()
+        for name in list(self._firsts):
+            self._told(name, False)
+
+    def _told(self, name: str, answered: bool) -> None:
+        first = self._firsts.get(name)
+        if first is not None and not first.done():
+            first.set_result(answered)
 
     def stop(self) -> None:
         """End the handshakes; safe from another thread."""
@@ -88,7 +121,9 @@ class FleetStart:
         After the last pause the onboarding passes go on trying.
         """
         for pause_s in SETTLE_PAUSES_S:
-            if await self._stops_within(pause_s) or await self._try_to_settle(name):
+            done = await self._stops_within(pause_s) or await self._try_to_settle(name)
+            self._told(name, True)
+            if done:
                 return
 
     async def _try_to_settle(self, name: str) -> bool:
@@ -109,15 +144,19 @@ class FleetStart:
 
     async def _again(self, name: str) -> None:
         """Try one server until it answers, is no longer served, or arbora stops."""
+        self._told(name, False)
         pause_s = PAUSE_S
         while (
             not await self._stops_within(pause_s) and name in self._mux.load_catalog()
         ):
             if await self._answers(name, LATER_LIMIT_S, self._later_slots):
                 logger.info("the configured server %s answered", name)
+                self._firsts[name] = Future()  # known again after the proof
+                self.late_answer()
                 await self._settled(name)
                 return
             pause_s = min(pause_s * 2, LAST_PAUSE_S)
+        self._firsts.pop(name, None)  # not asked any more
 
     async def _stops_within(self, seconds: float) -> bool:
         try:
@@ -147,6 +186,7 @@ class FleetStart:
         """Ask every configured server at once; then only those that did not answer."""
         self._loop = asyncio.get_running_loop()
         names, began = list(self._mux.load_catalog()), time.monotonic()
+        self._expect(names)
         async with asyncio.TaskGroup() as tries:
 
             async def serve(name: str) -> str | None:
@@ -158,7 +198,6 @@ class FleetStart:
             tries.create_task(self._keep_records())
             asked = [tries.create_task(serve(name)) for name in names]
             left = [name for name in await asyncio.gather(*asked) if name]
-            self.asked.set()
             boot_mark("fleet_asked")
             logger.log(
                 logging.WARNING if left else logging.INFO,
@@ -193,8 +232,8 @@ class FleetStart:
                 self._serve_recorded()
             except Exception:  # serving outlives the start
                 logger.exception("the handshakes of the configured servers stopped")
-            finally:
-                self.asked.set()
+            finally:  # nobody waits for a start that has ended
+                self._release_waiting()
 
         threading.Thread(
             target=carry_errors(run), name="fleet-start", daemon=True
@@ -222,11 +261,14 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     return view
 
 
-def _bind_leave(leave: Callable[[str], Awaitable[Any]]) -> None:
-    """How a connector whose proof failed leaves the running catalog."""
+def _bind_leave(multiplexer: Any) -> None:
+    """How a connector whose proof failed or is lost leaves what is served."""
     view = registry_view()
     if isinstance(view, ConfiguredView):
-        view.leave = leave
+        view.leave = partial(multiplexer.apply_registration, config=None)
+        view.proof_dropped = partial(
+            forget_snapshots, getattr(multiplexer, "_fleet_catalog_reader", None)
+        )
 
 
 def start_configured_fleet(
@@ -253,7 +295,7 @@ def start_configured_fleet(
         release_recorder=ReleaseRecorder(),
     )
     install_release_gate(onboarding.release_gate)
-    _bind_leave(partial(multiplexer.apply_registration, config=None))
+    _bind_leave(multiplexer)
 
     def read_records() -> bool:
         with use_actor(session.actor), use_session(session):
@@ -272,6 +314,7 @@ def start_configured_fleet(
     start = FleetStart(
         multiplexer, read_records=read_records, settle=settle, remember=remember
     )
+    start.release_recorder = onboarding.release_recorder
     start.start()
     return start
 

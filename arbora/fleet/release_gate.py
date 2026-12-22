@@ -48,6 +48,8 @@ RELEASE_URI = "connector://release"
 class ReleaseRecording(Protocol):
     """Records the release a connector serves (``ReleaseRecorder``)."""
 
+    async def check(self, served: Any, connector: str) -> frozenset[str]: ...
+
     async def record(
         self, served: Any, send: RecordSender, source_index: SourceIndexer
     ) -> Mapping[str, Any]: ...
@@ -83,6 +85,16 @@ def release_view(session: Any) -> Any:
 
 
 @dataclass(frozen=True, slots=True)
+class _Published(ReleasePins):
+    """The digests of a release that arbora has just read from the package index."""
+
+    digests: frozenset[str]
+
+    async def pinned_digests(self, _distribution: str, _version: str) -> frozenset[str]:
+        return self.digests
+
+
+@dataclass(frozen=True, slots=True)
 class ReleaseGate:
     """Record, then verify, the release one connector session serves."""
 
@@ -92,10 +104,11 @@ class ReleaseGate:
     pins: ReleasePins
 
     async def prove(self, session: Any, connector: str) -> Mapping[str, Any]:
-        """:meth:`admit` for a release that is mostly recorded already.
+        """The check of a configured connector, which writes nothing (ARBORA-HOST-R037.4).
 
-        The recorded digest is asked first, so only a release that arbora meets for the
-        first time is fetched from the package index (ARBORA-FLEET-R101.27).
+        The recorded digest is asked first, and where there is one it alone decides. Only
+        a release that arbora meets for the first time is fetched from the package index
+        (ARBORA-FLEET-R101.27). The engine records that one after the onboarding pass.
         """
         view = release_view(session)
         served = await self._served(view)
@@ -106,9 +119,15 @@ class ReleaseGate:
         except ReleaseVerificationError as refusal:
             if refusal.code != "RELEASE_PIN_MISSING":
                 raise
-            return await self.admit(session, connector)
+            digests = await self.recorder.check(served, connector)
+            await verify_release(view, connector, _Published(digests))
+            return self._report("published", served)
+        return self._report("recorded", served)
+
+    @staticmethod
+    def _report(state: str, served: Any) -> Mapping[str, Any]:
         version = getattr(served, "version", "")
-        return {"state": "recorded", "version": version, "verified": True}
+        return {"state": state, "version": version, "verified": True}
 
     async def admit(self, session: Any, connector: str) -> Mapping[str, Any]:
         """Admit the connector behind ``session`` or raise ``ReleaseVerificationError``.

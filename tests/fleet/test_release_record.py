@@ -31,7 +31,7 @@ from scion_sdk.runner.provisioning import verify_release
 from scion_sdk.runner.release_pins import MedullaReleasePins
 
 from arbora.fleet.onboarding_capture import FleetEndpoint
-from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
+from arbora.fleet.release_record import PackageIndex, ReleaseReads, ReleaseRecorder
 from tests.fleet.test_fleet_onboarding import (
     _HEAD_CATALOG,
     ALPHA,
@@ -200,11 +200,18 @@ def engine_records(eg: Any) -> dict[str, dict[str, Any]]:
         return {"node_id": node_id}
 
     def read(params: Any, _key: Any) -> Any:
-        return msgpack.packb(nodes.get(params["node_id"], {}))
+        return msgpack.packb(nodes.get(params["node_id"]))
+
+    def read_several(params: Any, _key: Any) -> Any:
+        return [
+            (node_id, msgpack.packb(nodes[node_id]) if node_id in nodes else None)
+            for node_id in params["node_ids"]
+        ]
 
     eg._on_IndexRepository = index_repository
     eg._on_RecordRelease = record
     eg._on_GetNodeProperties = read
+    eg._on_GetNodePropertiesBatch = read_several
     return nodes
 
 
@@ -248,6 +255,7 @@ class SpyRecorder:
     def __init__(self, inner: ReleaseRecorder) -> None:
         self.inner = inner
         self.reports: list[Any] = []
+        self.reads = inner.reads
 
     async def record(self, served: Any, send: Any, source_index: Any) -> Any:
         report = await self.inner.record(served, send, source_index)
@@ -424,7 +432,8 @@ def test_an_unreachable_index_or_a_taken_version_is_reported_not_raised(
         taken, taken_code = refused(eg, index)
         down, down_code = refused(eg, SimpleNamespace(url="http://127.0.0.1:9/pypi"))
 
-    assert taken_code == down_code == "RELEASE_PIN_MISSING"
+    # A record without digests is not a missing one (ARBORA-HOST-R037.4).
+    assert taken_code == down_code == "RELEASE_PIN_UNAVAILABLE"
     assert taken == {"state": "not_recorded", "code": "RELEASE_VERSION_TAKEN"}
     assert down == {"state": "not_recorded", "code": "RELEASE_INDEX_UNAVAILABLE"}
 
@@ -488,3 +497,38 @@ def test_a_commit_or_tag_that_is_not_a_url_of_the_source_is_refused(
     with pytest.raises(ReleaseRecordRefused) as refused:
         source_commit(_metadata_with(*entries), 1)
     assert refused.value.code == "RELEASE_SOURCE_UNKNOWN"
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.5")
+async def test_releases_asked_for_together_are_read_in_one_request() -> None:
+    asked: list[list[str]] = []
+    stored = msgpack.packb({"type": "Release"})
+
+    class Client:
+        async def _send(self, method: str, params: Any, graph: Any, **_: Any) -> Any:
+            assert (method, graph) == ("GetNodePropertiesBatch", "g")
+            asked.append(params["node_ids"])
+            return [(n, stored if n == "r-7" else None) for n in params["node_ids"]]
+
+    reads = ReleaseReads()
+    names = [f"r-{number}" for number in range(40)]
+    async with asyncio.timeout(10):
+        found = await asyncio.gather(*(reads.read(Client(), "g", n) for n in names))
+        assert asked == [sorted(names)]
+        assert [n for n, body in zip(names, found, strict=True) if body] == ["r-7"]
+        # A later question is a request of its own; nothing is remembered.
+        assert await reads.read(Client(), "g", "r-8") is None
+    assert asked[1:] == [["r-8"]]
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.5")
+async def test_a_failed_read_of_releases_refuses_each_that_asked() -> None:
+    class Client:
+        async def _send(self, *_: Any, **__: Any) -> Any:
+            raise ConnectionError("the engine is away")
+
+    reads = ReleaseReads()
+    answers = await asyncio.gather(
+        *(reads.read(Client(), "g", n) for n in ("a", "b")), return_exceptions=True
+    )
+    assert [type(answer) for answer in answers] == [ConnectionError] * 2

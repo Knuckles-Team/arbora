@@ -18,6 +18,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
+from scion_sdk.manifest.release_digest import read_release_evidence
 from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.fleet.catalog_items import CatalogItem
@@ -43,7 +44,9 @@ __all__ = [
     "pack_effects",
     "prove",
     "proven_evidence",
+    "proven_report",
     "read_evidence",
+    "record_proven",
     "recorded_effects",
     "release_proofs",
     "fleet_faults",
@@ -69,7 +72,7 @@ _EFFECT_HINTS = (
     "idempotent_hint",
 )
 #: The effects from the mildest to the strictest, and those that ask a person.
-_EFFECTS = ("read", "write", "destructive", "admin")
+EFFECTS = ("read", "write", "destructive", "admin")
 _ASKS = frozenset({"destructive", "admin"})
 #: The proof is there and does not fit; every other refusal is "not proven yet".
 _FAILED = frozenset(
@@ -104,7 +107,7 @@ async def read_evidence(server: str, session: Any) -> str:
         return ""
 
 
-def _configured_view() -> ConfiguredView | None:
+def configured_view() -> ConfiguredView | None:
     view = registry_view()
     return view if isinstance(view, ConfiguredView) else None
 
@@ -114,7 +117,7 @@ def is_proven(server: str, info: Mapping[str, Any]) -> bool:
 
     A server that somebody added at run time passed the gate before its first answer.
     """
-    view = _configured_view()
+    view = configured_view()
     if view is None or not is_configured(server):
         return True
     evidence = str(info.get(EVIDENCE) or "")
@@ -123,19 +126,85 @@ def is_proven(server: str, info: Mapping[str, Any]) -> bool:
 
 def proven_evidence(server: str) -> str:
     """The evidence whose proof arbora holds for this server; empty without one."""
-    view = _configured_view()
+    view = configured_view()
     return view.proven_evidence(server) if view is not None else ""
+
+
+def proven_report(evidence: str) -> dict[str, Any]:
+    """What the release check says about evidence that is proven already."""
+    version = read_release_evidence(evidence).version
+    return {"state": "proven", "version": version, "verified": True}
+
+
+def _note_proven(view: ConfiguredView, server: str, report: Mapping[str, Any]) -> None:
+    view.unrecorded.pop(server, None)
+    if report.get("state") == "published":
+        view.unrecorded[server] = ""
 
 
 async def prove(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str, Any]:
     """Check the evidence and keep the proof, or raise ``ReleaseVerificationError``."""
-    view = _configured_view()
+    view = configured_view()
     registration = view.get(server) if view is not None else None
     report = await _checked(gate, server, evidence)
     if view is not None and registration is not None:
         view.keep_proof(registration, evidence)
+        _note_proven(view, server, report)
         publish_fleet_faults(fleet_faults())
     return report
+
+
+async def record_proven(gate: ReleaseGate) -> None:
+    """Have the engine record the releases that arbora has checked (ARBORA-HOST-R037.4).
+
+    One after the other, so that people's calls get their turn. What the engine does not
+    take stays pending for the next pass, unless its own record says something else.
+    """
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    recorder: Any = gate.recorder
+    recorder.waiting = False
+    for release in list(recorder.pending.values()):
+        try:
+            await recorder.store(release, gate.send, gate.source_index)
+        except ReleaseRecordRefused as refused:
+            logger.warning("%s is not recorded yet: %s", release.node, refused.code)
+            _note_record(release, refused.code)
+            await _compare_with_record(gate, recorder, release)
+        else:
+            _note_record(release)
+
+
+def _note_record(release: Any, failure: str | None = None) -> None:
+    """Keep for the status and the alert whether the engine has the record now."""
+    view = configured_view()
+    if view is None:
+        return
+    for connector in release.connectors & view.unrecorded.keys():
+        if failure is None:
+            del view.unrecorded[connector]
+        else:
+            view.unrecorded[connector] = failure
+    publish_fleet_faults(fleet_faults())
+
+
+async def _compare_with_record(gate: ReleaseGate, recorder: Any, release: Any) -> None:
+    """Take a connector out when the engine holds another digest for its release."""
+    evidence = release.evidence
+    try:
+        digests = await gate.pins.pinned_digests(
+            evidence.distribution, evidence.version
+        )
+    except Exception:  # what can not be read is no record; it stays pending
+        logger.warning("the record of %s is not readable", release.node, exc_info=True)
+        return
+    if not digests:
+        return
+    recorder.forget(release)
+    _note_record(release)
+    if evidence.pin not in digests:
+        for connector in sorted(release.connectors):
+            await release_refused(connector, "RELEASE_DIGEST_MISMATCH")
 
 
 async def _checked(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str, Any]:
@@ -152,7 +221,7 @@ async def _checked(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str
 
 def note_check(server: str, took_s: float, refusal: str = "") -> None:
     """Keep for the status how the check of a release ended and how long it took."""
-    view = _configured_view()
+    view = configured_view()
     if view is not None:
         view.proof_notes[server] = {
             "took_ms": round(took_s * 1000),
@@ -164,7 +233,7 @@ def note_check(server: str, took_s: float, refusal: str = "") -> None:
 
 def release_proofs() -> dict[str, dict[str, Any]]:
     """Each connector of the fleet file: its release is proven, or why it is not."""
-    view = _configured_view()
+    view = configured_view()
     if view is None:
         return {}
     connectors = [name for name, item in view.configured.items() if _connects(item)]
@@ -175,13 +244,21 @@ def _connects(item: Any) -> bool:
     return item.kind == ServerClass.CONNECTOR.value
 
 
+def _proven_row(
+    view: ConfiguredView, name: str, note: dict[str, Any]
+) -> dict[str, Any]:
+    note.pop("reason", None)
+    if name in view.unrecorded:
+        note["record"] = "pending"
+    return {"state": "proven", **note}
+
+
 def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     """``proven``, ``failed``, ``was_proven`` or ``unproven``, with the last check."""
     note = dict(view.proof_notes.get(name, {}))
     failed = view.failed(name)
     if view.proven_evidence(name):
-        note.pop("reason", None)
-        return {"state": "proven", **note}
+        return _proven_row(view, name, note)
     if failed:
         return {"state": "failed", **note, "reason": failed}
     # Every start proves again: before the first check nothing is lost.
@@ -192,7 +269,7 @@ def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
 
 def keep_proof(server: str, evidence: str) -> None:
     """Keep the proof of a release that an onboarding pass has verified."""
-    view = _configured_view()
+    view = configured_view()
     registration = view.get(server) if view is not None else None
     if view is not None and registration is not None and evidence:
         view.keep_proof(registration, evidence)
@@ -207,7 +284,7 @@ async def _still_serves(server: str, session: Any, known: str) -> bool:
 
 async def drop_changed_proof(server: str, session: Any) -> bool:
     """Drop the proof of a server that now serves another release; whether it did."""
-    view = _configured_view()
+    view = configured_view()
     known = view.proven_evidence(server) if view is not None else ""
     if view is None or not known or await _still_serves(server, session, known):
         return False
@@ -221,7 +298,7 @@ async def release_refused(server: str, reason: str, took_s: float = 0.0) -> None
 
     A proof that can not be made yet is no failure: the connector stays served.
     """
-    view = _configured_view()
+    view = configured_view()
     registration = view.get(server) if view is not None else None
     if view is None or registration is None:
         return
@@ -235,13 +312,13 @@ async def release_refused(server: str, reason: str, took_s: float = 0.0) -> None
 
 def failed_proof(server: str) -> str:
     """The reason when the connector was taken out; empty for every other server."""
-    view = _configured_view()
+    view = configured_view()
     return view.failed(server) if view is not None else ""
 
 
 def release_fields(server: str) -> dict[str, Any]:
     """The mark of one connector for its row in the list."""
-    view = _configured_view()
+    view = configured_view()
     named = view.configured.get(server) if view is not None else None
     if view is None or named is None or not _connects(named):
         return {}
@@ -250,13 +327,24 @@ def release_fields(server: str) -> dict[str, Any]:
     return {"release": row["state"], **{k: v for k, v in row.items() if k in shown}}
 
 
+def _in_state(state: str) -> list[str]:
+    return [name for name, row in release_proofs().items() if row["state"] == state]
+
+
+def _unrecorded() -> list[str]:
+    """The proven connectors whose record the engine has refused so far."""
+    view = configured_view()
+    late = view.unrecorded if view is not None else {}
+    return sorted(name for name, why in late.items() if why)
+
+
 def fleet_faults() -> dict[str, str]:
     """What an operator is alerted to: the registry's faults, a failed proof and a
     proof that a connector had before and has no more."""
-    states = {name: row["state"] for name, row in release_proofs().items()}
     named = {
-        "release_failed": [name for name, state in states.items() if state == "failed"],
-        "release_lost": [name for name, state in states.items() if state == _LOST],
+        "release_failed": _in_state("failed"),
+        "release_lost": _in_state(_LOST),
+        "release_unrecorded": _unrecorded(),
     }
     lost = {source: ", ".join(names) for source, names in named.items() if names}
     return registry_faults() | lost
@@ -283,7 +371,7 @@ def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
     The engine holds the rows of a connector with a pack, so a probe keeps none. Without
     this a stricter new declaration would not be seen (ARBORA-FLEET-R101.27).
     """
-    view = _configured_view()
+    view = configured_view()
     if view is None or info.get("error") or not is_configured(server):
         return
     if not is_proven(server, info):
@@ -297,7 +385,7 @@ def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
 
 def live_effect(server: str, tool: str) -> str:
     """The effect the server declares now; one that it does not say is undeclared."""
-    view = _configured_view()
+    view = configured_view()
     known = view.live_effects.get(server, {}) if view is not None else {}
     return known.get(tool, "destructive")
 
@@ -316,7 +404,7 @@ def unproven(
     said, override = _own_effect(item.annotations), None
     if item.kind == "tool":
         own = _effect(said)
-        effect = max(own, live, known, key=_EFFECTS.index)
+        effect = max(own, live, known, key=EFFECTS.index)
         # Without an override a tool with a confirm argument is still planned.
         override = None if effect == own else effect
         details["attended_only"] = effect in _ASKS
@@ -347,9 +435,14 @@ def pack_effects(
     return found
 
 
+def tool_effect(item: CatalogItem) -> str:
+    """The effect of one tool as the catalog states it."""
+    return _effect(item.annotations, item.effect_override)
+
+
 def recorded_effects() -> PackEffects:
     """The effects that the connectors' records keep; they are read at every start."""
-    view = _configured_view()
+    view = configured_view()
     records = view.snapshot() if view is not None else ()
     return {r.name: r.effects for r in records if r.has_pack}
 
@@ -364,13 +457,13 @@ def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:
     """The item with the stricter of its declared and its recorded effect."""
     own = _effect(item.annotations, item.effect_override)
     known = known_effect(effects, item.server or "", item.name)
-    effect = max(own, known, key=_EFFECTS.index)
+    effect = max(own, known, key=EFFECTS.index)
     return item if effect == own else replace(item, effect_override=effect)
 
 
 def note_catalog(effects: PackEffects, marked: Iterable[CatalogItem]) -> None:
     """Keep what a path without a catalog has to know about the unproven connectors."""
-    view = _configured_view()
+    view = configured_view()
     if view is None:
         return
     unasked: dict[str, set[str]] = {}
@@ -382,7 +475,7 @@ def note_catalog(effects: PackEffects, marked: Iterable[CatalogItem]) -> None:
 
 def asks_until_proven(server: str, tool: str) -> bool:
     """Whether a call of this tool asks a person because its release is unproven."""
-    view = _configured_view()
+    view = configured_view()
     if view is None or not is_configured(server) or view.proven_evidence(server):
         return False
     return tool not in view.unasked.get(server, ())

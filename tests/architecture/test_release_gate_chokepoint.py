@@ -221,13 +221,19 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
         "initialize",
         "_admit_release",
     )
-    # Onboarding admits the release before it reads or imports a pack.
-    for later in ("capture", "_import_pack"):
-        order(
-            "arbora.fleet.onboarding.FleetOnboarding._onboard_pass",
-            "_admit_release",
-            later,
-        )
+    # Onboarding admits the release before it reads a pack, and only a read pack is
+    # imported. A release that is proven already is compared in the capture's session.
+    order(
+        "arbora.fleet.onboarding.FleetOnboarding._captured",
+        "proven_evidence",
+        "capture",
+    )
+    order("arbora.fleet.onboarding.FleetOnboarding._prepared", "_captured", "Prepared")
+    order(
+        "arbora.fleet.onboarding_capture.capture_server_pack",
+        "_require_release",
+        "build_content_pack",
+    )
     # Fleet tool calls admit before the tool call.
     order("arbora.fleet_tool_call._gated_call", "admit_connection", "call_tool")
 
@@ -236,7 +242,7 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
 def test_pack_capture_is_reached_only_from_the_gated_onboarding_pass() -> None:
     """The captures read a connector's surface; only the gated pass may call them."""
     allowed = {
-        "arbora.fleet.onboarding.FleetOnboarding._onboard_pass",
+        "arbora.fleet.onboarding.FleetOnboarding._captured",
         "arbora.fleet.onboarding.FleetOnboarding._admit_release",
         "arbora.fleet.onboarding_capture.capture_server_pack",
         "arbora.fleet.onboarding_capture.open_release_session",

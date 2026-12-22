@@ -12,7 +12,15 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+)
+from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -156,13 +164,22 @@ class ConfiguredView(ServerRegistryView):
         self._failed: dict[str, tuple[tuple[Any, ...], str]] = {}
         #: Takes a server out of the running catalog; bound by the start of the fleet.
         self.leave: Callable[[str], Awaitable[Any]] | None = None
+        #: Called when a proof is dropped, so that nobody is served an older catalog.
+        self.proof_dropped: Callable[[], None] = lambda: None
         #: The effects in the pack of each connector that the engine holds or its record
         #: names. Only a proven release gets there.
         self.pack_effects: Mapping[str, Mapping[str, str]] = {}
-        #: The effects each unproven connector declares now, by tool.
+        #: The connectors whose pack is through all its steps since this start, and the
+        #: effects of the pack before for one that is being replaced.
+        self.settled: set[str] = set()
+        self.held_effects: dict[str, Mapping[str, str]] = {}
+        #: The effects each connector declared before its proof, by tool.
         self.live_effects: dict[str, dict[str, str]] = {}
         #: The tools of each unproven connector that run without a question.
         self.unasked: Mapping[str, frozenset[str]] = {}
+        #: The proven connectors whose release the engine is still to record, each with
+        #: the reason why the last try failed.
+        self.unrecorded: dict[str, str] = {}
         #: The definitions an outside server had when this process first saw them.
         self.first_seen: dict[str, dict[str, str]] = {}
         super().replace(_switched_off(self.configured.values()))
@@ -225,12 +242,12 @@ class ConfiguredView(ServerRegistryView):
 
     def keep_proof(self, registration: ServerRegistration, evidence: str) -> None:
         self._proofs[registration.name] = (registration.endpoint_fields(), evidence)
-        self.live_effects.pop(registration.name, None)
         self.proof_mark = object()
 
     def drop_proof(self, name: str) -> None:
         self._proofs.pop(name, None)
         self.proof_mark = object()
+        self.proof_dropped()
 
     def take_out(self, registration: ServerRegistration, reason: str) -> None:
         """Switch a connector off whose proof failed, until a person enables it."""
@@ -473,13 +490,12 @@ class ConfiguredRegistry(ServerRegistry):
         """Write one record; a failure keeps no other from its own, and is retried."""
         try:
             self._swap(current, seen, action)
+            self._view.put_seen(seen)  # stored, so the next write starts from it
             self._event(action, seen, action)
         except Exception:  # each record on its own
             logger.warning(
                 "%s: %s is not recorded", current.name, action, exc_info=True
             )
-        else:
-            self._view.put_seen(seen)
 
     def _props(self, registration: ServerRegistration, actor: str) -> dict[str, Any]:
         """The record; it says when the fleet file names the server."""
@@ -503,9 +519,19 @@ class ConfiguredRegistry(ServerRegistry):
         self, name: str, desired: Desired, *, actor: str
     ) -> ServerRegistration:
         """Record a person's decision; ``remove`` also ends the note of an old entry."""
-        if desired == "removed":
-            self._view.gone -= {name}
-        return super().set_desired(name, desired, actor=actor)
+        with self._note_ends(name, desired):
+            return super().set_desired(name, desired, actor=actor)
+
+    @contextmanager
+    def _note_ends(self, name: str, desired: Desired) -> Iterator[None]:
+        """End the note of a server that left the file, unless its record can not be written."""
+        ends = self._view.gone & {"removed": {name}}.get(desired, set())
+        self._view.gone -= ends
+        try:
+            yield
+        except Exception:
+            self._view.gone |= ends
+            raise
 
     def update(
         self, name: str, changes: Mapping[str, Any], *, actor: str

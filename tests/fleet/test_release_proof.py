@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from scion_sdk.manifest.release_digest import read_release_evidence
 from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.access import shipped_publications
@@ -33,6 +34,11 @@ from arbora.fleet.configured_fleet import (
 )
 from arbora.fleet.gateway_ops import annotation_effect
 from arbora.fleet.release_gate import ReleaseGate, admit_connection
+from arbora.fleet.release_record import (
+    CheckedRelease,
+    ReleaseRecorder,
+    ReleaseRecordRefused,
+)
 from arbora.fleet.server_class import (
     INSTRUCTIONS_KEY,
     ServerClassConflict,
@@ -109,6 +115,11 @@ class _Recorder:
         self.calls += 1
         self.pins.setdefault(served.distribution, set()).add(served.pin)
         return {"state": "recorded"}
+
+    async def check(self, served: Any, _connector: str) -> frozenset[str]:
+        self.calls += 1
+        self.pins.setdefault(served.distribution, set()).add(served.pin)
+        return frozenset({served.pin})
 
     async def pinned_digests(self, distribution: str, _version: str) -> Any:
         return frozenset(self.pins.get(distribution, ()))
@@ -191,6 +202,13 @@ class _Broken(FakeEngine):
         return super().query_cypher(query, params)
 
 
+def _wait_for_first_answers(start: Any) -> None:
+    view = registry_view()
+    assert isinstance(view, ConfiguredView)
+    for name in view.configured:
+        asyncio.run(asyncio.wait_for(start.first_answer(name), 10))
+
+
 def _start(engine: Any, mux: _Mux, monkeypatch: Any) -> None:
     from arbora.fleet import release_gate
     from arbora.fleet.server_admin import install_server_admin
@@ -203,7 +221,7 @@ def _start(engine: Any, mux: _Mux, monkeypatch: Any) -> None:
         mux, engine, session, action_policies=None
     )
     try:
-        assert start.asked.wait(10)
+        _wait_for_first_answers(start)
     finally:
         start.stop()
         install_server_admin(None)
@@ -388,6 +406,9 @@ class _Unanswered(_Recorder):
     async def record(self, served: Any, _send: Any, _index: Any) -> dict[str, Any]:
         return {"state": "not_recorded", "code": "RELEASE_INDEX_UNAVAILABLE"}
 
+    async def check(self, _served: Any, _connector: str) -> frozenset[str]:
+        return frozenset()
+
 
 class _Otherwise(_Recorder):
     """The release is recorded with another content than the server names."""
@@ -395,6 +416,124 @@ class _Otherwise(_Recorder):
     async def record(self, served: Any, _send: Any, _index: Any) -> dict[str, Any]:
         self.pins[served.distribution] = {f"content-sha256:{'c' * 64}"}
         return {"state": "recorded"}
+
+    async def check(self, _served: Any, _connector: str) -> frozenset[str]:
+        return frozenset({f"content-sha256:{'c' * 64}"})
+
+
+def _or_raise(answer: Any) -> Any:
+    if isinstance(answer, Exception):
+        raise answer
+    return answer
+
+
+class _Engine:
+    """What the engine records, and what it answers to the write of a release."""
+
+    def __init__(self) -> None:
+        self.digests: frozenset[str] | Exception = frozenset()
+        self.refuses = False
+        self.sent: list[str] = []
+
+    async def send(self, request: dict[str, Any]) -> None:
+        self.sent.append(request["repo"])
+        if self.refuses:
+            raise ReleaseRecordRefused("RELEASE_CONFLICT")
+
+    async def index(self, _source: Any) -> None:
+        self.sent.append("commit")
+
+    async def pinned_digests(self, _distribution: str, _version: str) -> Any:
+        return _or_raise(self.digests)
+
+
+def _late_gate(engine: _Engine, evidence: str) -> Any:
+    """A gate whose package index publishes exactly this evidence."""
+    recorder = ReleaseRecorder()
+    served = read_release_evidence(evidence)
+    request = {"repo": served.distribution, "artifact_digests": [served.pin]}
+    source: Any = object()
+
+    async def published(_self: Any, _served: Any) -> CheckedRelease:
+        return CheckedRelease(served, source, request)
+
+    recorder.__class__ = type(
+        "_Published", (ReleaseRecorder,), {"__slots__": (), "_published": published}
+    )
+    return ReleaseGate(recorder, engine.send, engine.index, engine)  # type: ignore[arg-type]
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.4")
+async def test_a_checked_release_is_recorded_after_the_connector_is_proven(
+    tmp_path,
+) -> None:
+    _view(tmp_path, one=ONE).replace(())
+    engine = _Engine()
+    gate = _late_gate(engine, _evidence())
+    report = await release_proof.prove(gate, "one", _evidence())
+    assert report["state"] == "published" and engine.sent == []
+    row = release_proof.release_proofs()["one"]
+    assert (row["state"], row["record"]) == ("proven", "pending")
+    assert release_proof.fleet_faults() == {}
+
+    engine.refuses = True  # and the engine has no record: it stays pending
+    await release_proof.record_proven(gate)
+    assert release_proof.fleet_faults() == {"release_unrecorded": "one"}
+    engine.digests = ConnectionError("engine")  # an unreadable record says nothing
+    await release_proof.record_proven(gate)
+    assert gate.recorder.pending and policy_for("one").callable
+
+    engine.refuses = False
+    await release_proof.record_proven(gate)
+    assert engine.sent[-2:] == ["commit", "one-mcp"] and not gate.recorder.pending
+    assert "record" not in release_proof.release_proofs()["one"]
+    assert release_proof.fleet_faults() == {}
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.4")
+async def test_a_record_that_was_pending_proves_no_release_that_came_later(
+    tmp_path,
+) -> None:
+    """The server changes while the record waits: the record is no proof for it."""
+    _view(tmp_path, one=ONE).replace(())
+    engine = _Engine()
+    gate = _late_gate(engine, _evidence())
+    await release_proof.prove(gate, "one", _evidence())
+    changed = _Session(_evidence("b"))
+    assert await release_proof.drop_changed_proof("one", changed)
+    await release_proof.record_proven(gate)
+    assert engine.sent == ["commit", "one-mcp"]  # what the package index published
+    engine.digests = frozenset({read_release_evidence(_evidence()).pin})
+    assert release_proof.release_proofs()["one"]["state"] != "proven"
+    with pytest.raises(ReleaseVerificationError) as refused:
+        await release_proof.prove(gate, "one", changed.evidence)
+    assert refused.value.code == "RELEASE_DIGEST_MISMATCH"
+    assert release_proof.release_proofs()["one"]["state"] != "proven"
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.4")
+async def test_another_record_in_the_engine_takes_the_connector_out(tmp_path) -> None:
+    view = _view(tmp_path, one=ONE)
+    _registry(FakeEngine(), view).load()
+    engine = _Engine()
+    gate = _late_gate(engine, _evidence())
+    await release_proof.prove(gate, "one", _evidence())
+    engine.refuses, engine.digests = True, frozenset({f"content-sha256:{'c' * 64}"})
+    await release_proof.record_proven(gate)
+    assert not policy_for("one").callable and not gate.recorder.pending
+    assert release_proof.release_proofs()["one"]["reason"] == "RELEASE_DIGEST_MISMATCH"
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.4")
+async def test_a_record_that_can_not_be_read_is_not_a_missing_one(tmp_path) -> None:
+    _view(tmp_path, one=ONE).replace(())
+    engine = _Engine()
+    engine.digests = ReleaseRecordRefused("RELEASE_RECORD_UNREADABLE")
+    gate = _late_gate(engine, _evidence())
+    with pytest.raises(ReleaseVerificationError) as refused:
+        await release_proof.prove(gate, "one", _evidence())
+    assert refused.value.code == "RELEASE_PIN_UNAVAILABLE"
+    assert not gate.recorder.pending
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
@@ -599,8 +738,11 @@ async def test_an_unproven_pack_is_neither_captured_nor_imported(tmp_path) -> No
     onboarding = SimpleNamespace(_admit_release=unproven, capture=capture, surfaces={})
     onboarding._pack_waits = partial(FleetOnboarding._pack_waits, onboarding)
     endpoint = FleetEndpoint(name="one", url=ONE)
-    changed = await FleetOnboarding._onboard_pass(onboarding, endpoint, auth=None)
-    assert changed is False
+    onboarding._captured = partial(FleetOnboarding._captured, onboarding)
+    prepared = await FleetOnboarding._prepared(
+        onboarding, endpoint, auth=None, trigger=None
+    )
+    assert prepared is None
     assert onboarding.surfaces["one"]["onboarding_state"] == "release_unproven"
 
 
