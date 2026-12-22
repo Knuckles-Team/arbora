@@ -31,6 +31,11 @@ This version does not review agent replies. A reply over `message/stream`, and a
 that is read after `blocking: false`, is returned without a review. Over A2A, only
 the caller that started a run can read its reply.
 
+A message whose metadata limits its run, with `role_instance_id`,
+`assistant_profile_ref`, `tool_allowlist`, `scope_ceiling` or `delegated_grants`, is
+refused with code `-32004` and reason `RUN_LIMIT_NOT_ENFORCED`; `data.field` names the
+field. An empty value counts too. This version holds no run to these limits.
+
 `message/send` requires an `Idempotency-Key` header on the native A2A route and
 an `idempotency_key` argument on MCP/REST. Reusing a key with the same normalized
 request returns the same task. Reusing it with a different request is a conflict.

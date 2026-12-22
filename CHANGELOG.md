@@ -24,6 +24,7 @@
 
 ### Known limits
 
+- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.
 

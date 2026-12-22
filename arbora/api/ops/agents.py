@@ -23,6 +23,7 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED, named_run_limit
 
 
 class AgentRunParams(Params):
@@ -135,6 +136,22 @@ async def admit_workflow(context: Any, message: Mapping[str, Any]) -> Mapping[st
     await engine_send(context, "WorkflowRegistry", {"op": "read", "identity": wire})
     host.engine()
     return {**message, "metadata": {**metadata, "workflow_identity": wire}}
+
+
+def _refuse_run_limits(params: Mapping[str, Any]) -> None:
+    """Refuse a run with a limit before anything is read or created for it.
+
+    Nothing holds a run to these fields yet, and an ignored limit would give the run more
+    than its caller asked for (ARBORA-A2A-R034).
+    """
+    metadata = params["message"].get("metadata")
+    field = named_run_limit(metadata) if isinstance(metadata, Mapping) else None
+    if field is None and params.get("assistant_profile_ref") is not None:
+        field = "assistant_profile_ref"
+    if field is not None:
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        raise OperationRefused(RUN_LIMIT_NOT_ENFORCED, {"field": field})
 
 
 async def _with_role_profile(context: Any, message: Mapping[str, Any]) -> Any:
@@ -389,6 +406,7 @@ async def handle_agent(
                 raise ValueError("Idempotency-Key is required")
             from arbora.modality.models import ModalityRefused
 
+            _refuse_run_limits(params)
             message = await _with_role_profile(context, params["message"])
             message = await admit_workflow(context, message)
             await _attest_run(context, params, message)

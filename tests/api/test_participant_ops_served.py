@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
-from arbora.api.ops import participants
+from arbora.api.ops import agents, participants
 from tests.api._knowledge_support import NO_OP, caller_context
 from tests.test_served_operation_api import _call, _value, served  # noqa: F401
 
@@ -392,6 +392,19 @@ def test_participant_memory_journey(
     )
     assert saved.status_code == 200, saved.text
     assert engine.profiles["p1"]["tenant"] == "tenant:one"
+    # A run with the saved profile is refused: nothing holds a run to it yet.
+    limited = _call(
+        app,
+        "agents.run",
+        {"message": {"parts": []}, "assistant_profile_ref": "p1"},
+        **{"Idempotency-Key": "run-0"},
+    )
+    assert limited.status_code == 501, limited.text
+    assert limited.json()["error"]["code"] == "RUN_LIMIT_NOT_ENFORCED"
+    assert limited.json()["error"]["details"]["field"] == "assistant_profile_ref"
+    assert runs.messages == []
+    # Behind the refusal lies the admission of a run whose limits are held.
+    monkeypatch.setattr(agents, "_refuse_run_limits", lambda _params: None)
     # The run carries the saved profile, over HTTP and then over MCP.
     ran = _call(
         app,

@@ -36,6 +36,8 @@ from arbora.api.domain.a2a.parts import (
     admit_image_capability,
     check_inline_threshold,
 )
+from arbora.core.a2a_errors import A2ARunLimitNotEnforced
+from arbora.core.run_limit_fields import named_run_limit
 from arbora.core.settings import RuntimeConfig
 
 from .admission import (
@@ -112,6 +114,13 @@ def _delegation_skill(answers_send: bool) -> A2ASkill:
     )
 
 
+def _refuse_run_limit(message: A2AMessage) -> None:
+    """Refuse a message that limits its run: nothing holds the limit yet."""
+    field = named_run_limit(message.metadata)
+    if field is not None:
+        raise A2ARunLimitNotEnforced(field)
+
+
 @dataclass(frozen=True)
 class A2AService:
     authority: A2ATaskAuthority
@@ -179,6 +188,7 @@ class A2AService:
             else A2AMessage.model_validate(message)
         )
         reject_client_authority(parsed)
+        _refuse_run_limit(parsed)
         calls = tool_task_calls(parsed)
         if calls:
             return await admit_tool_task(

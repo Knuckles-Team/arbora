@@ -325,6 +325,13 @@ async def test_role_run_refuses_missing_profile_and_narrows_tools(
             "metadata": {"role_instance_id": "role:one", **extra},
         }
 
+    with pytest.raises(OperationRefused) as limited:
+        await agents.handle_agent(ctx(), {"message": message()}, run)
+    assert limited.value.code == "RUN_LIMIT_NOT_ENFORCED"
+    assert limited.value.details == {"field": "role_instance_id"}
+    assert not a2a.messages
+    # Behind the refusal lies the admission of a run whose limits are held.
+    monkeypatch.setattr(agents, "_refuse_run_limits", lambda _params: None)
     with pytest.raises(OperationRefused) as unset:
         await agents.handle_agent(ctx(), {"message": message()}, run)
     assert unset.value.code == "PROFILE_UNSET" and not a2a.messages

@@ -172,3 +172,28 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Out of scope: the stall rule and thresholds (MEDULLA-DECISION-ENGINE-R133.9), collecting facts (ARBORA-A2A-R027.1) and any stop of a run on a verdict alone.
   - Accept: `uv run pytest tests/a2a/test_run_stall.py`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9009 [US1] ARBORA-A2A-R034 Enforce the limits of a run.
+  - Files: `arbora/a2a/authority.py`, `arbora/api/ops/agents.py`, `arbora/api/invoke/steps.py`, new: `tests/integration/test_run_limits.py`.
+  - Outcome: The test must use a real engine and a recording model, and try one call inside and one outside for each limit and each way in.
+  - Refusal triggers: RUN_LIMIT_EXCEEDED.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_each_limit_holds_for_each_way_in -q`.
+- [ ] T9010 [US1] ARBORA-A2A-R034.1 Keep the limits in the run record.
+  - Files: `arbora/a2a/authority.py`, `arbora/api/ops/agents.py`, `arbora/api/invoke/steps.py`, new: `tests/integration/test_run_limits.py`.
+  - Outcome: The test must restart arbora between two calls of one run and send a follow-up that asks for more.
+  - Refusal triggers: RUN_LIMIT_EXCEEDED.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_the_limits_hold_after_a_restart_and_in_a_follow_up -q`.
+- [ ] T9011 [US1] ARBORA-A2A-R034.2 Resolve the names of a limit at the admission.
+  - Files: `arbora/a2a/authority.py`, `arbora/api/ops/agents.py`, `arbora/api/invoke/steps.py`, new: `tests/integration/test_run_limits.py`.
+  - Outcome: The test must name one tool in each allowed way and see one and the same id.
+  - Refusal triggers: RUN_LIMIT_NAME_UNKNOWN.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_an_empty_list_allows_nothing_and_an_unknown_name_is_refused -q`.
+- [ ] T9012 [US1] ARBORA-A2A-R034.3 Give the run the instructions of its role or profile.
+  - Files: `arbora/a2a/authority.py`, `arbora/api/ops/agents.py`, `arbora/api/invoke/steps.py`, new: `tests/integration/test_run_limits.py`.
+  - Outcome: The test must read the request that the recording model got, and change the profile between two calls.
+  - Refusal triggers: ACCESS_DENIED.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_a_profile_run_uses_the_instructions_of_its_version -q`.
+- [ ] T9013 [US1] ARBORA-A2A-R034.4 Bring the agent files back.
+  - Files: `arbora/a2a/authority.py`, `arbora/api/ops/agents.py`, `arbora/api/invoke/steps.py`, new: `tests/integration/test_run_limits.py`.
+  - Outcome: The test must build the bundle and send each generated call through the real door.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_each_generated_agent_call_is_accepted -q`.

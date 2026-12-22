@@ -205,6 +205,7 @@ class ArboraErrorCode(StrEnum):
     PROVISION_GRANT_DENIED = "PROVISION_GRANT_DENIED"
     REUSE_COMPONENT_MUTATION = "REUSE_COMPONENT_MUTATION"
     REUSE_UNREACHABLE = "REUSE_UNREACHABLE"
+    RUN_LIMIT_NOT_ENFORCED = "RUN_LIMIT_NOT_ENFORCED"
     SCOPE_DENIED = "SCOPE_DENIED"
     SCOPE_MISSING = "SCOPE_MISSING"
     SECRET_INLINE_REFUSED = (
@@ -444,6 +445,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PROVISION_GRANT_DENIED: 403,
         ArboraErrorCode.REUSE_COMPONENT_MUTATION: 409,
         ArboraErrorCode.REUSE_UNREACHABLE: 503,
+        ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: 501,
         ArboraErrorCode.SCOPE_DENIED: 403,
         ArboraErrorCode.SCOPE_MISSING: 403,
         ArboraErrorCode.SECRET_INLINE_REFUSED: 422,
@@ -989,6 +991,7 @@ _DETAIL_PROJECTORS: Mapping[
     {
         ArboraErrorCode.INDETERMINATE: _indeterminate_details,
         ArboraErrorCode.INVALID_ARGUMENT: _argument_details,
+        ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: _argument_details,
         ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
@@ -1302,6 +1305,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PROVISION_GRANT_DENIED: -32003,
         ArboraErrorCode.REUSE_COMPONENT_MUTATION: -32009,
         ArboraErrorCode.REUSE_UNREACHABLE: -32050,
+        ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: -32004,
         ArboraErrorCode.SCOPE_DENIED: -32003,
         ArboraErrorCode.SCOPE_MISSING: -32003,
         ArboraErrorCode.SECRET_INLINE_REFUSED: -32602,
