@@ -661,3 +661,32 @@ def test_generation_never_replaces_a_configuration(tmp_path):
         write_config("tiny", target)
 
     assert target.read_text() == "{}"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.3")
+def test_generation_leaves_a_dangling_link_alone(tmp_path):
+    target = tmp_path / "config.json"
+    target.symlink_to(tmp_path / "elsewhere.json")
+
+    with pytest.raises(ValueError, match="not overwritten"):
+        write_config("tiny", target)
+
+    assert target.is_symlink()
+    assert not list(tmp_path.glob("*.new"))
+    assert not (tmp_path / "elsewhere.json").exists()
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.3")
+def test_the_served_action_returns_the_document_and_writes_nothing(
+    tmp_path, monkeypatch
+):
+    from arbora.mcp_server.backing.tools.analysis_tools import (
+        _configure_action_generate_config,
+    )
+
+    monkeypatch.setenv("ARBORA_CONFIG_DIR", str(tmp_path))
+
+    answer = _configure_action_generate_config("generate_config", "tiny", "")
+
+    assert json.loads(answer)["ARBORA_AUTH_MODE"] == "none"
+    assert not (tmp_path / "config.json").exists()

@@ -500,12 +500,21 @@ class ConfigExistsError(ValueError):
     """A configuration is already there; generation never replaces one."""
 
 
-def _require_absent(path: Path) -> None:
-    if path.exists():
+def _write_new(path: Path, document: dict[str, Any]) -> None:
+    """Create ``path`` holding ``document``; a file or link already there stays."""
+    from arbora.core.settings import write_private_mapping
+
+    staged = path.with_name(f"{path.name}.{os.getpid()}.new")
+    write_private_mapping(staged, document)
+    try:
+        os.link(staged, path)
+    except FileExistsError as exc:
         raise ConfigExistsError(
             f"{path} already exists and is not overwritten. Move it away, or name "
             "another file with --out."
-        )
+        ) from exc
+    finally:
+        staged.unlink()
 
 
 def write_config(
@@ -517,11 +526,8 @@ def write_config(
     ``path`` defaults to the XDG config location meristem loads at startup.
     """
     out = Path(path) if path else _default_config_path()
-    _require_absent(out)
     cfg = generate_config(profile)
-    from arbora.core.settings import write_private_mapping
-
-    write_private_mapping(out, dict(sorted(cfg.items())))
+    _write_new(out, dict(sorted(cfg.items())))
     return {
         "status": "success",
         "profile": profile,
