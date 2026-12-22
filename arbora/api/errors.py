@@ -534,14 +534,11 @@ class EngineRefusal(Exception):
     source: str = field(default="engine", init=False)
 
 
-def _engine_error(code: str) -> tuple[int, bool]:
+def _engine_error(code: str) -> tuple[int, bool] | None:
+    """The status and repeatability of an engine code, or None for an unknown one."""
     from arbora.api.engine_errors import ENGINE_ERRORS
-    from arbora.api.registry.eg_binding import EgContractError
 
-    try:
-        return ENGINE_ERRORS[code]
-    except KeyError as exc:
-        raise EgContractError("unknown engine error code") from exc
+    return ENGINE_ERRORS.get(code)
 
 
 @dataclass(slots=True)
@@ -1087,7 +1084,7 @@ def _classify_fleet_refusal(
 
 
 def _unmapped_code(code: str) -> tuple[str, str, int, bool, dict[str, Any]]:
-    """A code outside the closed enum is a typed ``INTERNAL``, never an untyped 500.
+    """A code without a mapping is a typed ``INTERNAL``, never an untyped 500.
 
     The unmapped code rides in ``details`` (bounded, code-shaped only) so the
     caller and the operator can see which refusal lacks a wire mapping.
@@ -1095,6 +1092,9 @@ def _unmapped_code(code: str) -> tuple[str, str, int, bool, dict[str, Any]]:
     details: dict[str, Any] = {}
     if isinstance(code, str) and _FLEET_CODE.fullmatch(code) is not None:
         details["unmapped_code"] = code
+    _logger.warning(
+        "refusal code %s has no wire mapping", details.get("unmapped_code", "(no code)")
+    )
     return (
         ArboraErrorCode.INTERNAL.value,
         "arbora",
@@ -1133,14 +1133,22 @@ def _classify_open_code(
     return _classify_arbora_code(code, details)
 
 
+def _classify_engine_error(
+    error: OpErrorLike,
+) -> tuple[str, str, int, bool, dict[str, Any]]:
+    mapped = _engine_error(error.code)
+    if mapped is None:
+        return _unmapped_code(error.code)
+    details = _engine_details(getattr(error, "details", None) or {})
+    return error.code, "engine", *mapped, details
+
+
 def _classify_op_error(
     error: OpErrorLike,
 ) -> tuple[str, str, int, bool, dict[str, Any]]:
     source = getattr(error, "source", "arbora")
     if source == "engine":
-        status, retryable = _engine_error(error.code)
-        details = _engine_details(getattr(error, "details", None) or {})
-        return error.code, "engine", status, retryable, details
+        return _classify_engine_error(error)
     if source == "fleet":
         return _classify_fleet_code(error.code, retryable=False, details=error.details)
     if source != "arbora":
@@ -1385,14 +1393,21 @@ def _arbora_rpc_pair(code: str) -> tuple[int, int]:
     return _RPC_CODES[typed], _ARBORA_STATUS[typed]
 
 
+def _engine_rpc_pair(code: str) -> tuple[int, int]:
+    """JSON-RPC and HTTP status of an engine code; an unknown one is ``INTERNAL``."""
+    mapped = _engine_error(code)
+    if mapped is None:
+        return _arbora_rpc_pair(ArboraErrorCode.INTERNAL)
+    return -32000, mapped[0]
+
+
 def a2a_error_status(
     code: ArboraErrorCode | str, *, source: str = "arbora"
 ) -> tuple[int, int]:
     """Return JSON-RPC and HTTP status without reclassifying engine codes."""
 
     if source == "engine":
-        status, _retryable = _engine_error(str(code))
-        return -32000, status
+        return _engine_rpc_pair(str(code))
     if source == "fleet":
         if _FLEET_CODE.fullmatch(str(code)) is None:
             raise ValueError("invalid fleet error code")

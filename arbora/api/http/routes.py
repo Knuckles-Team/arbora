@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from secrets import token_hex
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from arbora.api.registry import Invoke
@@ -136,6 +137,41 @@ async def _request_params(
     return params, value
 
 
+def answer_failures(app: FastAPI, *, digest: str) -> None:
+    """Answer every request of ``app`` that raises with the error envelope.
+
+    The framework sends this answer and then raises the cause again.
+    """
+
+    @app.exception_handler(Exception)
+    async def failed(request: Request, exc: Exception) -> JSONResponse:
+        return _unanswered(request, exc, digest=digest)
+
+
+def _unanswered(request: Request, exc: Exception, *, digest: str) -> JSONResponse:
+    """The envelope of a request whose answer could not be built.
+
+    An operation that is no read may have taken effect once it was invoked, so it
+    answers ``INDETERMINATE``. Everything else answers ``INTERNAL``. The log has the
+    cause under the same request ID.
+    """
+    from arbora.api.registry import Effect
+
+    op, request_id = getattr(request.state, "invoked", (None, ""))
+    request_id = request_id or token_hex(12)
+    op_id = getattr(op, "id", "api.request")
+    logging.getLogger(__name__).error(
+        "operation %s has no answer (%s)", op_id, request_id, exc_info=exc
+    )
+    read = op is None or getattr(op, "effect", None) is Effect.READ
+    return error_response(
+        "INTERNAL" if read else "INDETERMINATE",
+        digest=digest,
+        op=op_id,
+        request_id=request_id,
+    )
+
+
 def _invalid_header(value: str | None) -> bool:
     """A present idempotency or plan-ref header must be nonempty and bounded."""
 
@@ -202,6 +238,7 @@ def make_endpoint(
                 )
             except IdentityUnavailable:
                 return error_response("UNAVAILABLE", digest=digest, op=op.id)
+        request.state.invoked = (op, getattr(caller, "request_id", ""))
         with caller_session_scope(caller):
             outcome = await invoke(
                 op.id,

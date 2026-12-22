@@ -23,7 +23,7 @@ from .checkout import make_checkout_endpoint
 from .git_bridge import mount_git_bridge
 from .lineage import mount_lineage_route
 from .openapi import document
-from .routes import error_response, make_endpoint
+from .routes import answer_failures, error_response, make_endpoint
 from .scm_events import mount_scm_events_route
 from .sparql import mount_sparql_protocol
 
@@ -178,6 +178,8 @@ def create_api_application(
             status_code=422,
             headers={"Cache-Control": "no-store"},
         )
+
+    answer_failures(app, digest=registry.digest)
 
     async def visible_for(request: Request, caller: Any) -> tuple[Any, ...]:
         allowed: dict[str, bool] = {}
@@ -399,6 +401,7 @@ def create_run_compatibility_application(
 ) -> FastAPI:
     """Legacy run URLs use the exact registry/auth/invoke path, never a bypass."""
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    answer_failures(app, digest=services.registry.digest)
 
     def response(outcome: Any, op: Any, request_id: str) -> JSONResponse:
         if hasattr(outcome, "code") and outcome.code != "OK":
