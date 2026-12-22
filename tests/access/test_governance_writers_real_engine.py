@@ -89,7 +89,7 @@ class Host:
         process: GraphSession = _session().with_graph(TENANT_GRAPH)
         roles = tuple(PROCESS_IDENTITY_ROLES)
         #: The process holds exactly the roles that a deployment gives it.
-        self.process = replace(
+        self.process: Any = replace(
             process,
             actor=replace(process.actor, roles=roles),
             scopes=_resolve_authenticated_scopes(replace(process.actor, roles=roles)),

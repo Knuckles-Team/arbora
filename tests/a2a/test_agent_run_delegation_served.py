@@ -594,9 +594,10 @@ def test_a_second_try_reads_the_record_as_the_process_of_the_host(
     process = session(frozenset({"identity:delegate"}))
     host = replace(process, actor=replace(process.actor, actor_id="svc:host"))
 
-    async def unused_token() -> str:
+    async def unused() -> str:
         raise AssertionError("the read needs no sign-in token")
 
+    unused_token: Any = unused
     broker = IdentityBroker(
         unused_token,
         audience="arbora",
@@ -636,7 +637,9 @@ def test_a_delegation_that_does_not_fit_the_second_try_is_refused(
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.2.2")
-def test_a_delegation_that_can_not_be_read_is_refused() -> None:
+def test_a_delegation_that_can_not_be_read_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from arbora.core.a2a_errors import A2ADelegationUnavailable
 
     engine = _Engine(RECORDED)
@@ -644,7 +647,7 @@ def test_a_delegation_that_can_not_be_read_is_refused() -> None:
     async def unreadable(_delegation_id: str) -> dict[str, Any]:
         raise _Refusal("ACCESS_DENIED")
 
-    engine.read = unreadable  # type: ignore[method-assign]
+    monkeypatch.setattr(engine, "read", unreadable)
     with pytest.raises(A2ADelegationUnavailable):
         _second_try(engine, NEEDED)
 

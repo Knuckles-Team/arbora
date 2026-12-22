@@ -38,7 +38,7 @@ class Directory:
     def __init__(self) -> None:
         self.links = {("idp", "sub-ann"): "usr:ann", ("idp", "sub-bob"): "usr:bob"}
         self.providers = ["idp"]
-        self.users = [
+        self.users: list[dict[str, Any]] = [
             {"principal_id": f"usr:{n}", "username": n, "kind": "human"}
             | {"status": "active", "roles": ["user"]}
             for n in ("ann", "bob")
@@ -348,7 +348,7 @@ async def test_a_person_without_an_entry_cannot_be_compared() -> None:
     with pytest.raises(ApprovalRefusal, match="proposer_not_linked"):
         await case.record("sub-ann")
     # A verified service has no entry and is still not the person.
-    case.expected["proposer_kind"] = "service"
+    case.expected = {**case.lease["grant"], "proposer_kind": "service"}
     case.lease["grant"] = dict(case.expected)
     await case.approve()
     assert (await case.verify()).sole_approver is False

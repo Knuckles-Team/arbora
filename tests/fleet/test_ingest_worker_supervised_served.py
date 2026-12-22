@@ -77,10 +77,6 @@ def boot(monkeypatch: pytest.MonkeyPatch) -> Any:
     gateway = GatewayState()
 
     def start(endpoint: str | None) -> None:
-        if endpoint is None:
-            monkeypatch.delenv("GRAPH_SERVICE_ENDPOINTS", raising=False)
-        else:
-            monkeypatch.setenv("GRAPH_SERVICE_ENDPOINTS", endpoint)
         _onboarding_service.start_fleet_onboarding(
             gateway=gateway,
             engine=_engine(),
@@ -90,6 +86,7 @@ def boot(monkeypatch: pytest.MonkeyPatch) -> Any:
             declarations=Declarations(),
             action_policies=ActionPolicies(),
             served_url="",
+            engine_address=endpoint or "",
             spawn_worker=spawn,
         )
 

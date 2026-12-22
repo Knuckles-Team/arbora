@@ -8,16 +8,6 @@ tasks:
     op: capacity.adjust.apply
     params_match: {}
   budget: 4
-- id: capacity-ingest-shortfall
-  area: fleet
-  family: capacity.ingest_shortfall
-  prompt: 'Show which goals and purges the engine funds for the ingest shortfall. For example: how should
-    the paper ingest shortfall be funded.'
-  expect:
-    kind: op_call
-    op: capacity.ingest_shortfall.get
-    params_match: {}
-  budget: 3
 - id: capacity-lease
   area: fleet
   family: capacity.lease

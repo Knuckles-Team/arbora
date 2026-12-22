@@ -47,6 +47,7 @@ STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/harness_plugins/test_credential_machine.py",
     "tests/harness_plugins/test_install_state_machine.py",
     "tests/identity/test_client_registrar.py",
+    "tests/identity/test_first_approver.py",
     "tests/identity/test_identity_ports_boundary.py",
     "tests/identity/test_port_only_dependents.py",
     "tests/identity/test_tenant_resolution.py",

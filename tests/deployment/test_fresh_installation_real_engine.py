@@ -17,7 +17,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -139,7 +139,7 @@ class Fresh:
                     result = await client.call_tool(
                         tool, arguments, raise_on_error=False
                     )
-                    answers.append(json.loads(result.content[0].text))
+                    answers.append(cast(dict[str, Any], result.structured_content))
                 return answers
 
         return asyncio.run(ask())
@@ -164,7 +164,7 @@ def _read(key: str) -> dict[str, Any]:
 
 
 def test_a_fresh_installation_finds_writes_and_reads_over_http(fresh: Fresh) -> None:
-    found = fresh.http("graph.find", {"intent": "remember a note"})
+    found = fresh.http("retrieval.search", {"query": "remember a note"})
     assert found["ok"] is True, found
     fresh.http("memory.write", _entry("over-http"))
     assert "over-http" in json.dumps(

@@ -339,7 +339,7 @@ def test_a_deployment_covers_each_operation_that_writes_a_record() -> None:
         "order.proposal.confirm",
     }
     for op_id in writers:
-        op = get_registry().get(op_id)
+        op: Any = get_registry().get(op_id)
         assert op.executor_scopes == {PROCESS_SCOPE}, op_id
     assert {PROCESS_SCOPE, PROCESS_READ_SCOPE} <= set(PROCESS_IDENTITY_ROLES)
 
@@ -445,7 +445,7 @@ async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
     async def served_check(caller: Any, subject: str) -> bool:
         return await deny_subject_access(None, caller, subject)
 
-    caller = SimpleNamespace(tenant="acme", principal="ann")
+    caller: Any = SimpleNamespace(tenant="acme", principal="ann")
     for op in found.values():
         runtime = SimpleNamespace(
             service_scopes=frozenset(op.executor_scopes),

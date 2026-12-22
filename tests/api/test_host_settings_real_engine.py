@@ -76,7 +76,7 @@ def test_an_administrator_token_never_confirms_by_itself(
     """Each call asks for a person's console page; its plan serves no token."""
     before = stack["config_file"].read_text()
     asked = _refusal(stack, op_id, CALLS[op_id])
-    assert asked["code"] == "STEP_UP_REQUIRED", asked
+    assert asked["code"] == "STEP_UP_REQUIRED", f"{asked['details']}\n{stack['logs']()}"
     plan = {"Arbora-Plan-Ref": asked["details"]["plan_ref"]}
     refused = _refusal(stack, op_id, CALLS[op_id], **plan)
     assert refused["code"] == "PRINCIPAL_NOT_ALLOWED", refused

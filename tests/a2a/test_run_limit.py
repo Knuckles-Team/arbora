@@ -69,12 +69,14 @@ def test_the_refusal_names_the_limit_and_the_time_to_wait() -> None:
     answer = _application_error("1", A2ARunLimitReached(1_000, 87))
     assert answer.status_code == 429
     assert answer.headers["retry-after"] == "87"
-    error = json.loads(answer.body)["error"]
+    error = json.loads(bytes(answer.body))["error"]
     assert (error["code"], error["message"]) == (-32029, "RATE_LIMITED")
     assert error["data"] == {"limit_per_day": 1_000, "retry_after_seconds": 87}
 
 
-def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing() -> None:
+def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     recorded: list[str] = []
 
     class _Delegations:
@@ -95,8 +97,10 @@ def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing() -
         config=RuntimeConfig(),
     )
     authority.run_limit = RunLimit(per_person=1, per_service=1)
-    authority._admitted_item = (  # type: ignore[method-assign]
-        lambda _engine, _session, task_id: known.get(task_id)
+    monkeypatch.setattr(
+        authority,
+        "_admitted_item",
+        lambda _engine, _session, task_id: known.get(task_id),
     )
     session = SimpleNamespace(
         tenant="acme",
