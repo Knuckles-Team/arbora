@@ -29,6 +29,7 @@ from arbora.observability.boot_phases import process_age_s
 from arbora.observability.gateway_metrics import publish_fleet_faults
 
 __all__ = [
+    "EFFECT_ORDER",
     "EVIDENCE",
     "PackEffects",
     "asks_until_proven",
@@ -69,7 +70,7 @@ _EFFECT_HINTS = (
     "idempotent_hint",
 )
 #: The effects from the mildest to the strictest, and those that ask a person.
-_EFFECTS = ("read", "write", "destructive", "admin")
+EFFECT_ORDER = ("read", "write", "destructive", "admin")
 _ASKS = frozenset({"destructive", "admin"})
 #: The proof is there and does not fit; every other refusal is "not proven yet".
 _FAILED = frozenset(
@@ -316,7 +317,7 @@ def unproven(
     said, override = _own_effect(item.annotations), None
     if item.kind == "tool":
         own = _effect(said)
-        effect = max(own, live, known, key=_EFFECTS.index)
+        effect = max(own, live, known, key=EFFECT_ORDER.index)
         # Without an override a tool with a confirm argument is still planned.
         override = None if effect == own else effect
         details["attended_only"] = effect in _ASKS
@@ -364,7 +365,7 @@ def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:
     """The item with the stricter of its declared and its recorded effect."""
     own = _effect(item.annotations, item.effect_override)
     known = known_effect(effects, item.server or "", item.name)
-    effect = max(own, known, key=_EFFECTS.index)
+    effect = max(own, known, key=EFFECT_ORDER.index)
     return item if effect == own else replace(item, effect_override=effect)
 
 

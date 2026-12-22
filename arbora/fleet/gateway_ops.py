@@ -22,7 +22,7 @@ from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
-from arbora.fleet.release_proof import failed_proof, proven_evidence
+from arbora.fleet.release_proof import EFFECT_ORDER, failed_proof, proven_evidence
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
 
@@ -324,13 +324,13 @@ def _proven_meanwhile(admitted: AdmittedTool, now: AdmittedTool) -> bool:
     """
     same_server = admitted.connection[:-1] == now.connection[:-1]
     proven = (bool(admitted.release), bool(now.release)) == (True, False)
-    asked = _rank(admitted) >= _rank(now)
+    asked = _strictness(admitted) >= _strictness(now)
     return same_server and proven and asked
 
 
-def _rank(tool: AdmittedTool) -> int:
+def _strictness(tool: AdmittedTool) -> int:
     effect = annotation_effect(tool.annotations, override=tool.effect_override)[0]
-    return ("read", "write", "destructive", "admin").index(effect.value)
+    return EFFECT_ORDER.index(effect.value)
 
 
 def _connection(server: str) -> tuple[Any, ...]:
