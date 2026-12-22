@@ -338,6 +338,24 @@ def test_a_call_without_an_answer_is_still_one_envelope(
     assert "operation x.y has no answer (req)" in caplog.text
 
 
+@pytest.mark.spec("ARBORA-OPS-R009.14")
+@pytest.mark.parametrize(
+    ("method", "code"), [("GET", "INTERNAL"), ("POST", "INDETERMINATE")]
+)
+def test_a_route_without_an_operation_is_judged_by_its_method(
+    method: str, code: str
+) -> None:
+    async def broken(_request: Request) -> JSONResponse:
+        raise RuntimeError("private detail")
+
+    app = FastAPI()
+    answer_failures(app, digest="digest")
+    app.add_route("/git", broken, methods=["GET", "POST"])
+    client = TestClient(app, raise_server_exceptions=False)
+    reply = client.request(method, "/git")
+    assert (reply.status_code, reply.json()["error"]["code"]) == (500, code)
+
+
 @pytest.mark.spec("ARBORA-OPS-R013")
 async def test_endpoint_rejects_an_empty_idempotency_key_and_forwards_a_valid_one() -> (
     None

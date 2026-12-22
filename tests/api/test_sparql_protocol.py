@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from starlette.routing import Route
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.api.http.routes import answer_failures
 from arbora.api.http.sparql import RDF_GRAPH_WRITE_EVENT, SPARQL_UPDATE_EVENT
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.served_invocation import (
@@ -369,6 +370,45 @@ def _go(app: FastAPI, method: str, path: str, **kwargs: Any) -> httpx.Response:
             return await http.request(method, path, **kwargs)
 
     return asyncio.run(call())
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.14")
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        ("application/sparql-query", "INTERNAL"),
+        ("application/sparql-update", "INDETERMINATE"),
+    ],
+)
+def test_only_an_update_without_an_answer_may_have_taken_effect(
+    content: str, code: str
+) -> None:
+    from starlette.testclient import TestClient
+
+    async def broken(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("private detail")
+
+    async def authenticate(_request: Any) -> Any:
+        return SimpleNamespace(request_id="req-1", session=None)
+
+    app = FastAPI()
+    answer_failures(app, digest="digest")
+    sparql_http.mount_sparql_protocol(
+        app,
+        services=SimpleNamespace(registry=SimpleNamespace(digest="digest")),
+        authenticate=authenticate,
+        invoke=broken,
+        max_result_bytes=1_000_000,
+    )
+    reply = TestClient(app, raise_server_exceptions=False).post(
+        "/sparql", content="ASK {}", headers={"content-type": content}
+    )
+    error = reply.json()["error"]
+    assert (reply.status_code, error["code"], error["request_id"]) == (
+        500,
+        code,
+        "req-1",
+    )
 
 
 @pytest.mark.spec("ARBORA-OPS-R857.3")
