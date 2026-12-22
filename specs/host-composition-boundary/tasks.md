@@ -253,3 +253,6 @@
   - Out of scope: measuring usage (MERISTEM-HARNESS-CYCLE-R105.2), charging and settlement (the engine) and the reservation (ARBORA-HOST-R031.2). This row lands before ARBORA-HOST-R031.2.
   - Accept: `uv run pytest tests/api/test_run_capacity_served.py -k test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9134 [US1] ARBORA-HOST-R049 Write the engine's model settings from arbora's own.
+  - Files: `arbora/deployment/config_generator.py`, `arbora/deployment/doctor.py`.
+  - Release: the release after the current one.

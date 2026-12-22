@@ -417,3 +417,4 @@ Each entry names the test that proves the row Outcome.
   - Fixture: `commit_engine_double`, an engine that records `CommitWorkItemResult`; one run for each end (succeeded, failed, stopped at the budget, cancelled) with a usage block of 100 input and 50 output tokens in 3 requests.
   - Asserts: each of the four commits carries `total_tokens` 150, `input_tokens` 100, `output_tokens` 50 and `requests` 3; a block with `usage_known` false and 2 requests sends only `requests` 2; a block with only `total_tokens` sends no input or output count.
   - Negative: a run with no block sends no `usage`; a count of -1 is left out; no unknown count is ever sent as 0.
+- `ARBORA-HOST-R049`: planned L2, a rendered deployment names one model for the agents and the planner, and the doctor names a value that differs.
