@@ -43,7 +43,11 @@ shape, preview and resubmit.
    and fill the schema it returns, never invent digests. The engine refuses an
    item it cannot verify; fix the named field and resubmit.
 5. Confirm it is served: `ask(op="agents.library.get", params={"id": "<agent id>"})`
-   and run it by `metadata.agent_name`.
+   and run it by its name: `act(op="agents.run", params={"message": {"role":
+   "user", "messageId": "m1", "parts": [{"kind": "text", "text": "Summarise
+   v1.2"}], "metadata": {"agent_name": "release-notes"}}},
+   idempotency_key="run-release-notes-1")`. Read `result.value.status.state`;
+   `completed` is success, anything else is reported as it is.
 
 ## Mistakes
 
