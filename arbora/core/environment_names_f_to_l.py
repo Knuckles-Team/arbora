@@ -104,6 +104,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "GRAPH_SERVICE_PERSIST_DIR",
+        "string",
+        None,
+        "ARBORA-IDENTITY-R004.1",
+        ("arbora.api.ops.workspace_files",),
+        False,
+    ),
+    (
         "HERMES_HOME",
         "string",
         None,

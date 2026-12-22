@@ -383,6 +383,22 @@ def _build_uvicorn_config(
     return uvicorn_config
 
 
+def _listener_origins(args: argparse.Namespace, hosts: list[str]) -> list[str]:
+    """The browser origins the listener takes: the operator's list.
+
+    Without sign-in a page of the listener's own address is added, so that arbora's
+    page can write. Every request is still refused unless its origin is exactly the
+    address it was sent to (``anonymous.check_ingress``).
+    """
+    from arbora.security.anonymous import enabled
+
+    given = _split_csv(str(getattr(args, "allowed_origins", "") or ""))
+    if not enabled():
+        return given
+    scheme = "https" if getattr(args, "tls_certfile", None) else "http"
+    return given + [f"{scheme}://{host}" for host in hosts]
+
+
 def mcp_network_run_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     """Return the one hardened FastMCP/Uvicorn network-serving configuration."""
     from starlette.middleware import Middleware
@@ -404,7 +420,7 @@ def mcp_network_run_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     loopback = _is_loopback_bind(host)
     hosts = _resolve_network_allowed_hosts(args, loopback, normalize_host_authorities)
 
-    origin_values = _split_csv(str(getattr(args, "allowed_origins", "") or ""))
+    origin_values = _listener_origins(args, hosts)
     normalize_origins(origin_values)  # validate before the listener starts
 
     max_bytes = int(getattr(args, "max_request_bytes", 4 * 1024 * 1024))

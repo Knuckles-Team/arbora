@@ -123,6 +123,9 @@ embedded
 {{- if and (eq .Values.identity.mode "none") (ne .Values.identity.noneExposeAck $ack) -}}
 {{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use external instead." $ack) -}}
 {{- end -}}
+{{- if and (eq .Values.identity.mode "none") (not .Values.identity.noneHosts) -}}
+{{- fail "identity.mode=none needs identity.noneHosts: the Host names with port that reach this pod, comma separated (ARBORA_AUTH_NONE_HOSTS)" -}}
+{{- end -}}
 {{- include "arbora.validateSignIn" . -}}
 {{- if and (include "arbora.engineTcp" .) (not .Values.engine.tls.secretName) -}}
 {{- fail "engine.tls.secretName is required: the engine refuses a non-loopback TCP listener without TLS (out-of-process-shared, or engine.tcp.enabled)" -}}

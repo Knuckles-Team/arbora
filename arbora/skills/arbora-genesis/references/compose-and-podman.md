@@ -24,9 +24,8 @@ Copy both examples, fill them, never commit the copies (the directory's
    `.env`. For a zero-IdP evaluation, run arbora directly on the host in the
    `tiny` profile instead ([bare-metal.md](bare-metal.md)). A durable,
    engine-stored identity mode (`none`/`local`/`external` — the first
-   administrator created by `arbora-identity claim` for `local`, or the exact acknowledgement
-   `ARBORA_AUTH_NONE_EXPOSE=I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN`
-   for a `none` demo) is not available yet; see
+   administrator created by `arbora-identity claim` for `local`, or
+   `ARBORA_AUTH_NONE_HOSTS` for a `none` demo) is not available yet; see
    [identity-and-access.md](../../arbora-deployment/references/identity-and-access.md)'s
    own **Not available yet** section.
 4. Validate offline, then inspect the rendered model for unresolved values and

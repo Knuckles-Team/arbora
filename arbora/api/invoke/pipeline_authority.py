@@ -25,7 +25,6 @@ from arbora.api.invoke.pipeline_services import (
 )
 from arbora.api.invoke.plan import ConfirmingPerson, PlanBinding, bind_plan
 from arbora.api.invoke.steps import (
-    AnonymousCaller,
     RequestCaller,
     authenticate,
     principal_rule,
@@ -41,7 +40,6 @@ from arbora.api.registry import (
     PrincipalRule,
     Surface,
 )
-from arbora.core.claims import params_digest
 from arbora.security.operation_result import OpError, OpResult
 from arbora.security.run_tool_subset import inside_agent_run, run_tool_subset
 
@@ -72,19 +70,6 @@ async def _base_authority(
     return await _policy(op, caller, services)
 
 
-def _anonymous_effect(
-    op: Any, params: Mapping[str, Any], caller: RequestCaller
-) -> OpError | None:
-    """An anonymous effect runs only under an operator policy entry (R004.6)."""
-    if not isinstance(caller, AnonymousCaller) or op.effect == Effect.READ:
-        return None
-    from arbora.security.anonymous import admit_effect
-
-    target = str(params.get("target") or params.get("node_id") or "")
-    code = admit_effect(op.id, target, params_digest(params))
-    return None if code is None else OpError(code)
-
-
 def split_envelope(
     op: Any, params: Mapping[str, Any]
 ) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
@@ -111,9 +96,6 @@ async def _effect(
     gated: bool,
     inner: InnerPlan | None = None,
 ) -> OpError | OpResult | None:
-    refused = _anonymous_effect(op, params, caller)
-    if refused is not None:
-        return refused
     return await _effect_plan(
         op,
         params,

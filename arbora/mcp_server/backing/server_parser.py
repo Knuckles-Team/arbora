@@ -56,7 +56,10 @@ def _validate_network_auth_present(args: argparse.Namespace) -> None:
     auth_type = str(getattr(args, "auth_type", "none") or "none").lower()
     if auth_type == "none":
         logger.error(
-            "Refusing an unauthenticated MCP network listener outside loopback"
+            "Refusing an unauthenticated MCP network listener outside loopback: "
+            "bind 127.0.0.1, or configure a sign-in, or run without sign-in with "
+            "ARBORA_AUTH_MODE=none and the accepted Host names in "
+            "ARBORA_AUTH_NONE_HOSTS"
         )
         raise SystemExit(1)
 
@@ -99,12 +102,27 @@ def _validate_network_allowed_hosts(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def _admitted_without_sign_in(args: argparse.Namespace) -> bool:
+    """A listener without sign-in that the local secret guards (``anonymous``)."""
+    from arbora.security import anonymous
+
+    auth_type = str(getattr(args, "auth_type", "none") or "none").lower()
+    return auth_type == "none" and anonymous.wide_bind()
+
+
 def _validate_network_exposure(args: argparse.Namespace) -> None:
     """Fail closed unless a remote MCP listener has auth and a TLS boundary."""
     if not _requires_network_exposure_validation(args):
         return
+    # A certificate without its key is refused for every listener.
+    _validate_remote_listener(args, _validate_network_tls_material(args))
+
+
+def _validate_remote_listener(args: argparse.Namespace, direct_tls: bool) -> None:
+    """Sign-in, TLS and Host names, unless the local secret guards the listener."""
+    if _admitted_without_sign_in(args):
+        return
     _validate_network_auth_present(args)
-    direct_tls = _validate_network_tls_material(args)
     _validate_network_tls_boundary(args, direct_tls)
     _validate_network_allowed_hosts(args)
 

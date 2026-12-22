@@ -1215,8 +1215,16 @@ class ActorIdentityMiddleware:
     same server-minted session authority.
     """
 
-    def __init__(self, app: Any, keys: JwksCache, ingress: SignedIngressSlot) -> None:
+    def __init__(
+        self,
+        app: Any,
+        keys: JwksCache,
+        ingress: SignedIngressSlot,
+        public_pages: bool = False,
+    ) -> None:
         self.app = app
+        # The web page's own files are readable before anybody signed in.
+        self._public_pages = public_pages
         self._keys = keys
         self._ingress = ingress
 
@@ -1370,6 +1378,59 @@ class ActorIdentityMiddleware:
             reset_session(session_token)
             reset_actor(ctx_token)
 
+    async def _serve_page_read(self, scope: Any, receive: Any, send: Any) -> None:
+        """A file of the page: the caller and Host are checked, no person is bound."""
+        from arbora.security.anonymous import check_ingress
+
+        try:
+            check_ingress(scope)
+        except (PermissionError, ValueError, UnicodeError):
+            await _send_json(send, 403, {"error": "Anonymous local request refused"})
+            return
+        await self.app(scope, receive, send)
+
+    async def _served_without_proof(self, scope: Any, receive: Any, send: Any) -> bool:
+        """Answer the code exchange and, on a web listener, the page's own files."""
+        from arbora.security.local_exchange import answer_exchange, is_page_read
+
+        if await answer_exchange(scope, receive, send):
+            return True
+        if not (self._public_pages and is_page_read(scope)):
+            return False
+        await self._serve_page_read(scope, receive, send)
+        return True
+
+    async def _serve_local(self, scope: Any, receive: Any, send: Any) -> None:
+        """The mode without sign-in: the local person, or a refusal."""
+        from arbora.security.anonymous import person_session, validate_request
+        from arbora.security.local_access import LocalSecretRequired
+
+        if await self._served_without_proof(scope, receive, send):
+            return
+        try:
+            local_session = person_session(validate_request(scope))
+        except LocalSecretRequired as exc:
+            await _send_json(send, 401, {"error": str(exc), "code": exc.code})
+            return
+        except (PermissionError, ValueError, UnicodeError):
+            await _send_json(send, 403, {"error": "Anonymous local request refused"})
+            return
+
+        async def anonymous_send(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                kept = [
+                    (key, value)
+                    for key, value in message.get("headers", ())
+                    if key.lower() != b"x-arbora-auth-mode"
+                ]
+                headers = [*kept, (b"x-arbora-auth-mode", b"none")]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self._dispatch_authenticated(
+            scope, receive, anonymous_send, local_session.actor, local_session
+        )
+
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
@@ -1379,39 +1440,12 @@ class ActorIdentityMiddleware:
 
         config = security_settings(self._keys.config)
 
-        from arbora.security.anonymous import enabled, validate_request
-        from arbora.security.anonymous import session as anonymous_session
+        from arbora.security.anonymous import enabled
 
         from .auth import parse_bearer_authorization
 
         if enabled():
-            try:
-                validate_request(scope)
-                local_session = anonymous_session()
-            except (PermissionError, ValueError, UnicodeError):
-                await _send_json(
-                    send, 403, {"error": "Anonymous local request refused"}
-                )
-                return
-
-            async def anonymous_send(message: Any) -> None:
-                if message.get("type") == "http.response.start":
-                    message = {
-                        **message,
-                        "headers": [
-                            *(
-                                (key, value)
-                                for key, value in message.get("headers", ())
-                                if key.lower() != b"x-arbora-auth-mode"
-                            ),
-                            (b"x-arbora-auth-mode", b"none"),
-                        ],
-                    }
-                await send(message)
-
-            await self._dispatch_authenticated(
-                scope, receive, anonymous_send, local_session.actor, local_session
-            )
+            await self._serve_local(scope, receive, send)
             return
 
         path = scope.get("path", "")

@@ -21,6 +21,9 @@ data:
   {{- with .Values.identity.noneExposeAck }}
   ARBORA_AUTH_NONE_EXPOSE: {{ . | quote }}
   {{- end }}
+  {{- with .Values.identity.noneHosts }}
+  ARBORA_AUTH_NONE_HOSTS: {{ . | quote }}
+  {{- end }}
   {{- with .Values.identity.noneHostname }}
   ARBORA_AUTH_NONE_HOSTNAME: {{ . | quote }}
   {{- end }}

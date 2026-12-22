@@ -262,15 +262,33 @@ arbora --transport streamable-http --host 127.0.0.1 --port 18765 --auth-type non
 ```
 
 Do not configure JWT/OAuth credentials, engine signing secrets, static tokens,
-or a reverse proxy for this mode. Arbora refuses nonliteral/nonloopback binds,
-nonloopback request peers or Host values, and Origin, Cookie, or Authorization
-headers. A startup warning and `X-Arbora-Auth-Mode: none` identify the unsecured
-local instance. Changing modes requires a new serving process and a separately
-provisioned store; settings reload cannot change authority on live connections.
+or a reverse proxy for this mode. No account is needed, but a request must prove
+that it comes from you: arbora writes a local secret for its serving port to a
+file only your account can read. arbora's own clients send it, and
+`arbora open --port <port>` opens the page with a one-time code. A request
+without the secret or a page session is refused with `LOCAL_SECRET_REQUIRED`;
+only the health checks, the code exchange and, on the page listener, the page and
+the API description answer without it. A program, agent tool or locally started
+connector that runs under your account can read the file and act as you. Do not
+reuse this mode's engine folder for a later sign-in that names its tenant
+`local`: approvals made without sign-in are kept under that tenant.
+
+arbora listens on loopback only, unless a local (`tiny`, non-production) profile
+names the accepted `Host` values in `ARBORA_AUTH_NONE_HOSTS`. A startup warning
+and `X-Arbora-Auth-Mode: none` identify the instance. Changing modes requires a
+new serving process and a separately provisioned store; settings reload cannot
+change authority on live connections.
+
+These parts do not work in this mode:
+
+- A2A over HTTP with the secret is refused.
+- The HTTP entry of a harness plugin and the plugin hooks send no secret and are
+  answered with 401. Use the local (stdio) entry.
 
 Requests retain `authenticated=False`, the fixed principal `anonymous`, and
-tenant `local`. The isolated instance grants its documented operation scopes
-except approver scopes. It does not create human, service, MFA, delegation, or
+tenant `local`. Only a request that proved itself with the secret or a page
+session holds the scopes that decide approvals; stdio, background work and agent
+runs never do. The mode does not create human, service, MFA, delegation, or
 verified-credential evidence. Existing operation policies, approval requirements,
 PLAN seals, audit/effect journaling, and schema admission still apply. The
 non-secret importer mapping above is an explicit local-instance policy binding

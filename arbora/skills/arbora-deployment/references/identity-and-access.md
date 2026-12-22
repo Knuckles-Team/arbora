@@ -83,14 +83,13 @@ authenticator (per mode) → identity store → ONE stable principal id + scopes
   → session → engine envelope → engine scope check / RBAC → executor
 ```
 
-- `none` — demo, loopback only: the authenticator always answers "the
-  bootstrap administrator" (a normal administrator, not in any approver
-  group). Guard rails: arbora and the web UI bind loopback only unless
-  `ARBORA_AUTH_NONE_EXPOSE` is exactly
-  `I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN`; `single-node-prod`
-  and `enterprise` refuse `none` without the same acknowledgement; every
-  request's Host must be `localhost`/`127.0.0.1`/`[::1]`; a red banner, a
-  `[DEMO]` title and a startup warning mark the install unsecured.
+- `none` — development, one local person without an account. A request proves
+  itself with the local secret of the serving process or a page session from
+  `arbora open`. arbora binds loopback only, unless a local (`tiny`,
+  non-production) profile lists the accepted Host names, with port, in
+  `ARBORA_AUTH_NONE_HOSTS`; production profiles refuse. A startup warning marks
+  the install unsecured. A program, agent tool or locally started connector
+  that runs under your account can read the secret and act as you.
 - `local` — built-in users. This version cannot set up local accounts for
   people: `arbora-identity claim --username <name>`, run with a terminal on the
   host, creates one emergency administrator, and that account does not sign in

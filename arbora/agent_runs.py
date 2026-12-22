@@ -42,8 +42,9 @@ from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_registry as _registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.anonymous import admitted_actor, without_approvals
 from arbora.security.run_tool_subset import bind_run_tool_subset
-from arbora.security.session import GraphSession
+from arbora.security.session import GraphSession, use_session
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +287,8 @@ def native_run_scope(
     system_prompt: str | None = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
+    # The run is owned by the session without the scopes that decide approvals.
+    session = without_approvals(session)
     if not _valid_owner_graph(owner_graph) or not _valid_native_claim(claim, session):
         raise RuntimeError("native run claim is invalid")
     if not run_id or not task_id or not work_item_id:
@@ -327,7 +330,7 @@ def current_native_run(request: Any) -> NativeRunContext | None:
         raise RuntimeError("native run identity does not match the host scope")
     metadata = getattr(request, "metadata", {})
     if isinstance(metadata, Mapping) and "session" in metadata:
-        if metadata["session"] != owner.session:
+        if without_approvals(metadata["session"]) != owner.session:
             raise RuntimeError("native run session does not match the host scope")
     return owner
 
@@ -646,6 +649,17 @@ async def _usage_scope(run_id: str | None, session: Any) -> AsyncIterator[None]:
         await flush_usage(run_id)
 
 
+def _bound(session: GraphSession) -> Any:
+    """Bind a narrowed run session, so code asking for the current one gets it.
+
+    Only the person of the no-sign-in mode is narrowed; any other caller's
+    session is already the bound one.
+    """
+    if admitted_actor(getattr(session, "actor", None)):
+        return use_session(session)
+    return contextlib.nullcontext()
+
+
 class AgentRunPort:
     """``AgentExecutionPort`` over the harness ``AgentRunExecutor``."""
 
@@ -679,6 +693,8 @@ class AgentRunPort:
         self, request: AgentExecutionRequest, *, session: GraphSession
     ) -> AgentExecutionResult:
         ownership = current_native_run(request)
+        # A run never decides an approval, also not one it asked for itself.
+        session = without_approvals(session)
         if ownership is not None and ownership.session != session:
             raise RuntimeError("native run session does not match the host scope")
         observer = _bind_native_stream(request, session, ownership)
@@ -691,8 +707,11 @@ class AgentRunPort:
                 raise RuntimeError("UPGRADE_REQUIRED: native run stream observer")
             kwargs["stream_observer"] = observer
         async with _usage_scope(request.run_id, session):
-            with self._origins.agent_run_origin_scope(
-                session, request.agent_name, request.run_id
+            with (
+                _bound(session),
+                self._origins.agent_run_origin_scope(
+                    session, request.agent_name, request.run_id
+                ),
             ):
                 result = await self._executor.execute_agent(request, **kwargs)
         finished = AgentExecutionResult(
@@ -729,7 +748,7 @@ class AgentRunPort:
                 task=str(request.task),
                 agent_name=str(request.agent_name or ""),
                 run_id=ownership.run_id,
-                metadata={"session": session, **dict(metadata or {})},
+                metadata={**dict(metadata or {}), "session": session},
                 ports=ports,
             )
             plan = decide_run(run_request, config=self._config)

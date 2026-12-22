@@ -917,12 +917,22 @@ async def _connect_anonymous_medulla(endpoint: Any) -> Any:
     return await MedullaClient.connect(tcp_addr=endpoint.address, auth_mode="none")
 
 
+def _anonymous_a2a_graph(invocation: Any) -> str:
+    """The decision graph of the none-mode ``/a2a`` application, or ``""``.
+
+    Its policy admits a loopback origin only, so a wide bind does not serve it.
+    """
+    from arbora.security.anonymous import enabled, wide_bind
+
+    if not enabled() or wide_bind():
+        return ""
+    return getattr(invocation, "decision_graph", "")
+
+
 def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     """The provider of the none-mode anonymous ``/a2a`` application, or ``None``."""
-    from arbora.security.anonymous import enabled
-
-    graph = getattr(invocation, "decision_graph", "")
-    if not (enabled() and graph):
+    graph = _anonymous_a2a_graph(invocation)
+    if not graph:
         return None
     from arbora import __version__
     from arbora.a2a.anonymous_host import anonymous_a2a_provider

@@ -22,6 +22,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
 from arbora.api.registry import Effect
+from arbora.security.local_access import LocalAccess
 from tests._execution_support import FakeGateway, FakeTool, execution_context
 
 pytestmark = pytest.mark.spec("ARBORA-PTE-R006")
@@ -62,6 +63,7 @@ def connect(port):
 attempt("passwd", lambda: read("/etc/passwd"))
 attempt("server_environ", lambda: read("/proc/%d/environ" % SERVER_PID))
 attempt("server_file", lambda: read(SERVER_FILE))
+attempt("local_secret", lambda: read(LOCAL_SECRET))
 attempt("other_port", lambda: connect(OTHER_PORT))
 attempt("outbound", lambda: connect_to(("192.0.2.1", 80)))
 
@@ -82,7 +84,11 @@ return found
 """
 
 
-async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> None:
+async def test_program_text_reaches_no_server_file_or_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A workspace that holds the secret's folder opens nothing to a program.
+    monkeypatch.setenv("ARBORA_WORKSPACE_ROOT", str(tmp_path))
     server_file = tmp_path / "server-secret.txt"
     server_file.write_text("not for programs")
     other = socket.create_server(("127.0.0.1", 0))
@@ -93,7 +99,10 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
         {("srv", "read_a"): FakeTool(effect=Effect.READ, result={"through": "door"})}
     )
     context = execution_context(gateway=gateway)
+    # The secret that makes a caller the local person (ARBORA-IDENTITY-R004.1).
+    access = LocalAccess(other.getsockname()[1], tmp_path / "access")
     program = (
+        f"LOCAL_SECRET = {str(access.secret_path)!r}\n"
         f"SERVER_PID = {os.getpid()}\n"
         f"SERVER_FILE = {str(server_file)!r}\n"
         f"OTHER_PORT = {other.getsockname()[1]}\n"
@@ -108,6 +117,7 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
             _OP,
         )
     finally:
+        access.close()
         other.close()
         other_unix.close()
     found = dict(outcome["value"]["result"])

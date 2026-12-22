@@ -62,7 +62,10 @@ def register_graph_routes(app, host, prefix: str = "/api") -> None:
     from arbora.security.request_identity import ActorIdentityMiddleware
 
     app.add_middleware(
-        ActorIdentityMiddleware, keys=host.caches.jwks, ingress=host.policy.ingress
+        ActorIdentityMiddleware,
+        keys=host.caches.jwks,
+        ingress=host.policy.ingress,
+        public_pages=True,
     )
 
     # Every request reports its failures to this host's error store.
