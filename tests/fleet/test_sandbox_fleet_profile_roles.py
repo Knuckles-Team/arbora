@@ -30,7 +30,7 @@ def _shipped() -> dict[str, Any]:
 
 def _write(tmp_path: Path, fleet: list[dict[str, Any]]) -> Path:
     path = tmp_path / "profile.json"
-    path.write_text(json.dumps({"version": 2, "fleet": fleet}), encoding="utf-8")
+    path.write_text(json.dumps({"version": 3, "fleet": fleet}), encoding="utf-8")
     return path
 
 
@@ -47,9 +47,7 @@ def test_profile_has_one_entry_per_manifest_role_and_refuses_gaps(
     for entry in profile.entries:
         assert entry.server == f"fixture-{entry.role}"
         assert entry.profile == entry.role
-        assert 1024 <= entry.port <= 65535
     assert profile.connectors == {f"fixture-{role}" for role in roles}
-    assert len({e.port for e in profile.entries}) == len(roles)
 
     fleet = _shipped()["fleet"]
     # A manifest role without an entry is a COVERAGE_GAP naming each missing role.
@@ -66,7 +64,6 @@ def test_profile_has_one_entry_per_manifest_role_and_refuses_gaps(
         "role": "casino",
         "server": "fixture-casino",
         "profile": "casino",
-        "port": 40000,
     }
     with pytest.raises(SandboxFleetRefused) as unknown:
         load_sandbox_profile(_write(tmp_path, [*fleet, stray]), manifest)
@@ -75,33 +72,33 @@ def test_profile_has_one_entry_per_manifest_role_and_refuses_gaps(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R085.2")
-def test_a_duplicate_role_or_port_and_a_malformed_entry_are_invalid(
+def test_the_file_names_no_port_and_each_start_gives_one() -> None:
+    profile = load_sandbox_profile(manifest=_manifest())
+    assert {e.port for e in profile.entries} == {0}  # the file names no port
+    ports = list(range(40000, 40035))
+    assert [e.port for e in sandbox_fleet.on_ports(profile, ports).entries] == ports
+
+
+@pytest.mark.spec("ARBORA-FLEET-R085.2")
+def test_a_duplicate_role_and_a_malformed_entry_are_invalid(
     tmp_path: Path,
 ) -> None:
     fleet = _shipped()["fleet"]
-    twin_role = {**fleet[1], "port": 40001}
-    twin_port = {**fleet[2], "role": "x", "server": "fixture-x", "profile": "x"}
-    twin_port["port"] = fleet[0]["port"]
-    for bad, expected in (
-        (twin_role, "role bank"),
-        (twin_port, f"port {fleet[0]['port']}"),
-    ):
-        with pytest.raises(SandboxFleetRefused) as refused:
-            load_sandbox_profile(_write(tmp_path, [*fleet, bad]))
-        assert refused.value.code == "SANDBOX_FLEET_PROFILE_INVALID"
-        assert expected in refused.value.names
+    with pytest.raises(SandboxFleetRefused) as refused:
+        load_sandbox_profile(_write(tmp_path, [*fleet, fleet[1]]))
+    assert refused.value.code == "SANDBOX_FLEET_PROFILE_INVALID"
+    assert refused.value.names == ("role bank",)
 
     malformed: list[dict[str, Any]] = [
-        {"role": "bank", "server": "bank", "profile": "bank", "port": 40000},
-        {"role": "bank", "server": "fixture-bank", "profile": "other", "port": 40000},
-        {"role": "bank", "server": "fixture-bank", "profile": "bank", "port": "40000"},
-        {"role": "bank", "server": "fixture-bank", "profile": "bank", "port": 80},
-        {"role": "bank", "server": "fixture-bank", "profile": "bank"},
+        {"role": "bank", "server": "bank", "profile": "bank"},
+        {"role": "bank", "server": "fixture-bank", "profile": "other"},
+        {"role": "bank", "server": "fixture-bank"},
+        # A port is chosen when the sandbox starts, never in the file.
+        {"role": "bank", "server": "fixture-bank", "profile": "bank", "port": 40000},
         {
             "role": "bank",
             "server": "fixture-bank",
             "profile": "bank",
-            "port": 40000,
             "token": "x",
         },
     ]
@@ -118,4 +115,4 @@ def test_the_profile_names_data_only_and_needs_no_credential() -> None:
     for word in ("token", "secret", "password", "credential", "http"):
         assert word not in text
     assert set(_shipped()) == {"version", "fleet"}
-    assert sandbox_fleet.PROFILE_VERSION == 2
+    assert sandbox_fleet.PROFILE_VERSION == 3

@@ -34,6 +34,7 @@ from arbora.deployment.sandbox_fleet import (
     FixtureEntry,
     SandboxFleetProfile,
     load_sandbox_profile,
+    on_ports,
 )
 from arbora.deployment.sandbox_run import (
     RUN_STATE_FILE,
@@ -187,12 +188,22 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _free_port() -> int:
+def _free_ports(count: int) -> list[int]:
+    """``count`` different free loopback ports; all are held until the last one is chosen."""
     import socket
 
-    with socket.socket() as probe:
-        probe.bind((LOOPBACK, 0))
-        return int(probe.getsockname()[1])
+    held = [socket.socket() for _ in range(count)]
+    try:
+        for probe in held:
+            probe.bind((LOOPBACK, 0))
+        return [int(probe.getsockname()[1]) for probe in held]
+    finally:
+        for probe in held:
+            probe.close()
+
+
+def _free_port() -> int:
+    return _free_ports(1)[0]
 
 
 def render_sandbox(
@@ -584,28 +595,37 @@ def onboard_command(operation: str, serving_url: str, *flags: str) -> list[str]:
     ]
 
 
-def _census_when_ready(serving_url: str, probes: StackProbes) -> Mapping[str, int]:
+def _census_or_none(serving_url: str, probes: StackProbes) -> Mapping[str, int] | None:
+    """One census read; ``None`` while the served API answers ``UNAVAILABLE`` (HTTP 503)."""
+    try:
+        return probes.catalog_tools(serving_url)
+    except urllib.error.HTTPError as error:
+        if error.code != 503:
+            raise
+        return None
+
+
+def _census_when_ready(
+    profile: SandboxFleetProfile, serving_url: str, probes: StackProbes
+) -> Mapping[str, int]:
     """The fleet census, read within the sandbox's readiness deadline.
 
-    The one-shot onboarding can finish before the serving process's catalog
-    does; while it warms, the served API answers the census with its typed
-    ``UNAVAILABLE`` refusal (HTTP 503). The read waits that out within the
-    probes' deadline (ARBORA-DEPLOY-R019.8); a census still unavailable at
-    the deadline proves no tool, so it reads as an empty census.
+    The one-shot onboarding can finish before the serving process's catalog does. While
+    it warms, the served API refuses the census (HTTP 503); a catalog that was read during
+    the onboarding answers with part of the fleet until the serving process's own pass
+    reads the rest. Both are waited out within the probes' deadline (ARBORA-DEPLOY-R019.8).
+    The last census is returned, so a connector still absent reads missing.
     """
-    deadline = time.monotonic() + probes.timeout_s
-    while True:
-        try:
-            return probes.catalog_tools(serving_url)
-        except urllib.error.HTTPError as error:
-            if error.code != 503:
-                raise
-            if time.monotonic() >= deadline:
-                logger.warning(
-                    "the fleet census stayed unavailable: HTTP %d", error.code
-                )
-                return {}
-            time.sleep(probes.pause_s)
+    census: Mapping[str, int] = {}
+
+    def complete() -> bool:
+        nonlocal census
+        census = _census_or_none(serving_url, probes) or {}
+        return all(census.get(entry.server) for entry in profile.entries)
+
+    if not _await(complete, probes):
+        logger.warning("the fleet census is not complete at the deadline")
+    return census
 
 
 def prove_fixture_fleet(
@@ -623,7 +643,7 @@ def prove_fixture_fleet(
     not in fixture mode.
     """
     probes.covered(manifest, profile)
-    tools = _census_when_ready(serving_url, probes)
+    tools = _census_when_ready(profile, serving_url, probes)
     faults = [f"{e.role} (missing)" for e in profile.entries if not tools.get(e.server)]
     faults += [
         f"{e.role} (down)" for e in profile.entries if not probes.listening(e.port)
@@ -852,6 +872,7 @@ def up(
     resolve_engine()
     manifest = probes.manifest()
     profile = load_sandbox_profile(manifest=manifest)
+    profile = on_ports(profile, _free_ports(len(profile.entries)))
     root = _root(args.root)
     ports = _ports(args, profile)
     _checked_binds(ports, listener_hosts)

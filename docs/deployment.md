@@ -122,8 +122,8 @@ and deletes the store.
 
 `up` then starts the fixture fleet: one connector for each role of the city
 coverage manifest (`mapping/coverage.json` of the arbora-city package), each on
-its own loopback port from `arbora/deployment/sandbox_fleet.json`, served from
-the bundled fixture profile of the connector SDK with no credential. It starts
+a free loopback port chosen at start, served from the bundled fixture profile of
+the connector SDK with no credential. It starts
 them before the serving process, so the MCP config in the sandbox configuration
 directory lists exactly them. After the serving process listens, `up` provisions
 Arbora content, runs `arbora-production-ops onboard-fleet --sandbox`, and proves
