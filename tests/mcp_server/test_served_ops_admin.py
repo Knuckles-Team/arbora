@@ -74,6 +74,16 @@ async def test_a_confirmed_setting_is_saved_and_a_wrong_one_is_refused(
     assert (await save(RELOAD, None)).settings == {}
 
 
+async def test_the_running_process_and_the_next_one_work_with_a_saved_setting(
+    host: HostOperations,
+) -> None:
+    await host.set_config(
+        tenant="t", key="FLEET_PINNED_CAP", value=7, idempotency_key="k"
+    )
+    for reader in (host, HostOperations(RuntimeConfig(), None)):
+        assert (await reader.get_config(tenant="t")).settings["FLEET_PINNED_CAP"] == 7
+
+
 #: Plain text that the operator reads as it is: a name, an issuer, a mode, a list of names.
 _PLAIN = {str, str | None, list[str]}
 
@@ -100,12 +110,20 @@ async def test_no_view_shows_what_free_content_holds(
     assert answers[0]["EXTRA_HEADERS"] == {"Authorization": "***", "entries": "***"}
 
 
-def test_a_changeable_setting_is_a_number_or_a_switch() -> None:
+async def test_the_schema_says_what_changes_on_the_host_only(
+    host: HostOperations,
+) -> None:
+    schema = (await host.config_view(tenant="t", view="schema"))["settings"]
+    assert {s["key"] for s in schema if not s["set_on_host"]} == CHANGEABLE
+    assert "ARBORA_AUTH_MODE" in {s["key"] for s in schema if s["set_on_host"]}
+
+
+def test_a_changeable_setting_is_a_number() -> None:
     kinds = {
         str(field.alias or name).upper(): field.annotation
         for name, field in ArboraConfig.model_fields.items()
     }
-    assert {kinds[key] for key in CHANGEABLE} <= {int, float, bool}
+    assert {kinds[key] for key in CHANGEABLE} <= {int, float}
 
 
 async def test_the_checks_run_beside_the_event_loop(

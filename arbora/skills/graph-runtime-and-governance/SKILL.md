@@ -43,7 +43,9 @@ exist: search with `find(intent="...")`.
 | Maintenance and backup | `ops.maintenance.status`, `ops.maintenance.run`, `ops.backup`, `ops.restore` |
 
 `ops.config.set`, `ops.backup` and `ops.restore` need a confirmation by a signed-in
-person on the console page. A setting belongs to the whole process; the answer says
+person on the console page, with a fresh second factor. When people sign in only through
+an identity provider that sends no second factor, nobody can confirm them: change the
+setting or make the backup on the host, and look for no way around it. A setting belongs to the whole process; the answer says
 whether a restart is needed. A backup copies the whole engine store, and a restore
 prepares a copy that the operator then puts in place. No operation returns the value
 of a secret.

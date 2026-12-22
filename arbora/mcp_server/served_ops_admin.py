@@ -32,7 +32,6 @@ CHANGEABLE = frozenset(
         "ARBORA_ENGINE_READY_TIMEOUT",
         "BOOKMARKS_MAX_EXPORT_ROWS",
         "FLEET_PINNED_CAP",
-        "GATEWAY_METRICS",
         "GIT_BRIDGE_MAX_PACK_BYTES",
         "GRAPH_CHANGES_MAX_BATCH",
         "KG_ENGINE_TOOL_POOL_SIZE",
@@ -57,6 +56,11 @@ CHANGEABLE = frozenset(
 
 #: A change with this key reads the configuration file again and changes nothing.
 RELOAD = "reload"
+
+
+def _with_its_place(field: dict[str, Any]) -> dict[str, Any]:
+    """The setting, and whether it changes on the host only."""
+    return {**field, "set_on_host": field["key"] not in CHANGEABLE}
 
 
 class HostOperations:
@@ -94,7 +98,7 @@ class HostOperations:
         return OperationalConfig(tenant=tenant, settings=settings)
 
     def _schema(self) -> dict[str, Any]:
-        return {"settings": self._fields()}
+        return {"settings": list(map(_with_its_place, self._fields()))}
 
     def _groups(self) -> dict[str, Any]:
         from arbora.deployment import config_reference
