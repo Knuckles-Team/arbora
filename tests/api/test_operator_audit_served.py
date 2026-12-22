@@ -1,17 +1,21 @@
 """The operator audit port writes and reads the engine's operator chain (ARBORA-OPS-R052.5).
 
 The engine serves ``AuditAppend`` of class ``operator`` and ``AuditList``; the one
-``EngineOperatorAudit`` port sends both as the verified caller, and the served host
-composes it unconditionally.
+``EngineOperatorAudit`` port writes as the process, names the caller, reads as the
+verified caller, and the served host composes it unconditionally.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from test_invoke_contract import caller
 
+from arbora.api.invoke.eg_audit import ProcessAudit
 from arbora.api.ops.operator_audit import EngineOperatorAudit
 
 
@@ -29,7 +33,26 @@ def _sent(monkeypatch: pytest.MonkeyPatch, answer: Any = None) -> list[tuple[str
 
 
 def _call_context() -> Any:
-    return SimpleNamespace(surface="http", caller=SimpleNamespace(request_id="req-9"))
+    return SimpleNamespace(surface="http", caller=caller(request_id="req-9"))
+
+
+def _process(written: list[dict[str, Any]]) -> ProcessAudit:
+    """The process's client: it notes each entry with the identity that sent it."""
+
+    @contextmanager
+    def context(claims: Any) -> Iterator[None]:
+        who.append(claims["principal"])
+        yield
+
+    async def append(**entry: Any) -> None:
+        written.append({"as": who[-1], **entry})
+
+    async def client(_tenant: str) -> Any:
+        admin = SimpleNamespace(audit_append=append)
+        return SimpleNamespace(admin=admin, use_verified_context=context)
+
+    who: list[str] = []
+    return ProcessAudit(client, lambda _tenant: {"principal": "svc:arbora"})
 
 
 @pytest.mark.spec("ARBORA-FLEET-R133")
@@ -43,14 +66,15 @@ async def test_the_port_writes_and_reads_the_engine_operator_chain(
         "next_after_seq": None,
     }
     sent = _sent(monkeypatch, page)
-    port = EngineOperatorAudit()
+    written: list[dict[str, Any]] = []
+    port = EngineOperatorAudit(_process(written))
     await port.record_withheld(_call_context(), withheld=3, request_id="req-9")
-    ((method, params),) = sent
-    assert method == "AuditAppend"
-    assert params["audit_class"] == "operator"
-    assert params["evidence"] == {"withheld_count": "3"}
+    ((params),) = written
+    assert {"as": "svc:arbora", "audit_class": "operator"}.items() <= params.items()
+    assert params["evidence"]["withheld_count"] == "3"
+    assert params["evidence"]["actor"] == "person:one"
     assert params["request_id"] == "req-9" and params["surface"] == "http"
-    sent.clear()
+    assert sent == []
     record = await port.read(_call_context(), request_id="req-9")
     assert sent == [
         ("AuditList", {"chain": "operator", "request_id": "req-9", "limit": 1})
@@ -69,11 +93,11 @@ async def test_the_port_writes_and_reads_the_engine_operator_chain(
 def test_the_served_host_composes_the_operator_audit_port() -> None:
     from arbora.mcp_server.served_invocation import _with_operator_audit
 
-    composed = _with_operator_audit({})
+    composed = _with_operator_audit({}, _process([]))
     assert composed is not None
     assert isinstance(composed["operator_audit"], EngineOperatorAudit)
     own = object()
-    rebound = _with_operator_audit({"operator_audit": own})
+    rebound = _with_operator_audit({"operator_audit": own}, _process([]))
     assert rebound is not None
     assert rebound["operator_audit"] is own
-    assert _with_operator_audit(None) is None
+    assert _with_operator_audit(None, _process([])) is None

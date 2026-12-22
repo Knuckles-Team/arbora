@@ -10,9 +10,15 @@ from typing import Any
 import pytest
 from test_invoke_contract import caller
 
-from arbora.api.invoke.eg_audit import EgAuditAdapter
+from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
 from arbora.api.registry import AuditClass
 
+PROCESS = {"principal": "svc:arbora", "tenant": "tenant:one"}
+ACTOR = {
+    "actor": "person:one",
+    "actor_kind": "human",
+    "actor_credential": "session",
+}
 EVENT = {
     "tenant": "tenant:one",
     "principal": "person:one",
@@ -40,7 +46,7 @@ def _adapter(append: Any) -> EgAuditAdapter:
             admin=SimpleNamespace(audit_append=append), use_verified_context=context
         )
 
-    return EgAuditAdapter(client)
+    return EgAuditAdapter(ProcessAudit(client, lambda _tenant: PROCESS))
 
 
 def _receipt(status: str) -> dict[str, Any]:
@@ -66,7 +72,7 @@ def test_evidence_is_forwarded_in_the_engine_bounds() -> None:
 
     asyncio.run(_adapter(append).preflight(EVENT, AuditClass.EVENT, caller()))
     evidence = seen[0]["evidence"]
-    assert set(evidence) == set(EgAuditAdapter.EVIDENCE_KEYS)
+    assert set(evidence) == {*EgAuditAdapter.EVIDENCE_KEYS, *ACTOR}
     assert (
         evidence["screen_verdict"] == "flagged" and evidence["redaction_count"] == "1"
     )
@@ -76,28 +82,13 @@ def test_evidence_is_forwarded_in_the_engine_bounds() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R042.5", "ARBORA-OPS-R009.9")
-def test_a_pin_without_the_evidence_field_still_writes_a_bare_event() -> None:
-    seen: list[str] = []
-
-    async def append(*, op, surface, params_sha256, status, request_id, audit_class):
-        seen.append(status)
-        return _receipt(status)
-
-    bare = {k: v for k, v in EVENT.items() if k not in EgAuditAdapter.EVIDENCE_KEYS}
-    asyncio.run(_adapter(append).preflight(bare, AuditClass.EVENT, caller()))
-    assert seen == ["reserved"]
-
-
-@pytest.mark.spec("ARBORA-OPS-R042.5", "ARBORA-OPS-R009.9")
-def test_an_event_with_no_evidence_forwards_none() -> None:
+def test_an_event_with_no_evidence_names_the_caller_only() -> None:
     seen: list[Any] = []
 
-    async def append(
-        *, op, surface, params_sha256, status, request_id, audit_class, evidence=None
-    ):
+    async def append(*, evidence, status, **_fields):
         seen.append(evidence)
         return _receipt(status)
 
     bare = {k: v for k, v in EVENT.items() if k not in EgAuditAdapter.EVIDENCE_KEYS}
     asyncio.run(_adapter(append).preflight(bare, AuditClass.EVENT, caller()))
-    assert seen == [None]
+    assert seen == [ACTOR]

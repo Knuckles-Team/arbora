@@ -373,6 +373,8 @@ class ActorContext:
     # The opaque session reference of the verified bearer (ARBORA-IDENTITY-R026.1);
     # never token text. Unset for a credential that opened no hosted session.
     session_ref: str | None = None
+    # The OAuth client that the verified bearer names; recorded, never an access gate.
+    client: str = ""
     credential_lease: CredentialLease | None = field(
         default=None,
         compare=False,

@@ -6,7 +6,8 @@ import hashlib
 import inspect
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,15 +20,66 @@ _REQUEST_ID = re.compile(r"[A-Za-z0-9._:/-]{1,128}\Z")
 _DIGEST = re.compile(r"[0-9a-fA-F]{64}\Z")
 
 
+_UNSAFE = re.compile(r"[|;\x00-\x1f\x7f]")
+#: The engine bound on one evidence entry: 16 keys, values of at most 256 bytes.
+_MAX_VALUE = 256
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessAudit:
+    """The engine client with which arbora itself writes the audit (ARBORA-OPS-R036).
+
+    The engine takes an audit entry from a service only, so a person or an agent never
+    writes one. Only the entry is sent with this identity: the operation goes on with
+    the authority of its caller, and the entry names that caller (``actor_facts``).
+    """
+
+    client_factory: ClientFactory
+    claims: Callable[[str], Mapping[str, Any]]
+
+    @asynccontextmanager
+    async def client(self, tenant: str) -> AsyncIterator[Any]:
+        from arbora.security.anonymous import client_scope
+
+        client = await self.client_factory(tenant)
+        if not callable(getattr(client, "use_verified_context", None)):
+            raise RuntimeError("EG audit client is unavailable")
+        with client_scope(client, claim_values(self.claims(tenant))):
+            yield client
+
+
+def actor_facts(caller: RequestCaller, run_id: str = "") -> dict[str, str]:
+    """Who acted, for an entry that the process writes (ARBORA-OPS-R036.1).
+
+    Each fact comes from the verified caller, never from the request. ``run_id`` is the
+    id that arbora gave the run. A fact that the engine can not store refuses the entry:
+    a changed name would be the name of somebody else.
+    """
+    actor = getattr(getattr(caller, "session", None), "actor", None)
+    agent = str(caller.engine_claims.get("agent_id") or "")
+    facts = {
+        "actor": caller.principal,
+        "actor_kind": caller.principal_kind,
+        "actor_credential": caller.credential_kind,
+        "actor_client": str(getattr(actor, "client", "") or ""),
+        "actor_agent": agent if agent != caller.principal else "",
+        "run_id": run_id,
+    }
+    for name, value in facts.items():
+        if _UNSAFE.search(value) or len(value.encode()) > _MAX_VALUE:
+            raise ValueError(f"audit {name} can not be recorded")
+    return {name: value for name, value in facts.items() if value}
+
+
 @dataclass(frozen=True, slots=True)
 class EgAuditAdapter:
-    """Use caller authority and validate the durable reservation/outcome link.
+    """Write as the process, name the caller, and validate the reservation/outcome link.
 
     The provider owns audit scope checks. Startup admission must qualify the
     installed provider; method presence alone is not durable-authority evidence.
     """
 
-    client_factory: ClientFactory
+    process: ProcessAudit
 
     @staticmethod
     def require_contract() -> None:
@@ -43,6 +95,7 @@ class EgAuditAdapter:
             "status",
             "request_id",
             "audit_class",
+            "evidence",
         }
         if (
             not callable(method)
@@ -53,10 +106,16 @@ class EgAuditAdapter:
     @staticmethod
     def _request_id(event: Mapping[str, str], caller: RequestCaller) -> str:
         # AuditAppend binds surface into its fingerprint. Keep its reservation
-        # distinct per surface while the effect owner's key remains shared.
-        return hashlib.sha256(
-            (caller.request_id + "\0" + event.get("surface", "")).encode()
-        ).hexdigest()
+        # distinct per surface while the effect owner's key remains shared. Every
+        # entry has the process as its writer, so the caller is part of the id too:
+        # two people may choose the same request id.
+        parts = [
+            caller.tenant,
+            caller.principal,
+            caller.request_id,
+            event.get("surface", ""),
+        ]
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
     @staticmethod
     def _fields(event: Mapping[str, str], caller: RequestCaller) -> dict[str, str]:
@@ -89,28 +148,21 @@ class EgAuditAdapter:
         "standing_authorization",
     )
 
-    #: The engine bound on one evidence entry: 16 keys, values of at most 256 bytes.
-    _MAX_VALUE = 256
-    _FORBIDDEN = re.compile(r"[|;\x00-\x1f\x7f]")
-
     @classmethod
-    def _evidence(cls, event: Mapping[str, str]) -> dict[str, Any]:
+    def _evidence(cls, event: Mapping[str, str]) -> dict[str, str]:
         """Forward the screening and hook evidence in the engine's bounds.
 
         ARBORA-OPS-R042.5, R009.9: the engine stores ``evidence`` (identifiers
         and counts) in the chain entry. Evidence the caller supplied is never
         silently dropped.
         """
-        if not any(key in event for key in cls.EVIDENCE_KEYS):
-            return {}
-        present = {
-            key: cls._FORBIDDEN.sub(",", event[key])
-            .encode()[: cls._MAX_VALUE]
+        return {
+            key: _UNSAFE.sub(",", event[key])
+            .encode()[:_MAX_VALUE]
             .decode(errors="ignore")
             for key in cls.EVIDENCE_KEYS
             if key in event
         }
-        return {"evidence": present} if present else {}
 
     async def _append(
         self,
@@ -123,18 +175,14 @@ class EgAuditAdapter:
         fields = self._fields(event, caller)
         if audit_class not in (AuditClass.EVENT, AuditClass.IDENTITY_CHAIN):
             raise ValueError("mutation audit class absent")
-        client = await self.client_factory(caller.tenant)
-        append = getattr(getattr(client, "admin", None), "audit_append", None)
-        context = getattr(client, "use_verified_context", None)
-        if not callable(append) or not callable(context):
-            raise RuntimeError("EG audit client is unavailable")
-        from arbora.security.anonymous import client_scope
-
-        extra = self._evidence(event)
-        with client_scope(client, claim_values(caller.engine_claims)):
+        actor = actor_facts(caller, event.get("run_id", ""))
+        async with self.process.client(caller.tenant) as client:
+            append = getattr(getattr(client, "admin", None), "audit_append", None)
+            if not callable(append):
+                raise RuntimeError("EG audit client is unavailable")
             receipt = await append(
                 **fields,
-                **extra,
+                evidence={**self._evidence(event), **actor},
                 status=status,
                 request_id=self._request_id(event, caller),
                 audit_class=audit_class.value,

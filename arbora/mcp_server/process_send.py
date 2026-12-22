@@ -1,0 +1,27 @@
+"""Questions that arbora itself asks the engine (ARBORA-OPS-R036.2)."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+__all__ = ["process_sender"]
+
+
+def process_sender(
+    pool: Any, connect_context: Callable[[str], Any], graph: str
+) -> Callable[[str, dict[str, Any], str], Awaitable[Any]]:
+    """Send as the process, also while a person's or an agent's call is running.
+
+    The engine names the asker in its record, and arbora refuses a record that names
+    anybody else. A handler runs with the authority of its caller, so the process has to
+    state its own authority for each question. The caller's holds again afterwards.
+    """
+
+    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        from medulla.generated import send_by_id
+
+        async with pool.bind(connect_context(tenant), graph) as client:
+            return await send_by_id(client, method, params, graph)
+
+    return send

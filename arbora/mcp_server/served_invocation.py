@@ -409,11 +409,9 @@ def _with_capacity(
         return bindings, nothing
     from arbora.fleet.capacity_binding import with_capacity
 
-    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
-        from medulla.generated import send_by_id
+    from .process_send import process_sender
 
-        client = await pool.connected_client(connect_context(tenant), graph)
-        return await send_by_id(client, method, params, graph)
+    send = process_sender(pool, connect_context, graph)
 
     from arbora.api.task_plan_schema import published_pin
     from arbora.fleet.capacity_binding import capacity_verdict_ask
@@ -649,7 +647,7 @@ def _with_security_evaluation(
 
 
 def _with_operator_audit(
-    bindings: Mapping[str, Any] | None,
+    bindings: Mapping[str, Any] | None, process_audit: Any
 ) -> Mapping[str, Any] | None:
     """Bind the operator-only audit chain behind pin-lag (ARBORA-OPS-R052.5).
 
@@ -660,7 +658,7 @@ def _with_operator_audit(
         return bindings
     from arbora.api.ops.operator_audit import EngineOperatorAudit
 
-    return {**bindings, "operator_audit": EngineOperatorAudit()}
+    return {**bindings, "operator_audit": EngineOperatorAudit(process_audit)}
 
 
 def _with_federation_sources(
@@ -799,7 +797,15 @@ def compose_served_invocation(
         _with_delivery_ports(_with_city_ports(_with_world_port(bindings)))
     )
     bindings = _with_provisioning_ports(bindings)
-    bindings = _with_operator_audit(bindings)
+    from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
+
+    async def audit_client(tenant: str) -> Any:
+        return await pool.connected_client(connect_context(tenant), graph)
+
+    process_audit = ProcessAudit(
+        audit_client, lambda tenant: connect_context(tenant).to_claims()
+    )
+    bindings = _with_operator_audit(bindings, process_audit)
     bindings = _with_federation_sources(bindings)
     bindings = _with_security_evaluation(bindings)
     bindings = _with_host_adapters(bindings)
@@ -945,9 +951,6 @@ def compose_served_invocation(
     # make their engine ``Identity`` requests as the host service identity of this tenant.
     identity_port = _identity_port(bindings, runtime, service_claims, session)
 
-    async def audit_client(tenant: str) -> Any:
-        return await pool.connected_client(connect_context(tenant), graph)
-
     registry = get_registry()
     changes: dict[str, Any] = {"schema_validate": validate_provider_schema}
     if registry.get("fleet.call") is not None:
@@ -982,14 +985,15 @@ def compose_served_invocation(
         op_id for op_id in EXTERNAL_EFFECT_OPERATIONS if registry.get(op_id) is not None
     )
 
-    async def gate_send(method: str, params: dict[str, Any], tenant: str) -> Any:
-        """The engine as the service identity, for the approval gate question."""
-        from medulla.generated import send_by_id
+    from .process_send import process_sender
 
+    ask_engine = process_sender(pool, connect_context, graph)
+
+    async def gate_send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        """The engine as the service identity: gate, verdict and routing questions."""
         from arbora.api.ops.engine_calls import decode
 
-        client = await pool.connected_client(connect_context(tenant), graph)
-        return decode(await send_by_id(client, method, params, graph))
+        return decode(await ask_engine(method, params, tenant))
 
     # ARBORA-IDENTITY-R019.3: the resource gate asks the engine for each decision, behind
     # the capability guard (PIN-LAG); a pinned release without the method refuses.
@@ -1026,7 +1030,7 @@ def compose_served_invocation(
             EgPlanStore, lease_kind=PLAN_LEASE_KIND, seal_key=plan_seal_key
         ),
         policy_gate=PolicyGate(policy_mode),
-        audit_client_factory=audit_client,
+        process_audit=process_audit,
         config=config,
         admission_sources=_admission_sources(bindings),
         **changes,
@@ -1039,7 +1043,6 @@ def compose_served_invocation(
     )
     from arbora.a2a.chain_composition import compose_approval_chain
     from arbora.a2a.engine_decide import build_ask_decide
-    from arbora.api.invoke.eg_audit import EgAuditAdapter
 
     approval_chain = compose_approval_chain(
         ask_decide=build_ask_decide(
@@ -1052,7 +1055,7 @@ def compose_served_invocation(
         client=service_client,
         graph=graph,
         tenant=minted.tenant,
-        audit_adapter=EgAuditAdapter(audit_client),
+        audit_adapter=EgAuditAdapter(process_audit),
         current_session=current_session,
     )
     from arbora.mcp_server.process_identity import process_identity_startup

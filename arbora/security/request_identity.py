@@ -773,12 +773,18 @@ def actor_from_claims_and_group_map(
         groups=identity.groups,
         credential_expires_at=credential_expires_at,
         session_ref=_session_ref_claim(claims),
+        client=_client_claim(claims),
     )
 
 
 def _session_ref_claim(claims: dict[str, Any]) -> str | None:
     value = claims.get("session_ref")
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _client_claim(claims: dict[str, Any]) -> str:
+    named = (claims.get("azp"), claims.get("client_id"))
+    return next((name for name in named if isinstance(name, str) and name), "")
 
 
 async def _decode_own_token(keys: JwksCache, token: str) -> dict[str, Any]:
