@@ -67,6 +67,7 @@ Implementation acceptance covers uv run pytest tests/messaging and authenticated
 
 ## Row test entries
 
+- `ARBORA-MESSAGING-R800.2`: `tests/messaging/test_primitives.py::test_builtin_commands_answer_locally` (the answer to `/help` names exactly the two commands, and `/status` answers the state of the channels).
 - `ARBORA-MESSAGING-R010`: planned L4 `tests/integration/test_channel_message.py::test_one_approved_message_reaches_the_chosen_channel`.
 
 ## Failure modes
@@ -74,3 +75,4 @@ Implementation acceptance covers uv run pytest tests/messaging and authenticated
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
 | `ARBORA-MESSAGING-R010` | ARBORA-MESSAGING-R010 (a text that is empty or too long is refused) | ARBORA-MESSAGING-R010 (a channel that does not answer gives an unknown result) | ARBORA-MESSAGING-R010 (two sends with one key are one message) | ARBORA-MESSAGING-R010 (an unknown result is not sent again by itself) | ARBORA-MESSAGING-R010 (the same key sends nothing twice) | ARBORA-MESSAGING-R010 (the number of messages in a time is limited) | ARBORA-MESSAGING-R010 (a caller sees only the own last channel) | ARBORA-MESSAGING-R010 (without the setting only the default channel is configured) |
+| `ARBORA-MESSAGING-R800.2` | ARBORA-MESSAGING-R800.2 (an unknown command gets the sentence for any other text) | ARBORA-MESSAGING-R800.2 (a status that cannot be read answers status: unavailable) | n/a: an answer changes nothing | n/a: one answer for each command | n/a: a repeated command is answered again | n/a: no deadline of its own | ARBORA-MESSAGING-R007 (a sender that is not listed gets no answer) | n/a: no state migrates |
