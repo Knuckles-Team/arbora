@@ -1,0 +1,75 @@
+# The quick way for development: arbora without a sign-in, on this computer only.
+#
+#   ARBORA_IMAGE=<arbora image> docker compose -f quick.yaml up -d --wait
+#   docker compose -f quick.yaml exec arbora arbora open
+#
+# The second command prints a one-time code and the page address.
+#
+# The ports are published on 127.0.0.1 only. Keep it that way: arbora does not
+# check how a port is published. For other people, use compose.yaml with an
+# identity provider.
+name: arbora-quick
+
+services:
+  arbora:
+    image: ${ARBORA_IMAGE:?set ARBORA_IMAGE to the arbora image you want to run, for example ARBORA_IMAGE=registry/arbora:tag docker compose -f quick.yaml up -d --wait}
+    command:
+      - arbora
+      - --transport
+      - streamable-http
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --auth-type
+      - none
+    restart: unless-stopped
+    stop_grace_period: 1890s
+    environment:
+      APP_PROFILE: dev
+      DEPLOYMENT_PROFILE: tiny
+      ARBORA_AUTH_MODE: none
+      # The names under which a browser or a client on this computer reaches
+      # the service. A bind inside a container is never loopback without this.
+      ARBORA_AUTH_NONE_HOSTS: localhost:8000,127.0.0.1:8000,localhost:8080,127.0.0.1:8080
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      EUNOMIA_TYPE: none
+      # Secrets stay in the encrypted store on the data volume.
+      SECRETS_BACKEND: engine
+    env_file:
+      # Internal wiring shared with compose.yaml. It holds no secret.
+      - path: ./arbora-runtime.env
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # The data and the local secret (mode 0600) live here.
+      - arbora-data:/var/lib/arbora
+      - arbora-run:/run/medulla
+    tmpfs:
+      - /tmp
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/health/ready', headers={'Host': 'localhost:8000'}), timeout=5)"
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      # The engine reads a large store after an unclean stop before it answers.
+      start_period: 5400s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  arbora-data: {}
+  arbora-run: {}
