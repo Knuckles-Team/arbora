@@ -19,7 +19,8 @@ import pytest
 from arbora.access import approval_leases
 from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
 from arbora.api.invoke.approval_rules import rule_node_id
-from arbora.api.invoke.executor import OWN_TENANT_OPERATIONS, prepare_executor
+from arbora.api.invoke.bootstrap import deny_subject_access
+from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_rule_admin as admin
@@ -407,57 +408,42 @@ def test_the_process_writes_the_spent_mark_of_a_persons_action_once() -> None:
     assert {(who, tenant) for who, tenant, _ in pool.sent} == {("arbora", "t1")}
 
 
-@pytest.mark.parametrize(
-    ("op_id", "caller_tenant", "asked", "refused"),
-    [
-        ("approvals.rules.set", "acme", [], None),
-        ("approvals.rules.remove", "acme", [], None),
-        ("approvals.receipt.issue", "acme", ["acme"], "SUBJECT_ACCESS_DENIED"),
-        ("positions.list", "acme", ["acme"], "SUBJECT_ACCESS_DENIED"),
-        ("approvals.rules.set", "", [""], "SUBJECT_ACCESS_DENIED"),
-    ],
-)
-@pytest.mark.spec("ARBORA-OPS-R918.16")
-async def test_a_subject_needs_an_authority_except_the_own_tenant_of_a_rule_change(
-    op_id: str, caller_tenant: str, asked: list[str], refused: str | None
-) -> None:
-    """A rule change acts on the caller's verified tenant; every other subject is asked for."""
-    seen: list[str] = []
-
-    async def deny(_caller: Any, subject: str) -> bool:
-        seen.append(subject)
-        return False
-
-    op = get_registry().get(op_id)
-    assert op is not None
-    runtime = SimpleNamespace(
-        service_scopes=frozenset(op.executor_scopes), check_subject_access=deny
-    )
-    caller = SimpleNamespace(tenant=caller_tenant, principal="ann")
-    answer = await prepare_executor(op, {"account_id": "acme"}, caller, runtime)
-    assert (answer.code if answer else None) == refused
-    assert seen == asked
+#: The operations that the service identity executes on the caller's own tenant. Their own
+#: check of the approval is not complete, so a served arbora refuses each one.
+ON_THE_OWN_TENANT = {
+    "approvals.receipt.issue",
+    "approvals.receipt.spend",
+    "approvals.rules.remove",
+    "approvals.rules.set",
+    "approvals.step.admit",
+    "approvals.step.report",
+    "decide.commit",
+    "harness.evolution.adopt",
+    "maintenance.paper_shortfall.run",
+    "order.proposal.confirm",
+}
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_each_operation_on_the_own_tenant_is_open_or_closed_on_purpose() -> None:
-    """A new operation of this kind has to be put on one of the two lists here."""
+async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
+    """A new operation of this kind has to be put on the list here on purpose."""
     found = {
-        op.id
+        op.id: op
         for op in get_registry()
         if op.executor is Executor.SERVICE
         and op.subject is not None
         and op.subject.source is SubjectSource.CALLER_TENANT
     }
-    closed = {
-        "approvals.receipt.issue",
-        "approvals.receipt.spend",
-        "approvals.step.admit",
-        "approvals.step.report",
-        "decide.commit",
-        "harness.evolution.adopt",
-        "maintenance.paper_shortfall.run",
-        "order.proposal.confirm",
-    }
-    assert found == closed | OWN_TENANT_OPERATIONS
-    assert not closed & OWN_TENANT_OPERATIONS
+    assert set(found) == ON_THE_OWN_TENANT
+
+    async def served_check(caller: Any, subject: str) -> bool:
+        return await deny_subject_access(None, caller, subject)
+
+    caller = SimpleNamespace(tenant="acme", principal="ann")
+    for op in found.values():
+        runtime = SimpleNamespace(
+            service_scopes=frozenset(op.executor_scopes),
+            check_subject_access=served_check,
+        )
+        answer = await prepare_executor(op, {}, caller, runtime)
+        assert answer is not None and answer.code == "SUBJECT_ACCESS_DENIED", op.id

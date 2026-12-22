@@ -123,30 +123,11 @@ async def prepare_executor(
     if isinstance(subject, OpError):
         return subject
     try:
-        allowed = await _subject_allowed(op, caller, runtime, subject)
+        allowed = await runtime.check_subject_access(caller, subject)
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
         return OpError("UNAVAILABLE", {"reason": "subject authority unavailable"})
     return None if allowed is True else OpError("SUBJECT_ACCESS_DENIED")
-
-
-#: Operations that act on the caller's own tenant without a further authority: each one
-#: checks the person and the approval itself. Every other operation with this subject stays
-#: refused until its own check is complete (ARBORA-OPS-R918.16).
-OWN_TENANT_OPERATIONS = frozenset({"approvals.rules.set", "approvals.rules.remove"})
-
-
-async def _subject_allowed(
-    op: Any, caller: RequestCaller, runtime: OperationRuntime, subject: str
-) -> bool:
-    """A subject needs an authority, except the own tenant in the listed operations.
-
-    That tenant comes from the verified credential and never from a parameter. Who may act
-    on it is decided before this step: by principal kind, scope and policy.
-    """
-    if subject and op.id in OWN_TENANT_OPERATIONS:
-        return subject == caller.tenant
-    return await runtime.check_subject_access(caller, subject)
 
 
 def _service_subject(
