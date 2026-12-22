@@ -788,6 +788,21 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: the access check against the window (the engine isolation layer).
   - Accept: `uv run pytest tests/api/test_access_elevation_governed.py -k test_two_distinct_approvers_apply_an_elevation_and_one_principal_counts_once`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9037 [US1] ARBORA-OPS-R943 Design approvals and deploy approvals are governed actions that the engine checks in its own store.
+  - Files: new: `arbora/api/ops/network_design.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_network_design_ops.py`.
+  - Types: `DesignGetParams` (`machine: str`); `DesignApproveParams` (`record_id: str`, `candidate_digest: str`); `DeployApproveParams` (`record_id: str`, `artifact_digest: str`, `machine: str`); the read answer is the engine body.
+  - Wire: `network.design.get` (verb ask, scope `reasoning:run`); the two approvals (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`). Wire change: yes (three operations).
+  - Refusal triggers: DESIGN_RECORD_NOT_FOUND: the engine holds no record for the machine in the caller tenant (declared in `arbora/api/engine_errors.py`); NETWORK_SCOPE_DENIED: the caller lacks scope `reasoning:run` (declared in `arbora/api/engine_errors.py`); NO_CANDIDATE_FITS: the record is Refused, the answer carries the excluding limits and the view shows them (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the approved digest differs from the record candidate digest or the artifact digest (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer or its delegate (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: decisions are transitions of the engine; idempotency: the action identity replays a repeat; durability: engine audit events.
+  - Limits: digests are 64 lowercase hex; the read has a 30 s deadline; at most 200 dropped candidates and 500 claims per answer.
+  - Observability: trace events `design_approval_issued` and `deploy_approval_issued` with the record id and digest.
+  - Security: reads need `reasoning:run`; approvals need `approvals:decide` and the approver role; records are tenant-scoped.
+  - Out of scope: the design computation, the proofs and the phrase table (the engine), and the view (overstory).
+  - Accept: `uv run pytest tests/api/test_network_design_ops.py -k test_the_view_parts_pass_through_and_each_approval_binds_its_digest`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9043 [US1] ARBORA-OPS-R945 Arbora serves the governed action surface and registers the kinds it owns (rollup) (rollup). Deliver through its children.
 - [ ] T9044 [US1] ARBORA-OPS-R945.1 Three generic operations carry propose, transition and read of governed actions.
   - Files: new: `arbora/api/ops/governed.py`, new: `arbora/governed/machine.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_governed_actions_served.py`.
