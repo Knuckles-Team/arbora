@@ -149,6 +149,7 @@ def person_context(
         "principal_kind": "human",
         "delegated": False,
         "credential_kind": "session",
+        "client": "",
         "mfa_at_ms": leases.clock(),
     }
     return SimpleNamespace(

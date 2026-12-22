@@ -395,6 +395,11 @@ class ArboraConfig(BaseModel):
         alias="WEBUI_AUTH_MODE",
         description="Explicit WebUI identity mode; no-auth is never a verifier fallback.",
     )
+    auth_approval_clients: list[str] = Field(
+        default_factory=lambda: [],
+        alias="AUTH_APPROVAL_CLIENTS",
+        description="Clients of the identity provider through which a person decides about approvals and changes servers (ARBORA-OPS-R918.27), as a JSON list. Empty by default: then every decision needs a session with a fresh second factor. A client of arbora itself stops the start.",
+    )
     identity_broker_client_id: str | None = Field(
         default=None,
         alias="IDENTITY_BROKER_CLIENT_ID",

@@ -11,12 +11,15 @@
 - For arbora's own operations an approver reads the values that matter, for example which person joins which group. A change of an approval rule shows the present rule beside the new one.
 - An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.
 - One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied. A destructive tool needs a rule for the tool or for `fleet.call`, unless the operation itself is destructive.
+- `AUTH_APPROVAL_CLIENTS` names the clients through which a person approves, for example the client of the web interface. A person may then approve what an agent or a run asked for under their login. What they asked for on the same page still needs a fresh second factor.
+- A refusal of an operation that waits for approval names the approval item, who can approve it, where, and why it waits.
 - The sign-in answer says when an installation has no administrator yet.
 - The start names each role that the process identity needs for approvals and lacks, and says when nobody can approve yet.
 
 ### Changed
 
 - After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
+- **Action needed: name the client of your approval page in `AUTH_APPROVAL_CLIENTS`.** While the setting is empty, each decision needs a session of arbora's own sign-in with a fresh second factor, also for a request of a service. The same holds for these operations: add, change, admit, switch or remove a server, switch tools and skills, bind a policy bundle, sync secrets, approve an elevation. An automated setup that calls one of them needs its client in the list.
 - Approvals that were asked for or given before the upgrade do not count. Ask for them again.
 - An approval step of a process run is an item of the approval inbox. `approvals.list` and `approvals.decide` replace `process.approvals.list`, `process.approval.decide` and the `grant_approval` action of `graph_governance`.
 - A person's own confirmation on the console counts as an approval only while this person is the only one who can approve, and only within five minutes after a second factor.

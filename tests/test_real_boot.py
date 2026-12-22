@@ -75,6 +75,8 @@ TENANT = "boot"
 ISSUER = "http://127.0.0.1/arbora-boot-test"
 IDP_ID = "primary-oidc"
 BROKER_SUBJECT = "svc-identity-broker"
+#: The client of the page where people decide (AUTH_APPROVAL_CLIENTS).
+PAGE_CLIENT = "boot-page"
 AUDIENCE = "arbora-boot-test"
 POLICY_VERSION = "boot-test-policy"
 TENANT_GRAPH = f"tenant__{TENANT}____commons__"
@@ -463,6 +465,7 @@ class _Issuer:
         email: bool = True,
         roles: tuple[str, ...] | None = None,
         tenant: str = TENANT,
+        client: str = PAGE_CLIENT,
     ) -> str:
         """One fixture-issued token. The default lifetime is the served
         surfaces' bearer cap: a served surface refuses an access token whose
@@ -485,6 +488,7 @@ class _Issuer:
                 "iss": ISSUER,
                 "aud": AUDIENCE,
                 "sub": subject,
+                "azp": client,
                 **identity,
                 "tenant_id": tenant,
                 "roles": list(effective_roles),
@@ -502,7 +506,7 @@ class _Issuer:
         for client_id, (secret, subject, roles) in self.clients.items():
             basic = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
             if hmac.compare_digest(authorization, f"Basic {basic}"):
-                token = self.token(subject, roles=roles, email=False)
+                token = self.token(subject, roles=roles, email=False, client=client_id)
                 answer = {
                     "access_token": token,
                     "token_type": "Bearer",
@@ -1081,6 +1085,7 @@ def _do_booted_stack(
             "GRAPH_SERVICE_AUTH_SECRET": secret,
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
             "ARBORA_BOOT_BROKER_SECRET": broker_secret,
+            "AUTH_APPROVAL_CLIENTS": json.dumps([PAGE_CLIENT]),
             "IDENTITY_BROKER_CLIENT_ID": BROKER_SUBJECT,
             "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://ARBORA_BOOT_BROKER_SECRET",
             "IDENTITY_BROKER_TOKEN_URL": issuer.token_url,

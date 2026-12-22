@@ -14,6 +14,7 @@ from typing import Any
 
 import msgpack
 
+from arbora.access.approval_clients import approval_clients
 from arbora.access.approval_decision import DECISION_KIND, ApprovalAuthority
 from arbora.api.ops.engine_calls import node_rows, send_on_client
 from arbora.identity.ports import identity_read_port
@@ -153,8 +154,13 @@ class ExpectedGrants:
         return dict(found) if isinstance(found, Mapping) else None
 
 
+def _provider_of(config: Any) -> str:
+    """The provider whose subjects may decide; empty without one."""
+    return config.auth_idp_id if config.auth_jwt_issuer else ""
+
+
 def compose_approval_authority(
-    *, admin: Any, runtime: Any, service_claims: Any, graph: str, provider: str
+    *, admin: Any, runtime: Any, service_claims: Any, graph: str, config: Any
 ) -> ApprovalAuthority | None:
     """The one authority of a host; ``None`` when no directory port is bound."""
     if admin is None:
@@ -162,5 +168,6 @@ def compose_approval_authority(
     return ApprovalAuthority(
         ProcessDirectory(admin, runtime, service_claims),
         ProcessDecisionRecords(runtime, graph),
-        provider=provider,
+        provider=_provider_of(config),
+        clients=approval_clients(config),
     )

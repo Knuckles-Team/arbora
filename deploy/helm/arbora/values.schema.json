@@ -85,7 +85,8 @@
         "issuer",
         "tenant",
         "noneExposeAck",
-        "noneHostname"
+        "noneHostname",
+        "approvalClients"
       ],
       "properties": {
         "mode": {
@@ -104,6 +105,14 @@
         },
         "noneExposeAck": {
           "type": "string"
+        },
+        "approvalClients": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "noneHostname": {
           "type": "string"

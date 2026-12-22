@@ -93,7 +93,7 @@ def one_shot_action_policies(
         runtime=runtime,
         service_claims=claims,
         graph=graph,
-        provider=config.auth_idp_id if config.auth_jwt_issuer else "",
+        config=config,
     )
     leases = PoolLeases(client)
     policies = ActionPolicies()

@@ -779,6 +779,42 @@ def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:
         connector = details.get("connector")
         if isinstance(connector, str) and 0 < len(connector) <= 128:
             projected["connector"] = connector
+        projected.update(_texts(details, {"next_step": _SENTENCE}))
+    return projected
+
+
+#: A sentence that arbora wrote: letters and plain signs, so no address and no number.
+_SENTENCE = re.compile(r"[A-Za-z][A-Za-z ,.:_'-]{0,239}")
+_ROLE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")
+_APPROVAL_TEXTS = MappingProxyType(
+    {
+        "reason": re.compile(r"[a-z][a-z0-9_]{0,63}|[a-z]{2,16}( [a-z]{2,16}){1,7}"),
+        "approval_id": re.compile(r"action_approval:[A-Za-z0-9:_-]{1,128}"),
+        "action_class": re.compile(r"[\x21-\x7e]{1,512}"),
+        "where": _SENTENCE,
+        "next_step": _SENTENCE,
+    }
+)
+
+
+def _texts(
+    details: Mapping[str, Any], shapes: Mapping[str, re.Pattern[str]]
+) -> dict[str, Any]:
+    """Each named text that has its shape; the others are left out."""
+    found = {name: _matching_text(details.get(name), shapes[name]) for name in shapes}
+    return {name: text for name, text in found.items() if text is not None}
+
+
+def _approval_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """What a waiting operation needs: who can approve it, where, and why it waits.
+
+    ARBORA-OPS-R918.27: names and sentences of arbora only, never a value of an argument.
+    """
+    projected = _texts(details, _APPROVAL_TEXTS)
+    roles = details.get("approver_roles")
+    if isinstance(roles, (list, tuple)) and 0 < len(roles) <= 16:
+        named = [role for role in roles if _matching_text(role, _ROLE)]
+        projected.update({"approver_roles": named} if named else {})
     return projected
 
 
@@ -952,6 +988,8 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
+        ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,
+        ArboraErrorCode.SELF_APPROVAL: _approval_details,
         ArboraErrorCode.CAPABILITY_UNAVAILABLE: _capability_details,
         ArboraErrorCode.AMBIGUOUS_PROVIDER: _capability_details,
     }

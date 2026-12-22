@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
 
 from arbora.security.session import GraphSession, resolve_session
 
@@ -75,6 +76,42 @@ _call: ContextVar[NativeCallOrigin | None] = ContextVar(
 )
 
 
+#: Set while an agent run executes or calls a tool, whatever its session allows.
+_agent: ContextVar[bool] = ContextVar("arbora_agent_run", default=False)
+#: How a request of an agent run came; no client has this name.
+AGENT_RUN = "agent run"
+
+
+@contextmanager
+def _agent_run() -> Iterator[None]:
+    token = _agent.set(True)
+    try:
+        yield
+    finally:
+        _agent.reset(token)
+
+
+def in_agent_run() -> bool:
+    """Whether an agent run executes here, whatever its session allows."""
+    return _agent.get()
+
+
+def asked_over(session: Any) -> str:
+    """How a request came: an agent run, or the client of the token; empty if unknown.
+
+    It says how something was ASKED. How a decision came is a fact of the one request that
+    decides (``RequestCaller.client``) and is never read from a session.
+    """
+    if in_agent_run():
+        return AGENT_RUN
+    return client_of_session(session)
+
+
+def client_of_session(session: Any) -> str:
+    """The client of the token that ``session`` was made from; empty if unknown."""
+    return str(getattr(getattr(session, "actor", None), "asked_through", ""))
+
+
 class RunOriginRegistry:
     """The live agent-run origins of one host; the host's ``runs`` field owns it."""
 
@@ -100,7 +137,8 @@ class RunOriginRegistry:
             with self._lock:
                 self._runs.add(origin)
         try:
-            yield
+            with _agent_run():
+                yield
         finally:
             if origin is not None:
                 origin.close()
@@ -144,7 +182,8 @@ def native_call_origin_scope(run_id: str) -> Iterator[None]:
             origin.close()
     token = _call.set(origin)
     try:
-        yield
+        with _agent_run():
+            yield
     finally:
         if origin is not None:
             origin.close()

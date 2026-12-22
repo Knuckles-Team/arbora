@@ -62,8 +62,9 @@ class JointClass(NamedTuple):
 
     outer: str
     inner: str
-    #: The rule of the operation does not stand for the inner call: that one needs its own.
-    own_rule: bool
+    #: Which of the two needs a rule of its own: the other one's does not stand for it.
+    outer_alone: bool
+    inner_alone: bool
 
     def key(self) -> str:
         """The pair as one JSON array: a name inside it is never read as two."""

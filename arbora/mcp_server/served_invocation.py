@@ -731,7 +731,7 @@ def _approval_authority(
 
     return compose_approval_authority(
         admin=(bindings or {}).get("identity_admin"),
-        provider=config.auth_idp_id if config.auth_jwt_issuer else "",
+        config=config,
         **process,
     )
 

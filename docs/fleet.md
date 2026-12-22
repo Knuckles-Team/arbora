@@ -77,7 +77,10 @@ without an identity gets only the reference of the used up approval.
 ## Register a server on a running arbora
 
 `fleet.server.register` adds a server, and `fleet.server.update` changes one. Both need
-the scope `fleet:control`.
+the scope `fleet:control`, and both are a person's own act: the request comes over a client
+that `AUTH_APPROVAL_CLIENTS` names, or in a session with a fresh second factor. An automated
+setup needs its client in that list too. Without either, the call refuses `POLICY_DENIED`
+with the reason `approval_client_unknown`.
 
 - **Login.** arbora's login is sent only to addresses that the deployment declares. The
   declaration is the `url` of an entry under `mcpServers` in `mcp_config.json`. Scheme,

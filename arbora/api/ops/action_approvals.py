@@ -23,6 +23,7 @@ from arbora.access.approval_leases import (
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.ops.approval_host import Approvals
 from arbora.epistemic import run_blocking
+from arbora.run_origin import asked_over
 from arbora.security.proposer import proposer_of
 
 __all__ = ["SPENT_NAMESPACE", "ActionApprovals"]
@@ -56,7 +57,9 @@ class ActionApprovals:
     def file(self, action: Mapping[str, Any]) -> str:
         """File ``action`` for approval, or return its item that is already open."""
         session = self._session()
-        return run_blocking(lambda: self._file(session, action))
+        # Read here: the engine call below runs in another thread.
+        way = asked_over(session)
+        return run_blocking(lambda: self._file(session, action, way))
 
     def granted(self, action: Mapping[str, Any], *, spend: bool) -> str | None:
         """The item by which a person approved exactly ``action``.
@@ -87,7 +90,7 @@ class ActionApprovals:
                 break
         return found
 
-    async def _file(self, session: Any, action: Mapping[str, Any]) -> str:
+    async def _file(self, session: Any, action: Mapping[str, Any], way: str) -> str:
         tenant = str(session.tenant)
         now_ms = self._clock_ms()
         for lease in await self._items(tenant, action, "active"):
@@ -101,6 +104,7 @@ class ActionApprovals:
             **action,
             "proposer": proposer,
             "proposer_kind": kind,
+            "asked_over": way,
             "approver_roles": [OPERATOR_ROLE],
         }
         await self._approvals.file(

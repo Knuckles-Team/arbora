@@ -22,6 +22,7 @@ from arbora.api.invoke.action_class import (
     action_class,
 )
 from arbora.api.invoke.agent_ref import bind_agent_ref
+from arbora.api.invoke.attended import attended_refusal, with_own_client
 from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.audit_evidence import result_evidence
 from arbora.api.invoke.autonomy import require_autonomy_clearance
@@ -478,9 +479,15 @@ def _class_evidence(call: _Call) -> dict[str, str]:
     return {} if judged == call.op.id else {"action_class": judged}
 
 
+def _client_evidence(call: _Call) -> dict[str, str]:
+    """The client of a person's own decision (ARBORA-OPS-R918.27)."""
+    return {"client": call.caller.client} if call.caller.client else {}
+
+
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
-    merged = {**_class_evidence(call), **call.admission_evidence, **(extra or {})}
+    named = {**_class_evidence(call), **_client_evidence(call)}
+    merged = {**named, **call.admission_evidence, **(extra or {})}
     if call.hook_records and "hooks" not in merged:
         merged["hooks"] = json.dumps(
             [record.as_json() for record in call.hook_records], separators=(",", ":")
@@ -649,8 +656,15 @@ def identity_gate(
     return None if 0 <= age_ms <= limit * 1000 else OpError("MFA_STALE")
 
 
+def _person_gate(call: _Call) -> OpError | None:
+    config = call.services.config
+    return identity_gate(
+        call.op, call.caller, call.surface, config
+    ) or attended_refusal(call.op.id, call.caller, config)
+
+
 def _execution_refusal(call: _Call) -> OpError | None:
-    gate = identity_gate(call.op, call.caller, call.surface, call.services.config)
+    gate = _person_gate(call)
     if gate is not None:
         return gate
     if call.op.confirm == Confirm.CONSOLE and not _console_ready(
@@ -1338,6 +1352,7 @@ async def _prepared(
     refused = _static_refusal(op, surface)
     if refused is not None:
         return refused
+    caller = with_own_client(op.id, caller, nested=nested is not None)
     params, envelope = split_envelope(op, params)
     arguments = _arguments(op, params, services)
     if isinstance(arguments, OpError):

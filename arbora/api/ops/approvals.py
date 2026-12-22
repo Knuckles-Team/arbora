@@ -141,6 +141,7 @@ def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
         "action_class": _judged_class(props),
         "plan_digest": props.get("request_digest"),
         "proposer": props.get("proposer"),
+        "asked_over": props.get("asked_over"),
         "gate_class": props.get("gate_class"),
         "approver_roles": list(props.get("approver_roles") or ()),
         "expires_at_ms": props.get("expires_at_ms"),
@@ -338,13 +339,18 @@ async def handle_approvals_digest_send(
     }
 
 
+def _reauthenticated(done: Any, caller: Any) -> bool:
+    """Whether an own request was approved with a fresh second factor."""
+    return done.sole_approver and caller.mfa_at_ms is not None
+
+
 async def _recorded_own(context: Any, lease: Mapping[str, Any]) -> bool:
-    """Record the caller's approval before the engine takes it; whether it is their own."""
+    """Record the caller's approval before the engine takes it; whether it is a reauthenticated own."""
     try:
         done = await approvals_of(context).record(lease, context.caller)
     except ApprovalRefusal as refusal:
         raise refused(refusal, approval_id=lease.get("lease_id")) from refusal
-    return done.sole_approver
+    return _reauthenticated(done, context.caller)
 
 
 async def handle_approvals_decide(

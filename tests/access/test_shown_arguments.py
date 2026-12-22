@@ -278,6 +278,8 @@ def test_an_approver_reads_where_a_server_is_and_what_it_starts() -> None:
         ),
         (f"ann:{SECRET}@a.example/db?x=1", "[address not readable]"),
         (f"TO=ann:{SECRET}@a.example/db", "TO=[address not readable]"),
+        (f"ann:{SECRET}=x@a.example/db", "[address not readable]"),
+        (f"--url=ann:{SECRET}=x@a.example", "--url=[address not readable]"),
         ("img:7@sha256:ab12", "img:7@sha256:ab12"),
         ("a\u202eb", "[not readable]"),
     ],

@@ -21,6 +21,15 @@ non-loopback bind without a token verifier.
   `IDENTITY_BROKER_CLIENT_SECRET_REF` its secret (`env://` or `openbao://`).
   Arbora fetches and renews the token at the endpoint of the process identity
   or of `AUTH_JWT_ISSUER`; set `IDENTITY_BROKER_TOKEN_URL` for another one.
+- `AUTH_APPROVAL_CLIENTS` names, as a JSON list, the clients through which a person
+  approves, for example `["web-ui"]`. Name only the client of the page where people
+  work, never the client of an agent or of arbora itself; arbora refuses to start with
+  its own. A decision counts only when the token of that very request was issued to a
+  named client. A person may then also approve what an agent or a run asked for under
+  their login. What they asked for on the same page needs a session of arbora's own
+  sign-in with a second factor of the last five minutes. While the list is empty, every
+  approval needs that. The same holds for changes of servers, tool switches, policy
+  bundles, the sync of secrets and elevations.
 - After any role change, sign out (`/auth/logout`) and in again: a token minted
   before a grant never carries it.
 

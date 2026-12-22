@@ -786,7 +786,7 @@ def test_cli_runs_one_full_pass_and_fails_on_any_server(
     monkeypatch.setattr(
         production_ops_cli.ProcessHost,
         "action_policies",
-        lambda _self, _session: ActionPolicies(),
+        lambda _self, _session, _engine: ActionPolicies(),
     )
     monkeypatch.setattr(bootstrap, "_wait_for_engine_materialization", lambda e: None)
     monkeypatch.setattr(

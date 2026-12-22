@@ -52,6 +52,10 @@ identity:
   # Exact string I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN, or empty.
   noneExposeAck: ""
   noneHostname: ""
+  # Clients of the identity provider through which a person approves and changes
+  # servers: the client of your web page, never the client of an agent or of arbora
+  # itself. Empty: every approval needs a session with a fresh second factor.
+  approvalClients: []
 
 # The client that arbora signs people in with. It holds exactly the scope
 # identity:authenticate and is not the client of arbora's own identity. Arbora fetches

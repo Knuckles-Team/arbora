@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastmcp import FastMCP
 
@@ -87,6 +88,28 @@ async def _intent(
     return _structured(await client.call_tool(tool, arguments))
 
 
+async def _manage(
+    stack: dict[str, Any], op_id: str, params: dict[str, Any]
+) -> dict[str, Any]:
+    """One operation that a person carries out on their page (ARBORA-OPS-R918.27).
+
+    The page posts it itself; the same operation through an intent tool has no client.
+    """
+    url = f"{stack['base_url']}/api/v1/ops/{op_id}"
+    body = {**params, "require_plan": True}
+    headers = {"Authorization": f"Bearer {stack['token']}"}
+    async with httpx.AsyncClient(timeout=120) as http:
+        preview = (await http.post(url, json=body, headers=headers)).json()
+        plan_ref = _find_plan_ref(preview)
+        if not plan_ref:
+            return preview
+        headers |= {
+            "Arbora-Plan-Ref": plan_ref,
+            "Idempotency-Key": f"x-{uuid.uuid4().hex[:10]}",
+        }
+        return (await http.post(url, json=body, headers=headers)).json()
+
+
 def _find_plan_ref(value: Any) -> str:
     """The ``plan_ref`` a preview carries, wherever its envelope puts it."""
     if isinstance(value, dict):
@@ -130,9 +153,9 @@ async def _registry_bound(stack: dict[str, Any]) -> None:
     deadline = loop.time() + 300.0
     while True:
         try:
-            async with await _mcp_session(stack) as client:
-                probe = await _intent(
-                    client, "manage", "fleet.server.enable", {"name": "absent-probe"}
+            async with await _mcp_session(stack):
+                probe = await _manage(
+                    stack, "fleet.server.enable", {"name": "absent-probe"}
                 )
             if probe.get("error", {}).get("code") not in (None, "UNAVAILABLE"):
                 return
@@ -152,9 +175,8 @@ async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_
     tiny = mcp_app(_tiny_server(calls))
     with serve(tiny) as base:
         async with await _mcp_session(stack) as client:
-            registered = await _intent(
-                client,
-                "manage",
+            registered = await _manage(
+                stack,
                 "fleet.server.register",
                 {
                     "name": NAME,
@@ -177,9 +199,8 @@ async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_
             assert refused["ok"] is False and not calls, refused
 
             digest = row["admit"]["params"]["definitions_digest"]
-            admitted = await _intent(
-                client,
-                "manage",
+            admitted = await _manage(
+                stack,
                 "fleet.server.admit",
                 {
                     "name": NAME,
@@ -222,14 +243,10 @@ async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_
 
             # Removing is destructive: it is held for an approver, so nothing is removed
             # here (ARBORA-OPS-R009). Disabling is the operator's own stop.
-            held = await _intent(
-                client, "manage", "fleet.server.remove", {"name": NAME}
-            )
+            held = await _manage(stack, "fleet.server.remove", {"name": NAME})
             assert held["ok"] is False, held
             assert held["error"]["code"] == "APPROVAL_REQUIRED", held
-            stopped = await _intent(
-                client, "manage", "fleet.server.disable", {"name": NAME}
-            )
+            stopped = await _manage(stack, "fleet.server.disable", {"name": NAME})
             assert stopped["ok"] is True, stopped
             assert (await _servers(client))[NAME]["state"] == "disabled"
 

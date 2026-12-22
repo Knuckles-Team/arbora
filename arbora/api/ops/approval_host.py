@@ -18,6 +18,7 @@ from arbora.access.approval_decision import (
     ApprovalRefusal,
     Approved,
     Gate,
+    Way,
     grant_refusal,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
@@ -319,7 +320,11 @@ class Approvals:
                 proposer=request.proposer,
                 gate=request.gate,
                 expected=request.grant,
-                mfa_at_ms=caller.mfa_at_ms if in_person else None,
+                way=Way(
+                    client=caller.client,
+                    here=in_person,
+                    mfa_at_ms=caller.mfa_at_ms if in_person else None,
+                ),
                 now_ms=self._clock_ms(),
             )
         except ApprovalRefusal as refusal:

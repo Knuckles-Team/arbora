@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
 from arbora.api.mcp.caller import caller_from_session
 from arbora.core.settings import RuntimeConfig
+from arbora.run_origin import client_of_session
 from arbora.security.key_cache import JwksCache
 
 logger = logging.getLogger(__name__)
@@ -128,12 +130,14 @@ class AmbientHTTPAuthenticator:
         try:
             session = await self._session_for_request(request)
             mfa_at_ms = await self._browser_mfa(request, session, kind)
-            return caller_from_session(
+            caller = caller_from_session(
                 session,
                 credential_kind=kind,
                 request_id=request.headers.get("x-request-id", "")[:128],
                 mfa_at_ms=mfa_at_ms,
             )
+            # The session was made from the token of exactly this request.
+            return replace(caller, client=client_of_session(session))
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.
             logger.warning("HTTP caller refused: %s", exc)

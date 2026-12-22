@@ -86,6 +86,7 @@ class EgAuditAdapter:
         "redaction_count",
         "hooks",
         "action_class",
+        "client",
         "standing_authorization",
     )
 

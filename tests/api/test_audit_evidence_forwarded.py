@@ -25,6 +25,7 @@ EVENT = {
     "rule_ids": "screen.perception.hidden_text",
     "redaction_count": "1",
     "action_class": "fleet.call:wiki:page_get",
+    "client": "page",
     "standing_authorization": "monitoring-alert",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
 }

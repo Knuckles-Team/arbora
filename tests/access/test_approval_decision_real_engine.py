@@ -7,12 +7,13 @@ import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any
 
 import msgpack
 import pytest
 
-from arbora.access.approval_decision import ApprovalRefusal, Gate
+from arbora.access.approval_decision import ApprovalRefusal, Gate, Way
 from arbora.api.ops.approval_ports import (
     ExpectedGrants,
     ProcessDecisionRecords,
@@ -189,7 +190,13 @@ async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> N
         runtime=runtime,
         service_claims=runtime.service_claims,
         graph=TENANT_GRAPH,
-        provider=IDP_ID,
+        config=SimpleNamespace(
+            auth_jwt_issuer="set",
+            auth_idp_id=IDP_ID,
+            auth_approval_clients=[],
+            oidc_client_id=None,
+            identity_broker_client_id=None,
+        ),
     )
     assert authority is not None
 
@@ -220,7 +227,7 @@ async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> N
             proposer=AGENT,
             gate=GATE,
             expected=grant,
-            mfa_at_ms=now(),
+            way=Way(mfa_at_ms=now()),
             now_ms=now(),
         )
 

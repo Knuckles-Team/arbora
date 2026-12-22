@@ -339,6 +339,9 @@ NONE = {"gate": "none"}
         # The operation is as grave itself, or moves money.
         ("grave.op", "destructive", RULE, None, True),
         ("orders.change", "destructive", RULE, None, True),
+        # The rule of the tool never stands for a grave operation or for money.
+        ("grave.op", "write", None, RULE, False),
+        ("orders.change", "destructive", None, RULE, False),
         # "No approval" for the operation never frees the inner call.
         ("grave.op", "destructive", NONE, None, False),
         ("workflows.create", "write", NONE, None, False),

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
 
@@ -60,13 +61,18 @@ def _is_address(text: str) -> bool:
     return "://" in text or _SIGNED_IN.match(text) is not None
 
 
+def _holds_address(word: str, name: str) -> bool:
+    """Whether ``word`` is an address, though its password or query may hold a ``=``."""
+    return _is_address(name) or (":" in name and _is_address(word))
+
+
 def _word(word: str, before: str) -> str:
     """One word of a command line, read together with the word before it.
 
     A word is an address when its first part is one: a ``=`` after that is in the query.
     """
     name, given, value = word.partition("=")
-    if _is_address(name):
+    if _holds_address(word, name):
         return _address(word) or _NO_ADDRESS
     if given:
         return f"{_text('word', name)}={_text(name, _word(value, ''))}"
@@ -88,11 +94,9 @@ def _command(text: str) -> str:
 
 
 #: How a part is shown; one without an entry is shown as it is, after the mask.
-_AS: Mapping[str, Callable[[str], str | None]] = {
-    "url": _address,
-    "issuer": _address,
-    "command": _command,
-}
+_AS: Mapping[str, Callable[[str], str | None]] = MappingProxyType(
+    {"url": _address, "issuer": _address, "command": _command}
+)
 
 
 def _readable(name: str, value: Any) -> Any:

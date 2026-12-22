@@ -36,6 +36,8 @@ class _CallerFacts:
     policy_revision: str
     request_id: str = ""
     mfa_at_ms: int | None = None
+    #: The client of the token of this one request; only the HTTP adapter sets it.
+    client: str = ""
     session: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:

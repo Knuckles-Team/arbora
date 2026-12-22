@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
 
-from arbora.api.invoke.action_class import joint_of, parent_class
+from arbora.api.invoke.action_class import JointClass, joint_of, parent_class
 
 #: The closed class set, strictest first.
 GateClass = Literal["legal_filing", "money_movement", "publishing", "production_qa"]
@@ -198,24 +198,36 @@ async def _read_rule(
     return await reader(parent, tenant)
 
 
+#: One stored rule gates a plan alone; a default is stricter than no approval.
+_STRICTEST_FIRST = ("engine", "default", "none")
+
+
+def _missing_rule(
+    joint: JointClass, outer: GateResolution, inner: GateResolution
+) -> GateResolution | None:
+    """The default of the first class that needs a rule of its own and has none."""
+    needed = ((outer, joint.outer_alone), (inner, joint.inner_alone))
+    return next((g for g, alone in needed if alone and g.source == "default"), None)
+
+
 def _together(
-    outer: GateResolution, inner: GateResolution, own_rule: bool
+    joint: JointClass, outer: GateResolution, inner: GateResolution
 ) -> GateResolution:
     """The one gate of an operation and its inner call (ARBORA-OPS-R918.20).
 
-    With two rules the approver has to satisfy both. One rule alone gates the plan, but not
-    the rule of the operation when ``own_rule`` says that the inner call needs one too.
-    Without any rule the strict default of either stays.
+    With two rules the approver has to satisfy both. One rule alone gates the plan, unless
+    ``joint`` says that the one without a rule needs its own. Without any rule the strict
+    default of either stays.
 
     Raises:
         NoCommonRole: nobody could satisfy both rules.
     """
-    if own_rule and inner.source == "default":
-        return inner
+    missing = _missing_rule(joint, outer, inner)
+    if missing is not None:
+        return missing
     if outer.source == inner.source == "engine":
         return _both(outer, inner)
-    order = ("engine", "default", "none")
-    return min(outer, inner, key=lambda gate: order.index(gate.source))
+    return min(outer, inner, key=lambda gate: _STRICTEST_FIRST.index(gate.source))
 
 
 def _both(one: GateResolution, other: GateResolution) -> GateResolution:
@@ -287,4 +299,4 @@ async def current_gate(reader: GateReader, op_id: str, tenant: str) -> GateResol
         return await _resolved(reader, op_id, tenant)
     outer = await _resolved(reader, joint.outer, tenant)
     inner = await _resolved(reader, joint.inner, tenant)
-    return _together(outer, inner, joint.own_rule)
+    return _together(joint, outer, inner)

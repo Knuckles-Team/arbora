@@ -109,14 +109,15 @@ def gate_key(op: Any, judged: str, inner: str) -> str:
     """The class whose rules gate a plan of ``op``; ``inner`` is ``PlanBinding.inner``.
 
     The rule of the operation also stands for an inner write. It stands for a destructive
-    or administrative inner call only when the operation itself is one or moves money.
+    or administrative inner call only when the operation itself is one or moves money. The
+    rule of the inner call never stands for such an operation.
     """
     if not inner:
         return judged
     call = json.loads(inner)
     grave = op.effect.value in _GRAVE or op.id in MONEY_OPERATIONS
-    own_rule = call["effect"] in _GRAVE and not grave
-    return JointClass(judged, call["action_class"], own_rule).key()
+    alone = call["effect"] in _GRAVE and not grave
+    return JointClass(judged, call["action_class"], grave, alone).key()
 
 
 def inner_effect_of(text: str) -> str:

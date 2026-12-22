@@ -8,7 +8,7 @@ import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from binascii import Error as Base64Error
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -21,6 +21,7 @@ from arbora.access.approval_decision import (
     ApprovalRefusal,
     Approved,
     Gate,
+    Way,
     lease_refusal,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
@@ -36,6 +37,7 @@ from arbora.api.invoke.inner_calls import (
 )
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
+from arbora.run_origin import asked_over
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
 
@@ -157,6 +159,12 @@ class PlanBinding:
     arguments: str = ""
     #: The inner call that this plan covers, or empty (ARBORA-OPS-R918.20).
     inner: str = ""
+    #: How the request came: an agent run or a client (ARBORA-OPS-R918.27).
+    asked_over: str = ""
+
+    def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
+        """This binding with the way in which the plan of ``grant`` was asked for."""
+        return replace(self, asked_over=str(grant.get("asked_over") or ""))
 
     def as_grant(self) -> dict[str, str]:
         return asdict(self)
@@ -182,6 +190,7 @@ def approval_grant(
         "op_id": binding.op_id,
         "proposer": binding.principal,
         "proposer_kind": binding.principal_kind,
+        "asked_over": binding.asked_over,
         "arguments": binding.arguments,
         **gate.as_grant(),
     }
@@ -231,6 +240,7 @@ def bind_plan(
         _proposer_kind(caller),
         _shown(op, params, inner),
         inner_text(inner),
+        asked_over(caller.session),
     )
 
 
@@ -421,7 +431,9 @@ class EgPlanStore:
             or grant.get("policy_revision") != binding.policy_revision
         ):
             return None, OpError("PLAN_STALE")
-        if any(grant.get(key) != value for key, value in binding.as_grant().items()):
+        # A person may confirm in another client than the one that asked.
+        wanted = binding.as_issued(grant).as_grant()
+        if any(grant.get(key) != value for key, value in wanted.items()):
             return None, OpError("PLAN_MISMATCH")
         return lease, None
 
@@ -446,6 +458,7 @@ class EgPlanStore:
         if refusal is not None:
             return refusal
         assert lease is not None
+        binding = binding.as_issued(lease["grant"])
         refusal = await self._gated_refusal(
             lease["grant"], plan_ref, binding, gate, person
         )
@@ -541,6 +554,7 @@ class EgPlanStore:
             )
         plan = await self._leases.get(tenant=binding.tenant, lease_id=plan_ref)
         used_at_ms = _used_at(plan)
+        binding = binding.as_issued(plan["grant"])
         return await self._authority.verify(
             await self._item(plan_ref, binding),
             tenant=binding.tenant,
@@ -581,7 +595,8 @@ class EgPlanStore:
             proposer=binding.principal,
             gate=deciding_gate(binding.op_id, gate),
             expected=approval_grant(plan_ref, binding, gate),
-            mfa_at_ms=person.mfa_at_ms,
+            # Confirmed on the console: arbora's own sign-in, so no client.
+            way=Way(here=True, mfa_at_ms=person.mfa_at_ms),
             now_ms=self._clock_ms(),
         )
         await person.transition(
