@@ -1,9 +1,13 @@
 # The quick way for development: arbora without a sign-in, on this computer only.
+# This one file is all you need.
 #
-#   ARBORA_IMAGE=<arbora image> docker compose -f local.yaml up -d --wait
+#   docker compose -f local.yaml up -d --wait
 #   docker compose -f local.yaml exec arbora arbora open
 #
-# The second command prints a one-time code and the page address.
+# The second command prints the page address with a one-time code.
+#
+# ARBORA_IMAGE overrides the released image. A local.env file beside this one is
+# optional, for your own settings such as a model; never put it into git.
 #
 # The ports are published on 127.0.0.1 only. Keep it that way: arbora does not
 # check how a port is published. For other people, use compose.yaml with an
@@ -12,7 +16,7 @@ name: arbora-quick
 
 services:
   arbora:
-    image: ${ARBORA_IMAGE:?set ARBORA_IMAGE to the arbora image you want to run, for example ARBORA_IMAGE=registry/arbora:tag docker compose -f local.yaml up -d --wait}
+    image: ${ARBORA_IMAGE:-knucklessg1/arbora-unified:0.1.12}
     command:
       - arbora
       - --transport
@@ -36,9 +40,24 @@ services:
       EUNOMIA_TYPE: none
       # Secrets stay in the encrypted store on the data volume.
       SECRETS_BACKEND: engine
+      # The engine runs as a child process of arbora, in this container.
+      ENABLE_WEB_UI: "true"
+      ARBORA_WEBUI_PORT: "8080"
+      GRAPH_SERVICE_ENDPOINTS: ""
+      GRAPH_SERVICE_PERSIST_DIR: /var/lib/arbora/engine
+      ENGINE_LIFECYCLE: persistent
+      ENGINE_START_TIMEOUT_S: "5400"
+      ENGINE_STOP_GRACE_S: "1800"
+      KG_DAEMON_ROLE: host
+      HOME: /var/lib/arbora/home
+      XDG_CONFIG_HOME: /var/lib/arbora/config
+      XDG_DATA_HOME: /var/lib/arbora/data
+      XDG_STATE_HOME: /var/lib/arbora/state
+      XDG_CACHE_HOME: /tmp/cache
+      XDG_RUNTIME_DIR: /run/medulla
     env_file:
-      # Internal wiring shared with compose.yaml. It holds no secret.
-      - path: ./arbora-runtime.env
+      - path: ./local.env
+        required: false
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:8080:8080"

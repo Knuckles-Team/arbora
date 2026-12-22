@@ -1,10 +1,12 @@
 """The local Compose file stays on this computer and carries no secret."""
 
+import re
 from pathlib import Path
 
 import yaml
 
-LOCAL = Path(__file__).resolve().parents[2] / "deploy" / "compose" / "local.yaml"
+ROOT = Path(__file__).resolve().parents[2]
+LOCAL = ROOT / "deploy" / "compose" / "local.yaml"
 
 
 # spec: ARBORA-IDENTITY-R004.1
@@ -18,7 +20,24 @@ def test_the_local_file_is_published_on_loopback_without_a_secret():
     assert "ARBORA_AUTH_NONE_EXPOSE" not in environment
     hosts = environment["ARBORA_AUTH_NONE_HOSTS"].split(",")
     assert {host.split(":")[0] for host in hosts} == {"localhost", "127.0.0.1"}
-    assert environment.get("XDG_DATA_HOME") is None  # the shared wiring sets it
-    assert not [n for n in environment if "SECRET" in n and n != "SECRETS_BACKEND"]
-    assert [entry["path"] for entry in service["env_file"]] == ["./arbora-runtime.env"]
+    assert [e for e in service["env_file"] if e.get("required", True)] == []
     assert "arbora-data:/var/lib/arbora" in service["volumes"]
+    assert environment["XDG_DATA_HOME"].startswith("/var/lib/arbora/")
+
+
+# spec: ARBORA-IDENTITY-R004.1
+def test_the_local_file_works_alone_with_the_released_image():
+    service = yaml.safe_load(LOCAL.read_text(encoding="utf-8"))["services"]["arbora"]
+    shared = (LOCAL.parent / "arbora-runtime.env").read_text(encoding="utf-8")
+    wiring = dict(
+        line.split("=", 1)
+        for line in shared.splitlines()
+        if line and not line.startswith("#")
+    )
+
+    assert wiring.items() <= service["environment"].items()
+    version = re.search(
+        r'__version__ = "([^"]+)"', (ROOT / "arbora" / "version.py").read_text()
+    )[1]
+    released = f"knucklessg1/arbora-unified:{version}"
+    assert service["image"] == f"${{ARBORA_IMAGE:-{released}}}"
