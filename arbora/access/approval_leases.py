@@ -203,6 +203,19 @@ def _live_grants(engine: Any, request_digest: str, now_ms: int) -> list[str]:
     ]
 
 
+def granted_digests(engine: Any) -> frozenset[str]:
+    """The request digests that any consumed approval names, expired or not.
+
+    A quick look for a group of requests: one that is not here has no approval, and
+    one that is here still goes through :func:`granted_approval`.
+    """
+    if engine is None:
+        return frozenset()
+    found = _approvals(_leases(engine), status="consumed")
+    grants = (lease.get("grant") or {} for lease in found)
+    return frozenset(str(grant.get("request_digest") or "") for grant in grants)
+
+
 def granted_approval(
     engine: Any, request_digest: str, *, now_ms: int, spend: bool = False
 ) -> str | None:

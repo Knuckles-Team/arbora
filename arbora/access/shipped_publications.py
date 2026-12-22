@@ -50,14 +50,14 @@ def bind_configured_servers(check: Callable[[Any], bool]) -> None:
     _configured = check
 
 
-#: The server whose release the running onboarding pass has proven.
-_proven: ContextVar[str] = ContextVar("proven_import", default="")
+#: The servers whose release the running onboarding pass has proven.
+_proven: ContextVar[frozenset[str]] = ContextVar("proven_import", default=frozenset())
 
 
 @contextmanager
-def proven_import(server: str) -> Iterator[None]:
-    """Mark the import of the pack whose release this pass has proven."""
-    token = _proven.set(server)
+def proven_import(*servers: str) -> Iterator[None]:
+    """Mark the imports of the packs whose release this pass has proven."""
+    token = _proven.set(frozenset(servers))
     try:
         yield
     finally:
@@ -73,7 +73,7 @@ def is_configured_import(kind: Any, target: Any) -> bool:
 
 
 def _imports_proven(target: Any) -> bool:
-    return bool(target) and _proven.get() == target and _configured(target)
+    return bool(target) and target in _proven.get() and _configured(target)
 
 
 def shipped_rule_fields() -> dict[str, Any]:

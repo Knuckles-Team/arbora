@@ -58,6 +58,7 @@ from arbora.api.contracts.messaging import (
 from arbora.api.contracts.provisioning import (
     PackImportAuthorityResolver,
     ProvisioningAuthorityError,
+    decide_pack_imports,
     pack_import_authority,
 )
 
@@ -110,6 +111,7 @@ __all__ = [
     "WorkItemSubmissionResult",
     "catalog_read_ports",
     "compose_agent_control_plane",
+    "decide_pack_imports",
     "in_maintenance_window",
     "pack_import_authority",
 ]

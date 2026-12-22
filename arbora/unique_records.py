@@ -16,10 +16,10 @@ import. Every unique-record writer goes through :func:`create_record`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-__all__ = ["create_record", "has_record_writer", "record_body"]
+__all__ = ["create_record", "create_records", "has_record_writer", "record_body"]
 
 
 def record_body(
@@ -65,3 +65,16 @@ def create_record(
     if callable(create):
         return bool(create(node_id, label, props))
     raise RuntimeError("no engine atomic create operation is bound")
+
+
+def create_records(
+    engine: Any, label: str, rows: Sequence[tuple[str, Mapping[str, Any]]]
+) -> list[bool]:
+    """:func:`create_record` for several nodes of one label, in as few requests as possible.
+
+    Returns for each row whether this call created it.
+    """
+    together = getattr(engine, "create_nodes", None)
+    if callable(together):
+        return list(together(label, rows))
+    return [create_record(engine, node_id, label, props) for node_id, props in rows]

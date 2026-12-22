@@ -1065,22 +1065,25 @@ class ActionPolicy:
         Never raises — an internal error denies (fail closed) with the error
         recorded as the reason.
         """
+        return self._finish_decision(self._judge(request))
+
+    def _judge(self, request: ActionRequest) -> ActionDecision:
+        """The decision before it is recorded; an error denies."""
         try:
-            decision = self._decide_inner(request)
+            return self._decide_inner(request)
         except Exception as e:  # the gate fails CLOSED
             logger.warning(
                 "action_policy: decision error for %s",
                 request.summary(),
                 exc_info=True,
             )
-            decision = ActionDecision(
+            return ActionDecision(
                 decision=DECISION_UNAVAILABLE,
                 tier=TIER_FORBIDDEN,
                 request=request,
                 reason=f"policy unavailable (fail closed): {e}",
                 rule_origin="unavailable",
             )
-        return self._finish_decision(decision)
 
     def decide_qualified(
         self, request: ActionRequest, *, expected_revision: str
