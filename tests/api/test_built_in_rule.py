@@ -160,7 +160,9 @@ def test_which_calls_ask_although_the_tool_declares_less(
     asks: bool,
 ) -> None:
     monkeypatch.setattr(asked_calls, "call_needs_approval", lambda *_: external_write)
-    calls = AskedCalls({"vault": "all", "hosts": "changes"}.get, None)
+    calls = AskedCalls(
+        lambda name: {"vault": "all", "hosts": "changes"}.get(name, "none"), None
+    )
     judged = calls.judged(server, "tool", DECLARED[effect])
     raised = (Effect.DESTRUCTIVE, Confirm.PLAN, PrincipalRule.ANY)
     assert judged == (raised if asks else DECLARED[effect])
@@ -170,7 +172,7 @@ def test_which_calls_ask_although_the_tool_declares_less(
 def test_an_admin_tool_keeps_its_console_step_and_money_has_no_built_in_rule(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = AskedCalls({"vault": "all"}.get, None)
+    calls = AskedCalls(lambda name: {"vault": "all"}.get(name, "none"), None)
     assert calls.judged("vault", "t", DECLARED[Effect.ADMIN]) == DECLARED[Effect.ADMIN]
     assert calls.built_in("vault", "t", Effect.ADMIN)
     monkeypatch.setattr(asked_calls, "moves_money", lambda *_: True)
@@ -378,7 +380,11 @@ def test_a_server_with_secrets_answers_only_a_direct_call(
         asked_calls=AskedCalls(lambda _server: level, None),
     )
     caller = replace(make_verified_caller("example:write")(), direct=direct)
-    params = {"server": "vault", "tool": "read", "arguments": {"path": SECRET}}
+    params: dict[str, Any] = {
+        "server": "vault",
+        "tool": "read",
+        "arguments": {"path": SECRET},
+    }
     for attempt in (
         lambda: gateway.effect(None, params, caller),
         lambda: gateway.call(caller, **params, expected_effect=Effect.READ),
@@ -386,7 +392,7 @@ def test_a_server_with_secrets_answers_only_a_direct_call(
         with pytest.raises((OperationRefused, PermissionError)) as caught:
             asyncio.run(attempt())
         assert isinstance(caught.value, OperationRefused) is refused
-        if refused:
+        if isinstance(caught.value, OperationRefused):
             assert caught.value.details["reason"] == "direct_call_required"
             shown = _policy_details(caught.value.details)
             assert "Call the tool directly" in str(shown)

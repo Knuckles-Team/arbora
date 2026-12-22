@@ -156,6 +156,11 @@ _PASS_THROUGH: frozenset[tuple[str, str]] = frozenset(
         ("arbora/core/settings.py", "name"),
         ("arbora/identity/deployment_settings.py", "name"),
         ("arbora/identity/client_contract.py", "IDENTITY_CONTRACT_KEY"),
+        ("arbora/identity/installation.py", "setting"),
+        ("arbora/identity/sign_in_checks.py", "ISSUER_ENV"),
+        ("arbora/security/local_open.py", "WEB_UI_PORT_ENV"),
+        ("arbora/security/tenant_rules.py", "setting"),
+        ("arbora/webui_host/webui_co_service.py", "WEB_UI_PORT_ENV"),
         ("arbora/observability/runtime_health.py", "IDENTITY_CONTRACT_KEY"),
         ("arbora/security/client_credentials.py", "name"),
         ("arbora/security/client_credentials.py", "ref_name"),
@@ -383,6 +388,8 @@ _READ_HELPERS: Mapping[str, frozenset[str]] = MappingProxyType(
         "arbora/security/client_credentials.py": frozenset(
             {"_configured_text", "_runtime_secret_reference"}
         ),
+        "arbora/security/provider_claims.py": frozenset({"claim_names"}),
+        "arbora/security/tenant_rules.py": frozenset({"claim_names"}),
         "arbora/security/settings.py": frozenset({"_text", "_list", "_mapping"}),
     }
 )
@@ -409,6 +416,11 @@ _NAME_TABLES: Mapping[str, frozenset[str]] = MappingProxyType(
         "arbora/messaging/registry.py": frozenset({"native_token_vars", "app_id_vars"}),
         "arbora/deployment/sandbox.py": frozenset({"CHILD_ENVIRONMENT_ALLOWED"}),
         "arbora/observability/state.py": frozenset({"IDENTITY_CONTRACT_KEY"}),
+        "arbora/identity/installation.py": frozenset({"ROLE_SETTINGS"}),
+        "arbora/security/local_access.py": frozenset({"WEB_UI_PORT_ENV"}),
+        "arbora/security/provider_claims.py": frozenset(
+            {"ROLES_CLAIMS", "SIGN_IN_CLIENTS"}
+        ),
         "arbora/security/own_secrets.py": frozenset({"OWN_REFERENCES", "OWN_SECRETS"}),
         "arbora/observability/telemetry.py": frozenset({"_ENDPOINT_NAMES"}),
         "arbora/observability/langfuse_trust.py": frozenset(

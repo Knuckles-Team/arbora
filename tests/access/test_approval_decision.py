@@ -485,8 +485,8 @@ async def test_without_a_provider_the_directory_id_signs_in_itself() -> None:
     assert (await case.verify()).person == "usr:ann"
 
 
-PAGE = {"client": "page", "mfa": None}
-AGENT = {"client": "agent-app", "mfa": None}
+PAGE: dict[str, Any] = {"client": "page", "mfa": None}
+AGENT: dict[str, Any] = {"client": "agent-app", "mfa": None}
 FRESH = {"here": True}
 
 

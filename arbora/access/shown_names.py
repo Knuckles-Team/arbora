@@ -23,8 +23,6 @@ _DEFINED = MappingProxyType(
         # Who may do what.
         "access.elevation.approve": "elevation_id request_digest",
         "access.elevation.revoke": "elevation_id",
-        "access.ownership.apply": "graph plan_digest signals_digest",
-        "access.share.revoke": "node_id",
         "approvals.receipt.issue": "approval_id operation proposal_digest",
         "approvals.rules.remove": "action_kind",
         "approvals.rules.set": "action_kind required_role quorum gate_class expiry_ms",
@@ -50,6 +48,7 @@ _DEFINED = MappingProxyType(
         "identity.users.enable": "user_id",
         "identity.users.force_logout": "user_id",
         "identity.users.unlock": "user_id",
+        "messaging.send": "platform channel_id text",
         "policy.action_rules.remove": "rule_id effect",
         "policy.bundle.bind": "name",
         "wire_access.grant": "identity principal_ref",
@@ -101,7 +100,7 @@ _DEFINED = MappingProxyType(
         "ops.hooks.uninstall": "agents",
         "ops.maintenance.run": "ids delete evict_threshold half_life_ms",
         "ops.process.terminate": "run_id process_id evidence_digest",
-        "ops.restore": "backup_id",
+        "ops.restore": "backup_id target_shards",
         "project.mode.set": "repository mode reason",
         "secrets.sync": "service env_keys",
         # Released work.

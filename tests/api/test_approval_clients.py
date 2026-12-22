@@ -385,8 +385,8 @@ def test_every_inner_action_of_an_engine_method_is_judged() -> None:
         if op.id.startswith("eg.") and op.effect is Effect.WRITE
     }
     inside = {op_id: actions for op_id, actions in inside.items() if actions}
-    judged = {
-        op_id: free | set(PERSONAL_INSIDE[op_id].split())
+    judged: dict[str, set[str]] = {
+        op_id: set(free) | set(PERSONAL_INSIDE[op_id].split())
         for op_id, free in FREE_INNER_ACTIONS.items()
     }
     judged |= {
@@ -784,6 +784,7 @@ def test_without_sign_in_an_agent_run_never_counts_as_the_person() -> None:
     ):
         asked = with_own_client(TOGGLE, {}, _local(), nested=False)
         refusal = attended_refusal(TOGGLE, {}, asked, RuntimeConfig())
+        assert refusal is not None
         assert refusal.details["reason"] == "local_page_required"
         assert attended_refusal("runs.list", {}, asked, RuntimeConfig()) is None
 

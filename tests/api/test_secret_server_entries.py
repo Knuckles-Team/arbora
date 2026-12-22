@@ -33,7 +33,7 @@ from tests._execution_support import execution_caller, execution_context
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.28")
 
-READ = {"server": "vault", "tool": "read", "arguments": {"path": "db"}}
+READ: dict[str, Any] = {"server": "vault", "tool": "read", "arguments": {"path": "db"}}
 REFUSED = ("POLICY_DENIED", "direct_call_required")
 
 

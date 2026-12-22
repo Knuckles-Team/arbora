@@ -32,12 +32,12 @@ from arbora.api.invoke.audit import (
 )
 from arbora.api.invoke.audit_evidence import result_evidence
 from arbora.api.invoke.autonomy import require_autonomy_clearance
+from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
 from arbora.api.invoke.executor import (
     execution_context,
 )
 from arbora.api.invoke.hooks import HookRecord
 from arbora.api.invoke.inner_calls import (
-    NESTED_KEY,
     ApprovedInner,
     InnerCall,
     InnerPlan,
@@ -55,6 +55,7 @@ from arbora.api.invoke.pipeline_authority import (
     _refresh,
     _valid_fleet_decision,
     authorize,
+    identity_gate,
     split_envelope,
 )
 from arbora.api.invoke.pipeline_services import (
@@ -90,7 +91,6 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
-from arbora.core.settings import RuntimeConfig
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -349,7 +349,7 @@ class _Call:
     @property
     def key_usable(self) -> bool:
         """Whether the key, if any, is one that this kind of caller may send."""
-        usable = _own_key if self.nested else _usable_key
+        usable = own_key if self.nested else usable_key
         return usable(self.idempotency_key)
 
     @property
@@ -556,22 +556,6 @@ async def _resolve(
     return effective_op, refreshed, decision
 
 
-def _usable_key(key: Any) -> bool:
-    """A caller's key, if any, is well formed and is not one that only arbora makes.
-
-    The pipeline makes a ``plan:`` key when it dispatches a confirmed plan, and a handler
-    of this process makes a ``nested:`` key for a call of its own.
-    """
-    return key is None or (
-        _valid_key(key) and not key.startswith(("plan:", NESTED_KEY))
-    )
-
-
-def _own_key(key: Any) -> bool:
-    """The key of a call that a handler of this process makes."""
-    return key is None or (_valid_key(key) and key.startswith(NESTED_KEY))
-
-
 def _reference_refusal(call: _Call) -> OpError | None:
     """A malformed idempotency key, or a plan reference this call cannot use."""
     if not call.key_usable:
@@ -603,41 +587,6 @@ def _request_refusal(call: _Call) -> OpError | None:
     return None
 
 
-def _derived_fleet_key(
-    op: Any, arguments: Mapping[str, Any], caller: RequestCaller
-) -> str | None:
-    """A deterministic key for a keyless write ``fleet.call``, or ``None``.
-
-    MCP clients send no idempotency key. A read-only child tool resolves to a
-    READ and needs none. For a write, the key is derived from the verified
-    caller, the target tool, the arguments and the request id, so a retry of
-    the same request dedupes. A caller without a request id still has to
-    supply a key.
-    """
-    request_id = caller.request_id
-    if (
-        op.id != "fleet.call"
-        or op.effect != Effect.WRITE
-        or op.idempotency == Idempotency.NATURAL
-        or not isinstance(request_id, str)
-        or not request_id
-        or request_id == "unassigned"
-    ):
-        return None
-    material = json.dumps(
-        [
-            caller.tenant,
-            caller.principal,
-            str(arguments.get("server", "")),
-            str(arguments.get("tool", "")),
-            params_digest(arguments),
-            request_id,
-        ],
-        separators=(",", ":"),
-    )
-    return "derived:" + hashlib.sha256(material.encode()).hexdigest()
-
-
 def _missing_idempotency_key(call: _Call) -> bool:
     op = call.op
     return (
@@ -646,30 +595,6 @@ def _missing_idempotency_key(call: _Call) -> bool:
         and not call.idempotency_key
         and not call.plan_ref
     )
-
-
-def identity_gate(
-    op: Any, caller: RequestCaller, surface: Surface, config: RuntimeConfig
-) -> OpError | None:
-    """Admin identity operations need the console and a fresh second factor.
-
-    ARBORA-IDENTITY-R018.6. The exact scope is checked with every other scope
-    before this runs. The age bound is ``identity.admin.mfa_max_age_seconds``.
-    """
-    if not (op.id.startswith("identity.") and "identity:admin" in op.scopes):
-        return None
-    if surface != Surface.CONSOLE:
-        return OpError("CONSOLE_ORIGIN_REQUIRED")
-    if op.effect == Effect.READ:
-        return None
-    import time
-
-    limit = getattr(config, "identity_admin_mfa_max_age_seconds", 300)
-    limit = min(900, max(60, int(limit))) if isinstance(limit, int) else 300
-    if caller.mfa_at_ms is None:
-        return OpError("MFA_STALE")
-    age_ms = int(time.time() * 1000) - caller.mfa_at_ms
-    return None if 0 <= age_ms <= limit * 1000 else OpError("MFA_STALE")
 
 
 def _person_gate(call: _Call) -> OpError | None:
@@ -1532,7 +1457,7 @@ async def invoke(
     if isinstance(prepared, OpError):
         return prepared
     if idempotency_key is None and plan_ref is None:
-        key = _derived_fleet_key(prepared.op, prepared.arguments, prepared.caller)
+        key = derived_fleet_key(prepared.op, prepared.arguments, prepared.caller)
         prepared = replace(prepared, idempotency_key=key)
     call = await _with_inner(prepared)
     if isinstance(call, OpError):

@@ -990,6 +990,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "WEBUI_OIDC_CLIENT_ID",
+        "string",
+        "",
+        "ARBORA-IDENTITY-R056",
+        ("arbora.security.provider_claims",),
+        False,
+    ),
+    (
         "WHATSAPP_PHONE_NUMBER_ID",
         "string",
         "",
@@ -1011,14 +1019,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "",
         "ARBORA-HOST-R005",
         ("arbora.mcp_server.backing.tools.analysis_tools",),
-        False,
-    ),
-    (
-        "WEBUI_OIDC_CLIENT_ID",
-        "string",
-        "",
-        "ARBORA-IDENTITY-R056",
-        ("arbora.security.provider_claims",),
         False,
     ),
     (

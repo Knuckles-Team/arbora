@@ -6,7 +6,7 @@ Every operation sends one engine ``Identity`` request through the
 provider, session or audit record: each result is what the engine returned.
 Administrator operations need the exact scope ``identity:admin``; the invoke
 pipeline refuses them off the console or after a stale second-factor check
-(``arbora.api.invoke.pipeline.identity_gate``).
+(``arbora.api.invoke.pipeline_authority.identity_gate``).
 """
 
 from __future__ import annotations

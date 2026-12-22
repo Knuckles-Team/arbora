@@ -12,6 +12,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
+from arbora.api.sandbox_details import sandbox_details
+
 _logger = logging.getLogger(__name__)
 
 
@@ -927,23 +929,6 @@ def _typed_reason(details: Mapping[str, Any]) -> dict[str, str]:
     return typed
 
 
-_SANDBOX_DETAIL = re.compile(r"[^/~\\\x00-\x1f]{1,200}")
-
-
-def _sandbox_details(details: Mapping[str, Any]) -> dict[str, Any]:
-    """The missing isolation layers and the sandbox's own line (ARBORA-PTE-R006).
-
-    The operation has taken paths and tokens out of the line; a line that still holds
-    a path is dropped here.
-    """
-    layers = _short_names(details.get("layers"))
-    projected: dict[str, Any] = {} if layers is None else {"layers": layers}
-    line = details.get("sandbox_detail")
-    if isinstance(line, str) and _SANDBOX_DETAIL.fullmatch(line):
-        projected["sandbox_detail"] = line
-    return projected
-
-
 def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     """Only the named offenders a strict coverage refusal carries.
 
@@ -974,7 +959,7 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
     projected.update(_typed_reason(details))
-    projected.update(_sandbox_details(details))
+    projected.update(sandbox_details(details, _short_names(details.get("layers"))))
     return projected
 
 

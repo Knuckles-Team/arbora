@@ -377,7 +377,6 @@ def test_no_number_of_arguments_pushes_out_what_an_approver_reads() -> None:
 HIDDEN = {
     "apps.admit": "source_dialect tables credentials_scope mapping_approved "
     "conformance_checked rollback_proven connector_overlap",
-    "access.ownership.apply": "plan",
     "deploy.placement.apply": "step_arguments choices_digest config_digest artifact_digest",
     "deploy.promotions.apply": "step_arguments",
     "fleet.servers.register": "config",  # but for ``SHOWN_INSIDE``

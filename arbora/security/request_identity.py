@@ -68,7 +68,6 @@ byte-for-byte the same.
 """
 
 import contextvars
-import json
 import logging
 import re
 import uuid
@@ -78,6 +77,7 @@ from typing import TYPE_CHECKING, Any
 
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
+from arbora.security.asgi_replies import read_body, send_json
 from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import FORWARD_JWKS_PATH
 from arbora.security.key_cache import JwksCache
@@ -1049,21 +1049,6 @@ def mint_actor_from_token_sync(token: str, keys: JwksCache) -> ActorContext:
         raise RuntimeError("Graph process identity token validation failed") from exc
 
 
-async def _send_json(send: Any, status: int, payload: dict[str, Any]) -> None:
-    body = json.dumps(payload).encode("utf-8")
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"www-authenticate", b"Bearer"),
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": body})
-
-
 async def _resolve_prevalidated_actor(
     prevalidated: Any, send: Any, config: RuntimeConfig
 ) -> tuple[ActorContext | None, bool]:
@@ -1078,7 +1063,7 @@ async def _resolve_prevalidated_actor(
     try:
         return actor_from_claims(prevalidated, config), False
     except (TypeError, ValueError):
-        await _send_json(send, 401, {"error": "Token validation failed"})
+        await send_json(send, 401, {"error": "Token validation failed"})
         return None, True
 
 
@@ -1093,7 +1078,7 @@ async def _resolve_bearer_actor(
         return await actor_from_bearer_token(token, keys=keys, scope=scope), False
     except TokenValidationError as exc:
         if exc.status_code == HTTP_401_UNAUTHORIZED:
-            await _send_json(send, 401, {"error": "Token validation failed"})
+            await send_json(send, 401, {"error": "Token validation failed"})
             return None, True
         # A verification-path fault that is NOT a credential rejection
         # (currently only `_decode_jwt`'s 500 when its JWT dependency is
@@ -1105,11 +1090,11 @@ async def _resolve_bearer_actor(
             exc.status_code,
             exc.detail,
         )
-        await _send_json(send, exc.status_code, {"error": exc.detail})
+        await send_json(send, exc.status_code, {"error": exc.detail})
         return None, True
     except Exception as exc:  # any other failure = invalid credential
         logger.debug("bearer validation failed: %s", type(exc).__name__, exc_info=True)
-        await _send_json(send, 401, {"error": "Token validation failed"})
+        await send_json(send, 401, {"error": "Token validation failed"})
         return None, True
 
 
@@ -1128,7 +1113,7 @@ async def _resolve_request_actor(
     if handled:
         return None, True
     if token and not config.auth_jwt_jwks_uri:
-        await _send_json(send, 401, {"error": "Token validation unavailable"})
+        await send_json(send, 401, {"error": "Token validation unavailable"})
         return None, True
     if token and actor is None:
         actor, handled = await _resolve_bearer_actor(keys, token, send, scope)
@@ -1160,20 +1145,6 @@ def _without_admission_marker(scope: Any) -> Any:
     return {**scope, "state": state}
 
 
-async def _read_body(receive: Any, limit: int = 1_048_576) -> bytes | None:
-    """The whole request body, or ``None`` past ``limit`` bytes or on a disconnect."""
-    body = bytearray()
-    while True:
-        message = await receive()
-        if message.get("type") != "http.request":
-            return None
-        body.extend(message.get("body", b""))
-        if len(body) > limit:
-            return None
-        if not message.get("more_body", False):
-            return bytes(body)
-
-
 async def _mint_request_session(
     actor: ActorContext, send: Any, config: RuntimeConfig
 ) -> GraphSession | None:
@@ -1192,10 +1163,10 @@ async def _mint_request_session(
     try:
         return mint_graph_session(actor, config)
     except (CredentialExpiredError, SessionExpiredError):
-        await _send_json(send, 401, {"error": "Bearer credential expired"})
+        await send_json(send, 401, {"error": "Bearer credential expired"})
         return None
     except PermissionError:
-        await _send_json(send, 403, {"error": "Verified tenant claim required"})
+        await send_json(send, 403, {"error": "Verified tenant claim required"})
         return None
 
 
@@ -1237,7 +1208,7 @@ class ActorIdentityMiddleware:
         if path not in UNAUTHENTICATED_PATHS and not path.startswith(
             SIGNED_INGRESS_PREFIX
         ):
-            await _send_json(
+            await send_json(
                 send,
                 401,
                 {"error": "Verified Bearer identity required"},
@@ -1287,7 +1258,7 @@ class ActorIdentityMiddleware:
         )
 
         admitter = self._ingress.admitter()
-        body = await _read_body(receive)
+        body = await read_body(receive)
         headers = {
             key.decode("latin-1").lower(): value.decode("latin-1")
             for key, value in scope.get("headers") or []
@@ -1302,7 +1273,7 @@ class ActorIdentityMiddleware:
                 logger.warning("signed ingress admission unavailable", exc_info=True)
                 admitted = None
         if admitted is None:
-            await _send_json(send, 401, {"error": "Verified Bearer identity required"})
+            await send_json(send, 401, {"error": "Verified Bearer identity required"})
             return
         actor = ActorContext(
             actor_id=admitted.principal,
@@ -1357,7 +1328,7 @@ class ActorIdentityMiddleware:
                 reset_actor(ctx_token)
                 raise
         except (CredentialExpiredError, SessionExpiredError):
-            await _send_json(send, 401, {"error": "Bearer credential expired"})
+            await send_json(send, 401, {"error": "Bearer credential expired"})
             return
 
         response_started = False
@@ -1373,7 +1344,7 @@ class ActorIdentityMiddleware:
         except (CredentialExpiredError, SessionExpiredError):
             if response_started:
                 raise
-            await _send_json(send, 401, {"error": "Bearer credential expired"})
+            await send_json(send, 401, {"error": "Bearer credential expired"})
         finally:
             reset_session(session_token)
             reset_actor(ctx_token)
@@ -1385,7 +1356,7 @@ class ActorIdentityMiddleware:
         try:
             check_ingress(scope)
         except (PermissionError, ValueError, UnicodeError):
-            await _send_json(send, 403, {"error": "Anonymous local request refused"})
+            await send_json(send, 403, {"error": "Anonymous local request refused"})
             return
         await self.app(scope, receive, send)
 
@@ -1410,10 +1381,10 @@ class ActorIdentityMiddleware:
         try:
             local_session = person_session(validate_request(scope))
         except LocalSecretRequired as exc:
-            await _send_json(send, 401, {"error": str(exc), "code": exc.code})
+            await send_json(send, 401, {"error": str(exc), "code": exc.code})
             return
         except (PermissionError, ValueError, UnicodeError):
-            await _send_json(send, 403, {"error": "Anonymous local request refused"})
+            await send_json(send, 403, {"error": "Anonymous local request refused"})
             return
 
         async def anonymous_send(message: Any) -> None:
@@ -1455,7 +1426,7 @@ class ActorIdentityMiddleware:
         try:
             token = parse_bearer_authorization(_extract_authorization_headers(scope))
         except PermissionError:
-            await _send_json(send, 401, {"error": "Verified Bearer identity required"})
+            await send_json(send, 401, {"error": "Verified Bearer identity required"})
             return
 
         actor, handled = await _resolve_request_actor(

@@ -236,7 +236,7 @@ def _members_of(groups: Iterable[Mapping[str, Any]]) -> set[str]:
 
 
 def _others(
-    people: Mapping[str, dict[str, Any]], groups: list[dict[str, Any]], who: str
+    people: Mapping[str, dict[str, Any]], groups: Sequence[Mapping[str, Any]], who: str
 ) -> list[dict[str, Any]]:
     """The other people who can approve now, as the approval check counts them.
 

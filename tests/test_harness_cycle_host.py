@@ -267,7 +267,7 @@ async def test_a_run_of_the_local_person_holds_no_approval_scope(
     monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
     person = anonymous.person_session("page")
     assert "approvals:decide" in person.scopes  # what access_request.decide needs
-    seen: list[GraphSession] = []
+    seen: list[Any] = []
 
     class Tool(_Executor):
         async def execute_agent(self, request: Any, **kw: Any) -> Any:
@@ -277,6 +277,7 @@ async def test_a_run_of_the_local_person_holds_no_approval_scope(
     class Cycle(_Cycle):
         async def __call__(self, request: Any, plan: Any, **kw: Any) -> CycleOutcome:
             owner = agent_runs.current_native_run(request)
+            assert owner is not None
             seen.extend((owner.session, request.metadata["session"]))
             return await super().__call__(request, plan, **kw)
 
