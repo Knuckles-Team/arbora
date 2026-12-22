@@ -6,9 +6,11 @@ peer's text reply is one reply. The peer's credential is only a reference in the
 registry (``ARBORA-A2A-R001.7``); it is resolved here, per forward, and rides as a
 bearer header on the client's HTTP transport. Nothing else holds it.
 
-Retries are bounded and belong to arbora. A forward is all or nothing: one message
-that the peer never answers refuses the whole group, so nothing is appended to the
-topic for a half-answered group.
+A run on the peer can have effects, so a message that the peer may have received is
+never sent again. Only a send that certainly did not reach the peer is repeated, with
+the same message id. A forward is all or nothing: one message without an answer refuses
+the whole group, so nothing is appended to the topic for a half-answered group. The
+refusal is ``INDETERMINATE`` as soon as the peer may have run a message of the group.
 """
 
 from __future__ import annotations
@@ -89,30 +91,65 @@ class A2APeerTransport:
         self._timeout = timeout_s
 
     async def forward(
-        self, peer: Mapping[str, Any], messages: Sequence[bytes]
+        self,
+        peer: Mapping[str, Any],
+        messages: Sequence[bytes],
+        message_ids: Sequence[str],
     ) -> list[bytes]:
-        from scion_sdk.a2a import A2AClient
-
         try:
             texts = [bytes(m).decode("utf-8") for m in messages]
         except UnicodeDecodeError:
             raise FederationRefused(MESSAGE_NOT_TEXT) from None
+        client = self._client(peer)
+        replies: list[bytes] = []
+        for text, message_id in zip(texts, message_ids, strict=True):
+            result = await self._send(client, str(peer["endpoint"]), text, message_id)
+            replies.append(_reply(result, message_id, len(replies)))
+        return replies
+
+    def _client(self, peer: Mapping[str, Any]) -> Any:
+        """The SDK client that carries this peer's credential."""
+        from scion_sdk.a2a import A2AClient
+
         try:
             token = self._resolve(str(peer["credential_ref"]))
-        except Exception:  # never name the reference or the value
-            logger.warning("forward failed", exc_info=True)
+        except (LookupError, OSError, RuntimeError, ValueError) as exc:
+            # The log never names the reference or the value.
+            logger.warning("the credential is unavailable: %s", type(exc).__name__)
             raise FederationRefused(PEER_CREDENTIAL_UNAVAILABLE) from None
-        client = A2AClient(
+        return A2AClient(
             timeout=self._timeout,
             transport=_Bearer(token, self._inner or httpx.AsyncHTTPTransport()),
         )
-        return [await self._send(client, str(peer["endpoint"]), text) for text in texts]
 
-    async def _send(self, client: Any, endpoint: str, text: str) -> bytes:
-        for attempt in range(self._attempts):
-            result = await client.send(endpoint, text)
-            if result.ok and result.content:
-                return str(result.content).encode("utf-8")
-            if attempt + 1 < self._attempts:
-                await self._sleep(_BACKOFF_S * (attempt + 1))
-        raise FederationRefused(PEER_UNREACHABLE)
+    async def _send(
+        self, client: Any, endpoint: str, text: str, message_id: str
+    ) -> Any:
+        """Send one message; repeat only a send that never reached the peer."""
+        attempt = 1
+        while True:
+            result = await client.send(endpoint, text, message_id=message_id)
+            if result.failure != "not_sent" or attempt >= self._attempts:
+                return result
+            await self._sleep(_BACKOFF_S * attempt)
+            attempt += 1
+
+
+def _reply(result: Any, message_id: str, answered: int) -> bytes:
+    if not (result.ok and result.content):
+        raise _refusal(result.failure, message_id, answered)
+    return str(result.content).encode("utf-8")
+
+
+def _refusal(failure: str | None, message_id: str, answered: int) -> FederationRefused:
+    """An ordinary failure only when no message of the group can have run.
+
+    A peer can also answer with an error after it started the run, so its refusal does
+    not prove that nothing happened.
+    """
+    logger.warning("the peer gave no answer (%s) to message %s", failure, message_id)
+    if failure == "not_sent" and not answered:
+        return FederationRefused(PEER_UNREACHABLE)
+    return FederationRefused(
+        "INDETERMINATE", {"message_id": message_id, "answered": answered}
+    )

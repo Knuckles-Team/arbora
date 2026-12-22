@@ -5,7 +5,7 @@ Governing spec: [spec.md](spec.md).
 | Test ID | Requirement | Test | Expected observation |
 |---|---|---|---|
 | T-001 | `ARBORA-HARNESS-PLUGINS-R001.1` | `tests/harness_plugins/test_profiles.py::test_profile_table_is_closed_and_complete` | The test observes the rule of the row: model: the closed harness profile table. |
-| T-002 | `ARBORA-HARNESS-PLUGINS-R001.2` | `tests/harness_plugins/test_compose.py::test_bundle_holds_door_skills_agents_and_no_prompt_copy` | The test observes the rule of the row: core composer reads the registry and the content packages. |
+| T-002 | `ARBORA-HARNESS-PLUGINS-R001.2` | `tests/harness_plugins/test_compose.py::test_bundle_carries_the_declared_skills_and_the_extras` | The test observes the rule of the row: core composer reads the registry and the content packages. |
 | T-003 | `ARBORA-HARNESS-PLUGINS-R001.3` | `tests/harness_plugins/test_render.py::test_two_renders_give_one_digest` | The test observes the rule of the row: renderers write one deterministic tree per profile. |
 | T-004 | `ARBORA-HARNESS-PLUGINS-R001.4` | `tests/harness_plugins/test_cli.py::test_bundle_print_path_prints_one_absolute_line` | The test observes the rule of the row: command: arbora plugin bundle. |
 | T-005 | `ARBORA-HARNESS-PLUGINS-R001.5` | `tests/harness_plugins/test_cli.py::test_refusals_exit_two_and_write_nothing` | The test observes the rule of the row: refusal: typed reasons write no file. |

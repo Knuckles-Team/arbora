@@ -1,7 +1,7 @@
 """Compose one harness-neutral bundle (ARBORA-HARNESS-PLUGINS-R001.2, R003.1).
 
 :func:`compose_bundle` returns a frozen :class:`BundleSpec`: the door MCP entry,
-the skills, the agent delegates, the commands and the abstract hook intents. It
+the skills, the commands and the abstract hook intents. It
 never names a harness file; the renderers map it onto a layout. The skill set is
 the always-on skills of ``always_on.toml`` (four groups, each switchable off by a
 configuration layer) plus the declared list (owner decision D4); every other skill
@@ -64,13 +64,6 @@ class SkillRef:
 
 
 @dataclass(frozen=True)
-class AgentDef:
-    name: str
-    description: str
-    profile_id: str
-
-
-@dataclass(frozen=True)
 class CommandDef:
     name: str
     description: str
@@ -91,7 +84,6 @@ class BundleSpec:
     profile_id: str
     door: Door
     skills: tuple[SkillRef, ...]
-    agents: tuple[AgentDef, ...]
     commands: tuple[CommandDef, ...]
     hooks: tuple[HookIntent, ...] = field(default_factory=tuple)
     #: Added by the configuration layers (ARBORA-HARNESS-PLUGINS-R013).
@@ -191,7 +183,6 @@ def compose_bundle(
     base_url: str | None = None,
     door_url: str | None = None,
     skills: Sequence[str] = (),
-    agents: Sequence[AgentDef] = (),
     skill_roots: Sequence[Path] | None = None,
     persona: str | None = None,
     persona_skills: Sequence[str] = (),
@@ -217,7 +208,6 @@ def compose_bundle(
         load_set_digest=load_set_digest,
         skills=find_skills(always_on.names(groups_off, wanted), roots),
         groups=_groups_on(groups_off),
-        agents=tuple(sorted(agents, key=lambda a: a.name)),
         commands=COMMANDS,
         hooks=tuple(i for i in HOOK_INTENTS if profile.event(i.point) is not None),
     )
@@ -227,7 +217,6 @@ __all__ = [
     "COMMANDS",
     "HOOK_INTENTS",
     "HOSTED_FILES",
-    "AgentDef",
     "BundleSpec",
     "CommandDef",
     "Door",

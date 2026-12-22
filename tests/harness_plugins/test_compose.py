@@ -9,7 +9,6 @@ import pytest
 from arbora.core import always_on
 from arbora.core.harness_profiles import NATIVE_CLIENT_ID, Lifecycle, profile
 from arbora.harness_plugins.compose import (
-    AgentDef,
     LocalDoor,
     RemoteDoor,
     SkillMissing,
@@ -20,16 +19,13 @@ from tests.harness_plugins.conftest import ENDPOINT
 
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R001.2")
 def test_bundle_carries_the_declared_skills_and_the_extras(skill_root: Path) -> None:
-    agents = [AgentDef("reviewer", "Reviews a diff", "code-reviewer")]
     spec = compose_bundle(
         profile("claude-code"),
         base_url=ENDPOINT,
         skills=["extra-skill"],
-        agents=agents,
         skill_roots=[skill_root],
     )
     assert [s.name for s in spec.skills] == sorted([*always_on.names(), "extra-skill"])
-    assert spec.agents == tuple(agents)
     assert {c.name for c in spec.commands} == {"handoff", "resume"}
     assert [h.op for h in spec.hooks] == [
         "workstream.attach",

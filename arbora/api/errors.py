@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -230,6 +231,7 @@ class ArboraErrorCode(StrEnum):
     WRITE_CONFLICT = "WRITE_CONFLICT"
     AGENT_NOT_FOUND = "AGENT_NOT_FOUND"
     PEER_CREDENTIAL_VALUE = "PEER_CREDENTIAL_VALUE"
+    PEER_UNREACHABLE = "PEER_UNREACHABLE"
     PEER_ENDPOINT_INSECURE = "PEER_ENDPOINT_INSECURE"
     UPSTREAM_FAILED = "UPSTREAM_FAILED"
     SESSION_NOT_OWNED = "SESSION_NOT_OWNED"
@@ -464,6 +466,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.WRITE_CONFLICT: 409,
         ArboraErrorCode.AGENT_NOT_FOUND: 404,
         ArboraErrorCode.PEER_CREDENTIAL_VALUE: 422,
+        ArboraErrorCode.PEER_UNREACHABLE: 502,
         ArboraErrorCode.PEER_ENDPOINT_INSECURE: 400,
         ArboraErrorCode.UPSTREAM_FAILED: 502,
         ArboraErrorCode.SESSION_NOT_OWNED: 404,
@@ -573,6 +576,20 @@ _INDETERMINATE_MESSAGE = (
 _EFFECT_APPLIED_MESSAGE = (
     "The request took effect, but its outcome could not be recorded: do not repeat it; "
     "verify the target, using the audit reference"
+)
+
+
+_CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
+    {
+        "PEER_UNREACHABLE": (
+            "The peer received nothing: it is safe to send the request again, with a "
+            "new idempotency key"
+        ),
+    }
+)
+_REPLY_NOT_STORED_MESSAGE = (
+    "The peer answered, but its reply could not be written to the topic: do not forward "
+    "the message again; ask the peer for the reply, using the message id"
 )
 
 
@@ -922,7 +939,19 @@ def _indeterminate_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if reference is not None:
         projected["audit_ref"] = reference
     projected.update(_applied_marker(details))
+    projected.update(_forwarded_message(details))
     return projected
+
+
+def _forwarded_message(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The forwarded message that a lost answer or reply is about."""
+    message_id, answered = details.get("message_id"), details.get("answered")
+    if not isinstance(message_id, str) or type(answered) is not int or answered < 0:
+        return {}
+    try:
+        return {"message_id": str(uuid.UUID(message_id)), "answered": answered}
+    except ValueError:
+        return {}
 
 
 def _applied_marker(details: Mapping[str, Any]) -> dict[str, bool]:
@@ -931,19 +960,27 @@ def _applied_marker(details: Mapping[str, Any]) -> dict[str, bool]:
     return {"effect_applied": True} if applied else {}
 
 
+def _indeterminate_message(details: Mapping[str, Any]) -> str:
+    """What the caller may do after an outcome that arbora does not know."""
+    if not _applied_marker(details):
+        return _INDETERMINATE_MESSAGE
+    if _forwarded_message(details):
+        return _REPLY_NOT_STORED_MESSAGE
+    return _EFFECT_APPLIED_MESSAGE
+
+
 def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
     """The fixed public text of a refusal."""
     if code == "INDETERMINATE":
-        return (
-            _EFFECT_APPLIED_MESSAGE
-            if _applied_marker(details)
-            else _INDETERMINATE_MESSAGE
-        )
-    return {
-        "arbora": "Request refused",
-        "fleet": "Fleet call refused",
-        "engine": "Engine request refused",
-    }[source]
+        return _indeterminate_message(details)
+    return (
+        _CODE_MESSAGES.get(code)
+        or {
+            "arbora": "Request refused",
+            "fleet": "Fleet call refused",
+            "engine": "Engine request refused",
+        }[source]
+    )
 
 
 _DETAIL_PROJECTORS: Mapping[
@@ -1288,6 +1325,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.WRITE_CONFLICT: -32009,
         ArboraErrorCode.AGENT_NOT_FOUND: -32002,
         ArboraErrorCode.PEER_CREDENTIAL_VALUE: -32602,
+        ArboraErrorCode.PEER_UNREACHABLE: -32050,
         ArboraErrorCode.PEER_ENDPOINT_INSECURE: -32602,
         ArboraErrorCode.UPSTREAM_FAILED: -32603,
         ArboraErrorCode.SESSION_NOT_OWNED: -32002,
