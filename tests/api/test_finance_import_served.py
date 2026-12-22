@@ -288,10 +288,10 @@ async def test_composed_source_reads_the_uploaded_blob_and_sink_sends_the_ingest
     )
     binding, changes = submitted[0]
     assert sent == 1 and binding.stream == ports.ACTIVITY_STREAM
-    # The send runs under the registered contract: the SDK's own IRI shape and
-    # the digest the engine accepted, never an empty digest.
+    # The send runs under the registered contract. The SDK takes no digest: the engine
+    # judges the batch against the pack it accepted.
     assert binding.contract_iri == f"contract:{ports.CONNECTOR}"
-    assert binding.contract_digest == "a" * 64
+    assert binding.contract_digest == ""
     assert binding.contract_revision == "3"
     assert [e.id for e in changes.entities] == [ports.activity_record_id(Activity())]
     assert changes.entities[0].node_type == "AccountActivity"
@@ -303,7 +303,7 @@ async def test_composed_source_reads_the_uploaded_blob_and_sink_sends_the_ingest
 async def test_an_unregistered_connector_refuses_typed_and_submits_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No registered contract is a typed refusal, never an empty digest."""
+    """No registered contract is a typed refusal before any submit."""
     from arbora.api.ops import research
     from arbora.finance import import_ports as ports
     from arbora.fleet.declarations import Declarations
