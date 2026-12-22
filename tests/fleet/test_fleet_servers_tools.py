@@ -149,3 +149,12 @@ async def test_the_server_list_names_no_tool_that_the_caller_may_not_see(
     ops.catalog._visible = visible
     rows = (await _call(served, "fleet.servers"))["servers"]
     assert not [row for row in rows if "delete_thing" in row["description"]]
+
+
+async def test_before_the_first_read_no_server_is_called_unadmitted(tmp_path) -> None:
+    served = _served_two(tmp_path)
+    ops = served.gateway._catalog(served.caller, "mcp:discover")
+    ops._served_unadmitted = lambda: {"alpha"}
+    ops._catalog_read = lambda: False
+    rows = {r["name"]: r for r in (await _call(served, "fleet.servers"))["servers"]}
+    assert rows["alpha"]["pack"] == rows["gamma"]["pack"] == "not_read"

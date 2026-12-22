@@ -8,7 +8,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -108,6 +108,8 @@ def _schema_digest(item: CatalogItem) -> str:
 PACK_SERVED = "served"
 PACK_REGISTERED_UNPUBLISHED = "registered_unpublished"
 PACK_NOT_IN_FLEET = "not_in_fleet"
+#: Arbora has not read the engine's catalog yet, so it does not know the status.
+PACK_NOT_READ = "not_read"
 
 
 def _one_line(text: str) -> str:
@@ -211,6 +213,7 @@ class MultiplexerOps(PinOperations):
         unadmitted_servers: UnadmittedServers | None = None,
         pack_rejections: Callable[[], Mapping[str, str]] | None = None,
         served_unadmitted: Callable[[], Iterable[str]] | None = None,
+        catalog_read: Callable[[], bool] = lambda: True,
         probe_for: Callable[[str], Mapping[str, Any] | None] = no_probe,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
@@ -245,6 +248,8 @@ class MultiplexerOps(PinOperations):
         self._pack_rejections = pack_rejections or (lambda: {})
         #: Servers served from a live probe without an admitted pack (R096).
         self._served_unadmitted = served_unadmitted or (lambda: ())
+        #: Whether the engine's catalog was read at least once since the start.
+        self._catalog_read = catalog_read
         self._probe_for = probe_for
         #: The last registry failure logged, so a repeated status call does not
         #: repeat the warning (ARBORA-FLEET-R060.6).
@@ -458,10 +463,28 @@ class MultiplexerOps(PinOperations):
             if name in admitted and name not in unadmitted:
                 statuses[name] = PACK_SERVED
             elif name in registered or name in endpoints:
-                statuses[name] = PACK_REGISTERED_UNPUBLISHED
+                statuses[name] = self._without_pack()
             else:
                 statuses[name] = PACK_NOT_IN_FLEET
         return names, statuses
+
+    def _shown_pack(
+        self,
+        name: str,
+        status: str,
+        rejected: Mapping[str, str],
+        unadmitted: Container[str],
+    ) -> str:
+        """The pack status in the words of ``fleet.servers`` (ARBORA-FLEET-R095)."""
+        if name in rejected:
+            return f"rejected/{rejected[name]}"
+        if name in unadmitted:
+            return "unadmitted" if self._catalog_read() else PACK_NOT_READ
+        return "admitted" if status == PACK_SERVED else status
+
+    def _without_pack(self) -> str:
+        """The status of a registered server that the catalog does not hold."""
+        return PACK_REGISTERED_UNPUBLISHED if self._catalog_read() else PACK_NOT_READ
 
     def _probe_error(self, server: str) -> str | None:
         child = self._health().get(server)
@@ -541,20 +564,13 @@ class MultiplexerOps(PinOperations):
         checked = time.time()
         rows: builtins.list[dict[str, Any]] = []
         for name in names:
-            pack = statuses[name]
-            if pack == PACK_SERVED:
-                pack = "admitted"
-            if name in rejected:
-                pack = f"rejected/{rejected[name]}"
-            elif name in unadmitted:
-                pack = "unadmitted"
             error = self._probe_error(name)
             tools = counts.get(name, 0)
             row: dict[str, Any] = {
                 "name": name,
                 "reachable": error is None and tools > 0,
                 "tool_count": tools,
-                "pack": pack,
+                "pack": self._shown_pack(name, statuses[name], rejected, unadmitted),
                 "description": self._server_description(tools, seen.get(name, ())),
                 "last_checked": checked,
             }
@@ -588,9 +604,7 @@ class MultiplexerOps(PinOperations):
         """Every fleet server name and its pack status, registered servers included."""
         names, statuses = await self._pack_statuses()
         every = sorted({*names, *registered_names()})
-        return every, {
-            name: statuses.get(name, PACK_REGISTERED_UNPUBLISHED) for name in every
-        }
+        return every, {name: statuses.get(name, self._without_pack()) for name in every}
 
     @staticmethod
     def _server_description(tools: int, seen: Sequence[str]) -> str:

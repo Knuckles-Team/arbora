@@ -352,6 +352,7 @@ def compose_multiplexer_ops(
         unadmitted_servers=unadmitted_servers,
         pack_rejections=pack_rejections,
         served_unadmitted=lambda: source.unadmitted_served,
+        catalog_read=lambda: getattr(mux, "_fleet_catalog", mux) is not None,
         probe_for=lambda name: mux._probe_cache.get(name),
         tool_ranker=tool_ranker,
         tool_recorder=tool_recorder,
