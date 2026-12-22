@@ -345,13 +345,19 @@ def test_a_deployment_covers_each_operation_that_writes_a_record() -> None:
 @pytest.mark.spec("ARBORA-OPS-R918.17")
 def test_the_role_list_covers_all_work_of_the_service_identity() -> None:
     needed: set[str] = set(USAGE_SCOPES)
-    needed |= curator_scheduler._LOOPS_SCOPES | curator_scheduler._CURATE_SCOPES
     for op in get_registry():
         if op.executor == Executor.SERVICE:
             needed |= op.executor_scopes
     assert needed <= set(PROCESS_IDENTITY_ROLES)
     # The process can propose an order and never approve a live one.
     assert "finance:approve-live-order" not in PROCESS_IDENTITY_ROLES
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.17")
+def test_the_role_list_does_not_let_the_process_curate() -> None:
+    curation = curator_scheduler._LOOPS_SCOPES | curator_scheduler._CURATE_SCOPES
+    assert curation == {"loops:control", "knowledge:curate"}
+    assert not curation & set(PROCESS_IDENTITY_ROLES)
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.17")

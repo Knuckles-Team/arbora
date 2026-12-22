@@ -367,9 +367,7 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "agent:decision-write",
     "finance:read",
     "finance:propose-order",
-    # Work of the process itself: the curation schedule and the usage of a run.
-    "loops:control",
-    "knowledge:curate",
+    # Work of the process itself: the usage of a run.
     "usage:write",
 )
 
