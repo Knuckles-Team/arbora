@@ -235,6 +235,25 @@ def test_set_refuses_an_inline_secret(monkeypatch):
     assert written == []
 
 
+def test_set_refuses_what_decides_which_commands_start(monkeypatch):
+    written = []
+    monkeypatch.setattr(
+        "arbora.core.settings.RuntimeConfig.save_item",
+        lambda _self, k, v: written.append((k, v)),
+    )
+    for key in ("MCP_STDIO_PROHIBITED", "mcp_stdio_prohibited"):
+        with pytest.raises(config_admin.ConfigAdminError) as exc:
+            config_admin.set_value(
+                RuntimeConfig(),
+                key,
+                False,
+                action_policies=ActionPolicies(),
+                engine_provider=lambda: None,
+            )
+        assert exc.value.code == "operator_only"
+    assert written == []
+
+
 def test_set_denies_when_the_policy_gate_denies(monkeypatch):
     written = []
     monkeypatch.setattr(

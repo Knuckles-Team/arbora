@@ -92,19 +92,38 @@ An MCP server with the transport `stdio` runs as a process with the rights of
 Arbora. So Arbora starts only a command that somebody allowed:
 
 - **An entry of `mcp_config.json`.** The entry is the approval of exactly this
-  command with its arguments and environment. This holds while the file belongs to root
-  or to the account that runs Arbora, and nobody else can write it. Otherwise the
-  commands of the file do not start. Its remote servers still work. Correct the rights
-  and restart Arbora, for example with `chmod 600 mcp_config.json`.
+  command with its arguments and environment. This holds while the file and its folder
+  belong to root or to the account that runs Arbora, and nobody else can write them. On a
+  read-only mount the owner may be somebody else. Otherwise the commands of the file do
+  not start, and its remote servers are called without Arbora's login and without a
+  declared header. Correct the rights and restart Arbora, for example with
+  `chmod 600 mcp_config.json`.
 - **A server that came another way**, for example from an operation, the console, an
   agent or a catalog. An administrator approves exactly this command in the console with
   `fleet.server.approve_endpoint`. `fleet.servers` shows the text to check and
   the call to use. Any change of the command, its arguments or its environment
-  needs a new approval. The engine must protect the server records, because a stored
-  approval proves nothing without that.
+  needs a new approval. A command of `docker`, `podman` or `nerdctl` must name its image
+  by digest (`name@sha256:...`); with a tag alone the approval is refused as
+  `IMAGE_NOT_PINNED`. This helps the person who reads and is no barrier: Arbora does not
+  see a container that a wrapper such as `sh -c` starts. The engine must protect the server records, because a stored
+  approval proves nothing without that. The administrator must have confirmed a second
+  factor in the last 15 minutes, on Arbora's own page. Without a second factor only the
+  entries of the file count.
+
+The file is `mcp_config.json` in Arbora's configuration folder, or the one that
+`ARBORA_MCP_CONFIG_FILE` names. In a container, name a file on a read-only mount, so that
+no tool can change it. Arbora does not start when the setting names a file that it can not
+read. Without the setting it starts also without a file.
+
+On a read-only mount Arbora can not see who writes the file outside the container. Whoever
+can write it on the host approves commands for Arbora. So give only the operator the write
+right there, and do not mount its folder writable into Arbora or into a sandbox. A write
+right for the group or for others blocks the commands of the file.
 
 Every program that runs with the account of Arbora can write the file too. Do not give an
-agent a shell or a file tool with this account outside a sandbox.
+agent a shell or a file tool with this account outside a sandbox. The command
+`arbora plugin connector add` writes the command of a registered connector into the file
+in this way.
 
 An installation that serves people over the network with a sign-in starts only the
 commands of installed connectors that `mcp_config.json` names. Set

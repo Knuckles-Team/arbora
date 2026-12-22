@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 import time
 from collections.abc import Awaitable, Callable
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from arbora.access.shipped_publications import bind_configured_servers
@@ -201,14 +203,30 @@ class FleetStart:
         ).start()
 
 
+class FleetFileMissing(RuntimeError):
+    """The operator named a fleet file that arbora can not read, so it does not start."""
+
+
+def _fleet_file() -> Path:
+    """The fleet file; one that the operator named must be readable."""
+    from arbora.core.settings import fleet_file_is_named, mcp_config_path
+
+    path = mcp_config_path()
+    if fleet_file_is_named() and not os.access(path, os.R_OK):
+        raise FleetFileMissing(
+            f"ARBORA_MCP_CONFIG_FILE names {path}, but arbora can not read this file. "
+            "Put the file there, or remove the setting to start without it."
+        )
+    return path
+
+
 def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     """Make the fleet file the registry view and the running catalog, with no engine."""
-    from arbora.core.settings import mcp_config_path
-
+    path = _fleet_file()
     fault = ""
     try:
         configured, trusted = configured_file(
-            mcp_config_path(), multiplexer.fleet.config.mcp_http_allowed_private_hosts
+            path, multiplexer.fleet.config.mcp_http_allowed_private_hosts
         )
     except (OSError, ValueError) as exc:
         logger.error("the fleet file is not readable: %s", exc, exc_info=True)

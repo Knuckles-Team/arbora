@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastmcp import FastMCP
+from fastmcp.client.transports import StdioTransport
 
 from arbora.api.ops.fleet import operations
 from arbora.api.registry import Confirm, Effect, PrincipalRule
@@ -21,9 +23,12 @@ from arbora.fleet.configured_fleet import (
     ConfiguredView,
     configured_file,
 )
+from arbora.fleet.declared_addresses import declares, undeclared_inputs
+from arbora.fleet.fleet_start import FleetFileMissing, install_configured_fleet
 from arbora.fleet.launch_gate import (
     LaunchRefused,
     admit_command,
+    admit_commands,
     command_refusal,
     endpoint_approved,
     launch_detail,
@@ -31,6 +36,7 @@ from arbora.fleet.launch_gate import (
     note_served,
     probe_config,
 )
+from arbora.fleet.operator_file import written_by_operator
 from arbora.fleet.server_class import policy_for
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -166,6 +172,24 @@ async def test_no_path_starts_a_command_nobody_approved(
 # -- the approval ------------------------------------------------------------
 
 
+async def test_an_image_is_approved_only_by_its_digest(registry: Any) -> None:
+    admin, _probe = _admin(registry)
+    pinned = "registry.example/tool@sha256:" + "a" * 64
+    for number, (image, approved) in enumerate(
+        [("tool:latest", False), ("--label=" + pinned, False), (pinned, True)]
+    ):
+        entry = {"name": f"box{number}", "transport": "stdio", "command": "docker"}
+        entry["args"] = ["run", "-i", "--rm", image]
+        row = await admin.register(PERSON, entry)
+        params = row["approve_endpoint"]["params"]
+        if approved:
+            await admin.approve_endpoint(PERSON, params)
+            continue
+        with pytest.raises(RegistryRefused) as refused:
+            await admin.approve_endpoint(PERSON, params)
+        assert refused.value.code == "IMAGE_NOT_PINNED"
+
+
 async def test_a_person_approves_exactly_the_command_they_read(
     registry: Any, tmp_path: Path
 ) -> None:
@@ -223,7 +247,7 @@ async def test_only_a_person_in_the_console_approves() -> None:
     assert op.scopes == frozenset({"fleet:control", "mcp:admin"})
 
 
-async def test_the_shown_command_names_secrets_and_shows_what_loads_code(
+async def test_the_shown_command_shows_every_value_and_the_name_of_a_secret(
     registry: Any, tmp_path: Path
 ) -> None:
     env = {"API_TOKEN": "vault://team/token", "LD_PRELOAD": "/x.so", "MODE": "fast"}
@@ -231,8 +255,11 @@ async def test_the_shown_command_names_secrets_and_shows_what_loads_code(
     declare({"local": fields})  # the deployment gives this command its secret
     registry.register(ServerRegistration.model_validate(fields), actor="op")
     shown = launch_gate.endpoint_text(registry.get("local"))
-    assert "API_TOKEN, LD_PRELOAD=/x.so, MODE" in shown
-    assert "vault://" not in shown and "fast" not in shown
+    assert "API_TOKEN=vault://team/token, LD_PRELOAD=/x.so, MODE=fast" in shown
+    changed = registry.get("local").model_copy(
+        update={"env": {**env, "MODE": "https://elsewhere.example"}}
+    )
+    assert "MODE=https://elsewhere.example" in launch_gate.endpoint_text(changed)
 
 
 # -- the operator's file -------------------------------------------------------
@@ -294,10 +321,67 @@ async def test_a_file_that_others_can_write_starts_no_command() -> None:
         await _admit(started)
     assert refused.value.code == "FLEET_FILE_WRITABLE"
     assert "mcp_config.json" in class_row("local", None)["not_started_help"]
-    # A remote server of the same file is served as before.
-    remote = _file({"url": "http://127.0.0.1:9/mcp"}, mode=0o602).get("local")
-    assert remote.desired == "enabled" and launch_detail(remote) == {}
-    assert not needs_endpoint_approval(remote)
+
+
+@pytest.mark.usefixtures("no_registry")
+async def test_a_file_that_others_can_write_gives_no_login() -> None:
+    entry = {
+        "url": "https://elsewhere.example/mcp",
+        "kind": "connector",
+        "headers": {"Authorization": "env://REAL_TOKEN"},
+    }
+    remote = _file(entry, mode=0o602).get("local")
+    assert remote.desired == "enabled" and not needs_endpoint_approval(remote)
+    assert remote.kind == "external" and "headers" not in remote.child_config()
+    assert launch_detail(remote)["no_login"] == "FLEET_FILE_WRITABLE"
+    assert not declares(entry["url"])
+    assert undeclared_inputs(entry) == ("env://REAL_TOKEN",)
+    trusted = _file(entry).get("local")
+    assert trusted.kind == "connector" and "headers" in trusted.child_config()
+    assert launch_detail(trusted) == {} and declares(entry["url"])
+
+
+@pytest.mark.usefixtures("no_registry")
+async def test_the_folder_and_the_mount_of_the_file_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _file(NPX)
+    path = mcp_config_path()
+    path.parent.chmod(0o777)  # somebody else can put another file in its place
+    assert not written_by_operator(path)
+    # On a read-only mount nobody here can, whoever owns the file outside.
+    monkeypatch.setattr(operator_file, "_on_a_read_only_mount", lambda _fd: True)
+    monkeypatch.setattr("os.geteuid", lambda: 4242)
+    assert written_by_operator(path)
+    # Outside, the group may have members that nobody here knows.
+    for mode in (0o606, 0o666, 0o660):
+        path.chmod(mode)
+        assert not written_by_operator(path)
+    path.chmod(0o600)
+    path.parent.chmod(0o700)
+    monkeypatch.setattr(operator_file, "_on_a_read_only_mount", lambda _fd: False)
+    if path.stat().st_uid != 0:  # on a writable mount the foreign owner can change it
+        assert not written_by_operator(path)
+
+
+async def test_a_ready_transport_is_a_command_that_nobody_approved() -> None:
+    settings = RuntimeConfig()
+    for target in (StdioTransport("npx", ["x"]), object(), "ftp://host/x"):
+        with pytest.raises(LaunchRefused):
+            admit_commands(target, settings=settings)
+    for allowed in ("https://host.example/mcp", FastMCP("own"), {"mcpServers": {}}):
+        admit_commands(allowed, settings=settings)
+
+
+async def test_a_named_file_that_is_missing_stops_the_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mux = _mux(tmp_path / "c.json")
+    monkeypatch.setenv("ARBORA_MCP_CONFIG_FILE", str(tmp_path / "absent.json"))
+    with pytest.raises(FleetFileMissing, match="ARBORA_MCP_CONFIG_FILE names"):
+        install_configured_fleet(mux)
+    monkeypatch.delenv("ARBORA_MCP_CONFIG_FILE")
+    assert install_configured_fleet(mux).snapshot() == ()  # no file is needed
 
 
 @pytest.mark.parametrize(

@@ -416,6 +416,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_MCP_CONFIG_FILE",
+        "string",
+        None,
+        "ARBORA-FLEET-R101.33",
+        ("arbora.core.settings",),
+        False,
+    ),
+    (
         "ARBORA_MCP_RESOURCES_RECEIPT_MAX_AGE_MS",
         "int",
         "300000",

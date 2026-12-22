@@ -330,6 +330,19 @@ def _validate_against_model(field_name: str, value: Any) -> Any:
         ) from exc
 
 
+#: Settings that only the deployment holds: whoever sets them decides what arbora starts.
+_OPERATOR_ONLY = frozenset({"MCP_STDIO_PROHIBITED"})
+
+
+def _refuse_operator_only(env_key: str) -> None:
+    if env_key in _OPERATOR_ONLY:
+        raise ConfigAdminError(
+            "operator_only",
+            f"{env_key} decides which commands arbora starts; the operator sets it in "
+            "the deployment",
+        )
+
+
 def _coerce_input(value: Any) -> Any:
     """Parse a JSON-looking string argument; leave anything else alone."""
     if not isinstance(value, str):
@@ -449,6 +462,7 @@ def set_value(
 
     env_key, field_name = _resolve_key(key)
     parsed = _coerce_input(value)
+    _refuse_operator_only(env_key)
 
     # A sensitive setting may only ever be given a REFERENCE, and only on a
     # field whose contract is to hold one. The governed graph_config surface

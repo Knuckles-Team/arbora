@@ -25,6 +25,7 @@ from arbora.fleet.launch_gate import (
     endpoint_text,
     launch_detail,
     needs_endpoint_approval,
+    unpinned_image,
 )
 from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
@@ -81,6 +82,13 @@ def approve_endpoint_call(registration: ServerRegistration) -> dict[str, Any]:
             "endpoint_digest": endpoint_digest(registration),
         },
     }
+
+
+def _check_approvable(current: ServerRegistration, shown: Any) -> None:
+    if shown != endpoint_text(current):
+        raise RegistryRefused("ENDPOINT_CHANGED", current.name)
+    if unpinned_image(current):
+        raise RegistryRefused("IMAGE_NOT_PINNED", current.name)
 
 
 def endpoint_notice(registration: ServerRegistration) -> dict[str, Any]:
@@ -203,8 +211,7 @@ class ServerAdmin:
         current = await self._write(self._registry.get, name)
         if current is None:
             raise RegistryRefused("SERVER_UNKNOWN", name)
-        if params.get("endpoint") != endpoint_text(current):
-            raise RegistryRefused("ENDPOINT_CHANGED", name)
+        _check_approvable(current, params.get("endpoint"))
         approved = await self._write(
             self._registry.approve_endpoint,
             name,

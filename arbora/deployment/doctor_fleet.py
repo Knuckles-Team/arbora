@@ -17,9 +17,9 @@ def _check_mcp_fleet(live: bool = False) -> dict[str, Any]:
         import json
         from pathlib import Path
 
-        from arbora.core.settings import platform_config_file
+        from arbora.core.settings import mcp_config_path
 
-        path = platform_config_file("mcp_config.json")
+        path = mcp_config_path()
         if not path or not Path(path).exists():
             return _result(
                 "mcp_fleet",
@@ -27,7 +27,7 @@ def _check_mcp_fleet(live: bool = False) -> dict[str, Any]:
                 "no mcp_config.json found in workspace",
                 remediation=(
                     "Create an optional fleet catalog in the AgentConfig XDG root, "
-                    "or set MCP_CONFIG to an explicit external fleet catalog"
+                    "or set ARBORA_MCP_CONFIG_FILE to an explicit external fleet catalog"
                 ),
             )
         import importlib.util as _u

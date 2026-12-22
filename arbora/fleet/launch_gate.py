@@ -10,6 +10,7 @@ endpoint is approved.
 
 from __future__ import annotations
 
+import re
 import shlex
 import shutil
 import sysconfig
@@ -42,6 +43,7 @@ __all__ = [
     "note_served",
     "probe_config",
     "stdio_off",
+    "unpinned_image",
 ]
 
 STDIO_PROHIBITED = "STDIO_PROHIBITED"
@@ -57,10 +59,16 @@ _HELP = MappingProxyType(
         "stored approval proves nothing. Update the engine, or name the server in "
         "mcp_config.json.",
         FLEET_FILE_WRITABLE: "Others than the operator can write mcp_config.json, so its "
-        "commands do not start. Give the file to root or to the account that runs arbora, "
-        "take the write right from everybody else, and restart arbora.",
+        "commands do not start. Give the file and its folder to root or to the account "
+        "that runs arbora, take the write right from everybody else, and restart arbora.",
         COMMAND_NOT_APPROVED: "An administrator must approve exactly this command first.",
     }
+)
+_NO_LOGIN_HELP = (
+    "Others than the operator can write mcp_config.json, so arbora sends no login and "
+    "no declared header to the servers in it. Give the file and its folder to root or to "
+    "the account that runs arbora, take the write right from everybody else, and restart "
+    "arbora."
 )
 #: Environment names that make an installed command load other code.
 _LOADER_NAMES = (
@@ -72,6 +80,11 @@ _LOADER_NAMES = (
     "BASH_ENV",
     "GCONV_PATH",
 )
+
+
+#: Programs that run what an image holds, and an argument that names one by its content.
+_CONTAINER_PROGRAMS = frozenset({"docker", "podman", "nerdctl"})
+_PINNED_IMAGE = re.compile(r"[a-z0-9][\w./:-]*@sha256:[0-9a-f]{64}")
 
 
 class LaunchRefused(ReleaseVerificationError):
@@ -101,11 +114,11 @@ def endpoint_digest(registration: ServerRegistration) -> str:
 def endpoint_text(registration: ServerRegistration) -> str:
     """What a person reads before the approval, on one line.
 
-    The value of a name that makes a command load other code is shown; every
-    other environment entry is shown by name.
+    Every environment value is shown, because it can say where the command sends its
+    data. A sensitive name holds a reference, so no secret is in this text.
     """
     names = [
-        f"{name}={value}" if _loads_other_code((name,)) else name
+        f"{name}={shlex.quote(value)}"
         for name, value in sorted(registration.env.items())
     ]
     parts = [
@@ -121,6 +134,17 @@ def endpoint_text(registration: ServerRegistration) -> str:
         else "",
     ]
     return "; ".join(part for part in parts if part)
+
+
+def unpinned_image(registration: ServerRegistration) -> bool:
+    """Whether the command runs a container image that is not named by its digest.
+
+    A tag can point to another image tomorrow, so an approval of it covers no content.
+    """
+    program = Path(registration.command).name.removesuffix(".exe").lower()
+    return program in _CONTAINER_PROGRAMS and not any(
+        map(_PINNED_IMAGE.fullmatch, registration.args)
+    )
 
 
 def endpoint_approved(registration: ServerRegistration | None) -> bool:
@@ -221,12 +245,20 @@ def command_refusal(registration: ServerRegistration, settings: Any) -> str:
     return FLEET_FILE_WRITABLE if in_file else COMMAND_NOT_APPROVED
 
 
+def _login_detail(registration: ServerRegistration) -> dict[str, str]:
+    """Why a remote server of the fleet file is called without a login; or nothing."""
+    entries, trusted = _operator_entries()
+    if registration.name not in entries or trusted:
+        return {}
+    return {"no_login": FLEET_FILE_WRITABLE, "no_login_help": _NO_LOGIN_HELP}
+
+
 def launch_detail(registration: ServerRegistration) -> dict[str, str]:
     """Why the command of this server does not start, with a sentence; or nothing."""
     from arbora.fleet.server_registry import registry_view
 
     if registration.transport != "stdio":
-        return {}
+        return _login_detail(registration)
     code = command_refusal(registration, getattr(registry_view(), "settings", None))
     return {"not_started": code, "not_started_help": _HELP[code]} if code else {}
 
@@ -296,15 +328,25 @@ def admit_command(
 def admit_commands(target: Any, *, settings: Any) -> None:
     """Admit each command a client target would start.
 
-    ``target`` is a URL, an ``mcpServers`` mapping or an in-process server. A path to
-    a script is a command nobody approved.
+    ``target`` is an HTTP(S) URL, an ``mcpServers`` mapping or an in-process server.
+    Anything else, such as a path to a script or a ready transport, is a command that
+    nobody approved.
     """
     from arbora.fleet.server_class import policy_for
 
-    if isinstance(target, str | Path) and "://" not in str(target):
+    if not isinstance(target, Mapping) and not _starts_nothing(target):
         raise LaunchRefused(COMMAND_NOT_APPROVED)
     for server, entry in _declared_commands(target).items():
         admit_command(server, entry, policy_for(server), settings=settings)
+
+
+def _starts_nothing(target: Any) -> bool:
+    """Whether opening a client on ``target`` starts no process."""
+    from fastmcp import FastMCP
+
+    if isinstance(target, str):
+        return target.lower().startswith(("http://", "https://"))
+    return isinstance(target, FastMCP)
 
 
 def _declared_commands(target: Any) -> dict[str, Mapping[str, Any]]:

@@ -1,8 +1,7 @@
 """Call one fleet MCP tool once and decode its result.
 
 A caller names the server by ``url``, or by ``server`` as an entry of the
-configured ``mcp_config.json`` (``MCP_CONFIG``, else the connector config
-directory). ``action`` and ``params`` follow the fleet convention: the action
+operator's fleet file. ``action`` and ``params`` follow the fleet convention: the action
 goes in ``action`` and the parameters go JSON-encoded in ``params_json``, or
 inline with ``params_style="args"``.
 """
@@ -13,10 +12,8 @@ import asyncio
 import concurrent.futures
 import json
 from collections.abc import Callable, Coroutine
-from pathlib import Path
 from typing import Any
 
-from arbora.core.environment import read_env
 from arbora.fleet.server_class import ConnectionPolicy, ServerClass
 from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import (
@@ -33,12 +30,12 @@ class FleetToolCallError(RuntimeError):
 
 
 def _server_entry(server: str) -> dict[str, Any]:
-    from scion_sdk.paths import get_mcp_config_path
+    from arbora.core.settings import mcp_config_path
 
-    path = str(read_env("MCP_CONFIG", "") or "").strip() or get_mcp_config_path()
-    if not path:
+    path = mcp_config_path()
+    if not path.is_file():
         raise FleetToolCallError("no MCP configuration is available")
-    servers = json.loads(Path(path).read_text("utf-8")).get("mcpServers", {})
+    servers = json.loads(path.read_text("utf-8")).get("mcpServers", {})
     entry = servers.get(server)
     if not isinstance(entry, dict):
         raise FleetToolCallError("the fleet server is not configured")

@@ -32,6 +32,7 @@ from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
     REGISTRATION_LABEL,
+    DeclaredAuth,
     Desired,
     RegistryRefused,
     ServerRegistration,
@@ -144,7 +145,11 @@ def configured_registrations(
 def configured_file(
     path: Path | None, private_hosts: Collection[str] = ()
 ) -> tuple[dict[str, ServerRegistration], bool]:
-    """The registrations of the fleet file, and whether only the operator writes it."""
+    """The registrations of the fleet file, and whether only the operator writes it.
+
+    A file that others can write also decides no login: each of its servers is then an
+    outside one and gets no declared header (ARBORA-FLEET-R101.33).
+    """
     if path is None or not path.is_file():
         return {}, False
     content, trusted = read_operator_file(path)
@@ -153,15 +158,22 @@ def configured_file(
         for name, entry in parse_mcp_servers(content).items()
     )
     found = {item.name: item for item in read if item is not None}
+    if not trusted:
+        found = {name: _without_login(item) for name, item in found.items()}
     _log_kept_back(found)
-    commands = sorted(n for n, item in found.items() if item.transport == "stdio")
-    if commands and not trusted:
+    if found and not trusted:
         logger.error(
-            "not started, because others than the operator can write %s: %s",
+            "others than the operator can write %s, so its commands do not start and its "
+            "remote servers get no login",
             path,
-            ", ".join(commands),
         )
     return found, trusted
+
+
+def _without_login(item: ServerRegistration) -> ServerRegistration:
+    if item.transport == "stdio":
+        return item  # the check before its start refuses it, with the reason
+    return item.model_copy(update={"kind": "external", "auth": DeclaredAuth()})
 
 
 class ConfiguredView(ServerRegistryView):
