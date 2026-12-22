@@ -47,6 +47,7 @@ from arbora.core.claims import claim_values
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.current_plan_reader import _project, read_native_snapshot
 from arbora.run_origin import RunOriginRegistry
+from arbora.run_records import Query, read_run_records
 from arbora.security.anonymous import client_scope
 from arbora.security.session import use_session
 
@@ -144,7 +145,7 @@ class NativeRunReader:
         item = await self._owned(context, request.run_id, request.task_id)
         if item is None:
             return unavailable(request.run_id)
-        loaded = await self._page(context, request)
+        loaded = await self._page(context, request, item)
         return unavailable(request.run_id) if loaded is None else loaded[1]
 
     async def execution_graph(
@@ -171,7 +172,8 @@ class NativeRunReader:
         self, context: ExecutionContext, request: ExecutionGraphParams
     ) -> dict[str, Any] | None:
         """One owner-admitted run: plan, bounded prefix, plan recheck."""
-        if await self._owned(context, request.run_id, request.task_id) is None:
+        item = await self._owned(context, request.run_id, request.task_id)
+        if item is None:
             return None
         first = await read_native_snapshot(context, request.run_id)
         topology = _current_topology(first, request.run_id)
@@ -180,7 +182,7 @@ class NativeRunReader:
         replay = RunEventsParams(
             run_id=request.run_id, task_id=request.task_id, limit=MAX_GRAPH_EVENTS
         )
-        loaded = await self._page(context, replay)
+        loaded = await self._page(context, replay, item)
         if loaded is None or loaded[1]["availability"] != "available":
             return None
         # The owner and native publication can change while history is collected.
@@ -279,23 +281,29 @@ class NativeRunReader:
         }
 
     async def _page(
-        self, context: ExecutionContext, request: RunEventsParams
+        self,
+        context: ExecutionContext,
+        request: RunEventsParams,
+        item: dict[str, Any],
     ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
         with use_session(context.caller.session):
             try:
                 engine, _ = self._authority._engine()
-                history = validate_history(
-                    await asyncio.to_thread(
-                        engine.query_cypher,
-                        "MATCH (e) WHERE e.type = 'RunEvent' AND e.run_id = $run_id "
-                        "RETURN e.sequence AS sequence, e.event_id AS event_id, "
-                        "e.event_type AS event_type ORDER BY e.sequence LIMIT $limit",
-                        {"run_id": request.run_id, "limit": MAX_HISTORY_EVENTS + 1},
-                    )
+                found, query = await asyncio.to_thread(
+                    read_run_records,
+                    engine,
+                    item,
+                    # A record without a number (usage, a tool call) is no event of a page.
+                    "MATCH (e) WHERE e.type = 'RunEvent' AND e.run_id = $run_id "
+                    "AND e.sequence >= 1 "
+                    "RETURN e.sequence AS sequence, e.event_id AS event_id, "
+                    "e.event_type AS event_type ORDER BY e.sequence LIMIT $limit",
+                    {"run_id": request.run_id, "limit": MAX_HISTORY_EVENTS + 1},
                 )
+                history = validate_history(found)
                 if history is None or request.after > len(history):
                     return None
-                rows = await _hydrate_page(engine, request, len(history))
+                rows = await _hydrate_page(query, request, len(history))
                 if rows is None:
                     return None
             except EngineResponseError as exc:
@@ -314,7 +322,7 @@ def _current_topology(raw: Any, run_id: str) -> tuple[str, dict[str, list[str]]]
 
 
 async def _hydrate_page(
-    engine: Any, request: RunEventsParams, history_size: int
+    query: Query, request: RunEventsParams, history_size: int
 ) -> list[dict[str, Any]] | None:
     rows: list[dict[str, Any]] = []
     raw_bytes = 0
@@ -322,7 +330,7 @@ async def _hydrate_page(
     while remaining:
         batch_size = min(16, remaining)
         batch = await asyncio.to_thread(
-            engine.query_cypher,
+            query,
             "MATCH (e) WHERE e.type = 'RunEvent' AND e.run_id = $run_id "
             "AND e.sequence >= $first RETURN e.payload AS payload "
             "ORDER BY e.sequence LIMIT $limit",

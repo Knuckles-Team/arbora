@@ -14,6 +14,8 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
+from arbora.agent_runs import RUN_STOP
+
 from .run_worker import CANCELLED, RunWorker, RunWorkerRefused
 
 __all__ = ["RunStop", "RunStops"]
@@ -56,6 +58,20 @@ class RunStop:
         with self._lock:
             self._end, self._over = None, True
 
+    def check(self) -> None:
+        """Raise when the stop was asked before the body was over."""
+        with self._lock:
+            if self._asked:
+                raise RunWorkerRefused(CANCELLED)
+
+    def _check_own(self) -> None:
+        """A run without a worker that went on after its stop did not succeed.
+
+        A run with a worker says so itself: its worker knows the first reason.
+        """
+        if self._worker is None:
+            self.check()
+
     @asynccontextmanager
     async def stoppable(self) -> AsyncIterator[None]:
         """Run the body until it ends or a stop is asked; a stop raises its reason."""
@@ -70,15 +86,19 @@ class RunStop:
                 stopped = True
                 body.cancel()
 
+        working = RUN_STOP.set(self.check)
         try:
             self._begin(lambda: loop.call_soon_threadsafe(end))
             yield
+            self._finish()
+            self._check_own()
         except asyncio.CancelledError:
             if not stopped:
                 raise
             raise RunWorkerRefused(CANCELLED) from None
         finally:
             inside = False
+            RUN_STOP.reset(working)
             self._finish()
             if stopped:
                 body.uncancel()

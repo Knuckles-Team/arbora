@@ -335,7 +335,8 @@ class _ScopedTaskWorkItems:
 
     The process sees the content of every item of the tenant, so ``get`` and ``list``
     compare the submitter that the engine recorded: a caller other than the process gets
-    its own items only. ``submitters`` answers whether the engine records one.
+    no item of another submitter. An older engine recorded none; the task authority shows
+    such an item to the owner it names, as before. ``submitters`` answers whether the engine records one.
     """
 
     def __init__(
@@ -369,8 +370,8 @@ class _ScopedTaskWorkItems:
         session = _ambient_session()
         if not known or _is_process(session, self._process()):
             return True
-        caller = _principal_of(session)
-        return row.get("submitter") == dict(zip(_ACTOR, caller, strict=True))
+        caller = dict(zip(_ACTOR, _principal_of(session), strict=True))
+        return row.get("submitter") in (None, caller)
 
     def _source(self, name: str) -> Any:
         """The surface one verb resolves on: reads over the process-scoped
@@ -613,7 +614,30 @@ class ServedEngine:
         self, query: str, params: Mapping[str, Any] | None = None
     ) -> list[Any]:
         """Run one read-only Cypher query on the session graph through EG."""
-        client = self._session_client()
+        return self._cypher_rows(self._session_client(), query, params)
+
+    def query_run_records(
+        self, query: str, params: Mapping[str, Any] | None = None
+    ) -> list[Any]:
+        """Read the records of a run as arbora's process, which wrote them.
+
+        ``arbora.run_records.read_run_records`` is the only caller. It asks for one run
+        that was found to be the caller's own.
+        """
+        return self._cypher_rows(self._run_record_client(), query, params)
+
+    def _run_record_client(self) -> SessionRoutedClient:
+        """The caller's session graph as arbora's process."""
+        from arbora.security.session import current_session
+
+        if current_session() is None:
+            return self._session_client()  # already the process
+        return self.process_session_client()
+
+    @staticmethod
+    def _cypher_rows(
+        client: SessionRoutedClient, query: str, params: Mapping[str, Any] | None
+    ) -> list[Any]:
         bound = _bind_parameters(query, params)
 
         async def run() -> Any:
@@ -689,6 +713,27 @@ class ServedEngine:
             node_id,
             label,
             properties,
+            key=f"arbora:create-node:{node_id}",
+        )
+
+    def create_run_record(
+        self, node_id: str, label: str, properties: Mapping[str, Any]
+    ) -> bool:
+        """Create one record of a run as arbora's process, naming the run's person.
+
+        The person is the one of the verified session, never one that the record brings.
+        Any other label or kind of event is refused, so this writes nothing else.
+        """
+        from arbora.run_records import RUN_RECORD_KINDS
+
+        if label != "RunEvent" or properties.get("event_type") not in RUN_RECORD_KINDS:
+            raise ValueError("not a record of a run")
+        principal, tenant = _principal_of(_ambient_session(self.process_session))
+        return self._create(
+            self._run_record_client(),
+            node_id,
+            label,
+            {**properties, "principal": principal, "tenant": tenant},
             key=f"arbora:create-node:{node_id}",
         )
 

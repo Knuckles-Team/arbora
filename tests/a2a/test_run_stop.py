@@ -124,6 +124,26 @@ async def test_a_run_that_does_not_end_in_time_reads_as_told_to_stop(
     assert door.log == ["claim", "commit:cancelled"]
 
 
+async def test_a_run_without_a_worker_that_ignores_its_stop_has_no_effect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(authority_module, "_STOP_WAIT_SECONDS", 0.01)
+    door, agent = OwnDoor(), Waiting(stubborn=True)
+    _answer, _events, run = await _cancelled_while_waiting(door, agent, monkeypatch)
+    agent.free.set()
+    await asyncio.wait_for(run, 10)
+    assert agent.tools == 0
+    assert door.log == ["claim", "commit:cancelled"]
+
+
+async def test_a_body_that_returns_after_its_stop_did_not_succeed() -> None:
+    with RunStops().working(ITEM, None) as stop:
+        with pytest.raises(RunWorkerRefused, match=CANCELLED):
+            async with stop.stoppable():
+                stop.ask()
+    await agent_runs.require_run_effect()
+
+
 async def test_a_cancel_in_another_process_takes_effect_with_the_next_renewal() -> None:
     engine = Engine()
     at = worker(engine)

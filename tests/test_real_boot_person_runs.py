@@ -10,13 +10,16 @@ import json
 import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import httpx
 import pytest
 
-from tests._boot_model import REPLY
+from tests._boot_model import REPLY, SLOW_REPLY_TRIGGER
 from tests.test_agents_start_real_engine import (
     _given,
+    _headers,
     _message,
     _operation,
     _rpc,
@@ -76,6 +79,68 @@ def test_two_people_get_answers_and_each_sees_only_their_own_run(
         for owner, task in tasks.items():
             read = _rpc(stack, "tasks/get", {"id": task}, _token(stack, who)).json()
             assert ("result" in read) is (who == owner), read
+
+
+def _read(stack: dict[str, Any], who: str, task: str) -> dict[str, Any]:
+    return dict(_rpc(stack, "tasks/get", {"id": task}, _token(stack, who)).json())
+
+
+def _as_person(
+    stack: dict[str, Any], who: str, op_id: str, params: dict[str, Any]
+) -> dict[str, Any]:
+    url = f"{stack['base_url']}/api/v1/ops/{op_id}"
+    headers = _headers(_token(stack, who))
+    return dict(httpx.post(url, json=params, headers=headers, timeout=120).json())
+
+
+def test_the_answer_and_the_history_of_a_run_stay_with_its_person(
+    stack: dict[str, Any],
+) -> None:
+    [task] = _task_ids(_ask(stack, "ada", f"history {uuid.uuid4().hex}"))
+    read = _read(stack, "ada", task)
+    print("read", json.dumps(read)[-1500:])
+    assert REPLY in json.dumps(read["result"]["artifacts"])
+    params = {"run_id": task}
+    events = _as_person(stack, "ada", "runs.events", params)
+    print("events", json.dumps(events)[-1500:])
+    page = events["result"]["value"]
+    assert page["availability"] == "available" and page["terminal"] is True
+    assert page["events"][-1]["type"] == "graph_complete"
+    foreign = _as_person(stack, "bea", "runs.events", params)
+    assert foreign["result"]["value"]["availability"] == "unavailable"
+
+
+def _until_asked(stack: dict[str, Any], text: str) -> None:
+    ends = time.monotonic() + 40
+    while not _given(stack, text):
+        assert time.monotonic() < ends, "the model was not called"
+        time.sleep(0.2)
+
+
+def test_a_person_stops_their_working_run_and_nobody_else_can(
+    stack: dict[str, Any],
+) -> None:
+    text = f"{SLOW_REPLY_TRIGGER} {uuid.uuid4().hex}"
+    with ThreadPoolExecutor(1) as other:
+        streamed = other.submit(_ask, stack, "ada", text)
+        _until_asked(stack, text)
+        listed = _rpc(stack, "tasks/list", {}, _token(stack, "ada")).json()
+        [task] = [
+            t["id"]
+            for t in listed["result"]["tasks"]
+            if t["status"]["state"] == "working"
+        ]
+        cancel = ("tasks/cancel", {"id": task})
+        refused = _rpc(stack, *cancel, _token(stack, "bea")).json()
+        assert "error" in refused, refused
+        assert _read(stack, "ada", task)["result"]["status"]["state"] == "working"
+        began = time.monotonic()
+        done = _rpc(stack, *cancel, _token(stack, "ada")).json()
+        print("cancel", f"{time.monotonic() - began:.1f}s", json.dumps(done)[-1500:])
+        assert done["result"]["status"]["state"] == "canceled"
+        answer = streamed.result(timeout=30)
+    assert '"canceled"' in answer.text and REPLY not in answer.text
+    assert _read(stack, "ada", task)["result"]["status"]["state"] == "canceled"
 
 
 def test_a_person_has_answers_after_a_restart(stack: dict[str, Any]) -> None:

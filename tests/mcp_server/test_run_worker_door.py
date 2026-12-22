@@ -56,14 +56,15 @@ def _door(rows: list[dict[str, Any]], *, known: bool = True) -> tuple[Any, _Read
     return served_engine._TaskWorkItemEngine(engine), reads
 
 
-def test_a_person_reads_only_the_items_that_the_engine_says_are_theirs() -> None:
+def test_a_person_reads_no_item_of_another_submitter() -> None:
     rows = [_row(WHO[0]), _row("somebody-else"), _row(None)]
     door, reads = _door(rows)
     with use_session(PERSON):
         page = door.work_items.list(tenant=WHO[1])
-    assert page["items"] == rows[:1]
+    # The last row is of an older engine; the task authority compares its named owner.
+    assert page["items"] == [rows[0], rows[2]]
     assert reads.asked == [{"tenant": WHO[1], "include_submitter": True}]
-    for row, seen in zip(rows, (True, False, False), strict=True):
+    for row, seen in zip(rows, (True, False, True), strict=True):
         with use_session(PERSON):
             found = _door([row])[0].work_items.get(tenant=WHO[1], work_item_id="i")
         assert (found is not None) is seen

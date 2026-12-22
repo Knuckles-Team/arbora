@@ -320,14 +320,25 @@ def native_run_scope(
         NATIVE_RUN.reset(token)
 
 
+def _nothing_to_stop() -> None:
+    """Outside a run nobody asks for a stop."""
+
+
+#: Raises once the run that works in this context was asked to stop.
+RUN_STOP: ContextVar[Callable[[], None]] = ContextVar(
+    "arbora_run_stop", default=_nothing_to_stop
+)
+
+
 async def require_run_effect() -> None:
     """Ask before each effect of a person's run (ARBORA-OPS-R021.4.5.1.2.1).
 
     Every way out of a run calls this: a model request, a tool call and an operation of the
-    host's ports. It passes outside a run and in arbora's own runs. A person's run needs
-    its live lease and the person's right at this moment; a scope that has ended has
-    neither.
+    host's ports. A run that was asked to stop has no further effect. Otherwise it passes
+    outside a run and in arbora's own runs. A person's run needs its live lease and the
+    person's right at this moment; a scope that has ended has neither.
     """
+    RUN_STOP.get()()
     scope = NATIVE_RUN.get()
     worker = None if scope is None else scope.ownership.worker
     if scope is None or worker is None:
@@ -514,11 +525,13 @@ def _run_event_payload(
 
 def _valid_event_identity(run_id: Any, event_type: Any, step: Any) -> bool:
     """Keep event identifiers bounded before persistence or marker encoding."""
+    from arbora.run_records import RUN_RECORD_KINDS
+
     return (
         isinstance(run_id, str)
         and 0 < len(run_id) <= 512
         and isinstance(event_type, str)
-        and 0 < len(event_type) <= 64
+        and event_type in RUN_RECORD_KINDS
         and type(step) is int
         and 0 <= step <= 2**63 - 1
     )
@@ -553,10 +566,11 @@ def record_run_event(
 ) -> None:
     """Write one run event to the engine as a ``RunEvent`` node.
 
-    The served engine creates the node through EG ``CreateNodeIfAbsent``;
-    an engine with only the typed-batch seam or ``add_node`` uses that. A failed write is logged, never raised:
-    a run does not fail because its trace could not be stored.
+    Arbora's process writes it, and only a kind of ``RUN_RECORD_KINDS``. A failed write is
+    logged, never raised: a run does not fail because its trace could not be stored.
     """
+    from arbora.run_records import write_run_record
+
     run_id = event.get("run_id")
     event_type = event.get("type")
     step = event.get("step", 0)
@@ -595,28 +609,8 @@ def record_run_event(
         for key in ("tool_name", "op", "server", "tool"):
             properties[key] = str(event.get(key) or "")[:256]
         properties["ok"] = bool(event.get("ok"))
-    batch = getattr(engine, "batch_typed_mutations", None)
-    create_node = getattr(engine, "create_node", None)
-    add_node = getattr(engine, "add_node", None)
     try:
-        if callable(create_node):
-            # A RunEvent id is unique, so it is a create. The served engine's
-            # AddNode is refused on a cold graph write path (EG 2.27.2).
-            create_node(node_id, "RunEvent", properties)
-        elif callable(batch):
-            batch(
-                [
-                    {
-                        "kind": "node",
-                        "id": node_id,
-                        "node_type": "RunEvent",
-                        "properties": properties,
-                    }
-                ]
-            )
-        elif callable(add_node):
-            add_node(node_id, "RunEvent", properties)
-        else:
+        if not write_run_record(engine, node_id, properties):
             logger.warning("run event not persisted: no engine is bound")
     except Exception as exc:  # the trace never fails the run
         # The engine's refusal code and detail are public contract values;
