@@ -344,6 +344,9 @@ async def test_a_release_without_declarations_moves_no_money(
         ),
         ("erpnext-agent", "erpnext_submit_salary_slips"),
         ("erpnext-agent", "erpnext_create_payroll_entry"),
+        ("erpnext-agent", "erpnext_assign_salary_structure"),
+        ("erpnext-agent", "erpnext_create_salary_slips"),
+        ("postiz-agent", "postiz_reset_credits"),
         ("erpnext-agent", "erpnext_call_method"),
         ("erpnext-agent", "erpnext_run_document_method"),
     ],
@@ -384,6 +387,7 @@ def test_a_stop_of_a_released_order_tool_waits_for_nobody(action: str) -> None:
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+@pytest.mark.parametrize("declared", [False, True])
 @pytest.mark.parametrize(
     "tool",
     [
@@ -393,10 +397,12 @@ def test_a_stop_of_a_released_order_tool_waits_for_nobody(action: str) -> None:
     ],
 )
 def test_a_released_payment_tool_is_known_however_its_name_is_written(
-    tool: str,
+    tool: str, declared: bool
 ) -> None:
+    capabilities = [{"tool": tool, "id": "messaging.post.mattermost"}] * declared
+    held = _venue("another-server", capabilities)
     with pytest.raises(OrderOutletClosed):
-        guard_child_call(_venue(capabilities=[]), "another-server", tool, {})
+        guard_child_call(held, "another-server", tool, {})
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")

@@ -11,13 +11,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from arbora.access.fixed_values import FixedValues
+from arbora.access.shown_targets import TargetNotShown, target_values
 from arbora.api.domain.finance.order_outlet import moves_money
 from arbora.api.domain.finance.released_money_tools import asks_as_money
 from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.fleet.listed_servers import require_direct
 from arbora.fleet.server_class import call_needs_approval
 
-__all__ = ["UNLISTED", "AskedCalls"]
+__all__ = ["UNLISTED", "AskedCalls", "shown_target"]
 
 _GRAVE = frozenset({Effect.DESTRUCTIVE, Effect.ADMIN})
 
@@ -71,6 +73,23 @@ class AskedCalls:
 def _asks_by_itself(server: str, tool: str, arguments: Any) -> bool:
     """A writing tool of an external server, or a money tool of an earlier release."""
     return call_needs_approval(server, tool) or asks_as_money(tool, arguments)
+
+
+def shown_target(tool: str, arguments: Any) -> FixedValues:
+    """What the call acts on, for a tool whose name does not say it (R918.28)."""
+    try:
+        return target_values(tool, arguments)
+    except TargetNotShown as missing:
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        raise OperationRefused(
+            "INVALID_ARGUMENT",
+            {
+                "field": f"arguments.{missing.argument}",
+                "reason": "the person who approves has to read this value; "
+                "give it as one line of at most 140 characters",
+            },
+        ) from None
 
 
 #: No server is listed; the called tools ask by what they declare.

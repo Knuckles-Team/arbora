@@ -72,13 +72,13 @@ def moves_money(
     connector leaves unclassified counts as money when the same connector declares any
     money capability and the tool is not declared read-only: a connector that moves
     money cannot hide a write by leaving it out. The tools of releases that
-    declare no capability at all are in a table by name, for every server.
+    declare no capability at all are in a table by name, for every server and whatever it declares.
     """
     capabilities = _declared_capabilities(declarations, server)
-    if tool in capabilities:
-        return may_move_money(*capabilities[tool])
     if refused_as_money(tool, arguments):
         return True
+    if tool in capabilities:
+        return may_move_money(*capabilities[tool])
     return _hides_a_write(declarations, server, tool, capabilities)
 
 

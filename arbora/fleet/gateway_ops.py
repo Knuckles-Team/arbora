@@ -23,7 +23,7 @@ from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
-from arbora.fleet.asked_calls import UNLISTED, AskedCalls
+from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.security.anonymous import admitted_actor
 
 if TYPE_CHECKING:
@@ -755,6 +755,7 @@ class FleetGateway:
 
         server, tool = params["server"], params["tool"]
         self._asked_calls.require_direct(server, caller)
+        target = shown_target(tool, params.get("arguments"))
         descriptor = await self._admitted_tool(caller, server, tool)
         effect, confirm, principal = self._judged(
             server, tool, descriptor, params.get("arguments")
@@ -774,7 +775,7 @@ class FleetGateway:
             resource_protocol=getattr(descriptor, "resource_protocol", None),
             resource_param=getattr(descriptor, "resource_param", None),
             secret_arguments=descriptor.secret_arguments,
-            fixed_values=descriptor.fixed_values,
+            fixed_values=descriptor.fixed_values | target,
             built_in_rule=self._asked_calls.built_in(
                 server, tool, effect, params.get("arguments")
             ),

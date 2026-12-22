@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core.tool_names import row_of
+
 __all__ = ["asks_as_money", "refused_as_money"]
 
 
@@ -54,19 +56,14 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
         # These two reach payroll and payments by their arguments.
         "erpnext_call_method": _ASKS,
         "erpnext_run_document_method": _ASKS,
+        "erpnext_assign_salary_structure": _ASKS,
         "erpnext_create_payroll_entry": _ASKS,
+        "erpnext_create_salary_slips": _ASKS,
         "erpnext_submit_salary_slips": _ASKS,
+        "postiz_reset_credits": _ASKS,
         "wallet_operation_apply": _REFUSED,
     }
 )
-
-
-def _released(tool: str) -> _Tool | None:
-    """The row of ``tool``, whatever its case, its dashes and the server before its name."""
-    name = "_" + tool.lower().replace("-", "_").replace(".", "_")
-    return next(
-        (row for known, row in _RELEASED.items() if name.endswith("_" + known)), None
-    )
 
 
 def _moves(row: _Tool, arguments: Any) -> bool:
@@ -76,11 +73,11 @@ def _moves(row: _Tool, arguments: Any) -> bool:
 
 def refused_as_money(tool: str, arguments: Any) -> bool:
     """Whether the call places an order or sends money through a released connector."""
-    row = _released(tool)
+    row = row_of(tool, _RELEASED)
     return row is not None and row.refused and _moves(row, arguments)
 
 
 def asks_as_money(tool: str, arguments: Any) -> bool:
     """Whether the call asks one person each time, whatever its tool declares."""
-    row = _released(tool)
+    row = row_of(tool, _RELEASED)
     return row is not None and _moves(row, arguments)

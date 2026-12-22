@@ -420,3 +420,22 @@ def test_the_error_text_of_a_server_with_secrets_is_not_logged(
         mark_connector_call(silent=silent)
         _child_failure_result("vault", "read", ValueError(f"denied near {SECRET}"))
     assert (SECRET in caplog.text) is not silent
+
+
+def test_the_gateway_refuses_a_general_tool_without_its_target() -> None:
+    async def missing(*_: Any) -> Any:
+        raise PermissionError("no such tool")
+
+    gateway = FleetGateway(
+        tool_for=missing,
+        policy_check=missing,
+        delegated_call=missing,
+        confirming_tools=ConfirmingTools(),
+    )
+    params = {"server": "books", "tool": "erpnext_submit_document"}
+    given = {"arguments": {"doctype": "Payment Entry"}}
+    caller = make_verified_caller("example:write")()
+    with pytest.raises(OperationRefused) as refused:
+        asyncio.run(gateway.effect(None, {**params, **given}, caller))
+    assert refused.value.code == "INVALID_ARGUMENT"
+    assert refused.value.details["field"] == "arguments.name"

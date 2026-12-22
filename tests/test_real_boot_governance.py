@@ -9,11 +9,13 @@ approval is complete.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
+import msgpack
 import pytest
 
 from tests.access.test_approval_decision_real_engine import (
@@ -34,7 +36,7 @@ from tests.test_real_boot import (
 __all__ = ["pytestmark"]
 
 PERSON_ROLES = (*ROLES, "operator", "approvals:decide", "approvals:read", "kg:write")
-RULE = {
+RULE: dict[str, Any] = {
     "action_kind": "approvals.rules.remove",
     "required_role": "operator",
     "quorum": 1,
@@ -135,3 +137,52 @@ def test_a_served_arbora_refuses_the_operation_and_changes_no_rule(
         refused = doors[who].post(op_id, {**params, **plan}, **key)
         assert refused.json()["error"]["code"] == "SUBJECT_ACCESS_DENIED", refused.text
     assert rule_of(doors["runtime"], RULE["action_kind"]) == before
+
+
+async def _write_damaged_rule(runtime: Runtime, rule_id: str) -> None:
+    from medulla.generated import send_by_id
+
+    label = {"type": "governance_rule", "node_type": "governance_rule"}
+    place = {"scope": "action_policy", "kind": "restart", "target": "host-1"}
+    body = msgpack.packb({**label, **place, "tier": "forbiden"})
+    params = {"node_id": rule_id, "properties_msgpack": body}
+    async with runtime.as_principal(PROCESS_SUBJECT, "kg:write", "node:write") as held:
+        await send_by_id(held, "AddNode", params, TENANT_GRAPH)
+
+
+def _stored_rules(door: Door) -> dict[str, dict[str, Any]]:
+    found = door.answer("policy.action_rules.list", {"after": ""})
+    return {rule["rule_id"]: rule for rule in found["rules"]}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.34")
+def test_an_operator_lists_and_removes_a_stored_action_rule(
+    doors: dict[str, Any],
+) -> None:
+    """Asked for on the page by one operator, approved there by another, removed once."""
+    asyncio.run(_write_damaged_rule(doors["runtime"], "rule:served"))
+    rule = _stored_rules(doors["ann"])["rule:served"]
+    assert rule["state"] == "damaged"
+
+    params = {"rule_id": "rule:served", "effect": rule["effect"], "require_plan": True}
+
+    def ask(**plan: str) -> dict[str, Any]:
+        key = {"Idempotency-Key": uuid.uuid4().hex}
+        response = doors["ann"].post(
+            "policy.action_rules.remove", params, **plan, **key
+        )
+        return dict(response.json())
+
+    plan = {"Arbora-Plan-Ref": ask()["error"]["details"]["plan_ref"]}
+    waiting = ask(**plan)["error"]
+    assert waiting["code"] == "APPROVAL_REQUIRED", waiting
+    wanted = {"approval_id": waiting["details"]["approval_id"]}
+    item = doors["bob"].answer("approvals.get", wanted)["item"]
+    assert json.loads(item["request"]["arguments"])["effect"] == rule["effect"]
+    decision = {"decision": "approved", "reason": "read"}
+    decision["plan_digest"] = item["plan_digest"]
+    key = {"Idempotency-Key": uuid.uuid4().hex}
+    doors["bob"].answer("approvals.decide", {**wanted, **decision}, **key)
+
+    assert ask(**plan)["result"]["removed"] == "rule:served"
+    assert "rule:served" not in _stored_rules(doors["bob"])
