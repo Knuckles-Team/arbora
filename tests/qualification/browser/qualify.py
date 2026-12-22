@@ -503,6 +503,8 @@ def main() -> None:
                 boot_stage=lambda stage: context.update(fixture_step=stage),
                 process_token_email=False,
                 process_token_roles=boot.ROLES,
+                # ``prepare`` claims the store with the local accounts that sign in here.
+                claim_tenant=False,
             ):
                 phase = "installed-browser-lifecycle"
                 tls = ssl.create_default_context(cafile=str(ca))
