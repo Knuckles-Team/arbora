@@ -326,7 +326,7 @@ def test_the_import_window_holds_the_next_group(
     from arbora.security.session import use_session
 
     session, engine = real_boot._process_engine(stack, monkeypatch)
-    ports = one_shot_action_policies(session, engine._pool, RuntimeConfig()).ports
+    ports = one_shot_action_policies(session, engine.pool, RuntimeConfig()).ports
     now = datetime.now(UTC)
 
     def decide(until: datetime, count: int) -> list[Any]:

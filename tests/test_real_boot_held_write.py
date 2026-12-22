@@ -62,7 +62,9 @@ def call(tool: str, **arguments: str) -> dict[str, Any]:
 
 
 def ran(host: dict[str, Any]) -> str:
-    return str(host["door"].answer("fleet.call", call("ran")))
+    """Which writing tools have run, one name for each time."""
+    answer = host["door"].answer("fleet.call", call("ran"))
+    return str(answer["value"]["structuredContent"]["result"])
 
 
 def command(host: dict[str, Any], *rest: str) -> int:
