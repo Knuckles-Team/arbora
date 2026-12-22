@@ -118,6 +118,9 @@ embedded
 {{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use external instead." $ack) -}}
 {{- end -}}
 {{- include "arbora.validateSignIn" . -}}
+{{- if and (not .Values.engine.dataKey.secretName) (not .Values.engine.dataKey.existingStoreWithoutKey) -}}
+{{- fail "engine.dataKey.secretName is required: name a Secret that holds the data key MEDULLA_ENCRYPTION_KEY before the first start (media can not be stored without it, and a store can not get one later)" -}}
+{{- end -}}
 {{- if and (include "arbora.engineTcp" .) (not .Values.engine.tls.secretName) -}}
 {{- fail "engine.tls.secretName is required: the engine refuses a non-loopback TCP listener without TLS (out-of-process-shared, or engine.tcp.enabled)" -}}
 {{- end -}}
@@ -150,6 +153,20 @@ imagePullSecrets:
 {{- end }}
 {{- end }}
 
+{{/* The data key of the store, by reference; the engine gets it from its environment. */}}
+{{- define "arbora.dataKeyEnv" -}}
+{{- with .Values.engine.dataKey -}}
+{{- if .secretName -}}
+env:
+  - name: MEDULLA_ENCRYPTION_KEY
+    valueFrom:
+      secretKeyRef:
+        name: {{ .secretName }}
+        key: {{ .secretKey }}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{/* The engine container's envFrom: the shared ConfigMap plus the optional
      runtime secret. Identical whether the engine runs as its own
      StatefulSet or as the unified pod's sidecar/child container. */}}
@@ -160,6 +177,7 @@ envFrom:
   - secretRef:
       name: {{ .Values.runtimeSecret.name }}
       optional: {{ .Values.runtimeSecret.optional }}
+{{ include "arbora.dataKeyEnv" . }}
 {{- end }}
 
 {{/* The three volume mounts both the unified pod's engine (sidecar/child)

@@ -72,6 +72,9 @@ spec:
             - secretRef:
                 name: {{ .Values.runtimeSecret.name }}
                 optional: {{ .Values.runtimeSecret.optional }}
+          {{- if and $unified (not $sidecar) .Values.engine.dataKey.secretName }}
+          {{- include "arbora.dataKeyEnv" . | nindent 10 }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.arbora.port }}

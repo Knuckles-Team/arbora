@@ -108,6 +108,56 @@ def test_the_chart_starts_with_the_documented_minimum(
     assert _start(monkeypatch, settings).auth_jwt_audience == "arbora"
 
 
+def test_the_chart_needs_the_data_key_before_the_first_start(tmp_path: Path) -> None:
+    refused = _chart(
+        tmp_path, f"--values={SIGN_IN}", "--set=engine.dataKey.secretName="
+    )
+    assert refused.returncode != 0
+    assert "engine.dataKey.secretName is required" in refused.stderr
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        (),
+        ("--set=engine.placement=child",),
+    ],
+)
+def test_the_engine_gets_the_data_key_by_reference(
+    tmp_path: Path, options: tuple[str, ...]
+) -> None:
+    rendered = _chart(tmp_path, f"--values={SIGN_IN}", *options)
+    assert rendered.returncode == 0, rendered.stderr
+    assert _data_key_sources(rendered.stdout) == [
+        {"name": "arbora-data-key", "key": "MEDULLA_ENCRYPTION_KEY"}
+    ]
+
+
+def _data_key_sources(rendered: str) -> list[dict[str, str]]:
+    """Where each container of the arbora pod takes the data key from."""
+    [pod] = [
+        document["spec"]["template"]["spec"]
+        for document in yaml.safe_load_all(rendered)
+        if document and document["kind"] == "Deployment"
+    ]
+    return [
+        entry["valueFrom"]["secretKeyRef"]
+        for container in [*pod.get("initContainers", []), *pod["containers"]]
+        for entry in container.get("env", [])
+        if entry["name"] == "MEDULLA_ENCRYPTION_KEY"
+    ]
+
+
+def test_swarm_takes_the_data_key_from_a_secret_made_before() -> None:
+    stack = yaml.safe_load((DEPLOY / "swarm/stack.yml").read_text(encoding="utf-8"))
+    service = stack["services"]["arbora"]
+
+    assert stack["secrets"]["arbora_data_key"] == {"external": True}
+    assert "arbora_data_key" in service["secrets"]
+    assert "cat /run/secrets/arbora_data_key" in service["command"][0]
+    assert "MEDULLA_ENCRYPTION_KEY" not in service["environment"]
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [

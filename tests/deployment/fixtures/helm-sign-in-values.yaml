@@ -1,4 +1,7 @@
 # The documented minimum of a chart installation besides the image (docs/identity.md).
+engine:
+  dataKey:
+    secretName: arbora-data-key
 arbora:
   config:
     AUTH_JWT_ISSUER: https://idp.example.invalid/realms/arbora

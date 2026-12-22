@@ -59,6 +59,11 @@ binary at matching releases, pinned by digest.
 | `deploy/swarm/stack.yml` | Docker Swarm: the same single Arbora service as Compose, one replica with stop-first updates, pinned to the node that holds the data, secrets as Swarm secrets, overlay network |
 | `deploy/helm/arbora` | Kubernetes: Arbora with its engine as a native sidecar (or child) in one pod, or a shared engine StatefulSet; namespaced RBAC, split API and web UI ingress, NetworkPolicy |
 
+A new store needs a data key (`MEDULLA_ENCRYPTION_KEY`) before its first start:
+media can not be stored without it, and a store can not get one later. Compose
+makes one on the data volume, Swarm reads the secret `arbora_data_key` and the
+chart the Secret named in `engine.dataKey.secretName`. Keep a copy of the key.
+
 Validate before use:
 
 ```bash
