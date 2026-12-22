@@ -24,6 +24,7 @@ import http.server
 import json
 import os
 import platform
+import random
 import re
 import secrets
 import shutil
@@ -149,17 +150,25 @@ def _listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+#: Below the ports that the system gives to outgoing connections (32768 and up). One of
+#: those could be taken by a connection before the fixture server listens on it.
+_FIXTURE_PORTS = range(20000, 30000)
+
+
+def _bound(taken: contextlib.ExitStack) -> int:
+    """A port that nobody listens on; it stays bound until ``taken`` closes."""
+    for port in random.sample(_FIXTURE_PORTS, len(_FIXTURE_PORTS)):
+        probe = taken.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+        with contextlib.suppress(OSError):
+            probe.bind(("127.0.0.1", port))
+            return port
+    raise RuntimeError("no port is free")
+
+
 def _free_ports(count: int) -> tuple[int, ...]:
     """Choose distinct fixture ports while all allocation sockets remain bound."""
     with contextlib.ExitStack() as stack:
-        ports = []
-        for _ in range(count):
-            probe = stack.enter_context(
-                socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            )
-            probe.bind(("127.0.0.1", 0))
-            ports.append(int(probe.getsockname()[1]))
-        return tuple(ports)
+        return tuple(_bound(stack) for _ in range(count))
 
 
 def _free_port() -> int:
