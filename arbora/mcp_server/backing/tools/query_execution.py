@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
 from arbora.api.domain.mcp_server.backing import engine_routing
@@ -22,7 +23,8 @@ def _json_default(obj: Any) -> Any:
     :class:`~meristem.knowledge_graph.core.epistemic_row.EpistemicRow`
     (or any other dataclass instance) instead of stringifying it (CONCEPT:MERISTEM-KB-CURRENCY).
 
-    Used wherever a tool's result may carry ``include_epistemic=True`` rows —
+    A pydantic model (an evidence bundle, a typed view of the engine client) becomes
+    its fields. Used wherever a tool's result may carry ``include_epistemic=True`` rows —
     plain dicts pass through ``json.dumps`` untouched; only genuinely
     non-serializable values (dataclass instances) reach this hook.
     """
@@ -30,7 +32,7 @@ def _json_default(obj: Any) -> Any:
 
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return dataclasses.asdict(obj)
-    if isinstance(obj, EvidenceBundle):
+    if isinstance(obj, BaseModel):
         return obj.model_dump(mode="json")
     return str(obj)
 

@@ -28,7 +28,7 @@
 
 ### Fixed
 
-- **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.
+- **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. The chart also refuses an identity provider address without https and a client secret in clear. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.
 - `a2a.federation.forward` sends a message at most once to a peer that may have received it. After a time-out it was sent up to three times, and each time could start a run on the peer. A lost answer is now `INDETERMINATE` with the message id; only a send that never reached the peer is repeated. A second call with the same idempotency key forwards nothing. When the peer answered but the reply could not be written to the topic, the error says so.
 - An A2A task no longer has `null` fields, for example `artifacts` before the run has ended. The field is absent now. The A2A client of scion-sdk refused such a task and never read the reply. The metadata is unchanged, and the last page of a history or a list still says `null` for its cursor.
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
@@ -46,6 +46,7 @@
 - A schedule of agent runs is refused, because nothing runs its queued tasks yet.
 - The check that a server configuration holds secrets only as references also covers lists.
 - An unexpected fault of an A2A request answers with the code `INTERNAL` and a reference (`data.request_id`) that the log holds too. It was a bare HTTP 500 before. A stream ends with the same error in its last frame.
+- The engine tools for a shortest path and for community detection answer with fields again. With medulla 3.3.6 the answer was one line of text.
 
 ### Security
 
@@ -58,6 +59,7 @@
 - No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.
+- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 
 ## [0.1.12] - 2026-12-10
 
