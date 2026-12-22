@@ -56,6 +56,13 @@ class SemanticProvisioningError(RuntimeError):
     """A provisioning step was refused or answered inconsistently."""
 
 
+class ConnectorPackRejected(SemanticProvisioningError):
+    """The engine rejected a pack; the message names every entry and what is wrong."""
+
+    #: With a stable code the one-shot command prints the message (ARBORA-DEPLOY-R019.4).
+    code = "CONNECTOR_PACK_REJECTED"
+
+
 def bind_session_graph(graph: str) -> AbstractContextManager[object]:
     """Run one engine call under the verified session narrowed to ``graph``."""
 
@@ -435,7 +442,7 @@ def _undecodable_rejection(
         for item in raw
         if isinstance(item, Mapping)
     ]
-    return SemanticProvisioningError(
+    return ConnectorPackRejected(
         f"ConnectorPack import of {connector!r} was rejected "
         f"(engine_contract_mismatch: medulla client {_client_version()} "
         "cannot decode the engine's result): " + "; ".join(violations)
@@ -449,7 +456,7 @@ def _rejection(result: Any, connector: str) -> SemanticProvisioningError | None:
         f"{violation.code.value}:{violation.uri or ''}:{violation.detail}"
         for violation in getattr(result, "violations", ())
     ]
-    return SemanticProvisioningError(
+    return ConnectorPackRejected(
         f"ConnectorPack import of {connector!r} was rejected: " + "; ".join(violations)
     )
 

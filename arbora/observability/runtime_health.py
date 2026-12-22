@@ -471,7 +471,7 @@ class _FleetSupervisionCache:
                     )
                     result = _unhealthy(
                         "fleet_supervision",
-                        f"background refresh raised {type(exc).__name__}: {exc}",
+                        f"background refresh raised {type(exc).__name__}",
                     )
             self._store(result)
 
@@ -702,7 +702,7 @@ def _finish_check(
         # healthy — any exception here becomes an explicit "unhealthy", never
         # a swallowed pass. (CONCEPT:MERISTEM-OS.observability.no-op-without-metrics)
         logger.warning("health probe %s raised", name, exc_info=exc)
-        result = _unhealthy(name, f"probe raised {type(exc).__name__}: {exc}")
+        result = _unhealthy(name, f"probe raised {type(exc).__name__}")
     result.setdefault("name", name)
     result["latency_ms"] = round((time.monotonic() - started) * 1000.0, 1)
     return result
@@ -796,9 +796,7 @@ def collect_health(health: HealthState) -> HealthReport:
             checks=[
                 cast(
                     HealthCheck,
-                    _unhealthy(
-                        "config", f"AgentConfig() raised {type(exc).__name__}: {exc}"
-                    ),
+                    _unhealthy("config", f"AgentConfig() raised {type(exc).__name__}"),
                 )
             ],
             generated_at=_now_iso(),

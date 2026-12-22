@@ -3,7 +3,7 @@
 Implements the admin slice of ``ARBORA-OPS-R024``: ``ops.doctor``,
 ``ops.config``, ``ops.tenants``, ``ops.backup``, and ``ops.restore`` over
 the hosted operational-admin store, bound by the caller's own authority and
-scoped to the caller's own tenant, through one typed port, matching the
+named for the caller's own tenant, through one typed port, matching the
 port convention in :mod:`arbora.api.ops.ingest`. An uncomposed
 store fails closed with a typed ``UNAVAILABLE`` refusal rather than
 fabricating a result. Graph/query/search/ontology administration is out of
@@ -12,6 +12,7 @@ scope here; it is owned by ``ARBORA-HOST-R026.x``.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -26,6 +27,7 @@ from arbora.api.ops._common import (
     build_read_op,
     build_write_op,
 )
+from arbora.api.ops.engine_calls import EngineRefusal, engine_send
 from arbora.api.registry import Confirm, Effect, OpSpec
 from arbora.observability.state import HealthState
 
@@ -34,7 +36,7 @@ class OpsDoctorParams(Params):
     pass
 
 
-ConfigView = Literal["values", "groups", "schema", "secret_status"]
+ConfigView = Literal["values", "groups", "schema", "secret_status", "changed"]
 
 
 class OpsConfigParams(Params):
@@ -67,7 +69,9 @@ class OpsBackupParams(Params):
 
 
 class OpsRestoreParams(Params):
-    backup_id: str = Field(min_length=1, max_length=256)
+    backup_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    #: The number of shards the engine runs with; ``ops.backup`` reports it.
+    target_shards: int = Field(ge=1, le=64)
 
 
 class DoctorReport(TenantState):
@@ -91,18 +95,19 @@ class TenantPage(FrozenState):
 
 
 class _TenantReceipt(TenantState):
-    """Shared shape for the store's durable backup/restore receipts."""
+    """What the engine reports about one backup or restore: names and counts, no path."""
 
     backup_id: str
     status: str
+    report: dict[str, Any] = Field(default_factory=dict)
 
 
 class BackupReceipt(_TenantReceipt):
-    """One durable backup receipt; the store owns its exact shape."""
+    """One finished backup of the engine's whole store."""
 
 
 class RestoreReceipt(_TenantReceipt):
-    """One durable restore receipt; the store owns its exact shape."""
+    """One prepared copy; it is in use only after the operator puts it in place."""
 
 
 class OpsDoctorResult(Params):
@@ -140,21 +145,10 @@ class OpsAdminStore(Protocol):
     ) -> ConfigChange:
         """Apply one setting; raise ``ConfigRefused`` for an unknown key or value."""
 
-    async def list_tenants(
-        self, *, tenant: str, cursor: str | None, limit: int
-    ) -> TenantPage: ...
-
-    async def backup(
-        self, *, tenant: str, label: str, idempotency_key: str
-    ) -> BackupReceipt: ...
-
-    async def restore(
-        self, *, tenant: str, backup_id: str, idempotency_key: str
-    ) -> RestoreReceipt: ...
-
 
 class ConfigRefused(Exception):
-    """The store refused a setting: ``UNKNOWN_SETTING`` or ``INVALID_VALUE``."""
+    """The store refused a setting: ``UNKNOWN_SETTING``, ``INVALID_VALUE`` or
+    ``NOT_CHANGEABLE``."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -198,7 +192,7 @@ def _with_ranking_check(
 async def handle_ops_doctor(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Return one diagnostic report scoped to the caller's own tenant."""
+    """Return one diagnostic report of this installation."""
     store = _bound_store(context)
     report = await store.doctor(tenant=context.caller.tenant)
     value = report.model_dump(mode="json")
@@ -218,7 +212,7 @@ async def handle_ops_doctor(
 async def handle_ops_config(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Return the effective operational config scoped to the caller's own tenant."""
+    """Return the effective operational config of this installation."""
     store = _bound_store(context)
     view = params.get("view", "values")
     if view == "values":
@@ -228,6 +222,19 @@ async def handle_ops_config(
     if view == "secret_status":
         return {"value": {"secrets": secret_status(answer.get("secrets"))}}
     return {"value": answer}
+
+
+_REFUSED_SETTINGS = MappingProxyType(
+    {
+        "UNKNOWN_SETTING": ("key", "there is no setting with this name"),
+        "INVALID_VALUE": ("value", "the setting does not take this value"),
+        "NOT_CHANGEABLE": (
+            "key",
+            "this setting changes only on the host, in the configuration file or the "
+            "environment",
+        ),
+    }
+)
 
 
 async def handle_ops_config_set(
@@ -247,34 +254,55 @@ async def handle_ops_config_set(
             idempotency_key=context.idempotency_key,
         )
     except ConfigRefused as refused:
-        raise OperationRefused(refused.code) from refused
+        field, reason = _REFUSED_SETTINGS[refused.code]
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"field": field, "reason": reason}
+        ) from refused
     return {"value": change.model_dump(mode="json")}
 
 
 async def handle_ops_tenants(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Return one cursor-paged slice of tenants scoped to the caller's own authority."""
-    store = _bound_store(context)
-    page = await store.list_tenants(
-        tenant=context.caller.tenant,
-        cursor=params.get("cursor"),
-        limit=params["limit"],
-    )
+    """The tenants this session acts in: a verified session belongs to exactly one."""
+    page = TenantPage(tenants=(context.caller.tenant,))
     return {"value": page.model_dump(mode="json")}
+
+
+def _backup_name(context: Any) -> str:
+    """One name for each confirmed call, so that a repeated call makes no second copy."""
+    if not context.idempotency_key:
+        raise ValueError("Idempotency-Key is required")
+    seed = f"{context.caller.tenant}\0{context.idempotency_key}"
+    return f"backup-{hashlib.sha256(seed.encode()).hexdigest()[:32]}"
+
+
+async def _backup_send(
+    context: Any, method: str, params: dict[str, Any], *, idempotent: bool = False
+) -> Any:
+    """One backup call to the engine; an engine without a backup folder says so."""
+    try:
+        return await engine_send(context, method, params, idempotent=idempotent)
+    except EngineRefusal as refused:
+        if refused.code != "ENGINE_UNAVAILABLE":
+            raise
+        reason = (
+            "the engine cannot use its backup folder: MEDULLA_BACKUP_ROOT must name an "
+            "existing folder that only the engine's user can read"
+        )
+        raise EngineRefusal(refused.code, details={"reason": reason}) from refused
 
 
 async def handle_ops_backup(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Reserve one durable backup scoped to the caller's own tenant."""
-    if not context.idempotency_key:
-        raise ValueError("Idempotency-Key is required")
-    store = _bound_store(context)
-    receipt = await store.backup(
-        tenant=context.caller.tenant,
-        label=params["label"],
-        idempotency_key=context.idempotency_key,
+    """Copy the engine's whole store, as the caller, while the engine keeps running."""
+    name = _backup_name(context)
+    report = await _backup_send(
+        context, "Backup", {"destination": name, "label": params["label"]}
+    )
+    receipt = BackupReceipt(
+        tenant=context.caller.tenant, backup_id=name, status="done", report=report
     )
     return {"value": receipt.model_dump(mode="json")}
 
@@ -282,14 +310,16 @@ async def handle_ops_backup(
 async def handle_ops_restore(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Restore one durable backup scoped to the caller's own tenant."""
-    if not context.idempotency_key:
-        raise ValueError("Idempotency-Key is required")
-    store = _bound_store(context)
-    receipt = await store.restore(
-        tenant=context.caller.tenant,
-        backup_id=params["backup_id"],
-        idempotency_key=context.idempotency_key,
+    """Prepare one backup beside the running store; the operator then puts it in place."""
+    source = params["backup_id"]
+    report = await _backup_send(
+        context,
+        "Restore",
+        {"source": source, "target_shards": params["target_shards"]},
+        idempotent=True,
+    )
+    receipt = RestoreReceipt(
+        tenant=context.caller.tenant, backup_id=source, status="prepared", report=report
     )
     return {"value": receipt.model_dump(mode="json")}
 
@@ -518,7 +548,7 @@ def operations() -> tuple[OpSpec, ...]:
     return (
         build_read_op(
             op_id="ops.doctor",
-            summary="Run operational diagnostics scoped to the caller's own tenant",
+            summary="Run operational diagnostics of this installation",
             examples=("run a diagnostic check on this tenant",),
             params=OpsDoctorParams,
             result=OpsDoctorResult,
@@ -527,7 +557,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_read_op(
             op_id="ops.config",
-            summary="Read the effective operational config for the caller's own tenant",
+            summary="Read the effective operational config of this installation, without secret values",
             examples=("show the current operational config",),
             params=OpsConfigParams,
             result=OpsConfigResult,
@@ -536,7 +566,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_write_op(
             op_id="ops.config.set",
-            summary="Change one operational setting for the caller's own tenant",
+            summary="Change one size, time or count of this installation",
             examples=("change an operational setting",),
             params=OpsConfigSetParams,
             result=OpsConfigSetResult,
@@ -546,8 +576,8 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_read_op(
             op_id="ops.tenants",
-            summary="List tenants visible under the caller's own admin authority",
-            examples=("list the tenants I can administer",),
+            summary="Name the tenant this session acts in",
+            examples=("which tenant am I in",),
             params=OpsTenantsParams,
             result=OpsTenantsResult,
             handler="arbora.api.ops.ops.handle_ops_tenants",
@@ -555,22 +585,22 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_write_op(
             op_id="ops.backup",
-            summary="Reserve a durable backup scoped to the caller's own tenant",
-            examples=("back up this tenant now",),
+            summary="Back up the whole engine store under a new name",
+            examples=("back up the engine now",),
             params=OpsBackupParams,
             result=OpsBackupResult,
             handler="arbora.api.ops.ops.handle_ops_backup",
-            scope="ops:admin",
+            scope="admin:backup",
             effect=Effect.ADMIN,
         ),
         build_write_op(
             op_id="ops.restore",
-            summary="Restore a durable backup scoped to the caller's own tenant",
-            examples=("restore this tenant from a backup",),
+            summary="Prepare a backup for the operator to put in place",
+            examples=("prepare a restore from a backup",),
             params=OpsRestoreParams,
             result=OpsRestoreResult,
             handler="arbora.api.ops.ops.handle_ops_restore",
-            scope="ops:admin",
+            scope="admin:backup",
             effect=Effect.ADMIN,
         ),
         build_read_op(

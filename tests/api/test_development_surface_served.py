@@ -10,6 +10,7 @@ import pytest
 from medulla import EngineResponseError
 
 from arbora.api.ops import development
+from arbora.api.registry import offer
 from tests.api._served_support import (
     McpAsk,
     confirmable_invocation,
@@ -386,7 +387,20 @@ class TaskPlanDouble:
 
 
 @pytest.fixture
-def runs_env(stack: Any, served: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
+def run_start_offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Offer the withdrawn operation, so its code stays tested until ARBORA-OPS-R896.14."""
+    from arbora.api.ops.development_delivery import handle_run_start
+
+    monkeypatch.delattr(handle_run_start, offer._MARK)
+
+
+@pytest.fixture
+def runs_env(
+    run_start_offered: None,
+    stack: Any,
+    served: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
     from arbora.api.ops import plans
 
     app, client = served

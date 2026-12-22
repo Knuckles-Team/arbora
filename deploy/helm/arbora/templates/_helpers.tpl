@@ -179,6 +179,11 @@ envFrom:
 
 {{/* Engine argv shared by the sidecar and the shared StatefulSet. */}}
 {{- define "arbora.engineArgs" -}}
+{{- /* The engine writes a backup only into a private folder that exists. */}}
+- /bin/sh
+- -c
+- 'mkdir -p "$MEDULLA_BACKUP_ROOT"; chmod 700 "$MEDULLA_BACKUP_ROOT"; exec "$@"'
+- engine
 - medulla-server
 - --persist-dir
 - {{ if include "arbora.unified" . }}/var/lib/arbora/engine{{ else }}/var/lib/medulla/data{{ end }}

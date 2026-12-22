@@ -14,6 +14,7 @@ import dataclasses
 from typing import Any
 
 from arbora.modality.models import MediaPart, modality_of
+from arbora.security.run_tool_subset import bind_run_tool_subset, run_tool_subset
 
 __all__ = ["MediaNormalizingAgent"]
 
@@ -82,4 +83,6 @@ class MediaNormalizingAgent:
             )
         if user_prompt is not None:
             user_prompt = await self._normalize_content(user_prompt, "agent-run")
-        return await self._agent.run(user_prompt, **kwargs)
+        # What the agent calls is called inside a run (ARBORA-OPS-R931.1).
+        with bind_run_tool_subset(run_tool_subset()):
+            return await self._agent.run(user_prompt, **kwargs)

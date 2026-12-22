@@ -132,8 +132,13 @@ async def _worker(wire: _Wire) -> None:
     assert tick.outcome == "Succeeded"
 
 
+def _op_named(**fields: Any) -> Any:
+    """An operation of which the handler reads the name only."""
+    return SimpleNamespace(**fields)
+
+
 async def _evolution(wire: _Wire) -> None:
-    context, op = _context(wire), SimpleNamespace(id="evolution")
+    context, op = _context(wire), _op_named(id="evolution")
     wire.answers |= {
         "Loops": {"instance": {"state": "submitted"}},
         "TaskQueueEnqueue": {"task_id": "task-1"},
@@ -162,7 +167,7 @@ async def _schedules(wire: _Wire) -> None:
 
 
 async def _governance(wire: _Wire) -> None:
-    context, op = _context(wire), SimpleNamespace(id="governance")
+    context, op = _context(wire), _op_named(id="governance")
     await governance.handle_quality_evaluate(context, {"target": "t"}, op)
     await governance.handle_profile_run(context, {"dataset": "d"}, op)
 
@@ -192,7 +197,7 @@ async def _program(wire: _Wire) -> None:
         "budget": {"max_candidates": 8, "seed": 7},
     }
     await program.handle_program_optimize(
-        _context(wire), params, SimpleNamespace(id="program.optimize")
+        _context(wire), params, _op_named(id="program.optimize")
     )
 
 
@@ -206,12 +211,12 @@ async def _operator(wire: _Wire) -> None:
         }
     }
     await operator_surface.handle_maintenance_status(
-        context, {}, SimpleNamespace(id="ops.maintenance.status")
+        context, {}, _op_named(id="ops.maintenance.status")
     )
     await operator_surface.handle_engine(
         context,
         {"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z"},
-        SimpleNamespace(id="schedule.tasks.read"),
+        _op_named(id="schedule.tasks.read"),
     )
 
 

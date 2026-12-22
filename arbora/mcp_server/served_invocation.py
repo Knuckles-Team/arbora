@@ -661,6 +661,21 @@ def _with_operator_audit(
     return {**bindings, "operator_audit": EngineOperatorAudit(process_audit)}
 
 
+def _with_ops_admin(
+    bindings: Mapping[str, Any] | None, config: RuntimeConfig
+) -> Mapping[str, Any] | None:
+    """Bind this host's checks, settings and rules (ARBORA-OPS-R024.5)."""
+    if bindings is None:
+        return bindings
+    from arbora.mcp_server.served_ops_admin import HostOperations, HostPolicy
+
+    return {
+        "policy_reader": HostPolicy(config),
+        "ops_admin_store": HostOperations(config, bindings.get("health")),
+        **bindings,
+    }
+
+
 def _with_federation_sources(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
@@ -806,6 +821,7 @@ def compose_served_invocation(
         audit_client, lambda tenant: connect_context(tenant).to_claims()
     )
     bindings = _with_operator_audit(bindings, process_audit)
+    bindings = _with_ops_admin(bindings, config)
     bindings = _with_federation_sources(bindings)
     bindings = _with_security_evaluation(bindings)
     bindings = _with_host_adapters(bindings)
@@ -1166,18 +1182,10 @@ def served_invocation_from_settings(
     browser_boundary_factory: BrowserBoundaryFactory | None = None,
     config: RuntimeConfig,
 ) -> Any:
-    """The served invocation from the deployment settings, or ``None``.
-
-    Without ``GRAPH_SERVICE_ENDPOINTS`` the process has no engine to bind and
-    serves no operation-invoke API.
-    """
+    """The served invocation from the deployment settings."""
     from arbora.mcp_server.task_plan import configured_task_plan
 
     task_plan_config = configured_task_plan(config)
-    if not config.graph_service_endpoints:
-        if task_plan_config is not None:
-            raise ValueError("task planning requires graph service endpoints")
-        return None
     # The host's one pool: startup composition reads EG through it too.
     pool = engine_pool()
     raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()

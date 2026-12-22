@@ -32,7 +32,7 @@ def test_a_connector_without_an_accepted_pack_reads_nothing() -> None:
 
     async def exercise(stack: dict[str, Any]) -> None:
         engine, pool = _engine(stack)
-        session = _session().with_graph(TENANT_GRAPH)
+        session: Any = _session().with_graph(TENANT_GRAPH)
         context = ClientContext.from_actor(
             session.actor,
             tenant=TENANT,

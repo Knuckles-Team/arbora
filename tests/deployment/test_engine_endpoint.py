@@ -48,3 +48,33 @@ def test_both_forms_parse_and_empty_or_malformed_is_rejected() -> None:
         with pytest.raises(EngineEndpointError) as refused:
             parse_engine_endpoint(bad)
         assert refused.value.code == "ENGINE_ENDPOINT_MALFORMED", bad
+
+
+@pytest.mark.spec("ARBORA-HOST-R047.1")
+def test_an_engine_that_arbora_starts_is_used_like_a_configured_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.core.settings import RuntimeConfig
+    from arbora.mcp_server import composition
+
+    unset, configured = RuntimeConfig(), RuntimeConfig()
+    unset.graph_service_endpoints = []
+    own = composition.local_engine_config(unset).endpoint
+    assert parse_engine_endpoint(composition.served_engine_address(unset)) == own
+    configured.graph_service_endpoints = ["", "tcp://127.0.0.1:47980"]
+    assert composition.served_engine_address(configured) == "tcp://127.0.0.1:47980"
+
+    # The start uses that same endpoint, and a failure names both settings that help.
+    asked: list[EngineEndpoint] = []
+
+    def start(config: object, _attachments: object) -> EngineEndpoint:
+        asked.append(config.endpoint)  # type: ignore[attr-defined]
+        raise composition.EngineRefusal("ENGINE_BINARY_MISSING", "no engine binary")
+
+    monkeypatch.setattr(composition, "ensure_local_engine", start)
+    with pytest.raises(composition.EngineRefusal) as refused:
+        composition.start_local_engine(unset, composition.EngineAttachments())
+    assert asked == [own]
+    assert refused.value.code == "ENGINE_BINARY_MISSING"
+    assert "GRAPH_SERVICE_ENDPOINTS" in str(refused.value)
+    assert "MEDULLA_BIN" in str(refused.value)

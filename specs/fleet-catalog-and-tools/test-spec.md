@@ -254,7 +254,7 @@ Hot-path proof for `ARBORA-FLEET-R037`: `tests/fleet/test_job_loads_served.py::t
 
 | Case | Row | Proving test and observation |
 |---|---|---|
-| Boundary | `ARBORA-FLEET-R029.2` | `tests/mcp_server/test_agent_control.py::test_the_rlm_operation_is_served_outside_the_tool_table`: the start-up-registered RLM operation is a backing-server tool absent from the tool table and its routes, stays outside the ToolSpec universe, and remains the declared external skill dependency. |
+| Boundary | `ARBORA-FLEET-R029.2` | `tests/mcp_server/test_agent_control.py::test_the_rlm_operation_is_served_outside_the_tool_table`: `rlm.run` is offered, and the tool table has no such entry. |
 
 ## ARBORA-FLEET-R015.1 acceptance
 
@@ -412,7 +412,7 @@ ARBORA-FLEET-R027 retains the planned qualification of the complete original onb
 | T-ARBORA-FLEET-R007.2 | ARBORA-FLEET-R007.2 | Test: `tests/mcp_server/test_arbora_surface_native_primitives.py::test_backing_surface_exposes_prompts_resources_and_templates` lists the prompt, the resource and the template and reads both through an MCP client. |
 | T-ARBORA-FLEET-R007.3 | ARBORA-FLEET-R007.3 | Test: `tests/mcp/test_fastmcp4_native.py::test_served_bridge_native_primitives` (L3) runs against the started MCP surface. |
 | T-ARBORA-FLEET-R012.1 | ARBORA-FLEET-R012.1 | A test builds the registry from an in-memory method catalog, proves a malformed catalog refuses the build and a catalog digest change moves the registry digest. A source scan finds no read of the packaged contract directory. |
-| T-ARBORA-FLEET-R012.2 | ARBORA-FLEET-R012.2 | Test: `tests/api/test_pending_engine_scopes.py::test_listed_scope_is_served_refusing_unavailable` (L3) and `tests/api/test_pending_engine_scopes.py::test_no_listed_scope_is_in_the_pinned_catalog` (L1). |
+| T-ARBORA-FLEET-R012.2 | ARBORA-FLEET-R012.2 | Test: `tests/api/test_pending_engine_scopes.py::test_an_operation_with_a_listed_scope_is_not_offered` (L3) and `tests/api/test_pending_engine_scopes.py::test_no_listed_scope_is_in_the_pinned_catalog` (L1). |
 | T-ARBORA-FLEET-R022 | ARBORA-FLEET-R022 | Test: `tests/fleet/test_catalog_replay.py::test_replay_twice_same_state` (L3) replays a delta sequence twice through the booted catalog. It asserts identical state, the gap refusal and the digest refusal. |
 | T-ARBORA-FLEET-R024.2 | ARBORA-FLEET-R024.2 | Test: `tests/fleet/test_fleet_ops_served.py::test_reconcile_scale_and_watch_served` (L3) reproduces the recorded scale-up, scale-down and watch decisions and refuses an unauthorized caller. |
 | T-ARBORA-FLEET-R033.1 | ARBORA-FLEET-R033.1 | Test: `tests/gateway/test_servers_reader.py::test_servers_scoped_by_tenant_and_principal` (L3) lists only servers visible to the calling tenant and principal through the served route. |

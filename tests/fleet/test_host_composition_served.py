@@ -93,19 +93,18 @@ def test_boot_declares_each_data_prep_capability_once(booted: dict[str, Any]) ->
 
 
 @pytest.mark.spec("ARBORA-FLEET-R045")
-def test_boot_declares_the_ingest_worker_unit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_boot_declares_the_ingest_worker_unit() -> None:
     from arbora.fleet.host_composition import compose_onboarding_ports
 
-    monkeypatch.setenv("GRAPH_SERVICE_ENDPOINTS", "tcp://engine:7000, tcp://b:1")
     ports = compose_onboarding_ports(
         GatewayState(),
         _engine(),
         SimpleNamespace(graph="g", tenant="t"),
+        engine_endpoint="tcp://engine:7000",
         spawn=lambda argv: _Process(),
     )
     assert ports.ingest_worker is not None
     assert ports.ingest_worker.argv[-1] == "tcp://engine:7000"
-    monkeypatch.delenv("GRAPH_SERVICE_ENDPOINTS")
     bare = compose_onboarding_ports(
         GatewayState(), _engine(), SimpleNamespace(graph="g", tenant="t")
     )

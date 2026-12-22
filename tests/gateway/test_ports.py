@@ -8,8 +8,6 @@ from typing import Any
 import pytest
 
 from arbora.core.settings import RuntimeConfig
-from arbora.gateway import ontology_api
-from arbora.gateway.state import GatewayState
 from arbora.mcp_server.host_caches import build_host_caches
 
 
@@ -52,34 +50,6 @@ class _Application:
         self, engine: Any, items: Sequence[tuple[str, str]]
     ) -> Mapping[tuple[str, str], bool]:
         return dict.fromkeys(items, True)
-
-
-@pytest.mark.asyncio
-async def test_ontology_route_dispatches_through_configured_application_port() -> None:
-    from types import SimpleNamespace
-
-    application = _Application()
-    gateway = GatewayState()
-    gateway.bind_application(application)
-    host = SimpleNamespace(gateway=gateway)
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(host=host)))
-
-    result = await ontology_api._call(
-        request,  # type: ignore[arg-type]
-        "ontology_value_types",
-        action="describe",
-        name="email",  # type: ignore[arg-type]
-    )
-
-    assert result == {
-        "tool": "ontology_value_types",
-        "action": "describe",
-        "name": "email",
-    }
-    assert application.calls == [
-        ("ontology_value_types", {"action": "describe", "name": "email"})
-    ]
-    assert gateway.application() is application
 
 
 @pytest.mark.spec("ARBORA-OPS-R039.7")

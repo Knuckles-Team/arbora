@@ -2,16 +2,50 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from inspect import iscoroutinefunction
+from types import ModuleType
 
-from arbora.api.registry import Composite, OpSpec, Registry
+from arbora.api.registry import Composite, Effect, OpSpec, Registry
 from arbora.api.registry.eg_binding import (
     EgContractError,
     load_catalog,
     load_eg_bindings,
     load_generated_scopes,
 )
+from arbora.api.registry.offer import NOT_SERVED_METHODS, not_offered_row
 from arbora.api.registry.pending_scopes import apply_pending_scopes
+
+
+def _offered(module: ModuleType, op: OpSpec) -> bool:
+    """Whether the operation is offered; an unbound handler is an error."""
+    if not isinstance(op.binding, Composite):
+        return True
+    namespace, _, name = op.binding.handler.rpartition(".")
+    handler = getattr(module, name, None)
+    if namespace != module.__name__ or not iscoroutinefunction(handler):
+        raise ValueError(
+            f"{op.id}: unsupported or unbound handler {op.binding.handler}"
+        )
+    return not_offered_row(handler) is None
+
+
+def _served_method(op: OpSpec) -> bool:
+    return (
+        not isinstance(op.binding, Composite)
+        and op.binding.op not in NOT_SERVED_METHODS
+    )
+
+
+def _offered_methods(methods: Iterable[OpSpec]) -> list[OpSpec]:
+    """The engine's own methods that a caller can use through arbora.
+
+    Engine administration has no confirmation of its own, so every call would be
+    refused; a curated operation with a console confirmation offers what people need.
+    """
+    return [
+        op for op in methods if op.effect is not Effect.ADMIN and _served_method(op)
+    ]
 
 
 def get_registry() -> Registry:
@@ -47,6 +81,7 @@ def get_registry() -> Registry:
         capacity_questions,
         catalog,
         certification,
+        charts,
         chats,
         chats_fork,
         code_explanations,
@@ -101,6 +136,7 @@ def get_registry() -> Registry:
         meetings,
         memory,
         messaging,
+        messaging_channels,
         models,
         observer_events,
         ontology_objects,
@@ -180,6 +216,7 @@ def get_registry() -> Registry:
         capacity_questions,
         catalog,
         certification,
+        charts,
         chats,
         chats_fork,
         code_explanations,
@@ -238,6 +275,7 @@ def get_registry() -> Registry:
         meetings,
         memory,
         messaging,
+        messaging_channels,
         write_back,
         models,
         observer_events,
@@ -287,18 +325,14 @@ def get_registry() -> Registry:
         world,
     ):
         for op in module.operations():
-            if isinstance(op.binding, Composite):
-                namespace, _, name = op.binding.handler.rpartition(".")
-                handler = getattr(module, name, None)
-                if namespace != module.__name__ or not iscoroutinefunction(handler):
-                    raise ValueError(
-                        f"{op.id}: unsupported or unbound handler {op.binding.handler}"
-                    )
-            curated.append(op)
+            if _offered(module, op):
+                curated.append(op)
     engine_catalog = load_catalog()
     scopes = load_generated_scopes(engine_catalog)
     curated, errors = apply_pending_scopes(curated, scopes.keys())
     if errors:
         raise EgContractError("; ".join(errors))
-    generated = load_eg_bindings(catalog=engine_catalog, curated_ops=curated)
+    generated = _offered_methods(
+        load_eg_bindings(catalog=engine_catalog, curated_ops=curated)
+    )
     return Registry((*curated, *generated), catalog=engine_catalog)

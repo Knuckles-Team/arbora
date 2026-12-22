@@ -792,7 +792,7 @@ def _public_details(
 
 
 _POLICY_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}")
-_PHRASE = re.compile(r"[a-z]{2,16}( [a-z]{2,16}){1,5}")
+_PHRASE = re.compile(r"[a-z]{1,16}( [a-z]{1,16}){1,11}")
 
 
 def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:

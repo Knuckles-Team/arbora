@@ -9,6 +9,9 @@
 - `agents.tasks.list` and `agents.tasks.get` name the run of a task in `run_id`, for the `runs.*` reads. It is set before the run starts; `state` says whether the task runs.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - The sign-in answer says when an installation has no administrator yet.
+- `messaging.channels.list` shows the channels that the operator allows in `MESSAGING_CHANNELS`, and `messaging.send` sends one message to one of them after a person has approved exactly this message. The default channel is always allowed.
+- `memory.write` takes `expires_in_s`. No read or list returns the entry after its end. The next write with an end time in the same namespace removes the ended content; until then it is still in the store.
+- `charts.describe` says in text what a rendered chart shows.
 
 ### Changed
 
@@ -26,6 +29,16 @@
 - A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
 - After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
 - `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
+- **Arbora offers one tool surface: `find`, `ask`, `why`, `write`, `act` and `manage`.** The same six tools are served with and without `GRAPH_SERVICE_ENDPOINTS`. The older action tools (`graph_*`, `engine_*` and others) and their REST routes are no longer offered.
+- An engine that arbora starts itself is used like one that you name in `GRAPH_SERVICE_ENDPOINTS`. When arbora cannot start it, the message names that setting and `MEDULLA_BIN`.
+- `ops.doctor`, `ops.config` and `policy.read` answer with the checks, the settings and the policy of the running arbora. They needed parts before that no start of arbora built. An agent run can not read them.
+- `ops.backup` copies the whole store of the engine while it runs, and `ops.restore` prepares a copy beside it. Both need the permission `admin:backup` and a folder that the engine owns, named in `MEDULLA_BACKUP_ROOT`. An engine without this folder answers with the name of the setting.
+- The methods with which an operator administers the engine are no longer offered one by one, because every call to them was refused. The operations `ops.*`, `policy.*` and `identity.*` do this work.
+- A refusal says its reason more often. Short reasons that arbora writes itself were kept back in the log.
+- Arbora starts without a secret store. Only a connector that reuses a person's credential then refuses.
+- An operation that would refuse every call is not offered: `process.plan`, `process.run`, `process.approvals.list`, `process.approval.decide`, `access.share.grant`, `access.share.revoke`, `access.ownership.plan`, `access.ownership.apply`, `browser.observe`, `browser.act` and `development.run.start`.
+- The two app launchers `graph_task_progress_app` and `graph_trace_waterfall_app` are gone. Their pages showed no data.
+- An agent run that names a tool gets the six intent tools, and no older action tool.
 
 ### Removed
 
@@ -58,6 +71,7 @@
 - Ending somebody's session and sending an inbox message answer with success again and leave an audit entry that names the affected person and session. Both took effect, answered with an error and left no such entry.
 - The audit entry of a run that has not failed has the status `ok`. It had `error`.
 - People can start a named agent: arbora asked the engine for the route with the identity of the person and then refused the answer.
+- `ops.config` shows no content of settings that can hold credentials under another name, such as headers, provider entries and commands. `ops.config.set` changes sizes, times and counts only; sign-in, approvals, guards, commands and providers change on the host.
 
 ### Security
 

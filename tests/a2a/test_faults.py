@@ -34,14 +34,14 @@ def _logged_reference(error: dict[str, Any], log: str) -> None:
 
 
 def test_a_fault_is_answered_with_a_code_and_a_reference(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, _auth, authority = _app()
 
     async def failing(_task_id: str) -> Any:
         raise _EngineFault("private text")
 
-    authority.get = failing  # type: ignore[method-assign]
+    monkeypatch.setattr(authority, "get", failing)
     response = TestClient(app).post(
         "/a2a",
         headers={"Authorization": "Bearer verified"},

@@ -15,21 +15,28 @@ async def _unused_invoke(*_args, **_kwargs):
     raise AssertionError("not called by this process")
 
 
-def build() -> FastMCP:
-    from types import SimpleNamespace
+def _attach(mcp: FastMCP, tools: ToolTable) -> None:
+    for name, verb in tools.verbs.items():
+        mcp.tool(verb, name=name)
 
+
+def build() -> FastMCP:
+    from arbora.api.ops.registry_factory import get_registry
+
+    tools = ToolTable(ProcessAuthority(config=RuntimeConfig()))
     mcp = FastMCP("arbora-transport-test")
     register_intent_surface(
         mcp,
-        registry=SimpleNamespace(digest="digest-one", api_version="1"),
+        registry=get_registry(),
         services=object(),
         resolver=IntentResolver(),
         caller_for_request=lambda: None,
         policy_gate=PolicyGate("none"),
         invoke=_unused_invoke,
         windows=SubsystemWindows(),
-        tools=ToolTable(ProcessAuthority(config=RuntimeConfig())),
+        tools=tools,
     )
+    _attach(mcp, tools)
     return mcp
 
 

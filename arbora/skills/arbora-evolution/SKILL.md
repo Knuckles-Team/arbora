@@ -38,7 +38,7 @@ This skill orchestrates **7 capabilities** into one evolution pipeline:
 1. **Topic detection** — query the KG for hot topics, unresolved concepts, and
    high-scoring unimplemented research findings.
 2. **Research scanner** — find new papers matching those topics via the
-   `scholarx` MCP.
+   `scholarx` connector.
 3. **Knowledge Graph ingest** — ingest discovered papers and codebases into
    the KG.
 4. **Comparative analysis** — analyze ingested items against the target
@@ -81,7 +81,7 @@ flowchart TD
     F --> D
     E -->|Yes| D
     D --> G[research-scanner: find papers]
-    G --> H[graph_ingest: ingest papers]
+    G --> H[ingest.submissions.create: ingest papers]
     H --> I[comparative-analysis: analyze vs target codebase]
     I --> J[Generate SDD plan items]
     J --> K[Mark topics in KG with SDD plan id]
@@ -100,127 +100,43 @@ generation; escalate to a stronger model for comparative analysis, SDD plan
 generation, architecture review, and final synthesis — anywhere evidence
 quality directly drives what gets implemented.
 
-## Scheduled runs
+## How the steps reach arbora
 
-The evolution pipeline can also run on a recurring schedule through
-`graph_loops` / `graph_schedules` rather than only on direct invocation: a
-`research`-kind Loop (`graph_loops(action="submit", kind="research", ...)`)
-repeats Steps 1–5 below on its own cadence and logs each pass as an
-`EvolutionCycle` node for monitoring. Query `graph_loops(action="state")` for
-the live `EvolutionState` (stage, saturation, backlog) and `graph_loops
-(action="gaps")` for the open canonical `:Gap` backlog it feeds.
+Every step goes through the six tools `find`, `ask`, `why`, `write`, `act` and
+`manage`; `using-arbora` teaches the call shape. This skill names operations by id.
+Read the parameters of one with `find(op="<operation id>")` before the first call,
+and use the tool its `verb` names.
 
-## Graph-native assimilation engine (CONCEPT:MERISTEM-KG.query.vendor-agnostic-traversal)
+| Need | Operation |
+|---|---|
+| State of the evolution loop, its backlog and stage | `evolution.loops.status` |
+| Start or pause a pass | `evolution.loops.run`, `evolution.loops.pause` |
+| Planned passes | `evolution.schedules.list` |
+| Proposals: read, decide, measure | `evolution.proposals.list`, `evolution.proposals.decide`, `evolution.proposals.metrics` |
+| File a gap or a defect | `defect.file`, `defect.triage` |
+| Search topics, papers and code | `retrieval.search`, `query.uql`, `code.context.read` |
+| Ingest a paper or a repository | `ingest.submissions.create`, `ingest.repositories.index`, `ingest.jobs.status` |
+| Read requirements and plans | `spec.query`, `sdd.documents.read` |
+| Mine rules and anomalies | `eg.compute.MineAssociate`, `eg.compute.MineAnomaly` |
+| Optimize a prompt, a tool description or a skill | `program.optimize` |
+| Run a confined program over a long context | `rlm.run` |
 
-The comparative-analysis → plan-generation work is a **graph-compute
-pipeline** (meristem's `knowledge_graph/assimilation/`), not per-source
-LLM reading. After sources are ingested, run the assimilation pass — directly
-or via MCP:
-
-```
-graph_orchestrate(action="assimilate")                    # dedup -> gap -> synergy -> rank
-graph_orchestrate(action="assimilate", task="synthesize")  # + propose grounded SDD plans
-graph_orchestrate(action="assimilate", task="force")       # ignore the idempotency watermark
-```
-
-Stages (all graph operations, LLM only at plan synthesis):
-
-1. **dedup** — collapse the same capability across paper/library/our-code →
-   `SIMILAR_TO` + `SUPERSEDES`.
-2. **gap** (`auto_satisfy`) — match features vs our `Concept`s →
-   `SATISFIED_BY`; `open_features()` excludes anything already built (the
-   "stop rediscovering" filter).
-3. **synergy** — cross-pillar community detection → `HAS_SYNERGY_WITH`
-   bundles.
-4. **rank** — leverage = `source_count x (1+centrality)`.
-5. **plan synthesis** — grounded SDD proposals from each top gap's KG
-   neighborhood.
-
-**Idempotency:** a per-cycle **state watermark** (`(id, status,
-content_hash)` of feature/source nodes) skips the pass when nothing changed;
-ingest is content-addressed (`canonical_source_id` collapses arxiv/DOI/URL/path
-duplicates; `content_fingerprint` per-item skip). Cost grows with the *delta*,
-not the *corpus*. On implementation, `ledger.close_out` writes
-`DERIVED_FROM_RESEARCH` + `ASSIMILATED_INTO` so the feature is permanently
-excluded.
-
-**Multi-source:** ingest docs (PRD/BRD/SOW/tasks → `Requirement`) and chat/SDD
-(→ `Decision`) via `assimilation.ingest`, alongside papers, OSS libraries, and
-the agent-packages fleet — all into one graph.
-
-## Mining flywheel (CONCEPT:MERISTEM-KG.evolution.mining-flywheel)
-
-The loop controller (meristem's `knowledge_graph/research/
-loop_controller.py`, `LoopController.run_one_cycle`) runs a `mine_discovery`
-stage after `reason` and before `synthesize` each cycle (gated by
-`config.kg_loop_mine_discovery`, default **ON**; override per-call via
-`graph_loops(action="run", mine_discovery=...)`). It calls the native
-`engine_mining`/`graph_learn` clients directly through the shared `_invoke()`
-boundary, so it degrades to an empty/no-op result on a no-mining engine
-build, and feeds:
-
-- **Step 5 (SDD plan generation) — wired.** Association-rule mining
-  (`engine_mining action=associate`) over each `Capability` node's outbound
-  neighborhood (`SATISFIED_BY`/`RELATES_TO` concept edges,
-  `DERIVED_FROM_RESEARCH` article edges, `HAS_SYNERGY_WITH` sibling-capability
-  edges) discovers concept-co-occurrence rules — "capabilities that share
-  concept A + B usually also relate to concept/capability Z" — and writes
-  them back as `:AssociationRule` nodes for plan generation to read as
-  candidate implementations.
-- **Step 1 (topic detection) — partially wired.** A coverage-anomaly pass
-  (`engine_mining action=anomaly`, z-score over each Capability's
-  covered-concept count) flags divergent/under-implemented capabilities as
-  `:Anomaly` nodes — a real, queryable topic source today. `graph_learn`
-  fit→predict over `Concept` nodes similarly writes `:PredictedEdge` nodes
-  suggesting missing concept↔concept relations. **Aspirational** (not
-  implemented in this pass): clustering papers/concepts by embedding+citation
-  graph to *prioritize* the topic queue by research theme — no code wires
-  cluster output into topic ranking yet.
-
-All write-back is **propose-only**: it materializes typed KG facts for a
-human/agent to review via `graph_query`/`graph_loops(action="state")`; it
-never creates an SDD plan, edits code, or triggers a merge by itself. See
-meristem's `knowledge_graph/research/loop_controller.py`
-(`_run_mine_discovery` + the three `_mine_*` helpers) and its
-`tests/unit/knowledge_graph/test_loop_controller.py` for the concrete call
-sequence and scope cuts.
+A pass finds gaps and proposes; it never writes code and never merges. A person or
+an approved run decides with `evolution.proposals.decide`.
 
 ## Workflow
 
-### Step 1 — Topic detection (KG-first)
+### Step 1 — Topic detection (graph first)
 
-Query the Knowledge Graph for research topics that haven't been addressed
-yet. The engine's native Cypher parser (`eg-query`) has **no `EXISTS {...}`
-subquery support** (`WHERE NOT exists { MATCH ... }` is rejected outright),
-and the grammar-legal alternative — `OPTIONAL MATCH ... WHERE p.id IS NULL` —
-parses but is **live-verified to return 0 rows** instead of "every
-unaddressed concept" (property access on the unbound optional variable does
-not evaluate to a comparable `NULL` on this engine). So express the negation
-as a **set difference over two supported queries** instead of one — the same
-pattern meristem's `topic_resolver.unresolved_topics`
-(`knowledge_graph/adaptation/topic_resolver.py`) already uses:
-
-```
-Use graph_query twice:
-
-1. cypher: "MATCH (c:Concept)-[:ADDRESSED_BY]->(s) RETURN c.id AS id"
-   -> the set of already-addressed concept ids
-
-2. cypher: "MATCH (c:Concept) RETURN c.id AS id, c.name AS name, c.description AS description
-            ORDER BY c.name LIMIT 150"
-   -> candidate topics (raise the LIMIT and retry if fewer than 15 survive the filter below,
-      mirroring topic_resolver.unresolved_topics's adaptive limit)
-
-Then subtract in-agent: unresolved = [row for row in (2) if row.id not in ids_from(1)][:15]
-```
-
-`ConceptNode` is not a live label in the graph (0 nodes) — `Concept` is the
-one real label the topic set lives under.
+Read the open backlog with `evolution.loops.status` and `evolution.proposals.list`.
+Then list the concepts with `query.uql` and take away those that already have an
+`ADDRESSED_BY` relation. Ask two questions and subtract; one query with a negation
+is not supported.
 
 **Fallback topic sources** (if no unresolved concepts found):
 
 1. Extract from `Concept` nodes with pillar tags (ORCH, KG, AHE, ECO, OS).
-2. Mine from recent comparative-analysis gaps via `graph_search`.
+2. Mine from recent comparative-analysis gaps via `retrieval.search`.
 3. Check `RELEVANCE_SCORED` edges for high-scoring unimplemented papers.
 
 If fewer than 3 topics are found from any source, ask clarifying questions:
@@ -238,29 +154,28 @@ If fewer than 3 topics are found from any source, ask clarifying questions:
 Delegate to the `research-scanner` skill:
 
 1. Use the detected topics to build search queries.
-2. Search via `mcp_scholarx_sx_search` with action `recent` for the last 7
-   days.
-3. Also run the `search` action with topic keywords for broader coverage.
+2. Find the paper search of the `scholarx` connector with
+   `find(intent="search papers")` and call it with `fleet.call` for the last 7 days.
+3. Also search with the topic keywords for broader coverage.
 4. Score papers using `research-scanner`'s own `dynamic_scorer.py` (a sibling
    skill in the `universal-skills` package).
 
 ### Step 3 — Download and ingest
 
-1. Download top-scoring papers via `mcp_scholarx_sx_storage` with action
-   `bulk_download`.
-2. Ingest the downloaded PDFs via `graph_ingest`.
-3. Monitor ingestion progress via `graph_jobs`.
+1. Download the best papers with the `scholarx` connector's download tool
+   (`fleet.call`).
+2. Ingest them with `ingest.submissions.create`.
+3. Follow the ingestion with `ingest.jobs.status`.
 
 ### Step 4 — Comparative analysis
 
-Run comparative analysis against the target codebase (default:
-meristem):
+Compare the ingested items with the target codebase (default: meristem):
 
-1. Use `graph_analyze` with action `relevance_sweep` to score all ingested
-   items against the target codebase.
-2. Query rankings via `graph_analyze` with action `relevance_rankings`.
-3. For top-ranked items, run `deep_extract` to get structured feature
-   recommendations.
+1. Search each capability of a paper with `retrieval.search` and
+   `code.context.read`; what already exists is not a gap.
+2. Order the remaining ones by the number of sources that support them.
+3. For the first ones, read the source and write down the feature, its evidence and
+   where it would belong.
 
 ### Step 5 — SDD plan generation
 
@@ -277,61 +192,15 @@ Generate an SDD implementation plan incorporating:
    - Pytests for all new functionality
 3. Cross-reference with existing SDD plans to avoid duplication.
 
-Before finalizing, **verify against the constitution** with
-`graph_analyze(view="constitution")`. Cross-check that the plan includes ALL
-7 mandatory post-modification artifacts — a plan that omits any artifact is
-**invalid** and must be revised.
+Before finalizing, read the constitution of the repository with `spec.query` or
+`sdd.documents.read`. A plan that omits one of the mandatory artifacts is **invalid**
+and must be revised.
 
-### Step 6 — Track topics and log the cycle
+### Step 6 — Record the result
 
-Mark topics as addressed in the KG and log the evolution cycle for tracking:
-
-```
-Use graph_write with:
-
-action: "upsert_node"
-node_type: "SDDPlan"
-properties: {"id": "<plan_id>", "created_at": "<timestamp>", "status": "proposed"}
-
-Then for each topic:
-action: "create_edge"
-source_id: "<topic_id>"
-target_id: "<plan_id>"
-rel_type: "ADDRESSED_BY"
-
-And for the cycle itself:
-action: "upsert_node"
-node_type: "EvolutionCycle"
-properties: {
-    "id": "evo_cycle_<timestamp>",
-    "triggered_by": "schedule|user",
-    "topics_scanned": <count>,
-    "papers_found": <count>,
-    "papers_ingested": <count>,
-    "recommendations_generated": <count>,
-    "sdd_plan_id": "<plan_id or null>",
-    "created_at": "<timestamp>"
-}
-```
-
-`research-scanner`'s own `dynamic_scorer.py` auto-detects topics from the KG;
-this skill extends that by also **exporting** the detected topics back to the
-KG as `ResearchTopic` nodes for tracking:
-
-```
-For each detected topic:
-Use graph_write with:
-
-action: "upsert_node"
-node_type: "ResearchTopic"
-properties: {
-    "id": "topic_<slug>",
-    "name": "<topic_name>",
-    "source": "dynamic_scorer",
-    "detected_at": "<timestamp>",
-    "pillar": "<ORCH|KG|AHE|ECO|OS>"
-}
-```
+File each gap once with `defect.file`, with the evidence and the source. A plan that
+belongs to a repository goes into that repository's `specs/`, not into the graph.
+`evolution.loops.status` shows afterwards what the pass recorded.
 
 ### Step 7 — Validate the improvement
 
@@ -344,33 +213,10 @@ properties: {
 
 ### Step 8 — Implement and publish
 
-Use `graph_evolution` for assimilation, a code-correctness/security
-`audit_scan` (each Macroscope-class finding files one canonical `:Gap`),
-skill distillation, standardization, failure ingestion, component
-optimization, and proposal publication. Use `graph_rlm` for confined
-long-context execution, its benchmark scoreboard, and `evolve_prompt` (the
-GEPA reflective, DW-GRPO-weighted evolutionary optimizer for an
-RLM/PredictRLM signature's prompt).
-
-For prompt, skill, routing, or extraction optimization, use the engine-owned
-`ProgramOptimize` job. It is the sole optimization path for that generic
-system-prompt/tool-description/skill-content surface; record its opaque job
-and candidate references in proposal evidence without provider endpoints or
-credentials. `graph_rlm`'s `evolve_prompt` is the separate, non-overlapping
-RLM-specific evolutionary optimizer above — the two are not the same
-mechanism.
-
-Every discovery track (failure/research/skill/audit) files its findings as
-the SAME canonical `:Gap` (the unified Gap→SDD→Implement→Promote→Close
-spine). Use `graph_loops` for the whole lifecycle: `gaps` (the open backlog,
-highest priority first), `submit_gap` (file one by hand), `gap` (one gap plus
-its provenance — the SpecProposal it was specified by, the develop-Loop that
-resolves it), `run`/`drive` to advance a gap's derived Loop, and
-`state`/`specs`/`review` for transparency and steering. Use
-`graph_governance`'s `ownership_report` / `ownership_apply` for the read-only
-per-graph RBAC-ownership disposition pass — the live mutating grant apply
-itself stays a separate, human-gated CLI, never this or any other network
-surface.
+Decide each proposal with `evolution.proposals.decide` and read the effect with
+`evolution.proposals.metrics`. For a prompt, skill, routing or extraction change use
+`program.optimize`; keep the job and candidate references in the evidence, never a
+provider address or a credential.
 
 Implement approved changes with `meristem-development`. Keep skill,
 prompt, routing, and extraction optimizations tied to a held-out evaluation

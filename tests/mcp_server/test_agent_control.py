@@ -151,17 +151,9 @@ async def test_graph_rlm_rejects_mismatched_ambient_session() -> None:
 
 @pytest.mark.spec("ARBORA-FLEET-R029.2")
 def test_the_rlm_operation_is_served_outside_the_tool_table() -> None:
-    """The RLM operation stays a declared external dependency, never a ToolSpec.
-
-    A served host's first intent dispatch builds one candidate per registered
-    tool and fails closed on a table member without a capability descriptor and
-    verb authority (ARBORA-FLEET-R029.2). The RLM operation is served as a
-    backing-server ``act`` tool and declared in skill coverage as an external
-    dependency; the skill-coverage validator requires that declaration to stay
-    outside the ToolSpec universe.
-    """
-    from arbora.mcp_server.backing.skill_coverage import EXTERNAL_ARBORA_TOOL_NAMES
+    """The long-context run is an operation of the registry, never an internal tool."""
+    from arbora.api.ops.registry_factory import get_registry
     from arbora.mcp_server.backing.tool_specs import TOOL_SPECS_BY_NAME
 
     assert "graph_rlm" not in TOOL_SPECS_BY_NAME
-    assert EXTERNAL_ARBORA_TOOL_NAMES == {"graph_rlm"}
+    assert get_registry().get("rlm.run") is not None

@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.api.ops.charts import spec_mark, summary_parts
 from arbora.mcp_server.backing.engine_surface_types import (
     ChartRenderRequest,
 )
@@ -176,52 +177,11 @@ def _render_chart(
 
 
 def _spec_mark(spec_json: str) -> Any:
-    """The first mark's ``kind`` from a ViewSpec JSON string, or ``None``.
-
-    Never raises: an absent, unparsable or unexpectedly shaped spec simply
-    yields ``None`` (the summary then says "a chart" rather than naming a mark).
-    """
-    if not spec_json.strip():
-        return None
+    """The first mark's ``kind`` from a ViewSpec JSON string, or ``None``."""
     try:
-        spec = json.loads(spec_json)
-        marks = spec.get("marks") if isinstance(spec, dict) else None
-        if isinstance(marks, list) and marks and isinstance(marks[0], dict):
-            return marks[0].get("kind")
+        return spec_mark(json.loads(spec_json)) if spec_json.strip() else None
     except (TypeError, ValueError):
         return None
-    return None
-
-
-def _chart_summary_parts(vr: dict[str, Any], mark: Any) -> list[str]:
-    """The plain-language sentences describing what a ``ViewResult`` reports.
-
-    States only what the payload itself carries, and is explicit that a
-    non-exact render is an approximation the caller must not read as precise.
-    """
-    row_count = vr.get("row_count")
-    what = f"a {mark} chart" if mark else "a chart"
-    parts = [
-        f"Rendered {what} from {row_count if row_count is not None else 'an unknown number of'} row(s)."
-    ]
-    lod_tier = vr.get("lod_tier")
-    if lod_tier is not None:
-        parts.append(f"LOD tier: {lod_tier}.")
-    exact = vr.get("exact")
-    if exact is True:
-        parts.append(
-            "Exact — every row is individually represented; no reduction was applied."
-        )
-    elif exact is False:
-        reduction = vr.get("reduction")
-        parts.append(
-            f"Approximated (reduction: {reduction or 'unknown'}) — not every row is individually "
-            "represented; treat values read off this chart as visual trends, not precise per-row facts."
-        )
-    wall_time_ms = vr.get("wall_time_ms")
-    if wall_time_ms is not None:
-        parts.append(f"Rendered in {wall_time_ms} ms.")
-    return parts
 
 
 def _describe_chart(view_result_json: str, spec_json: str) -> str:
@@ -258,7 +218,7 @@ def _describe_chart(view_result_json: str, spec_json: str) -> str:
             "surface": "viz",
             "action": "describe_chart",
             "result": {
-                "summary": " ".join(_chart_summary_parts(vr, mark)),
+                "summary": " ".join(summary_parts(vr, mark)),
                 "mark": mark,
                 "row_count": vr.get("row_count"),
                 "lod_tier": vr.get("lod_tier"),

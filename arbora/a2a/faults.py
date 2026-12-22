@@ -47,9 +47,10 @@ async def answered_with_code(
     refusals: tuple[type[Exception], ...] = (),
 ) -> Any:
     """The answer, or the error of a fault. The caller answers `refusals` itself."""
+    answered: tuple[type[Exception], ...] = (HTTPException, *refusals)
     try:
         return await answer
-    except (HTTPException, *refusals):
+    except answered:
         raise
     except Exception as error:
         reference = token_hex(12)

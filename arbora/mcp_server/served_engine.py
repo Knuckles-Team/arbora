@@ -654,23 +654,20 @@ def _build_process_pool(settings: RuntimeConfig, attachments: EngineAttachments)
     from arbora.epistemic import ConnectClient, EpistemicClientPool
     from arbora.mcp_server.composition import (
         attach_reused_engine,
-        ensure_local_engine,
-        local_engine_config,
+        configured_engine_address,
         parse_engine_endpoint,
         require_remote_engine_credential,
+        start_local_engine,
     )
 
-    endpoints = settings.graph_service_endpoints
-    if endpoints:
+    if configured := configured_engine_address(settings):
         # A configured endpoint is connect-only: nothing starts locally.
-        endpoint = parse_engine_endpoint(
-            next((item for item in endpoints if str(item).strip()), "")
-        )
+        endpoint = parse_engine_endpoint(configured)
         require_remote_engine_credential(endpoint)
         if str(read_env("ENGINE_REUSE")).strip().lower() in {"1", "true"}:
             attach_reused_engine(endpoint)
     else:
-        endpoint = ensure_local_engine(local_engine_config(settings), attachments)
+        endpoint = start_local_engine(settings, attachments)
     return EpistemicClientPool(
         cast(ConnectClient, MedullaClient.connect),
         **endpoint.client_kwargs(),

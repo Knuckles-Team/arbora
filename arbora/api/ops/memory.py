@@ -23,6 +23,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from arbora.api.ops import memory_expiry
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.memory_files import (
     MemoryFilesList,
@@ -68,6 +69,8 @@ class MemoryWriteParams(MemoryKeyParams):
     #: ``open_web`` content is long-term memory only after a clean screen
     #: (ARBORA-OPS-R042.4).
     content_origin: ContentOrigin = ContentOrigin.TRUSTED
+    #: The entry ends after this time and is not returned any more (ARBORA-OPS-R934).
+    expires_in_s: int | None = Field(default=None, ge=1, le=31_536_000)
 
 
 class MemoryListParams(_Located):
@@ -164,16 +167,122 @@ async def handle_memory_read(
             None,
         )
     )
-    found = isinstance(entry, Mapping) and "value" in entry
     return {
         "value": {
             "key": key,
             **_located(params),
-            "found": found,
-            "value": _decode(entry["value"]) if found else {},
-            "version": int(entry.get("version", 0)) if found else 0,
+            **_answer(entry, memory_expiry.now_ms(context)),
         }
     }
+
+
+def _answer(entry: Any, now: int) -> dict[str, Any]:
+    """What a read says about one stored entry; an ended one counts as absent."""
+    absent = {"found": False, "value": {}, "version": 0, "ends_at_ms": None}
+    if not _present(entry):
+        return absent
+    stored = _decode(entry["value"])
+    if memory_expiry.ended(stored, now):
+        return absent
+    value, ends = memory_expiry.held(stored)
+    version = int(entry.get("version", 0))
+    return {"found": True, "value": value, "version": version, "ends_at_ms": ends}
+
+
+def _present(entry: Any) -> bool:
+    return isinstance(entry, Mapping) and "value" in entry
+
+
+def _checked_value(params: Mapping[str, Any]) -> dict[str, Any]:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    value = dict(params.get("value") or {})
+    if memory_expiry.reserved(value):
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "value"})
+    return value
+
+
+async def _swap(
+    context: Any, target: Mapping[str, Any], expected: int, new: bytes, now: int
+) -> Any:
+    """Compare and set; an ended entry counts as absent, so ``0`` replaces it."""
+    key = context.idempotency_key
+    request = {**target, "expected_version": expected, "new": new}
+    receipt = _payload(await _send(context, "KvCas", request, key))
+    if expected or (isinstance(receipt, Mapping) and receipt.get("swapped")):
+        return receipt
+    entry = _payload(await _send(context, "KvGet", dict(target), None))
+    if not _present(entry):
+        return receipt
+    version = int(entry.get("version", 0))
+    if not memory_expiry.ended(_decode(entry["value"]), now):
+        # A repeated request finds its own entry here; the engine answers it again.
+        version -= 1
+    if version < 1 or not key:
+        return receipt
+    request["expected_version"] = version
+    return _payload(await _send(context, "KvCas", request, f"{key}:ended"))
+
+
+async def _put(
+    context: Any, target: Mapping[str, Any], expected: Any, new: bytes, now: int
+) -> tuple[bool, int]:
+    """Write one stored value; whether it was written, and the entry's version."""
+    if expected is not None:
+        receipt = await _swap(context, target, int(expected), new, now)
+        swapped = bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
+    else:
+        request = {**target, "value": new}
+        receipt = _payload(
+            await _send(context, "KvPut", request, context.idempotency_key)
+        )
+        swapped = True
+    version = int(receipt.get("version", 0)) if isinstance(receipt, Mapping) else 0
+    return swapped, version
+
+
+async def _put_until(
+    context: Any, target: Mapping[str, Any], params: Mapping[str, Any], seconds: int
+) -> tuple[bool, int]:
+    """Write one value that ends; a repeated request keeps the first end time."""
+    value, now = _checked_value(params), memory_expiry.now_ms(context)
+    mark = memory_expiry.write_mark(value, seconds, context.idempotency_key)
+    entry = _payload(await _send(context, "KvGet", dict(target), None))
+    if _present(entry) and memory_expiry.written_by(_decode(entry["value"]), mark):
+        return True, int(entry.get("version", 0))
+    new = _encode(memory_expiry.with_end(value, seconds, now, mark))
+    written = await _put(context, target, params.get("expected_version"), new, now)
+    await _empty_ended(context, params, now)
+    return written
+
+
+async def _empty_ended(context: Any, params: Mapping[str, Any], now: int) -> None:
+    """Take the content out of the caller's ended entries in this namespace."""
+    located = {"namespace": EG_NAMESPACE, "shared": _shared(params)}
+    prefix = _eg_key(params.get("namespace", "default"), "")
+    request: dict[str, Any] = {
+        **located,
+        "prefix": prefix,
+        "limit": memory_expiry.SWEEP_LIMIT,
+    }
+
+    async def swap(method: str, entry: dict[str, Any], key: str | None) -> Any:
+        return await _send(context, method, {**located, **entry}, key)
+
+    for _ in range(memory_expiry.SWEEP_PAGES):
+        page = _payload(await _send(context, "KvScan", dict(request), None))
+        if not isinstance(page, Mapping):
+            return
+        rows = [
+            (str(row["key"]), _decode(row.get("value")), int(row.get("version", 0)))
+            for row in page.get("entries", [])
+        ]
+        await memory_expiry.empty_ended(
+            rows, now, _encode, swap, context.idempotency_key
+        )
+        if not page.get("next_cursor"):
+            return
+        request["cursor"] = page["next_cursor"]
 
 
 async def handle_memory_write(
@@ -187,26 +296,13 @@ async def handle_memory_write(
         "key": _eg_key(params.get("namespace", "default"), key),
         "shared": _shared(params),
     }
-    encoded = _encode(params.get("value") or {})
-    expected = params.get("expected_version")
-    if expected is None:
-        receipt = _payload(
-            await _send(
-                context, "KvPut", {**target, "value": encoded}, context.idempotency_key
-            )
-        )
-        swapped = True
+    seconds = params.get("expires_in_s")
+    if seconds is None:
+        now, new = memory_expiry.now_ms(context), _encode(_checked_value(params))
+        written = await _put(context, target, params.get("expected_version"), new, now)
     else:
-        receipt = _payload(
-            await _send(
-                context,
-                "KvCas",
-                {**target, "expected_version": int(expected), "new": encoded},
-                context.idempotency_key,
-            )
-        )
-        swapped = bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
-    version = int(receipt.get("version", 0)) if isinstance(receipt, Mapping) else 0
+        written = await _put_until(context, target, params, int(seconds))
+    swapped, version = written
     return {
         "value": {
             "key": key,
@@ -215,6 +311,25 @@ async def handle_memory_write(
             "version": version,
         }
     }
+
+
+def _listed(rows: list[Any], base: str, now: int) -> list[dict[str, Any]]:
+    """The entries of one page without the ended ones."""
+    entries = []
+    for row in rows:
+        stored = _decode(row.get("value")) if isinstance(row, Mapping) else None
+        if stored is None or memory_expiry.ended(stored, now):
+            continue
+        value, ends = memory_expiry.held(stored)
+        entries.append(
+            {
+                "key": str(row.get("key", "")).removeprefix(base),
+                "value": value,
+                "version": int(row.get("version", 0)),
+                "ends_at_ms": ends,
+            }
+        )
+    return entries
 
 
 async def handle_memory_list(
@@ -233,19 +348,10 @@ async def handle_memory_list(
         request["cursor"] = params["cursor"]
     page = _payload(await _send(context, "KvScan", request, None))
     rows = page.get("entries", []) if isinstance(page, Mapping) else []
-    entries = [
-        {
-            "key": str(row.get("key", "")).removeprefix(base),
-            "value": _decode(row.get("value")),
-            "version": int(row.get("version", 0)),
-        }
-        for row in rows
-        if isinstance(row, Mapping)
-    ]
     return {
         "value": {
             **_located(params),
-            "entries": entries,
+            "entries": _listed(rows, base, memory_expiry.now_ms(context)),
             "next_cursor": page.get("next_cursor")
             if isinstance(page, Mapping)
             else None,
@@ -428,8 +534,8 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_write_op(
             op_id="memory.write",
-            summary="Remember one entry for the caller, optionally compare-and-set",
-            examples=("remember this for later", "save this note to memory"),
+            summary="Remember one entry for the caller, optionally until an end time",
+            examples=("remember this for later", "keep this note for one hour"),
             params=MemoryWriteParams,
             result=MemoryResult,
             handler="arbora.api.ops.memory.handle_memory_write",

@@ -77,7 +77,7 @@ async def _record_only(runtime: Runtime, key: str, like: dict[str, Any]) -> None
             )
 
     first_try = EngineRunDelegations(send, clock=time.time, lease_s=300)
-    ids = {"task_id": _run_id(key), "run_id": _run_id(key)}
+    ids: dict[str, Any] = {"task_id": _run_id(key), "run_id": _run_id(key)}
     await first_try.record(tenant=TENANT, principal=who, operations=operations, **ids)
 
 

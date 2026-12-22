@@ -36,7 +36,7 @@ def _camel(field: str) -> str:
 
 
 #: Every field with a value, and other spellings and empty values of one that names it.
-_NAMED = [
+_NAMED: list[tuple[str, str, Any]] = [
     *[(field, field, "x") for field in _FIELDS],
     *[(field, _camel(field), ["x"]) for field in _FIELDS],
     ("tool_allowlist", "tool_allowlist", []),
@@ -54,7 +54,7 @@ class _Untouched(CapabilityRouter):
 
 
 def _service(**ports: Any) -> tuple[A2AService, RecordingAuthority]:
-    authority = RecordingAuthority()
+    authority: Any = RecordingAuthority()
     service = A2AService(
         authority=authority, router=_Untouched(), config=RuntimeConfig(), **ports
     )
@@ -190,7 +190,7 @@ async def test_a_schedule_of_a_role_is_refused_before_the_engine(op_id: str) -> 
 
 
 async def test_a_message_without_a_limit_is_admitted() -> None:
-    authority = RecordingAuthority()
+    authority: Any = RecordingAuthority()
     service = A2AService(
         authority=authority, router=CapabilityRouter(), config=RuntimeConfig()
     )
