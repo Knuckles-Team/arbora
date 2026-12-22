@@ -6,9 +6,11 @@ import json
 import os
 import stat
 import time
+from argparse import Namespace
 
 import pytest
 
+from arbora.mcp_server.backing import server_parser
 from arbora.security import anonymous, local_exchange
 from arbora.security.local_access import (
     CODE_TTL_S,
@@ -216,8 +218,6 @@ def test_a_second_start_on_a_port_keeps_the_first_secret(access, tmp_path):
 
 @pytest.fixture
 def wide(access, monkeypatch):
-    from argparse import Namespace
-
     monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
     monkeypatch.setenv(anonymous.HOSTS_KEY, "localhost:8000")
     anonymous._validate_transport(Namespace(host="0.0.0.0", auth_type="none"))
@@ -238,8 +238,6 @@ def test_a_wide_bind_still_asks_every_caller_for_the_secret(wide):
 
 @pytest.mark.parametrize("hosts", ["", "*"])
 def test_a_wide_bind_needs_a_host_list(monkeypatch, hosts):
-    from argparse import Namespace
-
     monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
     monkeypatch.setenv(anonymous.HOSTS_KEY, hosts)
 
@@ -314,3 +312,30 @@ async def test_the_page_loads_before_a_session_and_the_api_does_not(
 
     async with httpx.AsyncClient(transport=transport, base_url=ORIGIN) as client:
         assert (await client.request(method, path)).status_code == status
+
+
+_NETWORK = Namespace(transport="streamable-http", host="0.0.0.0", auth_type="none")
+
+
+@pytest.mark.parametrize(
+    ("part", "value"),
+    [("_WIDE_HOSTS", frozenset()), ("_ACCESS", None), ("_ACTIVE_MODE", "local")],
+)
+def test_a_listener_leaves_loopback_only_with_mode_list_and_secret(
+    wide, monkeypatch, caplog, part, value
+):
+    server_parser._validate_network_exposure(_NETWORK)
+
+    monkeypatch.setattr(anonymous, part, value)
+
+    with pytest.raises(SystemExit):
+        server_parser._validate_network_exposure(_NETWORK)
+    assert anonymous.HOSTS_KEY in caplog.text
+
+
+def test_the_network_listener_takes_the_operators_host_list(wide):
+    args = Namespace(host="0.0.0.0", auth_type="none", allowed_hosts="")
+
+    anonymous._validate_transport(args)
+
+    assert args.allowed_hosts == "localhost:8000"

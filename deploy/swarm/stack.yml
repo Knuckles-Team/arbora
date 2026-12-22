@@ -42,6 +42,8 @@ services:
       # ARBORA_AUTH_NONE_EXPOSE acknowledgement; prefer local or external.
       ARBORA_AUTH_MODE: ${ARBORA_AUTH_MODE:-local}
       ARBORA_AUTH_NONE_EXPOSE: ${ARBORA_AUTH_NONE_EXPOSE:-}
+      # `none` on a container bind: the Host names it answers to, host:port.
+      ARBORA_AUTH_NONE_HOSTS: ${ARBORA_AUTH_NONE_HOSTS:-}
       EUNOMIA_TYPE: ${EUNOMIA_TYPE:-embedded}
       SECRETS_BACKEND: ${SECRETS_BACKEND:-vault}
       SECRETS_VAULT_URL: ${SECRETS_VAULT_URL:-}

@@ -49,14 +49,23 @@ def _requires_network_exposure_validation(args: argparse.Namespace) -> bool:
     transport = str(getattr(args, "transport", "stdio") or "stdio").lower()
     if transport not in _NETWORK_TRANSPORTS:
         return False
-    return not _is_loopback_bind(getattr(args, "host", ""))
+    return _leaves_loopback_unguarded(args)
+
+
+def _leaves_loopback_unguarded(args: argparse.Namespace) -> bool:
+    """A bind beyond loopback that no local secret guards."""
+    wide = not _is_loopback_bind(getattr(args, "host", ""))
+    return wide and not _admitted_without_sign_in(args)
 
 
 def _validate_network_auth_present(args: argparse.Namespace) -> None:
     auth_type = str(getattr(args, "auth_type", "none") or "none").lower()
     if auth_type == "none":
         logger.error(
-            "Refusing an unauthenticated MCP network listener outside loopback"
+            "Refusing an unauthenticated MCP network listener outside loopback: "
+            "bind 127.0.0.1, or configure a sign-in, or run without sign-in with "
+            "ARBORA_AUTH_MODE=none and the accepted Host names in "
+            "ARBORA_AUTH_NONE_HOSTS"
         )
         raise SystemExit(1)
 
@@ -97,6 +106,14 @@ def _validate_network_allowed_hosts(args: argparse.Namespace) -> None:
     if not hosts or any("*" in value for value in hosts):
         logger.error("A non-loopback MCP listener requires exact MCP_ALLOWED_HOSTS")
         raise SystemExit(1)
+
+
+def _admitted_without_sign_in(args: argparse.Namespace) -> bool:
+    """A listener without sign-in that the local secret guards (``anonymous``)."""
+    from arbora.security import anonymous
+
+    auth_type = str(getattr(args, "auth_type", "none") or "none").lower()
+    return auth_type == "none" and anonymous.wide_bind()
 
 
 def _validate_network_exposure(args: argparse.Namespace) -> None:

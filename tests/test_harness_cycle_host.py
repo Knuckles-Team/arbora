@@ -25,6 +25,8 @@ from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.api.domain.agent_host.host_port_adapters import (
     HostPortsSlot,
 )
+from arbora.api.mcp.caller import caller_from_session
+from arbora.api.ops import plan_fleet_steps
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import harness_ports
 from arbora.mcp_server.host_context import build_host_context
@@ -290,3 +292,19 @@ async def test_a_run_of_the_local_person_holds_no_approval_scope(
     assert cycle.ticks == ["run-1"] and len(seen) == 4
     assert all(value == anonymous.without_approvals(person) for value in seen)
     assert all("approvals:decide" not in value.scopes for value in seen)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+def test_a_plan_step_calls_without_the_approval_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    person = caller_from_session(
+        anonymous.person_session("page"), credential_kind="session"
+    )
+
+    step = plan_fleet_steps._step_caller(person)
+
+    assert "approvals:decide" in person.effective_scopes
+    assert "approvals:decide" not in step.effective_scopes | step.session.scopes
+    assert step.principal == person.principal

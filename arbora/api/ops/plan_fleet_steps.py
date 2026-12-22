@@ -178,7 +178,7 @@ class FleetStepTools:
                 "tool": entry["tool"],
                 "arguments": entry["arguments"],
             },
-            self.context.caller,
+            _step_caller(self.context.caller),
             key,
         )
         if isinstance(outcome, OpError) or outcome.code != "OK":
@@ -342,6 +342,20 @@ def _allowed_tools(
 ) -> frozenset[tuple[str, str]]:
     named = {(r.server, r.tool) for r in refs}
     return frozenset(named | {(t["call"]["server"], t["call"]["tool"]) for t in calls})
+
+
+def _step_caller(caller: Any) -> Any:
+    """The caller a plan step calls with: a run holds no approval scope."""
+    from arbora.api.mcp.caller import caller_from_session
+    from arbora.security.anonymous import without_approvals
+
+    session = getattr(caller, "session", None)
+    narrowed = without_approvals(session)
+    if narrowed is session:
+        return caller
+    return caller_from_session(
+        narrowed, credential_kind="session", request_id=caller.request_id
+    )
 
 
 def _fleet_step_tools(

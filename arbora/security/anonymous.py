@@ -34,6 +34,12 @@ PLAIN_HTTP_RISK = (
     "configure a sign-in."
 )
 
+#: The one line a start prints when the listener reaches beyond this computer.
+WIDE_REACH = (
+    "whoever reaches this address with the local secret is administrator. "
+    + PLAIN_HTTP_RISK
+)
+
 #: Answered without the local secret: a liveness word and nothing else.
 _OPEN_GETS = frozenset({"/health", "/health/ready"})
 #: A page exchanges its one-time code here for its own session value.
@@ -98,7 +104,7 @@ def _announce() -> None:
     """One warning at every start: there is no sign-in, and how far that reaches."""
     import logging
 
-    reach = PLAIN_HTTP_RISK if _WIDE_HOSTS else "loopback access only"
+    reach = WIDE_REACH if _WIDE_HOSTS else "loopback access only"
     logging.getLogger(__name__).warning(
         "UNSECURED local anonymous mode: no sign-in, %s", reach
     )
@@ -122,13 +128,22 @@ def serve_page(port: int) -> None:
 
 
 def listener_admitted(host: str) -> bool:
-    """A page listener on loopback, or on the wide bind the Host list admits."""
-    return host == "localhost" or loopback(host) or bool(_WIDE_HOSTS)
+    """A listener on loopback, or on the wide bind this mode admits."""
+    return host == "localhost" or loopback(host) or wide_bind()
 
 
 def wide_bind() -> bool:
-    """A non-loopback bind was admitted by the operator's Host list."""
-    return bool(_WIDE_HOSTS)
+    """Whether a listener may leave loopback: the one answer for every door.
+
+    It needs the mode without sign-in, the operator's Host list, and the local
+    secret this process wrote and checks on every request.
+    """
+    return all((enabled(), _WIDE_HOSTS, _ACCESS is not None))
+
+
+def listed_hosts() -> frozenset[str]:
+    """The Host names a wide bind answers to; empty on loopback."""
+    return _WIDE_HOSTS
 
 
 def local_access() -> LocalAccess:
@@ -174,11 +189,22 @@ def _listed_hosts() -> frozenset[str]:
     return frozenset(listed)
 
 
+def _take_host_list(args: Any) -> None:
+    """A bind beyond loopback answers only the operator's Host names."""
+    global _WIDE_HOSTS
+    if loopback(str(getattr(args, "host", ""))):
+        _WIDE_HOSTS = frozenset()
+        return
+    _WIDE_HOSTS = _listed_hosts()
+    # The network listener takes exact Host names too: the same list.
+    args.allowed_hosts = getattr(args, "allowed_hosts", None) or ",".join(
+        sorted(_WIDE_HOSTS)
+    )
+
+
 def _validate_transport(args: Any) -> None:
     """Require an unproxied listener without transport credentials."""
-    global _WIDE_HOSTS
-    wide = not loopback(str(getattr(args, "host", "")))
-    _WIDE_HOSTS = _listed_hosts() if wide else frozenset()
+    _take_host_list(args)
     if getattr(args, "auth_type", "none") != "none":
         raise ValueError("Anonymous mode conflicts with transport authentication")
     credential_options = (
