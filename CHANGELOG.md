@@ -4,12 +4,14 @@
 
 ### Added
 
+- `AUTH_PERSON_CLIENTS` names further programs, for example a terminal program, in which a person starts an agent without a preview. The web client always counts. Every other client gets a preview first.
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - Operations that a person confirms on the console get their plan without a setting. `ARBORA_PLAN_SEAL_KEY_HEX` (64 hexadecimal digits) is needed only when several arbora processes share these reviews; without it a review ends when arbora restarts.
 - Arbora does not place orders or payments in this version. It prepares them; you carry them out at the exchange or the bank. Before, a connector call could place an order. This holds also for emerald-exchange releases that do not declare their payment tools: 0.18.0, 1.0.1, 2.2.0, 2.3.1 and 2.3.15 as installed, and 0.10.0 as read from its source. Payroll runs, balance and credit changes and checkout pages of erpnext-agent 2.6.1, craft-suite-api 0.9.1 and postiz-agent 2.6.0 ask one person for each call. A general ERPNext tool shows that person the document type, the document and the method. A payment tool of another connector that does not declare itself as one asks a person for each call, unless its connector declares it as a plain write.
 - `ontology.portable.import` and `deploy.ontology.import` count only from a person on the approval page. Connector packs keep their own way.
+- A person can chat, save their own settings and write to their own memory at once in the web interface, also while the engine has no experience with it yet. What the agent wants to change still waits for a confirmation. A coding tool that you sign in over MCP still gets a preview.
 - A decision on the approval page takes effect at once, also while the engine has no experience with it yet. `standing_authorizations.json` cannot name `approvals.decide`.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
 - For arbora's own operations an approver reads the values that matter, for example which person joins which group.

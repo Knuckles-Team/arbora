@@ -56,6 +56,10 @@ identity:
   # servers: the client of your web page, never the client of an agent or of arbora
   # itself. Empty: every approval needs a session with a fresh second factor.
   approvalClients: []
+  # Further programs in which a person writes the message, for example a terminal or
+  # desktop program: a person starts an agent there without a preview. The web client
+  # always counts. Never the client of a coding tool or of an automation.
+  personClients: []
 
 # The client that arbora signs people in with. It holds exactly the scope
 # identity:authenticate and is not the client of arbora's own identity. Arbora fetches

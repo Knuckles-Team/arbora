@@ -980,6 +980,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "WEBUI_OIDC_CLIENT_ID",
+        "string",
+        "",
+        "ARBORA-OPS-R867.11",
+        ("arbora.access.person_clients",),
+        False,
+    ),
+    (
         "WHATSAPP_PHONE_NUMBER_ID",
         "string",
         "",

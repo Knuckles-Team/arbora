@@ -86,7 +86,8 @@
         "tenant",
         "noneExposeAck",
         "noneHostname",
-        "approvalClients"
+        "approvalClients",
+        "personClients"
       ],
       "properties": {
         "mode": {
@@ -107,6 +108,14 @@
           "type": "string"
         },
         "approvalClients": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "personClients": {
           "type": "array",
           "uniqueItems": true,
           "items": {

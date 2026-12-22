@@ -20,6 +20,7 @@ from dataclasses import replace
 from typing import Any, Protocol
 
 from arbora.access.approval_clients import check_approval_clients
+from arbora.access.person_clients import check_person_clients
 from arbora.api.invoke.eg_audit import EgAuditAdapter
 from arbora.api.invoke.executor import (
     BoundOperationRuntime,
@@ -375,6 +376,7 @@ def build_invoke_services(
 
     # ARBORA-OPS-R918.27: a client of arbora itself among the approval clients stops the start.
     check_approval_clients(config)
+    check_person_clients(config)
     audit = EgAuditAdapter(audit_client_factory)
     if gate_send is not None:
         from arbora.api.invoke.approval_rules import tenant_seeder

@@ -33,6 +33,8 @@ Clients that launch Arbora as a child process configure this launcher:
 arbora --transport stdio
 ```
 
+A terminal or desktop program in which you write messages yourself starts agents without a preview when `AUTH_PERSON_CLIENTS` names its client.
+
 When Arbora hosts HTTP routes or Overstory, those surfaces use the same
 composed services rather than starting another Arbora instance.
 

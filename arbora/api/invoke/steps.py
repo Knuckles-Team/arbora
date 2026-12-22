@@ -46,6 +46,9 @@ class _CallerFacts:
     admission: str = ""
     #: Whether a connector's answer goes to the caller and to nobody else.
     direct: bool = False
+    #: Whether a person asked for this call, as their own outermost request, through a
+    #: program in which people write the message (ARBORA-OPS-R867.11).
+    by_person: bool = False
     session: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:

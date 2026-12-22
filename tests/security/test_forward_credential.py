@@ -176,3 +176,22 @@ def test_no_bound_actor_means_none_and_the_published_keys_verify_assertions() ->
     assert current_actor_or_none() is None
     keys = public_jwks()["keys"]
     assert len(keys) == 1 and keys[0]["kid"] and "d" not in keys[0]
+
+
+# spec: ARBORA-OPS-R867.11
+@pytest.mark.spec("ARBORA-OPS-R867.11")
+@pytest.mark.parametrize("mode", ["token_exchange", "signed_assertion"])
+def test_a_server_that_is_named_like_arboras_audience_gets_no_credential(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora")
+    with pytest.raises(ForwardRefused) as info:
+        mint_forward_credential(
+            ACTOR,
+            "arbora",
+            mode,
+            exchange=lambda audience: f"exchanged-for-{audience}",
+            config=RuntimeConfig(),
+            now=NOW,
+        )
+    assert info.value.code == "FORWARD_EXCHANGE_REFUSED"

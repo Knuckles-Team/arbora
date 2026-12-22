@@ -400,6 +400,11 @@ class ArboraConfig(BaseModel):
         alias="AUTH_APPROVAL_CLIENTS",
         description="Clients of the identity provider through which a person decides about approvals and changes servers (ARBORA-OPS-R918.27), as a JSON list. Empty by default: then every decision needs a session with a fresh second factor. A client of arbora itself stops the start.",
     )
+    auth_person_clients: list[str] = Field(
+        default_factory=lambda: [],
+        alias="AUTH_PERSON_CLIENTS",
+        description="Further clients of the identity provider in which a person writes the message, as a JSON list, for example a terminal program or an editor (ARBORA-OPS-R867.11). A person starts an agent there without a preview. The web client WEBUI_OIDC_CLIENT_ID always counts. Never name a client of a coding tool or an automation, and allow the named clients only the authorization-code flow at the provider.",
+    )
     identity_broker_client_id: str | None = Field(
         default=None,
         alias="IDENTITY_BROKER_CLIENT_ID",

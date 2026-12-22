@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 
+from arbora.access.person_clients import person_clients
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
@@ -25,7 +26,7 @@ from arbora.api.invoke.action_class import (
 from arbora.api.invoke.agent_ref import bind_agent_ref
 from arbora.api.invoke.attended import (
     attended_refusal,
-    person_decides,
+    person_confirms,
     with_own_client,
 )
 from arbora.api.invoke.audit import (
@@ -682,13 +683,15 @@ def _is_uncalibrated(refusal: OpError | None) -> bool:
 
 
 def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
-    """Lift that one hold from a person's own decision about an approval.
+    """Lift that one hold where a person's own request is the confirmation already.
 
-    Every other refusal stays, an unreadable verdict too (ARBORA-OPS-R867.5).
+    That is a decision about an approval, or one of the few things that people do for
+    themselves. Every other refusal stays, an unreadable verdict too (ARBORA-OPS-R867.5).
     """
     if not _is_uncalibrated(refusal):
         return refusal
-    if not person_decides(call.op.id, call.caller, call.services.config):
+    config = call.services.config
+    if not person_confirms(call.op.id, call.arguments, call.caller, config):
         return refusal
     cast(dict, call.admission_evidence)["confirmed_by"] = "person"
     return None
@@ -1323,7 +1326,13 @@ async def _prepared(
     if refused is not None:
         return refused
     params, envelope = split_envelope(op, params)
-    caller = with_own_client(op.id, params, caller, nested=nested is not None)
+    caller = with_own_client(
+        op.id,
+        params,
+        caller,
+        nested=nested is not None,
+        clients=person_clients(services.config),
+    )
     arguments = _arguments(op, params, services)
     if isinstance(arguments, OpError):
         return arguments

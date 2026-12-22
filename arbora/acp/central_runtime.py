@@ -14,6 +14,7 @@ from uuid import uuid4
 import acp
 from pydantic_ai.messages import PartStartEvent, TextPart
 
+from arbora.access.person_clients import PERSON_CLIENTS_SETTING
 from arbora.agent_runs import native_stream_scope
 from arbora.api.domain.a2a.models import A2ATask, A2ATaskState
 from arbora.api.invoke import OpError, invoke
@@ -262,11 +263,23 @@ def _cancelled(op: str, value: dict[str, Any], task_id: str) -> bool:
     )
 
 
+def _refused(refusal: OpError) -> acp.RequestError:
+    """The refusal for the editor; one that waits for a confirmation says what helps.
+
+    An editor can not send a plan back (ARBORA-OPS-R867.11).
+    """
+    said = "Central operation refused"
+    if refusal.code == "CONFIRMATION_REQUIRED":
+        said = (
+            "Arbora asks for a confirmation here, and an editor can not give one. Ask "
+            f"the administrator to name this editor's client in {PERSON_CLIENTS_SETTING}."
+        )
+    return acp.RequestError(-32001, said, {"reason": refusal.code})
+
+
 def _task(result: Any) -> dict[str, Any]:
     if isinstance(result, OpError):
-        raise acp.RequestError(
-            -32001, "Central operation refused", {"reason": result.code}
-        )
+        raise _refused(result)
     outer = getattr(result, "value", None)
     value = outer.get("value") if isinstance(outer, dict) else None
     if not isinstance(value, dict):

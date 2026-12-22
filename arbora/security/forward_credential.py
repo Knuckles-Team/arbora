@@ -141,6 +141,14 @@ def _exchanged(
     return token
 
 
+def _require_foreign_audience(audience: Any, config: Any) -> None:
+    if not isinstance(audience, str) or not audience.strip():
+        raise ForwardRefused("FORWARD_AUDIENCE_MISSING")
+    if audience == str(getattr(config, "auth_jwt_audience", None) or ""):
+        # Arbora would take the credential for the person's own request.
+        raise ForwardRefused("FORWARD_EXCHANGE_REFUSED")
+
+
 def mint_forward_credential(
     actor: Any,
     audience: str,
@@ -157,8 +165,7 @@ def mint_forward_credential(
         raise ForwardRefused("FORWARD_MODE_UNKNOWN")
     if actor is None or not getattr(actor, "actor_id", ""):
         raise ForwardRefused("FORWARD_ACTOR_MISSING")
-    if not isinstance(audience, str) or not audience.strip():
-        raise ForwardRefused("FORWARD_AUDIENCE_MISSING")
+    _require_foreign_audience(audience, config)
     issued = int(time.time()) if now is None else now
     ttl = forward_ttl_seconds()
     if chosen == "token_exchange":
