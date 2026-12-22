@@ -52,6 +52,10 @@ class WireModel(BaseModel):
         extra="forbid",
     )
 
+    def document(self) -> dict[str, Any]:
+        """The JSON object a client receives."""
+        return self.model_dump(mode="json", by_alias=True)
+
 
 class A2ATextPart(WireModel):
     kind: Literal["text"] = "text"
@@ -395,10 +399,30 @@ class A2ATask(WireModel):
     transition_history: list[A2ATransition] | None = None
     transition_history_next_cursor: str | None = None
 
+    def document(self) -> dict[str, Any]:
+        """An absent field is left out, because an A2A client may refuse a null.
+
+        The metadata stays as it is, and a page of the history always states its
+        cursor: null ends it.
+        """
+        plain = super().document()
+        document = self.model_dump(mode="json", by_alias=True, exclude_none=True)
+        document["metadata"] = plain["metadata"]
+        if self.transition_history is not None:
+            cursor = "transitionHistoryNextCursor"
+            document[cursor] = plain[cursor]
+        return document
+
 
 class A2AListResult(WireModel):
     tasks: list[A2ATask]
     next_cursor: str | None = None
+
+    def document(self) -> dict[str, Any]:
+        return {
+            **super().document(),
+            "tasks": [task.document() for task in self.tasks],
+        }
 
 
 @runtime_checkable

@@ -53,7 +53,8 @@ class Loopback:
     def __init__(self) -> None:
         self.seen: list[tuple[str, list[bytes]]] = []
 
-    async def forward(self, peer: Any, messages: Any) -> list[bytes]:
+    async def forward(self, peer: Any, messages: Any, message_ids: Any) -> list[bytes]:
+        assert len(set(message_ids)) == len(messages)
         self.seen.append((peer["name"], list(messages)))
         return [b"reply:" + m for m in messages]
 

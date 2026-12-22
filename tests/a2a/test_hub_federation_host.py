@@ -18,11 +18,13 @@ import pytest
 from arbora.a2a import peer_transport
 from arbora.a2a.peer_transport import (
     PEER_CREDENTIAL_UNAVAILABLE,
-    PEER_UNREACHABLE,
     A2APeerTransport,
 )
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.pipeline_services import _declared_owners
+from arbora.api.invoke.pipeline_services import (
+    EXTERNAL_EFFECT_OPERATIONS,
+    _declared_owners,
+)
 from arbora.api.ops import a2a_federation, a2a_peers
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import OpSpec
@@ -38,6 +40,7 @@ class Peer:
     def __init__(self, *, fail: bool = False) -> None:
         self.auth: list[str | None] = []
         self.texts: list[str] = []
+        self.ids: list[str] = []
         self.fail = fail
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -49,6 +52,7 @@ class Peer:
             )
         text = body["params"]["message"]["parts"][0]["text"]
         self.texts.append(text)
+        self.ids.append(body["params"]["message"]["messageId"])
         task = {
             "kind": "task",
             "id": "t-1",
@@ -205,8 +209,74 @@ def test_an_unanswered_group_appends_nothing(tmp_path: Path, engine: Engine) -> 
     context = _context(tmp_path, _transport(Peer(fail=True), attempts=2), ["ops"])
     with pytest.raises(OperationRefused) as caught:
         _forward(context)
-    assert caught.value.code == PEER_UNREACHABLE
+    # The peer answered with an error, which does not prove that no run started.
+    assert caught.value.code == "INDETERMINATE"
     assert [m for m, _p, _k in engine.calls] == ["StreamRead"]
+
+
+@pytest.mark.spec("ARBORA-A2A-R024")
+def test_a_lost_answer_reaches_the_caller_as_an_unknown_outcome(
+    tmp_path: Path, engine: Engine
+) -> None:
+    from arbora.api.errors import to_envelope
+    from arbora.security.operation_result import OpError
+
+    sent: list[str] = []
+
+    def lost(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["params"]["message"]["messageId"])
+        raise httpx.ReadError("connection reset")
+
+    context = _context(tmp_path, _transport(lost), ["ops"])  # type: ignore[arg-type]
+    with pytest.raises(OperationRefused) as caught:
+        _forward(context)
+    assert [m for m, _p, _k in engine.calls] == ["StreamRead"]
+    _status, envelope = to_envelope(
+        OpError(caught.value.code, caught.value.details),
+        op="a2a.federation.forward",
+        request_id="r-1",
+        registry_digest="a" * 64,
+    )
+    error = envelope["error"]
+    assert error["retryable"] is False
+    assert error["code"] == "INDETERMINATE"
+    assert error["message"].startswith("Outcome unknown")
+    # One send, and its id is what the caller asks the peer about.
+    assert error["details"]["message_id"] == sent[0] and len(sent) == 1
+    assert error["details"]["answered"] == 0
+
+
+@pytest.mark.spec("ARBORA-A2A-R024")
+def test_a_reply_that_cannot_be_appended_says_that_the_peer_answered(
+    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.api.errors import EngineRefusal, to_envelope
+    from arbora.security.operation_result import OpError
+
+    peer = Peer()
+
+    async def refusing(
+        client: Any, method: str, params: dict[str, Any], graph: str, *, key: Any
+    ) -> Any:
+        if method == "StreamPublish":
+            raise EngineRefusal("ACCESS_DENIED")
+        return await engine(client, method, params, graph, key=key)
+
+    monkeypatch.setattr(a2a_federation, "send_on_client", refusing)
+    with pytest.raises(OperationRefused) as caught:
+        _forward(_context(tmp_path, _transport(peer), ["ops"]))
+    assert peer.texts == ["m1", "m2"]
+    _status, envelope = to_envelope(
+        OpError(caught.value.code, caught.value.details),
+        op="a2a.federation.forward",
+        request_id="r-1",
+        registry_digest="a" * 64,
+    )
+    error = envelope["error"]
+    assert error["code"] == "INDETERMINATE"
+    assert error["message"].startswith("The peer answered")
+    assert error["details"]["answered"] == 2 and error["details"]["effect_applied"]
+    assert error["details"]["message_id"] == peer.ids[0]
 
 
 @pytest.mark.spec("ARBORA-A2A-R024")
@@ -257,7 +327,9 @@ def test_the_host_composes_the_transport_and_the_operation_is_registered() -> No
     )
     assert _with_a2a_peer_transport(None) is None
     assert get_registry().get("a2a.federation.forward") is not None
-    assert _declared_owners()["a2a.federation.forward"] == "medulla:StreamPublish"
+    # The engine replays only the write of the reply, never the run on the peer.
+    assert "a2a.federation.forward" in EXTERNAL_EFFECT_OPERATIONS
+    assert "a2a.federation.forward" not in _declared_owners()
 
 
 @pytest.mark.spec("ARBORA-A2A-R024")
