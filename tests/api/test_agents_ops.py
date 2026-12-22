@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from arbora.a2a.authority import TaskOutputs
+from arbora.a2a.task_projection import TaskProjection
 from arbora.api.domain.a2a.models import (
     A2AListResult,
     A2ATask,
@@ -109,7 +111,7 @@ async def test_task_list_and_get_share_one_closed_record_with_state_vocabulary()
         assert (item["error_code"] is None) == (item["state"] != "failed")
         assert item["run_id"] == "run-one"
     assert items[3]["step"] == 3 and items[0]["updated_at_ms"] == 1_700_000_000_000
-    # Without a run the field is null.
+    # The projection always names a run; a task built without one reads null.
     assert (
         agents.task_record(_task(9, A2ATaskState.WORKING, run=None))["run_id"] is None
     )
@@ -119,3 +121,23 @@ async def test_task_list_and_get_share_one_closed_record_with_state_vocabulary()
         agents.TaskRecord.model_validate({**items[0], "state": "working"})
     with pytest.raises(ValidationError):
         agents.TaskRecord.model_validate({**items[0], "step": -1})
+
+
+@pytest.mark.spec("ARBORA-OPS-R967")
+@pytest.mark.parametrize(
+    ("stored", "named"), [({"a2a_run_id": "run-one"}, "run-one"), ({}, "a2a-task")]
+)
+def test_the_run_id_is_the_stored_one_or_the_task_id_before_the_run_starts(
+    stored: dict[str, str], named: str
+) -> None:
+    projection = TaskProjection(
+        work_item_id=lambda task_id: f"work-item:{task_id}",
+        engine=lambda *_args, **_options: None,
+        held_output_source=lambda: None,
+        outputs=TaskOutputs(),
+    )
+    task = projection._project(
+        {"status": "submitted", "metadata": stored}, task_id="a2a-task"
+    )
+    record = agents.task_record(task)
+    assert (record["state"], record["run_id"]) == ("queued", named)
