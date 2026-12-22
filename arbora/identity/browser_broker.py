@@ -1,12 +1,13 @@
-import logging
-
-"""Existing-secret, freshly verified service authority for native Identity RPCs."""
+"""Freshly verified service authority for native Identity RPCs."""
 
 import asyncio
+import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from arbora.security.key_cache import JwksCache
 
+from .broker_token import BrokerUnavailable
 from .engine import IdentityUnavailable
 
 
@@ -15,50 +16,49 @@ class ConfiguredBrowserBroker:
 
     def __init__(
         self,
-        reference: str,
+        token: Callable[[], Awaitable[str]],
         *,
         tenant: str,
         audience: str,
         process_claims: Any,
         keys: JwksCache,
     ):
-        from scion_sdk.credentials.runtime_references import (
-            validate_runtime_secret_reference,
-        )
-
-        try:
-            self._reference = validate_runtime_secret_reference(reference)
-        except Exception:
-            logging.getLogger(__name__).warning(
-                "identity authority unavailable", exc_info=True
-            )
-            raise IdentityUnavailable(
-                "existing browser broker reference required"
-            ) from None
+        self._token = token
         self._tenant, self._audience = tenant, audience
         self._process_claims = process_claims
         self._keys = keys
 
-    async def __call__(self) -> dict[str, Any]:
-        from scion_sdk.credentials.runtime_references import (
-            resolve_runtime_secret_reference,
-        )
+    async def _reach_issuer(self) -> str:
+        """The current token, with the issuer's keys at hand to check it."""
+        from arbora.security import auth
+        from arbora.security.settings import security_settings
 
+        token = await self._token()
+        uri = security_settings(self._keys.config).auth_jwt_jwks_uri
+        if uri:
+            try:
+                await auth.fetch_jwks(self._keys, str(uri))
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "the identity provider's keys are unreadable", exc_info=True
+                )
+                raise BrokerUnavailable from None
+        return token
+
+    async def __call__(self) -> dict[str, Any]:
         from arbora.security.actor_context import ActorType
         from arbora.security.request_identity import (
             actor_from_bearer_token,
             mint_graph_session,
         )
 
+        token = await self._reach_issuer()
         try:
-            token = await asyncio.to_thread(
-                resolve_runtime_secret_reference, self._reference
-            )
             actor = await actor_from_bearer_token(
                 token,
                 keys=self._keys,
                 require_direct_service=True,
-                own_process=True,  # read from the reference, not presented by a caller
+                own_process=True,  # fetched by this process, not presented by a caller
             )
             del token
             if actor.actor_type != ActorType.AUTOMATED_SERVICE:

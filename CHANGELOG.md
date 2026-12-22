@@ -4,6 +4,7 @@
 
 ### Added
 
+- Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
@@ -29,6 +30,8 @@
 - `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
 - State that arbora acts on can not be written through the generic key-value and lease operations of the engine.
 - `arbora-identity add-approver --even-if-one-exists` adds one more approver on the host when no present approver can approve any more. The present approvers get a message, and the audit chain records it first.
+- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
+- A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
 
 ### Removed
 

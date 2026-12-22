@@ -114,10 +114,14 @@ def configured_browser_boundary(
     config = security_settings(settings)
     origin = settings.webui_origin
     issuer, audience = _required_issuer_and_audience(origin, config)
+    from arbora.identity.broker_token import broker_token
     from arbora.identity.browser_broker import ConfiguredBrowserBroker
 
+    token = broker_token(settings)
+    if token is None:
+        raise IdentityUnavailable("IDENTITY_BROKER_REQUIRED")
     broker = ConfiguredBrowserBroker(
-        settings.identity_broker_token_ref or "",
+        token,
         tenant=tenant,
         audience=audience,
         process_claims=broker_claims,

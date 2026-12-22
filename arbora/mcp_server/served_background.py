@@ -225,8 +225,8 @@ def _background_services(
 ) -> tuple[Any, ...]:
     """The host's own schedulers, each calling as the tenant's service caller.
 
-    The curator tick is ``ARBORA_CURATOR_TICK_S`` seconds; ``0`` turns the
-    scheduler off (ARBORA-OPS-R958).
+    The curator tick is ``ARBORA_CURATOR_TICK_S`` seconds. The default ``0`` keeps the
+    scheduler off, because arbora registers no curator agent (ARBORA-OPS-R958).
     """
     from arbora.api.invoke.pipeline import invoke
     from arbora.api.invoke.service_caller import ServiceCallers
@@ -244,7 +244,7 @@ def _background_services(
     started.extend(
         filter(None, (_directory_sync(identity_port, directory_factory, clock),))
     )
-    tick_s = float(str(read_env("ARBORA_CURATOR_TICK_S") or "300"))
+    tick_s = float(str(read_env("ARBORA_CURATOR_TICK_S") or "0"))
 
     async def invoke_op(op_id: str, params: Any, caller: Any, key: str) -> Any:
         return await invoke(

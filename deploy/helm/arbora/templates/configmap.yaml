@@ -24,6 +24,15 @@ data:
   {{- with .Values.identity.noneHostname }}
   ARBORA_AUTH_NONE_HOSTNAME: {{ . | quote }}
   {{- end }}
+  {{- with .Values.identityBroker.clientId }}
+  IDENTITY_BROKER_CLIENT_ID: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.identityBroker.clientSecretRef }}
+  IDENTITY_BROKER_CLIENT_SECRET_REF: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.identityBroker.tokenUrl }}
+  IDENTITY_BROKER_TOKEN_URL: {{ . | quote }}
+  {{- end }}
   EUNOMIA_TYPE: {{ include "arbora.eunomiaType" . | quote }}
   {{- with .Values.policy.eunomia.policyFile }}
   EUNOMIA_POLICY_FILE: {{ . | quote }}

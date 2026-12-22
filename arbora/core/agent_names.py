@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from types import MappingProxyType
+from typing import Any
 
 __all__ = [
     "FLEET_AGENT_NAME",
@@ -11,6 +12,7 @@ __all__ = [
     "RUN_REQUIRED_SCOPES",
     "TOOL_REQUIRED_SCOPES",
     "WEBUI_AGENT_NAME",
+    "named_agent",
     "preloaded_agent_tools",
 ]
 
@@ -32,6 +34,18 @@ RUN_REQUIRED_SCOPES: frozenset[str] = frozenset({"kg:read", "kg:write"})
 FLEET_AGENT_NAME = "arbora"
 #: The default profile requested by overstory's orchestrator model.
 WEBUI_AGENT_NAME = "webui-assistant"
+
+
+def named_agent(metadata: Mapping[str, Any]) -> str:
+    """The agent a message names in ``agent_name``; empty when it names none.
+
+    A message that names an agent only in ``agent_id`` is refused: the default agent must
+    never run in place of a named one.
+    """
+    name = str(metadata.get("agent_name") or "").strip()
+    if not name and str(metadata.get("agent_id") or "").strip():
+        raise ValueError("a message names its agent in metadata.agent_name")
+    return name
 
 
 def preloaded_agent_tools(agent_name: str) -> tuple[str, ...] | None:

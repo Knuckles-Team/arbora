@@ -316,6 +316,25 @@ def test_installed_sdk_contains_schema_disclosure_contract() -> None:
     assert {"SchemaManifest", "reconstruct_schema"} <= names
 
 
+#: The one step of the read-only checks that reads a secret: the names that no public
+#: file may contain. They are a secret so that no log shows them, and the privacy hook
+#: refuses to run without them. The workflow never runs on a pull request.
+SECRET_READER = (
+    "gates",
+    "Commit- and push-stage hooks (.pre-commit-config.yaml)",
+    {"PROHIBITED_IDENTITY_CATALOG": "${{ secrets.PROHIBITED_IDENTITY_CATALOG }}"},
+)
+
+
+def _secret_readers(workflow: dict) -> list[tuple[str, str, dict]]:
+    return [
+        (job, step["name"], step["env"])
+        for job, body in workflow["jobs"].items()
+        for step in body["steps"]
+        if "secrets." in yaml.safe_dump(step)
+    ]
+
+
 def test_checks_never_run_on_pull_requests():
     workflow = _workflow()
     jobs = workflow["jobs"]
@@ -331,7 +350,8 @@ def test_checks_never_run_on_pull_requests():
     assert "if" not in jobs["install-smoke"]
     # Nothing in the read-only checks can publish or write.
     text = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
-    assert "uv publish" not in text and "secrets." not in text
+    assert "uv publish" not in text
+    assert _secret_readers(workflow) == [SECRET_READER] and text.count("secrets.") == 1
     assert "write" not in yaml.safe_dump(
         [workflow["permissions"], *(job.get("permissions") for job in jobs.values())]
     )

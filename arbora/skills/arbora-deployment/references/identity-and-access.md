@@ -16,6 +16,11 @@ non-loopback bind without a token verifier.
   closed with `ACCESS_DENIED: ... lacks required scope 'admin:cluster-read'`
   without it. Grant only scopes the session allowlist accepts; a role outside it
   is silently dropped.
+- The identity broker: a third client (client credentials) that holds exactly
+  `identity:authenticate`. `IDENTITY_BROKER_CLIENT_ID` names it and
+  `IDENTITY_BROKER_CLIENT_SECRET_REF` its secret (`env://` or `openbao://`).
+  Arbora fetches and renews the token at the endpoint of the process identity
+  or of `AUTH_JWT_ISSUER`; set `IDENTITY_BROKER_TOKEN_URL` for another one.
 - After any role change, sign out (`/auth/logout`) and in again: a token minted
   before a grant never carries it.
 
@@ -50,6 +55,9 @@ scope and read authority over the subject (the confused-deputy rule).
 | UI loads, graph shows 0 nodes, no tools, panels 503, data provably present | the user holds only a UI role, no `kg:*` scope | grant the graph scope, sign in again |
 | a granted permission has no effect | stale token minted before the grant | sign out and in |
 | every approval stays pending | the approver group is empty, or the only member is the requester | add a second human deliberately (with MFA required for the group) |
+| `/health/ready` shows `sign_in: unavailable` with `IDENTITY_PROVIDER_UNAVAILABLE` | the provider's token or key endpoint does not answer | restore the provider; arbora tries again by itself |
+| the same with `IDENTITY_BROKER_CLIENT_REFUSED` | the provider refuses the broker's client | correct the client id or the secret; arbora reads the secret again at each try |
+| the same with `IDENTITY_BROKER_REFUSED` | the broker's token has another scope, tenant or audience, or is the process principal | correct the broker's client at the provider |
 
 ## Not available yet
 

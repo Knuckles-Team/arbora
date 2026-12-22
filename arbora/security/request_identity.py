@@ -125,20 +125,17 @@ def ensure_correlation_id() -> str:
     return cid
 
 
-def client_credentials_token(oauth2: Any) -> str:
-    """Mint the process token through the OAuth 2.0 client-credentials grant.
+def client_credentials_config(oauth2: Any) -> Any:
+    """The checked client-credentials settings of ``oauth2``.
 
     ``oauth2`` carries ``token_url`` (or ``issuer``), ``client_id``, a
     ``client_secret`` reference, and optional ``scope`` and ``audience``.
     """
-    from scion_sdk.auth.oidc import (
-        ClientCredentialsConfig,
-        client_credentials_auth,
-    )
+    from scion_sdk.auth.oidc import ClientCredentialsConfig
 
     fields = dict(oauth2)
     secret_ref = fields.get("client_secret_ref") or fields.get("client_secret")
-    config = ClientCredentialsConfig(
+    return ClientCredentialsConfig(
         issuer=str(fields.get("issuer") or ""),
         token_url=str(fields.get("token_url") or ""),
         client_id=str(fields.get("client_id") or ""),
@@ -146,7 +143,18 @@ def client_credentials_token(oauth2: Any) -> str:
         audience=str(fields.get("audience") or ""),
         scope=str(fields.get("scope") or ""),
     )
-    return client_credentials_auth(config).provider.get_token()
+
+
+def client_credentials_provider(config: Any, *, timeout_seconds: float = 30.0) -> Any:
+    """The token provider of an OAuth 2.0 client: it holds a token and renews it early."""
+    from scion_sdk.auth.oidc import client_credentials_auth
+
+    return client_credentials_auth(config, timeout_seconds=timeout_seconds).provider
+
+
+def client_credentials_token(oauth2: Any) -> str:
+    """Mint the process token through the OAuth 2.0 client-credentials grant."""
+    return client_credentials_provider(client_credentials_config(oauth2)).get_token()
 
 
 if TYPE_CHECKING:
@@ -850,7 +858,7 @@ async def actor_from_bearer_token(
     if not str(config.auth_jwt_audience or "").strip():
         raise RuntimeError("Cannot validate Bearer token: audience is not configured")
     claims = await _presented_claims(keys, token, scope, own_process)
-    actor = actor_from_claims(claims, keys.config)
+    actor = actor_from_claims(dict(claims), keys.config)
     if require_direct_service and (
         "act" in claims
         or claims.get("aud") != config.auth_jwt_audience

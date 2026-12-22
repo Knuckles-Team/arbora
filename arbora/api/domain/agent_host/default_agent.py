@@ -101,9 +101,14 @@ async def run_agent_name(context: Any, message: Mapping[str, Any]) -> str:
     (ARBORA-BUILTIN-R003); a named agent outside the catalog is left to the engine,
     which refuses a missing entry with ``attestation_source_unavailable``.
     """
-    from arbora.core.agent_names import FLEET_AGENT_NAME
+    from arbora.core.agent_names import FLEET_AGENT_NAME, named_agent
 
-    named = str((message.get("metadata") or {}).get("agent_name") or "").strip()
+    try:
+        named = named_agent(message.get("metadata") or {})
+    except ValueError:
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"field": "message.metadata.agent_name"}
+        ) from None
     services = getattr(context, "services", None) or {}
     registrar = services.get("default_agent")
     if not named and registrar is not None:

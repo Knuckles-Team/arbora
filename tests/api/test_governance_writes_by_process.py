@@ -354,7 +354,7 @@ def test_the_role_list_covers_all_work_of_the_service_identity() -> None:
 @pytest.mark.spec("ARBORA-OPS-R918.17")
 def test_the_role_list_does_not_let_the_process_curate() -> None:
     curation = curator_scheduler._LOOPS_SCOPES | curator_scheduler._CURATE_SCOPES
-    assert curation == {"loops:control", "knowledge:curate"}
+    assert curation == {"agent:loop-write", "knowledge:curate"}
     assert not curation & set(PROCESS_IDENTITY_ROLES)
 
 

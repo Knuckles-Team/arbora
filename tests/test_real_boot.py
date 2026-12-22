@@ -19,6 +19,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -425,19 +426,32 @@ class _Issuer:
         self._key = RSAKey.generate_key(2048, parameters={"kid": "boot-test"})
         body = json.dumps({"keys": [self._key.as_dict(is_private=False)]}).encode()
 
+        #: Service clients of the token endpoint: id -> (secret, subject, roles).
+        self.clients: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+        issuer = self
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802 - http.server API
-                self.send_response(200)
+                self._answer(200, body)
+
+            def do_POST(self) -> None:  # noqa: N802 - http.server API
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self._answer(*issuer.grant(self.headers.get("Authorization", "")))
+
+            def _answer(self, status: int, content: bytes) -> None:
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
-                self.wfile.write(body)
+                self.wfile.write(content)
 
             def log_message(self, *_args: Any) -> None:
                 return
 
         self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.jwks_uri = f"http://127.0.0.1:{self._server.server_address[1]}/jwks"
+        origin = f"http://127.0.0.1:{self._server.server_address[1]}"
+        self.jwks_uri = f"{origin}/jwks"
+        self.token_url = f"{origin}/token"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
 
@@ -482,6 +496,20 @@ class _Issuer:
             },
             self._key,
         )
+
+    def grant(self, authorization: str) -> tuple[int, bytes]:
+        """One client-credentials answer: the client's service token, or a refusal."""
+        for client_id, (secret, subject, roles) in self.clients.items():
+            basic = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
+            if hmac.compare_digest(authorization, f"Basic {basic}"):
+                token = self.token(subject, roles=roles, email=False)
+                answer = {
+                    "access_token": token,
+                    "token_type": "Bearer",
+                    "expires_in": 300,
+                }
+                return 200, json.dumps(answer).encode()
+        return 401, b'{"error": "invalid_client"}'
 
     def fresh_tokens(self, stack: dict[str, Any]) -> None:
         """Replace the stack's served tokens with freshly minted ones (the
@@ -1039,18 +1067,23 @@ def _do_booted_stack(
             email=process_token_email,
         )
         service_token = issuer.token(PROCESS_SUBJECT, ttl=7200, email=False)
-        # First boot mints the one identity broker: a service principal distinct from
-        # the process, holding exactly identity:authenticate.
-        broker_token = issuer.token(
-            BROKER_SUBJECT, ttl=7200, roles=("identity:authenticate",), email=False
+        # The one identity broker: a client of a service principal distinct from the
+        # process, holding exactly identity:authenticate. Arbora fetches its token.
+        broker_secret = uuid.uuid4().hex
+        issuer.clients[BROKER_SUBJECT] = (
+            broker_secret,
+            BROKER_SUBJECT,
+            ("identity:authenticate",),
         )
         gos_env = {
             **base_env,
             "ARBORA_CONFIG_DIR": str(config_dir),
             "GRAPH_SERVICE_AUTH_SECRET": secret,
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
-            "ARBORA_BOOT_BROKER_TOKEN": broker_token,
-            "IDENTITY_BROKER_TOKEN_REF": "env://ARBORA_BOOT_BROKER_TOKEN",
+            "ARBORA_BOOT_BROKER_SECRET": broker_secret,
+            "IDENTITY_BROKER_CLIENT_ID": BROKER_SUBJECT,
+            "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://ARBORA_BOOT_BROKER_SECRET",
+            "IDENTITY_BROKER_TOKEN_URL": issuer.token_url,
             "ARBORA_BOOT_MODEL_KEY": "boot-model-key",  # sanitizer:ignore - synthetic
             # The pack import is a non-heavy engine RPC (60 s client default);
             # on the shared CI pod, six workers contend for the engine's CPU
