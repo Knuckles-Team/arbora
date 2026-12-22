@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -44,6 +44,8 @@ from arbora.core.capability_binding import Binding
 #: The venue connector server and its tools, reached through ``fleet.call``.
 READ_SCOPE = "finance:read"
 PAPER_SCOPE = "finance:propose-order"
+#: The one order mode that arbora sends (ARBORA-DATA-MARKET-R003.10).
+PAPER_MODE = "paper"
 #: Replay owner of the paper order: the effect journal settles it once per request.
 EXTERNAL_EFFECT = ("orders.paper_submit",)
 _ID = Field(min_length=1, max_length=128)
@@ -171,11 +173,14 @@ async def venue_call(
 
 
 async def venue_call_bound(
-    context: Any, capability: str, arguments: dict[str, Any]
+    context: Any,
+    capability: str,
+    arguments: dict[str, Any],
+    **options: Callable[[Binding], None],
 ) -> tuple[Binding, dict[str, Any]]:
     """The provider that answered and its answer, as an object."""
     binding, reply = await invoke_capability(
-        context, capability, arguments, invoke_registered
+        context, capability, arguments, invoke_registered, **options
     )
     value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
     if isinstance(value, str):
@@ -198,6 +203,28 @@ async def handle_positions_list(
     """The open positions of one owned account."""
     answer = await venue_call(context, PORTFOLIO, {})
     return {"value": {"account_id": params["account_id"], **answer}}
+
+
+def _obeys_paper(binding: Binding) -> None:
+    """Refuse a venue tool that does not declare the paper mode, before any call.
+
+    The answer alone is too late a proof: a tool that ignores the mode has already
+    placed the order when it answers.
+    """
+    if not binding.obeys_mode(PAPER_MODE):
+        raise OperationRefused(
+            "CAPABILITY_UNAVAILABLE",
+            {
+                "reason": "ORDER_MODE_NOT_DECLARED",
+                "capability": ORDERS_SUBMIT,
+                "server": binding.server,
+                "tool": binding.tool,
+                "connector_change": (
+                    "the capability entry of the order tool must name "
+                    '"modes": ["paper"] and take the \'mode\' argument'
+                ),
+            },
+        )
 
 
 def _paper_proof(answer: Mapping[str, Any]) -> None:
@@ -223,7 +250,7 @@ async def handle_orders_paper_submit(
     if params.get("mode", "paper") != "paper":
         raise OperationRefused("POLICY_DENIED", {"reason": "paper mode only"})
     arguments = {
-        "mode": "paper",
+        "mode": PAPER_MODE,
         "symbol": params["symbol"],
         "side": params["side"],
         "qty": params["qty"],
@@ -231,7 +258,9 @@ async def handle_orders_paper_submit(
         "limit_price": params.get("limit_price", 0.0),
     }
     with paper_order_scope():
-        answer = await venue_call(context, ORDERS_SUBMIT, arguments)
+        _, answer = await venue_call_bound(
+            context, ORDERS_SUBMIT, arguments, require=_obeys_paper
+        )
     _paper_proof(answer)
     return {"value": {"account_id": params["account_id"], **answer}}
 

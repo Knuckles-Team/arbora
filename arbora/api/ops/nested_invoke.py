@@ -24,14 +24,18 @@ async def invoke_capability(
     capability: str,
     arguments: Mapping[str, Any],
     invoke: Callable[..., Any] | None = None,
+    *,
+    require: Callable[[Binding], None] = lambda _binding: None,
 ) -> tuple[Binding, Any]:
     """Run ``fleet.call`` on the best provider of ``capability`` (ARBORA-FLEET-R121).
 
     The provider's declaration names the tool and maps the core argument names;
     a capability nobody provides is the typed ``CAPABILITY_UNAVAILABLE``. ``invoke``
-    replaces the nested invocation, for a caller that binds its own.
+    replaces the nested invocation, for a caller that binds its own. ``require``
+    may refuse the provider before anything is sent to it.
     """
     binding = (await capability_providers(context, capability))[0]
+    require(binding)
     reply = await (invoke or invoke_registered)(
         context,
         "fleet.call",

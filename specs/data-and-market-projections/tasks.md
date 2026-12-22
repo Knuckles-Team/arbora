@@ -44,3 +44,4 @@ Before a pull request, run `uvx pre-commit run --all-files` at both stages. Foll
 - [x] T038 [P] [US3] ARBORA-DATA-MARKET-R009.9 Market items carry a class key.
 - [ ] T039 [US1] ARBORA-DATA-MARKET-R007.8 Deliver the outlet binding: every recommendation source enters the order path only through market.order.stage; prove no direct path exists.
 - [ ] T9110 [US1] ARBORA-DATA-MARKET-R007.9 Close the order mode set and name the outlet machine. Size: M, 1 PR, 4 hours.
+- [ ] T9111 [US3] ARBORA-DATA-MARKET-R003.16 A paper order goes only to a tool that declares paper mode. Size: S, 1 PR, 2 hours.
