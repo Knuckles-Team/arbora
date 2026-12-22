@@ -17,11 +17,24 @@ from arbora.api.domain.a2a.models import (
 from arbora.api.ops import agents
 from tests.a2a.test_operation_bridge import session
 
-_RECORD_KEYS = {"task_id", "agent_id", "state", "step", "updated_at_ms", "error_code"}
+_RECORD_KEYS = {
+    "task_id",
+    "agent_id",
+    "state",
+    "step",
+    "updated_at_ms",
+    "error_code",
+    "run_id",
+}
 
 
 def _task(
-    index: int, state: A2ATaskState, *, code: str | None = None, step: int = 0
+    index: int,
+    state: A2ATaskState,
+    *,
+    code: str | None = None,
+    step: int = 0,
+    run: str | None = "run-one",
 ) -> A2ATask:
     return A2ATask(
         id=f"a2a-{index:064x}",
@@ -33,6 +46,7 @@ def _task(
                 "step": step,
                 "updatedAtMs": 1_700_000_000_000 + index,
                 "errorCode": code,
+                "runId": run,
             }
         },
     )
@@ -93,7 +107,12 @@ async def test_task_list_and_get_share_one_closed_record_with_state_vocabulary()
         assert got["value"] == item
         assert item["task_id"] == task.id and item["agent_id"] == "agent:one"
         assert (item["error_code"] is None) == (item["state"] != "failed")
+        assert item["run_id"] == "run-one"
     assert items[3]["step"] == 3 and items[0]["updated_at_ms"] == 1_700_000_000_000
+    # Without a run the field is null.
+    assert (
+        agents.task_record(_task(9, A2ATaskState.WORKING, run=None))["run_id"] is None
+    )
     with pytest.raises(ValidationError):
         agents.TaskRecord.model_validate({**items[0], "extra": 1})
     with pytest.raises(ValidationError):

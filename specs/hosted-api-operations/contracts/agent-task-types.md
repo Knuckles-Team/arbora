@@ -15,7 +15,7 @@ Consumer: understory UNDERSTORY-SURFACES-R003
 - `agents.tasks.list` params `TaskListParams {cursor?: string (<= 1024), limit?: integer 1..100 = 50}`; result `TaskListResult {value: TaskPage {items: TaskRecord[], next_cursor: string | null}}`.
 - `agents.tasks.get` params `TaskRefParams {task_id: string (1..80)}`; result `TaskResult {value: TaskRecord}`.
 - `agents.tasks.cancel` params `TaskRefParams`; result `TaskResult {value: TaskRecord}`. Send an `Idempotency-Key`; a repeated cancel answers the same record.
-- `TaskRecord {task_id: string, agent_id: string | null, state: "queued" | "pending_approval" | "active" | "done" | "failed", step: integer >= 0, updated_at_ms: integer | null, error_code: string | null}`. A cancelled task is `state: "failed"` with `error_code: "CANCELED"`.
+- `TaskRecord {task_id: string, agent_id: string | null, state: "queued" | "pending_approval" | "active" | "done" | "failed", step: integer >= 0, updated_at_ms: integer | null, error_code: string | null, run_id: string | null}`. `run_id` (1 to 512 characters) names the run for `runs.get`, `runs.current_plan` and `runs.execution_graph`; it is null when the task has no run, and the task id never stands in for it. A cancelled task is `state: "failed"` with `error_code: "CANCELED"`.
 - Every schema is closed (`additionalProperties: false`). The OpenAPI component names equal the model names above.
 - The success and refusal envelopes are the served operation envelopes of `ARBORA-OPS-R025`.
 
