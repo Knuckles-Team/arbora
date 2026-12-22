@@ -57,6 +57,20 @@ class _Recorder:
         return 1000 + len(self.launched)
 
 
+def _ports_of_the_fixtures(fleet: Sequence[Sequence[str]], profile: Any) -> list[str]:
+    """The port of each fixture command, which serves its own profile on its own port."""
+    ports = [command[-1] for command in fleet]
+    assert len(set(ports)) == len(ports) and min(map(int, ports)) >= 1024
+    assert [list(command) for command in fleet] == [
+        [
+            sys.executable, "-m", "scion_sdk.fixtures.fleet",
+            "serve", entry.profile, "--port", port,
+        ]
+        for entry, port in zip(profile.entries, ports, strict=True)
+    ]  # fmt: skip
+    return ports
+
+
 @pytest.mark.spec("ARBORA-DEPLOY-R019.8")
 def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_seams(
     tmp_path: Path, engine: CompositionEngine
@@ -80,16 +94,14 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
     # One fixture connector per profile, each on its own loopback port, then the serving process.
     fleet, serving = launcher.launched[:-1], launcher.launched[-1]
     assert len(fleet) == len(profile.entries) == 35
-    for command, entry in zip(fleet, profile.entries, strict=True):
-        assert command == [
-            sys.executable, "-m", "scion_sdk.fixtures.fleet",
-            "serve", entry.profile, "--port", str(entry.port),
-        ]  # fmt: skip
+    ports = _ports_of_the_fixtures(fleet, profile)
     assert serving[-6:-2] == ["--transport", "streamable-http", "--host", "127.0.0.1"]
     # The MCP config the onboarding reads lists exactly the fixture connectors, on loopback.
     config = json.loads((root / "config" / "mcp_config.json").read_text())["mcpServers"]
     assert set(config) == profile.connectors
-    assert all(spec["url"].startswith("http://127.0.0.1:") for spec in config.values())
+    assert [spec["url"] for spec in config.values()] == [
+        f"http://127.0.0.1:{port}/mcp" for port in ports
+    ]
     # Provisioning, then the onboarding through the production operation, sandbox profile only.
     assert [c[3] for c in ran] == ["provision-semantic-content", "onboard-fleet"]
     assert ran[1][-1] == "--sandbox"
@@ -112,7 +124,7 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
             id="not-fixture-mode",
         ),
         pytest.param(
-            {"listening": lambda port: port != 39102},
+            {"listening": lambda port: False},
             "(down)",
             id="connector-down",
         ),
@@ -310,6 +322,25 @@ def test_the_proof_waits_out_a_warming_catalog_before_it_reads_the_census(
         probes=healthy_probes(catalog_tools=warming_then_ready, timeout_s=5.0),
     )
     assert calls == 3
+    assert len(summary["fleet"]) == 35
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+def test_the_proof_waits_until_the_census_holds_the_whole_fleet(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    """A catalog read during the onboarding holds a part of the fleet; the proof waits for the rest."""
+    counts = {f"fixture-{role['key']}": 1 for role in city_manifest()["roles"]}
+    answers = [dict(list(counts.items())[:9]), counts]
+
+    summary = sandbox.up(
+        _args(tmp_path / "sandbox"),
+        engine,
+        hold=False,
+        launcher=_Recorder(),
+        probes=healthy_probes(catalog_tools=lambda url: answers.pop(0), timeout_s=5.0),
+    )
+    assert not answers
     assert len(summary["fleet"]) == 35
 
 

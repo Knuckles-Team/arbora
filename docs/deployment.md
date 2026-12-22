@@ -122,8 +122,8 @@ and deletes the store.
 
 `up` then starts the fixture fleet: one connector for each role of the city
 coverage manifest (`mapping/coverage.json` of the arbora-city package), each on
-its own loopback port from `arbora/deployment/sandbox_fleet.json`, served from
-the bundled fixture profile of the connector SDK with no credential. It starts
+a free loopback port chosen at start, served from the bundled fixture profile of
+the connector SDK with no credential. It starts
 them before the serving process, so the MCP config in the sandbox configuration
 directory lists exactly them. After the serving process listens, `up` provisions
 Arbora content, runs `arbora-production-ops onboard-fleet --sandbox`, and proves
@@ -136,7 +136,14 @@ Last, `up` fetches `/apps/city` from the web UI co-service and requires a succes
 status and the city page shell. The demo flag of the city route is never set and
 is removed from the environment of every process the sandbox starts, so the city
 reads live data. Any other answer refuses with `SANDBOX_CITY_ROUTE_UNAVAILABLE`,
-naming the status. The summary then prints the city address and the sandbox
+naming the status.
+
+To try a connector SDK release that is not published yet, serve its wheel from a
+package index on this machine and name it: `arbora-sandbox up --release-index
+http://127.0.0.1:<port>/pypi`. The sandbox still records and verifies the release. The
+address must be http on loopback; a deployment always reads the public index.
+
+The summary then prints the city address and the sandbox
 health (`mode: sandbox`, `fleet.fixture_only: true`) that the evaluation harness
 reads before it runs a task.
 
