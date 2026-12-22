@@ -633,6 +633,46 @@ def test_two_running_loops_each_drive_their_own_engine_client(
     assert sum(len(engine.sent) for engine in connected) == 3
 
 
+def _refused_task_list(served: Any, code: str) -> tuple[Any, list[dict[str, Any]]]:
+    """The answer to a task list that the engine refuses with ``code``, and its calls."""
+    from medulla import EngineResponseError
+
+    app, client = served
+    calls: list[dict[str, Any]] = []
+
+    def refused(**request: Any) -> Any:
+        calls.append(request)
+        raise EngineResponseError(code, "graph 'tenant__acme' names a tenant")
+
+    client.work_items.list = refused
+    return _call(app, "agents.tasks.list", {"limit": 50}), calls
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.13")
+def test_a_graph_that_is_still_opening_is_answered_as_try_again(served: Any) -> None:
+    response, calls = _refused_task_list(served, "PARTIAL_MATERIALIZATION")
+
+    assert response.status_code == 503, response.text
+    assert response.headers["Retry-After"] == "1"
+    error = response.json()["error"]
+    assert (error["code"], error["retryable"]) == ("PARTIAL_MATERIALIZATION", True)
+    assert error["message"] == "The graph is still opening, try again"
+    assert "tenant__acme" not in response.text
+    # The engine client repeats within its own limit; arbora adds no second loop.
+    assert len(calls) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.13")
+def test_an_unreadable_graph_is_not_offered_for_a_repeat(served: Any) -> None:
+    response, _calls = _refused_task_list(served, "GRAPH_UNREADABLE")
+
+    assert response.status_code == 500, response.text
+    assert "Retry-After" not in response.headers
+    error = response.json()["error"]
+    assert (error["code"], error["retryable"]) == ("GRAPH_UNREADABLE", False)
+    assert "trying again does not help" in error["message"]
+
+
 @pytest.mark.spec("ARBORA-OPS-R009.11")
 def test_a_served_task_list_denied_by_the_engine_answers_access_denied_not_internal(
     served: Any,

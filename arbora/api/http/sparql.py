@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse, Response
 from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 
 from .auth import HTTPAuthenticationError
+from .refusal_headers import refusal_headers
 from .routes import MAX_BODY_BYTES, _surface_for, caller_session_scope
 
 QUERY_OP = "query.sparql"
@@ -306,7 +307,7 @@ def _refusal(outcome: Any, *, op: str, digest: str, request_id: str) -> Response
     status, envelope = to_envelope(
         outcome, op=op, request_id=request_id or token_hex(12), registry_digest=digest
     )
-    headers = {"Cache-Control": "no-store"}
+    headers = refusal_headers(status, envelope)
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
     return JSONResponse(envelope, status_code=status, headers=headers)

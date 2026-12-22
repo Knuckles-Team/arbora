@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 
 from .auth import HTTPAuthenticationError
+from .refusal_headers import refusal_headers
 from .routes import MAX_BODY_BYTES, _surface_for, caller_session_scope
 
 REFS_OP = "source.git.refs"
@@ -161,7 +162,7 @@ def mount_git_bridge(
             request_id=request_id or token_hex(12),
             registry_digest=digest,
         )
-        headers = {"Cache-Control": "no-store"}
+        headers = refusal_headers(status, envelope)
         if status == 401:
             headers["WWW-Authenticate"] = "Bearer"
         return JSONResponse(envelope, status_code=status, headers=headers)

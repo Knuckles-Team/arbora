@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from arbora.api.errors import to_envelope
 
 from .auth import HTTPAuthenticationError
+from .refusal_headers import refusal_headers
 from .routes import _surface_for, caller_session_scope
 
 #: The top-level directory listing is admitted before any frame is sent.
@@ -47,7 +48,7 @@ def _error(code: str, *, digest: str, request_id: str) -> JSONResponse:
         request_id=request_id or token_hex(12),
         registry_digest=digest,
     )
-    headers = {"Cache-Control": "no-store"}
+    headers = refusal_headers(status, envelope)
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
     return JSONResponse(envelope, status_code=status, headers=headers)
@@ -61,7 +62,7 @@ def _refusal_response(outcome: Any, *, digest: str, request_id: str) -> JSONResp
         request_id=request_id or token_hex(12),
         registry_digest=digest,
     )
-    headers = {"Cache-Control": "no-store"}
+    headers = refusal_headers(status, envelope)
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
     return JSONResponse(envelope, status_code=status, headers=headers)
