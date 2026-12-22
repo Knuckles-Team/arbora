@@ -29,7 +29,7 @@ services:
       - "8000"
     restart: unless-stopped
     # Arbora drains first (90 seconds at most), then the engine closes its store.
-    stop_grace_period: 990s
+    stop_grace_period: 1890s
     environment:
       APP_PROFILE: ${ARBORA_APP_PROFILE:-dev}
       DEPLOYMENT_PROFILE: ${ARBORA_DEPLOYMENT_PROFILE:-tiny}
