@@ -76,7 +76,7 @@ def _engine_process() -> Iterator[dict[str, Any]]:
             {
                 PROCESS_SUBJECT: {
                     "key": signer_key,
-                    "allowed_roles": [],
+                    "allowed_roles": [f"tenant:{TENANT}"],
                     "may_grant_system": True,
                 }
             }
@@ -115,6 +115,7 @@ def _engine_process() -> Iterator[dict[str, Any]]:
             yield {
                 "socket_path": str(socket_path),
                 "secret": secret,
+                "signer_key": signer_key,
                 "restart_engine": restart,
                 "logs": lambda: (root / "eg.log").read_text(errors="replace")[-4000:],
             }

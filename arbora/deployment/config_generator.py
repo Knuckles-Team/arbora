@@ -354,6 +354,11 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "kv:write",
     "kv:shared:read",
     "kv:shared:write",
+    # Governance records and the check of an approval (ARBORA-OPS-R918.15): the
+    # records, the engine's directory and the record kinds the engine protects.
+    "node:write",
+    "identity:read",
+    "observe:read",
 )
 
 

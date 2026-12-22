@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
+
+### Changed
+
+- The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
+
+### Fixed
+
+- Records that arbora writes as its process identity are sent with the scope the engine asks for.
+
 ## [0.1.12] - 2026-12-10
 
 ### Added
