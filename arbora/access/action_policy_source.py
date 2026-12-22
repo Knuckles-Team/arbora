@@ -100,6 +100,16 @@ def _validate_rule(raw: Any) -> None:
     tier = raw.get("tier") or TIER_APPROVAL
     if not isinstance(tier, str) or tier not in _TIERS:
         raise RuntimeError("Unknown configured policy tier")
+    _validate_end(raw)
+
+
+def _validate_end(raw: dict[str, Any]) -> None:
+    from arbora.access.action_policy import rule_end
+
+    try:
+        rule_end(raw.get("until"))
+    except ValueError as exc:
+        raise RuntimeError("Unreadable end of a configured policy rule") from exc
 
 
 def _validated_document(path: Path | None) -> dict[str, Any]:

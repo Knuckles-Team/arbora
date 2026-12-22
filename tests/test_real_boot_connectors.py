@@ -16,6 +16,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -53,6 +54,8 @@ CONNECTORS = (
     Connector("dockerhub-api", "dockerhub-mcp", "DOCKERHUB_URL"),
 )
 NAMES = {connector.distribution for connector in CONNECTORS}
+#: Connector imports in one hour while a rollout runs.
+GROUP = 20
 #: A read that the connector answers itself, with no remote system.
 READ = ("blender-connector", "registry_list_namespaces")
 EXTERNAL = "tiny-external"
@@ -157,17 +160,22 @@ def _merge(path: Path, key: str, entries: dict[str, Any]) -> None:
     path.write_text(json.dumps(document))
 
 
+def _import_rule(target: str, until: datetime) -> dict[str, Any]:
+    """The rule of a rollout: groups of 20 in an hour, until the end of the window."""
+    return {
+        "kind": "connector_pack_import",
+        "target": target,
+        "tier": "auto_notify",
+        "blast_radius": {"max_targets": GROUP, "window_s": 3600},
+        "until": until.isoformat(),
+    }
+
+
 def _admit_imports(path: Path) -> None:
     """The operator admits each connector by its name; no rule names every target."""
     policy = json.loads(path.read_text())
     policy["rules"] = [
-        {
-            "kind": "connector_pack_import",
-            "target": name,
-            "tier": "auto_notify",
-            # The policy admits three targets in an hour, and the gate has more.
-            "blast_radius": {"max_targets": len(NAMES), "window_s": 3600},
-        }
+        _import_rule(name, datetime.now(UTC) + timedelta(hours=8))
         for name in sorted(NAMES)
     ] + policy["rules"]
     path.write_text(json.dumps(policy))
@@ -304,3 +312,46 @@ async def test_every_connector_stays_served_through_every_restart(
         await restart("start with an old manifest")
         fleet.manifest.write_text(_manifest(NAMES))
         await restart("start with the right manifest")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.10")
+def test_the_import_window_holds_the_next_group(
+    stack: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real ledger ends a group at 20 connectors, and the rule ends by itself."""
+    from arbora.access.action_policy import ActionPolicy, ActionRequest
+    from arbora.security.session import use_session
+
+    session, engine = real_boot._process_engine(stack, monkeypatch)
+    now = datetime.now(UTC)
+
+    def decide(until: datetime, count: int) -> list[Any]:
+        path = tmp_path / "policy.json"
+        cap = {"max_targets": 3, "window_s": 3600}
+        defaults = {"tier": "approval_required", "blast_radius": cap}
+        rules = [_import_rule("window-*", until)]
+        path.write_text(json.dumps({"defaults": defaults, "rules": rules}))
+        policy = ActionPolicy(engine=engine, policy_path=path)
+        with use_session(session):
+            return [
+                policy.decide(
+                    ActionRequest(
+                        kind="connector_pack_import",
+                        target=f"window-{number}",
+                        params={"tenant_id": real_boot.TENANT},
+                        source="arbora",
+                        reason="the window of a rollout",
+                        actor_id=real_boot.PROCESS_SUBJECT,
+                    )
+                )
+                for number in range(count)
+            ]
+
+    decisions = decide(now + timedelta(hours=1), GROUP + 1)
+    kinds = [found.decision for found in decisions]
+    first_held = kinds.index("queue_approval")
+    # The connectors of this stack already spent a part of the same group.
+    assert GROUP - len(NAMES) - 2 <= first_held <= GROUP, decisions
+    assert "blast-radius cap (20 targets" in decisions[first_held].reason
+    assert set(kinds[first_held:]) == {"queue_approval"}
+    assert decide(now, 1)[0].tier == "approval_required"

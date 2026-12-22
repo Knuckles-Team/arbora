@@ -1889,32 +1889,18 @@ async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
         await client.close()
 
 
-@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
-def test_a_held_pack_import_queues_an_approval_lease(
+def _process_engine(
     stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A held connector-pack import waits for approval; it does not fail.
-
-    The installed engine refuses a generic ``ActionApproval`` node write
-    (native record authority), so the action policy must file the approval as
-    an ``action.approval`` control lease under the process identity, and the
-    approvals listing reads it back as pending.
-    """
+) -> tuple[Any, Any]:
+    """The verified session of the serving process and its client of the real engine."""
     from medulla import MedullaClient
 
-    from arbora.access.action_policy import (
-        DECISION_QUEUE,
-        ActionPolicy,
-        ActionRequest,
-    )
-    from arbora.access.approval_leases import pending_approvals
     from arbora.epistemic import ConnectClient, EpistemicClientPool
     from arbora.mcp_server.served_engine import ServedEngine
     from arbora.security.request_identity import (
         actor_from_bearer_token,
         mint_graph_session,
     )
-    from arbora.security.session import use_session
 
     monkeypatch.setenv("AUTH_JWT_JWKS_URI", str(stack["issuer_jwks_uri"]))
     monkeypatch.setenv("AUTH_JWT_ISSUER", str(ISSUER))
@@ -1934,6 +1920,29 @@ def test_a_held_pack_import_queues_an_approval_lease(
             auth_secret=stack["secret"],
         )
     )
+    return session, engine
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
+def test_a_held_pack_import_queues_an_approval_lease(
+    stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held connector-pack import waits for approval; it does not fail.
+
+    The installed engine refuses a generic ``ActionApproval`` node write
+    (native record authority), so the action policy must file the approval as
+    an ``action.approval`` control lease under the process identity, and the
+    approvals listing reads it back as pending.
+    """
+    from arbora.access.action_policy import (
+        DECISION_QUEUE,
+        ActionPolicy,
+        ActionRequest,
+    )
+    from arbora.access.approval_leases import pending_approvals
+    from arbora.security.session import use_session
+
+    session, engine = _process_engine(stack, monkeypatch)
     # Not in the shipped default's unattended list: the import is held.
     request = ActionRequest(
         kind="connector_pack_import",
