@@ -20,6 +20,8 @@ from arbora.fleet.configured_fleet import (
 from arbora.fleet.multiplexer import MCPMultiplexer
 from arbora.fleet.server_class import ServerClass, policy_for
 from arbora.fleet.server_registry import (
+    EVENT_LABEL,
+    REGISTRATION_LABEL,
     RegistryRefused,
     ServerRegistration,
     ServerRegistry,
@@ -592,6 +594,38 @@ def test_a_failure_during_a_write_is_not_forgotten(tmp_path) -> None:
     registry.remember_packs()
     assert view.failed("one") == "RELEASE_DIGEST_MISMATCH"
     assert not policy_for("one").callable
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.38")
+def test_the_first_records_of_a_fleet_share_their_requests(tmp_path) -> None:
+    engine = FakeEngine()
+    view = _view(tmp_path, one=INSIDE, two=INSIDE, three=INSIDE)
+    registry = _registry(engine, view)
+    registry.load()
+    for name in ("one", "two", "three"):
+        release_proof.keep_proof(name, "evidence")
+    requests: list[tuple[str, int]] = []
+
+    def create_nodes(label: str, rows: Any) -> list[bool]:
+        requests.append((label, len(rows)))
+        return [
+            node_id not in engine.nodes and engine.create_node(node_id, label, row)
+            for node_id, row in rows
+        ]
+
+    engine.create_nodes = create_nodes  # type: ignore[attr-defined]
+    view.pack_effects = {"one": {"read": "read"}, "two": {"read": "write"}}
+    registry.remember_packs()
+    assert requests == [(REGISTRATION_LABEL, 2), (EVENT_LABEL, 2)]
+    # One record exists now, and one does not; an unchanged fleet asks for nothing.
+    view.pack_effects = {"one": {"read": "write"}, "three": {}}
+    registry.remember_packs()
+    registry.remember_packs()
+    assert len(requests) == 4
+    again = _view(tmp_path, one=INSIDE, two=INSIDE, three=INSIDE)
+    _registry(engine, again).load()
+    known = {"one": {"read": "write"}, "two": {"read": "write"}, "three": {}}
+    assert release_proof.recorded_effects() == known
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")

@@ -67,6 +67,12 @@ def create_record(
     raise RuntimeError("no engine atomic create operation is bound")
 
 
+def _one_by_one(
+    engine: Any, label: str, rows: Sequence[tuple[str, Mapping[str, Any]]]
+) -> list[bool]:
+    return [create_record(engine, node_id, label, props) for node_id, props in rows]
+
+
 def create_records(
     engine: Any, label: str, rows: Sequence[tuple[str, Mapping[str, Any]]]
 ) -> list[bool]:
@@ -74,7 +80,9 @@ def create_records(
 
     Returns for each row whether this call created it.
     """
+    if not rows:
+        return []
     together = getattr(engine, "create_nodes", None)
     if callable(together):
         return list(together(label, rows))
-    return [create_record(engine, node_id, label, props) for node_id, props in rows]
+    return _one_by_one(engine, label, rows)

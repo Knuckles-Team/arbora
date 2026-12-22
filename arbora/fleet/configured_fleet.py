@@ -30,6 +30,7 @@ from arbora.fleet.mcp_catalog import parse_mcp_servers
 from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
+    EVENT_LABEL,
     REGISTRATION_LABEL,
     Desired,
     RegistryRefused,
@@ -41,7 +42,7 @@ from arbora.fleet.server_registry import (
     _node_id,
     registry_view,
 )
-from arbora.unique_records import create_record
+from arbora.unique_records import create_record, create_records
 
 __all__ = [
     "ConfiguredRegistry",
@@ -51,6 +52,9 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+#: What the history says when arbora records the effects of a pack.
+PACK_EFFECTS = "pack-effects"
 
 #: Name endings that no public address has.
 _INSIDE = (
@@ -467,15 +471,54 @@ class ConfiguredRegistry(ServerRegistry):
 
         A start reads the records before it contacts a server, and the engine catalog
         much later. A stricter effect of the pack counts from the first call.
+        The first records of a fleet are written together (ARBORA-FLEET-R101.38).
         """
+        for current, effects in self._first_records(list(self._lacking())):
+            self._remember(current, PACK_EFFECTS, effects=effects, has_pack=True)
+
+    def _lacking(self) -> Iterator[tuple[ServerRegistration, dict[str, str]]]:
+        """The proven connectors whose record lacks the effects of their pack."""
         for name, effects in self._view.pack_effects.items():
             current = self._view.get(name)
             if current is None or not self._view.proven_evidence(name):
                 continue
             if _lacks_effects(current, effects):
-                self._remember(
-                    current, "pack-effects", effects=dict(effects), has_pack=True
-                )
+                yield current, dict(effects)
+
+    def _first_records(
+        self, due: list[tuple[ServerRegistration, dict[str, str]]]
+    ) -> list[tuple[ServerRegistration, dict[str, str]]]:
+        """Create the records that the engine lacks; return what is left to change."""
+        first = [
+            current.model_copy(
+                update={
+                    "effects": effects,
+                    "has_pack": True,
+                    "revision": current.revision + 1,
+                }
+            )
+            for current, effects in due
+        ]
+        rows = [(_node_id(s.name), self._props(s, PACK_EFFECTS)) for s in first]
+        try:
+            created = create_records(self._engine, REGISTRATION_LABEL, rows)
+        except Exception:  # then each record is written on its own
+            logger.warning("the first records are not written together", exc_info=True)
+            return due
+        new = [seen for seen, done in zip(first, created, strict=True) if done]
+        for seen in new:
+            self._view.put_seen(seen)
+        self._events(PACK_EFFECTS, new, PACK_EFFECTS)
+        return [item for item, done in zip(due, created, strict=True) if not done]
+
+    def _events(
+        self, action: str, registrations: list[ServerRegistration], actor: str
+    ) -> None:
+        rows = [self._event_row(action, seen, actor) for seen in registrations]
+        try:
+            create_records(self._engine, EVENT_LABEL, rows)
+        except Exception:  # the records themselves are written
+            logger.warning("%s has no history entries", action, exc_info=True)
 
     def _remember(
         self, current: ServerRegistration, action: str, **update: Any

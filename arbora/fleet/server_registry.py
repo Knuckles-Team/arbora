@@ -583,10 +583,14 @@ class ServerRegistry:
         return registration
 
     def _event(self, action: str, registration: ServerRegistration, actor: str) -> None:
-        create_record(
-            self._engine,
+        node_id, row = self._event_row(action, registration, actor)
+        create_record(self._engine, node_id, EVENT_LABEL, row)
+
+    def _event_row(
+        self, action: str, registration: ServerRegistration, actor: str
+    ) -> tuple[str, dict[str, Any]]:
+        return (
             f"fleet-server-event:{registration.name}:{registration.revision}:{action}",
-            EVENT_LABEL,
             {
                 "server": registration.name,
                 "action": action,
