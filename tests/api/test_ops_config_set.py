@@ -80,13 +80,15 @@ async def test_set_applies_one_setting_and_maps_refusals() -> None:
         "settings": {"port": 1},
         "restart_required": True,
     }
-    for params, code in (
-        ({"key": "nope", "value": 1}, "UNKNOWN_SETTING"),
-        ({"key": "a", "value": "bad"}, "INVALID_VALUE"),
+    for params, field in (
+        ({"key": "nope", "value": 1}, "key"),
+        ({"key": "a", "value": "bad"}, "value"),
     ):
         with pytest.raises(OperationRefused) as refused:
             await ops_admin.handle_ops_config_set(_context(store), params, op)
-        assert refused.value.code == code
+        assert refused.value.code == "INVALID_ARGUMENT"
+        assert refused.value.details["field"] == field
+        assert refused.value.details["reason"]
     with pytest.raises(ValueError, match="Idempotency-Key"):
         await ops_admin.handle_ops_config_set(
             _context(store, key=None), {"key": "a", "value": 1}, op

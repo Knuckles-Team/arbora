@@ -3,7 +3,7 @@
 Implements the admin slice of ``ARBORA-OPS-R024``: ``ops.doctor``,
 ``ops.config``, ``ops.tenants``, ``ops.backup``, and ``ops.restore`` over
 the hosted operational-admin store, bound by the caller's own authority and
-scoped to the caller's own tenant, through one typed port, matching the
+named for the caller's own tenant, through one typed port, matching the
 port convention in :mod:`arbora.api.ops.ingest`. An uncomposed
 store fails closed with a typed ``UNAVAILABLE`` refusal rather than
 fabricating a result. Graph/query/search/ontology administration is out of
@@ -147,7 +147,8 @@ class OpsAdminStore(Protocol):
 
 
 class ConfigRefused(Exception):
-    """The store refused a setting: ``UNKNOWN_SETTING`` or ``INVALID_VALUE``."""
+    """The store refused a setting: ``UNKNOWN_SETTING``, ``INVALID_VALUE`` or
+    ``NOT_CHANGEABLE``."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -191,7 +192,7 @@ def _with_ranking_check(
 async def handle_ops_doctor(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Return one diagnostic report scoped to the caller's own tenant."""
+    """Return one diagnostic report of this installation."""
     store = _bound_store(context)
     report = await store.doctor(tenant=context.caller.tenant)
     value = report.model_dump(mode="json")
@@ -211,7 +212,7 @@ async def handle_ops_doctor(
 async def handle_ops_config(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Return the effective operational config scoped to the caller's own tenant."""
+    """Return the effective operational config of this installation."""
     store = _bound_store(context)
     view = params.get("view", "values")
     if view == "values":
@@ -221,6 +222,19 @@ async def handle_ops_config(
     if view == "secret_status":
         return {"value": {"secrets": secret_status(answer.get("secrets"))}}
     return {"value": answer}
+
+
+_REFUSED_SETTINGS = MappingProxyType(
+    {
+        "UNKNOWN_SETTING": ("key", "there is no setting with this name"),
+        "INVALID_VALUE": ("value", "the setting does not take this value"),
+        "NOT_CHANGEABLE": (
+            "key",
+            "this setting changes only on the host, in the configuration file or the "
+            "environment",
+        ),
+    }
+)
 
 
 async def handle_ops_config_set(
@@ -240,7 +254,10 @@ async def handle_ops_config_set(
             idempotency_key=context.idempotency_key,
         )
     except ConfigRefused as refused:
-        raise OperationRefused(refused.code) from refused
+        field, reason = _REFUSED_SETTINGS[refused.code]
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"field": field, "reason": reason}
+        ) from refused
     return {"value": change.model_dump(mode="json")}
 
 
@@ -531,7 +548,7 @@ def operations() -> tuple[OpSpec, ...]:
     return (
         build_read_op(
             op_id="ops.doctor",
-            summary="Run operational diagnostics scoped to the caller's own tenant",
+            summary="Run operational diagnostics of this installation",
             examples=("run a diagnostic check on this tenant",),
             params=OpsDoctorParams,
             result=OpsDoctorResult,
@@ -540,7 +557,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_read_op(
             op_id="ops.config",
-            summary="Read the effective operational config for the caller's own tenant",
+            summary="Read the effective operational config of this installation, without secret values",
             examples=("show the current operational config",),
             params=OpsConfigParams,
             result=OpsConfigResult,
@@ -549,7 +566,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_write_op(
             op_id="ops.config.set",
-            summary="Change one operational setting for the caller's own tenant",
+            summary="Change one size, time or count of this installation",
             examples=("change an operational setting",),
             params=OpsConfigSetParams,
             result=OpsConfigSetResult,

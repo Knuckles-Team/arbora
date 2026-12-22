@@ -126,6 +126,50 @@ def _jsonable(value: Any) -> Any:
 # ──────────────────────────────────────────────────────────────────────────
 # Redaction — applied identically by get, describe and diff.
 # ──────────────────────────────────────────────────────────────────────────
+def _holds_free_content(env_key: str) -> bool:
+    """Whether the setting's type takes a structure of any content, or a command.
+
+    Headers, provider entries and connection lists carry credentials under a key that
+    does not say so, and a command line may carry one as an argument.
+    """
+    from arbora.core.settings import ArboraConfig
+
+    field_name = field_index().get(env_key.upper())
+    if field_name is None:
+        return False
+    annotation = ArboraConfig.model_fields[field_name].annotation
+    members = {annotation, *typing.get_args(annotation)}
+    return (
+        Any in members
+        or dict in {typing.get_origin(member) or member for member in members}
+        or env_key.upper().endswith("_COMMAND")
+    )
+
+
+def _redact_content(env_key: str, value: Any) -> tuple[Any, bool]:
+    entries = isinstance(value, list) and any(isinstance(v, dict | list) for v in value)
+    if not (
+        isinstance(value, dict)
+        or entries
+        or env_key.upper().endswith("_REF")
+        or _holds_free_content(env_key)
+    ):
+        return value, False
+    safe = _hidden_content(env_key, value)
+    return safe, safe != value
+
+
+def _hidden_content(env_key: str, value: Any) -> Any:
+    """The value of a setting with free content or a reference, without its content."""
+    if env_key.upper().endswith("_REF"):
+        return value if runtime_reference(value) else REDACTED
+    if isinstance(value, dict):
+        return {str(name): REDACTED for name in value}
+    if isinstance(value, bool | int | float) or not value:
+        return value
+    return REDACTED
+
+
 def redact(env_key: str, value: Any, *, secret: bool | None = None) -> tuple[Any, bool]:
     """``(safe_value, was_redacted)`` for one configuration value.
 
@@ -134,13 +178,16 @@ def redact(env_key: str, value: Any, *, secret: bool | None = None) -> tuple[Any
     pointing at?") and it discloses nothing. A sensitive key holding a literal
     is replaced wholesale. Non-string sensitive values (a list of endpoints, a
     dict of credentials) are always replaced: there is no safe partial view of
-    a structure whose key says it holds secrets.
+    a structure whose key says it holds secrets. A setting that takes any content
+    shows only its names, and a ``*_REF`` setting shows only a reference.
     """
     sensitive = (
         configuration_key_is_sensitive(env_key) if secret is None else bool(secret)
     )
-    if not sensitive or value is None:
-        return _jsonable(value), False
+    if value is None:
+        return None, False
+    if not sensitive:
+        return _redact_content(env_key, _jsonable(value))
     if runtime_reference(value):
         return value, False
     return REDACTED, True
@@ -149,7 +196,7 @@ def redact(env_key: str, value: Any, *, secret: bool | None = None) -> tuple[Any
 # ──────────────────────────────────────────────────────────────────────────
 # Actions.
 # ──────────────────────────────────────────────────────────────────────────
-def _resolve_key(key: str) -> tuple[str, str]:
+def resolve_key(key: str) -> tuple[str, str]:
     """``(ENV_ALIAS, field_name)``, accepting either form. Refuses unknowns."""
     text = str(key or "").strip()
     if not text:
@@ -218,7 +265,7 @@ def describe(
         }
 
     if key:
-        env_key, field_name = _resolve_key(key)
+        env_key, field_name = resolve_key(key)
         return {"action": "describe", "field": _one(env_key, field_name)}
 
     needle = str(contains or "").strip().lower()
@@ -234,7 +281,7 @@ def get(config: RuntimeConfig, key: str) -> dict[str, Any]:
     """The effective value of one field, redacted."""
     from arbora.deployment.config_generator import is_restart_required
 
-    env_key, field_name = _resolve_key(key)
+    env_key, field_name = resolve_key(key)
     value, was_redacted = redact(env_key, _effective(config, field_name))
     return {
         "action": "get",
@@ -428,24 +475,33 @@ def _gate(
     }
 
 
+_REFERENCE_ONLY = (
+    "sensitive settings cannot be persisted inline; store the value in the secret "
+    "store and set a reference-capable *_REF key to a vault:// / env:// / secret:// "
+    "reference"
+)
+
+
+def _refuse_inline_secret(env_key: str, parsed: Any) -> None:
+    """Refuse content where only a reference may stand."""
+    takes_reference = env_key.endswith("_REF")
+    if takes_reference and runtime_reference(parsed):
+        return
+    if not takes_reference and not configuration_key_is_sensitive(env_key):
+        return
+    raise ConfigAdminError("inline_secret_refused", _REFERENCE_ONLY)
+
+
 def checked_value(key: str, value: Any) -> tuple[str, str, Any]:
     """The key, its field and the value to save; an unknown key, an inline secret or a
     value of the wrong type is refused."""
-    env_key, field_name = _resolve_key(key)
+    env_key, field_name = resolve_key(key)
     parsed = _coerce_input(value)
 
     # A sensitive setting may only ever be given a REFERENCE, and only on a
     # field whose contract is to hold one. The governed graph_config surface
     # is the sole generic AgentConfig mutation authority.
-    if configuration_key_is_sensitive(env_key):
-        if not env_key.endswith("_REF") or not runtime_reference(parsed):
-            raise ConfigAdminError(
-                "inline_secret_refused",
-                "sensitive settings cannot be persisted inline; store the value "
-                "in the secret store and set a reference-capable *_REF key to a "
-                "vault:// / env:// / secret:// reference",
-            )
-
+    _refuse_inline_secret(env_key, parsed)
     return env_key, field_name, _validate_against_model(field_name, parsed)
 
 

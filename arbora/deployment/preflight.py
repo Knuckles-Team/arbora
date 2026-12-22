@@ -449,7 +449,9 @@ def run_preflight(
             results.append(fn())
         except Exception as exc:
             logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
-            results.append(_result(comp, "error", f"check raised: {exc}"))
+            results.append(
+                _result(comp, "error", f"check raised: {type(exc).__name__}")
+            )
 
     worst = max((_RANK[r["status"]] for r in results), default=0)
     overall = {0: "ready", 1: "warnings", 2: "blocked"}[worst]

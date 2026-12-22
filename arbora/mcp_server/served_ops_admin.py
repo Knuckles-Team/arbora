@@ -1,7 +1,8 @@
 """This host's checks, settings and rules behind their operations (ARBORA-OPS-R024.5).
 
 Both answer from what the process runs with. A secret value never leaves here: a
-sensitive setting reads ``"***"`` unless it holds a reference. The checks may block, so
+sensitive setting reads ``"***"`` unless it holds a reference, and a setting that takes
+any content shows its names only. The checks may block, so
 they run beside the event loop.
 """
 
@@ -21,6 +22,38 @@ from arbora.api.ops.policy import PolicyState
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.backing import agent_config_admin as admin
 from arbora.observability.state import HealthState
+
+#: The settings that ``ops.config.set`` may change: sizes, times and counts of ordinary
+#: work. What decides about sign-in, approvals, guards, limits per caller, commands,
+#: starting processes, origins, providers or the export of data changes on the host only.
+CHANGEABLE = frozenset(
+    {
+        "ARBORA_CONTRACT_RESOURCE_MAX_BYTES",
+        "ARBORA_ENGINE_READY_TIMEOUT",
+        "BOOKMARKS_MAX_EXPORT_ROWS",
+        "FLEET_PINNED_CAP",
+        "GATEWAY_METRICS",
+        "GIT_BRIDGE_MAX_PACK_BYTES",
+        "GRAPH_CHANGES_MAX_BATCH",
+        "KG_ENGINE_TOOL_POOL_SIZE",
+        "MCP_CATALOG_PROBE_TTL",
+        "MCP_CHILD_BREAKER_COOLDOWN",
+        "MCP_CHILD_BREAKER_THRESHOLD",
+        "MCP_CHILD_MAX_CONCURRENCY",
+        "MCP_CHILD_POOL_SIZE",
+        "MCP_CHILD_QUEUE_TIMEOUT",
+        "MCP_DYNAMIC_DISCOVERY_TIMEOUT",
+        "MCP_DYNAMIC_TOP_K",
+        "PRESENCE_SNAPSHOT_INTERVAL_S",
+        "RUNS_GRAPH_MAX_DEPTH",
+        "RUNS_GRAPH_MAX_EDGES",
+        "RUNS_GRAPH_MAX_NODES",
+        "SPARQL_MAX_RESULT_BYTES",
+        "TIMEOUT",
+        "VIEWPORT_MAX_BINS",
+        "VIEWPORT_MAX_BYTES",
+    }
+)
 
 #: A change with this key reads the configuration file again and changes nothing.
 RELOAD = "reload"
@@ -100,6 +133,7 @@ class HostOperations:
 
         if key == RELOAD:
             return {}, bool(admin.reload()["restart_required_fields"])
+        _refuse_host_only(admin.resolve_key(key)[0])
         env_key, _field, checked = admin.checked_value(key, value)
         self._config.save_item(env_key, checked)
         return {env_key: admin.redact(env_key, checked)[0]}, is_restart_required(
@@ -120,6 +154,12 @@ class HostOperations:
         return ConfigChange(tenant=tenant, settings=settings, restart_required=restart)
 
 
+def _refuse_host_only(env_key: str) -> None:
+    """Refuse a setting that changes only on the host."""
+    if env_key not in CHANGEABLE:
+        raise ConfigRefused("NOT_CHANGEABLE")
+
+
 class HostPolicy:
     """The rules this host applies to every tool call, for ``policy.read``."""
 
@@ -136,4 +176,4 @@ class HostPolicy:
         return PolicyState(tenant=tenant, rules=rules)
 
 
-__all__ = ["RELOAD", "HostOperations", "HostPolicy"]
+__all__ = ["CHANGEABLE", "RELOAD", "HostOperations", "HostPolicy"]
