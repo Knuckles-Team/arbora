@@ -826,3 +826,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Outcome: The test must copy a graph to a stand-in store, cut the copy in the middle, change one record there, compare, repair, and read a graph in as a source.
   - Refusal triggers: MIRROR_WRITE_INVALID.
   - Accept: `pytest tests/fleet/test_graph_mirror_copy.py::test_a_copy_is_compared_and_repaired -q`.
+
+- [ ] T9230 [US1] ARBORA-FLEET-R101.38 Name the address that `fleet.server.update` replaces.
+  - Files: `arbora/api/ops/fleet.py`, `arbora/fleet/server_registry.py`.
+  - Release: the release after the current one.
