@@ -165,7 +165,9 @@ def _free_port() -> int:
     return _free_ports(1)[0]
 
 
-def _build_fixture_wheels(root: Path) -> dict[str, Path]:
+def _build_fixture_wheels(
+    root: Path, fixtures: tuple[tuple[str, str, str], ...] = FIXTURES
+) -> dict[str, Path]:
     """One real wheel per fixture script: the module, its metadata and a RECORD.
 
     The RECORD carries every file's sha256, so the connector SDK computes one
@@ -177,7 +179,7 @@ def _build_fixture_wheels(root: Path) -> dict[str, Path]:
     directory = root / "wheels"
     directory.mkdir()
     wheels: dict[str, Path] = {}
-    for script, module, distribution in FIXTURES:
+    for script, module, distribution in fixtures:
         info = f"{module}-{FIXTURE_WHEEL_VERSION}.dist-info"
         commit = hashlib.sha256(
             f"{distribution}-{FIXTURE_WHEEL_VERSION}".encode()
@@ -1319,7 +1321,9 @@ def stack() -> Iterator[dict[str, Any]]:
         yield booted
 
 
-def _post_op(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
+def _post_op(
+    stack: dict[str, Any], op_id: str, params: dict[str, Any], timeout: float = 30
+) -> Any:
     import httpx
 
     with stack["diagnostics"].phase("http_operation"):
@@ -1327,7 +1331,7 @@ def _post_op(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
             f"{stack['base_url']}/api/v1/ops/{op_id}",
             json=params,
             headers={"Authorization": f"Bearer {stack['token']}"},
-            timeout=30,
+            timeout=timeout,
         )
     assert response.status_code == 200, (
         f"{op_id} answered {response.status_code}: {response.text}\n{stack['logs']()}"

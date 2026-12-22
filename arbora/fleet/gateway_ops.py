@@ -13,13 +13,16 @@ import re
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
+from arbora.fleet.release_proof import proven_evidence
+from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
 
 if TYPE_CHECKING:
@@ -134,6 +137,23 @@ def check_native_transport(server: str, tool: str) -> None:
         fence(server, tool, None, False)
 
 
+#: Names what changed since the running call was admitted; empty when nothing did.
+AdmissionCheck = Callable[[], Awaitable[str]]
+_ADMISSION: ContextVar[AdmissionCheck | None] = ContextVar(
+    "arbora_fleet_admission", default=None
+)
+
+
+async def changed_since_admission() -> str:
+    """What changed for the server of this call since it was admitted (R101.26).
+
+    The session of a slow server opens for seconds. The call goes on only when all that
+    its admission rested on is the same; changes of other servers do not matter.
+    """
+    check = _ADMISSION.get()
+    return await check() if check is not None else ""
+
+
 def _child_error_code(result: Any) -> str:
     """Read only a structured child code; never infer one from free text."""
 
@@ -234,9 +254,48 @@ class AdmittedTool:
     #: An external tool whose call needs a person's approval each time: its
     #: approved effect is not read and the operator did not list it as unattended.
     attended_only: bool = False
+    #: The server the call was admitted for: its address, whether it is switched on,
+    #: and the proven release. Empty for a server outside the registry.
+    connection: tuple[Any, ...] = ()
+
+
+#: What a changed field of an admitted tool means to the caller.
+_CHANGED: Mapping[str, str] = MappingProxyType(
+    {
+        "annotations": "the declared effect",
+        "effect_override": "the declared effect",
+        "required_scopes": "the required scopes",
+        "attended_only": "the approval rule",
+        "connection": "the server, its address or its proven release",
+    }
+)
+
+
+def _what_changed(admitted: AdmittedTool, now: AdmittedTool | None) -> str:
+    if now is None:
+        return "the tool is held or no longer served"
+    names = (field.name for field in fields(AdmittedTool))
+    changed = [n for n in names if getattr(admitted, n) != getattr(now, n)]
+    return ", ".join(
+        dict.fromkeys(_CHANGED.get(n, "the credential rule") for n in changed)
+    )
+
+
+def _connection(server: str) -> tuple[Any, ...]:
+    """The facts of the registry and the release proof that a call rests on."""
+    policy = policy_for(server)
+    if policy.registration is None:
+        return ()
+    return (
+        policy.server_class,
+        policy.callable,
+        policy.registration.endpoint_fields(),
+        proven_evidence(server),
+    )
 
 
 ToolFor = Callable[[str, str, Any], Awaitable[AdmittedTool]]
+CurrentTool = Callable[[str, str], Awaitable[AdmittedTool | None]]
 PolicyCheck = Callable[[str, str, Any], Awaitable[bool]]
 
 
@@ -312,29 +371,48 @@ def tool_for_multiplexer_ops(ops: Any) -> ToolFor:
     """
 
     async def tool_for(server: str, tool: str, caller: Any) -> AdmittedTool:
+        connection = _connection(server)  # read first: a change after it is seen
         item = await ops.admitted_tool(caller, server, tool)
-        _require_admitted_target(item, server, tool)
-        scopes = getattr(item, "required_scopes", None)
-        mode = getattr(item, "credential_mode", None)
-        if not isinstance(scopes, frozenset) or mode not in {"delegated", "service"}:
-            raise RuntimeError("fleet tool authority metadata is incomplete")
-        executor_scopes: frozenset[str] = getattr(item, "executor_scopes", frozenset())
-        subject_id = getattr(item, "subject_id", None)
-        _require_service_authority(mode, executor_scopes, subject_id)
-        return AdmittedTool(
-            annotations=getattr(item, "annotations", None),
-            effect_override=getattr(item, "effect_override", None),
-            required_scopes=scopes,
-            credential_mode=mode,
-            executor_scopes=executor_scopes,
-            # Catalog component identity also exists for delegated children;
-            # it is not a service-executor subject grant.
-            subject_id=subject_id if mode == "service" else None,
-            confirm_argument=_declares_confirm(getattr(item, "schema", None)),
-            attended_only=_attended_only(item),
-        )
+        return _described(item, server, tool, connection)
 
     return tool_for
+
+
+def current_tool_for_ops(ops: Any) -> CurrentTool:
+    """Read the tool as the kept catalog holds it now, without asking its server."""
+
+    async def current(server: str, tool: str) -> AdmittedTool | None:
+        connection = _connection(server)
+        item = await ops.current_tool(server, tool)
+        return None if item is None else _described(item, server, tool, connection)
+
+    return current
+
+
+def _described(
+    item: Any, server: str, tool: str, connection: tuple[Any, ...]
+) -> AdmittedTool:
+    _require_admitted_target(item, server, tool)
+    scopes = getattr(item, "required_scopes", None)
+    mode = getattr(item, "credential_mode", None)
+    if not isinstance(scopes, frozenset) or mode not in {"delegated", "service"}:
+        raise RuntimeError("fleet tool authority metadata is incomplete")
+    executor_scopes: frozenset[str] = getattr(item, "executor_scopes", frozenset())
+    subject_id = getattr(item, "subject_id", None)
+    _require_service_authority(mode, executor_scopes, subject_id)
+    return AdmittedTool(
+        annotations=getattr(item, "annotations", None),
+        effect_override=getattr(item, "effect_override", None),
+        required_scopes=scopes,
+        credential_mode=mode,
+        executor_scopes=executor_scopes,
+        # Catalog component identity also exists for delegated children;
+        # it is not a service-executor subject grant.
+        subject_id=subject_id if mode == "service" else None,
+        confirm_argument=_declares_confirm(getattr(item, "schema", None)),
+        attended_only=_attended_only(item),
+        connection=connection,
+    )
 
 
 def _attended_only(item: Any) -> bool:
@@ -574,7 +652,9 @@ class FleetGateway:
         catalog_ops: Any | None = None,
         service_call: ServiceCall | None = None,
         surface_mux: Any | None = None,
+        current_tool: CurrentTool | None = None,
     ) -> None:
+        self._current_tool = current_tool
         self._confirming_tools = confirming_tools
         self._surface_mux = surface_mux
         self._tool_for = tool_for
@@ -771,6 +851,28 @@ class FleetGateway:
             raise PermissionError("fleet call denied by policy")
         return descriptor
 
+    async def _send(
+        self,
+        send: DelegatedCall,
+        admitted: AdmittedTool,
+        server: str,
+        tool: str,
+        *args: Any,
+        **options: Any,
+    ) -> Any:
+        """Send one admitted call; the transport checks the admission before dispatch."""
+
+        async def check() -> str:
+            if self._current_tool is None:
+                return ""
+            return _what_changed(admitted, await self._current_tool(server, tool))
+
+        token = _ADMISSION.set(check)
+        try:
+            return await send(server, tool, *args, **options)
+        finally:
+            _ADMISSION.reset(token)
+
     async def call(
         self,
         caller: Any,
@@ -818,7 +920,9 @@ class FleetGateway:
             )
             commit_native_dispatch(server, tool, caller)
             return self._confirming_tools.refuse_cancelled(
-                await self._service_call(
+                await self._send(
+                    self._service_call,
+                    descriptor,
                     server,
                     tool,
                     arguments,
@@ -834,8 +938,14 @@ class FleetGateway:
             raise PermissionError("delegated child cannot use service identity")
         commit_native_dispatch(server, tool, caller)
         return self._confirming_tools.refuse_cancelled(
-            await self._delegated_call(
-                server, tool, arguments, caller, **approval_kwargs(approval_ref)
+            await self._send(
+                self._delegated_call,
+                descriptor,
+                server,
+                tool,
+                arguments,
+                caller,
+                **approval_kwargs(approval_ref),
             ),
             server,
             tool,
@@ -859,6 +969,7 @@ def compose_fleet_gateway(
         raise ValueError("fleet gateway authorities are required")
     return FleetGateway(
         tool_for=tool_for_multiplexer_ops(ops),
+        current_tool=current_tool_for_ops(ops),
         policy_check=policy_check,
         delegated_call=oauth_delegated_call_for_mux(mux),
         confirming_tools=mux.fleet.confirming_tools,

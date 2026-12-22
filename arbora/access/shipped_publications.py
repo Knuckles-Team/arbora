@@ -10,7 +10,9 @@ another digest and keeps the approval hold.
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from types import MappingProxyType
 from typing import Any
 
@@ -41,16 +43,37 @@ _configured: Callable[[Any], bool] = _none_configured
 def bind_configured_servers(check: Callable[[Any], bool]) -> None:
     """Set how a server that the deployment's fleet file names is told.
 
-    The deployment named it, so its pack import asks nobody and spends no budget
-    (ARBORA-FLEET-R101.22). An approval is for a server that somebody added later.
+    The deployment named it, so the import of its proven pack asks nobody and spends no
+    budget (ARBORA-FLEET-R101.22). An approval is for a server that somebody added later.
     """
     global _configured
     _configured = check
 
 
+#: The server whose release the running onboarding pass has proven.
+_proven: ContextVar[str] = ContextVar("proven_import", default="")
+
+
+@contextmanager
+def proven_import(server: str) -> Iterator[None]:
+    """Mark the import of the pack whose release this pass has proven."""
+    token = _proven.set(server)
+    try:
+        yield
+    finally:
+        _proven.reset(token)
+
+
 def is_configured_import(kind: Any, target: Any) -> bool:
-    """Whether this is the pack import of a server that the deployment names."""
-    return kind == PACK_IMPORT_KIND and _configured(target)
+    """Whether this imports the proven pack of a server that the deployment names.
+
+    The name alone allows nothing: a pack decides scopes, identity and effects.
+    """
+    return kind == PACK_IMPORT_KIND and _imports_proven(target)
+
+
+def _imports_proven(target: Any) -> bool:
+    return bool(target) and _proven.get() == target and _configured(target)
 
 
 def shipped_rule_fields() -> dict[str, Any]:

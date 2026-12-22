@@ -276,6 +276,10 @@ class MultiplexerOps(PinOperations):
         await self._record_loaded_tools(caller, [item])
         return item
 
+    async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
+        """The tool in the kept catalog; its server is not asked again."""
+        return await self._tool_item(server, tool)
+
     async def tool_status(self, caller: Any, server: str, tool: str) -> dict[str, str]:
         """One tool as the caller may load it now: ``ok`` with its digest, ``gone`` or ``denied``."""
         await self._prime((server,))

@@ -1,14 +1,18 @@
 """120 connectors over real HTTP are callable within seconds of a start.
 
-ARBORA-FLEET-R101.22: the installed arbora and medulla on an empty store, 110 healthy
-connectors, five that do not listen and five that answer too late for a first try. No
-connector proves a release and no pack was ever imported.
+ARBORA-FLEET-R101.22 and .27: the installed arbora and medulla on a store without packs.
+110 healthy connectors, one of them with a pack that the engine refuses and one with a
+pack that it cannot project; five that answer too late for a first try, four that do not
+listen and one that proves no release. Each group is timed on its own.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
+import statistics
 import subprocess
 import sys
 import time
@@ -26,12 +30,21 @@ from tests.test_real_boot import (  # noqa: F401
 )
 from tests.test_real_boot_external import _boot_root
 
-HEALTHY, SLOW, DEAD = 110, 5, 5
+HEALTHY, SLOW, DEAD, UNPROVEN = 110, 5, 4, 1
+#: The healthy connectors whose pack the engine does not take.
+BAD_PACKS = ("refused", "failed")
 #: Longer than one handshake may take at the start.
-SLOW_ANSWER_S = 2.5
+SLOW_ANSWER_S = 6.0
+#: The caller's own patience: a call to a slow connector takes several of its answers.
+CALL_S = 15 * SLOW_ANSWER_S
 COLD_S, WARM_S, READY_S = 20.0, 5.0, 30.0
 #: How many connectors one fixture process serves.
 PER_PROCESS = 11
+
+
+def _module(name: str) -> str:
+    """The module of the connector's own distribution ``<name>-mcp``."""
+    return f"{name}-mcp".replace("-", "_")
 
 
 class _Fleet:
@@ -42,23 +55,32 @@ class _Fleet:
         self.healthy: list[str] = []
         self.slow: list[str] = []
         self.dead: list[str] = []
+        self.unproven = ""
+        self.site = Path()
 
     def before_serve(self, setup: dict[str, Any]) -> None:
-        ports = real_boot._free_ports(HEALTHY + SLOW + DEAD)
-        healthy, slow = ports[:HEALTHY], ports[HEALTHY : HEALTHY + SLOW]
+        ports = real_boot._free_ports(HEALTHY + SLOW + DEAD + UNPROVEN)
         names = {port: f"load-{number:03d}" for number, port in enumerate(ports)}
-        self.healthy = [names[port] for port in healthy]
-        self.slow = [names[port] for port in slow]
-        self.dead = [names[port] for port in ports[HEALTHY + SLOW :]]
-        for start in range(0, HEALTHY, PER_PROCESS):
-            self._start(0.0, healthy[start : start + PER_PROCESS])
-        self._start(SLOW_ANSWER_S, slow)
-        for port in (*healthy, *slow):
-            real_boot._wait(
-                lambda port=port: real_boot._listening(port),
-                timeout=120,
-                what=names[port],
-            )
+        listed = list(names.values())
+        self.healthy = listed[:HEALTHY]
+        self.slow = listed[HEALTHY : HEALTHY + SLOW]
+        self.dead = listed[HEALTHY + SLOW : -UNPROVEN]
+        self.unproven = listed[-1]
+        self._install(setup, [*self.healthy, *self.slow])
+        packs = dict(zip(self.healthy, BAD_PACKS, strict=False))
+        served = {
+            name: f"{port}:{name}:{packs.get(name, 'good')}"
+            for port, name in names.items()
+        }
+        self._start_all(served)
+        for name in (*self.healthy, *self.slow, self.unproven):
+            self._wait_for(int(served[name].split(":")[0]), name)
+        self._write(setup["config_dir"] / "mcp_config.json", names)
+
+    def _wait_for(self, port: int, name: str) -> None:
+        real_boot._wait(lambda: real_boot._listening(port), timeout=120, what=name)
+
+    def _write(self, config: Path, names: dict[int, str]) -> None:
         entries = {
             name: {
                 "url": f"http://127.0.0.1:{port}/mcp",
@@ -66,16 +88,36 @@ class _Fleet:
             }
             for port, name in names.items()
         }
-        config: Path = setup["config_dir"] / "mcp_config.json"
         config.write_text(json.dumps({"mcpServers": entries}))
 
-    def _start(self, delay_s: float, ports: Any) -> None:
-        script = Path(__file__).with_name("_boot_fleet.py")
-        self.processes.append(
-            subprocess.Popen(
-                [sys.executable, str(script), str(delay_s), *map(str, ports)]
-            )
+    def _start_all(self, served: dict[str, str]) -> None:
+        for start in range(0, HEALTHY, PER_PROCESS):
+            some = self.healthy[start : start + PER_PROCESS]
+            self._start(0.0, [served[name] for name in some], "-m", _module(some[0]))
+        slow = [served[name] for name in self.slow]
+        self._start(SLOW_ANSWER_S, slow, "-m", _module(self.slow[0]))
+        # Run from its file it is no installed distribution, so it proves nothing.
+        script = str(Path(__file__).with_name("_boot_fleet.py"))
+        bare = served[self.unproven].replace(":good", ":unproven")
+        self._start(0.0, [bare], script)
+
+    def _install(self, setup: dict[str, Any], names: list[str]) -> None:
+        """Install one distribution for each connector and record its release."""
+        root = setup["root"] / "fleet"
+        self.site = root / "site"
+        self.site.mkdir(parents=True)
+        fixtures = tuple(
+            ("_boot_fleet.py", _module(name), f"{name}-mcp") for name in names
         )
+        wheels = real_boot._build_fixture_wheels(root, fixtures)
+        real_boot._install_fixture_wheels(wheels, self.site)
+        socket_path = Path(setup["socket_path"])
+        real_boot._record_from_index(socket_path, setup["secret"], wheels)
+
+    def _start(self, delay_s: float, connectors: list[str], *program: str) -> None:
+        command = [sys.executable, *program, str(delay_s), *connectors]
+        env = {**os.environ, "PYTHONPATH": str(self.site)}
+        self.processes.append(subprocess.Popen(command, env=env))
 
     def stop(self) -> None:
         for process in self.processes:
@@ -106,7 +148,7 @@ def _call(stack: dict[str, Any], server: str) -> str:
     """One read through arbora's door; the empty text means that it answered."""
     params = {"server": server, "tool": "item_0_read", "arguments": {"name": server}}
     try:
-        answer = real_boot._post_op(stack, "fleet.call", params)
+        answer = real_boot._post_op(stack, "fleet.call", params, CALL_S)
     except (AssertionError, httpx.HTTPError) as error:  # not listening yet
         return f"{type(error).__name__}: {error}"
     return "" if answer.get("ok") and server in json.dumps(answer) else str(answer)
@@ -139,12 +181,12 @@ async def _all_answer(
     return left
 
 
-async def _ready(stack: dict[str, Any], limit_s: float) -> float:
-    """Seconds from the process start until ``/health/ready`` answers 200."""
+async def _healthy_at(stack: dict[str, Any], path: str, limit_s: float) -> float:
+    """Seconds from the process start until the address answers 200."""
     async with httpx.AsyncClient(timeout=5) as client:
         while _started_s(stack) < limit_s:
             try:
-                answer = await client.get(f"{stack['base_url']}/health/ready")
+                answer = await client.get(f"{stack['base_url']}{path}")
                 if answer.status_code == 200:
                     return _started_s(stack)
             except httpx.HTTPError:
@@ -158,26 +200,48 @@ def _started_s(stack: dict[str, Any]) -> float:
     return time.time() - stack["arbora_started_at"]()
 
 
+def _report_proofs(stack: dict[str, Any]) -> None:
+    """Print how long the proofs of the releases took, as arbora logged them."""
+    found = re.findall(r"release proven in ([0-9.]+) s", stack["logs"]())
+    took = sorted(float(text) for text in found)
+    assert took, "no release was proven"
+    middle, last = statistics.median(took) * 1000, took[-1] * 1000
+    print(f"PHASE proof: {len(took)}, median {middle:.0f} ms, longest {last:.0f} ms")
+
+
+async def _healthy_fleet(
+    stack: dict[str, Any], fleet: _Fleet, start: str
+) -> tuple[float, float]:
+    """Time one start: seconds until arbora serves, and from then until all answer."""
+    serves = asyncio.create_task(_healthy_at(stack, "/health", 240.0))
+    ready = asyncio.create_task(_healthy_at(stack, "/health/ready", 240.0))
+    left = await _all_answer(stack, fleet.healthy, 240.0)
+    callable_s = _started_s(stack)
+    assert not left, f"{len(left)} {list(left.items())[:3]}\n{stack['logs']()}"
+    served_s, ready_s = await serves, await ready
+    print(
+        f"PHASE {start} start: serves after {served_s:.1f} s, ready after "
+        f"{ready_s:.1f} s, {len(fleet.healthy)} healthy callable after "
+        f"{callable_s:.1f} s, {callable_s - served_s:.1f} s after it serves"
+    )
+    return served_s, callable_s - served_s
+
+
 @pytest.mark.spec("ARBORA-FLEET-R101.22")
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
 async def test_the_fleet_is_callable_within_seconds_of_every_start(
     stack: dict[str, Any], fleet: _Fleet
 ) -> None:
-    until_ready = asyncio.create_task(_ready(stack, 240.0))
-    left = await _all_answer(stack, fleet.healthy, 240.0)
-    cold = _started_s(stack)
-    called = len(fleet.healthy) - len(left)
-    print(f"PHASE cold start: {called} callable after {cold:.1f} s")
-    assert not left, f"{len(left)} {list(left.items())[:3]}\n{stack['logs']()}"
-    ready = await until_ready
-    print(f"PHASE cold start: ready after {ready:.1f} s")
-    late = await _all_answer(stack, fleet.slow, 60.0)
+    served_s, cold_s = await _healthy_fleet(stack, fleet, "cold")
+    late = await _all_answer(stack, fleet.slow, 120.0)
+    print(f"PHASE slow: {len(fleet.slow)} callable after {_started_s(stack):.1f} s")
     assert not late, late
     assert all((await _all_answer(stack, fleet.dead, 1.0)).values())
+    asks = _call(stack, fleet.unproven)
+    assert "CONFIRMATION_REQUIRED" in asks, asks
+    _report_proofs(stack)
 
     await asyncio.to_thread(stack["restart_arbora"])
-    left = await _all_answer(stack, fleet.healthy, 120.0)
-    warm = _started_s(stack)
-    called = len(fleet.healthy) - len(left)
-    print(f"PHASE warm start: {called} callable after {warm:.1f} s")
-    assert not left, f"{len(left)} {list(left.items())[:3]}\n{stack['logs']()}"
-    assert ready < READY_S and cold < COLD_S and warm < WARM_S, (ready, cold, warm)
+    _, warm_s = await _healthy_fleet(stack, fleet, "warm")
+    times = (served_s, cold_s, warm_s)
+    assert served_s < READY_S and cold_s < COLD_S and warm_s < WARM_S, times

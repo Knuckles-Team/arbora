@@ -621,9 +621,9 @@ _REGISTRY = "server_registry"
 def bind_server_registry(engine: Any, session: Any, multiplexer: Any) -> Any:
     """Read the registry of record under the configured servers and install it.
 
-    A failed read keeps what the view holds: the configured servers and the records of
-    the last read. The fault is named in the view, and the next pass tries again
-    (ARBORA-FLEET-R101.18).
+    A failed read keeps what the view holds: the records of the last read, and before
+    the first one every configured server switched off. The fault is named in the view,
+    and the caller tries again (ARBORA-FLEET-R101.18).
     """
     from arbora.fleet.configured_fleet import ConfiguredRegistry, ConfiguredView
     from arbora.fleet.fleet_start import install_configured_fleet
@@ -655,15 +655,24 @@ def _fault(exc: Exception) -> str:
     return str(getattr(exc, "code", "") or type(exc).__name__)
 
 
-def bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> None:
-    """Bind the registry and make the running catalog follow what it changed."""
+def bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> bool:
+    """Bind the registry and make the running catalog follow what it changed.
+
+    Returns whether the records were read.
+    """
     from arbora.observability.gateway_metrics import publish_fleet_faults
 
-    mounted = _registered()
+    mounted, before = _registered(), getattr(registry_view(), "recorded", False)
     registry = bind_server_registry(engine, session, multiplexer)
     publish_fleet_faults(registry_faults())
     if registry is not None:
-        _apply_registered(multiplexer, mounted)
+        # The first read switches the whole fleet on; one step serves all of it.
+        follow = {
+            True: lambda: _apply_registered(multiplexer, mounted),
+            False: multiplexer.install_registered,
+        }
+        follow[before]()
+    return registry is not None
 
 
 def _registered() -> dict[str, Any]:

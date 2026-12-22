@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.fleet.catalog_sources import external_definitions
+from arbora.fleet.configured_fleet import ConfiguredRegistry
 from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -77,6 +78,11 @@ class ServerAdmin:
         self._registry = registry
         self._mux = multiplexer
         self._session = session
+
+    def remember_first_sight(self) -> None:
+        """Record what the outside servers of the fleet file served first."""
+        if isinstance(self._registry, ConfiguredRegistry):
+            self._registry.remember_first_sight()
 
     async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
         from arbora.security.actor_context import use_actor

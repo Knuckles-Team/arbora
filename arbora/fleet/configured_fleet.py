@@ -3,14 +3,16 @@
 ``mcp_config.json`` is the authority for the servers it names: arbora reads it at the
 start, writes none of it to the engine and serves each server as soon as its handshake
 succeeds. The engine's records add what changed at run time: a server that somebody
-registered, and a configured server that somebody disabled, removed or admitted.
+registered, and a configured server that somebody disabled, removed or admitted. They
+are read before the first contact; until then every configured server is switched off.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import logging
-from collections.abc import Collection, Mapping
+import re
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -23,6 +25,7 @@ from arbora.fleet.server_registry import (
     ServerRegistration,
     ServerRegistry,
     ServerRegistryView,
+    _decode,
     _from_file_entry,
     _node_id,
     registry_view,
@@ -51,6 +54,10 @@ _INSIDE = (
 )
 
 
+#: A host that is only a number is an address in another notation, never a name.
+_NUMBER = re.compile(r"(?:0x[0-9a-f]*|[0-9]+)")
+
+
 def _inside(url: str, private_hosts: Collection[str]) -> bool:
     """Whether the address is in the cluster or the own network, without a lookup."""
     host = (urlsplit(url).hostname or "").lower()
@@ -58,7 +65,11 @@ def _inside(url: str, private_hosts: Collection[str]) -> bool:
         return not ipaddress.ip_address(host).is_global
     except ValueError:
         named = {item.lower() for item in private_hosts}
-        return "." not in host or host in named or host.endswith(_INSIDE)
+        return _bare_name(host) or host in named or host.endswith(_INSIDE)
+
+
+def _bare_name(host: str) -> bool:
+    return "." not in host and not _NUMBER.fullmatch(host)
 
 
 def _kind(entry: Mapping[str, Any], private_hosts: Collection[str]) -> str:
@@ -131,12 +142,47 @@ class ConfiguredView(ServerRegistryView):
     def __init__(self, configured: Mapping[str, ServerRegistration]) -> None:
         super().__init__()
         self.configured = dict(configured)
-        self.replace(())
+        #: Whether the engine's records were read; no server is contacted before.
+        self.recorded = False
+        self._proofs: dict[str, tuple[tuple[Any, ...], str]] = {}
+        #: Changes with every proof, so that a kept catalog is known to be old.
+        self.proof_mark: object = object()
+        #: The definitions an outside server had when this process first saw them.
+        self.first_seen: dict[str, dict[str, str]] = {}
+        super().replace(_switched_off(self.configured.values()))
 
-    def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
-        merged = {**self.configured}
-        merged.update((item.name, self._merged(item)) for item in registrations)
+    def replace(
+        self,
+        registrations: tuple[ServerRegistration, ...],
+        unreadable: Collection[str] = (),
+    ) -> None:
+        """Take the engine's records; an unreadable one switches its server off."""
+        merged = self.configured | _by_name(map(self._merged, registrations))
+        merged |= _doubtful(merged, unreadable)
         super().replace(tuple(merged.values()))
+        self.recorded = True
+
+    def proven_evidence(self, name: str) -> str:
+        """The release evidence proven for this name at its present address."""
+        endpoint, evidence = self._proofs.get(name, ((), ""))
+        found = self.get(name)
+        same = found is not None and found.endpoint_fields() == endpoint
+        return evidence if same else ""
+
+    def keep_proof(self, registration: ServerRegistration, evidence: str) -> None:
+        self._proofs[registration.name] = (registration.endpoint_fields(), evidence)
+        self.proof_mark = object()
+
+    def drop_proof(self, name: str) -> None:
+        self._proofs.pop(name, None)
+        self.proof_mark = object()
+
+    def note_first_sight(self, name: str, info: Mapping[str, Any]) -> None:
+        """Keep the digests of the first whole answer of an outside server."""
+        found, digests = self.get(name), info.get("definition_digests")
+        whole = not info.get("error") and not info.get("catalog_family_errors")
+        if found is not None and found.kind == "external" and digests and whole:
+            self.first_seen.setdefault(name, dict(digests))
 
     def put(self, registration: ServerRegistration) -> None:
         super().put(self._merged(registration))
@@ -149,19 +195,101 @@ class ConfiguredView(ServerRegistryView):
         named = self.configured.get(stored.name)
         if named is None:
             return stored
-        same = stored.endpoint_fields() == named.endpoint_fields()
-        if stored.kind == "external" and same:
-            return stored
-        desired = named.desired if stored.origin == "seed" else stored.desired
+        desired = _desired(stored, named)
+        if _admitted_outside(stored, named):
+            return stored.model_copy(update={"desired": desired})
         return named.model_copy(
             update={"desired": desired, "revision": stored.revision}
         )
+
+
+def _doubtful(
+    merged: Mapping[str, ServerRegistration], unreadable: Collection[str]
+) -> dict[str, ServerRegistration]:
+    """The servers whose record is unreadable: a person may have switched them off."""
+    return _by_name(
+        _switched_off(merged[name] for name in unreadable if name in merged)
+    )
+
+
+def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
+    """The state a person set; a record that only copied the file says nothing."""
+    return named.desired if stored.origin == "seed" else stored.desired
+
+
+def _admitted_outside(stored: ServerRegistration, named: ServerRegistration) -> bool:
+    kinds = {stored.kind, named.kind}
+    return kinds == {"external"} and stored.endpoint_fields() == named.endpoint_fields()
+
+
+def _by_name(
+    registrations: Iterable[ServerRegistration],
+) -> dict[str, ServerRegistration]:
+    return {item.name: item for item in registrations}
+
+
+def _switched_off(
+    registrations: Iterable[ServerRegistration],
+) -> tuple[ServerRegistration, ...]:
+    return tuple(
+        item.model_copy(update={"desired": "disabled"}) for item in registrations
+    )
 
 
 class ConfiguredRegistry(ServerRegistry):
     """The registry of record; a configured server gets a record with its first change."""
 
     _view: ConfiguredView
+
+    def load(self) -> tuple[ServerRegistration, ...]:
+        """Read every record with one query and refresh the view."""
+        rows = self._engine.query_cypher(
+            f"MATCH (n:{REGISTRATION_LABEL}) RETURN n.name AS name, n.body_json AS body"
+        )
+        found: list[ServerRegistration] = []
+        unreadable: list[str] = []
+        for row in rows or ():
+            try:
+                found.append(_decode(row["body"]))
+            except (KeyError, TypeError, ValueError):
+                unreadable.append(str(row.get("name")))
+        if unreadable:
+            logger.error(
+                "switched off, their records are unreadable: %s", ", ".join(unreadable)
+            )
+        self._view.replace(tuple(found), unreadable)
+        return self._view.snapshot()
+
+    def register(
+        self, registration: ServerRegistration, *, actor: str
+    ) -> ServerRegistration:
+        """Add a server; a configured name keeps the address of its file entry."""
+        self._refuse_configured(registration.name, "bring it back with enable")
+        return super().register(registration, actor=actor)
+
+    def _refuse_configured(self, name: str, hint: str) -> None:
+        if name in self._view.configured:
+            raise RegistryRefused("SERVER_CONFIGURED", hint)
+
+    def _require(self, name: str) -> ServerRegistration:
+        """The present registration; a removed configured server can be enabled again."""
+        found = self._record(name) if name in self._view.configured else None
+        return found if found is not None else super()._require(name)
+
+    def remember_first_sight(self) -> None:
+        """Record what each outside server served first; a later change is held.
+
+        Nobody approved it: its effects still ask, and the record names no approver.
+        """
+        for name, digests in dict(self._view.first_seen).items():
+            current = self._view.get(name)
+            if current is None or current.kind != "external" or current.approved:
+                continue
+            seen = current.model_copy(
+                update={"approved": digests, "revision": current.revision + 1}
+            )
+            self._swap(current, seen, "first-sight")
+            self._finish("first-sight", seen, "first-sight")
 
     def _record(self, name: str) -> ServerRegistration | None:
         stored = super()._record(name)
@@ -173,8 +301,7 @@ class ConfiguredRegistry(ServerRegistry):
         self, name: str, changes: Mapping[str, Any], *, actor: str
     ) -> ServerRegistration:
         """Change a server of the registry; a configured one is changed in its file."""
-        if name in self._view.configured:
-            raise RegistryRefused("SERVER_CONFIGURED", "change it in mcp_config.json")
+        self._refuse_configured(name, "change it in mcp_config.json")
         return super().update(name, changes, actor=actor)
 
     def _swap(
@@ -189,6 +316,22 @@ class ConfiguredRegistry(ServerRegistry):
             self._props(new, actor),
         ):
             raise RegistryRefused("REGISTRATION_CONFLICT", new.name)
+
+
+def unchanged_entries(
+    current: dict[str, dict[str, Any]] | None,
+    installed: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The present entries that a new catalog holds with the same content."""
+    present = (current or {}).items()
+    return {name: config for name, config in present if installed.get(name) == config}
+
+
+def note_first_sight(name: str, info: Mapping[str, Any]) -> None:
+    """Keep what an outside server of the fleet file served first (R101.28)."""
+    view = registry_view()
+    if isinstance(view, ConfiguredView):
+        view.note_first_sight(name, info)
 
 
 def is_configured(name: Any) -> bool:

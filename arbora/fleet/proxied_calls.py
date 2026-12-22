@@ -713,7 +713,6 @@ class ProxiedCalls:
         require_fleet_capability(
             "delegate", self._fleet.config, _child_required_scopes(cfg)
         )
-        catalog_epoch = self._catalog_epoch()
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
         call_timeout = _child_call_timeout(cfg, timeout)
@@ -725,12 +724,13 @@ class ProxiedCalls:
                 original_name,
                 cfg,
                 call_arguments,
-                catalog_epoch,
                 approval_ref,
                 call_timeout,
             )
         except TimeoutError:
-            return _child_error_result("MCPChildTimeout")
+            return _classified_child_error(
+                "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
+            )
         except Exception as e:
             logger.warning("_call_service_child_once failed", exc_info=True)
             return _child_failure_result(server_name, original_name, e)
@@ -741,7 +741,6 @@ class ProxiedCalls:
         original_name: str,
         cfg: dict,
         arguments: dict[str, _typing.Any],
-        catalog_epoch: int,
         approval_ref: str,
         call_timeout: float,
     ) -> MCPCallToolResult:
@@ -761,7 +760,6 @@ class ProxiedCalls:
                         original_name,
                         cfg,
                         arguments,
-                        catalog_epoch,
                         approval_ref,
                     ),
                     timeout=call_timeout,
@@ -817,7 +815,6 @@ class ProxiedCalls:
         require_fleet_capability(
             "delegate", self._fleet.config, _child_required_scopes(cfg)
         )
-        catalog_epoch = self._catalog_epoch()
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
         call_timeout = _child_call_timeout(cfg, timeout)
@@ -831,13 +828,14 @@ class ProxiedCalls:
                     original_name,
                     cfg,
                     call_arguments,
-                    catalog_epoch,
                     approval_ref,
                 ),
                 timeout=call_timeout,
             )
         except TimeoutError:
-            return _child_error_result("MCPChildTimeout")
+            return _classified_child_error(
+                "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
+            )
         except Exception as e:
             logger.warning("call_oauth_gated_tool failed", exc_info=True)
             return _child_failure_result(server_name, original_name, e)
@@ -886,16 +884,16 @@ class ProxiedCalls:
             )
         return admitted
 
-    def _assert_oauth_catalog(self, server_name: str, cfg: dict, epoch: int) -> None:
-        """Reauthorize the principal and refuse a changed child configuration."""
+    def _assert_oauth_catalog(self, server_name: str, cfg: dict) -> None:
+        """Reauthorize the principal and refuse a changed child configuration.
+
+        An unchanged entry stays the same object in a new catalog, so a change of
+        another server refuses nothing here.
+        """
         require_fleet_capability(
             "delegate", self._fleet.config, _child_required_scopes(cfg)
         )
-        if (
-            self._catalog_epoch() != epoch
-            or self._catalog() is None
-            or self._catalog().get(server_name) is not cfg
-        ):
+        if (self._catalog() or {}).get(server_name) is not cfg:
             raise _fastmcp_exceptions.ToolError(
                 "MCP child admission changed before dispatch"
             )
@@ -906,7 +904,6 @@ class ProxiedCalls:
         original_name: str,
         cfg: dict,
         arguments: dict[str, _typing.Any],
-        catalog_epoch: int,
         approval_ref: str = "",
     ) -> MCPCallToolResult:
         """One call over a dedicated service-credential session (no OAuth).
@@ -914,7 +911,7 @@ class ProxiedCalls:
         The same admission, schema and dispatch checks as the OAuth path
         (:meth:`_invoke_oauth_tool`) run on the dedicated session.
         """
-        self._assert_oauth_catalog(server_name, cfg, catalog_epoch)
+        self._assert_oauth_catalog(server_name, cfg)
         runtime_cfg, runtime_policy = _prepare_runtime_child_policy(
             cfg, self._fleet.config
         )
@@ -927,7 +924,6 @@ class ProxiedCalls:
                     original_name,
                     cfg,
                     arguments,
-                    catalog_epoch,
                     runtime_policy,
                     approval_ref,
                 )
@@ -941,7 +937,6 @@ class ProxiedCalls:
         original_name: str,
         cfg: dict,
         arguments: dict[str, _typing.Any],
-        catalog_epoch: int,
         approval_ref: str = "",
     ) -> MCPCallToolResult:
         """One tool call over a dedicated session bound to THIS caller's grant.
@@ -949,7 +944,7 @@ class ProxiedCalls:
         The session never joins the shared pool and nothing is cached keyed
         only by server name, so a per-user OAuth grant is never shared.
         """
-        self._assert_oauth_catalog(server_name, cfg, catalog_epoch)
+        self._assert_oauth_catalog(server_name, cfg)
         runtime_cfg, runtime_policy = _prepare_runtime_child_policy(
             cfg, self._fleet.config
         )
@@ -963,13 +958,27 @@ class ProxiedCalls:
                     original_name,
                     cfg,
                     arguments,
-                    catalog_epoch,
                     runtime_policy,
                     approval_ref,
                 )
         finally:
             if runtime_policy is not None:
                 _close_runtime_child_policy(runtime_policy)
+
+    def _admitted_disclosure(
+        self, descriptor: _typing.Any | None, original_name: str
+    ) -> _typing.Any | None:
+        """The schema manifest of the tool; an OpenAPI operation must have one."""
+        selected = (
+            self._schema_disclosure_for_tool(descriptor, original_name)
+            if descriptor is not None
+            else None
+        )
+        if original_name.startswith("operation_") and selected is None:
+            raise _fastmcp_exceptions.ToolError(
+                "OpenAPI operation is not in the admitted child catalog"
+            )
+        return selected
 
     async def _invoke_oauth_tool(
         self,
@@ -978,30 +987,24 @@ class ProxiedCalls:
         original_name: str,
         cfg: dict,
         arguments: dict[str, _typing.Any],
-        catalog_epoch: int,
         runtime_policy: _typing.Any,
         approval_ref: str = "",
     ) -> MCPCallToolResult:
         """Run admission, schema reads and invocation on the caller's sole session."""
 
         def recheck_oauth_admission() -> None:
-            self._assert_oauth_catalog(server_name, cfg, catalog_epoch)
+            self._assert_oauth_catalog(server_name, cfg)
 
         recheck_oauth_admission()
         descriptor = await self._assert_oauth_tool_admitted(
             server_name, original_name, session, runtime_policy
         )
-        selected_disclosure = (
-            self._schema_disclosure_for_tool(descriptor, original_name)
-            if descriptor is not None
-            else None
-        )
-        if original_name.startswith("operation_") and selected_disclosure is None:
-            raise _fastmcp_exceptions.ToolError(
-                "OpenAPI operation is not in the admitted child catalog"
-            )
+        selected_disclosure = self._admitted_disclosure(descriptor, original_name)
 
-        from arbora.fleet.gateway_ops import check_native_transport
+        from arbora.fleet.gateway_ops import (
+            changed_since_admission,
+            check_native_transport,
+        )
 
         def before_oauth_provider_call() -> None:
             recheck_oauth_admission()
@@ -1017,6 +1020,12 @@ class ProxiedCalls:
                 descriptor,
                 arguments,
                 before_oauth_provider_call,
+            )
+        changed = await changed_since_admission()
+        if changed:
+            return _classified_child_error(
+                "UNAVAILABLE",
+                f"nothing was sent; changed since the call was admitted: {changed}",
             )
         before_oauth_provider_call()
         # ARBORA-FLEET-R077: a plan-confirmed call arms this dedicated session

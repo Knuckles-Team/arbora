@@ -38,6 +38,7 @@ __all__ = [
     "ReleaseRecording",
     "admit_release",
     "install_release_gate",
+    "installed_gate",
     "release_view",
 ]
 
@@ -89,6 +90,25 @@ class ReleaseGate:
     send: RecordSender
     source_index: SourceIndexer
     pins: ReleasePins
+
+    async def prove(self, session: Any, connector: str) -> Mapping[str, Any]:
+        """:meth:`admit` for a release that is mostly recorded already.
+
+        The recorded digest is asked first, so only a release that arbora meets for the
+        first time is fetched from the package index (ARBORA-FLEET-R101.27).
+        """
+        view = release_view(session)
+        served = await self._served(view)
+        if served is not None:
+            refuse_other_package(connector, served.distribution)
+        try:
+            await verify_release(view, connector, self.pins)
+        except ReleaseVerificationError as refusal:
+            if refusal.code != "RELEASE_PIN_MISSING":
+                raise
+            return await self.admit(session, connector)
+        version = getattr(served, "version", "")
+        return {"state": "recorded", "version": version, "verified": True}
 
     async def admit(self, session: Any, connector: str) -> Mapping[str, Any]:
         """Admit the connector behind ``session`` or raise ``ReleaseVerificationError``.
@@ -150,6 +170,11 @@ def install_release_gate(factory: Callable[[], ReleaseGate | None] | None) -> No
     _installed = factory
 
 
+def installed_gate() -> ReleaseGate | None:
+    """The process's gate, or ``None`` before one is installed."""
+    return _installed() if _installed is not None else None
+
+
 async def admit_release(
     session: Any, connector: str, *, gate: ReleaseGate | None | _Unset = _UNSET
 ) -> Mapping[str, Any]:
@@ -160,7 +185,7 @@ async def admit_release(
     ``RELEASE_PIN_UNAVAILABLE`` like an unreadable record; it never admits.
     """
     if isinstance(gate, _Unset):
-        gate = _installed() if _installed is not None else None
+        gate = installed_gate()
     resolved = gate
     if resolved is None:
         raise ReleaseVerificationError("RELEASE_PIN_UNAVAILABLE")
@@ -213,6 +238,11 @@ def _admission(policy: Any) -> Any:
 
 
 async def _admit_configured(
-    _session: Any, _label: str, _policy: Any
+    session: Any, _label: str, policy: Any
 ) -> Mapping[str, Any]:
-    return {"state": "configured", "verified": False}
+    """A configured server is served without a proof; a changed one loses its proof."""
+    from arbora.fleet.release_proof import drop_changed_proof
+
+    states = {True: "changed", False: "configured"}
+    changed = await drop_changed_proof(policy.registration.name, session)
+    return {"state": states[changed], "verified": False}

@@ -623,6 +623,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
 - [ ] T9122 [US1] ARBORA-FLEET-R101.22 Every server that the deployment names is served as soon as its handshake succeeds.
 - [ ] T9123 [US1] ARBORA-FLEET-R101.23 The cost of one fleet call does not grow with the fleet.
+- [ ] T9124 [US1] ARBORA-FLEET-R101.26 A running call goes on while its own admission holds.
+- [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
+- [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.

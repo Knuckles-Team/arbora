@@ -80,12 +80,17 @@ class ConnectionPolicy:
 
     @property
     def sends_arbora_credentials(self) -> bool:
-        """Only a connector receives an arbora credential."""
-        return self.server_class is ServerClass.CONNECTOR
+        """Only a connector that is switched on receives an arbora credential."""
+        return self._switched_on(ServerClass.CONNECTOR)
 
     @property
     def callable(self) -> bool:
-        return self.server_class is not ServerClass.PENDING
+        return self._switched_on(ServerClass.CONNECTOR, ServerClass.EXTERNAL)
+
+    def _switched_on(self, *classes: ServerClass) -> bool:
+        """One of these classes, and not switched off by a person or a missing record."""
+        desired = "enabled" if self.registration is None else self.registration.desired
+        return self.server_class in classes and desired == "enabled"
 
 
 def policy_for(server: str) -> ConnectionPolicy:

@@ -69,7 +69,11 @@ class FakeEngine:
         rows = [n for n in self.nodes.values() if n.get("node_type") == label]
         if params and "name" in params:
             rows = [n for n in rows if n.get("name") == params["name"]]
-        return [{"body": n["body_json"]} for n in rows if "body_json" in n]
+        return [
+            {"name": n.get("name"), "body": n["body_json"]}
+            for n in rows
+            if "body_json" in n
+        ]
 
 
 def free_port() -> int:

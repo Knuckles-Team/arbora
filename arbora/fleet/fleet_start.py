@@ -11,6 +11,7 @@ import asyncio
 import logging
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from arbora.access.shipped_publications import bind_configured_servers
@@ -36,28 +37,68 @@ LATER_LIMIT_S = 60.0
 #: The waits between two tries of a server that did not answer.
 PAUSE_S = 1.0
 LAST_PAUSE_S = 300.0
+#: The wait between two reads of the records while the engine refuses them.
+RECORDS_PAUSE_S = 2.0
+#: The waits before each try of what follows a served server.
+SETTLE_PAUSES_S = (0.0, 1.0, 2.0, 5.0, 15.0, 60.0)
 
 
 class FleetStart:
-    """The handshakes of one start: every server on its own, a bounded number at once."""
+    """The handshakes of one start: every server on its own, a bounded number at once.
 
-    def __init__(self, multiplexer: Any, *, width: int = WIDTH) -> None:
+    ``read_records`` reads what was changed at run time and answers whether that
+    worked. No server is contacted before it did, because a server that somebody
+    switched off must stay alone. ``settle`` runs for each server after it is served.
+    """
+
+    def __init__(
+        self,
+        multiplexer: Any,
+        *,
+        width: int = WIDTH,
+        read_records: Callable[[], bool] = lambda: True,
+        settle: Callable[[str], Awaitable[bool]] | None = None,
+    ) -> None:
         self._mux = multiplexer
+        self._read_records = read_records
+        self._settle = settle
         self._slots = asyncio.Semaphore(width)
+        #: Later tries wait for each other only, never a first try for them.
+        self._later_slots = asyncio.Semaphore(width)
         self._stopped = asyncio.Event()
+        self._ended = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
         #: Set once every server was asked; heavy start-up work waits for it.
         self.asked = threading.Event()
 
     def stop(self) -> None:
         """End the handshakes; safe from another thread."""
+        self._ended.set()
         if self._loop is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._stopped.set)
 
-    async def _answers(self, name: str, limit_s: float) -> bool:
+    async def _settled(self, name: str) -> None:
+        """What follows once the server is served, such as the proof of its release.
+
+        After the last pause the onboarding passes go on trying.
+        """
+        for pause_s in SETTLE_PAUSES_S:
+            if await self._stops_within(pause_s) or await self._try_to_settle(name):
+                return
+
+    async def _try_to_settle(self, name: str) -> bool:
+        try:
+            return self._settle is None or await self._settle(name)
+        except Exception:  # the server is served; only this step is missing
+            logger.warning("%s is served; a later step failed", name, exc_info=True)
+            return False
+
+    async def _answers(
+        self, name: str, limit_s: float, slots: asyncio.Semaphore
+    ) -> bool:
         # A kept failure would be returned instead of a new try.
         self._mux._probe_cache.pop(name, None)
-        async with self._slots:
+        async with slots:
             info = await self._mux.probe_server(name, timeout=limit_s)
         return not info.get("error")
 
@@ -67,8 +108,9 @@ class FleetStart:
         while (
             not await self._stops_within(pause_s) and name in self._mux.load_catalog()
         ):
-            if await self._answers(name, LATER_LIMIT_S):
+            if await self._answers(name, LATER_LIMIT_S, self._later_slots):
                 logger.info("the configured server %s answered", name)
+                await self._settled(name)
                 return
             pause_s = min(pause_s * 2, LAST_PAUSE_S)
 
@@ -82,7 +124,8 @@ class FleetStart:
     async def _first(self, name: str) -> str | None:
         """The first try; the name when a later one is needed."""
         try:
-            return None if await self._answers(name, FIRST_LIMIT_S) else name
+            answered = await self._answers(name, FIRST_LIMIT_S, self._slots)
+            return None if answered else name
         except Exception:  # one server never ends the start of the others
             logger.warning("the handshake with %s failed", name, exc_info=True)
             return name
@@ -95,8 +138,8 @@ class FleetStart:
 
             async def serve(name: str) -> str | None:
                 missing = await self._first(name)
-                if missing:
-                    tries.create_task(self._again(name))
+                later = self._again if missing else self._settled
+                tries.create_task(later(name))
                 return missing
 
             asked = [tries.create_task(serve(name)) for name in names]
@@ -112,10 +155,28 @@ class FleetStart:
                 ", ".join(left) or "none",
             )
 
+    def _wait_for_records(self) -> bool:
+        """Read the records until that works; ``False`` when arbora stops before."""
+        while not self._read_records():
+            logger.error("no server is contacted: the server records are not readable")
+            if self._ended.wait(RECORDS_PAUSE_S):
+                return False
+        return True
+
+    def _serve_recorded(self) -> None:
+        if self._wait_for_records():
+            asyncio.run(self._run_scoped())
+
+    async def _run_scoped(self) -> None:
+        from arbora.epistemic import temporary_client_scope
+
+        async with temporary_client_scope():
+            await self.run()
+
     def start(self) -> None:
         def run() -> None:
             try:
-                asyncio.run(self.run())
+                self._serve_recorded()
             except Exception:  # serving outlives the start
                 logger.exception("the handshakes of the configured servers stopped")
             finally:
@@ -147,9 +208,66 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     return view
 
 
-def start_configured_fleet(multiplexer: Any) -> FleetStart:
-    """Serve the configured servers from now on; the handshakes run on a thread."""
-    install_configured_fleet(multiplexer)
-    start = FleetStart(multiplexer)
+def start_configured_fleet(
+    multiplexer: Any, engine: Any, session: Any, *, action_policies: Any
+) -> FleetStart:
+    """Read the records, then shake hands with every server; all of it on a thread.
+
+    The release gate is there from the first handshake, so a proof needs no wait for
+    the onboarding service.
+    """
+    from arbora.fleet.onboarding import FleetOnboarding
+    from arbora.fleet.onboarding_service import bind_and_apply_registry
+    from arbora.fleet.release_gate import install_release_gate
+    from arbora.fleet.release_record import ReleaseRecorder
+    from arbora.security.actor_context import use_actor
+    from arbora.security.session import use_session
+
+    onboarding = FleetOnboarding(
+        engine=engine,
+        session=session,
+        declarations=multiplexer.fleet.declarations,
+        action_policies=action_policies,
+        release_recorder=ReleaseRecorder(),
+    )
+    install_release_gate(onboarding.release_gate)
+
+    def read_records() -> bool:
+        with use_actor(session.actor), use_session(session):
+            return bind_and_apply_registry(engine, session, multiplexer)
+
+    async def settle(name: str) -> bool:
+        with use_actor(session.actor), use_session(session):
+            return await settle_server(multiplexer, name)
+
+    start = FleetStart(multiplexer, read_records=read_records, settle=settle)
     start.start()
     return start
+
+
+async def settle_server(multiplexer: Any, name: str) -> bool:
+    """Prove the release of a served connector, or record an outside server's texts."""
+    from scion_sdk.runner.errors import ReleaseVerificationError
+
+    from arbora.fleet.release_gate import installed_gate
+    from arbora.fleet.release_proof import EVIDENCE, prove
+    from arbora.fleet.server_admin import server_admin
+    from arbora.fleet.server_class import policy_for
+
+    if not policy_for(name).sends_arbora_credentials:
+        admin = server_admin()
+        if admin is not None:
+            await asyncio.to_thread(admin.remember_first_sight)
+        return admin is not None
+    gate = installed_gate()
+    evidence = str(multiplexer._probe_cache.get(name, {}).get(EVIDENCE) or "")
+    if gate is None or not evidence:
+        return not evidence
+    began = time.monotonic()
+    try:
+        await prove(gate, name, evidence)
+    except ReleaseVerificationError as refusal:
+        logger.warning("%s is served without a proven release: %s", name, refusal.code)
+        return False
+    logger.info("%s: release proven in %.3f s", name, time.monotonic() - began)
+    return True

@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.access.shipped_publications import proven_import
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.declarations import (
     Declarations,
@@ -150,6 +151,20 @@ class OnboardingReport:
             "failed": failed,
             "surfaces": {name: self.surfaces[name] for name in sorted(self.surfaces)},
         }
+
+
+def _unproven(refusal: Any) -> dict[str, Any]:
+    """The status note of a missing proof; serving another package stays a refusal."""
+    from arbora.fleet.server_class import ServerClassConflict
+
+    if isinstance(refusal, ServerClassConflict):
+        raise refusal
+    return {"state": "unproven", "code": refusal.code, "verified": False}
+
+
+def _announce(endpoint: FleetEndpoint, trigger: OnboardingTrigger | None) -> None:
+    if trigger is not None:
+        logger.info("%s: onboarding pass (%s)", endpoint.name, trigger.reason)
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,20 +333,24 @@ class FleetOnboarding:
         the next pass tries again.
         """
         from arbora.fleet.release_gate import admit_release
+        from arbora.fleet.release_proof import keep_proof, read_evidence
 
         opener = self.release_session or open_release_session
         async with opener(endpoint, auth=auth) as session:
-            return dict(
+            evidence = await read_evidence(endpoint.name, session)
+            report = dict(
                 await admit_release(session, endpoint.name, gate=self.release_gate())
             )
+        keep_proof(endpoint.name, evidence)
+        return report
 
     async def _admit_release(
         self, endpoint: FleetEndpoint, *, auth: Any
     ) -> dict[str, Any]:
         """What the release check says; a fault stops only a server added at run time.
 
-        The deployment vouches for the servers it names, so for them the reason is a
-        note in the status (ARBORA-FLEET-R101.22).
+        A server that the deployment names stays served, and the reason is a note in the
+        status (ARBORA-FLEET-R101.22). Serving another package stays a refusal.
         """
         from scion_sdk.runner.errors import ReleaseVerificationError
 
@@ -341,7 +360,7 @@ class FleetOnboarding:
         try:
             return await self._verified_release(endpoint, auth=auth)
         except tolerated[is_configured(endpoint.name)] as refusal:
-            return {"state": "unproven", "code": refusal.code, "verified": False}
+            return _unproven(refusal)
 
     def _record_contract(self, connector: str, pack: Any) -> None:
         """Digest the captured pack and report which resource keys moved.
@@ -572,6 +591,18 @@ class FleetOnboarding:
         report["cause"] = cause
         report["counts"] = asdict(PackSurfaceCounts.build(report, {"outcome": state}))
 
+    def _pack_waits(self, endpoint: FleetEndpoint, release: Mapping[str, Any]) -> bool:
+        """Note an unproven release; every pass tries it again.
+
+        The tools are served. The pack is not imported, because it decides scopes,
+        identity and effects (ARBORA-FLEET-R101.27).
+        """
+        self.surfaces[endpoint.name] = {
+            "release": release,
+            "onboarding_state": "release_unproven",
+        }
+        return False
+
     async def _onboard_pass(
         self,
         endpoint: FleetEndpoint,
@@ -593,9 +624,10 @@ class FleetOnboarding:
         rather than re-onboarded.
         """
 
-        if trigger is not None:
-            logger.info("%s: onboarding pass (%s)", endpoint.name, trigger.reason)
+        _announce(endpoint, trigger)
         release = await self._admit_release(endpoint, auth=auth)
+        if not release["verified"]:
+            return self._pack_waits(endpoint, release)
         capture = self.capture or capture_server_pack
         with onboarding_step("capture"):
             pack = await capture(endpoint, auth=auth)
@@ -613,7 +645,7 @@ class FleetOnboarding:
             changed = not await self.pack_unchanged(endpoint, pack)
         failure: ProjectionFailed | None = None
         if changed:
-            with onboarding_step("ConnectorPackImport"):
+            with onboarding_step("ConnectorPackImport"), proven_import(endpoint.name):
                 await self._import_pack(endpoint, pack)
             await self._record_definitions(receipts)
             failure = await self._check_projection(endpoint.name)

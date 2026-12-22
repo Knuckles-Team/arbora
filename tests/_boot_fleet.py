@@ -1,25 +1,55 @@
 """Many MCP connectors in one process, one port each, for the start-up time test.
 
-Usage: ``python _boot_fleet.py <delay_s> <port> [<port> ...]``. Each connector serves
-``TOOLS`` tools over streamable HTTP and proves no release, like one that was built
-before release records existed. ``delay_s`` holds back every answer.
+Usage: ``python -m <module> <delay_s> <port>:<name>:<pack> [...]``. Each connector
+serves ``TOOLS`` tools over streamable HTTP and the release evidence of its own installed
+distribution ``<name>-mcp``. ``delay_s`` holds back every answer. ``pack`` is ``good``,
+``refused`` (the engine refuses the pack), ``failed`` (the engine takes the pack and can
+not project it) or ``unproven`` (no release evidence).
 """
 
 from __future__ import annotations
 
 import asyncio
 import sys
+from pathlib import Path
 from typing import Any
 
 import uvicorn
 from fastmcp import FastMCP
 from pydantic import Field
+from scion_sdk.mcp.content import ConnectorContent, register_release_resource
 
 TOOLS = 40
 
 
-def _connector(port: int) -> FastMCP:
-    server = FastMCP(f"load-{port}")
+def _pack_content(server: FastMCP, name: str, pack: str) -> None:
+    """Serve the release evidence, and what makes the engine refuse this pack."""
+    if pack == "unproven":
+        return
+    if pack == "refused":
+        # A skill must name itself in its front matter.
+        server.resource("skill://broken/SKILL.md")(lambda: "no front matter")
+    if pack == "failed":
+        # The space of the server name makes the prompt's address no IRI.
+        server.prompt(name="summary")(lambda: "Summarise the items.")
+    content = ConnectorContent(
+        connector=name,
+        package_root=Path(__file__).resolve().parent,
+        package_version="0.0.0-fixture",
+        distribution=f"{name}-mcp",
+    )
+    if not register_release_resource(server, content):
+        raise SystemExit(f"{name}-mcp is not installed")
+
+
+def _named(name: str, pack: str) -> FastMCP:
+    server = FastMCP({"failed": f"{name} MCP"}.get(pack, name))
+    _pack_content(server, name, pack)
+    return server
+
+
+def _connector(port: int, name: str, pack: str) -> FastMCP:
+    server = _named(name, pack)
 
     def register(number: int) -> None:
         @server.tool(
@@ -50,10 +80,12 @@ def _late(app: Any, delay_s: float) -> Any:
     return answer
 
 
-async def _serve(delay_s: float, ports: list[int]) -> None:
+async def _serve(delay_s: float, connectors: list[str]) -> None:
     servers = []
-    for port in ports:
-        app = _connector(port).http_app(path="/mcp")
+    for connector in connectors:
+        number, name, pack = connector.split(":")
+        port = int(number)
+        app = _connector(port, name, pack).http_app(path="/mcp")
         config = uvicorn.Config(
             _late(app, delay_s), host="127.0.0.1", port=port, log_level="error"
         )
@@ -64,4 +96,4 @@ async def _serve(delay_s: float, ports: list[int]) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(_serve(float(sys.argv[1]), [int(port) for port in sys.argv[2:]]))
+    asyncio.run(_serve(float(sys.argv[1]), sys.argv[2:]))

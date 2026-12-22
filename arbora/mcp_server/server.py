@@ -720,11 +720,16 @@ def mcp_server(
         health, bootstrap_session
     )
 
-    # ARBORA-FLEET-R101.22: the configured servers are asked at once, beside the rest
-    # of the start; none of it needs the engine.
-    from arbora.fleet.fleet_start import start_configured_fleet
+    # ARBORA-FLEET-R101.22: every configured server is known from here on, and switched
+    # off until the engine has said what was changed at run time.
+    from arbora.fleet.fleet_start import (
+        FleetStart,
+        install_configured_fleet,
+        start_configured_fleet,
+    )
 
-    fleet_start = start_configured_fleet(fleet_mux)
+    install_configured_fleet(fleet_mux)
+    fleet_start = FleetStart(fleet_mux)
     co_service_supervisor = None
     catalog_warmup = None
     background_host = None
@@ -786,6 +791,16 @@ def mcp_server(
             logger.info("Arbora base graphs ensured: %s", base_graphs)
             boot_mark("base_graphs_ensured")
 
+            # The records first, then the handshakes, beside the rest of the start
+            # (ARBORA-FLEET-R101.22): no switched-off server is ever contacted.
+            fleet_start = start_configured_fleet(
+                fleet_mux,
+                host_context.engine.served(),
+                bootstrap_session,
+                action_policies=host_context.policy.action_policies,
+            )
+            boot_mark("fleet_started")
+
             # A fresh store holds no approval rule, so every destructive, admin and
             # money plan would refuse for ever: seed the defaults once (R918.8).
             from arbora.mcp_server.approval_seed import (
@@ -808,15 +823,6 @@ def mcp_server(
 
             run_data_migrations(host_context.engine.served())
             boot_mark("data_migrations_done")
-
-            # What was changed at run time, such as a server that somebody disabled,
-            # is known before the first request is served (ARBORA-FLEET-R101.22).
-            from arbora.fleet.onboarding_service import bind_and_apply_registry
-
-            bind_and_apply_registry(
-                host_context.engine.served(), bootstrap_session, fleet_mux
-            )
-            boot_mark("server_registry_bound")
 
             # ARBORA-FLEET-R078: the catalog authorities compose on a
             # background thread, so arbora binds and serves at once; a slow or

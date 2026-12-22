@@ -52,6 +52,7 @@ def _file(tmp_path: Any, **entries: Any) -> Any:
 
 def _view(tmp_path: Any, **entries: Any) -> ConfiguredView:
     view = ConfiguredView(configured_registrations(_file(tmp_path, **entries)))
+    view.replace(())  # the engine holds no record
     install_registry_view(view)
     return view
 
@@ -121,9 +122,8 @@ def test_what_a_person_switched_off_stays_off_after_a_restart(
     again = ConfiguredRegistry(engine, _view(tmp_path, one=INSIDE, two=INSIDE))
     again.load()
     assert serving_names() == {"two"}
-    if desired == "disabled":
-        again.set_desired("one", "enabled", actor="op")
-        assert serving_names() == {"one", "two"}
+    again.set_desired("one", "enabled", actor="op")
+    assert serving_names() == {"one", "two"}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.22")
@@ -151,7 +151,7 @@ def test_the_file_decides_over_a_record_of_an_earlier_start(tmp_path) -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.18")
-def test_an_unreadable_registry_leaves_the_configured_servers_served(
+def test_a_later_unreadable_registry_leaves_the_configured_servers_served(
     tmp_path, monkeypatch
 ) -> None:
     from arbora.core.settings import RuntimeConfig
@@ -170,13 +170,16 @@ def test_an_unreadable_registry_leaves_the_configured_servers_served(
     def broken(*_args: Any, **_kwargs: Any) -> Any:
         raise EngineConflict("busy")
 
-    with monkeypatch.context() as patch:
-        patch.setattr(engine, "query_cypher", broken)
-        assert bind_server_registry(engine, SimpleNamespace(actor=None), mux) is None
-    assert policy_for("one").callable
-    assert registry_faults() == {"server_registry": "IDEMPOTENCY_CONFLICT"}
+    session = SimpleNamespace(actor=None)
     try:
-        assert bind_server_registry(engine, SimpleNamespace(actor=None), mux)
+        assert bind_server_registry(engine, session, mux)
+        with monkeypatch.context() as patch:
+            patch.setattr(engine, "query_cypher", broken)
+            assert bind_server_registry(engine, session, mux) is None
+        # What the last read said stays in force.
+        assert policy_for("one").callable
+        assert registry_faults() == {"server_registry": "IDEMPOTENCY_CONFLICT"}
+        assert bind_server_registry(engine, session, mux)
     finally:
         install_server_admin(None)
     assert registry_faults() == {}
@@ -238,6 +241,54 @@ async def test_a_silent_or_dead_server_holds_up_no_other_and_is_asked_again(
     assert all(info["error"] is None for info in mux._probe_cache.values())
     assert mux.asked.count("dead") > 1
     assert mux.asked.count("good0") == 1
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.22")
+async def test_a_slow_server_is_asked_for_all_its_lists_at_once() -> None:
+    from arbora.fleet.fleet_probe import FleetProbe
+
+    asked: list[str] = []
+    all_asked = asyncio.Event()
+    lists = {
+        "list_tools": "tools",
+        "list_resources": "resources",
+        "list_resource_templates": "resource_templates",
+        "list_prompts": "prompts",
+    }
+
+    def answer(method: str) -> Any:
+        async def listed(**_kwargs: Any) -> Any:
+            asked.append(method)
+            if len(asked) == len(lists):
+                all_asked.set()
+            await all_asked.wait()  # nobody answers before everything was asked
+            return SimpleNamespace(**{lists[method]: []}, next_cursor=None)
+
+        return listed
+
+    session = SimpleNamespace(**{method: answer(method) for method in lists})
+    probe = FleetProbe.__new__(FleetProbe)
+    async with asyncio.timeout(5):
+        tools, families, evidence = await probe._ask_for_everything("one", session)
+    assert evidence == "" and tools == [] and families[-1] == {}
+    assert sorted(asked) == sorted(lists)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.22")
+async def test_retries_of_silent_servers_never_take_the_place_of_a_first_try() -> None:
+    release = asyncio.Event()
+
+    async def silent() -> None:
+        await release.wait()
+
+    mux = _Mux(silent=silent, good=_answer)
+    start = fleet_start.FleetStart(mux, width=1)
+    again = asyncio.create_task(start._answers("silent", 60, start._later_slots))
+    await asyncio.sleep(0)
+    async with asyncio.timeout(5):
+        assert await start._first("good") is None
+    release.set()
+    assert await again
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.22")
@@ -335,11 +386,14 @@ async def test_a_configured_external_server_may_not_claim_to_be_a_connector(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.22")
-def test_the_pack_import_of_a_configured_server_asks_nobody(tmp_path) -> None:
+def test_the_import_of_a_proven_pack_of_a_configured_server_asks_nobody(
+    tmp_path,
+) -> None:
     from arbora.access.shipped_publications import (
         PACK_IMPORT_KIND,
         bind_configured_servers,
         is_shipped_publication,
+        proven_import,
         spends_blast_budget,
     )
     from arbora.fleet.configured_fleet import is_configured
@@ -352,8 +406,12 @@ def test_the_pack_import_of_a_configured_server_asks_nobody(tmp_path) -> None:
         )
         for name in ("one", "late")
     }
-    assert asked == {"one": True, "late": False}
-    assert not spends_blast_budget(PACK_IMPORT_KIND, "one")
+    assert asked == {"one": False, "late": False}  # its release is not proven
+    with proven_import("one"):
+        assert is_shipped_publication(
+            SimpleNamespace(kind=PACK_IMPORT_KIND, target="one")
+        )
+        assert not spends_blast_budget(PACK_IMPORT_KIND, "one")
     assert spends_blast_budget(PACK_IMPORT_KIND, "late")
 
 

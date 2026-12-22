@@ -801,7 +801,11 @@ class MCPMultiplexer:
             )
 
     def _install(self, installed: dict[str, dict[str, _typing.Any]]) -> None:
-        self._catalog = installed
+        from arbora.fleet.configured_fleet import unchanged_entries
+
+        # An unchanged entry stays the same object: a new one would refuse the calls
+        # that are running on its server (ARBORA-FLEET-R101.26).
+        self._catalog = installed | unchanged_entries(self._catalog, installed)
         self._prefix_map = None
         self._prefix_reverse.clear()
         if not self.children:

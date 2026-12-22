@@ -16,8 +16,13 @@ The reader refuses reads without a checked snapshot.
 as soon as its handshake succeeds. This needs no engine content, so it also works
 on an empty store.
 
-- All handshakes start at once, at most 32 at the same time. A server that is dead
-  or slow holds up no other one, and Arbora asks it again until it answers.
+- Arbora first reads which servers are switched off. It contacts no server before
+  that. If the engine does not answer, `/health/ready` names the fault, and Arbora
+  tries again.
+- All handshakes then start at once, at most 32 at the same time. A server that is
+  dead or slow holds up no other one, and Arbora asks it again until it answers.
+- Arbora proves the release of a connector after it serves it. Until then each call
+  of its tools needs an approved plan, and its pack is not imported.
 - A missing release record, a refused pack or a failed projection is a note in
   `fleet.status`. The tools stay callable. Only the features that read the pack wait
   for it.
@@ -25,7 +30,10 @@ on an empty store.
   address outside is an external server and gets no login. Write
   `"kind": "connector"` or `"kind": "external"` in the entry to decide it yourself.
 - Change a configured server in the file. `fleet.server.disable`, `.enable` and
-  `.remove` work at run time and stay in force after a restart.
+  `.remove` work at run time and stay in force after a restart. `.enable` also brings
+  back a removed server of the file.
+- Arbora records what an external server serves first. A tool that changes later is
+  held until an operator approves it. The other tools stay callable.
 - A server that somebody adds at run time with `fleet.server.register`, and that is
   not in the file, stays pending until an operator admits it.
 

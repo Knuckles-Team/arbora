@@ -1,0 +1,212 @@
+"""A running call goes on while its own admission holds (ARBORA-FLEET-R101.26)."""
+
+from __future__ import annotations
+
+from contextlib import nullcontext
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from mcp.types import CallToolResult
+
+from arbora.api.errors import FleetRefusal
+from arbora.api.registry import Effect
+from arbora.fleet.catalog_items import CatalogItem
+from arbora.fleet.configured_fleet import ConfiguredView
+from arbora.fleet.gateway_ops import (
+    FleetGateway,
+    current_tool_for_ops,
+    oauth_delegated_call_for_mux,
+    tool_for_multiplexer_ops,
+)
+from arbora.fleet.server_registry import ServerRegistration, install_registry_view
+from arbora.security.actor_context import current_actor
+from tests.fleet.catalog_fixture import multiplexer_from_fixture
+
+pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.26")
+
+ONE = {"url": "http://one-mcp:8000/mcp", "transport": "streamable-http"}
+TWO = {"url": "http://two-mcp:8000/mcp", "transport": "streamable-http"}
+READ = CatalogItem(
+    id="fleet:tool:one/read",
+    kind="tool",
+    name="read",
+    description="Read it.",
+    server="one",
+    annotations={"readOnlyHint": True},
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean_view() -> Any:
+    yield
+    install_registry_view(None)
+
+
+def _registration(url: str = ONE["url"], **fields: Any) -> ServerRegistration:
+    body = {"name": "one", **ONE, "url": url, "kind": "connector", **fields}
+    return ServerRegistration.model_validate(body)
+
+
+class _Fleet:
+    """One gateway over a real multiplexer whose session opens slowly."""
+
+    def __init__(self, tmp_path: Any, monkeypatch: Any) -> None:
+        self.item: CatalogItem | None = READ
+        self.sent: list[str] = []
+        self.while_opening: Any = lambda: None
+        self.answer: Any = CallToolResult(content=[], isError=False)
+        self.view = ConfiguredView({"one": _registration()})
+        self.view.replace(())
+        self.view.keep_proof(_registration(), "proof")
+        install_registry_view(self.view)
+        self.mux = multiplexer_from_fixture(tmp_path / "mcp.json")
+        self.mux._catalog = None
+        self.mux._install({"one": dict(ONE)})
+
+        async def opened(*_args: Any) -> Any:
+            self.while_opening()
+            return self
+
+        monkeypatch.setattr(self.mux.transport, "_open_one_session", opened)
+        monkeypatch.setattr(
+            "arbora.security.session.use_session", lambda _session: nullcontext()
+        )
+
+    async def list_tools(self, **_kwargs: Any) -> Any:
+        tool = SimpleNamespace(name="read", meta={})
+        return SimpleNamespace(tools=[tool], next_cursor=None, nextCursor=None)
+
+    async def call_tool(self, name: str, _arguments: Any, **_kwargs: Any) -> Any:
+        self.sent.append(name)
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+    async def call(self) -> Any:
+        async def tool(*_args: Any) -> CatalogItem | None:
+            return self.item
+
+        async def admits(*_args: Any) -> bool:
+            return True
+
+        async def admitted(_caller: Any, *args: Any) -> CatalogItem | None:
+            return await tool(*args)
+
+        ops = SimpleNamespace(admitted_tool=admitted, current_tool=tool)
+        gateway = FleetGateway(
+            tool_for=tool_for_multiplexer_ops(ops),
+            current_tool=current_tool_for_ops(ops),
+            policy_check=admits,
+            delegated_call=oauth_delegated_call_for_mux(self.mux),
+            confirming_tools=self.mux.fleet.confirming_tools,
+        )
+        actor = current_actor()
+        caller = SimpleNamespace(
+            effective_scopes=frozenset({"mcp:delegate", "files:read"}),
+            session=SimpleNamespace(actor=actor),
+            principal=actor.actor_id,
+            tenant=actor.tenant_id,
+        )
+        return await gateway.call(
+            caller, "one", "read", {}, expected_effect=Effect.READ
+        )
+
+
+@pytest.fixture
+def fleet(tmp_path: Any, monkeypatch: Any) -> _Fleet:
+    return _Fleet(tmp_path, monkeypatch)
+
+
+@pytest.mark.usefixtures("stdio_fleet_authority")
+async def test_a_call_goes_on_when_only_other_servers_changed(fleet) -> None:
+    def others_change() -> None:
+        fleet.mux._install({"one": dict(ONE), "two": dict(TWO)})
+        fleet.mux._install({"one": dict(ONE), "two": {**TWO, "timeout": 5}})
+        fleet.mux._install({"one": dict(ONE)})
+
+    fleet.while_opening = others_change
+    await fleet.call()
+    assert fleet.sent == ["read"]
+
+
+def _address(fleet: _Fleet) -> None:
+    moved = "http://moved-mcp:8000/mcp"
+    fleet.view.configured["one"] = _registration(moved)
+    fleet.view.replace(())
+    fleet.view.keep_proof(_registration(moved), "proof")
+
+
+def _switched_off(fleet: _Fleet) -> None:
+    fleet.view.put(_registration(desired="disabled"))
+
+
+def _effect(fleet: _Fleet) -> None:
+    fleet.item = replace(READ, annotations={"destructiveHint": True})
+
+
+def _scopes(fleet: _Fleet) -> None:
+    fleet.item = replace(READ, required_scopes=frozenset({"files:read"}))
+
+
+def _held(fleet: _Fleet) -> None:
+    fleet.item = None
+
+
+def _approval(fleet: _Fleet) -> None:
+    fleet.item = replace(READ, details={"attended_only": True})
+
+
+def _credential(fleet: _Fleet) -> None:
+    fleet.item = replace(
+        READ,
+        credential_mode="service",
+        executor_scopes=frozenset({"files:all"}),
+        subject_id="component:one",
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (_address, "address"),
+        (_switched_off, "the server"),
+        (_effect, "declared effect"),
+        (_scopes, "required scopes"),
+        (_held, "held"),
+        (_approval, "approval rule"),
+        (_credential, "credential rule"),
+        (lambda fleet: fleet.view.drop_proof("one"), "proven release"),
+    ],
+)
+@pytest.mark.usefixtures("stdio_fleet_authority")
+async def test_a_call_is_refused_when_its_own_admission_changed(
+    fleet, change: Any, reason: str
+) -> None:
+    fleet.while_opening = lambda: change(fleet)
+    with pytest.raises(FleetRefusal) as refused:
+        await fleet.call()
+    assert fleet.sent == []
+    assert refused.value.code == "UNAVAILABLE"
+    assert "nothing was sent" in refused.value.detail
+    assert reason in refused.value.detail
+
+
+@pytest.mark.usefixtures("stdio_fleet_authority")
+async def test_a_changed_entry_of_the_same_server_is_refused(fleet) -> None:
+    fleet.while_opening = lambda: fleet.mux._install({"one": {**ONE, "timeout": 5}})
+    with pytest.raises(FleetRefusal):
+        await fleet.call()
+    assert fleet.sent == []
+
+
+@pytest.mark.parametrize("failure", [ConnectionResetError("gone"), TimeoutError()])
+@pytest.mark.usefixtures("stdio_fleet_authority")
+async def test_a_dispatched_call_is_never_repeated(fleet, failure) -> None:
+    fleet.answer = failure
+    with pytest.raises(FleetRefusal) as refused:
+        await fleet.call()
+    assert fleet.sent == ["read"]
+    expected = "TIMEOUT" if isinstance(failure, TimeoutError) else "UNAVAILABLE"
+    assert refused.value.code == expected

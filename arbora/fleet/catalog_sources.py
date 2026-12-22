@@ -17,7 +17,8 @@ from arbora.fleet.catalog_items import (
     items_from_child_probe,
     items_from_eg_catalog,
 )
-from arbora.fleet.configured_fleet import is_configured
+from arbora.fleet.configured_fleet import ConfiguredView, is_configured
+from arbora.fleet.release_proof import EVIDENCE, is_proven, undeclared
 from arbora.fleet.server_class import (
     INSTRUCTIONS_KEY,
     ServerClass,
@@ -27,7 +28,7 @@ from arbora.fleet.server_class import (
     policy_for,
     tool_needs_approval,
 )
-from arbora.fleet.server_registry import ServerRegistration
+from arbora.fleet.server_registry import ServerRegistration, registry_view
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -353,11 +354,43 @@ def _held_definitions(
 ) -> tuple[str, ...]:
     """The definitions that wait for an operator.
 
-    The deployment vouches for the definitions of a server it names. Its effects stay
-    writes that ask until an operator admits them.
+    A server that the deployment names is served as it was first seen; what it changes
+    or adds later waits like a change after an admission (ARBORA-FLEET-R101.3).
     """
-    vouched = is_configured(registration.name) and not registration.approved
-    return () if vouched else held_items(registration.approved, digests)
+    approved = registration.approved or _first_seen(registration.name, digests)
+    return held_items(approved, digests)
+
+
+def _first_seen(name: str, digests: Mapping[str, str]) -> Mapping[str, str]:
+    """What a configured server served first; nothing for a server added later."""
+    view = registry_view()
+    if isinstance(view, ConfiguredView) and is_configured(name):
+        return view.first_seen.get(name, digests)
+    return {}
+
+
+def _undeclare_unproven(
+    merged: dict[str, CatalogItem],
+    probe: Mapping[str, Mapping[str, Any]],
+    before: Mapping[str, tuple[CatalogItem, CatalogItem]],
+) -> dict[str, tuple[CatalogItem, CatalogItem]]:
+    """Take back what connectors without a proven release say about their tools.
+
+    ``before`` holds the pairs of the last merge: an unchanged item stays the same.
+    """
+    proven: dict[str, bool] = {}
+    taken: dict[str, tuple[CatalogItem, CatalogItem]] = {}
+    for item_id, item in merged.items():
+        server = item.server or ""
+        if server not in proven:
+            connector = policy_for(server).server_class is ServerClass.CONNECTOR
+            proven[server] = not connector or is_proven(server, probe.get(server, {}))
+        if not proven[server]:
+            known = before.get(item_id)
+            same = known is not None and known[0] is item
+            taken[item_id] = known if known and same else (item, undeclared(item))
+            merged[item_id] = taken[item_id][1]
+    return taken
 
 
 def _merge_external_items(
@@ -497,6 +530,7 @@ _ITEM_PARTS = (
     "error",
     "instructions",
     "catalog_family_errors",
+    EVIDENCE,
 )
 
 
@@ -510,6 +544,7 @@ def _made_from(
     """Every object that a merge reads: the snapshot, the probes and the registrations."""
     return (
         snapshot,
+        getattr(registry_view(), "proof_mark", None),
         *(
             part
             for server, info in probe.items()
@@ -567,6 +602,7 @@ class CombinedFleetSource:
         self._on_redeploy = on_redeploy
         self._digests: dict[str, str] = {}
         self._probed = _ProbedItems()
+        self._undeclared: dict[str, tuple[CatalogItem, CatalogItem]] = {}
         #: What the last result was made from, and that result.
         self._last: tuple[tuple[Any, ...], list[Any], tuple[CatalogItem, ...]] | None
         self._last = None
@@ -626,5 +662,6 @@ class CombinedFleetSource:
             merged, admitted, probe, held, self._probed
         )
         self.held = held
+        self._undeclared = _undeclare_unproven(merged, probe, self._undeclared)
         _merge_sdk_items(merged, sdk)
         return tuple(merged[name] for name in sorted(merged))

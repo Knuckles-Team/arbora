@@ -172,7 +172,7 @@ async def test_the_engine_reader_pages_one_server_by_name_and_reads_schemas_on_d
 ):
     port = _Port({"alpha": ["a", "b", "c"], "beta": ["z"]})
     reader = _engine(port)
-    rows = await reader.rows("alpha", {"tools": [{"name": "probe_only"}]})
+    rows = await reader.rows("alpha", {"tools": [], "tool_count": 3})
     assert [r["name"] for r in rows] == ["a", "b", "c"]
     assert all("inputSchema" not in r for r in rows) and port.content_reads == []
     assert {r.server_name for r in port.requests} == {"alpha"}
@@ -181,6 +181,16 @@ async def test_the_engine_reader_pages_one_server_by_name_and_reads_schemas_on_d
     detailed = await reader.rows("beta", {}, schemas=True)
     assert detailed[0]["inputSchema"] == {"type": "object"}
     assert port.content_reads == ["c:beta/z"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R073.2")
+async def test_a_server_whose_pack_the_engine_lacks_is_read_from_its_probe() -> None:
+    port = _Port({})
+    reader = _engine(port)
+    info = {"tools": [{"name": "a"}, {"name": "b"}]}
+    assert [row["name"] for row in await reader.rows("new", info)] == ["a", "b"]
+    assert await reader.count("new", info) == 2
+    assert port.requests == []
 
 
 @pytest.mark.spec("ARBORA-FLEET-R073.2")
@@ -215,6 +225,15 @@ def test_probe_memory_is_flat_in_catalog_size() -> None:
     assert len(json.dumps({**small, "n": 0})) == len(json.dumps({**large, "n": 0}))
 
 
+def _holding(*names: str) -> Any:
+    """An engine catalog that holds the packs of these servers."""
+    return SimpleNamespace(
+        servers=[
+            SimpleNamespace(registration=SimpleNamespace(name=name)) for name in names
+        ]
+    )
+
+
 @pytest.mark.spec("ARBORA-FLEET-R073.2")
 def test_the_multiplexer_probe_cache_keeps_no_rows_once_the_engine_reader_is_bound() -> (
     None
@@ -232,7 +251,7 @@ def test_the_multiplexer_probe_cache_keeps_no_rows_once_the_engine_reader_is_bou
         child_policy_admitted_tools={},
         discovery_binding_sidechannel={},
         local_discovery_cache_authority={},
-        fleet_catalog=lambda: None,
+        fleet_catalog=lambda: _holding("srv"),
         fleet_catalog_loaded_at=lambda: None,
         tool_rows=lambda: reader,
         mounts=lambda: SimpleNamespace(),
@@ -247,23 +266,27 @@ def test_the_multiplexer_probe_cache_keeps_no_rows_once_the_engine_reader_is_bou
 
 @pytest.mark.spec("ARBORA-FLEET-R101.10")
 def test_only_a_connector_probe_is_kept_slim(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A pending or external server has no engine rows, so its probe keeps its tools."""
+    """A pending or external server has no engine rows, so its probe keeps its tools.
+
+    A connector whose pack the engine does not hold yet keeps them as well.
+    """
     from arbora.fleet import server_class
 
     class _Policy:
         def __init__(self, kind: Any) -> None:
             self.server_class = kind
 
-    probe: Any = SimpleNamespace(
-        _tool_rows=lambda: EngineToolRows(
-            None, tenant_id="t", scope=contextlib.nullcontext
-        )
-    )
-    for kind, kept in (
-        (server_class.ServerClass.CONNECTOR, False),
-        (server_class.ServerClass.PENDING, True),
-        (server_class.ServerClass.EXTERNAL, True),
+    probe = FleetProbe.__new__(FleetProbe)
+    probe._tool_rows = lambda: _engine(_Port({}))
+    connector = server_class.ServerClass.CONNECTOR
+    for kind, held, kept in (
+        (connector, _holding("srv"), False),
+        (connector, _holding("other"), True),
+        (connector, None, True),
+        (server_class.ServerClass.PENDING, _holding("srv"), True),
+        (server_class.ServerClass.EXTERNAL, _holding("srv"), True),
     ):
         monkeypatch.setattr(server_class, "policy_for", lambda _n, k=kind: _Policy(k))
-        info = FleetProbe._resident(probe, "srv", {"tools": [{"name": "t"}]})
-        assert bool(info["tools"]) is kept, kind
+        monkeypatch.setattr(probe, "_fleet_catalog", lambda h=held: h, raising=False)
+        info = probe._resident("srv", {"tools": [{"name": "t"}]})
+        assert bool(info["tools"]) is kept, (kind, held)
