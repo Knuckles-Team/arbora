@@ -47,15 +47,6 @@ _MEMBER = "_governance"
 _MAX_READERS = 255
 #: What a source calls a record that it does not leave open.
 _CLOSED = frozenset({"confidential", "restricted"})
-#: A record whose readers are not known. The marking is arbora's; the engine closes a record
-#: for everybody who does not hold each of its markings, and nobody is given this one.
-_QUARANTINED: Mapping[str, Any] = {
-    "classification": "restricted",
-    "access_public": False,
-    "access_read_roles": [],
-    "access_markings": ["connector-unconfigured-acl"],
-}
-
 #: The readers of one server's sources.
 ReadersOf = Callable[[str], Sequence[str]]
 _Lookup = Callable[[str], Any]
@@ -177,6 +168,20 @@ def _access(readers: Sequence[str]) -> dict[str, Any]:
     }
 
 
+def _quarantined() -> dict[str, Any]:
+    """A record whose readers are not known.
+
+    The marking is arbora's; the engine closes a record for everybody who does not hold
+    each of its markings, and nobody is given this one.
+    """
+    return {
+        "classification": "restricted",
+        "access_public": False,
+        "access_read_roles": [],
+        "access_markings": ["connector-unconfigured-acl"],
+    }
+
+
 def _listed(properties: Mapping[str, Any]) -> bool:
     """Whether the source sent a list; the engine judges what it says."""
     return isinstance(properties.get(_MEMBER), Mapping)
@@ -201,7 +206,7 @@ def with_readers(changes: Any, readers: Sequence[str]) -> Any:
         properties = record.properties
         if _listed(properties):
             return record
-        member = _QUARANTINED if _closed(properties) else access
+        member = _quarantined() if _closed(properties) else access
         return replace(record, properties={**properties, _MEMBER: dict(member)})
 
     return replace(

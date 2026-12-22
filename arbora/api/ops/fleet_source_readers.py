@@ -130,15 +130,15 @@ async def handle_fleet_server_set_readers(
 
 async def _exists(context: Any, person: str) -> bool:
     """Whether ``person`` still has an account that may sign in."""
-    from arbora.api.ops.identity import handle_users_get
+    from arbora.api.ops.identity import user_record
 
     try:
-        answer = await handle_users_get(context, {"user_id": person}, None)  # type: ignore[arg-type]
+        user = await user_record(context, person)
     except OperationRefused as refused:
         if refused.code == "USER_NOT_FOUND":
             return False
         raise
-    return str(answer["value"]["user"].get("status") or "active") == "active"
+    return str(user.get("status") or "active") == "active"
 
 
 async def _gone(context: Any, people: set[str]) -> set[str] | None:
