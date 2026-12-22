@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from arbora.messaging.base import MessagingBackend
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
-from arbora.security.error_surface import carry_errors
 
 logger = logging.getLogger(__name__)
 
@@ -537,18 +536,11 @@ def reach_user_sync(text: str, **kwargs: Any) -> SendResult:
 
     Used by the goal-loop (CONCEPT:MERISTEM-ECO.messaging.elicitation-loop-bridge) which runs outside an event loop.
     """
-    svc = MessagingService.instance()
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(svc.reach_user(text, **kwargs))
-    # Already inside a loop — run in a private loop on a worker thread.
-    import concurrent.futures
+    from arbora.core.event_loop import run_sync_isolated
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(
-            carry_errors(lambda: asyncio.run(svc.reach_user(text, **kwargs)))
-        ).result()
+    svc = MessagingService.instance()
+    # Inside a loop it runs on a worker thread, with the caller's session.
+    return run_sync_isolated(lambda: asyncio.run(svc.reach_user(text, **kwargs)))
 
 
 class ReachNotifier:

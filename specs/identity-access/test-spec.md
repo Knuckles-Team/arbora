@@ -523,3 +523,5 @@ Each test below is named by its requirement row, has no running implementation y
 - `ARBORA-IDENTITY-R660.5`: Test: `tests/access/test_computer_use_approvals.py::test_the_target_class_decides_the_tier_and_no_rule_relaxes_it` (planned). It asserts that each class has its tier, an unknown class waits, a class in the call arguments changes nothing, and a relaxing rule refuses at load.
 - `ARBORA-IDENTITY-R660.6`: Test: `tests/access/test_computer_use_approvals.py::test_a_session_open_needs_an_exact_approval_and_never_replaces_consent` (planned). It asserts that a changed scope or duration needs a new approval, an agent cannot approve itself, a standing authorization row for this operation refuses at load, and an approved open still asks for consent.
 - `ARBORA-IDENTITY-R013.7`: planned L3 `tests/identity/test_recover_approver.py::test_a_locked_out_approver_is_replaced_on_the_host`.
+- `ARBORA-IDENTITY-R053`: `tests/security/test_caller_in_threads.py::test_a_helper_thread_keeps_the_caller` (L1) proves the Outcome.
+- `ARBORA-IDENTITY-R053.1`: planned L3, a person's work without a session is refused by a served host.
