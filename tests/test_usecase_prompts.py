@@ -524,6 +524,8 @@ async def _run_phase(
 async def test_one_whole_run_over_a_fixture_fleet_with_parallel_steps_and_an_approval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The invoke test helpers import each other by their short names.
+    monkeypatch.syspath_prepend(str(Path(__file__).parent / "api"))
     from test_invoke_contract import operation, setup_services
     from test_invoke_contract import run as invoke_run
     from test_invoke_governance import fleet_decision

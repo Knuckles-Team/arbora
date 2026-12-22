@@ -280,6 +280,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     from arbora.core.providers import own_content
 
     class Mcp:
+        name = "arbora"
+
         def __init__(self) -> None:
             self.resources: list[Any] = []
             self.providers: list[Any] = []
@@ -321,6 +323,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
         2,
     )
     assert sorted(str(r.uri) for r in mcp.resources) == [
+        "connector://release",
         f"ontology://{own.name}/state_machines.ttl",
         f"seed://{own.name}/seed.ttl",
         f"shapes://{own.name}/runtime.shapes.ttl",

@@ -32,7 +32,7 @@ __all__ = [
 
 CONNECTOR_IDENTITIES_FILE = "ARBORA_CONNECTOR_IDENTITIES_FILE"
 MAX_TOKEN_LIFETIME_SECONDS = 600
-_ALGORITHMS = ["RS256"]
+_ALGORITHMS = ("RS256",)
 _MAX_FILE_BYTES = 1024 * 1024
 _MAX_TOKEN_BYTES = 16_384
 _JWKS_MAX_BYTES = 256 * 1024
@@ -218,7 +218,7 @@ def _verified_claims(
             keys,
             issuer=issuer.issuer,
             audience=issuer.audience,
-            algorithms=_ALGORITHMS,
+            algorithms=list(_ALGORITHMS),
         )
     except TokenValidationError:
         raise ConnectorIdentityRefused("UNAUTHENTICATED") from None
