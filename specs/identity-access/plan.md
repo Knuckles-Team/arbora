@@ -718,4 +718,4 @@ The `Depends on` lines of requirements.md name each dependency by the row ID tha
 
 ### Amendments
 
-2026-12-19: Added the rollup `ARBORA-IDENTITY-R654` (computer-use action approvals) and its child rows `.1` to `.4`. This family owns the approval state machine (`ARBORA-IDENTITY-R019.7`, `ARBORA-IDENTITY-R019.8`), so the gating of the owner-approved computer-use feature extends this family instead of creating a new family. The connector-side approval marker and the loop retry are sibling seams, stated by behaviour in `research.md`.
+2026-12-19: Added the rollup `ARBORA-IDENTITY-R660` (computer-use action approvals) and its child rows `.1` to `.4`. This family owns the approval state machine (`ARBORA-IDENTITY-R019.7`, `ARBORA-IDENTITY-R019.8`), so the gating of the owner-approved computer-use feature extends this family instead of creating a new family. The connector-side approval marker and the loop retry are sibling seams, stated by behaviour in `research.md`.

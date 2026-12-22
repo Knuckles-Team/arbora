@@ -65,7 +65,7 @@ missing, so neither mode is left half wired.
 - Put the computer-use approval in the plan flow instead. Rejected: the plan flow confirms a plan preview; the action approval gates the concrete target-changing call, and the action policy already files `action.approval` leases (`ARBORA-IDENTITY-R019.8`).
 - Add a second approval store for the computer-use actions. Rejected: every approval door decides the same control leases through one lease transition; a second store is a second authority.
 
-## Computer-use action approvals (ARBORA-IDENTITY-R654)
+## Computer-use action approvals (ARBORA-IDENTITY-R660)
 
 The owner-approved computer-use feature needs approval gating for target-changing actions.
 This family owns the approval state machine, so the rollup extends this family instead of
