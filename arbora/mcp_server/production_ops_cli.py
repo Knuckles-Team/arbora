@@ -38,7 +38,8 @@ class ProcessHost:
             "http", JwksCache(config := RuntimeConfig()), config
         )
         with use_actor(session.actor), use_session(session):
-            engine = EngineHandles(config=config).served()
+            # The command is the process: it reads the records only the process may see.
+            engine = EngineHandles(door_session=lambda: session, config=config).served()
             bootstrap._wait_for_engine_materialization(engine)
             yield session, engine
 
