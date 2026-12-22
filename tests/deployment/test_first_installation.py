@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -31,12 +32,11 @@ MINIMUM = {
 _VARIABLE = re.compile(r"(?<!\$)\$\{(\w+)(?::([-?])([^}]*))?\}")
 
 
-def _chart(tmp_path: Path, *values: Path) -> subprocess.CompletedProcess[str]:
+def _chart(tmp_path: Path, *options: str) -> subprocess.CompletedProcess[str]:
     helm = shutil.which("helm")
     assert helm is not None, "Helm must be provisioned to run chart rendering tests"
     command = [helm, "template", "fixture", str(CHART), "--kube-version", "1.31.0"]
-    for path in values:
-        command += ["--values", str(path)]
+    command += options
     env = {**os.environ, "KUBECONFIG": os.devnull, "HELM_CACHE_HOME": str(tmp_path)}
     return subprocess.run(
         command, capture_output=True, text=True, timeout=60, check=False, env=env
@@ -96,7 +96,7 @@ def test_the_chart_names_every_missing_setting_in_one_sentence(tmp_path: Path) -
 def test_the_chart_starts_with_the_documented_minimum(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rendered = _chart(tmp_path, SIGN_IN)
+    rendered = _chart(tmp_path, f"--values={SIGN_IN}")
     assert rendered.returncode == 0, rendered.stderr
     [settings] = [
         document["data"]
@@ -108,7 +108,33 @@ def test_the_chart_starts_with_the_documented_minimum(
     assert _start(monkeypatch, settings).auth_jwt_audience == "arbora"
 
 
-@pytest.mark.parametrize("path", ["compose/compose.yaml", "swarm/stack.yml"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("AUTH_JWT_ISSUER", "http://idp.example.invalid"),
+        ("AUTH_JWT_JWKS_URI", "http://idp.example.invalid/keys"),
+        ("KG_AUTH_TOKEN_REF", "a-made-up-word"),
+        (
+            "KG_IDENTITY_OAUTH2",
+            '{"client_id":"arbora","client_secret":"a-made-up-word"}',
+        ),
+        ("KG_IDENTITY_OAUTH2", '{"client_id":"arbora"}'),
+        ("KG_IDENTITY_OAUTH2", "a-made-up-word"),
+    ],
+)
+def test_the_chart_refuses_an_open_address_and_a_secret_in_clear(
+    tmp_path: Path, name: str, value: str
+) -> None:
+    setting = f"arbora.config.{name}={json.dumps(value)}"
+    refused = _chart(tmp_path, f"--values={SIGN_IN}", f"--set-json={setting}")
+    assert refused.returncode != 0
+    assert f"arbora.config.{name}" in refused.stderr
+    assert "a-made-up-word" not in refused.stderr + refused.stdout
+
+
+@pytest.mark.parametrize(
+    "path", ["compose/compose.yaml", "swarm/stack.yml", "ephemeral/compose.yaml"]
+)
 def test_compose_and_swarm_need_the_documented_minimum_and_no_more(
     path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

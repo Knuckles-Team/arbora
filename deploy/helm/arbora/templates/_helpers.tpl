@@ -83,6 +83,31 @@ embedded
 {{- if $missing -}}
 {{- fail (printf "identity.mode=external signs people in with your identity provider, so set %s (see docs/identity.md)" (join ", " $missing)) -}}
 {{- end -}}
+{{- range list "AUTH_JWT_ISSUER" "AUTH_JWT_JWKS_URI" -}}
+{{- if not (hasPrefix "https://" (get $config .)) -}}
+{{- fail (printf "arbora.config.%s must be an https:// address of your identity provider" .) -}}
+{{- end -}}
+{{- end -}}
+{{- include "arbora.validateOwnIdentity" $config -}}
+{{- end -}}
+{{- end }}
+
+{{/* arbora's own identity: a rendered manifest holds a reference to the secret, never the
+     secret. The message does not repeat the refused value. */}}
+{{- define "arbora.validateOwnIdentity" -}}
+{{- $reference := "^(env|openbao|vault|file)://.+" -}}
+{{- with get . "KG_AUTH_TOKEN_REF" -}}
+{{- if not (regexMatch $reference (toString .)) -}}
+{{- fail "arbora.config.KG_AUTH_TOKEN_REF must be a reference, for example env://ARBORA_TOKEN" -}}
+{{- end -}}
+{{- end -}}
+{{- with get . "KG_IDENTITY_OAUTH2" -}}
+{{- $oauth2 := . -}}
+{{- if kindIs "string" . -}}{{- $oauth2 = fromJson . -}}{{- end -}}
+{{- $secret := default (get $oauth2 "client_secret") (get $oauth2 "client_secret_ref") -}}
+{{- if not (regexMatch $reference (toString $secret)) -}}
+{{- fail "arbora.config.KG_IDENTITY_OAUTH2 must be a JSON object whose client_secret is a reference, for example env://ARBORA_CLIENT_SECRET" -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 
