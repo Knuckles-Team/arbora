@@ -535,6 +535,7 @@ class MultiplexerOps(PinOperations):
             raise ValueError("limit must be in 1..100")
         names, statuses = await self._server_names_and_statuses()
         counts = await self.catalog.tool_counts()
+        seen = await self.catalog.tool_names(caller)
         rejected = dict(self._pack_rejections())
         unadmitted = set(self._served_unadmitted())
         checked = time.time()
@@ -554,7 +555,7 @@ class MultiplexerOps(PinOperations):
                 "reachable": error is None and tools > 0,
                 "tool_count": tools,
                 "pack": pack,
-                "description": await self._server_description(caller, name, tools),
+                "description": self._server_description(tools, seen.get(name, ())),
                 "last_checked": checked,
             }
             if error is not None:
@@ -591,14 +592,11 @@ class MultiplexerOps(PinOperations):
             name: statuses.get(name, PACK_REGISTERED_UNPUBLISHED) for name in every
         }
 
-    async def _server_description(self, caller: Any, server: str, tools: int) -> str:
+    @staticmethod
+    def _server_description(tools: int, seen: Sequence[str]) -> str:
         if not tools:
             return "no tools served"
-        result = await self.catalog.search(
-            caller, query="", kinds=("tool",), servers=(server,), browse=True, limit=3
-        )
-        names = ", ".join(str(row["name"]) for row in result.get("items", ()))
-        return f"{tools} tools, e.g. {names}"
+        return f"{tools} tools, e.g. {', '.join(seen[:3])}"
 
     async def tools(
         self,

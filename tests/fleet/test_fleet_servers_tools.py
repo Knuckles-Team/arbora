@@ -113,3 +113,39 @@ async def test_servers_pack_shows_rejection_code_and_unadmitted(tmp_path) -> Non
     rows = {r["name"]: r for r in (await _call(served, "fleet.servers"))["servers"]}
     assert rows["alpha"]["pack"] == "rejected/ONTOLOGY_ORPHAN"
     assert rows["beta"]["pack"] == "unadmitted"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.31")
+async def test_the_server_list_reads_the_catalog_as_often_for_every_fleet(
+    tmp_path,
+) -> None:
+    async def reads(servers: int) -> int:
+        count = 0
+        names = [f"s{number}" for number in range(servers)]
+        rows = _rows(*(_tool(name, "list_things") for name in names))
+
+        async def source():
+            nonlocal count
+            count += 1
+            return await rows()
+
+        served = _served(tmp_path, source, registered=names)
+        listed = (await _call(served, "fleet.servers"))["servers"]
+        assert {r["description"] for r in listed} == {"1 tools, e.g. list_things"}
+        return count
+
+    assert await reads(2) == await reads(40)
+
+
+async def test_the_server_list_names_no_tool_that_the_caller_may_not_see(
+    tmp_path,
+) -> None:
+    served = _served_two(tmp_path)
+    ops = served.gateway._catalog(served.caller, "mcp:discover")
+
+    async def visible(item, _caller):
+        return item.name != "delete_thing"
+
+    ops.catalog._visible = visible
+    rows = (await _call(served, "fleet.servers"))["servers"]
+    assert not [row for row in rows if "delete_thing" in row["description"]]

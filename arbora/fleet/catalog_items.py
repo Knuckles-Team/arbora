@@ -324,6 +324,14 @@ class FleetCatalog:
                     counts[item.server] += 1
         return counts
 
+    async def tool_names(self, caller: Any) -> dict[str, list[str]]:
+        """The tools that ``caller`` sees, by server, from one read of the catalog."""
+        matched = await self._matching_items(caller, "", ("tool",), ())
+        names: dict[str, list[str]] = {}
+        for _, item in sorted(matched.items()):
+            names.setdefault(str(item.server), []).append(item.name)
+        return names
+
     async def server_surfaces(
         self, caller: Any, servers: Iterable[str]
     ) -> dict[str, Any]:
