@@ -29,7 +29,7 @@ exist: search with `find(intent="...")`.
 | Need | Operation |
 |---|---|
 | Is it healthy | `ops.doctor`, `fleet.status`, `telemetry.read` |
-| Settings of the caller's tenant | `ops.config`, `config.layers.get`, `ops.config.set` |
+| Settings of this arbora and what differs from the default | `ops.config`, `config.layers.get`, `ops.config.set` |
 | Runs and their failures | `runs.metrics`, `runs.events`, `runs.execution_graph` |
 | Harness sessions and their cost | `sessions.browse`, `sessions.search`, `sessions.costs`, `usage.read` |
 | Audit trail and whether it is intact | `identity.audit.list`, `identity.audit.verify`, `identity.audit.export` |
@@ -42,8 +42,11 @@ exist: search with `find(intent="...")`.
 | Seed missing secrets of a service | `secrets.sync` |
 | Maintenance and backup | `ops.maintenance.status`, `ops.maintenance.run`, `ops.backup`, `ops.restore` |
 
-Settings of the whole process are not changed through the door: edit the
-configuration file and restart. No operation returns the value of a secret.
+`ops.config.set`, `ops.backup` and `ops.restore` need a confirmation by a signed-in
+person on the console page. A setting belongs to the whole process; the answer says
+whether a restart is needed. A backup copies the whole engine store, and a restore
+prepares a copy that the operator then puts in place. No operation returns the value
+of a secret.
 
 ## Workflow
 

@@ -15,6 +15,10 @@
 
 - **Arbora offers one tool surface: `find`, `ask`, `why`, `write`, `act` and `manage`.** The same six tools are served with and without `GRAPH_SERVICE_ENDPOINTS`. The older action tools (`graph_*`, `engine_*` and others) and their REST routes are no longer offered.
 - An engine that arbora starts itself is used like one that you name in `GRAPH_SERVICE_ENDPOINTS`. When arbora cannot start it, the message names that setting and `MEDULLA_BIN`.
+- `ops.doctor`, `ops.config` and `policy.read` answer with the checks, the settings and the policy of the running arbora. They needed parts before that no start of arbora built. An agent run can not read them.
+- `ops.backup` copies the whole store of the engine while it runs, and `ops.restore` prepares a copy beside it. Both need the permission `admin:backup` and a folder that the engine owns, named in `MEDULLA_BACKUP_ROOT`. An engine without this folder answers with the name of the setting.
+- The methods with which an operator administers the engine are no longer offered one by one, because every call to them was refused. The operations `ops.*`, `policy.*` and `identity.*` do this work.
+- A refusal says its reason more often. Short reasons that arbora writes itself were kept back in the log.
 - Arbora starts without a secret store. Only a connector that reuses a person's credential then refuses.
 - An operation that would refuse every call is not offered: `process.plan`, `process.run`, `process.approvals.list`, `process.approval.decide`, `access.share.grant`, `access.share.revoke`, `access.ownership.plan`, `access.ownership.apply`, `browser.observe`, `browser.act` and `development.run.start`.
 - The two app launchers `graph_task_progress_app` and `graph_trace_waterfall_app` are gone. Their pages showed no data.

@@ -43,6 +43,13 @@ def _frontmatter(text: str) -> dict[str, object]:
     return parsed
 
 
+def test_the_engine_accepts_the_front_matter_of_every_skill() -> None:
+    """The engine reads a plain subset: one of these characters rejects the whole pack."""
+    for text in SKILLS_ROOT.glob("*/SKILL.md"):
+        front = text.read_text(encoding="utf-8").split("\n---\n", 1)[0]
+        assert not set("&*!{}") & set(front), text.parent.name
+
+
 def test_inventory_matches_directories() -> None:
     # A subset check, not equality: other bundled skills (e.g. the repository
     # development skill) have their own frontmatter shape and are not part of

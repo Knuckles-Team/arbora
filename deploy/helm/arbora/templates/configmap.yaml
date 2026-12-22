@@ -97,6 +97,8 @@ metadata:
   labels:
     {{- include "arbora.labels" . | nindent 4 }}
 data:
+  # Where ops.backup writes: beside the store, on the same volume.
+  MEDULLA_BACKUP_ROOT: {{ if include "arbora.unified" . }}/var/lib/arbora/engine-backups{{ else }}/var/lib/medulla/backups{{ end }}
   {{- range $key, $value := .Values.engine.config }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}

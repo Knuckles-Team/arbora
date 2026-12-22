@@ -501,7 +501,7 @@ def _governance_entries() -> tuple[ActionOperationMapping, ...]:
         *_tool(
             "graph_audit",
             (
-                _op("verify", "eg.security.AuditVerify"),
+                _op("verify", "identity.audit.verify"),
                 _op("for_target", "identity.audit.list"),
                 _op("lineage", "lifecycle.trace"),
             ),

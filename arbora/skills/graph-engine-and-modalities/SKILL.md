@@ -33,7 +33,7 @@ engine's own scopes, so a caller sees only what the engine allows.
 | Graph and numeric analysis | `eg.compute.*`, for example `eg.compute.PageRank`, `eg.compute.BetweennessCentrality` |
 | Finance kernels | `market.evaluate`, `eg.finance.*`, `eg.compute.FinanceMarkovTransitionMatrix` |
 | Channels between participants | `eg.messaging.*`, for example `eg.messaging.ListChannels` |
-| Storage and backup | `ops.backup`, `ops.restore`, `eg.storage.*` |
+| Backup, confirmed by a person | `ops.backup`, `ops.restore` |
 | Sampled forecasts | `market.forecast.sample` |
 
 `find(intent="...")` with the method or the task in words returns the exact id,

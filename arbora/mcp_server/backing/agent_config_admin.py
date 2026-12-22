@@ -428,6 +428,27 @@ def _gate(
     }
 
 
+def checked_value(key: str, value: Any) -> tuple[str, str, Any]:
+    """The key, its field and the value to save; an unknown key, an inline secret or a
+    value of the wrong type is refused."""
+    env_key, field_name = _resolve_key(key)
+    parsed = _coerce_input(value)
+
+    # A sensitive setting may only ever be given a REFERENCE, and only on a
+    # field whose contract is to hold one. The governed graph_config surface
+    # is the sole generic AgentConfig mutation authority.
+    if configuration_key_is_sensitive(env_key):
+        if not env_key.endswith("_REF") or not runtime_reference(parsed):
+            raise ConfigAdminError(
+                "inline_secret_refused",
+                "sensitive settings cannot be persisted inline; store the value "
+                "in the secret store and set a reference-capable *_REF key to a "
+                "vault:// / env:// / secret:// reference",
+            )
+
+    return env_key, field_name, _validate_against_model(field_name, parsed)
+
+
 def set_value(
     config: RuntimeConfig,
     key: str,
@@ -447,22 +468,7 @@ def set_value(
     """
     from arbora.deployment.config_generator import is_restart_required
 
-    env_key, field_name = _resolve_key(key)
-    parsed = _coerce_input(value)
-
-    # A sensitive setting may only ever be given a REFERENCE, and only on a
-    # field whose contract is to hold one. The governed graph_config surface
-    # is the sole generic AgentConfig mutation authority.
-    if configuration_key_is_sensitive(env_key):
-        if not env_key.endswith("_REF") or not runtime_reference(parsed):
-            raise ConfigAdminError(
-                "inline_secret_refused",
-                "sensitive settings cannot be persisted inline; store the value "
-                "in the secret store and set a reference-capable *_REF key to a "
-                "vault:// / env:// / secret:// reference",
-            )
-
-    validated = _validate_against_model(field_name, parsed)
+    env_key, field_name, validated = checked_value(key, value)
 
     allowed, decision = _gate(env_key, reason, action_policies, engine_provider)
     if not allowed:

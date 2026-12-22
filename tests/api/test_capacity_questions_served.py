@@ -106,7 +106,8 @@ async def test_below_at_above_threshold_and_refusal_reach_the_engine_route(
     _patch_decide(monkeypatch, _advisory(), asked)
     quiet = await capacity_questions.handle_ingest_shortfall_get(ctx, params, None)  # type: ignore[arg-type]
     assert quiet["value"]["goals"] == [] and quiet["value"]["purge"] == []
-    assert get_registry().get("capacity.ingest_shortfall.get") is not None
+    # No engine measures the window yet, so the operation is not offered.
+    assert get_registry().get("capacity.ingest_shortfall.get") is None
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R003")

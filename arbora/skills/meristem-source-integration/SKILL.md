@@ -8,8 +8,8 @@ description: >
   processes), ServiceNow/GLPI (ITSM), Egeria (governance), GitLab/GitHub, Twenty (CRM),
   Jira/Plane, and databases. The same flow every time — configure credentials, discover
   (for sources with a queryable metamodel), mirror/ingest, sync with bite-sized deltas,
-  and optionally backfeed KG-derived knowledge — through the `ingest.sources.*` and
-  `fleet.write_back.*` operations. Use when the user says "connect a source to the KG",
+  and optionally backfeed KG-derived knowledge — through the operations for
+  sources and for write-back. Use when the user says "connect a source to the KG",
   "ingest LeanIX/Camunda/ARIS/ServiceNow", "mirror our EA/process tools", "sync
   a source", or "backfeed to a source". Assumes a running arbora. Do NOT use to deploy
   the platform from scratch (use arbora-deployment) or for bare-host bootstrap

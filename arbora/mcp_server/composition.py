@@ -504,6 +504,17 @@ def _mark_store_open(config: LocalEngineConfig) -> None:
     mark.touch()
 
 
+def _backup_folder(persist: Path) -> Path:
+    """The folder beside the store that ``ops.backup`` writes to; private to this user.
+
+    The engine takes a backup only into a private folder that exists (ARBORA-OPS-R024.5).
+    """
+    folder = persist.with_name(f"{persist.name}-backups")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
 def _spawn_engine(
     endpoint: EngineEndpoint, config: LocalEngineConfig
 ) -> subprocess.Popen[bytes]:
@@ -535,7 +546,11 @@ def _spawn_engine(
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
-            env={**inherited_environment(), **config.extra_env},
+            env={
+                "MEDULLA_BACKUP_ROOT": str(_backup_folder(persist)),
+                **inherited_environment(),
+                **config.extra_env,
+            },
         )
     ENGINE_SPAWNS.inc()
     _write_marker(endpoint, process.pid)

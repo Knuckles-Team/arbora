@@ -285,6 +285,16 @@ def principal_rule(op: Any, caller: RequestCaller) -> OpError | None:
     return None
 
 
+def refuse_host_read_in_run(op: Any, *, inside_run: bool) -> OpError | None:
+    """An agent's run never reads the placement of the whole engine.
+
+    A run may work under a service identity, so the principal rule alone lets it in
+    (ARBORA-OPS-R931.1).
+    """
+    admin = any(scope.startswith("admin:") for scope in op.scopes)
+    return OpError("PRINCIPAL_NOT_ALLOWED") if admin and inside_run else None
+
+
 def require_scopes(op: Any, caller: RequestCaller) -> OpError | None:
     missing = sorted(set(op.scopes) - caller.effective_scopes)
     return OpError("SCOPE_REQUIRED", {"missing_scopes": missing}) if missing else None

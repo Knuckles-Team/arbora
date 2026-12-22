@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from inspect import iscoroutinefunction
 from types import ModuleType
 
-from arbora.api.registry import Composite, OpSpec, Registry
+from arbora.api.registry import Composite, Effect, OpSpec, Registry
 from arbora.api.registry.eg_binding import (
     EgContractError,
     load_catalog,
     load_eg_bindings,
     load_generated_scopes,
 )
-from arbora.api.registry.offer import not_offered_row
+from arbora.api.registry.offer import NOT_SERVED_METHODS, not_offered_row
 from arbora.api.registry.pending_scopes import apply_pending_scopes
 
 
@@ -27,6 +28,19 @@ def _offered(module: ModuleType, op: OpSpec) -> bool:
             f"{op.id}: unsupported or unbound handler {op.binding.handler}"
         )
     return not_offered_row(handler) is None
+
+
+def _offered_methods(methods: Iterable[OpSpec]) -> list[OpSpec]:
+    """The engine's own methods that a caller can use through arbora.
+
+    Engine administration has no confirmation of its own, so every call would be
+    refused; a curated operation with a console confirmation offers what people need.
+    """
+    return [
+        op
+        for op in methods
+        if op.effect is not Effect.ADMIN and op.binding.op not in NOT_SERVED_METHODS
+    ]
 
 
 def get_registry() -> Registry:
@@ -313,5 +327,7 @@ def get_registry() -> Registry:
     curated, errors = apply_pending_scopes(curated, scopes.keys())
     if errors:
         raise EgContractError("; ".join(errors))
-    generated = load_eg_bindings(catalog=engine_catalog, curated_ops=curated)
+    generated = _offered_methods(
+        load_eg_bindings(catalog=engine_catalog, curated_ops=curated)
+    )
     return Registry((*curated, *generated), catalog=engine_catalog)

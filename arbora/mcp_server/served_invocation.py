@@ -663,6 +663,21 @@ def _with_operator_audit(
     return {**bindings, "operator_audit": EngineOperatorAudit()}
 
 
+def _with_ops_admin(
+    bindings: Mapping[str, Any] | None, config: RuntimeConfig
+) -> Mapping[str, Any] | None:
+    """Bind this host's checks, settings and rules (ARBORA-OPS-R024.5)."""
+    if bindings is None:
+        return bindings
+    from arbora.mcp_server.served_ops_admin import HostOperations, HostPolicy
+
+    return {
+        "policy_reader": HostPolicy(config),
+        "ops_admin_store": HostOperations(config, bindings.get("health")),
+        **bindings,
+    }
+
+
 def _with_federation_sources(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
@@ -800,6 +815,7 @@ def compose_served_invocation(
     )
     bindings = _with_provisioning_ports(bindings)
     bindings = _with_operator_audit(bindings)
+    bindings = _with_ops_admin(bindings, config)
     bindings = _with_federation_sources(bindings)
     bindings = _with_security_evaluation(bindings)
     bindings = _with_host_adapters(bindings)

@@ -1,0 +1,94 @@
+"""This host's checks, settings and rules behind their operations (ARBORA-OPS-R024.5)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from arbora.api.ops.ops import ConfigRefused
+from arbora.api.registry import Effect
+from arbora.core.settings import RuntimeConfig
+from arbora.mcp_server import served_ops_admin
+from arbora.mcp_server.served_invocation import _with_ops_admin
+from arbora.mcp_server.served_ops_admin import RELOAD, HostOperations
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R024.5")
+
+SECRET = "a-value-nobody-may-read"  # noqa: S105  # sanitizer:ignore - made up; each answer is searched for it
+
+
+@pytest.fixture
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> HostOperations:
+    monkeypatch.setenv("ARBORA_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", SECRET)
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY_REF", "env://LANGFUSE_SECRET_KEY")
+    monkeypatch.setenv("TOOL_GUARD_MODE", "strict")
+    return HostOperations(RuntimeConfig(), None)
+
+
+async def test_every_view_answers_and_none_shows_a_secret(host: HostOperations) -> None:
+    values = await host.get_config(tenant="t")
+    assert values.settings["TOOL_GUARD_MODE"] == "strict"
+    answers = [values.model_dump(mode="json")]
+    for view in ("schema", "groups", "secret_status", "changed"):
+        answer = await host.config_view(tenant="t", view=view)
+        assert next(iter(answer.values())), view
+        answers.append(answer)
+    present = {s["name"]: s["present"] for s in answers[3]["secrets"]}
+    assert present["LANGFUSE_SECRET_KEY_REF"] is True
+    assert present["EUNOMIA_API_KEY_REF"] is False
+    assert SECRET not in json.dumps(answers, default=str)
+
+
+async def test_a_confirmed_setting_is_saved_and_a_wrong_one_is_refused(
+    host: HostOperations, tmp_path: Path
+) -> None:
+    async def save(key: str, value: object):
+        return await host.set_config(
+            tenant="t", key=key, value=value, idempotency_key="k"
+        )
+
+    change = await save("TOOL_GUARD_MODE", "on")
+    assert change.settings == {"TOOL_GUARD_MODE": "on"}
+    saved = json.loads((tmp_path / "config.json").read_text())
+    assert saved == {"TOOL_GUARD_MODE": "on"}
+    for key, value, code in (
+        ("NO_SUCH_SETTING", 1, "UNKNOWN_SETTING"),
+        ("TOOL_GUARD_MODE", "sometimes", "INVALID_VALUE"),
+        ("LANGFUSE_SECRET_KEY_REF", SECRET, "INVALID_VALUE"),
+    ):
+        with pytest.raises(ConfigRefused) as refused:
+            await save(key, value)
+        assert refused.value.code == code
+    assert json.loads((tmp_path / "config.json").read_text()) == saved
+    assert (await save(RELOAD, None)).settings == {}
+
+
+async def test_the_checks_run_beside_the_event_loop(
+    host: HostOperations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    def checks(self: HostOperations):
+        with pytest.raises(RuntimeError):
+            asyncio.get_running_loop()
+        return "healthy", {"engine": {"ok": True}}
+
+    monkeypatch.setattr(HostOperations, "_checks", checks)
+    report = await host.doctor(tenant="t")
+    assert (report.status, report.checks) == ("healthy", {"engine": {"ok": True}})
+
+
+def test_the_start_builds_the_parts_that_the_operations_need() -> None:
+    bindings = _with_ops_admin({}, RuntimeConfig())
+    assert isinstance(bindings["ops_admin_store"], HostOperations)
+    assert isinstance(bindings["policy_reader"], served_ops_admin.HostPolicy)
+
+
+def test_no_engine_administration_is_offered_without_a_confirmation() -> None:
+    from arbora.api.ops.registry_factory import get_registry
+
+    raw = [op for op in get_registry() if op.id.startswith("eg.")]
+    assert raw and not [op.id for op in raw if op.effect is Effect.ADMIN]
