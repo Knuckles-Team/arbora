@@ -132,24 +132,28 @@ class _PackResourceSession:
         return await self._session.read_resource(uri)
 
 
-#: Seconds between capture requests to one connector. The connector SDK's
-#: default per-caller limit is 10 requests/s with a burst of 20, and a pack
-#: capture makes one request per skill, prompt and resource, so an unpaced
-#: capture of a large pack is throttled mid-way (ARBORA-FLEET-R041.12).
-CAPTURE_REQUEST_INTERVAL_S = 0.125
+#: The connector SDK allows each caller 20 requests at once and 10 a second after them.
+#: A capture stays below both, so no connector refuses it (ARBORA-FLEET-R041.12): the
+#: release check of the same session counts against the same limit.
+CAPTURE_BURST = 16
+CAPTURE_REQUEST_INTERVAL_S = 0.11
 
 
 class _PacedSession:
-    """Spaces the capture's MCP requests so a connector never throttles them."""
+    """Sends the requests of one capture at once, as far as its connector allows."""
 
     def __init__(
-        self, session: Any, interval_s: float = CAPTURE_REQUEST_INTERVAL_S
+        self,
+        session: Any,
+        interval_s: float = CAPTURE_REQUEST_INTERVAL_S,
+        burst: int = CAPTURE_BURST,
     ) -> None:
-
         self._session = session
         self._interval_s = interval_s
-        self._lock = asyncio.Lock()
-        self._last = float("-inf")
+        self._ahead_s = interval_s * (burst - 1)
+        self._due = float("-inf")
+        self._listed: tuple[Any, ...] | None = None
+        self._bodies: dict[str, asyncio.Task[str]] = {}
 
     def __getattr__(self, name: str) -> Any:
         import inspect
@@ -159,14 +163,54 @@ class _PacedSession:
             return target
 
         async def paced(*args: Any, **kwargs: Any) -> Any:
-            async with self._lock:
-                wait = self._last + self._interval_s - time.monotonic()
-                if wait > 0:
-                    await asyncio.sleep(wait)
-                self._last = time.monotonic()
+            await self._turn()
             return await target(*args, **kwargs)
 
         return paced
+
+    async def _turn(self) -> None:
+        now = time.monotonic()
+        wait = self._due - self._ahead_s - now
+        self._due = max(self._due, now) + self._interval_s
+        if wait > 0:
+            await asyncio.sleep(wait)
+
+    async def list_resources(self) -> tuple[Any, ...]:
+        """The resources, listed once; the bodies that a pack takes are read at once."""
+        if self._listed is None:
+            await self._turn()
+            self._listed = tuple(await self._session.list_resources())
+            for uri in filter(_in_pack, (str(r.uri) for r in self._listed)):
+                self._bodies.setdefault(uri, asyncio.create_task(self._read(uri)))
+        return self._listed
+
+    async def _read(self, uri: str) -> str:
+        await self._turn()
+        return str(await self._session.read_resource(uri))
+
+    async def read_resource(self, uri: str) -> str:
+        return await self._begun(uri)
+
+    def _begun(self, uri: str) -> asyncio.Task[str]:
+        if uri not in self._bodies:
+            self._bodies[uri] = asyncio.create_task(self._read(uri))
+        return self._bodies[uri]
+
+    async def aclose(self) -> None:
+        """End what a refused capture left open."""
+        for task in self._bodies.values():
+            task.cancel()
+        await asyncio.gather(*self._bodies.values(), return_exceptions=True)
+
+
+def _in_pack(uri: str) -> bool:
+    """Whether a capture reads this resource: one of the pack, or the file of a skill."""
+    from scion_sdk.artifacts.resources import _RESOURCE_SCHEMES
+
+    scheme, _, path = uri.partition("://")
+    if scheme == "skill":
+        return path.count("/") == 1 and path.endswith("/SKILL.md")
+    return scheme in _RESOURCE_SCHEMES or uri == RESOURCES_URI
 
 
 def _capture_kinds() -> tuple[Any, ...]:
@@ -241,11 +285,10 @@ async def capture_server_pack(
     )
     async with McpTransport().session(transport_endpoint) as session:
         await _require_release(endpoint.name, session, evidence)
-        return await build_content_pack(
-            cast(Any, _PacedSession(session)),
-            connector=endpoint.name,
-            kinds=_capture_kinds(),
-        )
+        async with contextlib.aclosing(_PacedSession(session)) as paced:
+            return await build_content_pack(
+                cast(Any, paced), connector=endpoint.name, kinds=_capture_kinds()
+            )
 
 
 @contextlib.asynccontextmanager

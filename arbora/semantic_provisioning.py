@@ -772,6 +772,11 @@ async def _build_here(content: Any) -> Any:
     return await build_connector_content_pack(content)
 
 
+def _raise_first(ended: Iterable[BaseException | None]) -> None:
+    for fault in filter(None, ended):
+        raise fault
+
+
 async def _project_all(
     client: Any,
     connectors: Iterable[str],
@@ -780,12 +785,16 @@ async def _project_all(
     graph: str,
     bind_graph: GraphBinder,
 ) -> None:
-    """The engine projects them at the same time, so one wait covers all of them."""
-    for connector in connectors:
+    """Wait for the projections and attach the packs side by side; raise the first fault."""
+
+    async def one(connector: str) -> None:
         with bind_graph(graph), boot_phase("pack_projection", connector=connector):
             await _project_and_attach(
                 client, tenant_id=tenant_id, graph=graph, connector=connector
             )
+
+    ended = await asyncio.gather(*map(one, connectors), return_exceptions=True)
+    _raise_first(ended)
 
 
 async def provision_semantic_content(
