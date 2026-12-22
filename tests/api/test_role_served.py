@@ -38,6 +38,17 @@ def _run_context(tenant: str, a2a: _A2A) -> Any:
     return base
 
 
+async def _refused_role(a2a: _A2A, run: Any, message: dict[str, Any]) -> None:
+    """A run of a role is refused before it is sent: nothing would hold its limits."""
+    with pytest.raises(OperationRefused) as limited:
+        await agents.handle_agent(
+            _run_context("tenant:one", a2a), {"message": message}, run
+        )
+    assert limited.value.code == "RUN_LIMIT_NOT_ENFORCED"
+    assert limited.value.details == {"field": "role_instance_id"}
+    assert not a2a.messages
+
+
 async def test_one_template_two_tenants_isolated_profiles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -75,6 +86,10 @@ async def test_one_template_two_tenants_isolated_profiles(
     def _message(instance: str) -> dict[str, Any]:
         return {"kind": "message", "metadata": {"role_instance_id": instance}}
 
+    await _refused_role(a2a, run, _message("role:one"))
+    assert not profile_reads
+    # Behind the refusal lies the admission of a run whose limits are held.
+    monkeypatch.setattr(agents, "_refuse_run_limits", lambda _params: None)
     for tenant, instance in (("tenant:one", "role:one"), ("tenant:two", "role:two")):
         await agents.handle_agent(
             _run_context(tenant, a2a), {"message": _message(instance)}, run
@@ -144,6 +159,9 @@ async def test_engine_operations_are_allowlisted_and_counted_in_trace(
     a2a = _A2A()
     run = next(op for op in agents.operations() if op.id == "agents.run")
     message = {"kind": "message", "metadata": {"role_instance_id": "role:one"}}
+    await _refused_role(a2a, run, message)
+    # Behind the refusal lies the admission of a run whose limits are held.
+    monkeypatch.setattr(agents, "_refuse_run_limits", lambda _params: None)
     await agents.handle_agent(
         _run_context("tenant:one", a2a), {"message": message}, run
     )

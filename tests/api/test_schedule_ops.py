@@ -246,6 +246,8 @@ class _LibraryClient(_Client):
 async def test_role_target_inherits_binding_budget_and_group(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Behind the refusal lies the admission of a run whose limits are held.
+    monkeypatch.setattr(schedules, "_refuse_role_run", lambda: None)
     _serve(monkeypatch, "AgentLibrary")
     spec = {"role_instance_id": "inst-1"}
     client = _LibraryClient(_library_answer())
@@ -298,6 +300,8 @@ async def test_role_target_inherits_binding_budget_and_group(
 async def test_role_target_refuses_absent_or_foreign_instance_with_no_schedule(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Behind the refusal lies the admission of a run whose limits are held.
+    monkeypatch.setattr(schedules, "_refuse_role_run", lambda: None)
     _serve(monkeypatch, "AgentLibrary")
     for library in ({}, _library_answer("someone-else")):
         client = _LibraryClient(library)
