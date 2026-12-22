@@ -1,6 +1,6 @@
 # Seam: catalogue agent coverage of the built-in prompts
 
-Provider: .github ORG-CATALOGUE-R012.2
+Provider: .github ORG-CATALOGUE-R011
 Consumer: arbora ARBORA-FLEET-R099.4
 
 ## Wire shape
@@ -9,12 +9,12 @@ The catalogue names every agent as a served prompt of its owner. Every prompt un
 
 ## Refusal codes
 
-None new. The provider's coverage build reports a connector or an agent without a question; the consumer serves only the agents the catalogue names.
+None new. The provider's build refuses an agent that no use case uses with `AGENT_UNUSED`; the consumer serves only the agents the catalogue names.
 
 ## Authoritative types
 
-The provider owns the coverage report of the catalogue repository. The consumer's agent set is the data-only prompts under `arbora/prompts/`, served by `arbora/content.py` (`ARBORA-FLEET-R044.4`).
+The provider owns the agents directory of the catalogue repository. The consumer's agent set is the data-only prompts under `arbora/prompts/`, served by `arbora/content.py` (`ARBORA-FLEET-R044.4`).
 
 ## Test vectors
 
-The provider vector is `tests/test_catalogue_coverage.py::test_every_connector_and_agent_has_a_question` in the catalogue repository. The consumer vector is the planned test of `ARBORA-FLEET-R099.4` in arbora's `test-spec.md`.
+The provider vector is `use-cases/tests/test_build.py::test_the_agents_directory_comes_from_the_prompts` in the catalogue repository. The consumer vector is the planned test of `ARBORA-FLEET-R099.4` in arbora's `test-spec.md`.
