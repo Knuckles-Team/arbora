@@ -121,6 +121,12 @@ def test_the_chart_needs_the_data_key_before_the_first_start(tmp_path: Path) -> 
     [
         (),
         ("--set=engine.placement=child",),
+        (
+            "--set=topology=out-of-process-shared",
+            "--set=engine.image.repository=registry.example.invalid/engine",
+            "--set-string=engine.image.tag=1",
+            "--set=engine.tls.secretName=engine-tls",
+        ),
     ],
 )
 def test_the_engine_gets_the_data_key_by_reference(
@@ -133,16 +139,31 @@ def test_the_engine_gets_the_data_key_by_reference(
     ]
 
 
-def _data_key_sources(rendered: str) -> list[dict[str, str]]:
-    """Where each container of the arbora pod takes the data key from."""
-    [pod] = [
+def test_the_chart_refuses_a_key_for_a_store_filled_without_one(tmp_path: Path) -> None:
+    refused = _chart(
+        tmp_path,
+        f"--values={SIGN_IN}",
+        "--set=engine.dataKey.existingStoreWithoutKey=true",
+    )
+    assert refused.returncode != 0
+    assert "set only one" in refused.stderr
+
+
+def _containers(rendered: str) -> list[dict[str, Any]]:
+    """Every container of the workloads that the chart renders."""
+    pods = [
         document["spec"]["template"]["spec"]
         for document in yaml.safe_load_all(rendered)
-        if document and document["kind"] == "Deployment"
+        if document and document["kind"] in ("Deployment", "StatefulSet")
     ]
+    return [c for p in pods for c in [*p.get("initContainers", []), *p["containers"]]]
+
+
+def _data_key_sources(rendered: str) -> list[dict[str, str]]:
+    """Where the containers take the data key from."""
     return [
         entry["valueFrom"]["secretKeyRef"]
-        for container in [*pod.get("initContainers", []), *pod["containers"]]
+        for container in _containers(rendered)
         for entry in container.get("env", [])
         if entry["name"] == "MEDULLA_ENCRYPTION_KEY"
     ]

@@ -121,6 +121,9 @@ embedded
 {{- if and (not .Values.engine.dataKey.secretName) (not .Values.engine.dataKey.existingStoreWithoutKey) -}}
 {{- fail "engine.dataKey.secretName is required: name a Secret that holds the data key MEDULLA_ENCRYPTION_KEY before the first start (media can not be stored without it, and a store can not get one later)" -}}
 {{- end -}}
+{{- if and .Values.engine.dataKey.secretName .Values.engine.dataKey.existingStoreWithoutKey -}}
+{{- fail "engine.dataKey has both secretName and existingStoreWithoutKey: a new store takes the key, a store filled without one takes none; set only one" -}}
+{{- end -}}
 {{- if and (include "arbora.engineTcp" .) (not .Values.engine.tls.secretName) -}}
 {{- fail "engine.tls.secretName is required: the engine refuses a non-loopback TCP listener without TLS (out-of-process-shared, or engine.tcp.enabled)" -}}
 {{- end -}}
