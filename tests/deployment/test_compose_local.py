@@ -1,15 +1,15 @@
-"""The quick Compose file stays on this computer and carries no secret."""
+"""The local Compose file stays on this computer and carries no secret."""
 
 from pathlib import Path
 
 import yaml
 
-QUICK = Path(__file__).resolve().parents[2] / "deploy" / "compose" / "quick.yaml"
+LOCAL = Path(__file__).resolve().parents[2] / "deploy" / "compose" / "local.yaml"
 
 
 # spec: ARBORA-IDENTITY-R004.1
-def test_quick_way_is_published_on_loopback_without_a_secret():
-    document = yaml.safe_load(QUICK.read_text(encoding="utf-8"))
+def test_the_local_file_is_published_on_loopback_without_a_secret():
+    document = yaml.safe_load(LOCAL.read_text(encoding="utf-8"))
     service = document["services"]["arbora"]
     environment = service["environment"]
 

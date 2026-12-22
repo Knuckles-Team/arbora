@@ -1,7 +1,7 @@
 # The quick way for development: arbora without a sign-in, on this computer only.
 #
-#   ARBORA_IMAGE=<arbora image> docker compose -f quick.yaml up -d --wait
-#   docker compose -f quick.yaml exec arbora arbora open
+#   ARBORA_IMAGE=<arbora image> docker compose -f local.yaml up -d --wait
+#   docker compose -f local.yaml exec arbora arbora open
 #
 # The second command prints a one-time code and the page address.
 #
@@ -12,7 +12,7 @@ name: arbora-quick
 
 services:
   arbora:
-    image: ${ARBORA_IMAGE:?set ARBORA_IMAGE to the arbora image you want to run, for example ARBORA_IMAGE=registry/arbora:tag docker compose -f quick.yaml up -d --wait}
+    image: ${ARBORA_IMAGE:?set ARBORA_IMAGE to the arbora image you want to run, for example ARBORA_IMAGE=registry/arbora:tag docker compose -f local.yaml up -d --wait}
     command:
       - arbora
       - --transport
