@@ -10,7 +10,7 @@ from arbora.security.local_access import LocalSecretRequired
 
 _MAX_BODY = 1024
 #: What a web listener never serves without proof of the person.
-_GUARDED = ("/api", "/mcp", "/a2a", "/metrics")
+_GUARDED = ("/api", "/chat", "/configure", "/ag-ui", "/mcp", "/a2a", "/metrics")
 
 
 def is_page_read(scope: Any) -> bool:

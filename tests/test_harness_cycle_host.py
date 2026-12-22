@@ -29,7 +29,13 @@ from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import harness_ports
 from arbora.mcp_server.host_context import build_host_context
 from arbora.run_origin import RunOriginRegistry
-from arbora.security.session import ActorContext, GraphSession
+from arbora.security import anonymous
+from arbora.security.session import (
+    ActorContext,
+    GraphSession,
+    current_session,
+    use_session,
+)
 
 
 def _session() -> GraphSession:
@@ -249,3 +255,38 @@ def test_the_host_composes_both_providers_into_the_one_record() -> None:
     assert composed.harness_cycle_provider() is composed.cycle
     assert composed.harness_probe_provider() is composed.probe
     assert host_port_composition.HostCycleProvider is HostCycleProvider
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+async def test_a_run_of_the_local_person_holds_no_approval_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run, its tools and its cycle tick see one session that decides nothing."""
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    person = anonymous.person_session("page")
+    assert "approvals:decide" in person.scopes  # what access_request.decide needs
+    seen: list[GraphSession] = []
+
+    class Tool(_Executor):
+        async def execute_agent(self, request: Any, **kw: Any) -> Any:
+            seen.extend((kw["session"], current_session()))
+            return await super().execute_agent(request, **kw)
+
+    class Cycle(_Cycle):
+        async def __call__(self, request: Any, plan: Any, **kw: Any) -> CycleOutcome:
+            owner = agent_runs.current_native_run(request)
+            seen.extend((owner.session, request.metadata["session"]))
+            return await super().__call__(request, plan, **kw)
+
+    cycle = Cycle()
+    monkeypatch.setattr(agent_runs, "decide_run", lambda req, config: _plan(3))
+    port = agent_runs.AgentRunPort(
+        Tool(), origins=RunOriginRegistry(), ports=_slot(cycle), config=RuntimeConfig()
+    )
+    with use_session(person):
+        await _run(port, person, "run-1")
+        assert current_session() is person
+
+    assert cycle.ticks == ["run-1"] and len(seen) == 4
+    assert all(value == anonymous.without_approvals(person) for value in seen)
+    assert all("approvals:decide" not in value.scopes for value in seen)
