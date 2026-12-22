@@ -4,8 +4,8 @@
 repository through the ``source_reader`` port of ``source.tree`` and
 ``source.blob``; it never reads the host disk. The repository and ref are the
 settings ``ARBORA_SDD_REPOSITORY`` and ``ARBORA_SDD_REF``. ``kb.articles.read``
-lists or gets ``KbArticle`` nodes with ``GetNodesByLabel``; a query asks the
-retriever and keeps the hits that are KB articles. Neither writes: the web
+lists or gets ``KbArticle`` nodes with ``GetNodesByLabel``; a query ranks
+them with the text search of ``retrieval.search``. Neither writes: the web
 interface writes specifications by pull request.
 """
 
@@ -19,8 +19,9 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
-from arbora.api.ops.engine_calls import decode, engine_send
+from arbora.api.ops.engine_calls import decode, engine_send, node_rows
 from arbora.api.ops.knowledge import EngineReply
+from arbora.api.ops.retrieval_text import ranked_rows
 from arbora.api.ops.source import SourceReader
 from arbora.api.ops.workstreams import workstream_props
 from arbora.api.registry import OpSpec, Verb
@@ -147,6 +148,13 @@ async def _page(context: Any, limit: int, after: str | None) -> list[Any]:
     return list(decode(await engine_send(context, "GetNodesByLabel", request)) or ())
 
 
+async def _by_id(context: Any, ids: list[str]) -> list[dict[str, Any]]:
+    """The articles ``ids`` in this order; one the caller does not read is left out."""
+    answer = await engine_send(context, "GetNodePropertiesBatch", {"node_ids": ids})
+    held = dict(node_rows(answer))
+    return [_article(node_id, held[node_id]) for node_id in ids if held.get(node_id)]
+
+
 def _articles(rows: list[Any]) -> list[dict[str, Any]]:
     found = []
     for row in rows:
@@ -162,17 +170,12 @@ async def handle_kb_articles(
 ) -> dict[str, Any]:
     limit = int(params.get("limit", 20))
     if params.get("query") is not None:
-        retriever = bound_service(
-            context, "retriever", reason="retriever is not composed"
+        ranked = await ranked_rows(
+            context, params["query"], label=KB_LABEL, limit=limit + 1
         )
-        known = {a["id"]: a for a in _articles(await _page(context, 500, None))}
-        outcome = await retriever.search(
-            tenant=context.caller.tenant,
-            query=params["query"],
-            context_budget=1_000_000,
-        )
-        hits = [known[h.ref] for h in outcome.hits if h.ref in known]
-        return {"value": {"articles": hits[:limit], "truncated": len(hits) > limit}}
+        ids = list(dict.fromkeys(row_id for row_id, _ in ranked))
+        found = await _by_id(context, ids[:limit]) if ids else []
+        return {"value": {"articles": found, "truncated": len(ids) > limit}}
     rows = await _page(context, 500 if params.get("article_id") else limit + 1, None)
     articles = _articles(rows)
     if params.get("article_id") is not None:

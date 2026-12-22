@@ -9,7 +9,7 @@ import msgpack
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import documents
+from arbora.api.ops import documents, retrieval_text
 from arbora.api.ops.source import SourceBlobOutcome, SourceTreeEntry, SourceTreeOutcome
 from tests.api._knowledge_support import NO_OP
 
@@ -147,15 +147,15 @@ async def test_kb_articles_list_get_and_search(monkeypatch: pytest.MonkeyPatch) 
         await documents.handle_kb_articles(context, {"article_id": "kb:9"}, NO_OP)
     assert refused.value.code == "NOT_FOUND"
 
-    class Retriever:
-        async def search(self, *, tenant: str, query: str, context_budget: int) -> Any:
-            hits = [SimpleNamespace(ref="kb:3"), SimpleNamespace(ref="doc:other")]
-            return SimpleNamespace(hits=hits)
+    async def ranked(_context: Any, method: str, params: dict[str, Any]) -> Any:
+        assert (method, params["text"].split(" ")[1]) == ("Uql", "(:KbArticle)")
+        named = "WHERE" in params["text"]
+        ids = ["kb:3"] if named else ["kb:3", "kb:1", "kb:2"]
+        return {"Rows": {"rows": [{"id": node_id} for node_id in ids]}}
 
+    monkeypatch.setattr(retrieval_text, "engine_send", ranked)
     searched = await documents.handle_kb_articles(
-        _context(retriever=Retriever()), {"query": "three"}, NO_OP
+        context, {"query": "three", "limit": 2}, NO_OP
     )
-    assert [a["id"] for a in searched["value"]["articles"]] == ["kb:3"]
-    with pytest.raises(OperationRefused) as unbound:
-        await documents.handle_kb_articles(context, {"query": "q"}, NO_OP)
-    assert unbound.value.code == "UNAVAILABLE"
+    assert [a["id"] for a in searched["value"]["articles"]] == ["kb:3", "kb:1"]
+    assert searched["value"]["truncated"] is True

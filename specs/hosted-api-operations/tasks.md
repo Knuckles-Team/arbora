@@ -1382,3 +1382,8 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must keep an entry, replace it, let it end without a later write, write again and find the old content gone, and read it as another caller.
   - Refusal triggers: INVALID_ARGUMENT.
   - Accept: `pytest tests/api/test_memory_end_time.py::test_an_ended_entry_is_never_returned -q`.
+- [ ] T9238 [US1] ARBORA-OPS-R021.2.3 Join the ranked and the exact search.
+  - Files: `arbora/api/ops/retrieval_text.py`, `arbora/api/ops/retrieval_space.py`, `arbora/api/ops/documents.py`, `tests/api/test_retrieval_text.py`, `tests/api/test_retrieval_text_real_engine.py`.
+  - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.
+  - Refusal triggers: UNAVAILABLE, SCOPE_REQUIRED.
+  - Accept: `pytest tests/api/test_retrieval_text.py -q`.
