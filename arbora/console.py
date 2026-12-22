@@ -53,8 +53,26 @@ def _run_tools(argv: list[str]) -> None:
         raise SystemExit(tools_main(argv[2:]))
 
 
+def _end_in_order(number: int, _frame: Any) -> None:
+    """Leave through the exit hooks, which stop the engine that this process started."""
+    raise SystemExit(128 + number)
+
+
+def _hear_the_stop_signal() -> None:
+    """End on a stop signal from the first moment, not only once the server listens.
+
+    A container starts arbora as its first process, and the system drops a stop signal
+    of a first process that has no handler (ARBORA-HOST-R048). The web server replaces
+    this handler while it serves and finishes its open calls.
+    """
+    import signal
+
+    signal.signal(signal.SIGTERM, _end_in_order)
+
+
 def main() -> None:
     """Process composition root: inject concrete browser identity exactly once."""
+    _hear_the_stop_signal()
     import sys
 
     from arbora.mcp_server.static_answers import print_usage_or_version

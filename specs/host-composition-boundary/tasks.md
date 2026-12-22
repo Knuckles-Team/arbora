@@ -208,6 +208,7 @@
 - [ ] T207 [US1] ARBORA-HOST-R044 decide_run answers a named run plan from the engine's decision
 - [x] T208 ARBORA-HOST-R008.1007.1 One health collection is bounded by the slowest single probe, never their sum. Evidence: `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`, plus `::test_a_collection_past_the_route_wall_reports_itself_unhealthy`, `::test_the_readiness_route_answers_within_its_wall_bound`, `tests/gateway/test_dashboard_api.py::test_health_answers_within_its_wall_bound`.
 - [ ] T209 [US1] ARBORA-HOST-R045 Create the session graph so its tenant's principals can use it, and record the end-to-end check. Size: S, 1 PR, 4 hours.
+- [ ] T217 [US1] ARBORA-HOST-R048 Arbora ends on a stop signal while it still starts. Size: S, 1 PR
 - [ ] T9007 [US1] ARBORA-HOST-R031.2 Run admission reserves the workstream token spend before the claim.
   - Files: `arbora/api/ops/run_capacity.py`, `arbora/api/ops/plans.py`, `arbora/api/ops/capacity.py`, `tests/api/test_run_capacity_served.py`.
   - Types: `EngineRunCapacity.reserve_spend(context, workstream_key: str, run_id: str, tokens: int) -> SpendLease` and `SpendLease` (frozen: `lease_id: str`, `fence: int`, `cell_id: str`, `tokens: int`); `plan_run` params gain `token_ceiling: int | None`.
