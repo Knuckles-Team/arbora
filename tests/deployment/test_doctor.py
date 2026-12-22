@@ -415,7 +415,7 @@ def test_graph_identity_doctor_rejects_ambiguous_or_missing_source(monkeypatch):
         assert result["data"] == {"ready": False, "redacted": True}
 
 
-def test_graph_identity_doctor_accepts_private_tiny_authority(monkeypatch):
+def test_graph_identity_doctor_refuses_tiny_with_no_identity_source(monkeypatch):
     cfg = SimpleNamespace(
         kg_auth_token_ref=None,
         kg_identity_oauth2=None,
@@ -426,10 +426,11 @@ def test_graph_identity_doctor_accepts_private_tiny_authority(monkeypatch):
 
     result = D._check_graph_identity()
 
-    assert result["status"] == "ok"
+    assert result["status"] == "fail"
+    assert "ARBORA_AUTH_MODE=none" in result["remediation"]
     assert result["data"] == {
         "mode": "ephemeral_local",
-        "ready": True,
+        "ready": False,
         "redacted": True,
     }
 

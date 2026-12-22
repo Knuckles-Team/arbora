@@ -41,6 +41,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import sysconfig
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -57,14 +58,19 @@ if TYPE_CHECKING:
     from .public_ingress_identity import PublicIngressProfile
 
 #: Repo-shipped default profiles (dev/test/prod). Never written to at runtime.
-BUILTIN_ENVIRONMENTS_DIR = (
-    Path(__file__).resolve().parents[4] / "deploy" / "environments"
+_CHECKOUT = Path(__file__).resolve().parents[4]
+#: An installed wheel carries the same files below the environment's data path.
+_SHIPPED = (
+    _CHECKOUT
+    if (_CHECKOUT / "genesis.yaml").is_file()
+    else Path(sysconfig.get_path("data")) / "share" / "arbora"
 )
+BUILTIN_ENVIRONMENTS_DIR = _SHIPPED / "deploy" / "environments"
 
 #: ``genesis.yaml`` — read as data (not imported) so this module has no dependency
 #: on the generator and no circular-import risk; see design doc "reuses genesis.yaml
 #: instead of redeclaring its enums".
-_GENESIS_MANIFEST_PATH = Path(__file__).resolve().parents[4] / "genesis.yaml"
+_GENESIS_MANIFEST_PATH = _SHIPPED / "genesis.yaml"
 
 _SECRET_REF_RE = re.compile(
     r"^(?:"

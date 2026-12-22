@@ -26,6 +26,7 @@ from arbora.core.environment import read_env
 
 from .config_generator import (
     PROFILES,
+    ConfigExistsError,
     config_doctor,
     config_reference,
     write_config,
@@ -218,10 +219,18 @@ def _run_onboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _generated(args: argparse.Namespace) -> tuple[dict, int]:
+    """The generation report and the exit status it gives."""
+    try:
+        return write_config(args.profile, args.out), 0
+    except ConfigExistsError as exc:
+        return {"status": "error", "message": str(exc)}, 1
+
+
 def _run_generate(args: argparse.Namespace) -> int:
-    res = write_config(args.profile, args.out)
-    print(json.dumps(res, indent=2))
-    return 0
+    report, status = _generated(args)
+    print(json.dumps(report, indent=2))
+    return status
 
 
 def _run_doctor(args: argparse.Namespace) -> int:

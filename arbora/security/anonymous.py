@@ -65,12 +65,8 @@ def validate_startup(args: Any, runtime: RuntimeConfig) -> None:
     if mode != "none":
         _ACTIVE_MODE = mode
         return
-    from arbora.security.settings import security_settings
-
-    config = security_settings(runtime)
     _validate_transport(args)
-    _validate_credentials(config)
-    _validate_engine_endpoints(runtime.graph_service_endpoints or ())
+    validate_configuration(runtime)
 
     _ACTIVE_MODE = mode
     import logging
@@ -80,10 +76,21 @@ def validate_startup(args: Any, runtime: RuntimeConfig) -> None:
     )
 
 
+def validate_configuration(runtime: RuntimeConfig) -> None:
+    """The settings the login-free mode refuses, checked at start and by the doctor."""
+    from arbora.security.settings import security_settings
+
+    _validate_credentials(security_settings(runtime))
+    _validate_engine_endpoints(runtime.graph_service_endpoints or ())
+
+
 def _validate_transport(args: Any) -> None:
     """Require an unproxied loopback listener without transport credentials."""
     if not loopback(str(getattr(args, "host", ""))):
-        raise ValueError("Anonymous mode requires a literal loopback bind")
+        raise ValueError(
+            "Anonymous mode requires a literal loopback bind: start with "
+            "--host 127.0.0.1 (or ::1), or configure a login"
+        )
     if getattr(args, "auth_type", "none") != "none":
         raise ValueError("Anonymous mode conflicts with transport authentication")
     credential_options = (

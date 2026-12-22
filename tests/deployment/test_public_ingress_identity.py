@@ -185,7 +185,7 @@ def test_profile_renders_origin_callback_and_proxy() -> None:
     assert rendered["public_origin"] == "https://arbora-dev.example"
     assert rendered["callback_uri"] == "https://arbora-dev.example/auth/callback"
     assert rendered["trusted_proxy"] == "ingress-controller"
-    assert generate_config("tiny")["WEBUI_ORIGIN"] == rendered["public_origin"]
+    assert generate_config("tiny")["WEBUI_ORIGIN"] == ""
 
 
 @pytest.mark.spec("ARBORA-INGRESS-R001.3")
