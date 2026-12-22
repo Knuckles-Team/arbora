@@ -14,13 +14,19 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.workspace_files import handle_files_delete, handle_files_write
 from arbora.core.settings import RuntimeConfig, mcp_config_path
 from arbora.fleet.server_admin import ServerAdmin
-from arbora.fleet.server_registry import RegistryRefused, ServerRegistration
+from arbora.fleet.server_registry import (
+    RegistryRefused,
+    ServerRegistration,
+    ServerRegistry,
+    ServerRegistryView,
+)
 from arbora.fleet_tool_call import call_fleet_tool
 from arbora.security import own_secrets
 from arbora.security.actor_context import ActorContext
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 from tests.fleet.external_support import (
     SECRET,
+    FakeEngine,
     SpyApp,
     declare,
     mcp_app,
@@ -246,6 +252,24 @@ async def test_a_copy_of_an_own_secret_under_another_name_is_not_sent(
     with pytest.raises(Exception, match="OWN_SECRET_REFUSED"):
         await _call()
     assert app.requests == []
+
+
+@pytest.mark.asyncio
+async def test_the_registry_reads_the_settings_of_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An alias that only the host's settings hold still names arbora's own secret."""
+    monkeypatch.delenv("MCP_FLEET_SECRET_REFS", raising=False)
+    host = RuntimeConfig().model_copy(
+        update={"mcp_fleet_secret_refs": {"HOST_ALIAS": "env://OWN_CLIENT_SECRET"}}
+    )
+    url = "https://ext.example.test/mcp"
+    declare({"ext": _entry(url, "env://HOST_ALIAS")})
+    wanted = ServerRegistration.model_validate(_wanted(url, "env://HOST_ALIAS"))
+    registry = ServerRegistry(FakeEngine(), ServerRegistryView(), config=host)
+    with pytest.raises(RegistryRefused, match="REGISTRATION_INVALID") as refusal:
+        registry.register(wanted, actor="op")
+    assert "arbora itself" in refusal.value.detail
 
 
 @pytest.mark.asyncio

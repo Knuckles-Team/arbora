@@ -28,6 +28,7 @@ from arbora.api.ops import (
     step_admission,
 )
 from arbora.api.ops.registry_factory import get_registry
+from arbora.core.settings import RuntimeConfig
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.epistemic import ClientContext
 from arbora.fleet.server_admin import ServerAdmin
@@ -148,7 +149,7 @@ async def _registry(host: Host) -> None:
     async def nothing(*_args: Any, **_kwargs: Any) -> None:
         return None
 
-    registry = ServerRegistry(host.engine, ServerRegistryView())
+    registry = ServerRegistry(host.engine, ServerRegistryView(), config=RuntimeConfig())
     mux = SimpleNamespace(probe_server=nothing, _probe_cache={})
     admin = ServerAdmin(registry, mux, host.process)
     admin._apply = nothing  # type: ignore[method-assign]

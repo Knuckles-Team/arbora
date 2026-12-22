@@ -32,6 +32,7 @@ from collections.abc import Iterator
 import pytest
 
 import arbora.fleet.fleet_probe as _fleet_probe
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet.server_registry import (
     ServerRegistry,
     ServerRegistryView,
@@ -72,7 +73,10 @@ def registry() -> Iterator[ServerRegistry]:
     """A loaded server registry over a recorded engine, installed as the process view."""
     view = ServerRegistryView()
     reg = ServerRegistry(
-        FakeEngine(), view, reserved=lambda: frozenset({"keycloak-mcp"})
+        FakeEngine(),
+        view,
+        config=RuntimeConfig(),
+        reserved=lambda: frozenset({"keycloak-mcp"}),
     )
     reg.load()
     install_registry_view(view)

@@ -639,6 +639,7 @@ def bind_server_registry(
     registry = ServerRegistry(
         engine,
         view,
+        config=multiplexer.fleet.config,
         reserved=lambda: frozenset(
             {*self_served_connectors(), *(multiplexer._skip_servers or ())}
         ),

@@ -132,6 +132,7 @@ _PASS_THROUGH: frozenset[tuple[str, str]] = frozenset(
         ("arbora/core/settings.py", "key"),
         ("arbora/mcp_server/backing/server_filters.py", "key"),
         ("arbora/security/delegation_config.py", "env"),
+        ("arbora/security/own_secrets.py", "name"),
         ("arbora/core/environment.py", "name"),
         ("arbora/deployment/production_ops.py", "name"),
         ("arbora/deployment/sandbox.py", "name"),
@@ -408,6 +409,7 @@ _NAME_TABLES: Mapping[str, frozenset[str]] = MappingProxyType(
         "arbora/messaging/registry.py": frozenset({"native_token_vars", "app_id_vars"}),
         "arbora/deployment/sandbox.py": frozenset({"CHILD_ENVIRONMENT_ALLOWED"}),
         "arbora/observability/state.py": frozenset({"IDENTITY_CONTRACT_KEY"}),
+        "arbora/security/own_secrets.py": frozenset({"OWN_REFERENCES", "OWN_SECRETS"}),
         "arbora/observability/telemetry.py": frozenset({"_ENDPOINT_NAMES"}),
         "arbora/observability/langfuse_trust.py": frozenset(
             {

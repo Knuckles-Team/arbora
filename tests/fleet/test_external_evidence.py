@@ -53,7 +53,7 @@ def test_stale_evidence_refuses_the_connector_by_code_and_never_makes_it_externa
 ) -> None:
     _onboarding, site = gate
     view = ServerRegistryView()
-    registry = ServerRegistry(FakeEngine(), view)
+    registry = ServerRegistry(FakeEngine(), view, config=RuntimeConfig())
     registry.load()
     install_registry_view(view)
     registry.register(
