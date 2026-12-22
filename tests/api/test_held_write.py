@@ -259,6 +259,27 @@ def test_a_plan_that_can_not_be_made_gives_its_place_back() -> None:
     assert made == MAX_OPEN_PLANS + 1
 
 
+def test_a_plan_that_ended_keeps_its_place_until_its_time_is_over() -> None:
+    now, made = [0.0], 0
+    open_plans = OpenPlans(lambda: now[0])
+
+    async def preview() -> Any:
+        nonlocal made
+        made += 1
+        details = {"plan_ref": f"p{made}"}
+        return OpResult(code="CONFIRMATION_REQUIRED", details=details)
+
+    def ask() -> Any:
+        return asyncio.run(open_plans.plan_for(("t", "p"), "r", preview))
+
+    for number in range(MAX_OPEN_PLANS):
+        assert ask().details["plan_ref"] == f"p{number + 1}"
+        open_plans.came_back(("t", "p"), "r", f"p{number + 1}")
+    assert ask() is None and made == MAX_OPEN_PLANS
+    now[0] = PLAN_TTL_MS / 1000
+    assert ask() is not None
+
+
 def test_a_reference_that_arbora_never_gave_frees_no_place() -> None:
     send, runtime, _ = _door(WRITES)
     plan = _plan(send())

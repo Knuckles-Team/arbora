@@ -140,13 +140,17 @@ class OpenPlans:
     def came_back(
         self, caller: _Caller, request: _Request, plan_ref: str | None
     ) -> None:
-        """``plan_ref`` has ended: when it is the plan of ``request``, its place is free."""
+        """``plan_ref`` has ended: the plan of ``request`` is not handed out again.
+
+        It keeps its place until its time is over. The engine may hold it still, because
+        the store can also refuse a plan that is open, for example over another client.
+        """
         rows = self._held.get(caller, {})
         held = rows.get(request)
         if held is None or not held.plan.done():
             return
         if held.plan.result().details["plan_ref"] == plan_ref:
-            del rows[request]
+            rows[f"{request} {plan_ref}"] = rows.pop(request)
 
 
 async def with_plan(
