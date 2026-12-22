@@ -322,7 +322,7 @@ def test_an_approver_reads_the_new_address_of_a_registered_server(op_id: str) ->
 def test_a_secret_in_the_place_of_its_reference_is_hidden() -> None:
     auth = {"kind": "header", "header": "X-Key", "secret_ref": SECRET}
     shown = _shown("fleet.server.update", name="mail", auth=auth)
-    assert shown["auth.secret_ref"] == "[NOT_SHOWN]"
+    assert shown["auth.secret_ref"] == "[not a valid reference]"
     assert SECRET not in json.dumps(shown)
 
 
@@ -338,7 +338,8 @@ def test_an_approver_reads_which_tools_run_without_a_question() -> None:
     assert (shown["name"], shown["definitions_digest"]) == ("mail", "sha256:ab")
     assert shown["unattended"] == "2 tools"
     assert shown["unattended[0]"] == "read_0001, send"
-    assert shown["effects.read"] == "1000 tools"
+    # 36 names of nine characters fit in a row, and a group has six rows.
+    assert shown["effects.read"] == "1000 tools, 784 of them not shown"
     assert shown["effects.write[0]"] == '"drop, all"'
     assert "..." not in shown
 

@@ -22,6 +22,7 @@ __all__ = ["readable_parts", "tool_groups"]
 
 _NO_ADDRESS = "[address not readable]"
 _NO_TEXT = "[not readable]"
+_NO_REFERENCE = "[not a valid reference]"
 #: Where a secret lies, as the server registry accepts it.
 _REFERENCE = re.compile(r"(?:env|vault|secret)://[A-Za-z0-9][A-Za-z0-9_./#-]*")
 #: ``user:password@host`` without a scheme; an image that names its digest is none.
@@ -95,9 +96,9 @@ def _command(text: str) -> str:
     return _line(text) if text.isprintable() else _NO_TEXT
 
 
-def _reference(text: str) -> str | None:
+def _reference(text: str) -> str:
     """The place of a secret; a text that is no place could be the secret itself."""
-    return text if _REFERENCE.fullmatch(text) else None
+    return text if _REFERENCE.fullmatch(text) else _NO_REFERENCE
 
 
 def _hosts(names: Sequence[str]) -> list[str]:
@@ -119,6 +120,9 @@ _LIST_AS: Mapping[str, Callable[[Sequence[str]], list[str]]] = MappingProxyType(
 )
 #: Tool names are put together in rows of this many characters.
 _ROW = 400
+#: Most rows of one group; the tools that run without a question get the most.
+_ROWS = 6
+_ROWS_UNATTENDED = 30
 
 
 def _readable(name: str, value: Any) -> Any:
@@ -168,16 +172,26 @@ def _tool(name: str) -> str:
     return name if re.fullmatch(r"[\w.:/-]+", name, re.ASCII) else json.dumps(name)
 
 
-def _group(label: str, tools: Collection[str]) -> dict[str, str]:
-    """How many tools a group has, then their names in rows."""
-    rows: list[str] = []
-    for tool in sorted(map(_tool, tools)):
-        if rows and len(rows[-1]) + len(tool) < _ROW:
-            rows[-1] += f", {tool}"
-        else:
-            rows.append(tool)
-    count = {label: f"{len(tools)} tools"}
-    return count | {f"{label}[{i}]": row for i, row in enumerate(rows)}
+def _in_rows(names: Collection[str]) -> list[list[str]]:
+    rows: list[list[str]] = []
+    room = 0
+    for name in sorted(names):
+        if len(name) + 2 > room:
+            rows.append([])
+            room = _ROW
+        rows[-1].append(name)
+        room -= len(name) + 2
+    return rows
+
+
+def _group(label: str, tools: Collection[str], most: int = _ROWS) -> dict[str, str]:
+    """How many tools a group has and how many of them are cut, then the names in rows."""
+    rows = _in_rows([_tool(name) for name in tools])[:most]
+    cut = len(tools) - sum(map(len, rows))
+    count = f"{len(tools)} tools" + f", {cut} of them not shown" * bool(cut)
+    return {label: count} | {
+        f"{label}[{i}]": ", ".join(row) for i, row in enumerate(rows)
+    }
 
 
 def tool_groups(params: Mapping[str, Any]) -> dict[str, str]:
@@ -187,7 +201,9 @@ def tool_groups(params: Mapping[str, Any]) -> dict[str, str]:
     so an approver sees when names are missing from the bounded text.
     """
     effects, unattended = params.get("effects"), params.get("unattended")
-    rows = _group("unattended", set(unattended)) if _is_texts(unattended) else {}
+    rows = {}
+    if _is_texts(unattended):
+        rows = _group("unattended", set(unattended), _ROWS_UNATTENDED)
     if not isinstance(effects, Mapping) or not _is_texts(list(effects.values())):
         return rows
     for effect in sorted(set(effects.values())):
