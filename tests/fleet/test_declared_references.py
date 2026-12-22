@@ -254,6 +254,23 @@ async def test_a_copy_of_an_own_secret_under_another_name_is_not_sent(
     assert app.requests == []
 
 
+@pytest.mark.parametrize(
+    "setting", ["OIDC_CLIENT_SECRET_REF", "IDENTITY_BROKER_CLIENT_SECRET_REF"]
+)
+def test_an_own_reference_that_only_the_host_holds_is_known(
+    setting: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.security.own_secrets import is_own_value, names_own_secret
+
+    monkeypatch.delenv(setting, raising=False)
+    monkeypatch.setenv("HOST_ONLY_SECRET", "the-host-only-value")
+    host, other = RuntimeConfig(), RuntimeConfig()
+    setattr(host, setting.lower(), "env://HOST_ONLY_SECRET")
+    assert names_own_secret("env://HOST_ONLY_SECRET", host)
+    assert is_own_value("the-host-only-value", host)
+    assert not names_own_secret("env://HOST_ONLY_SECRET", other)
+
+
 @pytest.mark.asyncio
 async def test_the_registry_reads_the_settings_of_the_host(
     monkeypatch: pytest.MonkeyPatch,

@@ -97,7 +97,7 @@ class OwnProcess:
         """
         if is_person(claims):
             return False
-        return _client_of(claims) in self._secrets() or self._in_file(subject)
+        return _client_of(claims) in self._clients() or self._in_file(subject)
 
     def _in_file(self, subject: tuple[str, str]) -> bool:
         from arbora.security.client_credentials import rotating_file_claims
@@ -136,7 +136,7 @@ class OwnProcess:
         return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
 
     def _secrets(self) -> dict[str, Callable[[], str]]:
-        """Each configured own client and how to read its secret."""
+        """Each client that may prove an own call and how to read its secret."""
         from arbora.security.client_credentials import outbound_client
         from arbora.security.settings import security_settings
 
@@ -147,16 +147,13 @@ class OwnProcess:
         }
         client, read_secret = outbound_client()
         found[client] = read_secret
-        found.update(_broker_client(self._config))
         found.pop("", None)
         return found
 
-
-def _broker_client(config: RuntimeConfig) -> dict[str, Callable[[], str]]:
-    """The identity broker's client and how to read its secret."""
-    client = str(config.declared_value("IDENTITY_BROKER_CLIENT_ID") or "").strip()
-    reference = str(config.declared_value("IDENTITY_BROKER_CLIENT_SECRET_REF") or "")
-    return {client: lambda: _resolved(reference)}
+    def _clients(self) -> set[str]:
+        """Every own client. arbora never calls itself as the identity broker."""
+        broker = self._config.declared_value("IDENTITY_BROKER_CLIENT_ID")
+        return {*self._secrets(), str(broker or "").strip()} - {""}
 
 
 def _resolved(reference: str) -> str:

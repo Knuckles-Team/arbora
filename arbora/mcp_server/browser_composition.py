@@ -99,7 +99,7 @@ def configured_browser_boundary(
     *,
     graph: str,
     tenant: str,
-    broker_claims: Any,
+    broker: Any,
     request_dispatch: Any,
     browser: BrowserState,
     keys: JwksCache,
@@ -114,19 +114,8 @@ def configured_browser_boundary(
     config = security_settings(settings)
     origin = settings.webui_origin
     issuer, audience = _required_issuer_and_audience(origin, config)
-    from arbora.identity.broker_token import broker_token
-    from arbora.identity.browser_broker import ConfiguredBrowserBroker
-
-    token = broker_token(settings)
-    if token is None:
+    if broker is None:
         raise IdentityUnavailable("IDENTITY_BROKER_REQUIRED")
-    broker = ConfiguredBrowserBroker(
-        token,
-        tenant=tenant,
-        audience=audience,
-        process_claims=broker_claims,
-        keys=keys,
-    )
     from arbora.security.secrets import create_secrets_client
 
     deployed = identity_deployment()

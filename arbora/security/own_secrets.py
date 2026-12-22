@@ -12,7 +12,7 @@ import hmac
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from arbora.core.environment import read_env, read_reference
+from arbora.core.environment import read_reference
 
 __all__ = ["OWN_REFERENCES", "OWN_SECRETS", "is_own_value", "names_own_secret"]
 
@@ -62,7 +62,7 @@ def _references(config: Any) -> Iterator[str]:
     process: Mapping[str, Any] = security_settings(config).kg_identity_oauth2 or {}
     yield str(process.get("client_secret_ref") or process.get("client_secret") or "")
     for name in OWN_REFERENCES:
-        yield str(read_env(name, "") or "").strip()
+        yield str(config.declared_value(name) or "").strip()
 
 
 def names_own_secret(reference: str, config: Any) -> bool:
