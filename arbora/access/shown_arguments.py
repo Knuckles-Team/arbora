@@ -188,14 +188,22 @@ def _root(path: str) -> str:
     return re.split(r"[.\[]", path, maxsplit=1)[0]
 
 
-def _place(row: tuple[str, Any]) -> tuple[bool, bool, bool, str]:
+def _says_whom(row: tuple[str, Any], tool: str) -> bool:
+    """Whether a row can be read and says who gets which right on what."""
+    return row[1] != NOT_SHOWN and names_whom(tool, *row)
+
+
+def _place(row: tuple[str, Any], tool: str) -> tuple[bool, bool, bool, bool, str]:
     """Where a row stands; the order of the arguments in the request does not count.
 
-    The text is bounded, so a value that can be read comes before a list and before a
-    hidden one: no number of further arguments can push it out.
+    The text is bounded, so who gets which right comes first, then a value that can be
+    read, before a list and before a hidden one: no number of further arguments can push
+    it out.
     """
     name, value = row
-    return name not in ("server", "tool", "note"), value == NOT_SHOWN, "[" in name, name
+    other = not _says_whom(row, tool)
+    hidden = value == NOT_SHOWN
+    return name not in ("server", "tool", "note"), other, hidden, "[" in name, name
 
 
 def shown_plan_arguments(
@@ -220,7 +228,8 @@ def shown_plan_arguments(
     shown = {_root(name) for name in plain}
     hidden = {k: v for k, v in params.items() if k not in shown}
     rows += [(name, NOT_SHOWN) for name, _ in (_leaves(hidden) if hidden else ())]
-    rows.sort(key=_place)
+    tool = str(params.get("tool"))
+    rows.sort(key=lambda row: _place(row, tool))
     listed = dict(rows[:_MAX_SHOWN])
     if len(rows) > _MAX_SHOWN:
         listed["..."] = f"{len(rows) - _MAX_SHOWN} more"

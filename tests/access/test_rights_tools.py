@@ -98,3 +98,14 @@ def test_a_name_counts_in_each_way_of_writing() -> None:
 def test_another_tool_shows_no_value_by_its_name() -> None:
     shown = _read("mail_send", {"username": "sam"})
     assert shown["arguments.username"] == "[NOT_SHOWN]"
+
+
+def test_no_number_of_arguments_pushes_out_who_gets_the_right() -> None:
+    many: dict[str, object] = {f"a{i:03}": True for i in range(90)}
+    shown = _read("github_add_collaborator", many | {"username": "sam", "repo": "site"})
+    assert shown["arguments.username"] == "sam" and shown["arguments.repo"] == "site"
+    assert "more" in str(shown["..."])
+    members: dict[str, object] = {"user_ids": ["u-1", "u-2"], "role": "admin"}
+    shown = _read("github_add_collaborator", many | members)
+    assert shown["arguments.user_ids[1]"] == "u-2"
+    assert shown["arguments.role"] == "admin"

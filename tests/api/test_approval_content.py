@@ -159,3 +159,9 @@ def test_a_held_action_and_a_process_step_say_what_waits() -> None:
     two = circumstances({"grant": {**step, "gate_two_person": True}})
     assert two["approvers_needed"] == 2
     assert "process" in two["why_asked"]
+
+
+def test_the_call_says_when_it_lists_only_a_part_of_the_arguments() -> None:
+    many = call_of(_call_grant({f"a{i:03}": i for i in range(90)}))
+    assert many.note is not None and many.note.endswith("Not all arguments are shown.")
+    assert call_of(_call_grant({"to": "team"})).note is None

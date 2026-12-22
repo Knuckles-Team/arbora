@@ -19,6 +19,9 @@ __all__ = ["ApprovalCall", "AskedBy", "call_of", "circumstances"]
 
 _FLEET_CALL = "fleet.call"
 _ARGUMENTS = "arguments."
+_NOT_ALL = "Not all arguments are shown."
+#: The name under which an item says how many arguments it leaves out.
+_LEFT_OUT = "..."
 _SHORTENED = "The arguments are longer than what is shown here."
 _WHY: Mapping[str, str] = MappingProxyType(
     {
@@ -52,6 +55,14 @@ class AskedBy(Params):
     kind: str
     #: The client, or that it was an agent run.
     over: str
+
+
+def _all_said(call: ApprovalCall) -> ApprovalCall:
+    """``call`` with a sentence when the item lists only a part of the arguments."""
+    if _LEFT_OUT not in call.arguments:
+        return call
+    said = " ".join(filter(None, (call.note, _NOT_ALL)))
+    return call.model_copy(update={"note": said})
 
 
 def _object(text: Any) -> dict[str, Any]:
@@ -121,7 +132,7 @@ def _form(
 def call_of(grant: Mapping[str, Any]) -> ApprovalCall:
     """What ``grant`` asks a person to approve."""
     read, _ = _form(grant)
-    return read(grant)
+    return _all_said(read(grant))
 
 
 def circumstances(lease: Mapping[str, Any]) -> dict[str, Any]:
