@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import ipaddress
+import json
 import os
+import ssl
 import subprocess
-import time
-from collections.abc import Callable, Iterator
+import uuid
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from arbora.mcp_server.composition import (
-    EngineEndpoint,
-    parse_engine_endpoint,
-    probe_engine,
-)
+from arbora.mcp_server.composition import EngineEndpoint, parse_engine_endpoint
 from tests.deployment.test_engine_time_limits import IMAGE, _pod, _settings
 from tests.deployment.test_helm_extensions import _render
 
@@ -65,46 +64,87 @@ def _authority_and_key(root: Path) -> tuple[Path, Path]:
 @pytest.fixture
 def encrypted_engine(
     tmp_path: Path, free_port: Callable[[], int]
-) -> Iterator[tuple[int, Path]]:
-    """A real engine that speaks TLS only; its port and its authority."""
+) -> Iterator[tuple[int, Path, str]]:
+    """A real engine that speaks TLS only; its port, its authority and its secret."""
     from medulla.server_binary import resolve_server_binary
 
     pem, private = _authority_and_key(tmp_path)
-    port = free_port()
-    argv = [resolve_server_binary(), "--auth-mode", "none", "--tcp-only"]
+    port, secret = free_port(), uuid.uuid4().hex
+    # An engine without sign-in refuses TLS at its start, so this one has a key.
+    argv = [resolve_server_binary(), "--tcp-only"]
     argv += ["--tcp-addr", f"127.0.0.1:{port}", "--idle-shutdown-secs", "600"]
     argv += ["--tcp-tls-cert", str(pem), "--tcp-tls-key", str(private)]
     argv += ["--persist-dir", str(tmp_path / "store")]
     env = {k: v for k, v in os.environ.items() if not k.startswith("GRAPH_SERVICE_")}
+    env |= {
+        "GRAPH_SERVICE_AUTH_SECRET": secret,
+        "MEDULLA_AUDIENCE": "arbora-test",
+        "MEDULLA_TENANT": "tenant-test",
+        "MEDULLA_POLICY_VERSION": "1",
+        "MEDULLA_REQUIRE_OIDC": "false",
+        "MEDULLA_SECURITY_STATE_DIR": str(tmp_path / "security"),
+        "MEDULLA_SIGNER_KEYS_JSON": json.dumps(
+            {"service:arbora-test": {"key": secret, "allowed_roles": []}}
+        ),
+    }
     with (tmp_path / "engine.log").open("wb") as log:
         process = subprocess.Popen(argv, stdout=log, stderr=log, env=env)  # noqa: S603
     try:
-        yield port, pem
+        yield port, pem, secret
     finally:
         process.terminate()
         process.wait(timeout=30)
 
 
-def _answers(endpoint: EngineEndpoint, log: Path) -> str:
-    """The version from the engine's health answer, once it runs."""
-    deadline = time.monotonic() + 60
-    while (probe := probe_engine(endpoint, 2)).version is None:
-        assert time.monotonic() < deadline, log.read_text(errors="replace")[-2000:]
-        time.sleep(0.3)
-    return probe.version
+async def _health(endpoint: EngineEndpoint, secret: str) -> Mapping[str, Any]:
+    """The engine's health, asked by a signed call to the address as arbora reads it."""
+    from medulla import MedullaClient
+
+    subject = "service:arbora-test"
+    client = await MedullaClient.connect(
+        **endpoint.client_kwargs(),
+        auth_secret=secret,
+        verified_context={
+            "principal": subject,
+            "tenant": "tenant-test",
+            "audience": "arbora-test",
+            "agent_id": subject,
+            "roles": [],
+            "scopes": ["service:control"],
+            "policy_version": "1",
+            "delegation": [],
+        },
+        connect_timeout=5,
+        timeout=5,
+    )
+    try:
+        return await client.health()
+    finally:
+        await client.close()
+
+
+async def _first_health(endpoint: EngineEndpoint, secret: str) -> Mapping[str, Any]:
+    """The first health answer, while the engine still starts."""
+    async with asyncio.timeout(60):
+        while True:
+            try:
+                return await _health(endpoint, secret)
+            except OSError:
+                await asyncio.sleep(0.3)
 
 
 @pytest.mark.real_boot
 def test_a_tls_address_reaches_an_encrypted_engine_and_needs_its_authority(
-    encrypted_engine: tuple[int, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    encrypted_engine: tuple[int, Path, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    port, authority = encrypted_engine
+    port, authority, secret = encrypted_engine
     endpoint = parse_engine_endpoint(f"tls://127.0.0.1:{port}")
     monkeypatch.setenv("GRAPH_SERVICE_TLS_CA", str(authority))
-    assert _answers(endpoint, tmp_path / "engine.log")
-    # A certificate that nobody vouches for is not accepted.
+    assert asyncio.run(_first_health(endpoint, secret))["version"]
+    # The running engine is not trusted when nobody vouches for its certificate.
     monkeypatch.delenv("GRAPH_SERVICE_TLS_CA")
-    assert probe_engine(endpoint, 2).version is None
+    with pytest.raises(ssl.SSLCertVerificationError):
+        asyncio.run(_health(endpoint, secret))
 
 
 def _reference(documents: list[dict[str, Any]]) -> tuple[str, dict[str, str], Any]:
