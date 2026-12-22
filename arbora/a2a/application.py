@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import contextmanager
-from functools import partial
+from functools import lru_cache, partial
 from secrets import token_hex
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -28,7 +29,11 @@ from arbora.api.domain.a2a.tool_action_admission import (
     ConfirmRefusal,
 )
 from arbora.api.http.auth import HTTPAuthenticationError
-from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
+from arbora.core.a2a_errors import (
+    A2ADelegationUnavailable,
+    A2AIdempotencyConflict,
+    A2ARunLimitReached,
+)
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
 
@@ -433,6 +438,52 @@ _ERROR_CODES: Mapping[type[Exception], tuple[int, int]] = MappingProxyType(
 )
 
 
+#: How many refused fields one log line names.
+_MAX_LOGGED_FIELDS = 16
+
+
+@lru_cache(maxsize=1)
+def _declared_fields() -> frozenset[str]:
+    """Every field name and alias that the A2A wire models declare."""
+    from arbora.api.domain.a2a import models
+
+    known: set[str] = set()
+    for item in (*vars(models).values(), *globals().values()):
+        if isinstance(item, type) and issubclass(item, BaseModel):
+            for name, field in item.model_fields.items():
+                known |= {name, str(field.alias or name)}
+    return frozenset(known)
+
+
+def _refused_fields(error: Exception) -> list[str]:
+    """The fields a validation error is about; a name that the caller chose reads ``?``."""
+    if not isinstance(error, ValidationError):
+        return []
+    known = _declared_fields()
+    found = error.errors(include_input=False, include_url=False, include_context=False)
+    return [
+        ".".join(
+            str(part) if isinstance(part, int) or part in known else "?"
+            for part in item["loc"]
+        )
+        for item in found[:_MAX_LOGGED_FIELDS]
+    ]
+
+
+def _assembly_reason(error: Exception) -> dict[str, Any] | None:
+    """The closed reason of an agent that could not be assembled, if it has one."""
+    reason = getattr(error, "reason", None)
+    named = isinstance(error, A2AAssemblyUnavailable) and reason
+    return {"reason": reason} if named else None
+
+
+def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
+    """ARBORA-A2A-R001.2.2.3: the limit of a day and the seconds to wait."""
+    answer = _error(request_id, -32029, "RATE_LIMITED", 429, error.details())
+    answer.headers["Retry-After"] = str(error.retry_after_s)
+    return answer
+
+
 def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     """Translate known service failures without echoing caller input."""
     from arbora.api.invoke.pipeline import OperationRefused
@@ -451,7 +502,7 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
             -32019,
             "DELEGATION_UNAVAILABLE",
             403,
-            {"reason": error.reason},
+            error.details(),
         )
     if isinstance(error, FilePartRefused):
         # ARBORA-A2A-R001.5: a closed reason, never caller input.
@@ -501,15 +552,16 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     mapped = _ERROR_CODES.get(type(error))
     if mapped is not None:
         code, status = mapped
-        reason = getattr(error, "reason", None)
-        data = (
-            {"reason": reason}
-            if isinstance(error, A2AAssemblyUnavailable) and reason
-            else None
-        )
-        return _error(request_id, code, str(error), status, data)
-    # Pydantic errors may echo caller text in ``input_value``. Keep the wire
-    # error stable and privacy-safe; details belong in local logs.
+        return _error(request_id, code, str(error), status, _assembly_reason(error))
+    if isinstance(error, A2ARunLimitReached):
+        return _run_limited(request_id, error)
+    # The text of an error may echo the caller's message, in its own message and in the
+    # ``input_value`` of a validation error. Neither the answer nor the log carries it.
+    logging.getLogger(__name__).warning(
+        "A2A request refused as invalid params: %s fields=%s",
+        type(error).__name__,
+        ",".join(_refused_fields(error)),
+    )
     return _error(request_id, -32602, "Invalid params")
 
 
@@ -660,6 +712,7 @@ async def _unary_request(
         A2ADelegationUnavailable,
         A2ATerminalEventUnavailable,
         A2AIdempotencyConflict,
+        A2ARunLimitReached,
         A2AAssemblyUnavailable,
         A2AOperationBridgeUnavailable,
         A2AStreamingUnavailable,

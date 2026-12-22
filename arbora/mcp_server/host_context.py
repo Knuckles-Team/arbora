@@ -69,6 +69,9 @@ class RunState:
     ports: HostPortsSlot
     #: The one agent execution port the A2A authority and the control plane run through.
     run_port: AgentRunPort
+    #: The one identity broker: the A2A door serves with it and the boot checks it.
+    #: ``None`` without a configured credential.
+    identity_broker: Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,10 +129,12 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
     run_port = AgentRunPort(origins=origins, ports=ports, config=config)
     from arbora.identity.ports import identity_broker
 
+    # The one broker of this host: the A2A door serves with it, and the boot checks it.
+    # It compares its credential with the process identity, which a network transport
+    # holds only in the door slot. It is never the identity of a request.
+    broker = identity_broker(config, caches.jwks, caches.tools.authority.door_session)
     a2a = build_a2a_service(
-        identity_broker=identity_broker(
-            config, caches.jwks, caches.tools.authority.session
-        ),
+        identity_broker=broker,
         engine_provider=engine.served,
         origins=origins,
         decide=decide,
@@ -154,7 +159,12 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
     gateway.sql_schema.set(partial(serve_sql_schema, caches.tools))
     return HostContext(
         runs=RunState(
-            origins=origins, a2a=a2a, decide=decide, ports=ports, run_port=run_port
+            origins=origins,
+            a2a=a2a,
+            decide=decide,
+            ports=ports,
+            run_port=run_port,
+            identity_broker=broker,
         ),
         fleet=fleet,
         policy=PolicyState(

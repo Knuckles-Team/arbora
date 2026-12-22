@@ -48,9 +48,13 @@ def no_process_session() -> None:
 
 def _session_context(session: Any) -> Any:
     """The pool's :class:`ClientContext` for one verified session."""
+    return _claims_context(session_context(session))
+
+
+def _claims_context(claims: Mapping[str, Any]) -> Any:
+    """The pool's :class:`ClientContext` for one set of verified claims."""
     from arbora.epistemic import ClientContext
 
-    claims: Mapping[str, Any] = session_context(session)
     return ClientContext(
         auth_mode=str(claims.get("auth_mode", "authenticated")),
         principal=str(claims["principal"]),
@@ -105,6 +109,12 @@ class SessionRoutedClient(SessionRouted):
     def graph_name(self) -> str:
         return self._graph
 
+    def under(self, claims: Mapping[str, Any]) -> SessionRoutedClient:
+        """The same graph view, sending every request under ``claims``."""
+        view = _ClaimsClient(self._pool, self._graph)
+        view._context = _claims_context(claims)
+        return view
+
     async def _bound(self) -> tuple[Any, Any]:
         context = _session_context(_ambient_session(self._process_session))
         client = await self._pool.connected_client(context, self._graph)
@@ -131,6 +141,16 @@ class SessionRoutedClient(SessionRouted):
         if name.startswith("__"):
             raise AttributeError(name)
         return _RoutedAttribute(self, (name,))
+
+
+class _ClaimsClient(SessionRoutedClient):
+    """The view under given verified claims; the ambient session is never read."""
+
+    _context: Any
+
+    async def _bound(self) -> tuple[Any, Any]:
+        client = await self._pool.connected_client(self._context, self._graph)
+        return client, self._context
 
 
 class _ProcessReadClient(SessionRoutedClient):

@@ -121,7 +121,11 @@ def reach(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _compose(
-    client: NoticeClient, monkeypatch: pytest.MonkeyPatch, *, pins: bool = True
+    client: NoticeClient,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    pins: bool = True,
+    **extra: Any,
 ) -> Any:
     monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora-fixture")
     monkeypatch.setenv("KG_POLICY_VERSION", "policy:fixture")
@@ -141,7 +145,7 @@ def _compose(
         graph=process.graph,
         process_session=lambda: process,
         action_policies=ActionPolicies(),
-        bindings={"task_plan_schema_pins": SchemaPins()} if pins else {},
+        bindings=({"task_plan_schema_pins": SchemaPins()} if pins else {}) | extra,
         fleet_effect=refused_fleet_effect,
     )
 
@@ -190,6 +194,28 @@ def test_process_startup_starts_the_runner_once(
     asyncio.run(invocation.process_startup())
 
     assert starts == ["start"]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+def test_the_boot_checks_the_broker_object_that_the_host_hands_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.identity import ports
+    from arbora.identity.engine import IdentityUnavailable
+
+    async def serving_broker() -> str:
+        raise IdentityUnavailable("the serving broker was used")
+
+    def second(*_args: Any) -> Any:
+        raise AssertionError("the composition builds no broker of its own")
+
+    monkeypatch.setattr(ports, "identity_broker", second)
+    monkeypatch.setattr(OutboxRunner, "start", lambda self: None)
+    invocation = _compose(NoticeClient(), monkeypatch, identity_broker=serving_broker)
+
+    assert "identity_broker" not in invocation.services.runtime.bindings
+    with pytest.raises(IdentityUnavailable, match="the serving broker was used"):
+        asyncio.run(invocation.process_startup())
 
 
 # spec: ARBORA-OPS-R918.6

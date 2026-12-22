@@ -20,6 +20,13 @@
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
 - When an effect took place but its outcome could not be recorded, the `INDETERMINATE` error says so (`effect_applied`) and tells the caller not to repeat the request.
 - Records that arbora writes as its process identity are sent with the scope the engine asks for.
+- An A2A message over HTTP reaches the identity broker with the host's process identity instead of failing with an internal error; while no process identity is bound the call is refused.
+- The brokered sign-in and the delegation of an A2A message are sent under the caller's verified claims; they failed as "Invalid params" before.
+- A delegation that the engine refuses answers `DELEGATION_UNAVAILABLE` with the engine's reason instead of a server error.
+- An A2A run delegates only the scopes it needs and the tool scopes that both the token and the user's engine role grant. Other scopes of the token no longer refuse the message, and a refusal names the scopes that the run needed in `required_scopes`.
+- A repeated A2A message whose first try stopped after its delegation was recorded is admitted under that delegation, if it still fits the caller. It failed as "Invalid params" before.
+- One caller may start 1,000 new agent runs per day over A2A. `A2A_RUNS_PER_PERSON_PER_DAY` and `A2A_RUNS_PER_SERVICE_PER_DAY` change it; a run over it answers 429 with the time to wait.
+- The log line of a refused A2A message names the kind of the error and the fields, never the text of the message.
 
 ## [0.1.12] - 2026-12-10
 

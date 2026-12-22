@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -93,8 +93,12 @@ class SessionRouted:
 
     Such a view is not a transport: it resolves the exact ambient session and applies the
     client scope to the real pooled client per request, so a caller must not bind it as a raw
-    client.
+    client. ``under`` is the one way to send a request with other verified claims.
     """
+
+    def under(self, claims: Mapping[str, Any]) -> SessionRouted:
+        """The same view, sending every request under ``claims``."""
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)
