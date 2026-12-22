@@ -225,3 +225,55 @@ def test_a_refresh_in_the_background_keeps_the_text_to_itself(health, monkeypatc
     cache = rh._FleetSupervisionCache(ttl_s=60.0, max_staleness_s=120.0)
     cache._refresh_in_background(compute)
     assert cache._result["reason"] == "background refresh raised PermissionError"
+
+
+#: What each route that needs no sign-in may answer. A new field is a decision about
+#: what a stranger reads: names and fixed codes, never records, graphs or people.
+OPEN_ROUTES = {
+    "/health": {"status"},
+    "/health/ready": {
+        "status",
+        "failing",
+        "reason",
+        "approval_seed",
+        "not_served",
+        "identity",
+        "catalog",
+        "fleet",
+        "sign_in",
+    },
+    "/health/subsystems": {"status", "subsystems"},
+}
+
+
+def _raising(_session):
+    raise PermissionError("usr:ann may not write graph 'person__ann__notes'")
+
+
+def _telling(_session):
+    text = "graph 'person__ann__notes'"
+    return {"status": "unhealthy", "reason": text, "detail": {"graph": text}}
+
+
+@pytest.mark.parametrize("probe", [_raising, _telling])
+@pytest.mark.spec("ARBORA-HOST-R008.1007")
+def test_a_route_without_sign_in_answers_fixed_fields_only(probe):
+    from starlette.testclient import TestClient
+
+    from arbora.mcp_server import runtime
+    from arbora.mcp_server.host_context import build_host_context
+
+    rh._FLEET_SUPERVISION_CACHE.invalidate()
+    host = build_host_context()
+    _args, mcp, _middlewares = runtime._build_server(bootstrap=False, host=host)
+    for name, _check_of in rh._CHECKS:
+        host.observability.health.probes.bind(name, probe)
+    client = TestClient(mcp.http_app())
+    try:
+        for path, fields in OPEN_ROUTES.items():
+            reply = client.get(path)
+            assert set(reply.json()) <= fields, path
+            assert "ann" not in reply.text, path
+        assert "engine" in client.get("/health/ready").json()["failing"]
+    finally:
+        rh._FLEET_SUPERVISION_CACHE.invalidate()
