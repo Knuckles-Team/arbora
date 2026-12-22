@@ -260,9 +260,8 @@ async def test_the_registry_reads_the_settings_of_the_host(
 ) -> None:
     """An alias that only the host's settings hold still names arbora's own secret."""
     monkeypatch.delenv("MCP_FLEET_SECRET_REFS", raising=False)
-    host = RuntimeConfig().model_copy(
-        update={"mcp_fleet_secret_refs": {"HOST_ALIAS": "env://OWN_CLIENT_SECRET"}}
-    )
+    host = RuntimeConfig()
+    host.mcp_fleet_secret_refs = {"HOST_ALIAS": "env://OWN_CLIENT_SECRET"}
     url = "https://ext.example.test/mcp"
     declare({"ext": _entry(url, "env://HOST_ALIAS")})
     wanted = ServerRegistration.model_validate(_wanted(url, "env://HOST_ALIAS"))
