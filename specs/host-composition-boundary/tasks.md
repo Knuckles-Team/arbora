@@ -228,28 +228,26 @@
   - Types: `checkout_key(host, path) -> str` (64 lowercase hex); `EngineRunCapacity.reserve_checkout(context, run_id, host, path) -> CheckoutLease` (frozen: `lease_id`, `fence`, `cell_id`); `CheckoutHeld` error carrying `holders: list[str]` (at most 8 work item ids).
   - Wire: engine call `AcquireCapacity` and `ReleaseCapacity`; denial `exhausted` with `available[0].holders` and a message starting `CAPACITY_CHECKOUT_HELD`. Wire change: no.
   - Refusal triggers: CAPACITY_CHECKOUT_HELD: the engine denied the acquire because another lease holds the one slot of the checkout cell (declared in `arbora/api/engine_errors.py`)
-  - Machine: n/a: the row holds no lifecycle and stores no state of its own
-  - Storage: n/a: the row writes no record of its own Migration: none.
-  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: the engine admits one holder per checkout cell; idempotency: run id is the key, release uses key `release:<lease id>`; durability: the lease is an engine record with a TTL and `ReclaimExpiredCapacity` frees a dead holder.
   - Limits: 1 slot per checkout; at most 8 holder ids returned; lease TTL 3600000 ms renewed while the run lives.
   - Observability: counter `arbora_checkout_lease_refusals_total` and trace event `checkout_lease_held` with the holder ids.
   - Security: scope `capacity:lease` as the verified caller; the key hashes host and path so a foreign tenant cannot read a checkout path from a denial.
   - Out of scope: the cell and its denial shape (MEDULLA-PLACEMENT-R786.10) and the choice of which runs write (the plan).
   - Accept: `uv run pytest tests/api/test_run_capacity_served.py -k test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`.
-  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9133 [US1] ARBORA-HOST-R031.4 The terminal commit carries the measured token usage of the run.
   - Files: `arbora/api/ops/plans.py`, `arbora/api/ops/run_capacity.py`, `tests/api/test_run_capacity_served.py`.
   - Types: `completion_usage(block: Mapping[str, Any] | None) -> dict[str, int] | None`; `_settle_native_plan_run` and `_commit_native_plan_run` gain `usage: Mapping[str, Any] | None`.
   - Wire: `CommitWorkItemResult.run_completion.usage` with the optional integers `total_tokens`, `input_tokens`, `output_tokens` and `requests` that the engine type already holds. Wire change: no.
   - Refusal triggers: none, because the row refuses nothing (`Refuses: none.`).
-  - Machine: n/a: the row holds no lifecycle and stores no state of its own
-  - Storage: n/a: the row writes no record of its own Migration: none.
-  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: one terminal commit for each run under its fence; idempotency: the commit key is the existing key of the item and fence, so a replay sends the same usage; durability: usage and outcome are one engine commit.
   - Limits: each count 0 to 9007199254740991; a negative, fractional or larger value counts as unknown and is left out.
   - Observability: counter `arbora_run_usage_total{known}` and trace event `run_usage_committed` with the counts.
   - Security: counts only, never a prompt or an answer; the commit runs as the run principal.
   - Out of scope: measuring usage (MERISTEM-HARNESS-CYCLE-R105.2), charging and settlement (the engine) and the reservation (ARBORA-HOST-R031.2). This row lands before ARBORA-HOST-R031.2.
   - Accept: `uv run pytest tests/api/test_run_capacity_served.py -k test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`.
-  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T211 [US1] ARBORA-HOST-R047 One surface is offered, with or without a configured engine address.
+- [ ] T212 [US1] ARBORA-HOST-R047.1 The engine that arbora starts is used like a configured one.
+- [ ] T213 [US1] ARBORA-HOST-R047.2 A host without a secret store starts.
+- [ ] T214 [US1] ARBORA-HOST-R047.3 An agent run gets the intent tools, never an internal action tool.
+- [ ] T215 [US1] ARBORA-HOST-R047.4 A packaged skill, agent or use case names only what is offered.
+- [ ] T216 [US1] ARBORA-HOST-R047.5 The command line writes, explains and checks a configuration.

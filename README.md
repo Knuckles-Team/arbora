@@ -109,8 +109,9 @@ setup-config doctor --profile tiny
 ```
 
 The doctor command is the first observable result: it reports whether the local
-profile and required authorities are ready before a listener starts. MCP
-clients can start the local transport directly:
+profile and required authorities are ready before a listener starts.
+`setup-config reference` prints every option. To change one, edit the generated
+`config.json` and restart. MCP clients can start the local transport directly:
 
 ```bash
 arbora --transport stdio

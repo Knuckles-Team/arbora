@@ -254,3 +254,26 @@ def test_deny_abstain_and_an_unbound_fleet_open_no_session(
     with pytest.raises(CredentialRefused) as refused:
         _connect(unbound)
     assert refused.value.refusal.value == "PROVIDER_UNAVAILABLE"
+
+
+@pytest.mark.spec("ARBORA-HOST-R047.2")
+def test_a_host_without_a_secret_store_starts_with_the_ports_unbound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(*_args: Any, **_kwargs: Any) -> Any:
+        raise ImportError("no secret store client is installed")
+
+    monkeypatch.setattr("arbora.security.secrets.create_secrets_client", refused)
+    ask, _asked = _admit("admit", monkeypatch)
+    fleet = FleetState()
+
+    monkeypatch.delenv("SECRETS_VAULT_URL", raising=False)
+    assert (
+        credential_reuse.bind_credential_reuse(fleet, SimpleNamespace(decide_ask=ask))
+        is False
+    )
+    assert not fleet.credentials.bound
+
+    monkeypatch.setenv("SECRETS_VAULT_URL", "https://vault.example.test:8200")
+    with pytest.raises(ImportError):
+        credential_reuse.bind_credential_reuse(fleet, SimpleNamespace(decide_ask=ask))

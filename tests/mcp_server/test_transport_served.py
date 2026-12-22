@@ -20,7 +20,7 @@ from arbora.mcp_server.serving_options import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCHERS = {"graph_task_progress_app", "graph_trace_waterfall_app"}
+VERBS = {"find", "ask", "why", "write", "act", "manage"}
 
 
 def _env() -> dict[str, str]:
@@ -30,8 +30,9 @@ def _env() -> dict[str, str]:
 async def _initialize_and_call(client: object) -> str:
     async with client:  # type: ignore[attr-defined]
         names = {tool.name for tool in await client.list_tools()}  # type: ignore[attr-defined]
-        assert LAUNCHERS <= names
-        result = await client.call_tool("graph_task_progress_app", {"job_id": "job-1"})  # type: ignore[attr-defined]
+        assert names == VERBS
+        call = {"op": "charts.describe"}
+        result = await client.call_tool("find", call, raise_on_error=False)  # type: ignore[attr-defined]
         return str(result.content[0].text)
 
 

@@ -690,3 +690,22 @@ def test_the_served_action_returns_the_document_and_writes_nothing(
 
     assert json.loads(answer)["ARBORA_AUTH_MODE"] == "none"
     assert not (tmp_path / "config.json").exists()
+
+
+@pytest.mark.spec("ARBORA-HOST-R047.5")
+def test_the_command_line_writes_explains_and_checks_a_configuration(tmp_path, capsys):
+    """The command covers what the retired configuration tools did."""
+    from arbora.deployment.cli import main
+
+    out = tmp_path / "config.json"
+    assert main(["generate", "--profile", "tiny", "--out", str(out)]) == 0
+    written = json.loads(out.read_text())
+    assert written
+    capsys.readouterr()
+    assert main(["reference"]) == 0
+    described = capsys.readouterr().out
+    json.loads(described)
+    # ENGINE_TOPOLOGY only records the plan of the profile; it is no setting.
+    assert {name for name in written if name not in described} <= {"ENGINE_TOPOLOGY"}
+    main(["doctor", "--profile", "tiny", "--config", str(out)])
+    assert capsys.readouterr().out.strip()

@@ -1,4 +1,4 @@
-"""Arbora serves its own eight-tool MCP intent surface (ARBORA-HOST-R023).
+"""Arbora serves its own six-tool MCP intent surface (ARBORA-HOST-R023).
 
 Covers the parity and dispatch proofs that requirement names: a tool-list
 match against the agent runtime's previously served contract, one dispatch
@@ -40,25 +40,9 @@ from arbora.observability.state import SubsystemWindows
 from arbora.security.process_authority import ProcessAuthority
 from tests.api._support import make_verified_caller
 
-#: The agent runtime's previously served contract (``register_intent_tools``
-#: in ``arbora/mcp_server/backing/tools/intent_tools/py`` plus the two app launchers
-#: from ``arbora/mcp_server/backing/tools/mcp_apps/py``).
-LIVE_CONTRACT_TOOL_NAMES = frozenset(
-    {
-        "ask",
-        "find",
-        "why",
-        "write",
-        "act",
-        "manage",
-        "graph_task_progress_app",
-        "graph_trace_waterfall_app",
-    }
-)
-
 
 @pytest.mark.spec("ARBORA-OPS-R035.2")
-def test_register_intent_surface_registers_launchers_and_no_verb() -> None:
+def test_register_intent_surface_adds_no_tool_of_its_own() -> None:
     from fastmcp import FastMCP
 
     mcp = FastMCP("arbora-test")
@@ -78,16 +62,8 @@ def test_register_intent_surface_registers_launchers_and_no_verb() -> None:
         windows=SubsystemWindows(),
         tools=ToolTable(ProcessAuthority(config=RuntimeConfig())),
     )
-    names = {tool.name for tool in asyncio.run(mcp.list_tools())}
-    # The verbs are attached by ``register_mcp_tools``, the one registration path.
-    assert names == LIVE_CONTRACT_TOOL_NAMES - {
-        "ask",
-        "find",
-        "why",
-        "write",
-        "act",
-        "manage",
-    }
+    # The six verbs are attached by ``register_mcp_tools``, the one registration path.
+    assert asyncio.run(mcp.list_tools()) == []
 
 
 class Params(BaseModel):

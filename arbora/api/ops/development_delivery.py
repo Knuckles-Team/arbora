@@ -30,6 +30,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.registry import OpSpec, PrincipalRule, Verb
+from arbora.api.registry.offer import not_offered
 from arbora.core.environment import read_env
 
 READ_SCOPE = "kg:read"
@@ -127,6 +128,7 @@ def _trace_id(context: Any) -> str:
     return "run:" + hashlib.sha256(seed).hexdigest()[:32]
 
 
+@not_offered("ARBORA-OPS-R896.14")
 async def handle_run_start(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

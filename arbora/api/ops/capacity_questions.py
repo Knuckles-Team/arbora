@@ -34,6 +34,7 @@ from arbora.api.ops.question_round import (
     question_request,
 )
 from arbora.api.registry import OpSpec
+from arbora.api.registry.offer import not_offered
 
 SCOPE = "capacity:read"
 SHORTFALL_QUESTION = "ingest_shortfall"
@@ -133,6 +134,7 @@ async def _ask(
         ) from refused
 
 
+@not_offered("MEDULLA-REPO-INGEST-R006.1")
 async def handle_ingest_shortfall_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import inspect
 from pathlib import Path
+from pkgutil import resolve_name
+from typing import Any
 
 import pytest
 
@@ -25,6 +27,7 @@ from arbora.api.registry import (
     Verb,
 )
 from arbora.api.registry.eg_binding import EgContractError
+from arbora.api.registry.offer import NOT_SERVED_METHODS, not_offered_row
 from tests.api._catalog import method_row, scope_row
 from tests.api.test_eg_binding import _curated, _fixture
 
@@ -178,6 +181,21 @@ def _declared_operations() -> list:
     return declared
 
 
+def _waits(op: Any) -> bool:
+    """Whether the handler of ``op`` says that its operation cannot succeed yet."""
+    path = getattr(op.binding, "handler", None)
+    return bool(path) and not_offered_row(resolve_name(path)) is not None
+
+
+def _served_operations(scopes: set[str]) -> dict[str, Any]:
+    """The declared operations that an engine with ``scopes`` can serve, by id."""
+    from arbora.api.registry.pending_scopes import apply_pending_scopes
+
+    served, errors = apply_pending_scopes(_declared_operations(), scopes)
+    assert errors == []
+    return {op.id: op for op in served if not _waits(op)}
+
+
 def test_no_argument_factory_is_deterministic_and_complete(
     provider: tuple[dict, Path],
 ) -> None:
@@ -186,19 +204,23 @@ def test_no_argument_factory_is_deterministic_and_complete(
     assert first is not second
     assert first.canonical == second.canonical
     assert first.digest == second.digest
-    declared = _declared_operations()
-    assert {op.id for op in first} == {op.id for op in declared} | {
-        "eg.query.Read",
-        "eg.query.Admin",
-        "eg.query.Service",
-    }
-    from arbora.api.registry.pending_scopes import apply_pending_scopes
+    served = _served_operations({row["scope"] for row in provider[0]["scopes"]})
+    # A raw engine method that administers has no confirmation, so it is not offered.
+    generated = {"eg.query.Read", "eg.query.Service"}
+    assert {op.id for op in first} == served.keys() | generated
+    assert all(first[op_id] == op for op_id, op in served.items())
+    # An operation whose engine permission does not exist yet is not offered.
+    assert "process.plan" not in served
+    assert "process.plan" in {op.id for op in _declared_operations()}
 
-    served, errors = apply_pending_scopes(
-        declared, {row["scope"] for row in provider[0]["scopes"]}
-    )
-    assert errors == []
-    assert all(first[op.id] == op for op in served)
+
+def test_a_method_that_no_engine_serves_is_not_offered(
+    provider: tuple[dict, Path],
+) -> None:
+    offered = {
+        op.binding.op for op in get_registry() if isinstance(op.binding, EgMethod)
+    }
+    assert not offered & NOT_SERVED_METHODS.keys()
 
 
 def test_only_exact_curated_method_is_suppressed(
@@ -209,14 +231,12 @@ def test_only_exact_curated_method_is_suppressed(
     bindings = [
         op.binding.service for op in registry if isinstance(op.binding, EgMethod)
     ]
-    assert sorted(bindings) == sorted(
-        ["Admin", "Read", "Service", *sorted(_ENGINE_METHODS)]
-    )
+    assert sorted(bindings) == sorted(["Read", "Service", *sorted(_ENGINE_METHODS)])
     assert registry.get("eg.query.Read") is None
     curated = registry["query.read"].binding
     assert isinstance(curated, EgMethod)
     assert curated.service == "Read"
-    assert registry.get("eg.query.Admin") is not None
+    assert registry.get("eg.query.Admin") is None
     assert registry.get("eg.query.Service") is not None
 
 
@@ -275,7 +295,7 @@ def test_reviewed_exclusion_is_used_and_rot_rejected(
     )
     registry = get_registry()
     assert registry.get("eg.query.Read") is None
-    assert registry.get("eg.query.Admin") is not None
+    assert registry.get("eg.query.Service") is not None
     exclusions.write_text(
         "exclusions:\n  - method: Gone\n    reason: engine-internal\n"
     )

@@ -23,6 +23,7 @@ from arbora.api.invoke.steps import (
     RequestCaller,
     authenticate,
     principal_rule,
+    refuse_host_read_in_run,
     require_scopes,
     require_tool_allowed,
 )
@@ -36,7 +37,7 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import params_digest
 from arbora.security.operation_result import OpError, OpResult
-from arbora.security.run_tool_subset import run_tool_subset
+from arbora.security.run_tool_subset import inside_agent_run, run_tool_subset
 
 _logger = logging.getLogger(__name__)
 
@@ -397,6 +398,16 @@ async def _refresh(
     return current
 
 
+def _run_limits(
+    op: Any, params: Mapping[str, Any], *, fleet_call: bool
+) -> OpError | None:
+    """What the agent run that makes this call may not do."""
+    refused = refuse_host_read_in_run(op, inside_run=inside_agent_run())
+    if refused is not None:
+        return refused
+    return require_tool_allowed(op, params, run_tool_subset(), fleet_call=fleet_call)
+
+
 async def authorize(
     op: Any,
     params: Mapping[str, Any],
@@ -410,9 +421,7 @@ async def authorize(
     refused = await _base_authority(op, caller, services)
     if refused is not None:
         return refused
-    refused = require_tool_allowed(
-        op, params, run_tool_subset(), fleet_call=decision is not None
-    )
+    refused = _run_limits(op, params, fleet_call=decision is not None)
     if refused is not None:
         return refused
     if services.resource_gate is not None and decision is not None:

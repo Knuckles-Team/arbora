@@ -20,100 +20,7 @@ from __future__ import annotations
 
 import logging
 
-from starlette.requests import Request
-from starlette.responses import JSONResponse
-
-from arbora.gateway.state import gateway_of
-
 logger = logging.getLogger(__name__)
-
-SQL_SCHEMA_PATH = "/graph/sql-schema"
-
-SQL_SCHEMA_SUMMARY = "Introspect the engine SQL catalog (read-only, no caller SQL)"
-
-SQL_SCHEMA_DESCRIPTION = (
-    "Return the `catalogs -> tables/views -> columns` projection of the "
-    "engine's synthesized, read-only `information_schema` -- the schema tree a "
-    "catalog browser renders. Accepts an OPTIONAL JSON body "
-    '`{"schema": "<name>"}`; it carries **no SQL**. Every statement issued is a '
-    "server-authored constant "
-    "(`arbora.mcp_server.backing.tools.graph_tools.CATALOG_STATEMENTS`) and the schema "
-    "filter is validated as a SQL identifier and applied in Python, so there is "
-    "no interpolation and no path to row data. Dispatches through the same "
-    "`_execute_tool` action core as the MCP `graph_table` tool, under the "
-    "caller's own GraphSession (`kg:read`) and the engine's row-level "
-    "isolation. Fails closed: an unreadable catalog is a typed 4xx/5xx error, "
-    "never an empty success. The response's `capabilities` block reports which "
-    "facets the engine can actually answer (primary keys and nullability are "
-    "currently not tracked engine-side)."
-)
-
-
-async def _sql_schema_endpoint(request: Request) -> JSONResponse:
-    """Serve ``POST /graph/sql-schema`` — the read-only catalog projection."""
-    from arbora.security.session import resolve_session
-
-    try:
-        resolve_session(required_scope="kg:read")
-    except Exception as exc:  # authz failures are 403, never 500
-        logger.info("sql-schema denied: %s", exc, exc_info=True)
-        return JSONResponse(
-            {
-                "status": "error",
-                "code": "forbidden",
-                "message": "SQL catalog introspection denied",
-            },
-            status_code=403,
-        )
-
-    handler = gateway_of(request).sql_schema.get()
-    if handler is None:
-        return JSONResponse(
-            {
-                "status": "error",
-                "code": "catalog_unavailable",
-                "message": "SQL catalog introspection is not configured",
-            },
-            status_code=503,
-        )
-    status, payload = await handler(await _sql_schema_filter(request))
-    return JSONResponse(payload, status_code=status)
-
-
-async def _sql_schema_filter(request: Request) -> str | None:
-    """The optional ``schema`` name from the request body (never SQL text)."""
-    try:
-        body = await request.json()
-    except ValueError:  # an absent/blank body means "every schema"
-        return None
-    if not isinstance(body, dict):
-        return None
-    return body.get("schema")
-
-
-def _mount_sql_schema_route(app, prefix: str = "/api") -> None:
-    """Mount ``{prefix}/graph/sql-schema``.
-
-    Registered with FastAPI's ``add_api_route`` (not raw ``add_route``) so the
-    route is visible in the generated OpenAPI spec -- ``scripts/
-    check_openapi_coverage.py`` ratchets on undocumented raw-Starlette routes,
-    and a new one would be a regression.
-    """
-    path = f"{prefix}{SQL_SCHEMA_PATH}"
-    if any(getattr(r, "path", None) == path for r in getattr(app, "routes", [])):
-        return
-    if hasattr(app, "add_api_route"):  # FastAPI
-        app.add_api_route(
-            path,
-            _sql_schema_endpoint,
-            methods=["POST"],
-            name="graph_sql_schema",
-            summary=SQL_SCHEMA_SUMMARY,
-            description=SQL_SCHEMA_DESCRIPTION,
-        )
-    else:  # plain Starlette
-        app.add_route(path, _sql_schema_endpoint, methods=["POST"])
-    logger.info("Mounted read-only SQL catalog introspection at %s", path)
 
 
 def register_graph_routes(app, host, prefix: str = "/api") -> None:
@@ -193,25 +100,11 @@ def register_graph_routes(app, host, prefix: str = "/api") -> None:
 
     application.mount_rest_routes(app, prefix=prefix)
 
-    # Read-only SQL catalog introspection (CONCEPT:MERISTEM-KG.query.raw-python) — the
-    # catalogs → tables/views → columns projection the overstory catalog
-    # browser renders. Deliberately NOT a raw SQL passthrough: it takes no query
-    # text, only an optional identifier-validated schema filter, and dispatches
-    # through the same ``_execute_tool`` action core as the MCP ``graph_table``
-    # tool. See arbora/mcp_server/backing/tools/graph_tools/py.
-    _mount_sql_schema_route(app, prefix=prefix)
-
     # Native swarm supervisory plane (CONCEPT:MERISTEM-OS.safety.ontological-guardrail):
     # /fleet/* + approvals.
     from arbora.gateway.fleet import mount_fleet_routes
 
     mount_fleet_routes(app, prefix=prefix)
-
-    # Granular, typed, OpenAPI-visible ontology/object reads layered on top of
-    # the collapsed action-routed twins (resource-style GET-by-id + history).
-    from arbora.gateway.ontology_api import register_ontology_routes
-
-    register_ontology_routes(app, prefix=prefix)
 
     # Schema-context query surface (ARBORA-DATA-MARKET-R005, GDM-03) — same
     # owning service a future MCP graph_schema action will share (SC-05).

@@ -29,14 +29,12 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.ops._pending import refuse_unavailable
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.memory import _decode, _encode, _payload, _send
 from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import Effect, OpSpec, Verb
 
-handle_unserved = refuse_unavailable
 #: Writes replay under the engine method or record that holds the effect.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
@@ -882,7 +880,6 @@ specs = operations
 __all__ = [
     "EngineReply",
     "NATIVE_IDEMPOTENCY",
-    "handle_unserved",
     "operations",
     "specs",
 ]

@@ -43,6 +43,7 @@ def test_without_arbora_the_harness_fails_closed():
 def test_the_record_binds_native_tools_fleet_and_keepalive(monkeypatch):
     built = []
     host_context = build_host_context()
+    # An internal action tool is never offered to a run (ARBORA-HOST-R047.3).
     host_context.caches.tools["graph_query"] = lambda: None
     host_context.caches.tools.bind_verb("find", lambda: None)
     monkeypatch.setattr(
@@ -63,9 +64,10 @@ def test_the_record_binds_native_tools_fleet_and_keepalive(monkeypatch):
 
     ports = _ports(host_context, _Mux())
 
-    assert {"graph_query", "find"} <= ports.native_tool_names()
-    assert ports.build_native_toolset(["graph_query"], toolset_id="t1") == "ts"
-    assert built == [(["graph_query"], "t1")]
+    assert "find" in ports.native_tool_names()
+    assert "graph_query" not in ports.native_tool_names()
+    assert ports.build_native_toolset(["find"], toolset_id="t1") == "ts"
+    assert built == [(["find"], "t1")]
     fleet = ports.fleet_catalog()
     assert fleet["github-mcp"] == host.FleetServer(
         prefix="github", url="http://127.0.0.1:9001/mcp"

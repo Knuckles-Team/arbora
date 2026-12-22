@@ -189,7 +189,7 @@ def test_family_mine_learn_mapped_and_resolvable() -> None:
 @pytest.mark.spec("ARBORA-HOST-R005.2.7")
 def test_family_governance_ops_mapped_and_resolvable() -> None:
     _assert_family_resolves("governance-ops")
-    assert _operation("verify", "graph_audit") == "eg.security.AuditVerify"
+    assert _operation("verify", "graph_audit") == "identity.audit.verify"
     assert _operation("verify_action", "graph_governance") == "access.check"
     assert _operation("policy_status", "graph_governance") == "policy.read"
     assert _operation("posture", "graph_compliance") == "security.posture.read"

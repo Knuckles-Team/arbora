@@ -46,7 +46,8 @@ def _runtime() -> Any:
 
 
 def available_tools(tools: ToolTable) -> tuple[str, ...]:
-    names = tools.keys() | tools.verbs.keys() | set(KNOWLEDGE_TOOL_NAMES)
+    """The tool names a run may ask for: the intent tools and the knowledge tools."""
+    names = tools.verbs.keys() | set(KNOWLEDGE_TOOL_NAMES)
     return tuple(sorted(names))
 
 

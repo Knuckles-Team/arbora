@@ -65,7 +65,7 @@ If shared filesystem ownership cannot isolate a projection, descriptor mode refu
 Retain the different-workspace denial case. No diagnostic bytes appear on MCP stdout.
 Restart the host, observe a new instance identity, and check bounded shutdown without stopping reused services.
 
-For both MCP transports, initialize a real client, compare all eight tools and invoke an admitted and denied operation.
+For both MCP transports, initialize a real client, compare the six tools and invoke an admitted and denied operation.
 Keep original R023 fallback, ranking and fleet-call tests in addition to this transport check.
 Unified terminal rendering requires the real terminal-client consumer; controlled adapters prove only the Arbora handoff.
 The proposed served scenarios have not been run and establish no runtime delivery by themselves.
@@ -393,15 +393,18 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R031.2` | ARBORA-HOST-R031.2 | n/a: covered by the dependency rows | ARBORA-HOST-R031.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.2 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.2 | n/a: no stored format of arbora changes |
 | `ARBORA-HOST-R031.3` | ARBORA-HOST-R031.3 | n/a: covered by the dependency rows | ARBORA-HOST-R031.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.3 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.3 | n/a: no stored format of arbora changes |
 | `ARBORA-HOST-R031.4` | ARBORA-HOST-R031.4 (a malformed count is unknown and is left out). | ARBORA-HOST-R031.4 (no usage block sends no token count, so the engine charges the full reservation). | n/a: one terminal commit for each run under its fence. | n/a: usage and outcome are one engine commit. | ARBORA-HOST-R031.4 (a replay sends the same usage under the same key). | n/a: the row adds no call and no wait. | ARBORA-HOST-R031.4 (the commit runs as the run principal). | n/a: the engine type already holds the optional counts. |
+| `ARBORA-HOST-R047` | ARBORA-HOST-R047 (a start without a composed operation API stops) | ARBORA-HOST-R047 (the operation registry supplies the tools) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047 (only the intent tools are listed) | ARBORA-HOST-R047 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.1` | ARBORA-HOST-R047.1 (the start stops and names both settings) | ARBORA-HOST-R047.1 (the engine program or a running engine) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.1 (the engine's own credentials decide) | ARBORA-HOST-R047.1 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.2` | ARBORA-HOST-R047.2 (a connector that reuses a credential is refused) | ARBORA-HOST-R047.2 (no secret store is needed) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.2 (no credential is reused) | ARBORA-HOST-R047.2 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.3` | ARBORA-HOST-R047.3 (another tool name is unavailable) | ARBORA-HOST-R047.3 (the served intent tools) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.3 (the caller's authority goes with the call) | ARBORA-HOST-R047.3 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.4` | ARBORA-HOST-R047.4 (an unknown name fails the build) | ARBORA-HOST-R047.4 (the registry is the reference) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | n/a: a text grants nothing | ARBORA-HOST-R047.4 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.5` | ARBORA-HOST-R047.5 (an unknown profile is refused) | ARBORA-HOST-R047.5 (n/a: the command needs no service) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.5 (a secret value is masked) | ARBORA-HOST-R047.5 (a corrected setting or text and a new start) |
 
 ## Row test entries
 
 - `ARBORA-HOST-R045`: `tests/test_semantic_provisioning_wire.py::test_the_tenant_graph_is_created_with_a_graph_type_the_engine_serves` (L2): the request shape only; the membership check still needs a served engine.
-
 ## Owner rows filed for the 3.3.7 seams
-
 Each entry names the test that proves the row Outcome.
-
 - `ARBORA-HOST-R031.2`: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap` (L3, planned) proves the Outcome.
   - Tests: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`
   - Fixture: `spend_cell_engine_double`, an engine recording `AcquireCapacity` with a cell of capacity 100000 and a run request of `token_ceiling` 60000 twice.
@@ -417,3 +420,9 @@ Each entry names the test that proves the row Outcome.
   - Fixture: `commit_engine_double`, an engine that records `CommitWorkItemResult`; one run for each end (succeeded, failed, stopped at the budget, cancelled) with a usage block of 100 input and 50 output tokens in 3 requests.
   - Asserts: each of the four commits carries `total_tokens` 150, `input_tokens` 100, `output_tokens` 50 and `requests` 3; a block with `usage_known` false and 2 requests sends only `requests` 2; a block with only `total_tokens` sends no input or output count.
   - Negative: a run with no block sends no `usage`; a count of -1 is left out; no unknown count is ever sent as 0.
+- `ARBORA-HOST-R047`: rollup; closes with its children.
+- `ARBORA-HOST-R047.1`: `tests/deployment/test_engine_endpoint.py::test_an_engine_that_arbora_starts_is_used_like_a_configured_one` (L2).
+- `ARBORA-HOST-R047.2`: `tests/fleet/test_credential_reuse_composed.py::test_a_host_without_a_secret_store_starts_with_the_ports_unbound` (L2).
+- `ARBORA-HOST-R047.3`: `tests/mcp_server/test_harness_host.py::test_the_record_binds_native_tools_fleet_and_keepalive` (L2).
+- `ARBORA-HOST-R047.4`: `tests/skills/test_skill_tool_names.py::test_each_operation_that_a_skill_names_is_offered` (L2).
+- `ARBORA-HOST-R047.5`: `tests/deployment/test_config_generator.py::test_the_command_line_writes_explains_and_checks_a_configuration` (L2).

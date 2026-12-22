@@ -362,6 +362,13 @@ failure, not a warning to suppress.
 
 ## Production operations
 
+`ops.backup` copies the whole engine store while the engine runs; a signed-in person
+confirms it on the console page. `ops.restore` prepares a copy of a backup beside the
+store. Stop the engine and put the copy in place to use it. An engine that arbora
+starts, and the chart, keep backups in a private folder beside the store. For an
+engine of your own, set `MEDULLA_BACKUP_ROOT` to a private folder that exists. Copy
+backups to another disk: this folder is on the volume of the store.
+
 `arbora-production-ops` provides guarded backup and restore-validation
 commands. They require the deployment's workload identity, graph coordinator,
 encryption, and mounted storage policy. Review the command help in the exact
