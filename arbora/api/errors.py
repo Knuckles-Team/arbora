@@ -585,6 +585,10 @@ _CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The peer received nothing: it is safe to send the request again, with a "
             "new idempotency key"
         ),
+        "STEWARD_ROLE_MISSING": (
+            "This needs an owner or a steward of the asset. When nobody governs it, "
+            "assign an owner first"
+        ),
     }
 )
 _REPLY_NOT_STORED_MESSAGE = (

@@ -4,7 +4,9 @@ The engine models the glossary, stewardship and catalog as graph facts and serve
 them through ``Glossary``, ``Stewardship`` and ``CatalogRead``. Arbora holds no
 role table: a review is admitted only when the engine's own ``governance`` answer
 for the proposal's target names the verified caller as an owner or steward, and a
-caller without that role is refused ``SUBJECT_ACCESS_DENIED`` before any write.
+caller without that role is refused ``SUBJECT_ACCESS_DENIED`` before any write. Where
+nobody governs the target, the refusal is ``STEWARD_ROLE_MISSING`` and says to assign
+an owner first.
 """
 
 from __future__ import annotations
@@ -156,8 +158,8 @@ async def handle_proposals_list(
     return {"proposals": answer["proposals"], "next_cursor": answer.get("next_cursor")}
 
 
-async def _is_steward(context: Any, target: str) -> bool:
-    """The engine's owners and stewards for ``target`` name the caller."""
+async def _governors(context: Any, target: str) -> set[Any]:
+    """The owners and stewards that the engine names for ``target``."""
     answer = _mapping(
         await engine_send(
             context,
@@ -168,16 +170,23 @@ async def _is_steward(context: Any, target: str) -> bool:
     governance = answer.get("governance")
     if not isinstance(governance, Mapping):
         raise unavailable("engine result malformed")
-    roles = {*governance.get("owners", ()), *governance.get("stewards", ())}
-    return str(context.caller.principal) in roles
+    return {*governance.get("owners", ()), *governance.get("stewards", ())}
+
+
+async def _require_steward(context: Any, target: str) -> None:
+    """Refuse unless the engine's owners and stewards for ``target`` name the caller."""
+    governors = await _governors(context, target)
+    if not governors:
+        raise OperationRefused("STEWARD_ROLE_MISSING")
+    if str(context.caller.principal) not in governors:
+        raise OperationRefused("SUBJECT_ACCESS_DENIED")
 
 
 async def handle_proposal_review(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Approve or reject one proposal as a steward the engine names."""
-    if not await _is_steward(context, params["target"]):
-        raise OperationRefused("SUBJECT_ACCESS_DENIED")
+    await _require_steward(context, params["target"])
     found = await _proposals(context, {"target": params["target"], "limit": 200})
     proposal = next(
         (
@@ -278,7 +287,9 @@ async def handle_access_request_decide(
     Arbora holds no role table: the engine's ``governance`` answer for the product names
     the roles. A caller holding neither refuses ``STEWARD_ROLE_MISSING`` with no effect.
     """
-    if not await _is_steward(context, params["product"]):
+    if str(context.caller.principal) not in await _governors(
+        context, params["product"]
+    ):
         raise OperationRefused("STEWARD_ROLE_MISSING")
     return _mapping(
         await engine_send(
