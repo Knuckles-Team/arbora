@@ -56,7 +56,7 @@ async def test_service_caller_serves_the_process_tenant_only() -> None:
     callers = _callers(_Runtime())
     assert list(await callers.tenants()) == ["t1"]
     with pytest.raises(OperationRefused) as refused:
-        await callers.send("other", "Loops", {}, scopes=frozenset({"loops:control"}))
+        await callers.send("other", "Loops", {}, scopes=frozenset({"agent:loop-write"}))
     assert refused.value.code == "NOT_FOUND"
 
 
@@ -88,8 +88,11 @@ async def test_host_scheduler_ticks_on_the_injected_clock_and_claims_the_lease(
         ("KnowledgeCuration", "inputs"),
         ("Loops", "release"),
     ]
-    assert sent[0][1]["graph"] == "g"
-    assert runtime.scopes[0] == frozenset({"loops:control"})
+    # The lease belongs to no graph; only the inputs name one.
+    assert "graph" not in sent[0][1]
+    assert sent[1][1]["graph"] == "g"
+    assert "graph" not in sent[2][1]
+    assert runtime.scopes[0] == frozenset({"agent:loop-write"})
     assert runtime.scopes[1] == frozenset({"knowledge:curate"})
 
 
@@ -111,3 +114,22 @@ def test_background_host_runs_a_service_until_stopped() -> None:
     host.start()
     assert started.wait(5)
     host.stop()
+
+
+@pytest.mark.spec("ARBORA-OPS-R958.1")
+def test_a_host_starts_no_curation_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from arbora.knowledge.curator_scheduler import CuratorScheduler
+    from arbora.mcp_server.served_background import _background_services
+
+    def started() -> list[bool]:
+        services = _background_services(
+            SimpleNamespace(), SimpleNamespace(), "g", lambda: SimpleNamespace(), {}
+        )
+        return [isinstance(service, CuratorScheduler) for service in services]
+
+    monkeypatch.delenv("ARBORA_CURATOR_TICK_S", raising=False)
+    assert True not in started()
+    monkeypatch.setenv("ARBORA_CURATOR_TICK_S", "30")
+    assert True in started()

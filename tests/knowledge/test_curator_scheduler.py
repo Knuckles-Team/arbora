@@ -71,6 +71,12 @@ def _scheduler(
     )
 
 
+ENGINE_SCOPES = {
+    "Loops": {"agent:loop-write"},
+    "KnowledgeCuration": {"knowledge:curate"},
+}
+
+
 @pytest.mark.spec("ARBORA-OPS-R958")
 async def test_due_tick_claims_lease_and_starts_the_agent_and_not_due_does_nothing() -> (
     None
@@ -166,8 +172,10 @@ async def test_engine_port_maps_the_lease_and_cadence_refusals() -> None:
             key: str | None = None,
         ) -> Any:
             sent.append((method, params["op"], key is not None))
-            assert params["op"]["graph"] == "g"
-            assert scopes <= {"loops:control", "knowledge:curate"}
+            # The engine's lease calls take no graph; its curation calls need one.
+            assert ("graph" in params["op"]) == (method == "KnowledgeCuration")
+            # Each method runs under the one scope that the engine asks for it.
+            assert scopes == ENGINE_SCOPES[method]
             answer = answers.pop(0)
             if isinstance(answer, Exception):
                 raise answer
@@ -196,7 +204,7 @@ async def test_engine_port_maps_the_lease_and_cadence_refusals() -> None:
     }
     assert sent[-1] == (
         "Loops",
-        {"op": "release", "loop_id": "loop", "epoch": 7, "graph": "g"},
+        {"op": "release", "loop_id": "loop", "epoch": 7},
         True,
     )
     answers += [{"instance": {}}]
@@ -225,9 +233,37 @@ async def test_agents_run_starter_carries_only_the_curate_grant_and_the_epoch() 
     metadata = seen[0][2]["message"]["metadata"]
     assert metadata["delegated_grants"] == ["knowledge:curate"]
     assert metadata["curation"] == {"loop_id": "l", "epoch": 3}
+    # The run gate and the router read the agent under this name only.
+    assert metadata["agent_name"] == "knowledge-curator"
+    assert "loop_id l and epoch 3" in seen[0][2]["message"]["parts"][0]["text"]
     assert seen[0][3] == "k"
 
     with pytest.raises(ValueError):
         await cs.AgentsRunStarter(Callers({"value": {}})).start(  # type: ignore[arg-type]
             "t", "a", loop_id="l", epoch=1, key="k"
         )
+
+
+@pytest.mark.spec("ARBORA-OPS-R958.1")
+async def test_agents_run_starter_reads_the_served_answer_and_keeps_a_refusal() -> None:
+    """The pipeline answers with a result object or an error object, not a mapping."""
+    from types import SimpleNamespace
+
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.security.operation_result import OpError
+
+    async def start(answer: Any) -> str:
+        async def invoke(*_args: Any) -> Any:
+            return answer
+
+        callers: Any = SimpleNamespace(invoke=invoke)
+        return await cs.AgentsRunStarter(callers).start(
+            "t", "knowledge-curator", loop_id="l", epoch=3, key="k"
+        )
+
+    served = SimpleNamespace(value={"value": {"id": "task-9"}})
+    assert await start(served) == "task-9"
+    refusal = OpError(code="POLICY_DENIED", details={"reason": "x"})
+    with pytest.raises(OperationRefused) as refused:
+        await start(refusal)
+    assert refused.value.code == "POLICY_DENIED"

@@ -14,6 +14,8 @@
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
+- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
+- A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
 
 ### Fixed
 
