@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from arbora.core.settings import RuntimeConfig
+from arbora.identity.broker_token import BrokerUnavailable
 from arbora.identity.browser_broker import ConfiguredBrowserBroker
 from arbora.identity.engine import IdentityUnavailable
 from arbora.security.key_cache import JwksCache
@@ -20,7 +21,6 @@ pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.5.2")
 def broker_fixture(monkeypatch, synthetic_signing_key):
     from joserfc import jwt
     from joserfc.jwk import RSAKey
-    from scion_sdk.credentials import runtime_references
 
     from arbora.security import auth, settings
 
@@ -43,11 +43,9 @@ def broker_fixture(monkeypatch, synthetic_signing_key):
     monkeypatch.setattr(auth, "fetch_jwks", jwks)
     tokens, reads = [], []
 
-    def secret(reference):
-        reads.append(reference)
+    async def token():
+        reads.append(len(tokens))
         return tokens[-1]
-
-    monkeypatch.setattr(runtime_references, "resolve_runtime_secret_reference", secret)
 
     def issue(**changes):
         claims = {
@@ -68,7 +66,7 @@ def broker_fixture(monkeypatch, synthetic_signing_key):
         "audience": "fixture",
     }
     broker = ConfiguredBrowserBroker(
-        "env://FIXTURE_BROKER",
+        token,
         tenant="fixture-tenant",
         audience="fixture",
         process_claims=lambda: process,
@@ -80,7 +78,12 @@ def broker_fixture(monkeypatch, synthetic_signing_key):
             return "SyntheticBrokerFixture(redacted)"
 
     return Fixture(
-        issue=issue, broker=broker, reads=reads, tokens=tokens, process=process
+        issue=issue,
+        broker=broker,
+        token=token,
+        reads=reads,
+        tokens=tokens,
+        process=process,
     )
 
 
@@ -90,7 +93,7 @@ def test_the_broker_may_be_a_credential_of_arboras_own_client(broker_fixture):
     assert asyncio.run(broker_fixture.broker())["principal"] == "svc:broker"
 
 
-def test_each_call_verifies_rotated_existing_secret(broker_fixture):
+def test_each_call_verifies_the_renewed_token(broker_fixture):
     fixture = broker_fixture
     fixture.issue()
     first = asyncio.run(fixture.broker())
@@ -132,32 +135,14 @@ def test_wrong_or_expired_broker_never_uses_process_fallback(broker_fixture, cha
         asyncio.run(broker_fixture.broker())
 
 
-@pytest.mark.parametrize(
-    "reference", ["", "raw-secret-token", "file:///tmp/key", "env://../BAD"]
-)
-def test_invalid_reference_is_not_resolved_or_exposed(reference):
-    with pytest.raises(IdentityUnavailable) as failure:
-        ConfiguredBrowserBroker(
-            reference,
-            tenant="fixture",
-            audience="fixture",
-            process_claims=lambda: {},
-            keys=JwksCache(RuntimeConfig()),
-        )
-    assert str(failure.value) == "existing browser broker reference required"
-    assert failure.value.__cause__ is None
+def test_a_failing_token_source_is_unavailable_and_redacted(broker_fixture):
+    async def fail():
+        raise BrokerUnavailable
 
-
-def test_secret_resolver_failure_is_redacted(monkeypatch, broker_fixture):
-    from scion_sdk.credentials import runtime_references
-
-    def fail(reference):
-        raise ValueError("private-token-and-reference")
-
-    monkeypatch.setattr(runtime_references, "resolve_runtime_secret_reference", fail)
-    with pytest.raises(IdentityUnavailable) as failure:
+    broker_fixture.broker._token = fail
+    with pytest.raises(BrokerUnavailable) as failure:
         asyncio.run(broker_fixture.broker())
-    assert "private" not in str(failure.value) and failure.value.__cause__ is None
+    assert failure.value.__cause__ is None
 
 
 def test_process_binding_change_is_checked_after_await(broker_fixture):

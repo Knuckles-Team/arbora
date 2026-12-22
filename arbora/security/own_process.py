@@ -147,8 +147,16 @@ class OwnProcess:
         }
         client, read_secret = outbound_client()
         found[client] = read_secret
+        found.update(_broker_client(self._config))
         found.pop("", None)
         return found
+
+
+def _broker_client(config: RuntimeConfig) -> dict[str, Callable[[], str]]:
+    """The identity broker's client and how to read its secret."""
+    client = str(config.declared_value("IDENTITY_BROKER_CLIENT_ID") or "").strip()
+    reference = str(config.declared_value("IDENTITY_BROKER_CLIENT_SECRET_REF") or "")
+    return {client: lambda: _resolved(reference)}
 
 
 def _resolved(reference: str) -> str:
