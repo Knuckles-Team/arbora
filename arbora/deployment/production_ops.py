@@ -32,6 +32,7 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.core.environment import inherited_environment, read_env
 from arbora.core.settings import ArboraConfig as AgentConfig
 from arbora.core.settings import RuntimeConfig, platform_config_file
+from arbora.deployment import engine_backup
 from arbora.deployment.doctor_support import PROBE_FAULTS
 
 
@@ -179,6 +180,16 @@ def _retention_count() -> int:
     return value
 
 
+def _backup_wait_s() -> int:
+    """How long a backup may go on after the engine's answer timed out."""
+    value = int(read_env("ARBORA_BACKUP_WAIT_SECONDS", "3600"))
+    if not 0 <= value <= 86400:
+        raise ProductionOperationError(
+            "ARBORA_BACKUP_WAIT_SECONDS must be inside 0..86400"
+        )
+    return value
+
+
 def _prune_bundles(archive_root: Path, *, keep: int) -> int:
     """Bound mounted full bundles; object-store versioning owns long retention."""
     candidates = _complete_bundle_candidates(archive_root)
@@ -224,86 +235,51 @@ def _remove_bundles(candidates: list[Path], archive_root: Path) -> int:
     return len(candidates)
 
 
-def _recovery_manifest(bundle: Path) -> dict[str, int]:
-    """Require the portable coordinator-aware backup format and aggregate proofs."""
-    manifest_path = bundle / "MANIFEST.json"
-    coordinator_path = bundle / "admin-mutations.redb"
-    if not manifest_path.is_file() or not coordinator_path.is_file():
-        raise ProductionOperationError("backup omits portable recovery state")
-    try:
-        value = json.loads(manifest_path.read_text(encoding="utf-8"))
-        admin = value["admin_mutations"]
-        counts = {
-            "admin_batches": int(admin["batches"]),
-            "prepared_parents": int(admin["prepared"]),
-            "encrypted_recovery_plans": int(admin["encrypted_private_payloads"]),
-            "xshard_prepares": int(value["xshard_prepares"]),
-            "xshard_decisions": int(value["xshard_decisions"]),
-        }
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        raise ProductionOperationError("backup recovery manifest is malformed") from exc
-    if int(value.get("format_version", 0)) != 3 or any(
-        count < 0 for count in counts.values()
-    ):
-        raise ProductionOperationError("backup recovery manifest is not supported")
-    if counts["prepared_parents"] < counts["encrypted_recovery_plans"]:
-        raise ProductionOperationError(
-            "encrypted recovery plans have no prepared parents"
-        )
-    return counts
-
-
 async def _backup(archive_root: Path) -> dict[str, Any]:
+    """One bundle of the served engine; older ones are pruned only after it counts.
+
+    A bundle that fails a check of arbora stays where it is: the engine may still be able
+    to restore it.
+    """
     from medulla import MedullaClient
 
-    archive_root.mkdir(parents=True, exist_ok=True)
+    if not archive_root.is_dir():
+        raise ProductionOperationError("the archive root is not a directory")
     archive_root = archive_root.resolve()
-    bundle = _inside(
-        archive_root,
-        archive_root / f"bundle-{int(time.time())}-{secrets.token_hex(6)}",
+    keep, limit_s = _retention_count(), _backup_wait_s()
+    engine_backup.require_space(
+        archive_root, next(iter(_complete_bundle_candidates(archive_root)), None)
     )
-    transport = _coordinator_transport()
+    bundle = _inside(archive_root, archive_root / engine_backup.bundle_name())
     client = await MedullaClient.connect(
         auth_secret=_required_env("GRAPH_SERVICE_AUTH_SECRET"),
         verified_context=_verified_context(),
-        **transport,
+        **_coordinator_transport(),
     )
     try:
-        try:
-            await client.admin.backup(str(bundle), label="scheduled")
-        except Exception:
-            # Boundary-change retries deliberately leave no MANIFEST. Remove that
-            # unpublished full copy immediately so a busy cell cannot accumulate
-            # a day of failed, multi-hundred-GiB attempts. A manifest-bearing
-            # bundle is retained because this may only be an acknowledgement loss.
-            with _archive_lock(archive_root):
-                if (
-                    bundle.is_dir()
-                    and not bundle.is_symlink()
-                    and not (bundle / "MANIFEST.json").is_file()
-                ):
-                    shutil.rmtree(_inside(archive_root, bundle))
-            raise
+        served_version = str((await client.health())["version"])
+        started = time.monotonic()
+        receipt = await engine_backup.request_backup(client, bundle, limit_s=limit_s)
+        duration_s = round(time.monotonic() - started, 1)
     finally:
         await client.close()
-    try:
-        recovery = _recovery_manifest(bundle)
-        bundle_digest, file_count, byte_count = _tree_digest(bundle)
-    except Exception:
-        with _archive_lock(archive_root):
-            if bundle.is_dir() and not bundle.is_symlink():
-                shutil.rmtree(_inside(archive_root, bundle))
-        raise
+    held = engine_backup.bundle_report(
+        engine_backup.read_manifest(bundle), served_version, receipt
+    )
+    bundle_digest, file_count, byte_count = _tree_digest(bundle)
     with _archive_lock(archive_root):
-        pruned_bundles = _prune_bundles(archive_root, keep=_retention_count())
+        pruned_bundles = _prune_bundles(archive_root, keep=keep)
     return {
         "operation": "backup",
         "ok": True,
+        "bundle": bundle.name,
         "bundle_digest": bundle_digest,
         "file_count": file_count,
         "byte_count": byte_count,
+        "duration_s": duration_s,
+        "answered_in_time": receipt is not None,
         "pruned_bundle_count": pruned_bundles,
-        **recovery,
+        **held,
     }
 
 
@@ -368,7 +344,6 @@ async def _restore_validate(archive_root: Path, scratch_root: Path) -> dict[str,
         scratch_root / f"restore-{int(time.time())}-{secrets.token_hex(6)}",
     )
     destination.mkdir(mode=0o700)
-    restore_bin = str(read_env("MEDULLA_RESTORE_BIN"))
     server_bin = str(read_env("MEDULLA_BIN", "medulla-server"))
     port = int(read_env("RESTORE_VALIDATION_PORT"))
     if not 1024 <= port <= 65535:
@@ -379,29 +354,7 @@ async def _restore_validate(archive_root: Path, scratch_root: Path) -> dict[str,
         # source cannot disappear midway through the offline restore.
         with _archive_lock(archive_root, timeout_seconds=60):
             bundle = _latest_bundle(archive_root)
-            restored = subprocess.run(  # nosec B603 -- validated binary and paths
-                [
-                    restore_bin,
-                    "--bundle",
-                    str(bundle),
-                    "--persist-dir",
-                    str(destination),
-                ],
-                check=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=3600,
-            )
-            if restored.returncode != 0:
-                raise ProductionOperationError(
-                    "offline restore failed; output_digest="
-                    + hashlib.sha256(restored.stdout).hexdigest()
-                )
-            recovery = _recovery_manifest(bundle)
-            if not (destination / "admin-mutations.redb").is_file():
-                raise ProductionOperationError(
-                    "restore omitted the admin mutation coordinator"
-                )
+            restored = engine_backup.restore_bundle(server_bin, bundle, destination)
             bundle_digest, file_count, byte_count = _tree_digest(bundle)
         env = inherited_environment()
         process = subprocess.Popen(  # nosec B603 -- validated server and local args
@@ -417,7 +370,8 @@ async def _restore_validate(archive_root: Path, scratch_root: Path) -> dict[str,
             stderr=subprocess.DEVNULL,
         )
         try:
-            _wait_for_port(process, port, timeout_s=120.0)
+            # The first start after a restore reads every store in full.
+            _wait_for_port(process, port, timeout_s=1800.0)
             await _probe_restored_engine(port)
         finally:
             process.terminate()
@@ -433,7 +387,8 @@ async def _restore_validate(archive_root: Path, scratch_root: Path) -> dict[str,
             "file_count": file_count,
             "byte_count": byte_count,
             "health_probe": "passed",
-            **recovery,
+            "bundle": bundle.name,
+            "restored": restored,
         }
     finally:
         shutil.rmtree(destination, ignore_errors=True)

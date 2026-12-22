@@ -14,6 +14,11 @@
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
+- `arbora-production-ops backup` works with the current engine. `--archive-root` must be the backup root of the engine.
+  - A backup that takes longer than one request goes on; the command waits for the finished bundle up to `ARBORA_BACKUP_WAIT_SECONDS` (3600).
+  - A bundle that fails the check of arbora is kept. It was deleted before.
+  - The report lists the stores that the bundle does not hold.
+- `restore-validate` starts the restore tool of the engine from `MEDULLA_BIN`; `MEDULLA_RESTORE_BIN` is gone. A refused restore shows the reason of the engine.
 
 ### Fixed
 

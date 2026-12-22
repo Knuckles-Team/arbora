@@ -176,6 +176,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_BACKUP_WAIT_SECONDS",
+        "int",
+        "3600",
+        "ARBORA-DEPLOY-R615",
+        ("arbora.deployment.production_ops",),
+        False,
+    ),
+    (
         "ARBORA_CAPACITY_AIMD",
         "string",
         "",

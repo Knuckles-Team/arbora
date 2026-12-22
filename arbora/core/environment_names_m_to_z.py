@@ -232,14 +232,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "MEDULLA_RESTORE_BIN",
-        "string",
-        "restore",
-        "ARBORA-FLEET-R002",
-        ("arbora.deployment.production_ops",),
-        False,
-    ),
-    (
         "MEDULLA_SIGNER_KEYS_JSON",
         "string",
         "",

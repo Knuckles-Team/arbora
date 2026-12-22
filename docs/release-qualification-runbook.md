@@ -106,6 +106,10 @@ arbora-production-ops backup --archive-root <path>
 arbora-production-ops restore-validate --archive-root <path> --scratch-root <path>
 ```
 
+`--archive-root` is the backup root of the engine (`MEDULLA_BACKUP_ROOT`), mounted for
+this command. The engine is not ready while it writes a bundle; plan the time for it. The
+report names the stores that the bundle does not hold (`stores_not_in_bundle`).
+
 A qualified release must restore-validate from its own backup before
 redeployment proceeds. See `arbora/deployment/production_ops.py`.
 

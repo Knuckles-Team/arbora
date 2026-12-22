@@ -69,35 +69,6 @@ def test_tree_digest_is_deterministic_and_counts_files(tmp_path) -> None:
     assert first[1:] == (2, 6)
 
 
-def test_recovery_manifest_requires_portable_admin_state(tmp_path) -> None:
-    bundle = tmp_path / "bundle"
-    bundle.mkdir()
-    (bundle / "admin-mutations.redb").write_bytes(b"state")
-    (bundle / "MANIFEST.json").write_text(
-        json.dumps(
-            {
-                "format_version": 3,
-                "admin_mutations": {
-                    "batches": 2,
-                    "prepared": 1,
-                    "encrypted_private_payloads": 1,
-                },
-                "xshard_prepares": 0,
-                "xshard_decisions": 0,
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    assert production_ops._recovery_manifest(bundle) == {
-        "admin_batches": 2,
-        "prepared_parents": 1,
-        "encrypted_recovery_plans": 1,
-        "xshard_prepares": 0,
-        "xshard_decisions": 0,
-    }
-
-
 def test_production_cli_failure_is_opaque(tmp_path, capsys, monkeypatch) -> None:
     for name in (
         "ARBORA_BACKUP_PRINCIPAL",
@@ -107,9 +78,7 @@ def test_production_cli_failure_is_opaque(tmp_path, capsys, monkeypatch) -> None
     ):
         monkeypatch.delenv(name, raising=False)
 
-    exit_code = production_ops_cli.main(
-        ["backup", "--archive-root", str(tmp_path / "archive")]
-    )
+    exit_code = production_ops_cli.main(["backup", "--archive-root", str(tmp_path)])
 
     assert exit_code == 1
     report = json.loads(capsys.readouterr().out)

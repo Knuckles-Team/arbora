@@ -185,3 +185,10 @@ Each row below has no spec marker on a test yet. The listed test is the proof to
 ## State machine rows (2026-12)
 
 - `ARBORA-DEPLOY-R019.12`: `tests/ontology/test_sandbox_run_machine_description.py::test_classes_roll_up_to_the_core_classes` (L2, planned); `tests/deployment/test_city_coverage_bundle.py::test_a_digest_mismatch_writes_nothing` (L1, planned).
+
+## The backup command (ARBORA-DEPLOY-R615)
+
+- `ARBORA-DEPLOY-R615`: `tests/integration/test_production_backup.py::test_the_backup_command_ends_with_a_complete_bundle` (L4): the command runs against a real engine; the bundle restores into an empty store, and a second engine on that store counts the same rows.
+  - `tests/integration/test_production_backup.py::test_arbora_starts_on_the_restored_store_and_answers_from_it` (L4): the store is replaced by its restored bundle, arbora starts on it, and a person reads the same notes as before.
+  - `tests/integration/test_production_backup.py::test_a_refused_restore_names_the_reason_of_the_engine` (L4): a bundle that the engine refuses stays in the archive.
+  - `tests/deployment/test_engine_backup.py` (L2): a time-out waits for the manifest up to the limit, any other refusal ends the command, a bundle of another engine version is kept and prunes nothing, and too little space starts no backup.
