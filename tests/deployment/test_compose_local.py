@@ -1,8 +1,11 @@
 """The local Compose file stays on this computer and carries no secret."""
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,3 +47,42 @@ def test_the_local_file_works_alone_with_the_released_image():
     )[1]
     released = f"knucklessg1/arbora-unified:{version}"
     assert service["image"] == f"${{ARBORA_IMAGE:-{released}}}"
+
+
+def _start(name: str, home: Path, given: str = "") -> str:
+    """Run a file's start command and return the data key that arbora would get."""
+    document = yaml.safe_load((LOCAL.parent / name).read_text(encoding="utf-8"))
+    shell, flag, script = document["services"]["arbora"]["command"]
+    script = script.replace("$$", "$").replace("/var/lib/arbora", str(home))
+    fake = home / "bin" / "arbora"
+    fake.parent.mkdir(exist_ok=True)
+    fake.write_text('#!/bin/sh\nprintf %s "$MEDULLA_ENCRYPTION_KEY"\n')
+    fake.chmod(0o755)
+    env = {"PATH": f"{fake.parent}:{os.environ['PATH']}"}
+    if given:
+        env["MEDULLA_ENCRYPTION_KEY"] = given
+    done = subprocess.run(
+        [shell, flag, script], env=env, capture_output=True, text=True, check=True
+    )
+    return done.stdout
+
+
+# spec: ARBORA-IDENTITY-R004.1
+@pytest.mark.parametrize("name", ["local.yaml", "compose.yaml"])
+def test_a_new_store_gets_one_data_key_and_keeps_it(name, tmp_path):
+    first = _start(name, tmp_path)
+
+    assert len(first) == 64
+    assert (tmp_path / "engine.key").stat().st_mode & 0o777 == 0o600
+    (tmp_path / "engine").mkdir()
+    assert _start(name, tmp_path) == first
+    assert _start(name, tmp_path, given="own-key") == "own-key"
+
+
+# spec: ARBORA-IDENTITY-R004.1
+@pytest.mark.parametrize("store", ["engine", "data/arbora/engine"])
+def test_a_store_without_a_key_does_not_get_one(store, tmp_path):
+    (tmp_path / store).mkdir(parents=True)
+
+    assert _start("local.yaml", tmp_path) == ""
+    assert not (tmp_path / "engine.key").exists()

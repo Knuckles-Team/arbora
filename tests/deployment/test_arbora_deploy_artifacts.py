@@ -128,6 +128,7 @@ def test_compose_is_single_writer_loopback_and_secret_free() -> None:
     assert (COMPOSE / ".gitignore").read_text(encoding="utf-8").split() == [
         ".env",
         "arbora.env",
+        "local.env",
     ]
 
 

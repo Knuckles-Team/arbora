@@ -119,9 +119,28 @@ def read_back(base: str, session: str, marker: str) -> None:
         raise Failed("the stored entry was not in the answer")
 
 
+def data_key(folder: Path, earlier: str = "") -> str:
+    """The digest of the data key on the volume, mode 0600; the key is never read out."""
+    shown = compose(
+        folder,
+        "exec",
+        "-T",
+        "arbora",
+        "sh",
+        "-c",
+        "stat -c %a /var/lib/arbora/engine.key && sha256sum /var/lib/arbora/engine.key",
+    ).split()
+    if shown[:1] != ["600"]:
+        raise Failed("the data key is missing or others can read it")
+    if earlier and shown[1] != earlier:
+        raise Failed("the data key changed at the restart")
+    return shown[1]
+
+
 def accept(folder: Path) -> None:
     marker = uuid.uuid4().hex
     compose(folder, "up", "-d", "--wait")
+    key = data_key(folder)
     base, session, code = sign_in(folder)
     refused_without_the_secret(base, code)
     operation(base, session, "memory.write", {**ENTRY, "value": {"marker": marker}})
@@ -130,6 +149,7 @@ def accept(folder: Path) -> None:
         raise Failed("the one-time code is in the log")
     compose(folder, "down")
     compose(folder, "up", "-d", "--wait")
+    data_key(folder, key)
     base, session, code = sign_in(folder)
     read_back(base, session, marker)
     refused_without_the_secret(base, code)
