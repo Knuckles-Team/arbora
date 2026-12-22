@@ -116,7 +116,7 @@ def test_an_everyday_person_changes_things_and_the_entry_names_them() -> None:
             )
         lines = [line for line in asyncio.run(_entries(stack)) if "preferences" in line]
         for person in PEOPLE:
-            named = [line for line in lines if f'"{person}"' in line]
+            named = [line for line in lines if f"=actor={person};" in line]
             assert len(named) >= 2, json.dumps(lines, indent=1)
         # The person has no way to such an entry of their own.
         with pytest.raises(Exception, match="ACCESS_DENIED|PERMISSION|SCOPE"):
