@@ -60,7 +60,7 @@ def pack_of(connector: str, declaration: Any) -> types.SimpleNamespace:
     return types.SimpleNamespace(
         connector=connector,
         archive=types.SimpleNamespace(
-            data=raw, entries=(_entry("connector://resources", raw, 0),)
+            server=None, data=raw, entries=(_entry("connector://resources", raw, 0),)
         ),
     )
 

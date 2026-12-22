@@ -10,6 +10,7 @@ from typing import Any, cast
 import pytest
 
 from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
+from arbora.fleet.state import FleetState
 from arbora.gateway.state import GatewayState
 from arbora.mcp_server import catalog_composition as composition
 
@@ -40,11 +41,13 @@ class Multiplexer:
     def __init__(self, *, fail: bool = False) -> None:
         self.refreshes = 0
         self.fail = fail
+        self.fleet = FleetState()
 
     def bind_tool_rows(self, reader: Any) -> None:
         self.tool_rows = reader
 
     async def refresh_engine_catalog(self) -> None:
+        assert self.fleet.catalog_turn.locked()  # a pass may refresh at the same time
         self.refreshes += 1
         if self.fail:
             raise RuntimeError("catalog unavailable")
@@ -102,7 +105,7 @@ async def test_startup_injects_generated_clients_and_public_catalog_ports(
     )
 
     # The tenant's data graph is the session's graph, never the bare tenant id.
-    assert compute.graphs == [Session.graph, "__commons__"]
+    assert compute.graphs == [Session.graph, Session.graph, "__commons__"]
     assert bound == [Session.graph]
     assert mux.refreshes == 1
     assert verified == [
@@ -123,6 +126,16 @@ async def test_startup_injects_generated_clients_and_public_catalog_ports(
     assert len(process_sessions) == 1
     assert isinstance(process_sessions[0], Session)
     assert deferred._reader is reader
+    # The start installs before it imports its own packs; the composition keeps that one.
+    again = composition.install_catalog_authorities(
+        gateway=GatewayState(),
+        engine=engine,
+        session=Session(),
+        deferred_fleet=deferred,
+        multiplexer=mux,
+    )
+    assert again is reader
+    assert len(installed) == 1
 
 
 @pytest.mark.asyncio

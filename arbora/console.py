@@ -10,6 +10,9 @@ never protocol output.
 
 from __future__ import annotations
 
+import contextlib
+import gc
+from collections.abc import Iterator
 from typing import Any
 
 _PROVISION_COMMANDS = (
@@ -51,6 +54,21 @@ def _run_tools(argv: list[str]) -> None:
         from arbora.client.tools_cli import main as tools_main
 
         raise SystemExit(tools_main(argv[2:]))
+
+
+@contextlib.contextmanager
+def _permanent_modules() -> Iterator[None]:
+    """Load the server's modules without garbage collection (ARBORA-HOST-R046).
+
+    Their classes and functions live as long as the process. The collector does not
+    search them while they load, and not again in any later collection.
+    """
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.freeze()
+        gc.enable()
 
 
 def main() -> None:
@@ -118,14 +136,15 @@ def main() -> None:
         raise SystemExit(plugin_main(sys.argv[2:]))
     from functools import partial
 
-    from arbora.identity.client_contract import (
-        start_client_contract_supervisor,
-        stop_client_contract_supervisor,
-    )
-    from arbora.identity.ports import IdentityLifecycle
-    from arbora.mcp_server.browser_composition import configured_browser_boundary
-    from arbora.mcp_server.browser_dispatch import dispatch_browser_request
-    from arbora.mcp_server.server import mcp_server
+    with _permanent_modules():
+        from arbora.identity.client_contract import (
+            start_client_contract_supervisor,
+            stop_client_contract_supervisor,
+        )
+        from arbora.identity.ports import IdentityLifecycle
+        from arbora.mcp_server.browser_composition import configured_browser_boundary
+        from arbora.mcp_server.browser_dispatch import dispatch_browser_request
+        from arbora.mcp_server.server import mcp_server
 
     mcp_server(
         browser_boundary_factory=partial(

@@ -65,7 +65,7 @@ class CatalogWarmup:
         self,
         compose: Callable[[], Coroutine[Any, Any, Any]],
         *,
-        after: Callable[[], None] | None = None,
+        beside: Callable[[], None] | None = None,
         reestablish: Callable[[], None] | None = None,
         renew_receipt: Callable[[], Coroutine[Any, Any, Any]] | None = None,
         retry_base_s: float = RETRY_BASE_S,
@@ -73,7 +73,7 @@ class CatalogWarmup:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._compose = compose
-        self._after = after
+        self._beside = beside
         self._reestablish = reestablish
         self._renew_receipt = renew_receipt
         self._retry_base_s = retry_base_s
@@ -140,8 +140,8 @@ class CatalogWarmup:
     def _compose_with_receipt(self) -> None:
         """Compose; when only the receipt has aged out, renew it and compose again.
 
-        The onboarding renews a receipt too, but it starts after this warm-up. A
-        restart past the age bound would then wait for itself (ARBORA-FLEET-R027.11).
+        The onboarding renews a receipt too, but only for a connector that it reaches,
+        so the warm-up does not wait for it (ARBORA-FLEET-R027.11).
         """
         try:
             asyncio.run(self._compose())
@@ -152,20 +152,23 @@ class CatalogWarmup:
             asyncio.run(self._renew_receipt())
             asyncio.run(self._compose())
 
-    def _run_after(self) -> None:
-        if self._after is None:
+    def _start_beside(self) -> None:
+        """Start what needs no catalog, so neither waits for the other."""
+        if self._beside is None:
             return
         try:
-            self._after()
-        except Exception as exc:  # serving outlives the follow-up
-            logger.warning("catalog warm-up follow-up failed: %s", exc, exc_info=True)
+            self._beside()
+        except Exception as exc:  # serving outlives it
+            logger.warning(
+                "the start beside the warm-up failed: %s", exc, exc_info=True
+            )
 
     def run(self) -> None:
         """Compose until ready or stopped; never raises."""
+        self._start_beside()
         delay = self._retry_base_s
         while not self._stop.is_set():
             if self._attempt():
-                self._run_after()
                 return
             if self._stop.wait(delay):
                 break
@@ -187,13 +190,13 @@ def start_catalog_warmup(
     slot: WarmupSlot,
     compose: Callable[[], Coroutine[Any, Any, Any]],
     *,
-    after: Callable[[], None] | None = None,
+    beside: Callable[[], None] | None = None,
     reestablish: Callable[[], None] | None = None,
     renew_receipt: Callable[[], Coroutine[Any, Any, Any]] | None = None,
 ) -> CatalogWarmup:
     """Start the host's warm-up and make it the state ``slot`` reports."""
     warmup = CatalogWarmup(
-        compose, after=after, reestablish=reestablish, renew_receipt=renew_receipt
+        compose, beside=beside, reestablish=reestablish, renew_receipt=renew_receipt
     )
     slot.bind(warmup)
     warmup.start()

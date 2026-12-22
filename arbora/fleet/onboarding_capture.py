@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,10 +15,8 @@ from typing import Any, cast
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.declarations import (
     RESOURCES_URI,
-    Declarations,
     entry_bytes,
     parse_declaration,
-    tool_effects,
 )
 
 logger = logging.getLogger(__name__)
@@ -191,21 +189,17 @@ def _capture_kinds() -> tuple[Any, ...]:
     )
 
 
-def _remember_declaration(
-    declarations: Declarations, connector: str, pack: Any
-) -> None:
-    """Keep the pack's ``connector://resources`` declaration; absent clears it."""
+def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:
+    """The pack's ``connector://resources`` declaration, when it has a readable one."""
 
-    declaration = None
     for entry in pack.archive.entries:
         if str(getattr(entry, "uri", "")) == RESOURCES_URI:
             try:
-                declaration = parse_declaration(entry_bytes(pack.archive, entry))
+                return parse_declaration(entry_bytes(pack.archive, entry))
             except (ValueError, TypeError) as exc:
                 logger.warning("%s: unreadable %s: %s", connector, RESOURCES_URI, exc)
             break
-    declarations.remember(connector, declaration)
-    declarations.remember_tool_effects(connector, tool_effects(pack.archive.entries))
+    return None
 
 
 def _child_auth(config: RuntimeConfig) -> Any:
@@ -217,18 +211,36 @@ def _child_auth(config: RuntimeConfig) -> Any:
     return coerce_httpx2_auth(child_auth(None, config))
 
 
-async def capture_server_pack(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
-    """Capture one live fleet server's catalog as a ConnectorPack."""
+class OtherReleaseServed(RuntimeError):
+    """The session of a capture serves another release than the proven one."""
+
+
+async def _require_release(name: str, session: Any, evidence: str) -> None:
+    from arbora.fleet.release_proof import read_evidence
+
+    if evidence and await read_evidence(name, session) != evidence:
+        raise OtherReleaseServed(name)
+
+
+async def capture_server_pack(
+    endpoint: FleetEndpoint, *, auth: Any = None, evidence: str = ""
+) -> Any:
+    """Capture one live fleet server's catalog as a ConnectorPack.
+
+    ``evidence`` is the release evidence that is proven already. The session of the
+    capture must serve the same, else it raises :class:`OtherReleaseServed`.
+    """
 
     from scion_sdk.artifacts.pack import build_content_pack
     from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport
 
-    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._onboard_pass
+    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._captured
     transport_endpoint = TransportEndpoint(
         url=endpoint.url, timeout_seconds=CAPTURE_TIMEOUT_S, auth=auth
     )
     async with McpTransport().session(transport_endpoint) as session:
+        await _require_release(endpoint.name, session, evidence)
         return await build_content_pack(
             cast(Any, _PacedSession(session)),
             connector=endpoint.name,

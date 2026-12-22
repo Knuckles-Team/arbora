@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -194,7 +195,9 @@ async def test_onboarding_record_carries_surfaces_for_changed_and_unchanged(
 
     async def capture(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
         return SimpleNamespace(
-            archive=SimpleNamespace(entries=(entry("tool", "tool://ping"),))
+            archive=SimpleNamespace(
+                server=None, entries=(entry("tool", "tool://ping"),)
+            )
         )
 
     class Onboarding(FleetOnboarding):
@@ -210,8 +213,17 @@ async def test_onboarding_record_carries_surfaces_for_changed_and_unchanged(
         def register_contracts(self, *_args: Any) -> None:
             return None
 
-        async def write_catalog(self, *_args: Any, **_kw: Any) -> None:
-            return None
+        async def published_components(self) -> dict[str, Any]:
+            return {}
+
+        def catalog_ledger(self) -> Any:
+            return AsyncMock()
+
+        def catalog_of(self, item: Any) -> Any:
+            return item
+
+        async def write_catalogs(self, writes: Any) -> dict[str, Exception]:
+            return {}
 
     onboarding = Onboarding(
         engine=None,
@@ -275,7 +287,7 @@ async def test_prompt_get_and_resource_reads_relay_to_the_named_connector(
 
 
 # spec: ARBORA-FLEET-R040
-# spec: ARBORA-FLEET-R040.1
+# spec: ARBORA-FLEET-R040
 @pytest.mark.asyncio
 async def test_relay_refuses_unadmitted_hidden_and_unscoped_requests(
     monkeypatch: pytest.MonkeyPatch,
@@ -317,3 +329,14 @@ def test_relay_operations_are_registered_and_audited() -> None:
     assert ops["fleet.prompts.get"].audit is AuditClass.EVENT
     assert ops["fleet.resources.read"].audit is AuditClass.EVENT
     assert ops["fleet.resources.read"].scopes == frozenset({"mcp:delegate"})
+
+
+# spec: ARBORA-FLEET-R040
+def test_a_schema_that_is_not_projected_shows_with_its_sizes() -> None:
+    line = "ontology: 300000 bytes composed, bound 262144; the schema is not projected"
+    archive = SimpleNamespace(entries=())
+    pack = SimpleNamespace(archive=archive, unprojected_schemas=(line,))
+    assert pack_surface_report(pack)["unprojected_schemas"] == [f"usable; {line}"]
+    assert "unprojected_schemas" not in pack_surface_report(
+        SimpleNamespace(archive=archive, unprojected_schemas=())
+    )

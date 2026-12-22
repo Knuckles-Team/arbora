@@ -1,0 +1,337 @@
+"""ARBORA-FLEET-R041.17.4: a fleet goes into the engine in groups."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from medulla import EngineResponseError
+
+from arbora.fleet import catalog_write, fleet_import
+from arbora.fleet.catalog_graph import RDF_TYPE, connector_iri
+from arbora.fleet.catalog_replay import CatalogDeltaReceipt
+from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
+from arbora.fleet.fleet_import import Prepared, import_fleet
+
+FLEET = [
+    SimpleNamespace(name=f"c-{n:03d}", url=f"http://c-{n}/mcp") for n in range(120)
+]
+
+
+class _Onboarding:
+    """Records each engine operation of a pass, in order."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.refused: dict[str, str] = {}
+        self.slow: dict[str, asyncio.Event] = {}
+        #: Called when a connector is imported.
+        self.on_import: Any = lambda _name: None
+        self.unchanged: set[str] = set()
+
+    def _step(self, name: str, step: str) -> None:
+        self.calls.append(step)
+        if self.refused.get(name) == step:
+            raise ValueError(f"{name}: {step}")
+
+    async def answered(self, endpoint: Any) -> None:
+        if endpoint.name in self.slow:
+            await self.slow[endpoint.name].wait()
+        self._step(endpoint.name, "answered")
+
+    async def prepare(self, endpoint: Any, *, auth: Any) -> Prepared:
+        self._step(endpoint.name, "prepare")
+        return Prepared(endpoint, object())
+
+    def catalog_ledger(self) -> Any:
+        async def snapshot() -> None:
+            self.calls.append("snapshot")
+
+        return SimpleNamespace(snapshot=snapshot)
+
+    async def import_group(self, group: list[Prepared]) -> dict[str, Exception]:
+        return await fleet_import.GroupImport(self, group).bring_in()
+
+    async def store_group(self, group: list[Prepared]) -> dict[str, Exception]:
+        return await fleet_import.GroupImport(self, group).store()
+
+    async def published_components(self) -> dict[str, Any]:
+        self.calls.append("published")
+        return {}
+
+    async def compare_head(self, item: Prepared) -> None:
+        self._step(item.name, "head")
+        item.changed = item.name not in self.unchanged
+
+    async def ensure_authority(self) -> None:
+        return None
+
+    async def renew(self, _endpoints: Any) -> None:
+        self.calls.append("register")
+
+    def decide_imports(self, _connectors: Any) -> object:
+        self.calls.append("decide")
+        return object()
+
+    async def import_prepared(
+        self, item: Prepared, _decisions: Any, _components: Any
+    ) -> None:
+        self.on_import(item.name)
+        self._step(item.name, "import")
+
+    async def keep_receipt(self, _item: Prepared) -> None:
+        self.calls.append("receipt")
+
+    async def keep_projection(self, _item: Prepared) -> None:
+        return None
+
+    async def take_over(self, item: Prepared) -> None:
+        self.calls.append(f"take over {item.name}")
+
+    def catalog_of(self, item: Prepared) -> str:
+        return item.name
+
+    async def write_catalogs(self, writes: list[str]) -> dict[str, Exception]:
+        self.calls.append("catalogs")
+        return {n: ValueError(n) for n in writes if self.refused.get(n) == "catalogs"}
+
+    async def finish(self, item: Prepared) -> None:
+        self.calls.append(f"finish {item.name}")
+
+
+async def _run(onboarding: _Onboarding, fleet: Any = FLEET) -> dict[str, Any]:
+    return {
+        endpoint.name: (changed, fault)
+        async for outcomes in import_fleet(onboarding, fleet, auth=None)
+        for endpoint, changed, fault in outcomes
+    }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_group_reads_before_its_first_write_and_shares_its_writes() -> None:
+    onboarding = _Onboarding()
+    results = await _run(onboarding)
+    assert len(results) == 120 and all(r == (True, None) for r in results.values())
+    for shared in ("snapshot", "register", "decide", "published", "catalogs"):
+        assert onboarding.calls.count(shared) == 1
+    first_write = onboarding.calls.index("register")
+    assert onboarding.calls.index("snapshot") < first_write
+    assert max(i for i, c in enumerate(onboarding.calls) if c == "head") < first_write
+    # Nothing of a pack is taken over before its receipt is stored.
+    stored = onboarding.calls.index("catalogs")
+    assert all(not c.startswith("finish") for c in onboarding.calls[:stored])
+
+
+@pytest.mark.parametrize("step", ["answered", "prepare", "head", "import", "catalogs"])
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_faulty_connector_drops_out_alone(step: str) -> None:
+    onboarding = _Onboarding()
+    onboarding.refused = {"c-007": step}
+    results = await _run(onboarding)
+    assert [name for name, (_, fault) in results.items() if fault] == ["c-007"]
+    assert "finish c-007" not in onboarding.calls
+    assert sum(c.startswith("finish") for c in onboarding.calls) == 119
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_slow_connector_joins_a_later_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fleet_import, "GATHER_SECONDS", 0.01)
+    onboarding = _Onboarding()
+    # More servers than may be read at once do not answer, and hold up nobody.
+    late = {e.name for e in FLEET[: fleet_import.READ_AT_ONCE + 1]}
+    answer = asyncio.Event()
+    onboarding.slow = dict.fromkeys(late, answer)
+    done: list[str] = []
+    async for outcomes in import_fleet(onboarding, FLEET, auth=None):
+        done += [endpoint.name for endpoint, _, _ in outcomes]
+        if len(done) == len(FLEET) - len(late):
+            assert not late & set(done)
+            answer.set()  # only now they answer
+    assert set(done[-len(late) :]) == late and len(done) == len(FLEET)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_catalog_is_written_while_the_next_group_is_imported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fleet_import, "GATHER_SECONDS", 0.01)
+    onboarding = _Onboarding()
+    second, stored = asyncio.Event(), asyncio.Event()
+    onboarding.slow = {"c-001": second}
+    order: list[str] = []
+    write_catalogs = onboarding.write_catalogs
+
+    async def slow_write(writes: list[str]) -> dict[str, Exception]:
+        if "c-000" in writes:
+            second.set()
+            await stored.wait()  # the import of c-001 ends this wait
+        order.append("+".join(writes))
+        return await write_catalogs(writes)
+
+    def imported(name: str) -> None:
+        order.append(f"import {name}")
+        if name == "c-001":
+            stored.set()
+
+    onboarding.write_catalogs = slow_write  # type: ignore[method-assign]
+    onboarding.on_import = imported
+    results = await asyncio.wait_for(_run(onboarding, FLEET[:2]), 10)
+    assert order == ["import c-000", "import c-001", "c-000", "c-001"]
+    assert all(result == (True, None) for result in results.values())
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_the_catalogs_wait_while_a_connector_can_still_be_imported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fleet_import, "GATHER_SECONDS", 0.01)
+    monkeypatch.setattr(fleet_import, "QUIET_SECONDS", 0.2)
+    onboarding = _Onboarding()
+    second = asyncio.Event()
+    onboarding.slow = {"c-001": second}
+    order: list[str] = []
+    write_catalogs = onboarding.write_catalogs
+
+    async def write(writes: list[str]) -> dict[str, Exception]:
+        order.append("+".join(writes))
+        return await write_catalogs(writes)
+
+    def imported(name: str) -> None:
+        order.append(f"import {name}")
+        second.set()  # c-001 answers as soon as the first import is in
+
+    onboarding.write_catalogs = write  # type: ignore[method-assign]
+    onboarding.on_import = imported
+    await asyncio.wait_for(_run(onboarding, FLEET[:2]), 10)
+    assert order == ["import c-000", "import c-001", "c-000+c-001"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R123")
+async def test_a_pack_is_taken_over_before_it_is_read_and_without_its_catalog() -> None:
+    """A refused catalog leaves no mapping of the pack before behind."""
+    onboarding = _Onboarding()
+    onboarding.refused = {"c-000": "catalogs"}
+    onboarding.on_import = lambda name: onboarding.calls.append(f"import {name}")
+
+    def readable(group: list[Prepared]) -> None:
+        onboarding.calls.extend(f"readable {item.name}" for item in group)
+
+    async for _ in import_fleet(onboarding, FLEET[:1], auth=None, readable=readable):
+        pass
+    order = [c for c in onboarding.calls if c.endswith("c-000") or c == "catalogs"]
+    assert order[-4:] == [
+        "import c-000",
+        "take over c-000",
+        "readable c-000",
+        "catalogs",
+    ]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_an_unreachable_engine_fails_the_group_and_finishes_nobody() -> None:
+    onboarding = _Onboarding()
+
+    async def unreachable(_endpoints: Any) -> None:
+        raise ConnectionError("engine")
+
+    onboarding.renew = unreachable  # type: ignore[method-assign]
+    results = await _run(onboarding, FLEET[:3])
+    assert all(isinstance(fault, ConnectionError) for _, fault in results.values())
+    assert not [c for c in onboarding.calls if c.startswith("finish")]
+
+
+LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+
+
+class _Store:
+    """The engine's side of the catalog: what is sent, and what it refuses."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.sent: list[str] = []
+        self.receipts: list[CatalogDeltaReceipt] = []
+        self.reads = 0
+        self.refuse: str | None = None
+        self.detail = "node <{}> has no owner"
+        monkeypatch.setattr("medulla.generated.graph.send_add_triples", self.add)
+        monkeypatch.setattr(
+            "medulla.generated.transactions.send_apply_change_envelope_draft",
+            self.replace,
+        )
+        monkeypatch.setattr("medulla.generated.reasoning.send_sparql", self.stored)
+        monkeypatch.setattr(catalog_write, "read_receipts", self.read)
+
+    async def add(self, _client: Any, params: dict[str, Any], _graph: str) -> None:
+        text = params["ntriples"]
+        if self.refuse and f"<{self.refuse}>" in text:
+            raise EngineResponseError(
+                "SHACL_VIOLATION", self.detail.format(self.refuse)
+            )
+        self.sent.append(text)
+
+    async def replace(self, client: Any, params: dict[str, Any], graph: str) -> Any:
+        steps = [o["method"] for o in params["draft"]["mutation"]["operations"]]
+        assert [step["method"] for step in steps] == ["RemoveTriples", "AddTriples"]
+        await self.add(client, steps[1]["params"], graph)
+        return SimpleNamespace(payload={"result": "applied"})
+
+    async def stored(self, *_args: Any) -> Any:
+        """The label of the one changed connector, as the engine holds it."""
+        self.reads += 1
+        node = connector_iri("c-119")
+        old = {"kind": "literal", "value": "one"}
+        return SimpleNamespace(payload={"rows": [[node, node, LABEL, old]]})
+
+    async def read(self, *_args: Any) -> list[CatalogDeltaReceipt]:
+        self.reads += 1
+        return self.receipts
+
+
+def _catalog(connector: str, label: str = "one") -> CatalogWrite:
+    node = connector_iri(connector)
+    return CatalogWrite(
+        connector,
+        [(node, RDF_TYPE, "urn:t:Connector"), (node, LABEL, (label,))],
+    )
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_only_what_changed_is_written_and_the_receipts_are_read_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _Store(monkeypatch)
+    ledger = CatalogLedger(object(), "g", "acme")
+    await ledger.snapshot()
+    fleet = [_catalog(e.name) for e in FLEET]
+    assert await ledger.write(fleet) == {}
+    assert len(store.sent) == 1 and store.reads == 1
+    assert await ledger.write(fleet) == {}  # the same again: no request at all
+    assert len(store.sent) == 1 and store.reads == 1
+    await ledger.write([*fleet[:119], _catalog("c-119", "two")])
+    assert "c-119" in store.sent[1] and "c-118" not in store.sent[1]
+    assert store.reads == 2  # what the changed connector replaces, in one read
+
+
+@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_refused_catalog_leaves_the_others_written(
+    named: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _Store(monkeypatch)
+    store.refuse = connector_iri("c-011")
+    if not named:
+        store.detail = "a rule that names no node"
+    ledger = CatalogLedger(object(), "g", "acme")
+    failed = await ledger.write([_catalog(e.name) for e in FLEET])
+    assert list(failed) == ["c-011"]
+    written = "".join(store.sent)
+    assert all(connector_iri(e.name) in written for e in FLEET if e.name != "c-011")
+    if named:
+        assert len(store.sent) == 1  # one request for the 119 others
+    # The refused one is not taken as stored: it is sent again when it is whole.
+    store.refuse = None
+    assert await ledger.write([_catalog("c-011")]) == {}
+    assert "c-011" in store.sent[-1]

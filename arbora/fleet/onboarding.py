@@ -22,27 +22,51 @@ share it.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
+import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.access.shipped_publications import proven_import
 from arbora.core.settings import RuntimeConfig
+from arbora.core.turns import in_turn
 from arbora.fleet.declarations import (
     Declarations,
+    KnownBodies,
+    tool_effects,
 )
+from arbora.fleet.fleet_import import GroupImport, Prepared, import_fleet
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
+    OtherReleaseServed,
     _child_auth,
-    _remember_declaration,
     capture_server_pack,
     open_release_session,
+    pack_declaration,
     self_served_connectors,
 )
+from arbora.fleet.pack_projection import (
+    SCHEMA_TOO_LARGE,
+    UNNAMED_FAILURE,
+    Projection,
+    failed_projection,
+    projection_of,
+)
+from arbora.fleet.settled_effects import hold_effects, settle_effects
 from arbora.fleet.surfaces import pack_surface_report
 from arbora.security.anonymous import session_context
 from arbora.semantic_content import read_pack_status
@@ -69,6 +93,13 @@ class ProjectionFailed(RuntimeError):
         self.code = code
 
 
+class ServerNotAnswering(RuntimeError):
+    """A server did not answer its first handshake; it is asked again until it does."""
+
+    def __init__(self, connector: str) -> None:
+        super().__init__(f"{connector}: does not answer yet")
+
+
 def _run_time_failure(connector: str, code: str) -> ProjectionFailed | None:
     """The failed projection, unless the deployment names the server: then a note."""
     from arbora.fleet.configured_fleet import is_configured
@@ -91,7 +122,8 @@ class PackSurfaceCounts:
 
     Built from the existing ``pack_surface_report`` and the pass's connect
     contract; ``contract_state`` is ``imported``, ``contract_rejected``,
-    ``imported_projection_failed`` or ``onboarding_failed``.
+    ``imported_projection_failed``, ``imported_without_schema`` or
+    ``onboarding_failed``.
     """
 
     tools: int = 0
@@ -137,6 +169,12 @@ class OnboardingReport:
     failed: dict[str, str] = field(default_factory=dict)
     #: Per-connector surface counts and ``surface_gap`` entries (R040).
     surfaces: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: The connectors that one read of the catalog can cover now, and those whose pack
+    #: this pass replaced or brought in.
+    imported: set[str] = field(default_factory=set)
+    changed: set[str] = field(default_factory=set)
+    #: The connectors that this pass has finished, whatever came out.
+    through: set[str] = field(default_factory=set)
 
     def as_dict(self, *, private: bool = False) -> dict[str, Any]:
         """Render the report; ``private`` keeps only each failure's error type."""
@@ -188,11 +226,19 @@ class FleetOnboarding:
     surfaces: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: The ``(content digest,)`` last onboarded per connector.
     seen: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: How the engine projected each unchanged pack, from the read that compared it.
+    projections: dict[str, Projection] = field(default_factory=dict)
+    #: The pack digest for which this process has requested a projection again.
+    reprojected: dict[str, str] = field(default_factory=dict)
     #: The last captured connect contract per connector (ARBORA-FLEET-R036).
     contracts: dict[str, Any] = field(default_factory=dict)
     #: The verified graph authority a long pass renews between imports
     #: (ARBORA-FLEET-R041.20): ``near_expiry()`` and ``async renew()``.
     authority: Any = None
+    #: Held while leases are renewed: a pass and a reconnect may both ask for it.
+    renewing: threading.Lock = field(default_factory=threading.Lock)
+    #: The recorded catalog per graph.
+    ledgers: dict[str, Any] = field(default_factory=dict)
     #: The handshake pass record per connector (state, attempts, last error).
     handshake: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Local policy decisions and native EG receipts, keyed by connector.
@@ -208,6 +254,10 @@ class FleetOnboarding:
     release_recorder: Any = None
     #: Replaces :func:`open_release_session`, for example in tests.
     release_session: Any = None
+    #: Keeps the bodies of the captured packs for the catalog read.
+    bodies: KnownBodies = field(default_factory=KnownBodies)
+    #: Whether a server answered its first handshake of this start; ``None`` asks nobody.
+    first_answer: Callable[[str], Awaitable[bool]] | None = None
     #: Seconds since the epoch; replaced in tests.
     clock: Callable[[], float] = time.time
 
@@ -232,13 +282,15 @@ class FleetOnboarding:
             ensure_server_registrations,
         )
 
-        with bind_session_graph(COMMONS_GRAPH):
-            return await ensure_server_registrations(
-                self.commons_client,
-                endpoints,
-                renew_margin_ms=RENEW_MARGIN_MS,
-                now_ms=now_ms,
-            )
+        # The next caller finds what this one registered.
+        async with in_turn(self.renewing):
+            with bind_session_graph(COMMONS_GRAPH):
+                return await ensure_server_registrations(
+                    self.commons_client,
+                    endpoints,
+                    renew_margin_ms=RENEW_MARGIN_MS,
+                    now_ms=now_ms,
+                )
 
     async def _send_release(self, request: dict[str, Any]) -> Any:
         """Send one ``RecordRelease`` as the process authority, in the connector's graph."""
@@ -309,9 +361,8 @@ class FleetOnboarding:
         content digest against the recorded pin (ARBORA-HOST-R037.3). ``None``
         when this host composes no recorder: the gate then refuses.
         """
-        from scion_sdk.runner.release_pins import MedullaReleasePins
-
         from arbora.fleet.release_gate import ReleaseGate
+        from arbora.fleet.release_record import RecordedPins
 
         if self.release_recorder is None:
             return None
@@ -319,7 +370,11 @@ class FleetOnboarding:
             recorder=self.release_recorder,
             send=self._send_release,
             source_index=self._index_source_commit,
-            pins=MedullaReleasePins(self.tenant_client, str(self.session.graph)),
+            pins=RecordedPins(
+                self.tenant_client,
+                str(self.session.graph),
+                self.release_recorder.reads,
+            ),
         )
 
     async def _verified_release(
@@ -414,14 +469,13 @@ class FleetOnboarding:
         release = self.surfaces.get(connector, {}).get("release") or {}
         return str(release.get("version") or "")
 
-    async def _record_definitions(self, receipts: tuple[Any, ...]) -> None:
-        """Write the admission receipts after the import (R002.7)."""
-        if self.definition_admission is None:
-            return
-        with onboarding_step("DefinitionReceipt"):
-            await self.definition_admission.record(str(self.session.tenant), receipts)
-
-    async def _import_pack(self, endpoint: FleetEndpoint, pack: Any) -> None:
+    async def _import_pack(
+        self,
+        endpoint: FleetEndpoint,
+        pack: Any,
+        decisions: Any = None,
+        components: Mapping[str, Any] | None = None,
+    ) -> None:
         """Import one pack; an engine contract refusal marks the connector."""
         from arbora.api.contracts import pack_import_authority
         from arbora.fleet.connect_contract import contract_rejection_code
@@ -437,6 +491,8 @@ class FleetOnboarding:
                 action_policies=self.action_policies,
                 pack_import_authority=pack_import_authority,
                 allow_mass_withdrawal=endpoint.name in self.allow_mass_withdrawal,
+                decisions=decisions,
+                components=components,
             )
         except Exception as exc:
             code = contract_rejection_code(exc)
@@ -456,7 +512,10 @@ class FleetOnboarding:
     def _remember_deployed(
         self, connector: str, pack: Any, revision: Any, digest: str
     ) -> None:
-        """Keep what is deployed for the conformance check (ARBORA-OPS-R067.10)."""
+        """Take a pack over that the engine holds: its revision and what it declares.
+
+        The conformance check (ARBORA-OPS-R067.10) and the execution door read it.
+        """
         from arbora.api.domain.fleet.conformance import (
             DeployedPack,
             live_tool_fingerprints,
@@ -464,13 +523,15 @@ class FleetOnboarding:
 
         if revision is None or not digest:
             return
-        self.declarations.remember_deployed(
+        self.declarations.take_over(
             connector,
-            DeployedPack(
+            deployed=DeployedPack(
                 revision=int(revision),
                 pack_digest=digest,
                 tool_fingerprints=live_tool_fingerprints(pack.archive.entries),
             ),
+            declaration=pack_declaration(connector, pack),
+            effects=tool_effects(pack.archive.entries),
         )
 
     def _record_import_receipt(self, connector: str, result: Any) -> None:
@@ -492,7 +553,7 @@ class FleetOnboarding:
 
         return str(session_context(self.session)["tenant"])
 
-    async def projection_state(self, connector: str) -> tuple[str, str]:
+    async def projection_state(self, connector: str) -> Projection:
         """The engine pack status read: the projection state and its stable code."""
         from medulla.generated.connector_pack import ConnectorPackStatusRequest
 
@@ -501,11 +562,7 @@ class FleetOnboarding:
             ConnectorPackStatusRequest(connector=connector, tenant_id=self._tenant()),
             str(self.session.graph),
         )
-        projection = status.projection
-        return (
-            str(getattr(projection, "projection", "none")),
-            str(getattr(projection, "code", "") or ""),
-        )
+        return projection_of(status)
 
     async def reproject(self, connector: str) -> None:
         from arbora.semantic_provisioning import reproject_connector
@@ -517,54 +574,49 @@ class FleetOnboarding:
             connector=connector,
         )
 
-    async def _check_projection(self, connector: str) -> ProjectionFailed | None:
-        """A committed import whose projection failed is reported with its cause.
+    async def _check_projection(
+        self, connector: str, found: Projection
+    ) -> ProjectionFailed | None:
+        """A held pack whose projection failed is reported with its cause.
 
-        ARBORA-FLEET-R041.19: the pass reads the pack status, requests the
-        served reproject once, and if the projection still failed marks the
+        ARBORA-FLEET-R041.19: nobody finds the tools of such a pack, so it is not
+        onboarded, also when a later pass meets it unchanged. The pass requests the
+        served reproject once per process and pack, and if it still failed marks the
         connector ``imported_projection_failed`` with the engine's stable code
         and the graph name, never a bare refusal. The caller finishes the pass, so the
         tools stay served. The answer is the failure of a server that somebody added
         at run time; for a server that the deployment names the note is all.
+
+        A schema that is only too large fails no server. The note names what is
+        missing, and it does not say that the tools are found: the engine decides that.
         """
-        state, code = await self.projection_state(connector)
-        if state != "failed":
+        found = await self._reprojected(connector, found)
+        if found.state != "failed":
             return None
+        graph = str(self.session.graph)
+        self.surfaces[connector] |= failed_projection(connector, found, graph)
+        if found.code in SCHEMA_TOO_LARGE:
+            return None
+        return _run_time_failure(connector, found.code or UNNAMED_FAILURE)
+
+    async def _reprojected(self, connector: str, found: Projection) -> Projection:
+        """Project a failed pack again, once per process and pack; what holds then."""
+        if found.state != "failed":
+            return found
+        deployed = self.declarations.deployed_pack(connector)
+        digest = str(getattr(deployed, "pack_digest", ""))
+        if self.reprojected.get(connector) == digest:
+            return found
+        self.reprojected[connector] = digest
         await self.reproject(connector)
-        state, code2 = await self.projection_state(connector)
-        if state == "applied":
-            return None
-        report = self.surfaces[connector]
-        report["onboarding_state"] = "imported_projection_failed"
-        report["projection"] = {
-            "connector": connector,
-            "code": code2 or code or "PROJECTION_FAILED",
-            "graph_name": str(self.session.graph),
-        }
-        return _run_time_failure(connector, report["projection"]["code"])
+        late = await self.projection_state(connector)
+        return late if late.code or late.state == "applied" else found
 
     async def ensure_authority(self) -> None:
         """Renew the graph authority before the next import when it nears expiry."""
         authority = self.authority
         if authority is not None and authority.near_expiry():
             await authority.renew()
-
-    async def onboard_renewing(self, endpoint: FleetEndpoint, *, auth: Any) -> bool:
-        """Onboard one connector, renewing a lapsing graph authority first.
-
-        An authority that lapses mid-import is renewed and the pass retried
-        once; a connector that still fails is ``onboarding_failed`` with the
-        cause ``authority_expired`` (ARBORA-FLEET-R041.20).
-        """
-        await self.ensure_authority()
-        try:
-            return await self.onboard(endpoint, auth=auth)
-        except Exception:
-            cause = self.surfaces.get(endpoint.name, {}).get("cause")
-            if cause != "authority_expired" or self.authority is None:
-                raise
-        await self.authority.renew()
-        return await self.onboard(endpoint, auth=auth)
 
     async def onboard(
         self,
@@ -580,11 +632,61 @@ class FleetOnboarding:
         gate refused) with a typed cause and re-raises, so
         the pass loop reports it and goes on to the next connector.
         """
-        try:
-            return await self._onboard_pass(endpoint, auth=auth, trigger=trigger)
-        except Exception as exc:
-            self._mark_failed(endpoint.name, exc)
-            raise
+        prepared = await self.prepare(endpoint, auth=auth, trigger=trigger)
+        if prepared is None:
+            return False
+        await self._require_through(self.import_group, prepared)
+        await self._require_through(self.store_group, prepared)
+        return prepared.changed
+
+    @staticmethod
+    async def _require_through(
+        step: Callable[[list[Prepared]], Awaitable[dict[str, Exception]]],
+        prepared: Prepared,
+    ) -> None:
+        for fault in (await step([prepared])).values():
+            raise fault
+
+    async def answered(self, endpoint: FleetEndpoint) -> None:
+        """Wait for the first answer of a server that this start is still asking."""
+        if self.first_answer is not None and not await self.first_answer(endpoint.name):
+            raise ServerNotAnswering(endpoint.name)
+
+    async def import_group(self, group: list[Prepared]) -> dict[str, Exception]:
+        """Import several prepared packs together; return the connectors that failed."""
+        return await self._with_authority(group, GroupImport.bring_in)
+
+    async def store_group(self, group: list[Prepared]) -> dict[str, Exception]:
+        """Write the catalogs of imported packs together; return those that failed."""
+        return await self._with_authority(group, GroupImport.store)
+
+    async def _with_authority(
+        self,
+        group: list[Prepared],
+        step: Callable[[GroupImport], Awaitable[dict[str, Exception]]],
+    ) -> dict[str, Exception]:
+        """Run one step; a graph authority that lapses on the way is renewed.
+
+        The connectors that it stopped are tried once more (ARBORA-FLEET-R041.20).
+        """
+        await self.ensure_authority()
+        failed = self._marked(await step(GroupImport(self, group)))
+        lapsed = [item for item in group if self._lapsed(item.name, failed)]
+        if not lapsed or self.authority is None:
+            return failed
+        await self.authority.renew()
+        again = self._marked(await step(GroupImport(self, lapsed)))
+        names = {item.name for item in lapsed}
+        return {k: v for k, v in failed.items() if k not in names} | again
+
+    def _lapsed(self, connector: str, failed: Mapping[str, Exception]) -> bool:
+        cause = self.surfaces.get(connector, {}).get("cause")
+        return connector in failed and cause == "authority_expired"
+
+    def _marked(self, failed: dict[str, Exception]) -> dict[str, Exception]:
+        for connector, fault in failed.items():
+            self._mark_failed(connector, fault)
+        return failed
 
     def _mark_failed(self, connector: str, error: Exception) -> None:
         report = self.surfaces.setdefault(connector, {})
@@ -605,34 +707,33 @@ class FleetOnboarding:
         }
         return False
 
-    async def _onboard_pass(
+    async def prepare(
         self,
         endpoint: FleetEndpoint,
         *,
         auth: Any,
         trigger: OnboardingTrigger | None = None,
-    ) -> bool:
-        """Capture one server's catalog; attest and import only when it changed.
+    ) -> Prepared | None:
+        """Read one connector's pack and run every check that needs no write.
 
-        Returns whether EG's catalog actually changed. A server already
-        admitted with an unchanged pack is never re-attested: re-attesting
-        unchanged content reuses attest's digest-derived idempotency key
-        under a freshly randomized request (``request_id``, ``attempt_nonce``,
-        ``created_at_ms``), which EG refuses as ``IDEMPOTENCY_CONFLICT``
-        (ARBORA-FLEET-R027). Instead it renews the server's own
-        registration lease (the same margin-gated call ``_renew_all`` makes
-        for every endpoint, so this is a real but usually-idempotent renewal
-        opportunity, not a bare skip) and the caller treats it as renewed
-        rather than re-onboarded.
+        ``None`` means that the pack waits for a proven release. A refusal marks only
+        this connector and is raised.
         """
+        try:
+            return await self._prepared(endpoint, auth=auth, trigger=trigger)
+        except Exception as exc:
+            self._mark_failed(endpoint.name, exc)
+            raise
 
+    async def _prepared(
+        self, endpoint: FleetEndpoint, *, auth: Any, trigger: OnboardingTrigger | None
+    ) -> Prepared | None:
         _announce(endpoint, trigger)
-        release = await self._admit_release(endpoint, auth=auth)
-        if not release["verified"]:
-            return self._pack_waits(endpoint, release)
-        capture = self.capture or capture_server_pack
-        with onboarding_step("capture"):
-            pack = await capture(endpoint, auth=auth)
+        release, pack = await self._captured(endpoint, auth=auth)
+        if pack is None:
+            self._pack_waits(endpoint, release)
+            return None
+        self.bodies.keep(pack.archive)
         self.surfaces[endpoint.name] = pack_surface_report(pack)
         self.surfaces[endpoint.name]["release"] = release
         self._record_contract(endpoint.name, pack)
@@ -643,32 +744,103 @@ class FleetOnboarding:
                 "release_digest": trigger.release_digest,
             }
         receipts = await self._admit_definitions(endpoint, pack)
-        with onboarding_step("ConnectorPackStatus"):
-            changed = not await self.pack_unchanged(endpoint, pack)
-        failure: ProjectionFailed | None = None
-        if changed:
-            with onboarding_step("ConnectorPackImport"), proven_import(endpoint.name):
-                await self._import_pack(endpoint, pack)
-            await self._record_definitions(receipts)
-            failure = await self._check_projection(endpoint.name)
-        else:
-            with onboarding_step("renew"):
-                await self.renew({endpoint.name: endpoint.url})
-            with onboarding_step("receipt"):
-                await self.renew_stale_receipt(pack)
-        # The declaration binds only after the engine admitted this release
-        # (ARBORA-FLEET-R123): a refused release leaves the last good one.
-        _remember_declaration(self.declarations, endpoint.name, pack)
-        # Keep the hook-compatible ``None`` return accepted for lightweight
-        # callers that override the pre-approval registration step.
-        with onboarding_step("contracts"):
-            decisions = self.register_contracts(endpoint, pack) or ()
-            await self.approve_contracts(endpoint, pack, decisions)
-        await self.write_catalog(endpoint, pack)
-        self._finish_report(endpoint.name, failure)
-        return changed
+        return Prepared(endpoint, pack, receipts)
 
-    def _finish_report(self, connector: str, failure: ProjectionFailed | None) -> None:
+    async def _captured(
+        self, endpoint: FleetEndpoint, *, auth: Any
+    ) -> tuple[Mapping[str, Any], Any]:
+        """The proven release and the pack of the same release; no pack without a proof.
+
+        The start has proven most releases already. Then one session is enough: it
+        shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27).
+        """
+        from arbora.fleet.release_proof import proven_evidence, proven_report
+
+        capture = self.capture or capture_server_pack
+        evidence = proven_evidence(endpoint.name)
+        if evidence and self.capture is None:
+            try:
+                with onboarding_step("capture"):
+                    pack = await capture(endpoint, auth=auth, evidence=evidence)
+                return proven_report(evidence), pack
+            except OtherReleaseServed:
+                logger.info("%s serves another release; it is proven", endpoint.name)
+        release = await self._admit_release(endpoint, auth=auth)
+        if not release["verified"]:
+            return release, None
+        with onboarding_step("capture"):
+            return release, await capture(endpoint, auth=auth)
+
+    async def compare_head(self, item: Prepared) -> None:
+        """Note whether the engine already holds exactly this pack.
+
+        An unchanged pack is not attested again: the same content under a new request is
+        refused as ``IDEMPOTENCY_CONFLICT`` (ARBORA-FLEET-R027).
+        """
+        with onboarding_step("ConnectorPackStatus"):
+            item.changed = not await self.pack_unchanged(item.endpoint, item.pack)
+
+    def decide_imports(self, connectors: Sequence[str]) -> Any:
+        """The policy's verdict on the import of each of these proven connectors."""
+        from arbora.api.contracts import decide_pack_imports
+
+        with proven_import(*connectors):
+            return decide_pack_imports(
+                self.engine,
+                self.session.with_graph(str(self.session.graph)),
+                connectors,
+                action_policies=self.action_policies,
+            )
+
+    async def published_components(self) -> Mapping[str, Any]:
+        """The published server component of every connector, in one read."""
+        from arbora.semantic_provisioning import (
+            bind_session_graph,
+            published_server_components,
+        )
+
+        return await published_server_components(
+            self.tenant_client,
+            tenant_id=self._tenant(),
+            graph=str(self.session.graph),
+            bind_graph=bind_session_graph,
+        )
+
+    async def import_prepared(
+        self, item: Prepared, decisions: Any, components: Mapping[str, Any]
+    ) -> None:
+        hold_effects(item.name)
+        with onboarding_step("ConnectorPackImport"), proven_import(item.name):
+            await self._import_pack(item.endpoint, item.pack, decisions, components)
+        item.projection_failure = await self._check_projection(
+            item.name, await self.projection_state(item.name)
+        )
+
+    async def keep_projection(self, item: Prepared) -> None:
+        """An unchanged pack that nobody can find is projected again (R041.19)."""
+        found = self.projections.pop(item.name, Projection())
+        item.projection_failure = await self._check_projection(item.name, found)
+
+    async def keep_receipt(self, item: Prepared) -> None:
+        """Renew what only ages while the pack stays the same."""
+        with onboarding_step("receipt"):
+            await self.renew_stale_receipt(item.pack)
+
+    async def take_over(self, item: Prepared) -> None:
+        """Register the source mappings of an imported pack, before it is served.
+
+        They replace those of the pack before and stay held until ``finish``.
+        """
+        item.mappings = self.register_contracts(item.endpoint, item.pack) or ()
+
+    async def finish(self, item: Prepared) -> None:
+        """Approve the source mappings of a stored pack; a refused one changes none (R123)."""
+        with onboarding_step("contracts"):
+            await self.approve_contracts(item.endpoint, item.pack, item.mappings)
+        self._finish_report(item.name, item.projection_failure)
+        settle_effects(item.name)
+
+    def _finish_report(self, connector: str, failure: Exception | None) -> None:
         """Close the report of a pass, or raise what fails a run-time server."""
         if failure is not None:
             raise failure
@@ -679,40 +851,51 @@ class FleetOnboarding:
             PackSurfaceCounts.build(report, report.get("contract", {}))
         )
 
-    async def write_catalog(self, endpoint: FleetEndpoint, pack: Any) -> None:
-        """Write the pack's agent-library catalog nodes (ARBORA-FLEET-R041.17).
+    def catalog_ledger(self) -> Any:
+        """The recorded catalog of this tenant, one for the whole process."""
+        from arbora.fleet.catalog_write import CatalogLedger
 
-        Runs on every pass, imported or renewed: ``AddTriples`` of the same
-        set is idempotent, and a store that predates the catalog gains it on
-        the next pass. The surface report names what the catalog cannot hold. A
-        failed write fails this connector: it is not onboarded, and its report
-        keeps the engine's code (ARBORA-FLEET-R041.17.2).
+        key = str(self.session.graph)
+        if key not in self.ledgers:
+            self.ledgers[key] = CatalogLedger(self.tenant_client, key, self._tenant())
+        return self.ledgers[key]
+
+    def catalog_of(self, item: Prepared) -> Any:
+        """The pack's agent-library catalog, with the receipt of its definitions.
+
+        The surface report names what the catalog cannot hold.
         """
+        from arbora.fleet.catalog_graph import catalog_gaps
+        from arbora.fleet.catalog_write import CatalogWrite
+        from arbora.fleet.definition_admission import admission_triples
+        from arbora.semantic_provisioning import catalog_content_digest
 
-        from arbora.fleet.catalog_graph import catalog_gaps, write_catalog
-        from arbora.semantic_provisioning import (
-            bind_session_graph,
-            catalog_content_digest,
+        write = CatalogWrite.of(
+            item.name,
+            item.pack,
+            version=catalog_content_digest(item.pack),
+            receipts=admission_triples(self._tenant(), item.name, item.receipts),
         )
+        report = self.surfaces.setdefault(item.name, {})
+        report.update(catalog_gaps(item.pack))
+        report["catalog_triples"] = len(write.triples)
+        return write
 
-        report = self.surfaces.setdefault(endpoint.name, {})
-        try:
-            report.update(catalog_gaps(pack))
-            graph = str(self.session.graph)
-            with onboarding_step(CATALOG_STEP), bind_session_graph(graph):
-                count = await write_catalog(
-                    self.tenant_client,
-                    graph,
-                    endpoint.name,
-                    pack,
-                    tenant=self._tenant(),
-                    importer=str(getattr(self.session.actor, "actor_id", "")),
-                    version=catalog_content_digest(pack),
-                )
-        except Exception as exc:
-            report["catalog_error"] = _failure(exc)
-            raise
-        report["catalog_triples"] = count
+    async def write_catalogs(self, writes: Sequence[Any]) -> dict[str, Exception]:
+        """Write the catalogs together; a refused one fails its connector only.
+
+        That connector is not onboarded, and its report keeps the engine's code
+        (ARBORA-FLEET-R041.17.2).
+        """
+        from arbora.semantic_provisioning import bind_session_graph
+
+        with bind_session_graph(str(self.session.graph)):
+            refused = await self.catalog_ledger().write(writes)
+        failed: dict[str, Exception] = {}
+        for connector, cause in refused.items():
+            self.surfaces[connector]["catalog_error"] = _failure(cause)
+            failed[connector] = _step_refusal(CATALOG_STEP, cause) or cause
+        return failed
 
     async def handshake_pass(
         self,
@@ -819,6 +1002,7 @@ class FleetOnboarding:
         digest = pack_digest(
             endpoint.name, head.catalog, pack.archive.server, pack.archive.entries
         )
+        self.projections[endpoint.name] = projection_of(status)
         return self._head_matches(endpoint.name, pack, head, digest)
 
     def _head_matches(self, connector: str, pack: Any, head: Any, digest: str) -> bool:
@@ -1127,6 +1311,17 @@ class OnboardingStepRefused(Exception):
         super().__init__(f"{step} refused {code}: {detail}{hint}")
 
 
+def _step_refusal(step: str, exc: Exception) -> OnboardingStepRefused | None:
+    """The engine's refusal of a step; ``None`` for a fault without a code."""
+    code = getattr(exc, "code", None)
+    if not isinstance(code, str) or not code:
+        return None
+    detail = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or "")
+    if not detail:
+        detail = str(exc).removeprefix(f"{code}: ")
+    return OnboardingStepRefused(step, code, detail[:400])
+
+
 @contextlib.contextmanager
 def onboarding_step(step: str) -> Iterator[None]:
     """Label an engine refusal with the onboarding step that met it.
@@ -1140,13 +1335,14 @@ def onboarding_step(step: str) -> Iterator[None]:
     except OnboardingStepRefused:
         raise
     except Exception as exc:
-        code = getattr(exc, "code", None)
-        if not isinstance(code, str) or not code:
+        refusal = _step_refusal(step, exc)
+        if refusal is None:
             raise
-        detail = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or "")
-        if not detail:
-            detail = str(exc).removeprefix(f"{code}: ")
-        raise OnboardingStepRefused(step, code, detail[:400]) from exc
+        raise refusal from exc
+
+
+class _RegistryUnavailable(Exception):
+    """No server can be registered now, so the pass ends."""
 
 
 async def _renew_all(
@@ -1161,10 +1357,26 @@ async def _renew_all(
     report.renewed.extend(await onboarding.renew(targets))
 
 
+async def _renew_or_end(
+    onboarding: FleetOnboarding,
+    endpoints: Sequence[FleetEndpoint],
+    *,
+    served_url: str,
+    report: OnboardingReport,
+) -> None:
+    try:
+        await _renew_all(onboarding, endpoints, served_url=served_url, report=report)
+    except Exception as exc:  # the registry may be briefly unavailable
+        report.failed["registry"] = _failure(exc)
+        logger.warning("fleet registration renewal failed: %s", exc, exc_info=True)
+        raise _RegistryUnavailable from exc
+
+
 async def _onboard_all(
     onboarding: FleetOnboarding,
     pending: Sequence[FleetEndpoint],
     report: OnboardingReport,
+    progress: Callable[[], None] = lambda: None,
 ) -> None:
     if not pending:
         return
@@ -1176,19 +1388,43 @@ async def _onboard_all(
             "fleet onboarding has no child credential: %s", exc, exc_info=True
         )
         return
-    for endpoint in pending:
-        try:
-            changed = await onboarding.onboard_renewing(endpoint, auth=auth)
-        except Exception as exc:  # one child must not stop the fleet
-            report.failed[endpoint.name] = _failure(exc)
-            logger.warning(
-                "fleet onboarding of %s failed: %s", endpoint.name, exc, exc_info=True
-            )
-        else:
-            (report.onboarded if changed else report.renewed).append(endpoint.name)
-        surfaces = onboarding.surfaces.get(endpoint.name)
-        if surfaces is not None:
-            report.surfaces[endpoint.name] = surfaces
+    async for outcomes in import_fleet(
+        onboarding,
+        pending,
+        auth=auth,
+        imported=partial(_note_names, report.changed, lambda item: item.changed),
+        readable=partial(_note_names, report.imported, lambda _item: True),
+    ):
+        for endpoint, changed, fault in outcomes:
+            _report(onboarding, report, endpoint.name, changed, fault)
+        progress()
+
+
+def _note_names(
+    names: set[str], which: Callable[[Prepared], bool], group: Iterable[Prepared]
+) -> None:
+    names.update(item.name for item in group if which(item))
+
+
+def _report(
+    onboarding: FleetOnboarding,
+    report: OnboardingReport,
+    connector: str,
+    changed: bool,
+    fault: Exception | None,
+) -> None:
+    """Note how the pass ended for one connector."""
+    report.through.add(connector)
+    if fault is not None:
+        report.failed[connector] = _failure(fault)
+        logger.warning(
+            "fleet onboarding of %s failed: %s", connector, fault, exc_info=fault
+        )
+    else:
+        (report.onboarded if changed else report.renewed).append(connector)
+    surfaces = onboarding.surfaces.get(connector)
+    if surfaces is not None:
+        report.surfaces[connector] = surfaces
 
 
 async def onboard_fleet(
@@ -1197,48 +1433,29 @@ async def onboard_fleet(
     *,
     served_url: str = "",
     admitted: Collection[str] = (),
+    progress: Callable[[OnboardingReport], None] = lambda _report: None,
 ) -> OnboardingReport:
     """Run one idempotent pass: renew every lease, onboard every new server.
 
     ``admitted`` names servers the serving catalog already holds; a pass
-    skips their capture and import but still renews their leases.
+    skips their capture and import but still renews their leases. ``progress`` is
+    called with the report so far whenever a group of connectors is through.
     """
 
     report = OnboardingReport()
-    try:
-        await _renew_all(onboarding, endpoints, served_url=served_url, report=report)
-    except Exception as exc:  # the registry may be briefly unavailable
-        report.failed["registry"] = _failure(exc)
-        logger.warning("fleet registration renewal failed: %s", exc, exc_info=True)
-        return report
     pending = [item for item in endpoints if item.name not in admitted]
-    await _onboard_all(onboarding, pending, report)
+    # Beside the reads of the servers; the first import waits for its registration.
+    with contextlib.suppress(_RegistryUnavailable):
+        async with asyncio.TaskGroup() as steps:
+            steps.create_task(
+                _renew_or_end(
+                    onboarding, endpoints, served_url=served_url, report=report
+                )
+            )
+            steps.create_task(
+                _onboard_all(onboarding, pending, report, lambda: progress(report))
+            )
     return report
-
-
-async def refresh_serving_catalog(
-    multiplexer: Any, report: OnboardingReport, fleet: Collection[str]
-) -> bool:
-    """Re-read the EG catalog when a pass changed what it can admit.
-
-    The multiplexer refuses a refresh once a child runs. Then the new
-    servers wait for the next restart, and the refusal is logged. The
-    refresh runs on the onboarding thread; it swaps the catalog only while
-    no child session exists.
-    """
-
-    current = multiplexer.admitted_connectors()
-    changed = (set(report.onboarded) | set(report.renewed)) & set(fleet)
-    if not changed - current:
-        return False
-    try:
-        await multiplexer.refresh_engine_catalog()
-    except Exception as exc:  # serving continues on the prior catalog
-        logger.warning(
-            "fleet catalog refresh after onboarding refused: %s", exc, exc_info=True
-        )
-        return False
-    return True
 
 
 __all__ = [
@@ -1248,5 +1465,4 @@ __all__ = [
     "OnboardingReport",
     "OnboardingTrigger",
     "onboard_fleet",
-    "refresh_serving_catalog",
 ]

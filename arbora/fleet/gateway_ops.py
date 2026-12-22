@@ -324,11 +324,11 @@ def _proven_meanwhile(admitted: AdmittedTool, now: AdmittedTool) -> bool:
     """
     same_server = admitted.connection[:-1] == now.connection[:-1]
     proven = (bool(admitted.release), bool(now.release)) == (True, False)
-    asked = _rank(admitted) >= _rank(now)
+    asked = _strictness(admitted) >= _strictness(now)
     return same_server and proven and asked
 
 
-def _rank(tool: AdmittedTool) -> int:
+def _strictness(tool: AdmittedTool) -> int:
     effect = annotation_effect(tool.annotations, override=tool.effect_override)[0]
     return ("read", "write", "destructive", "admin").index(effect.value)
 

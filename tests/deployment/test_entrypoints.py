@@ -51,3 +51,25 @@ def test_arbora_entrypoint_resolves_to_the_native_server() -> None:
     from arbora.mcp_server.server import mcp_server
 
     assert callable(mcp_server)
+
+
+@pytest.mark.spec("ARBORA-HOST-R046")
+def test_the_servers_modules_load_without_garbage_collection() -> None:
+    """The loaded modules are out of every later collection, and collection is on again."""
+    import gc
+
+    from arbora import console
+
+    before = gc.get_freeze_count()
+    try:
+        with console._permanent_modules():
+            assert not gc.isenabled()
+            loaded = [object() for _ in range(3)], {"kept": []}
+        assert gc.isenabled()
+        assert gc.get_freeze_count() > before
+        with pytest.raises(ImportError), console._permanent_modules():
+            raise ImportError("a module that does not load")
+        assert gc.isenabled()
+    finally:
+        gc.unfreeze()
+    assert loaded[1] == {"kept": []}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -107,6 +108,7 @@ from arbora.fleet.connect_contract import ContractRefused  # noqa: E402
 from arbora.fleet.declarations import Declarations  # noqa: E402
 from arbora.fleet.onboarding import FleetOnboarding
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.pack_projection import Projection
 
 
 class _GraphSession:
@@ -172,11 +174,40 @@ def contract_pack(seed: bytes | None = b"seed-v1", manifest: bytes = b"m1"):
             )
         )
     return types.SimpleNamespace(
-        connector="crm", archive=types.SimpleNamespace(entries=tuple(entries))
+        connector="crm",
+        archive=types.SimpleNamespace(
+            server=None, entries=tuple(entries), data=manifest
+        ),
     )
 
 
-class RecordingOnboarding(FleetOnboarding):
+class GroupSteps:
+    """Doubles of the steps that a group of connectors shares in the engine."""
+
+    async def renew(self, endpoints, *, now_ms=None):
+        return ()
+
+    def decide_imports(self, connectors):
+        return None
+
+    async def published_components(self):
+        return {}
+
+    def catalog_ledger(self):
+        return AsyncMock()
+
+    def catalog_of(self, item):
+        return item
+
+    async def write_catalogs(self, writes):
+        return {}
+
+
+class GroupedOnboarding(GroupSteps, FleetOnboarding):
+    """The real steps of one connector; only what a group shares is a double."""
+
+
+class RecordingOnboarding(GroupSteps, FleetOnboarding):
     """The real onboarding pass with the engine-bound steps replaced by doubles."""
 
     async def pack_unchanged(self, endpoint, pack):
@@ -188,11 +219,8 @@ class RecordingOnboarding(FleetOnboarding):
     async def approve_contracts(self, endpoint, pack, decisions):
         return None
 
-    async def write_catalog(self, endpoint, pack):
-        return None
-
     async def projection_state(self, connector):
-        return ("applied", "")
+        return Projection("applied")
 
     async def reproject(self, connector):
         return None
@@ -213,10 +241,6 @@ def make_onboarding(packs, monkeypatch, *, result=None, error=None):
         return packs.pop(0)
 
     monkeypatch.setattr(semantic_provisioning, "import_attested_pack", fake_import)
-    monkeypatch.setattr(
-        "arbora.fleet.onboarding._remember_declaration",
-        lambda *args, **kw: None,
-    )
     engine = types.SimpleNamespace(
         graph_compute=types.SimpleNamespace(
             for_graph=lambda name: types.SimpleNamespace(async_client=object())
@@ -330,7 +354,8 @@ def _seeded_pack() -> types.SimpleNamespace:
         ),
     ]
     return types.SimpleNamespace(
-        connector="crm", archive=types.SimpleNamespace(entries=tuple(entries))
+        connector="crm",
+        archive=types.SimpleNamespace(server=None, entries=tuple(entries), data=b""),
     )
 
 

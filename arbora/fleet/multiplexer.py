@@ -151,7 +151,7 @@ _ENGINE_CONFIG_FIELDS = frozenset(
 class _ProbeOnlyCatalogReader:
     """Fail-closed reader for one explicitly supplied, non-serving probe."""
 
-    async def read(self) -> _catalog_reader.FleetCatalog:
+    async def read(self, *, fresh: bool = False) -> _catalog_reader.FleetCatalog:
         raise RuntimeError("a probe-only multiplexer cannot refresh fleet authority")
 
 
@@ -758,19 +758,19 @@ class MCPMultiplexer:
         publish = getattr(reader, "publish_from_engine", None)
         if publish is None or catalog.generation is None:
             return
-        await publish(catalog, now_ms=int(time.time() * 1000))
+        await publish(catalog)
 
-    async def refresh_engine_catalog(self) -> dict[str, dict[str, _typing.Any]]:
-        """Read and publish the authoritative EG fleet catalog.
+    async def refresh_engine_catalog(
+        self, *, fresh: bool = True
+    ) -> dict[str, dict[str, _typing.Any]]:
+        """Install the verified EG fleet catalog and rebuild all state from it.
 
-        This is the asynchronous composition seam for arbora startup.  The
-        The first successful refresh installs the verified snapshot and all
-        prefix/discovery state is rebuilt from it.
+        Without ``fresh`` a kept snapshot is good enough: no pack has changed.
         """
         reader = self._fleet_catalog_reader
         self._catalog_event(_catalog_machine.load_event(self._catalog_state))
         try:
-            catalog = await reader.read()
+            catalog = await reader.read(fresh=fresh)
             installed = self._installable(self._catalog_from_engine(catalog))
             self._require_running_children(installed)
             await self._publish_reconciled(reader, catalog)
@@ -859,6 +859,7 @@ class MCPMultiplexer:
                 admitted = self._admit_catalog_entry(server_name, config, False)
         if admitted is None:
             catalog.pop(server_name, None)
+            _catalog_reader.forget_snapshots(self._fleet_catalog_reader)
         else:
             catalog[server_name] = admitted
         self._prefix_map = None

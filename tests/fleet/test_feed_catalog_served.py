@@ -14,7 +14,7 @@ from arbora.fleet.feeds import FEED_INTAKE, FeedEventRejected, FeedIntake
 
 
 class _Reader:
-    async def read(self) -> Any:
+    async def read(self, *, fresh: bool = False) -> Any:
         return SimpleNamespace(servers=())
 
 

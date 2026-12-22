@@ -86,5 +86,16 @@ def pack_surface_counts(pack: Any) -> dict[str, int]:
     )
 
 
+def _unprojected(pack: Any) -> dict[str, Any]:
+    too_large = getattr(pack, "unprojected_schemas", ())
+    if not too_large:
+        return {}
+    return {"unprojected_schemas": [f"usable; {line}" for line in too_large]}
+
+
 def pack_surface_report(pack: Any) -> dict[str, Any]:
-    return surface_report(pack_surface_counts(pack))
+    """The surfaces of one pack, and each schema that the engine does not project.
+
+    Such a connector is usable: only the classes of that schema are not projected.
+    """
+    return surface_report(pack_surface_counts(pack)) | _unprojected(pack)

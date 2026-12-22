@@ -85,7 +85,7 @@ def _server(name: str, url: str, body: dict[str, object]) -> CatalogServer:
 class Reader:
     catalog: FleetCatalog
 
-    async def read(self) -> FleetCatalog:
+    async def read(self, *, fresh: bool = False) -> FleetCatalog:
         return self.catalog
 
 

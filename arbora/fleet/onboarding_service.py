@@ -8,12 +8,23 @@ import json
 import logging
 import random
 import threading
-from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
+from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.api.domain.fleet.catalog_reader import forget_snapshots
 from arbora.core.environment import read_env
+from arbora.fleet.catalog_refresh import newly_through, refresh_serving_catalog
 from arbora.fleet.declarations import (
     RESOURCES_URI,
     Declarations,
@@ -25,7 +36,6 @@ from arbora.fleet.onboarding import (
     TriggerReason,
     _failure,
     onboard_fleet,
-    refresh_serving_catalog,
 )
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
@@ -42,6 +52,7 @@ from arbora.fleet.release_gate import install_release_gate
 from arbora.fleet.release_record import ReleaseRecorder
 from arbora.fleet.server_registry import registry_faults, registry_view
 from arbora.fleet.smoke_sweep import FleetSmokeService
+from arbora.observability.boot_phases import boot_mark
 from arbora.security.error_surface import carry_errors
 
 logger = logging.getLogger(__name__)
@@ -51,6 +62,12 @@ logger = logging.getLogger(__name__)
 PASS_INTERVAL_S = 1800.0
 #: How soon a registry that holds a fault is read again.
 FAULT_RETRY_S = 60.0
+#: How soon a server that answered late gets its pass.
+WAKE_STEP_S = 1.0
+#: The pauses of the pass while the catalog can not be read yet, and after a refusal.
+CATALOG_PAUSE_S = 0.1
+CATALOG_RETRY_S = 1.0
+CATALOG_TRIES = 5
 
 
 #: A burst of handshakes for one connector inside this window is one pass.
@@ -94,8 +111,16 @@ class FleetOnboardingService:
     #: set may have grown, so the pass's last act re-evaluates whatever listens
     #: to admission. A listener failure is logged, never a pass failure.
     after_pass: Callable[[], Awaitable[None]] | None = None
+    #: Set once the catalog can be read; the pass imports before that.
+    catalog_ready: Callable[[], bool] = lambda: True
+    #: The connectors that the running pass still has to finish.
+    in_hand: ConnectorsInHand = field(default_factory=lambda: ConnectorsInHand())
+    #: Starts the next pass at once, for a server that answered late.
+    wake: threading.Event = field(default_factory=threading.Event)
     #: Binds the server registry again while it holds a fault (ARBORA-FLEET-R101.18).
     rebind: Callable[[], object] | None = None
+    #: What the last pass did not finish; the engine may serve it already.
+    _unfinished: set[str] = field(default_factory=set)
 
     def endpoints(self) -> tuple[FleetEndpoint, ...]:
         exclude = {*self_served_connectors(), *self._skipped()}
@@ -104,21 +129,41 @@ class FleetOnboardingService:
     def _skipped(self) -> Collection[str]:
         return getattr(self.multiplexer, "_skip_servers", None) or ()
 
+    def _follow(self, serving: ServingCatalog, report: OnboardingReport) -> None:
+        """Pass on what the running pass has reached."""
+        self._publish(report)
+        serving.follow(report)
+        self.in_hand.give_back(report.through)
+        if report.onboarded:
+            self.multiplexer.fleet.connectors_stored.set()
+            boot_mark("connectors_stored")
+
     async def run_pass(self) -> OnboardingReport:
+        self.wake.clear()
         endpoints = self.endpoints()
-        report = await onboard_fleet(
-            self.onboarding,
-            endpoints,
-            served_url=self.served_url,
-            admitted=self.multiplexer.admitted_connectors(),
-        )
-        fleet = [item.name for item in endpoints]
-        await refresh_serving_catalog(self.multiplexer, report, fleet)
+        names = [item.name for item in endpoints]
+        serving = ServingCatalog(self.multiplexer, names, self.catalog_ready)
+        self.in_hand.take(names)
+        progress = partial(self._follow, serving)
+        async with serving, self.in_hand:
+            report = await onboard_fleet(
+                self.onboarding,
+                endpoints,
+                served_url=self.served_url,
+                admitted=set(self.multiplexer.admitted_connectors()) - self._unfinished,
+                progress=progress,
+            )
+            progress(report)
+        self.multiplexer.fleet.connectors_stored.set()
+        self._unfinished = set(report.failed)
+        logger.info("fleet onboarding pass: %s", report.as_dict())
+        return report
+
+    def _publish(self, report: OnboardingReport) -> None:
+        """Show how far the pass is; a finished connector needs no other one."""
         self.multiplexer._fleet_onboarding = merge_handshake_records(
             report.as_dict(), self.onboarding.handshake
         )
-        logger.info("fleet onboarding pass: %s", report.as_dict())
-        return report
 
     def passes(self) -> Iterator[None]:
         """Yield before each pass: one now, then one per interval until stopped."""
@@ -127,16 +172,24 @@ class FleetOnboardingService:
         while not self._stopped_before_next_pass():
             yield
 
+    def _due(self) -> bool:
+        return bool(self._repaired() or self.wake.is_set())
+
+    def _record_waiting_releases(self) -> None:
+        if getattr(self.onboarding.release_recorder, "waiting", False):
+            self._record_releases()
+
     def _stopped_before_next_pass(self) -> bool:
         """Wait for the next pass; a repaired registry starts it at once."""
         left = self.interval_s
         while left > 0:
-            step = min(left, FAULT_RETRY_S) if registry_faults() else left
+            step = min(left, FAULT_RETRY_S if registry_faults() else WAKE_STEP_S)
             if self.stop.wait(step):
                 return True
             left -= step
-            if self._repaired():
+            if self._due():
                 return False
+            self._record_waiting_releases()
         return self.stop.is_set()
 
     def _repaired(self) -> bool:
@@ -160,11 +213,45 @@ class FleetOnboardingService:
             asyncio.run(self._run_pass_scoped())
         except Exception as exc:  # serving must outlive any onboarding fault
             logger.warning("fleet onboarding pass failed: %s", exc, exc_info=True)
+        self._save_bodies()
+        self._record_releases()
         if self.smoke is not None:
             try:
                 asyncio.run(self.smoke.tick())
             except Exception as exc:  # a failed sweep never stops onboarding
                 logger.warning("fleet smoke sweep failed: %s", exc, exc_info=True)
+
+    def _save_bodies(self) -> None:
+        """Keep the catalog's bodies in one record; an unchanged one is not written."""
+        try:
+            asyncio.run(self._save_bodies_scoped())
+        except Exception as exc:  # the next start reads them one by one
+            logger.warning("the component bodies are not kept: %s", exc, exc_info=True)
+
+    async def _save_bodies_scoped(self) -> None:
+        from arbora.epistemic import temporary_client_scope
+
+        fleet = getattr(self.multiplexer, "fleet", None)
+        if fleet is None:
+            return
+        async with temporary_client_scope():
+            await fleet.catalog_reader.save_bodies()
+
+    def _record_releases(self) -> None:
+        """Record the releases that the pass has proven, when nothing else is to do."""
+        if not getattr(self.onboarding.release_recorder, "pending", None):
+            return
+        try:
+            asyncio.run(self._record_releases_scoped())
+        except Exception as exc:  # they stay pending, the next pass writes them
+            logger.warning("releases are not recorded: %s", exc, exc_info=True)
+
+    async def _record_releases_scoped(self) -> None:
+        from arbora.epistemic import temporary_client_scope
+        from arbora.fleet.release_proof import record_proven
+
+        async with temporary_client_scope():
+            await record_proven(self.onboarding.release_gate())
 
     async def _fire_after_pass(self) -> None:
         """The pass's last act (ARBORA-FLEET-R099.3): re-evaluate listeners.
@@ -197,6 +284,116 @@ class FleetOnboardingService:
         )
         thread.start()
         return thread
+
+
+class ConnectorsInHand:
+    """What the running pass still works on; a handshake starts no second import of it.
+
+    The pass captures what the connector serves now. Only one that served two different
+    surfaces meanwhile is told to ``again`` when the pass is through with it.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._names: set[str] = set()
+        self._served: dict[str, dict[str, Callable[[], None]]] = {}
+
+    def take(self, names: Iterable[str]) -> None:
+        with self._lock:
+            self._names = set(names)
+
+    def holds(self, connector: str, digest: str, again: Callable[[], None]) -> bool:
+        """Whether the pass has this connector; then the handshake is only noted."""
+        with self._lock:
+            if connector not in self._names:
+                return False
+            self._served.setdefault(connector, {})[digest] = again
+            return True
+
+    def give_back(self, names: Iterable[str]) -> None:
+        with self._lock:
+            through = self._names.intersection(names)
+            self._names -= through
+            served = [self._served.pop(name, {}) for name in through]
+        for digests in served:
+            if len(digests) > 1:
+                list(digests.values())[-1]()
+
+    async def __aenter__(self) -> ConnectorsInHand:
+        return self
+
+    async def __aexit__(self, *_exc: Any) -> None:
+        self.give_back(tuple(self._names))
+
+
+class ServingCatalog:
+    """Reads the catalog again while a pass goes on (ARBORA-FLEET-R041.17.6).
+
+    A connector is found and usable as soon as its own part is through. The reads run
+    beside the imports, one at a time, and one read covers every group that is through.
+    """
+
+    def __init__(
+        self, multiplexer: Any, fleet: Collection[str], ready: Callable[[], bool]
+    ) -> None:
+        self._multiplexer = multiplexer
+        self._fleet = fleet
+        self._ready = ready
+        self._report = OnboardingReport()
+        self._read_for: set[str] = set()
+        self._replaced: set[str] = set()
+        self._changed = asyncio.Event()
+        self._over = False
+        self._reads: asyncio.Task[None] | None = None
+
+    def follow(self, report: OnboardingReport) -> None:
+        """Another group is through."""
+        self._report = report
+        replaced = report.changed - self._replaced
+        self._replaced |= replaced
+        if replaced.intersection(self._multiplexer.admitted_connectors()):
+            # Nobody is served the pack before this one any longer.
+            forget_snapshots(self._multiplexer._fleet_catalog_reader)
+        self._changed.set()
+
+    async def __aenter__(self) -> ServingCatalog:
+        self._reads = asyncio.create_task(self._read())
+        return self
+
+    async def __aexit__(self, failed: Any, *_rest: Any) -> None:
+        assert self._reads is not None  # nosec B101 - entered before
+        self._over = True
+        self._changed.set()
+        if failed is not None:
+            self._reads.cancel()
+        await asyncio.gather(self._reads, return_exceptions=True)
+
+    async def _read(self) -> None:
+        while not self._over or self._unread():
+            await self._changed.wait()
+            self._changed.clear()
+            while self._unread() and not self._ready():
+                await asyncio.sleep(CATALOG_PAUSE_S)
+            if not await self._read_until_current() and self._over:
+                return
+
+    def _unread(self) -> set[str]:
+        """The imported connectors that no read has covered yet."""
+        return self._report.imported - self._read_for
+
+    async def _read_until_current(self) -> bool:
+        """A read is refused when the catalog moves under it; then it is tried again."""
+        for _ in range(CATALOG_TRIES):
+            covered = self._unread()
+            seen = (self._multiplexer, self._report, self._fleet)
+            replaced = covered & self._report.changed
+            known = not covered or not (replaced or newly_through(*seen))
+            if known or await refresh_serving_catalog(*seen, replaced):
+                self._read_for |= covered
+                boot_mark("connectors_served")
+                return True
+            await asyncio.sleep(CATALOG_RETRY_S)
+        return False
 
 
 def merge_handshake_records(
@@ -328,6 +525,8 @@ class HandshakeOnboarder:
     #: Waits ``seconds`` and returns True when stopped; replaced in tests.
     wait: Callable[[float], bool] | None = None
     passes_run: int = 0
+    #: What the running pass works on.
+    in_hand: ConnectorsInHand | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _latest: dict[str, _Handshake] = field(default_factory=dict)
     _active: dict[str, threading.Thread] = field(default_factory=dict)
@@ -344,10 +543,23 @@ class HandshakeOnboarder:
     ) -> None:
         """Record a completed handshake and schedule one pass; never raises."""
 
+        again = partial(
+            self.notify,
+            connector,
+            server_version=server_version,
+            digest=digest,
+            reason=reason,
+        )
+        info = _Handshake(0, server_version, digest, reason)
+        if self.in_hand is None or not self.in_hand.holds(connector, digest, again):
+            self._schedule(connector, info)
+
+    def _schedule(self, connector: str, told: _Handshake) -> None:
+        """Start a worker for the connector, or hand the handshake to the running one."""
         try:
             with self._lock:
                 self._seq += 1
-                info = _Handshake(self._seq, server_version, digest, reason)
+                info = replace(told, seq=self._seq)
                 self._latest[connector] = info
                 if connector in self._active:
                     # Joined to the running worker: Debouncing coalesces and
@@ -714,6 +926,15 @@ def configured_served_url() -> str:
     return str(read_env("ARBORA_SERVED_MCP_URL") or "")
 
 
+def _release_recorder(fleet_start: Any) -> ReleaseRecorder:
+    return getattr(fleet_start, "release_recorder", None) or ReleaseRecorder()
+
+
+def _wake_on_late_answers(fleet_start: Any, service: FleetOnboardingService) -> None:
+    if fleet_start is not None:
+        fleet_start.late_answer = service.wake.set
+
+
 def start_fleet_onboarding(
     *,
     gateway: Any,
@@ -729,6 +950,8 @@ def start_fleet_onboarding(
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
     renew_authority: Any = None,
     after_pass: Callable[[], Awaitable[None]] | None = None,
+    catalog_ready: Callable[[], bool] = lambda: True,
+    fleet_start: Any = None,
 ) -> threading.Thread | None:
     """Start the background onboarding service; never raise into boot.
 
@@ -764,19 +987,24 @@ def start_fleet_onboarding(
             virtual_catalog=virtual_catalog,
             definition_admission=ports.definition_admission,
             config=multiplexer.fleet.config,
-            release_recorder=ReleaseRecorder(),
+            release_recorder=_release_recorder(fleet_start),
             authority=renew_authority,
+            bodies=multiplexer.fleet.bodies,
+            first_answer=getattr(fleet_start, "first_answer", None),
         ),
         multiplexer=multiplexer,
         served_url=configured_served_url() if served_url is None else served_url,
         smoke=smoke_service,
         after_pass=after_pass,
         rebind=lambda: bind_and_apply_registry(engine, session, multiplexer),
+        catalog_ready=catalog_ready,
     )
+    _wake_on_late_answers(fleet_start, service)
     onboarder = HandshakeOnboarder(
         onboarding=service.onboarding,
         multiplexer=multiplexer,
         endpoints=service.endpoints,
+        in_hand=service.in_hand,
     )
     setter = getattr(multiplexer, "set_handshake_listener", None)
     if setter is not None:

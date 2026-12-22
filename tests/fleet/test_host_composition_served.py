@@ -13,10 +13,10 @@ from typing import Any
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.core.settings import RuntimeConfig
 from arbora.fleet import onboarding_service as _onboarding_service
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission
+from arbora.fleet.state import FleetState
 from arbora.gateway.state import GatewayState
 
 DIGEST = "a" * 64
@@ -69,7 +69,7 @@ def booted(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> dict[str, Any]:
         gateway=GatewayState(),
         engine=_engine(),
         session=SimpleNamespace(graph="g", tenant="t"),
-        multiplexer=SimpleNamespace(fleet=SimpleNamespace(config=RuntimeConfig())),
+        multiplexer=SimpleNamespace(fleet=FleetState()),
         virtual_catalog=SimpleNamespace(),
         declarations=Declarations(),
         action_policies=ActionPolicies(),
@@ -83,7 +83,7 @@ def booted(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> dict[str, Any]:
 def test_boot_sets_the_definition_admission(booted: dict[str, Any]) -> None:
     admission = booted["service"].onboarding.definition_admission
     assert isinstance(admission, DefinitionAdmission)
-    assert admission.port is not None and admission.write is not None
+    assert admission.port is not None
 
 
 @pytest.mark.spec("ARBORA-FLEET-R058")
@@ -126,7 +126,7 @@ def _boot_with(monkeypatch: pytest.MonkeyPatch, **extra: Any) -> Any:
         gateway=GatewayState(),
         engine=_engine(),
         session=SimpleNamespace(graph="g", tenant="t"),
-        multiplexer=SimpleNamespace(fleet=SimpleNamespace(config=RuntimeConfig())),
+        multiplexer=SimpleNamespace(fleet=FleetState()),
         virtual_catalog=SimpleNamespace(),
         declarations=Declarations(),
         action_policies=ActionPolicies(),

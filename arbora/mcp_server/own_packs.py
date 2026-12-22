@@ -7,8 +7,12 @@ them itself, off the serving path, so no deployment step has to run first.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Sequence
+import os
+import pickle  # nosec B403 - only between this process and its own child
+import sys
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from arbora.semantic_content import (
@@ -20,6 +24,13 @@ from arbora.semantic_content import (
 logger = logging.getLogger(__name__)
 
 __all__ = ["import_missing_own_packs", "own_served_url"]
+
+#: The variables that a build process keeps: where programs, homes and modules are.
+CHILD_ENVIRONMENT = ("PATH", "HOME", "TMPDIR", "LANG", "PYTHONPATH", "VIRTUAL_ENV")
+
+
+async def _at_once() -> None:
+    return None
 
 
 def own_served_url(host: Any, port: Any) -> str:
@@ -56,16 +67,82 @@ async def _missing(engine: Any, session: Any, connectors: Sequence[str]) -> list
     return found
 
 
+def build_own_pack(connector: str) -> Any:
+    """Build the pack of one installed content connector; runs in a child process."""
+    from scion_sdk.artifacts.pack import build_connector_content_pack
+
+    from arbora.content import content_providers
+
+    for provider in content_providers():
+        content = provider()
+        if content.connector == connector:
+            return asyncio.run(build_connector_content_pack(content))
+    raise LookupError(f"{connector} declares no installed content")
+
+
+def _child_environment() -> dict[str, str]:
+    """What a build needs to start, and nothing else: no secret and no setting."""
+    return {name: os.environ[name] for name in CHILD_ENVIRONMENT if name in os.environ}
+
+
+async def _build_in_child(connector: str) -> Any:
+    child = await asyncio.create_subprocess_exec(
+        *(sys.executable, "-m", "arbora.mcp_server.own_packs", connector),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        env=_child_environment(),
+    )
+    try:
+        built, _ = await child.communicate()
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+    if child.returncode:
+        raise RuntimeError(f"the pack of {connector} is not built, see the log")
+    return pickle.loads(built)  # noqa: S301  # nosec B301 - written by our own child
+
+
+class _OwnPackBuilder:
+    """Builds all own packs at once, each in a process of its own.
+
+    Hashing and parsing hundreds of skills is pure computing. In this process it
+    would take turns with the handshakes and imports of the whole fleet.
+    """
+
+    def __init__(self, connectors: Sequence[str]) -> None:
+        self._builds = {
+            name: asyncio.create_task(_build_in_child(name)) for name in connectors
+        }
+
+    async def __call__(self, content: Any) -> Any:
+        return await self._builds[content.connector]
+
+    async def close(self) -> None:
+        for build in self._builds.values():
+            build.cancel()
+        await asyncio.gather(*self._builds.values(), return_exceptions=True)
+
+
 async def import_missing_own_packs(
     *,
     engine: Any,
     session: Any,
     action_policies: Any,
     served_url: str,
+    before: Callable[[], object] = lambda: None,
+    connectors_first: Callable[[], Awaitable[None]] = _at_once,
+    keep: Callable[[Any], object] = lambda _archive: None,
     providers: Sequence[ContentProvider] | None = None,
 ) -> tuple[str, ...]:
     """Import the own packs that the store lacks; returns their names.
 
+    ``before`` is called when there is something to import: the import takes
+    longest of all, and no connector needs arbora's own content to be found and used.
+    ``connectors_first`` waits until the connectors are in. The engine takes one import
+    after the other, and each own pack takes as long as many connectors do. The packs
+    are built meanwhile.
+    ``keep`` gets the archive of each pack, so the catalog need not read it back.
     A failure is raised, so the warm-up tries again. A pack with a head is left alone:
     a new release of it is still the deployment step's work.
     """
@@ -73,18 +150,41 @@ async def import_missing_own_packs(
     from arbora.semantic_provisioning import provision_semantic_content
 
     chosen = tuple(providers or default_content_providers())
-    missing = await _missing(
-        engine, session, [provider().connector for provider in chosen]
-    )
+    names = [provider().connector for provider in chosen]
+    missing = await _missing(engine, session, names)
     if not missing:
         return ()
+    before()
     logger.info("importing arbora's own packs: %s", ", ".join(missing))
-    await provision_semantic_content(
-        engine=engine,
-        session=session,
-        served_url=served_url,
-        action_policies=action_policies,
-        pack_import_authority=pack_import_authority,
-        providers=chosen,
-    )
+    builder = _OwnPackBuilder(names)
+
+    async def build(content: Any) -> Any:
+        pack = await builder(content)
+        keep(pack.archive)
+        await connectors_first()
+        return pack
+
+    try:
+        await provision_semantic_content(
+            engine=engine,
+            session=session,
+            served_url=served_url,
+            action_policies=action_policies,
+            pack_import_authority=pack_import_authority,
+            providers=chosen,
+            build=build,
+        )
+    finally:
+        await builder.close()
     return tuple(missing)
+
+
+def _build_for_parent(connector: str) -> None:
+    """Hand the pack over on the standard output; everything else goes to the log."""
+    with os.fdopen(os.dup(1), "wb") as parent:
+        os.dup2(2, 1)
+        pickle.dump(build_own_pack(connector), parent)
+
+
+if __name__ == "__main__":
+    _build_for_parent(sys.argv[1])

@@ -45,7 +45,9 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> _Engine:
 
     box = _Engine()
 
-    async def search(_client: Any, _request: Any, _graph: Any = None) -> Any:
+    async def search(_client: Any, request: Any, _graph: Any = None) -> Any:
+        # It asks for its own server, so the cost does not grow with the fleet.
+        assert request.server_name == "conn"
         found = box.component
         entry = SimpleNamespace(
             attributes={"pack.connector": "conn"},

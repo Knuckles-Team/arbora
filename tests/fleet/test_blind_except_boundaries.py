@@ -12,7 +12,7 @@ import pytest
 
 from arbora.api.domain.fleet.definitions import VersionedDefinition
 from arbora.api.domain.fleet.scaling import scaling_authority
-from arbora.fleet.catalog_replay import receipts_from_rows
+from arbora.fleet.catalog_replay import CatalogDeltaReceipt, receipts_from_rows
 from arbora.fleet.connect_contract import ConnectContract
 from arbora.fleet.onboarding_service import HandshakeOnboarder
 from tests.fleet.test_handshake_onboard import _Registry, _setup
@@ -43,8 +43,10 @@ def test_a_scale_intent_for_a_missing_pool_is_refused() -> None:
 
 
 def test_receipts_decode_to_the_typed_operation() -> None:
-    rows = [("t", "1", "2", "item", "upsert", "d" * 64)]
-    assert receipts_from_rows(rows)[0].op == "upsert"
+    receipt = CatalogDeltaReceipt("t", 1, 2, "item", "upsert", (("tool", "d1"),))
+    _, _, values = zip(*receipt.triples()[1:], strict=True)
+    row, *_ = zip(*values, strict=True)
+    assert receipts_from_rows([row])[0].op == "upsert"
 
 
 def test_a_connect_contract_round_trips_through_its_dict() -> None:

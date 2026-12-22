@@ -12,7 +12,9 @@ from arbora.api.domain.fleet.catalog_reader import (
     ReadContext,
 )
 from arbora.core.environment import read_env
+from arbora.core.turns import in_turn
 from arbora.fleet.epistemic_adapter import GeneratedFleetCatalogPort, GraphBinder
+from arbora.fleet.stored_bodies import StoredBodies
 from arbora.fleet.tool_rows import tool_row_reader
 from arbora.gateway.enhanced_catalog_api import (
     AgentCatalogReadPort,
@@ -95,6 +97,64 @@ def _read_context(session: Any) -> ReadContext:
     )
 
 
+def install_catalog_authorities(
+    *,
+    gateway: Any,
+    engine: Any,
+    session: Any,
+    deferred_fleet: DeferredFleetCatalogReader,
+    multiplexer: Any,
+    catalog_ports_factory: CatalogPortsFactory = _public_au_catalog_ports,
+    bind_graph: GraphBinder | None = None,
+) -> FleetCatalogReader:
+    """Install every catalog authority; it reads nothing. A second call changes nothing.
+
+    The process engine supplies non-owning, session-routed generated-client views.
+    """
+    if deferred_fleet.reader is not None:
+        return deferred_fleet.reader
+    context = _read_context(session)
+    # The tenant's data graph is the verified session's graph (AU's tenant
+    # graph naming), never the bare tenant id.
+    tenant_graph = str(session.graph)
+    compute = engine.graph_compute
+    port = GeneratedFleetCatalogPort(
+        tenant_client=compute.for_graph(tenant_graph).async_client,
+        commons_client=compute.for_graph("__commons__").async_client,
+        context=context,
+        tenant_graph=tenant_graph,
+        bind_graph=bind_graph or _process_graph_binder(session),
+    )
+    bodies = StoredBodies(
+        multiplexer.fleet.bodies, fetch=port.stored_bodies, store=port.store_bodies
+    )
+    reader = FleetCatalogReader(
+        port,
+        snapshot_ttl_s=_catalog_snapshot_ttl_s(),
+        bodies=bodies,
+    )
+    # ARBORA-FLEET-R073.2: tool rows come from the engine once its search filters exist.
+    multiplexer.bind_tool_rows(
+        tool_row_reader(
+            port,
+            tenant_id=context.tenant_id,
+            scope=lambda: _use_process_session(session),
+        )
+    )
+    workflows, agents = catalog_ports_factory(engine, session)
+    configure_enhanced_catalog(
+        gateway,
+        EnhancedCatalogAuthority(
+            fleet=reader,
+            workflows=workflows,
+            agents=agents,
+        ),
+        authority_scope=lambda: _use_process_session(session),
+    )
+    deferred_fleet.install(reader)
+    return reader
+
+
 async def compose_catalog_authorities(
     *,
     gateway: Any,
@@ -107,60 +167,34 @@ async def compose_catalog_authorities(
 ) -> FleetCatalogReader:
     """Install and prove every catalog authority before service readiness.
 
-    The process engine supplies non-owning, session-routed generated-client
-    views. The initial multiplexer refresh is mandatory: an unavailable or
+    The initial multiplexer refresh is mandatory: an unavailable or
     inconsistent EG/AU authority aborts startup and no static declaration is
     ever consulted.
     """
 
     bind_graph = bind_graph or _process_graph_binder(session)
-    context = _read_context(session)
-    # The tenant's data graph is the verified session's graph (AU's tenant
-    # graph naming), never the bare tenant id.
     tenant_graph = str(session.graph)
-    compute = engine.graph_compute
-    tenant_client = compute.for_graph(tenant_graph).async_client
-    commons_client = compute.for_graph("__commons__").async_client
-    port = GeneratedFleetCatalogPort(
-        tenant_client=tenant_client,
-        commons_client=commons_client,
-        context=context,
-        tenant_graph=tenant_graph,
-        bind_graph=bind_graph,
-    )
-    reader = FleetCatalogReader(port, snapshot_ttl_s=_catalog_snapshot_ttl_s())
-    # ARBORA-FLEET-R073.2: tool rows come from the engine once its search filters exist.
-    multiplexer.bind_tool_rows(
-        tool_row_reader(
-            port,
-            tenant_id=context.tenant_id,
-            scope=lambda: _use_process_session(session),
-        )
-    )
     with bind_graph(tenant_graph):
         await verify_semantic_content(
-            client=tenant_client,
-            tenant_id=context.tenant_id,
+            client=engine.graph_compute.for_graph(tenant_graph).async_client,
+            tenant_id=_read_context(session).tenant_id,
             graph=tenant_graph,
             connectors=required_content_connectors(),
         )
-    workflows, agents = catalog_ports_factory(engine, session)
-    if not deferred_fleet.installed:
-        # A retried warm-up keeps the reader its first attempt installed.
-        deferred_fleet.install(reader)
-    configure_enhanced_catalog(
-        gateway,
-        EnhancedCatalogAuthority(
-            fleet=reader,
-            workflows=workflows,
-            agents=agents,
-        ),
-        authority_scope=lambda: _use_process_session(session),
+    reader = install_catalog_authorities(
+        gateway=gateway,
+        engine=engine,
+        session=session,
+        deferred_fleet=deferred_fleet,
+        multiplexer=multiplexer,
+        catalog_ports_factory=catalog_ports_factory,
+        bind_graph=bind_graph,
     )
-    await multiplexer.refresh_engine_catalog()
+    async with in_turn(multiplexer.fleet.catalog_turn):
+        await multiplexer.refresh_engine_catalog()
     gateway.catalog_generation.set(reader.generation_status)
     gateway.catalog_state.set(lambda: multiplexer.catalog_state)
     return reader
 
 
-__all__ = ["compose_catalog_authorities"]
+__all__ = ["compose_catalog_authorities", "install_catalog_authorities"]

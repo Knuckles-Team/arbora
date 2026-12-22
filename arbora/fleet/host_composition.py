@@ -68,25 +68,17 @@ def compose_definition_admission(
     session: Any,
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
 ) -> DefinitionAdmission:
-    """The definition admission over the tenant client: engine port and receipt sink.
+    """The definition admission over the tenant client: the engine port.
 
     ``feature_schema`` is the boot-time pin seam: the served invocation's
     ``decision_feature_schema``, which reads the verified task-plan pins. Unbound,
     the lookup refuses closed (no verified pin) and admission refuses ``UNAVAILABLE``.
     """
-    from arbora.semantic_provisioning import bind_session_graph
-
     graph = str(session.graph)
     client = engine.graph_compute.for_graph(graph).async_client
 
-    async def write(ntriples: str, tenant: str) -> None:
-        from medulla.generated.graph import send_add_triples
-
-        with bind_session_graph(graph):
-            await send_add_triples(client, {"ntriples": ntriples}, graph)
-
     port = EngineAdmission(_engine_send(client, graph), _pin_lookup(feature_schema))
-    return DefinitionAdmission(port, write)
+    return DefinitionAdmission(port)
 
 
 async def declare_host_data_prep(engine: Any, session: Any) -> list[str]:

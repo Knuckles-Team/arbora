@@ -302,7 +302,7 @@ async def test_composition_binds_verified_reader_without_starting_probe() -> Non
     from arbora.fleet.catalog_composition import compose_multiplexer_ops
 
     class Reader:
-        async def read(self):
+        async def read(self, *, fresh: bool = False):
             return SimpleNamespace(servers=())
 
     class Mux:
