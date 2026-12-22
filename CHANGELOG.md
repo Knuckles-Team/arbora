@@ -27,6 +27,9 @@
 - A repeated A2A message whose first try stopped after its delegation was recorded is admitted under that delegation, if it still fits the caller. It failed as "Invalid params" before.
 - One caller may start 1,000 new agent runs per day over A2A. `A2A_RUNS_PER_PERSON_PER_DAY` and `A2A_RUNS_PER_SERVICE_PER_DAY` change it; a run over it answers 429 with the time to wait.
 - The log line of a refused A2A message names the kind of the error and the fields, never the text of the message.
+- Operations that take nested parameters work over every door. Schedule timings, preference and memory values, chat messages and server configurations were refused or failed before they reached the engine.
+- A schedule timing needs every field of its form, and a refusal names the field that is missing or wrong.
+- The check that a server configuration holds secrets only as references also covers lists.
 
 ## [0.1.12] - 2026-12-10
 
