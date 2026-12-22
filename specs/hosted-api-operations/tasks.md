@@ -694,6 +694,6 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Limits: `question` at most 2,000 characters; the whole operation stops at 15 steps and 20 minutes wall clock and then answers `ONBOARD_STEP_FAILED`; target on a fresh deployment: <= 10 minutes wall clock, <= 15 steps, 0 errors. A measurement on this platform replaces the starting defaults.
   - Observability: histogram `arbora_onboard_first_agent_seconds`, counter `arbora_onboard_step_total` (labels `step`, `outcome`), log line `onboard_step` (fields `step`, `op`, `ok`, `duration_ms`), trace event `onboard_receipt_written`.
   - Security: scope `ops:admin` and the console step-up of the plan flow apply; the tenant graph is created under the caller's own tenant; connector credentials are never in the receipt.
-  - Out of scope: publishing the cold-start metric (`PIPE-PAGES-R107`), choosing the connector, catalog contents, model selection.
+  - Out of scope: publishing the cold-start metric (`PIPE-PAGES-R127`), choosing the connector, catalog contents, model selection.
   - Docs: `docs/interfaces.md` (a section "First agent"), `docs/get-started.md` (the one-call quickstart).
   - Accept: `uv run pytest tests/api/test_onboard_first_agent_served.py`.

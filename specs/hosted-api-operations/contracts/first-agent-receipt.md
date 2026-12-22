@@ -1,7 +1,7 @@
 # Seam: first-agent receipt and the cold-start metric
 
 Provider: arbora ARBORA-OPS-R898.9
-Consumer: pipelines PIPE-PAGES-R107
+Consumer: pipelines PIPE-PAGES-R127
 
 The served operation `onboard.first_agent` returns a receipt. The cold-start evaluation of the pipelines pages reads that receipt and publishes the metric. Arbora owns the receipt shape and the operation; the pages repository owns the weekly run, the metric file and the regression rule.
 
@@ -21,4 +21,4 @@ Answer of `onboard.first_agent`: `{run_id, wall_clock_ms, step_count, error_coun
 ## Test vectors
 
 - Provider: `tests/api/test_onboard_first_agent_served.py::test_first_agent_receipt_on_a_fresh_stack` (new).
-- Consumer: the acceptance of `PIPE-PAGES-R107` in the pipelines repository.
+- Consumer: the acceptance of `PIPE-PAGES-R127` in the pipelines repository.
