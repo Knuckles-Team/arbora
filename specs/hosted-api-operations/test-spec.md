@@ -1276,7 +1276,7 @@ Each row and the test that proves it, as its Verification cell states.
 - `ARBORA-OPS-R027`: `tests/api/test_authority_parity.py::test_authority_matrix_row_matches_expected_outcome`.
 - `ARBORA-OPS-R028`: `tests/api/test_registry_scopes.py::test_each_scope_triple_matches_its_declared_class`.
 - `ARBORA-OPS-R029`: `tests/api/test_resident_tool_surface.py::test_resident_tool_set_is_exactly_six_verbs_plus_four_fleet_tools`.
-- `ARBORA-OPS-R030`: `tests/docs/test_mcp_server_doc_accuracy.py::test_doc_states_resident_tool_total_matches_live_registry`.
+- `ARBORA-OPS-R030`: `tests/docs/test_mcp_server_doc_accuracy.py::test_doc_states_resident_tool_total_matches_live_registry`, `tests/test_docs_surface.py::test_documentation_build_stands_alone`, `tests/test_docs_surface.py::test_pages_calls_the_shared_workflow_with_its_one_input`.
 - `ARBORA-OPS-R031.1`: `FLEET_OPERATIONS`, `tests/api/test_fleet_tool_parity_inventory.py::test_published_mapping_matches_live_fleet_operations_registry`.
 - `ARBORA-OPS-R032.1`: `tests/architecture/test_identity_ports_boundary.py::test_serving_modules_depend_only_on_identity_ports`.
 - `ARBORA-OPS-R032.2.1`: `tests/identity/test_identity_composition.py::test_builds_runtime_once_and_returns_ports`.

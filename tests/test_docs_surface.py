@@ -1,9 +1,11 @@
-"""Public Arbora documentation and shared-theme contracts."""
+"""Public Arbora documentation and Pages contracts."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).parents[1]
 
@@ -47,7 +49,8 @@ def test_architecture_names_each_supported_ecosystem_entrypoint() -> None:
     assert "Meristem holds no adapters or router" in architecture
 
 
-def test_pages_uses_the_sanctioned_shared_brand_reference() -> None:
+@pytest.mark.spec("ARBORA-OPS-R030")
+def test_pages_calls_the_shared_workflow_with_its_one_input() -> None:
     pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
 
     # Knuckles-Team/pipelines is the one sanctioned exception to this repo's
@@ -57,4 +60,18 @@ def test_pages_uses_the_sanctioned_shared_brand_reference() -> None:
         r"Knuckles-Team/pipelines/\.github/workflows/pages_pipeline\.yml@main\b",
         pages,
     )
-    assert "shared_theme_enabled: true" in pages
+    # The shared workflow declares one input and refuses any other.
+    assert pages.split("    with:\n", 1)[1].split() == ["content_source:", "docs"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R030")
+def test_documentation_build_stands_alone() -> None:
+    mkdocs = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+
+    # The build reads nothing that is checked out from another repository.
+    assert "\ntheme:\n  name: material\n" in mkdocs
+    assert "\nstrict: true\n" in mkdocs
+    assert "INHERIT:" not in mkdocs
+    assert ".pipeline-theme" not in mkdocs
+    # The front site renders the pages and loads no project stylesheet.
+    assert not list((ROOT / "docs").rglob("*.css"))
