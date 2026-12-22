@@ -1325,6 +1325,10 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 
 ## Row test entries
 
+- `ARBORA-OPS-R036.1`: `tests/api/test_audit_names_the_caller.py::test_the_entry_is_the_process_s_and_names_the_person_the_client_and_the_run` observes the writer and the names, `tests/api/test_audit_names_the_caller.py::test_two_people_with_one_request_id_have_two_entries` observes two entries, and `tests/test_real_boot_everyday_person.py::test_an_everyday_person_changes_things_and_the_entry_names_them` observes the entry in a real engine.
+- `ARBORA-OPS-R036.2`: `tests/mcp_server/test_process_send.py::test_a_question_inside_a_persons_call_is_asked_as_the_process` observes the asker and the authority after the answer, and `tests/mcp_server/test_process_send.py::test_only_the_listed_methods_go_out_as_the_process` observes the refused method.
+- `ARBORA-OPS-R036.3`: `tests/api/test_audit_names_the_caller.py::test_ending_a_session_answers_and_leaves_its_entry` observes the second entry, and `tests/identity/test_session_inbox_served.py::test_authorized_delivery_and_zero_enqueue_on_refusal` observes that a refused message is not stored.
+
 Each row and the test that proves it, as its Verification cell states.
 
 - `ARBORA-OPS-R002`: `tests/a2a/test_authority.py::test_router_routes_to_the_named_or_the_default_agent`.

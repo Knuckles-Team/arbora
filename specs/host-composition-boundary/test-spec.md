@@ -297,7 +297,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R008.1000` | `arbora/mcp_server/server.py::mcp_server` | Exists |
 | `ARBORA-HOST-R008.1000` | `arbora/host_bindings.py::bind_messaging_ports` | Exists |
 | `ARBORA-HOST-R008.1000` | `tests/test_host_bindings.py::test_bind_messaging_ports_starts_no_agent_from_a_channel` | Exists |
-| `ARBORA-HOST-R008.1001` | `arbora/host_bindings.py::SendDecision` | Planned, not yet written |
+| `ARBORA-HOST-R008.1001` | `arbora/host_bindings.py::SendDecision` | Exists |
 | `ARBORA-HOST-R008.1001` | `tests/test_host_bindings.py::test_send_gate_admits_only_a_session_with_a_send_scope` | Exists |
 | `ARBORA-HOST-R008.1002` | `arbora/unique_records.py::create_record` | Exists |
 | `ARBORA-HOST-R008.1002` | `tests/test_host_bindings.py::test_outbound_mirror_records_one_node_per_message` | Exists |
