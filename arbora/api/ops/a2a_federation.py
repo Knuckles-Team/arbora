@@ -8,15 +8,15 @@ Every engine call is made as the verified caller, so the engine enforces who may
 and publish the topic stream. ``topic_scope`` names the prefixes this forward may
 touch; it can only narrow, because the forward scope is its intersection with the
 peer's registered scope and a peer registered wider is refused
-``FEDERATION_SCOPE_WIDER``. The write replays under the engine ``StreamPublish`` key,
-one key per reply, derived from the request's idempotency key.
+``FEDERATION_SCOPE_WIDER``. A run on the peer is an external effect, so the effect
+journal owns the replay: a second call with the same idempotency key forwards nothing.
+A lost answer is ``INDETERMINATE`` with the message id: the peer may have run it.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Any
 
 from pydantic import Field
@@ -32,12 +32,6 @@ from arbora.core.claims import claim_values
 from arbora.security.anonymous import client_scope
 
 WRITE_SCOPE = "bus:write"
-#: Writes replay under the engine method that holds the record.
-NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
-    {
-        "a2a.federation.forward": "medulla:StreamPublish",
-    }
-)
 
 
 class FederationForwardParams(_common.Params):
@@ -69,6 +63,13 @@ def _engine_send(context: Any) -> Any:
     return send
 
 
+def _refused(context: Any, refusal: FederationRefused) -> OperationRefused:
+    details = dict(refusal.details)
+    if refusal.code == "INDETERMINATE":
+        details["audit_ref"] = getattr(context, "audit_ref", "")
+    return OperationRefused(refusal.code, details)
+
+
 async def handle_federation_forward(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -94,7 +95,7 @@ async def handle_federation_forward(
             idempotency_key=context.idempotency_key,
         )
     except FederationRefused as refusal:
-        raise OperationRefused(refusal.code) from None
+        raise _refused(context, refusal) from None
     return {"value": value}
 
 
@@ -115,7 +116,6 @@ def operations() -> tuple[OpSpec, ...]:
 specs = operations
 
 __all__ = [
-    "NATIVE_IDEMPOTENCY",
     "handle_federation_forward",
     "operations",
     "specs",

@@ -117,8 +117,13 @@ def test_only_the_asked_operation_sees_the_client(
     assert with_own_client(op_id, caller(client="page"), nested=nested).client == client
 
 
-def now_ms() -> int:
-    return int(time.time() * 1000)
+#: A second factor entered just now; the test fills in the time when it runs.
+NOW = -1
+
+
+def _entered(facts: dict[str, Any]) -> dict[str, Any]:
+    now = int(time.time() * 1000)
+    return {name: now if value == NOW else value for name, value in facts.items()}
 
 
 @pytest.mark.parametrize(
@@ -127,10 +132,10 @@ def now_ms() -> int:
         (["page"], {"client": "page"}, True),
         (["page"], {"client": "agent-app"}, False),
         (["page"], {}, False),
-        (["page"], {"mfa_at_ms": now_ms()}, True),
+        (["page"], {"mfa_at_ms": NOW}, True),
         ([], {"client": "page"}, False),
         ([], {"mfa_at_ms": 1}, False),
-        ([], {"mfa_at_ms": now_ms()}, True),
+        ([], {"mfa_at_ms": NOW}, True),
     ],
 )
 def test_a_change_of_what_is_trusted_is_a_persons_own_act(
@@ -141,7 +146,7 @@ def test_a_change_of_what_is_trusted_is_a_persons_own_act(
 ) -> None:
     services, runtime, *_ = setup_services(operation(id=TOGGLE))
     monkeypatch.setattr(services.config, "auth_approval_clients", clients)
-    answer = run(services, supplied=caller(**facts), op_id=TOGGLE)
+    answer = run(services, supplied=caller(**_entered(facts)), op_id=TOGGLE)
     if allowed:
         assert not (isinstance(answer, OpError) and answer.code == "POLICY_DENIED")
         return

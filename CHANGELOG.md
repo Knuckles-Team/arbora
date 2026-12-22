@@ -8,13 +8,14 @@
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
-- For arbora's own operations an approver reads the values that matter, for example which person joins which group. A change of an approval rule shows the present rule beside the new one.
+- For arbora's own operations an approver reads the values that matter, for example which person joins which group.
 - An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.
-- One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied. A destructive tool needs a rule for the tool or for `fleet.call`, unless the operation itself is destructive.
+- One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied.
 - `AUTH_APPROVAL_CLIENTS` names the clients through which a person approves, for example the client of the web interface. A person may then approve what an agent or a run asked for under their login. What they asked for on the same page still needs a fresh second factor.
 - A refusal of an operation that waits for approval names the approval item, who can approve it, where, and why it waits.
 - The sign-in answer says when an installation has no administrator yet.
 - The start names each role that the process identity needs for approvals and lacks, and says when nobody can approve yet.
+- `agents.tasks.list` and `agents.tasks.get` name the run of a task in `run_id`, for the `runs.*` reads. It is set before the run starts; `state` says whether the task runs.
 
 ### Changed
 
@@ -23,6 +24,7 @@
 - Approvals that were asked for or given before the upgrade do not count. Ask for them again.
 - An approval step of a process run is an item of the approval inbox. `approvals.list` and `approvals.decide` replace `process.approvals.list`, `process.approval.decide` and the `grant_approval` action of `graph_governance`.
 - A person's own confirmation on the console counts as an approval only while this person is the only one who can approve, and only within five minutes after a second factor.
+- A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
 - **Action needed: `fleet.call` can no longer hold a standing authorization.** Arbora does not start while `standing_authorizations.json` has a row whose `op` is `fleet.call`; the message is `standing_authorization_invalid` and names the file and the row. Remove that row before the upgrade. If such a row is added while arbora runs, every grant in the file is revoked until the row is removed. Such a grant covered every tool of every connector. An unattended caller that needs a connector tool needs an approved plan for each call.
 - **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.
   - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
@@ -42,6 +44,8 @@
 
 ### Fixed
 
+- `a2a.federation.forward` sends a message at most once to a peer that may have received it. After a time-out it was sent up to three times, and each time could start a run on the peer. A lost answer is now `INDETERMINATE` with the message id; only a send that never reached the peer is repeated. A second call with the same idempotency key forwards nothing. When the peer answered but the reply could not be written to the topic, the error says so.
+- An A2A task no longer has `null` fields, for example `artifacts` before the run has ended. The field is absent now. The A2A client of scion-sdk refused such a task and never read the reply. The metadata is unchanged, and the last page of a history or a list still says `null` for its cursor.
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
 - When an effect took place but its outcome could not be recorded, the `INDETERMINATE` error says so (`effect_applied`) and tells the caller not to repeat the request.
 - Records that arbora writes as its process identity are sent with the scope the engine asks for.
@@ -55,7 +59,6 @@
 - Operations that take nested parameters work over every door. Schedule timings, preference and memory values, chat messages and server configurations were refused or failed before they reached the engine.
 - A schedule timing needs every field of its form, and a refusal names the field that is missing or wrong.
 - A schedule of agent runs is refused, because nothing runs its queued tasks yet.
-- The agent files of a harness plugin call `agents.run` with the fields that it has. They named `profile` and `input`, which it refuses.
 - The check that a server configuration holds secrets only as references also covers lists.
 
 ### Security

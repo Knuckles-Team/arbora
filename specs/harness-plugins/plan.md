@@ -93,7 +93,7 @@ flowchart LR
 
 The skill set is the always-on declaration `arbora/core/always_on.toml` (`ARBORA-HARNESS-PLUGINS-R022`): four groups, `use`, `build`, `research` and `develop`, all on by default, each entry naming its owning repository and why it is always on. A configuration layer switches a group off or adds a skill (R022.2). The declared list `harness_plugins.skills` adds to it; its default is empty. The set costs at most 2,500 tokens of names and descriptions (R023). The developer reaches every other skill through `find` and the served skill resources. This keeps the harness context small.
 
-The agent set holds one definition per registered agent profile that the caller may run. Each definition delegates through `act` with `agents.run`. The bundle copies no MCP prompt. Each harness lists the served prompts of the door itself.
+The bundle holds no agent files: a registered agent runs through `act` with `agents.run`. The bundle copies no MCP prompt. Each harness lists the served prompts of the door itself.
 
 ### Per-harness adapters
 

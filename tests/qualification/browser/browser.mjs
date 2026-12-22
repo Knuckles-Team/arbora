@@ -262,7 +262,7 @@ async function assertReads(page, expected, identity) {
     await invoke(
       page,
       "runs.current_plan",
-      { run_id: task.metadata.arbora.runId },
+      { run_id: task.run_id },
       identity.csrf_token,
     ),
   );

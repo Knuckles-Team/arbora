@@ -39,12 +39,30 @@ def test_missing_secure_deployment_prerequisites_refuse(monkeypatch, origin):
             object(),
             graph="fixture-graph",
             tenant="fixture-tenant",
-            broker_claims=lambda: {},
+            broker=object(),
             request_dispatch=object(),
             browser=BrowserState(),
             keys=JwksCache(RuntimeConfig()),
             settings=RuntimeConfig(),
         )
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.10")
+def test_the_web_sign_in_takes_the_broker_of_the_host():
+    """The readiness reads the state of this one object, whoever signed in last."""
+    from arbora.mcp_server.server import _with_browser
+
+    given, broker = {}, object()
+    config = RuntimeConfig()
+    factory = _with_browser(
+        lambda *_args, **kw: given.update(kw),
+        BrowserState(),
+        JwksCache(config),
+        config,
+        broker,
+    )
+    factory(object(), object(), graph="fixture-graph", tenant="fixture-tenant")
+    assert given["broker"] is broker
 
 
 def test_supervisor_receives_exact_boundary(monkeypatch):

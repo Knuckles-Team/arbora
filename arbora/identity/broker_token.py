@@ -92,7 +92,7 @@ class BrokerToken:
             if self.retry_due:
                 try:
                     return self._fetch()
-                except (TokenRequestError, ValueError) as error:
+                except (TokenRequestError, ValueError, RuntimeError) as error:
                     self._pause(error)
             return self._valid_held()
 

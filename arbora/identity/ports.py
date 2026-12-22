@@ -158,7 +158,6 @@ class BrowserBoundaryFactory(Protocol):
         *,
         graph: str,
         tenant: str,
-        broker_claims: Callable[[], Mapping[str, Any]],
     ) -> Any: ...
 
 

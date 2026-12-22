@@ -182,11 +182,14 @@ def _with_browser(
     browser: BrowserState,
     keys: JwksCache,
     settings: RuntimeConfig,
+    broker: Any,
 ) -> BrowserBoundaryFactory | None:
-    """The browser boundary factory handed the host's browser state, keys and settings."""
+    """The boundary factory handed the host's browser state, keys, settings and broker."""
     if factory is None:
         return None
-    return partial(factory, browser=browser, keys=keys, settings=settings)
+    return partial(
+        factory, browser=browser, keys=keys, settings=settings, broker=broker
+    )
 
 
 def _served_invocation(
@@ -272,7 +275,11 @@ def _served_invocation(
         },
         fleet_effect=fleet.effect,
         browser_boundary_factory=_with_browser(
-            browser_boundary_factory, host.browser, host.caches.jwks, host.config
+            browser_boundary_factory,
+            host.browser,
+            host.caches.jwks,
+            host.config,
+            host.runs.identity_broker,
         ),
     )
     return invocation, session
