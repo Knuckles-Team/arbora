@@ -54,6 +54,11 @@ _GONE = (
     "{place}, or run arbora-identity setup --new-keys: then everybody signs in again and "
     "connectors fetch the new public key."
 )
+_HIDDEN = (
+    "The key {name} exists in {place}, but it can not be read, so arbora does not replace it. "
+    "Check the access to it. If somebody deleted it there, remove the entry with all its "
+    "versions and run the command again."
+)
 
 
 class OwnKeyUnavailable(IdentityUnavailable):
@@ -162,11 +167,28 @@ def _marker() -> Path:
     return data_dir() / "identity" / "keys-made.json"
 
 
-def _made_before(marker: Path) -> set[str]:
+def _noted(marker: Path) -> set[str]:
     try:
-        return {str(name) for name in json.loads(marker.read_text(encoding="ascii"))}
-    except (OSError, TypeError, ValueError):
+        text = marker.read_text(encoding="ascii")
+    except FileNotFoundError:
         return set()
+    return {str(name) for name in json.loads(text)}
+
+
+def _made_before(marker: Path) -> set[str]:
+    """The keys this installation made before; none only when nothing was noted yet.
+
+    Raises:
+        OwnKeyUnavailable: there is a note and it can not be read, so a missing key may
+            be a lost one.
+    """
+    try:
+        return _noted(marker)
+    except (OSError, TypeError, ValueError) as error:
+        raise OwnKeyUnavailable(
+            f"{marker} can not be read ({type(error).__name__}), so arbora can not tell "
+            "whether its keys were made before. Bring the file back or repair its rights."
+        ) from None
 
 
 def _new_key(path: str) -> str:
@@ -193,10 +215,7 @@ def make_own_keys(
     store, marker = store or own_key_store(), _marker()
     before, made = _made_before(marker), []
     for path in paths:
-        if again and not store.get(path):
-            store.set(path, _new_key(path))
-            made.append(path)
-        elif path not in before and _make(store, path):
+        if (again or path not in before) and _made(store, path, again):
             made.append(path)
         _required(store, path)
     if made or not before.issuperset(paths):
@@ -205,6 +224,29 @@ def make_own_keys(
         part.write_text(json.dumps(sorted(before.union(paths))), encoding="ascii")
         part.replace(marker)
     return [path.rsplit("/", 1)[-1] for path in made]
+
+
+def _is_empty(store: KeyStore, path: str) -> bool:
+    """Whether the place exists and holds nothing; a key that can not be read stays.
+
+    Raises:
+        OwnKeyUnavailable: something is there, and nobody can say what.
+    """
+    held = store.get(path)
+    if held is None:
+        name = path.rsplit("/", 1)[-1]
+        raise OwnKeyUnavailable(_HIDDEN.format(name=name, place=_place(store)))
+    return not held.strip()
+
+
+def _made(store: KeyStore, path: str, again: bool) -> bool:
+    """Whether this call made the key: at a free place, or ``again`` in an empty entry."""
+    if _make(store, path):
+        return True
+    if not again or not _is_empty(store, path):
+        return False
+    store.set(path, _new_key(path))
+    return True
 
 
 def _make(store: KeyStore, path: str) -> bool:

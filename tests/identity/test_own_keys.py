@@ -110,6 +110,21 @@ def test_a_lost_key_stops_and_only_the_operator_replaces_it(store: KeyFiles) -> 
     assert _active(store) == kept
 
 
+# spec: ARBORA-IDENTITY-R056
+@pytest.mark.spec("ARBORA-IDENTITY-R056")
+def test_a_key_that_can_not_be_read_is_not_replaced(
+    store: KeyFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_own_keys(store=store)
+    kept = _active(store)
+    # The vault answers nothing for a key that is not there and for a failed read.
+    with monkeypatch.context() as failing:
+        failing.setattr(store, "get", lambda _key: None)
+        with pytest.raises(OwnKeyUnavailable, match="does not replace it"):
+            make_own_keys(store=store, again=True)
+    assert _active(store) == kept
+
+
 # spec: ARBORA-IDENTITY-R013.9
 @pytest.mark.spec("ARBORA-IDENTITY-R013.9")
 def test_after_a_rotation_the_old_key_signs_nothing_and_ends(store: KeyFiles) -> None:

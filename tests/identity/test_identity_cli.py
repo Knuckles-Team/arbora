@@ -173,12 +173,31 @@ def test_transition_and_reset(
 
 # spec: ARBORA-IDENTITY-R013.9
 @pytest.mark.spec("ARBORA-IDENTITY-R013.9")
+def test_rotate_makes_the_first_key_and_never_replaces_a_lost_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker, key = tmp_path / "keys-made.json", tmp_path / "ring" / "issuer-signing-keys"
+    monkeypatch.setattr(own_keys, "_marker", lambda: marker)
+
+    def rotate() -> tuple[int, str]:
+        code, out, *_ = _run(tmp_path, capsys, ["rotate"], {}, Clock())
+        return code, json.dumps(out)
+
+    assert rotate()[0] == 0 and key.exists()
+    key.unlink()
+    code, said = rotate()
+    assert code == 2 and "setup --new-keys" in said
+    marker.write_text("damaged", encoding="ascii")
+    code, said = rotate()
+    assert code == 2 and "keys-made.json" in said
+    assert not key.exists()
+
+
+# spec: ARBORA-IDENTITY-R013.9
+@pytest.mark.spec("ARBORA-IDENTITY-R013.9")
 def test_rotate_replaces_the_key_that_the_issuer_reads(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    code, out, *_ = _run(tmp_path, capsys, ["rotate"], {})
-    assert code == 2 and "setup --new-keys" in json.dumps(out)
-
     monkeypatch.setattr(own_keys, "_marker", lambda: tmp_path / "keys-made.json")
     store, clock = KeyFiles(tmp_path / "ring"), Clock()
     own_keys.make_own_keys(store=store)

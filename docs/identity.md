@@ -37,6 +37,10 @@ The claimed administrator is an emergency account: it does not sign in through t
 
 The command checks arbora's two clients at the provider before it writes anything, and names what is missing. It may run again: it leaves alone what is as configured, and stops when a setting differs from the registered provider. `--accept-change` applies the difference.
 
+A role that the provider keeps at a single client counts only for the clients that people sign in with here (`WEBUI_OIDC_CLIENT_ID` or `ARBORA_SIGN_IN_CLIENTS`). To read the roles of another client, name the place, for example `ARBORA_ROLES_CLAIMS=/resource_access/<client>/roles`; whoever manages that client then decides who administers arbora. Roles that you keep at the client of the API need this setting too; without it an administrator signs in with the rights of an ordinary person.
+
+Run `arbora-identity rotate` once at a time. Two runs at the same moment can lose one of the two new keys.
+
 ## Harden a demo install
 
 1. Run `setup-config doctor` and confirm the stored mode, bind address, issuer, tenant, secret delivery and policy status.

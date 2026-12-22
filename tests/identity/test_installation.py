@@ -298,6 +298,9 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     "issuer",
     [
         "https://accounts.google.com",
+        "https://gitlab.com",
+        "https://www.linkedin.com/oauth",
+        "https://www.facebook.com",
         "https://login.microsoftonline.com/common/v2.0",
         "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
     ],
@@ -306,6 +309,9 @@ def test_a_provider_for_anybody_needs_a_required_claim(
     settings: pytest.MonkeyPatch, issuer: str
 ) -> None:
     with pytest.raises(SignInMisconfigured, match="ARBORA_REQUIRED_CLAIM"):
+        sign_in_checks.check_sign_in_settings(_config(issuer))
+    settings.setenv("ARBORA_REQUIRED_CLAIM", f"iss={issuer}")
+    with pytest.raises(SignInMisconfigured, match="every token"):
         sign_in_checks.check_sign_in_settings(_config(issuer))
     settings.setenv("ARBORA_REQUIRED_CLAIM", "groups=staff")
     sign_in_checks.check_sign_in_settings(_config(issuer))

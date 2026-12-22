@@ -21,13 +21,17 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: Issuers where anybody can make an account.
+#: Issuers where anybody can make an account. The list can not be complete, so the setup
+#: always says who may enter (``who_may_enter``).
 _ANYBODY = re.compile(
-    r"https://(accounts\.google\.com|appleid\.apple\.com"
+    r"https://(accounts\.google\.com|appleid\.apple\.com|gitlab\.com"
+    r"|www\.linkedin\.com(/oauth)?|(www|limited)\.facebook\.com"
     r"|(login\.microsoftonline\.com|sts\.windows\.net)"
     r"/(common|consumers|organizations|9188040d-6c67-4c5b-b112-36a304b66dad)(/.*)?)/?",
     re.IGNORECASE,
 )
+#: Claims that say nothing about the person.
+_SAME_FOR_ALL = frozenset({"iss", "aud", "azp"})
 
 
 class SignInMisconfigured(RuntimeError):
@@ -44,6 +48,14 @@ def _listed_issuers() -> set[str]:
 
     text = str(read_env("FASTMCP_SERVER_AUTH_JWT_ISSUER") or "")
     return {part.strip() for part in text.split(",") if part.strip()}
+
+
+def _refuse_claim_of_all(setting: str, required: tuple[str, str] | None) -> None:
+    if required and required[0] in _SAME_FOR_ALL:
+        raise SignInMisconfigured(
+            f"{setting} names {required[0]}, which every token of the provider has. "
+            "Name a group, a role or a claim that only your people have."
+        )
 
 
 def check_sign_in_settings(config: RuntimeConfig) -> None:
@@ -70,6 +82,7 @@ def check_sign_in_settings(config: RuntimeConfig) -> None:
         raise SignInMisconfigured(str(error)) from None
     except TenantRefused:
         raise SignInMisconfigured("ARBORA_TENANT_RULES can not be read") from None
+    _refuse_claim_of_all(REQUIRED_CLAIM, required)
     if signs_in_anybody(issuer) and required is None:
         raise SignInMisconfigured(
             f"{issuer} signs in anybody. Set {REQUIRED_CLAIM} to the group or claim that "

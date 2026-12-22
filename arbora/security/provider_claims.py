@@ -85,16 +85,30 @@ def _entries(value: Any) -> list[str]:
     return as_text_list(value)
 
 
+def _whole(value: Any) -> list[str]:
+    """One text as one value, whatever it contains; nothing for an empty one."""
+    return [str(value)] if value else []
+
+
 def _unique(values: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(values))
 
 
+def _at(claims: Any, place: Iterable[str]) -> Any:
+    """What stands at ``place``, ``None`` where the path ends early."""
+    for name in place:
+        claims = claims.get(name) if isinstance(claims, Mapping) else None
+    return claims
+
+
 def _client_roles(claims: Mapping[str, Any]) -> list[str]:
-    clients = claims.get(_CLIENT_ROLES)
-    if not isinstance(clients, Mapping):
-        return []
-    blocks = [block for block in clients.values() if isinstance(block, Mapping)]
-    return [role for block in blocks for role in _entries(block.get("roles"))]
+    """The roles at the clients that people sign in with here.
+
+    Whoever manages the roles of another client must not make an administrator of arbora;
+    such a client counts only where ``ARBORA_ROLES_CLAIMS`` points to it.
+    """
+    places = ((_CLIENT_ROLES, name, "roles") for name in sorted(sign_in_clients()))
+    return [role for place in places for role in _entries(_at(claims, place))]
 
 
 def provider_roles(claims: Mapping[str, Any]) -> tuple[str, ...]:
@@ -176,8 +190,8 @@ def rule_claims(claims: Mapping[str, Any]) -> dict[str, list[str]]:
     provider. A claim that states nothing is left out and takes its roles away.
     """
     facts = {
-        "iss": as_text_list(claims.get("iss")),
-        "tenant": as_text_list(tenant_for(claims)),
+        "iss": _whole(claims.get("iss")),
+        "tenant": _whole(tenant_for(claims)),
         "roles": list(provider_roles(claims)),
         "groups": list(provider_groups(claims)),
     }

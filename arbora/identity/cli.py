@@ -410,7 +410,9 @@ async def rotate(env: Environment, stolen: bool = False) -> dict[str, Any]:
     ``stolen`` also refuses what the old keys made before, and ends every sign-in.
     """
     from arbora.identity.own_keys import (
+        ISSUER_KEY_RING_PATH,
         RotationTooSoon,
+        make_own_keys,
         replace_stolen_keys,
         rotate_signing_key,
     )
@@ -418,6 +420,8 @@ async def rotate(env: Environment, stolen: bool = False) -> dict[str, Any]:
     if stolen:
         kid = replace_stolen_keys(env.keys())
         return {"kid": kid, "overlap_seconds": 0, "next": "restart arbora now"}
+    # An installation that never signed has no key yet; a lost one still stops here.
+    make_own_keys((ISSUER_KEY_RING_PATH,), store=env.keys())
     try:
         kid = rotate_signing_key(env.keys(), env.overlap_seconds, env.clock)
     except RotationTooSoon:
