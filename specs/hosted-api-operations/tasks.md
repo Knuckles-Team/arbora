@@ -910,3 +910,18 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: computing the proof and the sources (the engine) and the scenario of `ARBORA-ACCEPTANCE-R006.9`.
   - Accept: `uv run pytest tests/api/test_answer_explain.py -k test_explain_forwards_reference_and_row_and_returns_the_engine_body_unchanged`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9132 [US1] ARBORA-OPS-R999 `agents.plan_propose` turns a goal into a plan that a person can read before it runs. Size: M, 1 PR, 1 day.
+  - Files: new: `arbora/api/ops/plan_propose.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_plan_propose.py`.
+  - Types: `PlanProposeParams` (`goal: str`, `max_tasks: int`); answer `PlanProposal` (`plan: dict`, `plan_digest: str`), where `plan` validates as `PlanRunParams.plan`.
+  - Wire: operation `agents.plan_propose` (verb act, effect WRITE because it spends a model run, scope `kg:write` as `agents.run`). Wire change: yes (one operation).
+  - Refusal triggers: PLAN_PROPOSAL_INVALID: the agent returned no plan, or one the engine refuses; the detail carries the engine code such as `plan_cycle`; UNAVAILABLE: no model answers or the engine serves no `TaskPlan`; SCOPE_REQUIRED: the caller lacks the scope.
+  - Machine: n/a: the row holds no lifecycle; the agent run uses the run machine it already has
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: independent calls; idempotency: the idempotency key replays the first proposal; durability: the proposal lives with the agent run that made it.
+  - Limits: `goal` 1 to 4000 characters; `max_tasks` 1 to 16, default 8; the call has the deadline of `agents.run`.
+  - Observability: trace event `plan_proposed` with the task count and the digest, never the goal text.
+  - Security: scope `kg:write`; the agent run gets no fleet tool, so a proposal has no outside effect. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: running the plan (`agents.plan_run`) and showing it (`CITY-CONTROL-R007`).
+  - Accept: `uv run pytest tests/api/test_plan_propose.py`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
