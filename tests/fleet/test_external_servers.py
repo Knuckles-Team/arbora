@@ -38,6 +38,7 @@ from tests.fleet.external_support import (
     CALLER_TOKEN,
     SECRET,
     FakeEngine,
+    declare,
     mcp_app,
     redirect_app,
     serve,
@@ -55,6 +56,11 @@ def _reg(name: str = "ext", **fields: Any) -> ServerRegistration:
         "allowed_private_hosts": LOOPBACK,
     }
     return ServerRegistration.model_validate({**base, **fields})
+
+
+def _keyed(base: str) -> dict[str, Any]:
+    """The deployment's entry of a server that needs a key."""
+    return {"url": f"{base}/mcp", "headers": {"X-Key": "env://UP_KEY"}}
 
 
 def _config() -> RuntimeConfig:
@@ -309,6 +315,7 @@ async def test_external_server_gets_only_its_declared_credential_on_every_reques
     monkeypatch.setenv("ARBORA_SERVICE_TOKEN", CALLER_TOKEN)
     app = mcp_app(tool_server())
     with serve(app) as base:
+        declare({"ext": _keyed(base)})
         registry.register(
             _reg(
                 url=f"{base}/mcp",
@@ -375,6 +382,7 @@ async def test_redirect_never_carries_a_declared_credential_to_another_host(
     with serve(sink) as sink_base:
         hop = redirect_app(f"{sink_base}/mcp")
         with serve(hop) as hop_base:
+            declare({"ext": _keyed(hop_base)})
             registry.register(
                 _reg(
                     url=f"{hop_base}/mcp",

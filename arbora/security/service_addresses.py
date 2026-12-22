@@ -26,12 +26,12 @@ class LoginNotSent(RuntimeError):
         super().__init__(f"SERVICE_ADDRESS_UNDECLARED: {SETTING_HINT}")
 
 
-#: Whether the deployment names an address; ``None`` in a process without a registry.
+#: Whether the deployment names an address; ``None`` until the process binds its rule.
 _rule: Callable[[str], bool] | None = None
 
 
 def bind_address_rule(rule: Callable[[str], bool] | None) -> None:
-    """Set the rule of the process; the server registry binds it with its view."""
+    """Set the rule of the process, before it opens a connection to a fleet server."""
     global _rule
     _rule = rule
 
@@ -39,7 +39,7 @@ def bind_address_rule(rule: Callable[[str], bool] | None) -> None:
 def named_by_deployment(url: Any) -> bool:
     """Whether the deployment, and not an operation, names the address of ``url``.
 
-    A process without a server registry has no operation that could name one: its
-    addresses are the arguments of its launch.
+    A process without a rule names none, so a connection that opens before the rule is
+    there carries no credential.
     """
-    return _rule is None or _rule(str(url))
+    return _rule is not None and _rule(str(url))

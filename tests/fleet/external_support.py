@@ -121,3 +121,12 @@ def redirect_app(target: str) -> SpyApp:
             routes=[Route("/mcp", go, methods=["GET", "POST"]), Route("/{p:path}", ok)]
         )
     )
+
+
+def declare(servers: Mapping[str, Any]) -> None:
+    """Write the deployment's fleet file of this test."""
+    from arbora.core.settings import mcp_config_path
+
+    path = mcp_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"mcpServers": dict(servers)}), encoding="utf-8")

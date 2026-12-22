@@ -31,6 +31,7 @@ from arbora.security.own_process import (
     PROOF_LIFETIME_SECONDS,
     own_process,
 )
+from arbora.security.service_addresses import bind_address_rule
 from tests.identity._bearer_fixture import AUDIENCE, ISSUER, JWKS, JWKS_URI, mint
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R017.9")
@@ -150,6 +151,12 @@ DOORS: dict[str, Door] = {
     "boundary": _boundary_door,
     "mcp": _mcp_door,
 }
+
+
+@pytest.fixture(autouse=True)
+def _named_addresses() -> None:
+    """The deployment of these tests names each address it calls."""
+    bind_address_rule(lambda _url: True)
 
 
 @pytest.fixture

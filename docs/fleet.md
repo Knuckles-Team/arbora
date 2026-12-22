@@ -68,6 +68,16 @@ the scope `fleet:control`.
   host, port and path must be the same. A server at any other address is called without
   arbora's login. If it asks for one, the call fails with
   `SERVICE_ADDRESS_UNDECLARED`, and `fleet.servers` shows `service_credential: not_sent`.
+  arbora reads the file in its configuration directory (`ARBORA_CONFIG_DIR`). The
+  setting `MCP_CONFIG` does not count here. An address with a `${NAME}` part never
+  matches. An entry whose path is `/sse` directly under the host counts for every path
+  of that host.
+- **Secrets.** A header reference, an environment reference and a login provider are
+  taken only from the same file: the entry with the same address, or with the same
+  command and arguments, must hold them. Another registration is refused with
+  `REGISTRATION_INVALID`. A pending server is called without its header, so a server
+  that asks for the header even for its tool list cannot be approved in this version.
+  arbora's own client secret, the engine secret and arbora's signing keys are never sent.
 - **Rights.** The scope `fleet:control` equals administrator rights. A server that is
   registered with a command starts that command with the rights of arbora's own process.
   Give the scope only to administrators.

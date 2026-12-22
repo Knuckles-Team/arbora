@@ -34,7 +34,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
-from arbora.fleet.declared_addresses import declares
+from arbora.core.settings import RuntimeConfig
+from arbora.fleet.declared_addresses import (
+    REFERENCE_HINT,
+    declares,
+    undeclared_inputs,
+)
+from arbora.security.own_secrets import names_own_secret
 from arbora.security.service_addresses import bind_address_rule
 from arbora.unique_records import create_record
 
@@ -294,10 +300,10 @@ _installed: ServerRegistryView | None = None
 def install_registry_view(view: ServerRegistryView | None) -> None:
     """Install the process's registry view; ``None`` removes it.
 
-    The rule of ARBORA-FLEET-R101.21 comes with it: operations can now name addresses.
+    It sets the rule of ARBORA-FLEET-R101.21 too, for a process that bound none.
     """
     global _installed
-    bind_address_rule({True: declares, False: None}[view is not None])
+    bind_address_rule(declares)
     _installed = view
 
 
@@ -352,6 +358,7 @@ class ServerRegistry:
     ) -> ServerRegistration:
         """Create a registration, or revive a removed one; an existing one refuses."""
         self._check_name(registration.name)
+        _check_references(registration)
         existing = self._record(registration.name)
         fresh = registration.model_copy(update={"revision": 1, "desired": "enabled"})
         if existing is None:
@@ -382,6 +389,7 @@ class ServerRegistry:
             candidate = ServerRegistration.model_validate(merged)
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
+        _check_references(candidate)
         if candidate.endpoint_fields() != current.endpoint_fields() and (
             current.kind == "external"
         ):
@@ -536,6 +544,17 @@ class ServerRegistry:
                 "at": self._clock(),
             },
         )
+
+
+def _check_references(registration: ServerRegistration) -> None:
+    """Refuse a secret that the deployment does not give this server, or arbora's own."""
+    declaration = registration.child_config()
+    if undeclared_inputs(declaration):
+        raise RegistryRefused("REGISTRATION_INVALID", REFERENCE_HINT)
+    config = RuntimeConfig()
+    values = (registration.auth.secret_ref, *registration.env.values())
+    if any(names_own_secret(value, config) for value in values if value):
+        raise RegistryRefused("REGISTRATION_INVALID", "a secret of arbora itself")
 
 
 def _still_refused(

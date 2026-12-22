@@ -13,10 +13,11 @@ import pytest
 
 import arbora
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.declared_addresses import bind_launch_addresses
 from arbora.fleet.server_registry import ServerRegistration, install_registry_view
 from arbora.fleet.server_report import class_row
 from arbora.security import client_credentials as cc
-from arbora.security.service_addresses import LoginNotSent
+from arbora.security.service_addresses import LoginNotSent, bind_address_rule
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.21")
 
@@ -199,11 +200,45 @@ def test_the_server_row_says_why_no_credential_is_sent(
     assert "mcp_config.json" in class_row("own-claim", None)["service_credential_hint"]
 
 
-def test_a_process_without_a_registry_uses_the_addresses_of_its_launch(
+def test_a_process_without_a_rule_sends_no_credential(
     fleet_file: Path, credential: httpx.Auth
 ) -> None:
     install_registry_view(None)
+    bind_address_rule(None)
+    assert not _receives(credential, NAMED)
+    assert not _receives(credential, CHOSEN)
+
+
+def test_the_rule_of_the_start_holds_before_the_registry_is_there(
+    fleet_file: Path, credential: httpx.Auth, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The served process binds its rule before it builds anything that connects."""
+    from arbora.mcp_server import host_context, server
+
+    class Reached(Exception):
+        pass
+
+    def built() -> None:
+        assert _receives(credential, NAMED)
+        assert not _receives(credential, CHOSEN)
+        raise Reached
+
+    monkeypatch.setattr("sys.argv", ["arbora"])
+    monkeypatch.setattr(host_context, "build_host_context", built)
+    monkeypatch.setattr(
+        "arbora.core.environment_manifest.enforce_startup", lambda: None
+    )
+    with pytest.raises(Reached):
+        server.mcp_server()
+
+
+def test_a_one_shot_process_uses_the_addresses_of_its_launch(
+    fleet_file: Path, credential: httpx.Auth
+) -> None:
+    bind_launch_addresses(("", CHOSEN))
     assert _receives(credential, CHOSEN)
+    assert _receives(credential, NAMED)
+    assert not _receives(credential, "https://third.example.test/mcp")
 
 
 def test_no_code_sends_the_service_credential_past_the_check() -> None:
