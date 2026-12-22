@@ -23,7 +23,7 @@ The first administrator for a fresh `local` or `external` store uses `/auth/setu
 ## Harden a demo install
 
 1. Run `setup-config doctor` and confirm the stored mode, bind address, issuer, tenant, secret delivery and policy status.
-2. Claim the bootstrap administrator, choose an administrator-only registration policy, and enrol MFA. Administrators and approvers must have MFA. Keep recovery codes in the operator's secret store.
+2. Claim the bootstrap administrator, and choose an administrator-only registration policy. This version offers no enrolment of a second factor for arbora's own accounts. Demand one at the identity provider, and do not demand one in a group of arbora's own accounts: a member without a factor can not sign in.
 3. If email is unavailable, use administrator-issued one-time reset tokens and recovery codes. A reset token is shown once; a reset also revokes the user's sessions.
 4. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
 5. In local mode, prove a normal user and an administrator can sign in through the browser. Inspect `/auth/session` after each sign-in; a health request or a service-token call does not prove human login.

@@ -22,11 +22,10 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
-#: Route path to the engine ``mfa`` operation.
+#: Route path to the engine ``mfa`` operation. ``enroll`` and ``confirm`` have no route:
+#: nobody enrols a factor that arbora does not accept as a proof (ARBORA-IDENTITY-R006.3).
 TOTP_ROUTES: Mapping[str, str] = MappingProxyType(
     {
-        "/auth/mfa/totp/enroll": "enroll",
-        "/auth/mfa/totp/confirm": "confirm",
         "/auth/mfa/totp/verify": "verify",
         "/auth/mfa/totp/disable": "disable",
     }
