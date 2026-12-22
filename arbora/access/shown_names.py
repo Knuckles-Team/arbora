@@ -126,10 +126,15 @@ SHOWN_NAMES: Mapping[str, frozenset[str]] = MappingProxyType(
 
 #: Where a server is reached and what it starts.
 _SERVER = MappingProxyType({"config": _names("url transport command args")})
+#: The same for an operation whose arguments are the configuration themselves.
+_SERVER_ITSELF = MappingProxyType({"": _names("name url transport command args")})
 
-#: The parts an approver reads of an argument that holds free configuration.
+#: The parts an approver reads of an argument that holds free configuration. The empty name
+#: stands for the arguments as a whole.
 SHOWN_INSIDE: Mapping[str, Mapping[str, frozenset[str]]] = MappingProxyType(
     {
+        "fleet.server.register": _SERVER_ITSELF,
+        "fleet.server.update": _SERVER_ITSELF,
         "fleet.servers.register": _SERVER,
         "fleet.servers.update": _SERVER,
         "identity.providers.upsert": {

@@ -146,8 +146,9 @@ def _own_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
 
 def _configured_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     rows: dict[str, Any] = {}
+    given = {**params, "": params}  # the empty name: the arguments as a whole
     for name, parts in SHOWN_INSIDE.get(op_id, {}).items():
-        rows |= _configuration(name, params.get(name), parts)
+        rows |= _configuration(name, given.get(name), parts)
     return rows
 
 
@@ -157,10 +158,14 @@ def _configuration(name: str, value: Any, parts: Collection[str]) -> dict[str, A
     if read is None:
         return {}
     shown, hidden = read
-    rows = dict(_leaves({name: shown})) if shown else {}
-    return rows | {
-        path: NOT_SHOWN for path, _ in (_leaves({name: hidden}) if hidden else ())
-    }
+    return _rows(name, shown) | dict.fromkeys(_rows(name, hidden), NOT_SHOWN)
+
+
+def _rows(name: str, parts: Mapping[str, Any]) -> dict[str, Any]:
+    """One row for each value; without a name the parts are arguments themselves."""
+    if not parts:
+        return {}
+    return dict(_leaves({name: parts} if name else parts))
 
 
 def _root(path: str) -> str:

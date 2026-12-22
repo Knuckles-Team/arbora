@@ -296,6 +296,24 @@ def test_an_approver_reads_where_a_server_is_and_what_it_starts() -> None:
         assert shown["config.headers.X-One"] == "[NOT_SHOWN]"
 
 
+@pytest.mark.parametrize("op_id", ["fleet.server.register", "fleet.server.update"])
+def test_an_approver_reads_the_new_address_of_a_registered_server(op_id: str) -> None:
+    """A person's credential reference stays on the server and goes to the new address."""
+    shown = _shown(
+        op_id,
+        name="mail",
+        url=f"https://ann:{SECRET}@new.example/mcp?key={SECRET}",
+        args=["--api-key", SECRET],
+        env={"API_KEY": SECRET},
+        auth={"kind": "header", "secret_ref": "vault://mail/key"},
+    )
+    assert SECRET not in json.dumps(shown)
+    assert shown["name"] == "mail"
+    assert shown["url"] == "https://new.example/mcp [user part, query not shown]"
+    assert shown["env.API_KEY"] == "[NOT_SHOWN]"
+    assert shown["auth.secret_ref"] == "[NOT_SHOWN]"
+
+
 @pytest.mark.parametrize(
     ("word", "read"),
     [
