@@ -5,8 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from arbora.api.engine_refusals import grouped_refusals
+
 ENGINE_ERRORS: Mapping[str, tuple[int, bool]] = MappingProxyType(
-    {
+    grouped_refusals()
+    | {
         "PREVIEW_NOT_FOUND": (404, False),
         "PREVIEW_HAS_ERRORS": (409, False),
         "LISTING_NOT_FOUND": (404, False),

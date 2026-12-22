@@ -299,6 +299,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T735 [US1] ARBORA-OPS-R009.10 Every write operation names its replay owner. Deliver as written in requirements.md.
 - [ ] T813 [US1] ARBORA-OPS-R009.11 An engine refusal keeps the engine's code on every dispatch path. Deliver as written in requirements.md.
 - [x] T9230 [US1] ARBORA-OPS-R009.13 A refusal for now says so, and one that lasts says what to do. Evidence: `tests/test_served_operation_api.py::test_a_graph_that_is_still_opening_is_answered_as_try_again`.
+- [ ] T9233 [US1] ARBORA-OPS-R009.15 arbora knows every refusal code of the engine that it is locked to. Size: S, 1 PR
 - [x] T840 [US1] ARBORA-OPS-R009.12 A caller learns that the effect took place when its record failed. Evidence: `tests/api/test_invoke_governance.py::test_a_failed_record_says_whether_the_effect_took_place`.
 - [ ] T235 ARBORA-OPS-R024.6 Derivation status read. Deliver as written in requirements.md.
 - [x] T478 ARBORA-OPS-R024.7 Preferences are one versioned engine record per principal.
