@@ -587,6 +587,12 @@ _CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The peer received nothing: it is safe to send the request again, with a "
             "new idempotency key"
         ),
+        # The engine's own two answers about a graph (ARBORA-OPS-R009.13).
+        "PARTIAL_MATERIALIZATION": "The graph is still opening, try again",
+        "GRAPH_UNREADABLE": (
+            "The stored data of this graph can not be read: trying again does not help; "
+            "tell the operator, the engine's log names the graph"
+        ),
     }
 )
 _REPLY_NOT_STORED_MESSAGE = (
