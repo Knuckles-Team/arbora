@@ -13,10 +13,11 @@ Consumer: medulla MEDULLA-ORCH-VOCAB-R821.13
 
 - `REAUTH_REQUIRED`: the session has no second-factor sign-in younger than 300 s.
 - `REAUTH_NOT_HUMAN`: the caller is an agent, a service identity or a delegated token.
+- `GOVERNED_SOLE_APPROVER_WAIT`: a person lost the approver group less than 24 hours ago; the details carry `until_ms`.
 
 ## Authoritative types
 
-- `ARBORA-OPS-R918.12`: `ReauthEvidence` (frozen: `human: bool`, `delegated: bool`, `second_factor: bool`, `age_s: int`, `evidence_digest: str`); `build_evidence(session) -> ReauthEvidence`.
+- `ARBORA-OPS-R918.12`: `ReauthEvidence` (frozen: `human: bool`, `delegated: bool`, `second_factor: bool`, `age_s: int`, `action_id: str`, `preview_digest: str`, `evidence_digest: str`); `build_evidence(session, subject) -> ReauthEvidence`.
 
 ## Test vectors
 

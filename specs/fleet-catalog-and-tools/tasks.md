@@ -641,39 +641,39 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.
 - [ ] T9108 [US1] ARBORA-FLEET-R133 Restore the three wire invariants the pin cutover removed as tests on the 3.3.6 path. Size: S, 1 PR, 4 hours.
 - [ ] T9109 [US1] ARBORA-FLEET-R134 Remove the pin-lag markers for capabilities the pinned engine serves. Size: S, 1 PR, 4 hours.
-- [ ] T325 [US1] ARBORA-FLEET-R140.1 The three transports serve computer-use calls through one invoke pipeline. Size: S, 1 PR, 2 hours.
-- [ ] T326 [US1] ARBORA-FLEET-R140.2 The served annotation decides the effect class at the door. Size: S, 1 PR, 2 hours.
-- [ ] T327 [US1] ARBORA-FLEET-R140.3 Target-changing dispatch passes the approval gate before target contact. Size: S, 1 PR, 2 hours.
-- [ ] T328 [US1] ARBORA-FLEET-R140.4 Connector refusals pass through the door unchanged. Size: S, 1 PR, 1 hour.
-- [ ] T329 [US1] ARBORA-FLEET-R140.5 The fleet call handler is the one attachment point for the gate. Size: S, 1 PR, 1 hour.
-- [ ] T330 [US1] ARBORA-FLEET-R140.6 The observation path adds no gate and no preview. Size: S, 1 PR, 1 hour.
-- [ ] T331 [US1] ARBORA-FLEET-R140.7 The bound test enforces the served phase caps. Size: M, 1 PR, 4 hours.
+- [ ] T9121 [US1] ARBORA-FLEET-R140.1 The three transports serve computer-use calls through one invoke pipeline. Size: S, 1 PR, 2 hours.
+- [ ] T9122 [US1] ARBORA-FLEET-R140.2 The served annotation decides the effect class at the door. Size: S, 1 PR, 2 hours.
+- [ ] T9123 [US1] ARBORA-FLEET-R140.3 Target-changing dispatch passes the approval gate before target contact. Size: S, 1 PR, 2 hours.
+- [ ] T9124 [US1] ARBORA-FLEET-R140.4 Connector refusals pass through the door unchanged. Size: S, 1 PR, 1 hour.
+- [ ] T9125 [US1] ARBORA-FLEET-R140.5 The fleet call handler is the one attachment point for the gate. Size: S, 1 PR, 1 hour.
+- [ ] T9126 [US1] ARBORA-FLEET-R140.6 The observation path adds no gate and no preview. Size: S, 1 PR, 1 hour.
+- [ ] T9127 [US1] ARBORA-FLEET-R140.7 The bound test enforces the served phase caps. Size: M, 1 PR, 4 hours.
 - [ ] T9016 [US1] ARBORA-FLEET-R100.3 A use-case run that installs packs asks for one approval that covers each pack admission.
   - Files: new: `arbora/fleet/usecase_install.py`, new: `arbora/api/ops/governed.py`, new: `tests/fleet/test_usecase_install.py`.
   - Types: `propose_install(context, usecase_id: str, version: str, packs: list[PackRef]) -> InstallProposal` with `PackRef` (`pack_id: str`, `version: str`, `digest: str`) and `InstallProposal` (`parent_action_id: str`, `child_action_ids: list[str]`).
   - Wire: uses the three governed methods of the engine; params of `usecase.install`: `{usecase_id, version, covers: [{kind, bound_digest}]}`. Wire change: no.
-  - Refusal triggers: GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`)
+  - Refusal triggers: GOVERNED_PARAMS_INVALID: the packs and their work-item kinds need more than 64 entries, checked before anything is proposed (new entry in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`)
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: the engine serializes edges per action; idempotency: the propose is idempotent by `(tenant, kind, bound_digest)` so a retry finds the same actions; durability: the actions are engine records.
   - Limits: at most 64 covered children per parent; the parent pending TTL is the kind default of 604800 s.
   - Observability: trace event `usecase_install_proposed` with the parent id and the child count.
-  - Security: proposing needs scope `fleet:install`; approving needs a scope of the kind approver scopes; the actions are tenant-scoped and a foreign tenant reads them as absent.
+  - Security: proposing needs scope `governance:propose`; approving needs a scope of the kind approver scopes; the actions are tenant-scoped and a foreign tenant reads them as absent.
   - Out of scope: the machine and the cover rule (the engine), the admission itself (ARBORA-FLEET-R135.2) and any blanket approval.
   - Accept: `uv run pytest tests/fleet/test_usecase_install.py -k test_one_parent_approval_covers_each_pack_by_digest_and_not_a_pack_outside_the_list`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9017 [US1] ARBORA-FLEET-R135 Pack admission is a governed action (rollup) (rollup). Deliver through its children.
 - [ ] T9018 [US1] ARBORA-FLEET-R135.1 Arbora declares the kinds pack.admit and usecase.install.
   - Files: new: `arbora/governed/declare.py`, new: `arbora/governed/kinds/pack.admit.json`, new: `arbora/governed/kinds/usecase.install.json`, new: `tests/fleet/test_pack_admission_governed.py`.
-  - Types: `ensure_kinds(context) -> list[str]` returning the kinds it proposed; declaration JSON keys are the fields of `GovernedActionKindDecl` (`kind`, `owner`, `effect_class`, `approver_rule`, `approver_scopes`, `pending_ttl_s`, `execute_deadline_s`, `revocable`, `self_approval`, `by_reference`).
+  - Types: `ensure_kinds(context) -> list[str]` returning the kinds it proposed; declaration JSON keys are the fields of `GovernedActionKindDecl` (`kind`, `owner`, `effect_class`, `approver_rule`, `approver_scopes`, `by_reference`, `self_approval`, `scope`, `pending_ttl_s`, `execute_deadline_s`, `revocable`, `params_schema`, `preview`, `executor`, `secret_bearing`); the engine gives `revision`.
   - Wire: declaration params of the engine declaration kind; Wire change: no.
   - Refusal triggers: GOVERNED_KIND_UNKNOWN: the kind is not declared for the tenant (declared in `arbora/api/engine_errors.py`); TRANSITION_REFUSED: the engine refused an edge that is not legal in the action state (declared in `arbora/api/engine_errors.py`)
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: the declarations are engine records; the two JSON files are packaged data. Migration: none; a tenant without the declaration gets it at the next start.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: two starts may both propose and the engine idempotency by bound digest returns one action; idempotency: an unchanged declaration is skipped; durability: engine records.
-  - Limits: 2 kinds; `approver_scopes` 1 entry each; TTL values inside the engine ranges (pending 60 to 2592000 s, execute 5 to 3600 s).
+  - Limits: 2 kinds of this row, at most 32 declaration files; `approver_scopes` 1 entry each; TTL values inside the engine ranges (pending 60 to 2592000 s, execute 5 to 3600 s).
   - Observability: trace event `governed_kind_declared` with the kind and the declaration digest.
   - Security: the declaration proposal runs as the arbora service identity; weakening a declaration needs the approval of the one it replaces (engine rule); declarations are tenant-scoped.
   - Out of scope: the declaration machine (the engine) and the admission flow (ARBORA-FLEET-R135.2).
@@ -682,7 +682,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9019 [US1] ARBORA-FLEET-R135.2 A pack is admitted only through an approved pack.admit action.
   - Files: new: `arbora/fleet/pack_admission.py`, `arbora/api/ops/fleet.py`, new: `arbora/governed/declare.py`, new: `tests/fleet/test_pack_admission_governed.py`.
   - Types: `admit_pack(context, pack: PackRef, parent_action_id: str | None) -> AdmissionResult` with `AdmissionResult` (`action_id: str`, `state: str`, `imported: bool`).
-  - Wire: operation `fleet.pack.admit` params `{pack_id, version, digest, parent_action_id?}`; answer `{action_id, state, imported}`. Wire change: yes (the old admit params map to these; no alias is kept).
+  - Wire: operation `fleet.pack.admit` params `{pack_id, version, digest, parent_action_id?}`; answer `{action_id, state, imported}`. Wire change: yes (one operation).
   - Refusal triggers: GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`)
   - Machine: the machine is the engine one: states proposed, previewed, approved, denied, withdrawn, expired, executing, applied, failed, revoked; arbora applies only `begin`, `finish_ok` and `finish_err` as the executor.
   - Storage: no arbora store; the action is the record. Migration: a pack admitted before the cutover is read as `Applied` with evidence `migration` by the engine pass of `MEDULLA-UNIFIED-DATA-PLANE-R766.2`.
@@ -690,16 +690,23 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Semantics: concurrency: `begin` succeeds once under concurrency (engine compare-and-set); idempotency: propose is idempotent by `(tenant, kind, bound_digest)`; durability: every edge is an engine audit event.
   - Limits: manifest at most 256 kinds and 4096 tools; `begin` to `finish` within the 60 s execute deadline.
   - Observability: counter `arbora_pack_admissions_total{state}` and trace events `pack_admit_proposed`, `pack_admit_begun`, `pack_admit_finished`.
-  - Security: proposing needs `fleet:install`, approval needs `fleet:pack-approve` held by a distinct principal, `begin` runs as the arbora process identity; tenant-scoped.
+  - Security: proposing needs `governance:propose`, approval needs `fleet:pack-approve` held by a distinct principal, `begin` runs as the arbora process identity; tenant-scoped.
   - Out of scope: the machine and guards (the engine), manifest registration of kinds (R945.5) and pack verification of signatures (existing admission checks stay).
   - Accept: `uv run pytest tests/fleet/test_pack_admission_governed.py -k test_a_pack_imports_only_after_a_distinct_approver_and_only_once_for_the_reviewed_digest`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9020 [US1] ARBORA-FLEET-R136 Tenant provisioning is a governed action (rollup) (rollup). Deliver through its children.
 - [ ] T9021 [US1] ARBORA-FLEET-R136.1 The tenant.provision action is the first approval and covers the first registrations.
+  - Files: new: `arbora/governed/tenant_provision.py`, new: `tests/fleet/test_tenant_provision_governed.py`.
+- [ ] T9111 [US1] ARBORA-FLEET-R137.1 Onboarding brings the agent facts in with the pack and checks their digest.
+- [ ] T9112 [US1] ARBORA-FLEET-R137.2 One graph question answers who can use a tool and who acts.
+- [ ] T9113 [US1] ARBORA-FLEET-R137.3 The fleet census states the agent coverage of each connector.
+- [ ] T9114 [US1] ARBORA-FLEET-R137.4 Discovery names the agents and the acting agent of a fleet tool.
+- [ ] T9115 [US1] ARBORA-FLEET-R137.5 Agent facts that contradict the served effect are refused.
+- [ ] T9116 [US1] ARBORA-FLEET-R137.6 Agent coverage is wired and proven over MCP.
   - Files: new: `arbora/governed/tenant_provision.py`, new: `arbora/governed/kinds/tenant.provision.json`, new: `tests/fleet/test_tenant_provision_governed.py`.
   - Types: `propose_tenant(context, tenant: str, packs: list[PackRef]) -> InstallProposal`.
   - Wire: operation `tenant.provision` params `{tenant, packs}`; the engine governed methods. Wire change: yes (new operation).
-  - Refusal triggers: GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`); GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`)
+  - Refusal triggers: GOVERNED_PARAMS_INVALID: more than 64 entries (new entry in `arbora/api/engine_errors.py`); TENANT_SCOPE_REQUIRED: the operator has no admin scope over tenants (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`); GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`)
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
@@ -710,3 +717,22 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Out of scope: the self approval rule (the engine, `MEDULLA-ORCH-VOCAB-R821.13`) and the provisioning steps themselves.
   - Accept: `uv run pytest tests/fleet/test_tenant_provision_governed.py -k test_one_operator_approval_covers_the_twelve_kinds_and_the_default_packs`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9128 [US1] ARBORA-FLEET-R140.8 write the evidence entries at the door; bind `tests/fleet/test_computer_use_sessions.py::test_each_event_has_one_entry_without_content_and_a_lost_store_stops_the_session` (planned).
+- [ ] T9129 [US1] ARBORA-FLEET-R140.9 serve the session list and stop; bind `tests/fleet/test_computer_use_sessions.py::test_an_operator_lists_and_stops_sessions_of_the_own_tenant_only` (planned).
+- [ ] T9130 [US1] ARBORA-FLEET-R140.10 choose the screen provider from the host record; bind `tests/fleet/test_computer_use_sessions.py::test_the_host_record_decides_one_provider_for_the_whole_session` (planned).
+- [ ] T9210 [US1] ARBORA-FLEET-R150.1 A write capability names the concept it changes
+- [ ] T9211 [US1] ARBORA-FLEET-R150.2 The door refuses a write to a system that is not the target
+- [ ] T9212 [US1] ARBORA-FLEET-R150.3 A declared mirror may receive a copy and nothing else
+- [ ] T9213 [US1] ARBORA-FLEET-R150.4 An operator reviews the precedence in one place
+- [ ] T9214 [US1] ARBORA-FLEET-R150.5 An answer names its system of record and any fallback
+- [ ] T9215 [US1] ARBORA-FLEET-R150.6 The precedence is proven through the served door
+- [ ] T9208 [US3] ARBORA-FLEET-R160 Prove the rollup through its child rows. Size: S, 1 PR, 1 hour.
+- [ ] T9200 [US3] ARBORA-FLEET-R160.1 The world record names the owner, the policy and the rights. Size: M, 1 PR, 4 hours.
+- [ ] T9201 [US3] ARBORA-FLEET-R160.2 The edit log is one ordered engine stream. Size: M, 1 PR, 6 hours.
+- [ ] T9202 [US3] ARBORA-FLEET-R160.3 Snapshots and history keep the log short. Size: M, 1 PR, 6 hours.
+- [ ] T9203 [US3] ARBORA-FLEET-R160.4 One confirmed grant covers the edits of a session. Size: M, 1 PR, 6 hours.
+- [ ] T9204 [US3] ARBORA-FLEET-R160.5 A brush above 32 m has its own preview. Size: S, 1 PR, 3 hours.
+- [ ] T9205 [US3] ARBORA-FLEET-R160.6 Every change of a world has its own preview. Size: L, 2 PRs, 10 hours.
+- [ ] T9206 [US3] ARBORA-FLEET-R160.7 Wiring: the host binds one planet port and the registry lists eleven operations. Size: S, 1 PR, 2 hours.
+- [ ] T9207 [US3] ARBORA-FLEET-R160.8 Hot-path proof: a session on the real engine. Size: M, 1 PR, 4 hours.
+- [ ] T9209 [US3] ARBORA-FLEET-R161 The fleet serves the core projects of the ecosystem catalog. Size: S, 1 PR, 3 hours.

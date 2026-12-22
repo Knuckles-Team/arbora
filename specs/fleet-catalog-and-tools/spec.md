@@ -7,7 +7,7 @@ Part: arbora.fleet — Fleet Catalog and Tools
 **Owner:** arbora
 
 This specification defines architecture and acceptance; it does not establish deployment or completed acceptance.
-**Scope IDs:** ARBORA-FLEET-R001, ARBORA-FLEET-R002, ARBORA-FLEET-R003, ARBORA-FLEET-R004, ARBORA-FLEET-R005, ARBORA-FLEET-R006, ARBORA-FLEET-R007, ARBORA-FLEET-R008, ARBORA-FLEET-R009, ARBORA-FLEET-R010, ARBORA-FLEET-R011, ARBORA-FLEET-R012, ARBORA-FLEET-R013, ARBORA-FLEET-R014, ARBORA-FLEET-R015, ARBORA-FLEET-R016, ARBORA-FLEET-R017, ARBORA-FLEET-R018, ARBORA-FLEET-R019, ARBORA-FLEET-R020, ARBORA-FLEET-R021, ARBORA-FLEET-R022, ARBORA-FLEET-R051, ARBORA-FLEET-R023, ARBORA-FLEET-R024, ARBORA-FLEET-R025, ARBORA-FLEET-R029, ARBORA-FLEET-R026, ARBORA-FLEET-R027, ARBORA-FLEET-R028, ARBORA-FLEET-R030, ARBORA-FLEET-R031, ARBORA-FLEET-R032, ARBORA-FLEET-R033, ARBORA-FLEET-R034, ARBORA-FLEET-R035.
+**Scope IDs:** ARBORA-FLEET-R001, ARBORA-FLEET-R002, ARBORA-FLEET-R003, ARBORA-FLEET-R004, ARBORA-FLEET-R005, ARBORA-FLEET-R006, ARBORA-FLEET-R007, ARBORA-FLEET-R008, ARBORA-FLEET-R009, ARBORA-FLEET-R010, ARBORA-FLEET-R011, ARBORA-FLEET-R012, ARBORA-FLEET-R013, ARBORA-FLEET-R014, ARBORA-FLEET-R015, ARBORA-FLEET-R016, ARBORA-FLEET-R017, ARBORA-FLEET-R018, ARBORA-FLEET-R019, ARBORA-FLEET-R020, ARBORA-FLEET-R021, ARBORA-FLEET-R022, ARBORA-FLEET-R051, ARBORA-FLEET-R023, ARBORA-FLEET-R024, ARBORA-FLEET-R025, ARBORA-FLEET-R029, ARBORA-FLEET-R026, ARBORA-FLEET-R027, ARBORA-FLEET-R028, ARBORA-FLEET-R030, ARBORA-FLEET-R031, ARBORA-FLEET-R032, ARBORA-FLEET-R033, ARBORA-FLEET-R034, ARBORA-FLEET-R035, ARBORA-FLEET-R160, ARBORA-FLEET-R161.
 
 ## Outcome
 
@@ -170,11 +170,26 @@ An operator checks that every registered connector is multiplexed and serves too
 
 1. **Given** a registered connector with no admitted tools, **When** the operator asks for a strict status, **Then** the call refuses and names that connector.
 
+### User Story 3 - Share a planet that keeps its edits (Priority: P2)
+
+The owner of a world shares it for a session. The players dig and build, and everything is there on the next visit. The owner stays in control of every larger change.
+
+**Acceptance Scenarios**:
+
+1. **Given** a world without a grant, **When** its session server sends a batch, **Then** the call refuses `PLANET_GRANT_REQUIRED`.
+2. **Given** a confirmed grant, **When** the server sends batches for a session, **Then** each one is stored without a further preview and in one order.
+3. **Given** an open grant, **When** the owner resets the world or a player uses a 40 m brush, **Then** that action has its own preview.
+4. **Given** an open grant, **When** the owner ends it, **Then** the next batch refuses.
+
 ### Edge Cases
 
 - A pin above the pinned cap of 32 refuses with `LOAD_CAP_EXCEEDED`.
 - A pin whose scope was revoked stays stored, loads nothing and shows as suspended.
 - A connector registered under a different server key reports missing until the registry maps it.
+- Two session servers write to one world: the grant names one writer, and the engine refuses a stale sequence. Rows: `ARBORA-FLEET-R160.2`, `ARBORA-FLEET-R160.4`.
+- The engine lacks the ordered append: the planet operations refuse and no write runs without the order check. Rows: `ARBORA-FLEET-R160.7`.
+- The writer stops between copy and trim: readers see each entry once. Rows: `ARBORA-FLEET-R160.3`.
+- The write target changes between the preview and the run: the run refuses (`ARBORA-FLEET-R150.2`).
 
 ## Requirements
 
@@ -182,11 +197,21 @@ An operator checks that every registered connector is multiplexed and serves too
 - **FR-002**: Every registered connector is mounted and serves tools, and a served check names each one that does not. Rows: `ARBORA-FLEET-R060`.
 - **FR-003**: A caller loads and unloads the tools of one connector group. Rows: `ARBORA-FLEET-R061`.
 - **FR-004**: The fleet serves the city layout read from the engine world view, with no placement logic or second registry in arbora. Rows: `ARBORA-FLEET-R084`.
+- **FR-005**: Arbora states which agents can use each fleet tool, which one acts, and which connector has a tool with no agent. Rows: `ARBORA-FLEET-R137`, `ARBORA-FLEET-R137.1`, `ARBORA-FLEET-R137.2`, `ARBORA-FLEET-R137.3`, `ARBORA-FLEET-R137.4`, `ARBORA-FLEET-R137.5`.
+- **FR-006**: The door serves the list of core projects from the ecosystem catalog. Rows: `ARBORA-FLEET-R161`.
+- **FR-007**: The door keeps the edits, snapshots and rights of a shared planet, under one confirmed grant for edits and one preview for every other action. Rows: `ARBORA-FLEET-R160.1`, `ARBORA-FLEET-R160.2`, `ARBORA-FLEET-R160.3`, `ARBORA-FLEET-R160.4`, `ARBORA-FLEET-R160.5`, `ARBORA-FLEET-R160.6`, `ARBORA-FLEET-R160.7`.
+- **FR-008**: A connector write goes only to the system that the ontology names for its concept. Rows: `ARBORA-FLEET-R150`.
+- **FR-009**: A caller uses a screen through the one door: one provider per host, evidence without screen content, and a stop that any operator can use. Rows: `ARBORA-FLEET-R140`, `ARBORA-FLEET-R140.8`, `ARBORA-FLEET-R140.9`, `ARBORA-FLEET-R140.10`.
 
 ## Success Criteria
 
 - **SC-001**: A pinned tool survives eviction, idle expiry and a restart in one served test. Rows: `ARBORA-FLEET-R059.9`.
 - **SC-002**: A missing or empty connector fails the strict status in one served test. Rows: `ARBORA-FLEET-R060.5`.
+- **SC-003**: For one onboarded connector, discovery, the graph and the census give the same agents for each tool. Rows: `ARBORA-FLEET-R137.6`.
+- **SC-004**: No world change, no large brush and no edit outside the six confirmed facts runs without its own preview. Rows: `ARBORA-FLEET-R160.4`, `ARBORA-FLEET-R160.5`, `ARBORA-FLEET-R160.6`.
+- **SC-005**: 4800 edits of a 60 s session come back in order after a restart, and an append of 256 entries has a p95 of at most 100 ms. Rows: `ARBORA-FLEET-R160.8`.
+- **SC-006**: Two connectors that both serve a shopping list never hold two lists after any sequence of served writes. Rows: `ARBORA-FLEET-R150.6`.
+- **SC-007**: 0 evidence entries, logs or errors hold the marker text of the test screen, and a stopped session takes no further call. Rows: `ARBORA-FLEET-R140.8`, `ARBORA-FLEET-R140.9`.
 
 ## Assumptions
 

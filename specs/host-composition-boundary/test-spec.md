@@ -390,7 +390,30 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R037.3` | ARBORA-HOST-R037.3 (a refused input leaves the record unchanged) | n/a: no new dependency | n/a: each read is one probe | n/a: a refused launch changes nothing | n/a: the next pass retries with bounded backoff | n/a: the probe has the multiplexer's own deadline | ARBORA-HOST-R037.3 (a connector without evidence is refused) | n/a: no migration |
 | `ARBORA-HOST-R007.2.1` | n/a: the check takes no input | ARBORA-HOST-R007.2 (the census) | n/a: a static check | n/a: the check passes whole or fails | n/a: repeatable | n/a: no deadline of its own | n/a: no authority is exercised | n/a: no migration |
 | `ARBORA-HOST-R045` | ARBORA-HOST-R045 (a principal outside the tenant is refused ACCESS_DENIED) | ARBORA-HOST-R045 (the engine's graph types are the reference) | n/a: graph creation is idempotent by name | n/a: creation is one engine call | n/a: a rerun finds the graph present | n/a: creation has the deadline of an engine call | ARBORA-HOST-R045 (the tenant owns the graph) | ARBORA-HOST-R045 (graphs created as `Team` are re-created as `Tenant`) |
+| `ARBORA-HOST-R031.2` | ARBORA-HOST-R031.2 | n/a: covered by the dependency rows | ARBORA-HOST-R031.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.2 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.2 | n/a: no stored format of arbora changes |
+| `ARBORA-HOST-R031.3` | ARBORA-HOST-R031.3 | n/a: covered by the dependency rows | ARBORA-HOST-R031.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.3 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.3 | n/a: no stored format of arbora changes |
+| `ARBORA-HOST-R031.4` | ARBORA-HOST-R031.4 (a malformed count is unknown and is left out). | ARBORA-HOST-R031.4 (no usage block sends no token count, so the engine charges the full reservation). | n/a: one terminal commit for each run under its fence. | n/a: usage and outcome are one engine commit. | ARBORA-HOST-R031.4 (a replay sends the same usage under the same key). | n/a: the row adds no call and no wait. | ARBORA-HOST-R031.4 (the commit runs as the run principal). | n/a: the engine type already holds the optional counts. |
 
 ## Row test entries
 
 - `ARBORA-HOST-R045`: `tests/test_semantic_provisioning_wire.py::test_the_tenant_graph_is_created_with_a_graph_type_the_engine_serves` (L2): the request shape only; the membership check still needs a served engine.
+
+## Owner rows filed for the 3.3.7 seams
+
+Each entry names the test that proves the row Outcome.
+
+- `ARBORA-HOST-R031.2`: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`
+  - Fixture: `spend_cell_engine_double`, an engine recording `AcquireCapacity` with a cell of capacity 100000 and a run request of `token_ceiling` 60000 twice.
+  - Asserts: the first run gets a lease and `spend_lease_id` in its metadata and receives `token_ceiling` 60000; replay with the same run id returns the same lease; a workstream with no cell runs with no reservation.
+  - Negative: the second concurrent run of 60000 is refused with SPEND_CAP_EXCEEDED before any claim; a missing cell on settle surfaces SPEND_CELL_UNSET unchanged; no local counting happens; an engine double that refuses the priority surfaces PRIORITY_NOT_ALLOWED_FOR_RESOURCE and the run is not claimed.
+- `ARBORA-HOST-R031.3`: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`
+  - Fixture: `checkout_engine_double`, one checkout cell of capacity 1 and two write runs on the same host and path.
+  - Asserts: the first run holds the lease; the second is refused with CAPACITY_CHECKOUT_HELD carrying the first work item id; after the first terminal commit the second is admitted; a read-only run takes no lease.
+  - Negative: a release that the engine answers `stale_fence`, and one that it answers `expired`, are logged and never turn the committed run into an error.
+- `ARBORA-HOST-R031.4`: `tests/api/test_run_capacity_served.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`
+  - Fixture: `commit_engine_double`, an engine that records `CommitWorkItemResult`; one run for each end (succeeded, failed, stopped at the budget, cancelled) with a usage block of 100 input and 50 output tokens in 3 requests.
+  - Asserts: each of the four commits carries `total_tokens` 150, `input_tokens` 100, `output_tokens` 50 and `requests` 3; a block with `usage_known` false and 2 requests sends only `requests` 2; a block with only `total_tokens` sends no input or output count.
+  - Negative: a run with no block sends no `usage`; a count of -1 is left out; no unknown count is ever sent as 0.

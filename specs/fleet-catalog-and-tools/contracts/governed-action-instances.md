@@ -17,13 +17,15 @@ Consumer: arbora ARBORA-FLEET-R136.1
 
 - `ARBORA-FLEET-R100.3`: uses the three governed methods of the engine; params of `usecase.install`: `{usecase_id, version, covers: [{kind, bound_digest}]}`. Wire change: no.
 - `ARBORA-FLEET-R135.1`: declaration params of the engine declaration kind; Wire change: no.
-- `ARBORA-FLEET-R135.2`: operation `fleet.pack.admit` params `{pack_id, version, digest, parent_action_id?}`; answer `{action_id, state, imported}`. Wire change: yes (the old admit params map to these; no alias is kept).
+- `ARBORA-FLEET-R135.2`: operation `fleet.pack.admit` params `{pack_id, version, digest, parent_action_id?}`; answer `{action_id, state, imported}`. Wire change: yes (one operation).
 - `ARBORA-FLEET-R136.1`: operation `tenant.provision` params `{tenant, packs}`; the engine governed methods. Wire change: yes (new operation).
 
 ## Refusal codes
 
 - `GOVERNED_DIGEST_MISMATCH`: the digest the caller bound differs from the stored bound digest.
 - `GOVERNED_APPROVER_NOT_AUTHORIZED`: the caller holds no scope of the kind approver scopes.
+- `GOVERNED_PARAMS_INVALID`: more than 64 covered entries.
+- `TENANT_SCOPE_REQUIRED`: the operator has no admin scope over tenants.
 - `GOVERNED_EXPIRED`: the approval or the execute deadline lapsed.
 - `GOVERNED_KIND_UNKNOWN`: the kind is not declared for the tenant.
 - `TRANSITION_REFUSED`: the engine refused an edge that is not legal in the action state.
@@ -33,7 +35,7 @@ Consumer: arbora ARBORA-FLEET-R136.1
 ## Authoritative types
 
 - `ARBORA-FLEET-R100.3`: `propose_install(context, usecase_id: str, version: str, packs: list[PackRef]) -> InstallProposal` with `PackRef` (`pack_id: str`, `version: str`, `digest: str`) and `InstallProposal` (`parent_action_id: str`, `child_action_ids: list[str]`).
-- `ARBORA-FLEET-R135.1`: `ensure_kinds(context) -> list[str]` returning the kinds it proposed; declaration JSON keys are the fields of `GovernedActionKindDecl` (`kind`, `owner`, `effect_class`, `approver_rule`, `approver_scopes`, `pending_ttl_s`, `execute_deadline_s`, `revocable`, `self_approval`, `by_reference`).
+- `ARBORA-FLEET-R135.1`: `ensure_kinds(context) -> list[str]` returning the kinds it proposed; declaration JSON keys are the fields of `GovernedActionKindDecl` (`kind`, `owner`, `effect_class`, `approver_rule`, `approver_scopes`, `by_reference`, `self_approval`, `scope`, `pending_ttl_s`, `execute_deadline_s`, `revocable`, `params_schema`, `preview`, `executor`, `secret_bearing`); the engine gives `revision`.
 - `ARBORA-FLEET-R135.2`: `admit_pack(context, pack: PackRef, parent_action_id: str | None) -> AdmissionResult` with `AdmissionResult` (`action_id: str`, `state: str`, `imported: bool`).
 - `ARBORA-FLEET-R136.1`: `propose_tenant(context, tenant: str, packs: list[PackRef]) -> InstallProposal`.
 

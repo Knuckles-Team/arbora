@@ -12,6 +12,7 @@ Consumer: arbora ARBORA-OPS-R960.9
 - `evolution.proposals.list` returns each proposal's engine stage as `state`: `draft`, `evaluated`, `published`, `champion` or `retired`. A proposal under review is in stage `evaluated`.
 - Arbora sends `DecisionLog` with the `review` arm: `RevisionReview { revision_id, decision: approve | veto, digest, reason }`. The reviewer is the verified principal.
 - The engine returns `RevisionReviewReceipt { revision_id, stage, receipt_ref }`. `approve` gives stage `published` (edge V02); `veto` gives stage `retired` (edge V06).
+- With `kind` `ontology` arbora adds `target: OntologyProposal`, and `revision_id` holds the proposal id. `approve` gives `admitted` and `veto` gives `vetoed`; both are final.
 - A repeat of the same request returns the stored receipt and writes nothing.
 
 ## Refusal codes
@@ -19,6 +20,8 @@ Consumer: arbora ARBORA-OPS-R960.9
 | Engine code | Arbora code | Meaning |
 |---|---|---|
 | `REVISION_NOT_FOUND` | `NOT_FOUND` | The proposal is absent |
+| `PROPOSAL_UNKNOWN` | `NOT_FOUND` | The ontology proposal is absent |
+| `PROPOSAL_NOT_ADMITTED` | `PROPOSAL_NOT_ADMITTED` | The checks or the competency check of the ontology proposal did not pass |
 | `REVISION_DIGEST_MISMATCH` | `PLAN_MISMATCH` | The digest differs from the one the reviewer saw |
 | `TRANSITION_REFUSED` | `TRANSITION_REFUSED` | The proposal is not in stage `evaluated` |
 | `REVIEW_SELF_APPROVAL` | `SELF_APPROVAL` | The reviewer is the author |

@@ -73,7 +73,6 @@ evidence return. These preserve the earlier cookie and effective-route probes.
 | ARBORA-IDENTITY-R029.5 | `tests/api/test_session_revocation_routes.py` | Logout and revocation routes call `revoke_caller` and audit. | (planned: the named files do not exist yet)
 | ARBORA-IDENTITY-R029.6 | `tests/mcp_server/test_caller_run_authority.py` | An engine-revoked session stops renewal; engine failure never renews. |
 
-
 ## Served credential and resource authority acceptance
 
 Bind R023.1 through R023.6 in `tests/identity/test_scoped_credential_reuse.py.`
@@ -100,7 +99,6 @@ Bind R019.1 through R019.6 in `tests/identity/test_resource_protocol_access.py.`
 
 The four protocol fixtures must each use their real adapter boundary; a shared permission-helper test proves none of them alone.
 Absent adapters or qualified EG producer fields remain explicit acceptance blockers. These integration tests have not run for this specification change.
-
 
 ### Served connector and token-profile acceptance
 
@@ -247,7 +245,6 @@ They check scope/task substitution, cancellation, source changes and native revo
 Retained file work must preserve all occupied capacity slots through cancellation.
 Repeated same-loop owner checks must not reproduce pending-reader warnings.
 No fixture or native lease JSON establishes factory or operation authority.
-
 
 ## Local anonymous text execution
 
@@ -496,6 +493,11 @@ Each test below is named by its requirement row, has no running implementation y
 | `ARBORA-IDENTITY-R660.2` | n/a: the pipeline refuses invalid input first | ARBORA-IDENTITY-R660.1 | n/a: one decision per approval id | n/a: dispatch starts only after the probe | n/a: a retry re-probes the same lease | ARBORA-IDENTITY-R019.8 | n/a: the consumed lease is the authority | n/a: the row adds no stored shape |
 | `ARBORA-IDENTITY-R660.3` | n/a: the pipeline refuses invalid input first | ARBORA-IDENTITY-R660.2 | n/a: one handler serves every door | ARBORA-IDENTITY-R660.1 | n/a: a retry re-enters the one handler | n/a: the row sets no timer | n/a: the doors already authenticate the caller | n/a: the row adds no stored shape |
 | `ARBORA-IDENTITY-R660.4` | n/a: the test drives valid calls only | ARBORA-IDENTITY-R660.3 | n/a: the count is per dispatch | n/a: the row changes no production code | n/a: the test reruns clean | n/a: the row sets no timer | n/a: the row adds no authority surface | n/a: the test-only row |
+| `ARBORA-IDENTITY-R034` | ARBORA-IDENTITY-R034 (another list digest refuses IDENTITY_OWNER_LIST_CHANGED) | n/a: an engine that does not answer fails the call as every identity operation | ARBORA-IDENTITY-R034 (the second of two answers refuses IDENTITY_OWNER_CHOICE_ANSWERED) | n/a: the engine writes one commit | ARBORA-IDENTITY-R034 (a repeat refuses and changes nothing) | ARBORA-IDENTITY-R034 (a second factor older than 300 seconds refuses) | ARBORA-IDENTITY-R034 (an agent, a service and a delegated token are refused) | n/a: arbora stores nothing |
+| `ARBORA-IDENTITY-R035` | ARBORA-IDENTITY-R035 (an unknown person refuses as today) | n/a: an engine that does not answer fails the call as every identity operation | ARBORA-IDENTITY-R035 (the engine compares the members again when the action runs) | ARBORA-IDENTITY-R035 (each person is one request, and one refusal leaves the others) | ARBORA-IDENTITY-R035 (a repeat finds the same requests) | n/a: a request waits 7 days as its kind says | ARBORA-IDENTITY-R035 (an administrator alone changes no approver group) | n/a: arbora stores nothing |
+| `ARBORA-IDENTITY-R036` | n/a: the row takes no input | ARBORA-IDENTITY-R036 (no channel leaves the sign-in notice) | ARBORA-IDENTITY-R036 (two hosts send with one idempotency key, the audit id) | ARBORA-IDENTITY-R036 (a channel that fails is tried again at the next tick) | ARBORA-IDENTITY-R036 (the key keeps a channel from getting it twice) | ARBORA-IDENTITY-R036 (each send ends after 10 seconds) | n/a: the message names no person | n/a: arbora stores nothing |
+| `ARBORA-IDENTITY-R660.5` | ARBORA-IDENTITY-R660.5 (a relaxing rule refuses COMPUTER_USE_TIER_INVALID) | ARBORA-IDENTITY-R660.5 (a missing class counts as approval_required) | ARBORA-IDENTITY-R660.5 (the class is fixed for the life of a session) | ARBORA-IDENTITY-R660.2 | ARBORA-IDENTITY-R660.2 | n/a: the rule sets no timer | ARBORA-IDENTITY-R660.5 (the caller cannot name its own class) | ARBORA-IDENTITY-R660.5 (an older rule file with one rule loads as approval_required for every class) |
+| `ARBORA-IDENTITY-R660.6` | ARBORA-IDENTITY-R660.6 (a changed field changes the digest and refuses APPROVAL_REQUIRED) | ARBORA-IDENTITY-R660.6 (an unavailable approval store refuses and opens nothing) | ARBORA-IDENTITY-R660.6 (one approval opens one session) | ARBORA-IDENTITY-R660.6 (an approved open that the person refuses uses up the approval) | ARBORA-IDENTITY-R660.6 (a retry needs a new approval) | ARBORA-IDENTITY-R660.6 (an unused approval ends with its lease) | ARBORA-IDENTITY-R660.6 (an agent that approves itself refuses SELF_APPROVAL_REFUSED) | n/a: the kind is new |
 
 ## Row test entries
 
@@ -509,3 +511,20 @@ Each test below is named by its requirement row, has no running implementation y
 - `ARBORA-IDENTITY-R660.2`: `tests/access/test_computer_use_approvals.py::test_only_a_consumed_unexpired_same_digest_lease_authorizes_dispatch` (planned): without the lease the call refuses `APPROVAL_REQUIRED` before target contact; with the lease the forwarded call carries the approval record.
 - `ARBORA-IDENTITY-R660.3`: `tests/access/test_computer_use_approvals.py::test_every_door_reaches_the_gate_through_one_handler` (planned): each door drives the same handler and the same gate probe.
 - `ARBORA-IDENTITY-R660.4`: `tests/access/test_computer_use_approvals.py::test_the_gate_probes_the_lease_store_once_per_dispatch` (planned): the count is one approval probe per dispatch and zero probes on an observation call.
+- `ARBORA-IDENTITY-R034`: `tests/identity/test_owner_approver_choice_served.py::test_the_first_owner_answers_once_for_all_approver_groups` (new: `tests/identity/test_owner_approver_choice_served.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/identity/test_owner_approver_choice_served.py::test_the_first_owner_answers_once_for_all_approver_groups`
+  - Fixture: a loopback engine with a claimed store, the one person `owner`, a second-factor record of 60 seconds and an agent token.
+  - Asserts: the first read is `unasked` and lists every approver group with a sentence; after `accept` the state is `accepted` and `identity.groups.list` shows `owner` in each group; on a second store `decline` leaves every approver group empty.
+  - Negative: a second answer refuses IDENTITY_OWNER_CHOICE_ANSWERED; a second person in the store refuses IDENTITY_OWNER_NOT_SOLE; a session without a fresh second factor, also when the call claims one, refuses IDENTITY_OWNER_REAUTH_REQUIRED; an older digest refuses IDENTITY_OWNER_LIST_CHANGED; the agent token refuses SCOPE_DENIED.
+- `ARBORA-IDENTITY-R035`: `tests/identity/test_approver_membership_door.py::test_an_approver_group_changes_after_one_approval_and_the_answer_names_the_request` (new: `tests/identity/test_approver_membership_door.py`) (L3, planned) proves the Outcome.
+  - Tests: `tests/identity/test_approver_membership_door.py::test_an_approver_group_changes_after_one_approval_and_the_answer_names_the_request`
+  - Fixture: a loopback engine with `alice` and `bob` in `access-approvers` and `release-approvers`, the administrator `carol`, and a group `readers` without an approver scope.
+  - Asserts: `carol` removes `bob` from `release-approvers`: the answer holds one waiting request and `bob` is still a member; after `alice` approves he is not; a change of `readers` is done at once.
+  - Negative: a member write that skips the request refuses IDENTITY_APPROVER_CHANGE_UNAPPROVED; the first member of an empty `access-approvers` without a second factor refuses REAUTH_REQUIRED; a caller without `identity:admin` refuses SCOPE_DENIED.
+- `ARBORA-IDENTITY-R036`: `tests/identity/test_approver_recovery_notice.py::test_a_recovery_is_reported_on_every_channel_until_delivered` (new: `tests/identity/test_approver_recovery_notice.py`) (L2, planned) proves the Outcome.
+  - Tests: `tests/identity/test_approver_recovery_notice.py::test_a_recovery_is_reported_on_every_channel_until_delivered`
+  - Fixture: an engine double with one open notice and two channels, one of which fails once.
+  - Asserts: the first tick reaches the working channel, the second tick the other, each gets one message; the session read shows the notice until the wait ends.
+  - Negative: with no channel the notice stays open and the sign-in shows it; the message holds no person id.
+- `ARBORA-IDENTITY-R660.5`: Test: `tests/access/test_computer_use_approvals.py::test_the_target_class_decides_the_tier_and_no_rule_relaxes_it` (planned). It asserts that each class has its tier, an unknown class waits, a class in the call arguments changes nothing, and a relaxing rule refuses at load.
+- `ARBORA-IDENTITY-R660.6`: Test: `tests/access/test_computer_use_approvals.py::test_a_session_open_needs_an_exact_approval_and_never_replaces_consent` (planned). It asserts that a changed scope or duration needs a new approval, an agent cannot approve itself, a standing authorization row for this operation refuses at load, and an approved open still asks for consent.

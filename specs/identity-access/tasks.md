@@ -360,7 +360,54 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T194 [US1] ARBORA-IDENTITY-R654 Rewrite the ownership operations against the engine's recorded ownership fact. Size: S, 1 PR, 4 hours.
 - [ ] T195 [US1] ARBORA-IDENTITY-R005.2 Run the account ceremonies against the engine. Size: S, 1 PR, 4 hours.
 - [ ] T196 [US1] ARBORA-IDENTITY-R652 Serve the graph ownership plan and apply operations. Size: S, 1 PR, 4 hours.
-- [ ] T194 [US1] ARBORA-IDENTITY-R660.1 A held target action files one control lease of the target session, the tool and the digest. Size: S, 1 PR, 2 hours.
-- [ ] T195 [US1] ARBORA-IDENTITY-R660.2 Dispatch proceeds only under a consumed, unexpired lease of the same request digest. Size: S, 1 PR, 2 hours.
-- [ ] T196 [US1] ARBORA-IDENTITY-R660.3 The approval gate attaches at the one fleet call handler for every door. Size: S, 1 PR, 2 hours.
-- [ ] T197 [US1] ARBORA-IDENTITY-R660.4 The hot-path proof counts one lease probe per dispatch. Size: S, 1 PR, 1 hour.
+- [ ] T204 [US1] ARBORA-IDENTITY-R660.1 A held target action files one control lease of the target session, the tool and the digest. Size: S, 1 PR, 2 hours.
+- [ ] T205 [US1] ARBORA-IDENTITY-R660.2 Dispatch proceeds only under a consumed, unexpired lease of the same request digest. Size: S, 1 PR, 2 hours.
+- [ ] T206 [US1] ARBORA-IDENTITY-R660.3 The approval gate attaches at the one fleet call handler for every door. Size: S, 1 PR, 2 hours.
+- [ ] T201 [US1] ARBORA-IDENTITY-R660.4 The hot-path proof counts one lease probe per dispatch. Size: S, 1 PR, 1 hour.
+- [ ] T198 [US1] ARBORA-IDENTITY-R034 Setup asks the first owner once whether they approve every kind themselves. Size: S, 1 PR, 3 hours.
+  - Files: `arbora/api/ops/identity.py`, `arbora/api/engine_errors.py`, `arbora/skills/arbora-deployment/references/first-boot-verification.md`, new: `tests/identity/test_owner_approver_choice_served.py`.
+  - Types: `OwnerApproverOffer` (`state: Literal["unasked","accepted","declined"]`, `groups: list[ApproverGroup]`, `list_digest: str`, `question: str`); `ApproverGroup` (`group_id: str`, `scopes: list[str]`, `approves: str`); `OwnerApproverChoice` (`choice: Literal["accept","decline"]`, `list_digest: str`).
+  - Wire: `identity.owner_approvers.get` (verb ask, scope `identity:read`) and `identity.owner_approvers.choose` (verb manage, scope `identity:admin`, `Confirm.PLAN`, idempotency key). Wire change: yes (two operations).
+  - Refusal triggers: IDENTITY_OWNER_CHOICE_ANSWERED: the question was answered; IDENTITY_OWNER_NOT_SOLE: another active person exists or the caller is not a person acting for itself; IDENTITY_OWNER_REAUTH_REQUIRED: no fresh second factor in the session; IDENTITY_OWNER_LIST_CHANGED: the list changed since it was read (all four added to `arbora/api/engine_errors.py`); SCOPE_DENIED: the caller lacks the scope (declared in `arbora/api/errors.py`)
+  - Machine: the engine machine of `MEDULLA-IDENTITY-R774`; arbora holds no state.
+  - Storage: n/a: no arbora store. Migration: none.
+  - Flags: no feature flag and no setting.
+  - Semantics: concurrency: the engine lets one answer win; idempotency: the envelope key replays the stored result; durability: the engine commit.
+  - Limits: second factor at most 300 seconds old; one sentence of at most 200 characters for each group.
+  - Observability: trace event `owner_approvers_answered` with the choice and the list digest.
+  - Security: the evidence comes from the session record and never from the params; the caller names no principal.
+  - Out of scope: the page that asks the question (the frontends) and the membership of more people (ARBORA-IDENTITY-R035).
+  - Accept: `uv run pytest tests/identity/test_owner_approver_choice_served.py`.
+  - Docs: the first-boot checklist of the arbora-deployment skill.
+- [ ] T199 [US1] ARBORA-IDENTITY-R035 Adding or removing an approver is a request that one person approves. Size: S, 1 PR, 3 hours.
+  - Files: `arbora/api/ops/identity.py`, new: `arbora/api/ops/governed.py`, `arbora/api/engine_errors.py`, new: `tests/identity/test_approver_membership_door.py`.
+  - Types: the answer of `identity.groups.set_members` gains `pending: list[PendingMemberChange]` with `PendingMemberChange` (`action_id: str`, `principal_id: str`, `change: Literal["add","remove"]`) and `notice: str | None`.
+  - Wire: `identity.groups.set_members` keeps its name and params. Wire change: yes (two additive answer fields).
+  - Refusal triggers: IDENTITY_APPROVER_CHANGE_UNAPPROVED: the engine refused a member write without an approved action (new entry in `arbora/api/engine_errors.py`); REAUTH_REQUIRED: the first member of `access-approvers` is added without a fresh second factor (declared in `arbora/api/errors.py`); SCOPE_DENIED: the caller lacks `identity:admin` (declared in `arbora/api/errors.py`)
+  - Machine: the engine machine of the governed action; arbora holds no state.
+  - Storage: n/a: no arbora store. Migration: none.
+  - Flags: no feature flag and no setting.
+  - Semantics: concurrency: each request is one engine action; idempotency: propose is idempotent by its bound digest; durability: engine records.
+  - Limits: at most 50 changed persons in one call.
+  - Observability: trace event `approver_change_proposed` with the group and the count.
+  - Security: the scope `identity:admin` proposes and never approves; the second factor comes from the session record.
+  - Out of scope: the rule itself and the 24 hours (the engine).
+  - Accept: `uv run pytest tests/identity/test_approver_membership_door.py`.
+  - Docs: the group section of `docs/identity.md`.
+- [ ] T200 [US1] ARBORA-IDENTITY-R036 A recovery of the approver group is reported on every channel. Size: S, 1 PR, 2 hours.
+  - Files: new: `arbora/identity/recovery_notice.py`, new: `tests/identity/test_approver_recovery_notice.py`.
+  - Types: `RecoveryNotice` (frozen: `audit_id: str`, `at_ms: int`, `wait_until_ms: int`); `RecoveryNoticeWorker(read, send, close, interval_s=60)` with `tick() -> bool`.
+  - Wire: n/a: no new operation; the session read gains `security_notice: str | None`. Wire change: yes (one additive field).
+  - Refusal triggers: none: the row refuses nothing.
+  - Machine: the engine states `open` and `delivered`.
+  - Storage: n/a: no arbora store. Migration: none.
+  - Flags: no feature flag and no setting.
+  - Semantics: concurrency: ticks never overlap; idempotency: the audit id is the key of each send; durability: the notice stays open in the engine until it is closed.
+  - Limits: one tick each 60 seconds, 10 seconds for each send, at most 32 channels.
+  - Observability: trace event `recovery_notice_sent` with the audit id and the count of channels.
+  - Security: the message holds no person, account, host or address.
+  - Out of scope: the recovery itself (the engine).
+  - Accept: `uv run pytest tests/identity/test_approver_recovery_notice.py`.
+  - Docs: the recovery section of `docs/identity.md`.
+- [ ] T202 [US1] ARBORA-IDENTITY-R660.5 split the computer-use rule by target class; bind `tests/access/test_computer_use_approvals.py::test_the_target_class_decides_the_tier_and_no_rule_relaxes_it` (planned).
+- [ ] T203 [US1] ARBORA-IDENTITY-R660.6 gate the session open; bind `tests/access/test_computer_use_approvals.py::test_a_session_open_needs_an_exact_approval_and_never_replaces_consent` (planned).

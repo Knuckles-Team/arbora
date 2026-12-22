@@ -6,8 +6,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 `[P]` marks a task that may run in parallel. `[US1]` names the user story. Order tasks producer first.
 
 - [ ] T001 [US1] ARBORA-BUILTIN-R001 Inventory the existing owners: `default_agent.py` registration, `agent_library.py` public helpers, the `prompts/` document form and the `registry_factory` import list.
-- [ ] T002 [P] [US1] ARBORA-BUILTIN-R001 Author `arbora/builtin_agents/catalog.json` (17 agents, 20 templates, directory provenance) and `catalog.py` with the frozen records and import-time validation.
-- [ ] T003 [P] [US2] ARBORA-BUILTIN-R004 Author the 17 `arbora/prompts/builtin-<agent_id>.json` documents; update `EXPECTED_GROUPS` in `tests/test_installed_content.py`.
+- [ ] T002 [P] [US1] ARBORA-BUILTIN-R001 Author `arbora/builtin_agents/catalog.json` (21 agents, 20 templates, directory provenance) and `catalog.py` with the frozen records and import-time validation.
+- [ ] T003 [P] [US2] ARBORA-BUILTIN-R004 Author the 21 `arbora/prompts/builtin-<agent_id>.json` documents; update `EXPECTED_GROUPS` in `tests/test_installed_content.py`.
 - [ ] T004 [US1] ARBORA-BUILTIN-R002 Implement `arbora/api/domain/agent_host/builtin_agent.py::BuiltinAgentRegistrar` over `current_entry` and `publish_entry`, mirroring `DefaultAgentDefinition.item()`.
 - [ ] T005 [US3] ARBORA-BUILTIN-R002 Prove idempotency, operator-entry precedence and single-agent ensure against the `FakeLibrary` double.
 - [ ] T006 [US1] ARBORA-BUILTIN-R003 Bind the registrar in `arbora/mcp_server/server.py` and add the additive ensure-on-name branch to `run_agent_name`.
@@ -78,3 +78,27 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T071 [P] [US4] ARBORA-BUILTIN-R031 Restore the `studio` agent when its providers exist.
 - [ ] T072 [P] [US4] ARBORA-BUILTIN-R037 Restore the `seller-growth` agent when its providers exist.
 - [ ] T9111 [US1] ARBORA-BUILTIN-R017.1 Store who retired a built-in entry and give the registrar one transition function. Size: S, 1 PR, 3 hours.
+- [ ] T9005 [US1] ARBORA-BUILTIN-R085 The network designer is a built-in agent that reads the design record and proposes approvals.
+  - Files: `arbora/builtin_agents/catalog.json`, new: `arbora/prompts/builtin-network-designer.json`, `tests/builtin_agents/test_catalog.py`, `tests/builtin_agents/test_registrar.py`, `tests/builtin_agents/test_ops.py`, `tests/test_installed_content.py`.
+  - Types: one `BuiltinAgentSpec` entry with the existing fields (`agent_id`, `tier`, `role`, `mission`, `prompt`, `requires`, `triggers`, `guardrails`, `evidence`); no new type.
+  - Wire: n/a: the entry is catalog data read by the existing list operation. Wire change: no.
+  - Refusal triggers: none, because the row refuses nothing (`Refuses: none.`).
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the catalog is immutable after load; idempotency: the registrar of R002 creates the library entry once per tenant and never rewrites it; durability: the entry is a graph record written by the registrar.
+  - Limits: the catalog holds 22 agents and 20 template seeds after this row, and the four tests that name the count 21 name 22; `mission` at most 500 characters; at most 8 entries in `requires`.
+  - Observability: `builtin.agents.list` returns the 22 agents.
+  - Security: the agent runs under the caller scope; it holds no scope of its own and the approvals it proposes need the approver role of the plan class; every graph read is tenant-scoped.
+  - Out of scope: the design computation (the medulla network design spec), the approval operations (ARBORA-OPS-R943) and the connector tools that train or deploy a network.
+  - Accept: `uv run pytest tests/builtin_agents/test_catalog.py -k test_the_network_designer_is_a_valid_tier_two_agent_with_a_served_prompt`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9112 [US1] ARBORA-BUILTIN-R090.1 Capability classes for food, fitness, inventory and outreach
+- [ ] T9113 [US1] ARBORA-BUILTIN-R090.2 The diet planner turns a goal into meals and a short list
+- [ ] T9114 [US1] ARBORA-BUILTIN-R090.3 The diet planner closes the loop with the training log
+- [ ] T9115 [US1] ARBORA-BUILTIN-R090.4 The home keeper answers what is here, where it is and what it needs
+- [ ] T9116 [US1] ARBORA-BUILTIN-R090.5 The home keeper puts groceries away and closes a cooked meal
+- [ ] T9117 [US1] ARBORA-BUILTIN-R090.6 The outreach planner finds, checks and drafts, and never sends
+- [ ] T9118 [US1] ARBORA-BUILTIN-R090.7 A place is a name the person chose, never a position
+- [ ] T9119 [US1] ARBORA-BUILTIN-R090.8 Health, money and contact values stay out of durable records
+- [ ] T9120 [US1] ARBORA-BUILTIN-R090.9 The three agents are proven through the served door

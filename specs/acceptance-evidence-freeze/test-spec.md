@@ -43,9 +43,9 @@ Each entry names the test that proves the row Outcome.
 
 - `ARBORA-ACCEPTANCE-R006.9`: `tests/scenarios/test_reasoning_any_data.py::test_reasoning_over_any_data_answers_peanut_recipes_and_explains_the_first_row` (new: `tests/scenarios/test_reasoning_any_data.py`) (L4, planned) proves the Outcome.
   - Tests: `tests/scenarios/test_reasoning_any_data.py::test_reasoning_over_any_data_answers_peanut_recipes_and_explains_the_first_row`
-  - Fixture: `reasoning_fixture_set`, the five files with the digests recorded in `question.json`; one SQL table `allergen_food`, one R2RML mapping, 12 recipe records and one allergen ontology.
+  - Fixture: `reasoning_fixture_set`, the five files with their digests recorded in `digests.json`; one SQL table `allergen_food`, one R2RML mapping, 12 recipe records and one allergen ontology.
   - Asserts: the answer rows include the recipe id named in `question.json`; `meta.answer_ref` is present; the explanation has at least one rule id with an allowed prefix and one source of kind `virtual_row`; every `write` and `manage` call went through preview then execute.
-  - Negative: a fixture file altered by one byte fails with SCENARIO_FIXTURE_DIGEST_MISMATCH before any call; with the schema detached the answer is empty and the scenario fails.
+  - Negative: a fixture file altered by one byte fails with SCENARIO_FIXTURE_DIGEST_MISMATCH before any call, and so does an altered `digests.json`; with the schema detached the answer is empty and the scenario fails.
 
 ## Failure modes
 

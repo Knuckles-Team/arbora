@@ -311,8 +311,15 @@ Publish the reviewed unique-record correction as a new patch version using the c
 
 - `ARBORA-DEPLOY-R017.17`: Plan the Arbora-owned part and its link to the Medulla row in requirements.md.
 
+### Fleet rollout, expansion, host and rebuild runs
+
+- `fleet.rollout.*` -> `arbora/api/ops/fleet_rollout.py` (new) -> `arbora/api/domain/deployment/fleet_rollout.py` (new) -> `apply_manifest` -> the container connector.
+- `expansion.*` -> `arbora/api/ops/expansion.py` (new) -> `arbora/api/domain/deployment/expansion.py` (new) -> the builder, repository-manager and the rollout.
+- `host.add.*` and `host.rebuild.*` -> `arbora/api/ops/host.py` (new) -> `arbora/api/domain/deployment/host_add.py` and `arbora/api/domain/deployment/host_rebuild.py` (new) -> the host connectors.
+
 ## Cross-repo seams
 
 - The city sandbox consumes the fixture fleet, route and scenario format that `SCION-CONNECTOR-CONTROL-R931`, `SCION-CONNECTOR-CONTROL-R932` and `CITY-SOURCE-R011.1` provide. Contract: [contracts/city-sandbox.md](contracts/city-sandbox.md).
+- `ARBORA-DEPLOY-R611.2`, `ARBORA-DEPLOY-R612.1`, `ARBORA-DEPLOY-R612.2`, `ARBORA-DEPLOY-R612.3`, `ARBORA-DEPLOY-R612.4`, `ARBORA-DEPLOY-R613.1` and `ARBORA-DEPLOY-R614` consume the builder, the host connectors and the machine record. Contract: [contracts/fleet-and-hosts.md](contracts/fleet-and-hosts.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository. The host inventory entry shape of `ARBORA-DEPLOY-R604.1` is read by the SDK infrastructure extractor; the contract lives with that consumer row.

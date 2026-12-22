@@ -280,6 +280,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 
 - [ ] T222 ARBORA-OPS-R021.4.8 — Add cursor-bound graph projection to existing run reads; qualify the read-only flat-plan slice before nested lineage.
 - [ ] T223 ARBORA-OPS-R021.4.9 — Add owner-bound public node records and separate capability flags; keep unsupported interaction unavailable.
+- [ ] T9171 ARBORA-OPS-R021.4.11 The end of a run commits what the run made. Fill the artifacts of the one outcome bundle on every terminal path.
+- [ ] T9133 ARBORA-OPS-R021.4.10 A caller reads the outputs of a run. Serve `runs.outputs` over HTTP and MCP from the engine read.
 - [ ] T224 ARBORA-OPS-R021.4.8.1 — Qualify the negotiated prompt-free flat snapshot with pure, served-source and generated-contract checks; native-service acceptance remains separate.
 - [ ] T225 ARBORA-OPS-R021.4.8.2 — Qualify producer-declared nested lineage and snapshot/update reconciliation through installed owners and both transports; retain all parent acceptance.
 
@@ -434,6 +436,21 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T706 ARBORA-OPS-R890.4 Run trace receipts reach the terminal commit.
 - [ ] T707 ARBORA-OPS-R890.5 Run-keyed confirm verdict adapter.
 - [ ] T708 ARBORA-OPS-R890.6 Composition binds each port that has a backend.
+- [ ] T9162 [US1] ARBORA-OPS-R890.7 A completion verdict is a committed record before the harness acts on it.
+  - Files: `arbora/api/domain/agent_host/host_port_adapters.py`, new: `tests/api/test_completion_verdict_commit.py`.
+  - Types: `EngineDecisionAdapter.decide(kind: str, params: Mapping[str, Any], *, run_ref: str) -> Any` keeps its signature; new constant `COMMITTED_KINDS: frozenset[str]` with the one member `completion_verdict`.
+  - Wire: engine `DecisionLog` op `commit` with the field `record`, the sealed record of the `Decide` answer unchanged. Wire change: no.
+  - Refusal triggers: ACCESS_DENIED: the run principal holds no `agent:decision-write` scope or names another tenant (declared in `arbora/api/engine_errors.py`); IDEMPOTENCY_CONFLICT: the engine holds the same record id with other content (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: the engine stores the decision record; arbora stores nothing. Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one run asks one verdict at a time; idempotency: the engine counts an attempt by run id, step id and candidate digest, so a repeated decide or commit of the same attempt adds no repeat; durability: the record is durable before the answer reaches the harness.
+  - Limits: one commit for each verdict; both calls run under the bounds of the invoke pipeline (ARBORA-OPS-R009).
+  - Observability: trace event `completion_verdict_committed` with the run id, the step id and the record digest, and no criterion text.
+  - Security: both calls run under the delegated principal and tenant of the run; the record holds digests only.
+  - Out of scope: the verdict rule and the repeat count (the engine), and what the run does with a verdict (MERISTEM-HARNESS-CYCLE-R104.2).
+  - Accept: `uv run pytest tests/api/test_completion_verdict_commit.py`.
+  - Docs: n/a: the port has no served operation of its own
 - [ ] T362 ARBORA-OPS-R891 Step usage events reach the usage ledger.
 - [ ] T363 ARBORA-OPS-R893 arbora serves the credential access authority port to the SDK.
 - [ ] T364 ARBORA-OPS-R894 Register the changeset submitter and gate runner at host start.
@@ -539,6 +556,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T462 [US1] ARBORA-OPS-R954 Serve skill measures, ranking, discovery and peer recommendations. Size: M, 2 PRs, 5 hours.
 - [x] T463 [US1] ARBORA-OPS-R955 Serve the skill evaluation operations. Size: M, 2 PRs, 5 hours.
 - [x] T464 [US1] ARBORA-OPS-R956 Serve the ablation and canary operations. Size: M, 2 PRs, 5 hours.
+- [ ] T9170 [US1] ARBORA-OPS-R956.1 Serve the bounded start of a skill canary. Size: S, 1 PR, 3 hours.
 - [x] T465 [US1] ARBORA-OPS-R957 Serve the skill tier and persona operations. Size: M, 2 PRs, 5 hours.
 - [ ] T466 [US1] ARBORA-OPS-R958 Run the knowledge curator on the engine cadence. Size: M, 2 PRs, 5 hours.
 - [ ] T467 [US1] ARBORA-OPS-R857.3 Wiring: the graph store carries six RDF media types.
@@ -683,6 +701,13 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Docs: `docs/interfaces.md` (a section "Contradiction review").
   - Accept: `uv run pytest tests/api/test_contradiction_ops_served.py tests/api/test_contradiction_ops_bench.py`.
 - [ ] T820 [US6] ARBORA-OPS-R898.9 First useful agent in one served operation
+- [ ] T9172 [US1] ARBORA-OPS-R200.1 The preview shows who may be contacted and why not
+- [ ] T9173 [US1] ARBORA-OPS-R200.2 A person approves the exact message and recipients
+- [ ] T9134 [US1] ARBORA-OPS-R200.3 Eligibility is checked again at dispatch
+- [ ] T9135 [US1] ARBORA-OPS-R200.4 No other tool reaches a prospect
+- [ ] T9136 [US1] ARBORA-OPS-R200.5 An opt-out is recorded without waiting for a person
+- [ ] T9137 [US1] ARBORA-OPS-R200.6 The record of a send proves the rule and hides the contact
+- [ ] T9138 [US1] ARBORA-OPS-R200.7 No campaign leaves until the owner turns sending on
   - Files: new: `arbora/api/ops/onboard.py`, `arbora/api/ops/registry_factory.py` (edit), `arbora/api/errors.py` (edit: two members), new: `tests/api/test_onboard_first_agent_served.py`, `docs/interfaces.md` (edit), `docs/get-started.md` (edit).
   - Types: `class OnboardFirstAgentParams(Params): connector: str; question: str; idempotency_key: str`. `class OnboardReceipt(Params): run_id: str; wall_clock_ms: int; step_count: int; error_count: int; citations: list[str]; steps: list[OnboardStep]`. `class OnboardStep(Params): name: Literal["graph", "connector", "agent", "run"]; op: str; ok: bool; duration_ms: int`.
   - Wire: `onboard.first_agent` (verb `act`, `Confirm.PLAN`, `Effect.WRITE`, `Idempotency.KEY_REQUIRED`, scope `ops:admin`) takes `{connector, question, idempotency_key}` and answers the receipt. Wire change: yes (one operation is added, so the registry digest changes).
@@ -697,20 +722,20 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: publishing the cold-start metric (`PIPE-PAGES-R127`), choosing the connector, catalog contents, model selection.
   - Docs: `docs/interfaces.md` (a section "First agent"), `docs/get-started.md` (the one-call quickstart).
   - Accept: `uv run pytest tests/api/test_onboard_first_agent_served.py`.
-- [ ] T9022 [US1] ARBORA-OPS-R070.8 A confirmation receipt operation serves one receipt per proposed write of any operation.
-  - Files: new: `arbora/api/ops/receipts.py`, `arbora/api/ops/registry_factory.py`, `arbora/api/invoke/plan.py`, `arbora/api/errors.py`, new: `tests/api/test_receipt_ops_served.py`.
-  - Types: `ConfirmationReceipt` (frozen: `receipt_id: str`, `operation: str`, `params_digest: str`, `run_id: str`, `step_id: str`, `approver: str`, `decided_at_ms: int`, `state: Literal["issued","spent","expired"]`); `ConfirmParams` (`operation`, `params_digest`, `run_id`, `step_id`); `GetParams` (same four fields).
-  - Wire: `receipt.confirm` (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.IDENTITY_CHAIN`) answers `ConfirmationReceipt`; `receipt.get` (verb ask, effect READ) answers `{state, receipt?}`. Wire change: yes (two operations).
-  - Refusal triggers: RECEIPT_NOT_FOUND: `receipt.get` or a spend names no receipt for the tuple in the caller tenant (declared in `arbora/api/errors.py`); PLAN_MISMATCH: the confirmed `params_digest` differs from the digest of the stored plan (declared in `arbora/api/errors.py`); SELF_APPROVAL: the confirming principal is the proposer or its delegate (declared in `arbora/api/errors.py`); PLAN_EXPIRED: the plan lease lapsed before the confirmation (declared in `arbora/api/errors.py`)
-  - Machine: receipt states `issued`, `spent`, `expired`; events `spend` and `expire`; edges `issued` + `spend` to `spent`, `issued` + `expire` to `expired`; `spent` and `expired` are terminal; the receipt expires with its plan lease.
-  - Storage: one engine KV record per receipt, namespace `confirmation_receipts`, key the SHA-256 of `operation`, `params_digest`, `run_id` and `step_id` joined by a newline. Migration: none, the namespace is new.
+- [ ] T9022 [US1] ARBORA-OPS-R070.8 The receipt of an approved write is read from its governed action.
+  - Files: new: `arbora/api/ops/receipts.py`, `arbora/api/ops/registry_factory.py`, `arbora/api/errors.py`, new: `tests/api/test_receipt_ops_served.py`.
+  - Types: `ReceiptView` (frozen: `action_id: str`, `kind: str | None`, `bound_digest: str | None`, `approvals: tuple[ReceiptApproval, ...]`, `state: Literal["issued","spent","expired","absent"]`, `reason: str | None`, `result: Literal["running","applied","failed","revoked","unknown"] | None`, `result_ref: str | None`); `ReceiptApproval` (`principal: str`, `at_ms: int`); `ReceiptGetParams` (`action_id: str`); `receipt_view(action) -> ReceiptView`.
+  - Wire: `receipt.get` (verb ask, effect READ, scope `approvals:read`) answers `ReceiptView`. Wire change: yes (one operation).
+  - Refusal triggers: INVALID_ARGUMENT: `action_id` is empty or over 128 characters (declared in `arbora/api/errors.py`); SCOPE_REQUIRED: the caller lacks `approvals:read` (declared in `arbora/api/errors.py`); ENGINE_UNAVAILABLE: the engine read failed, which is never answered as `absent` (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the machine is `MEDULLA-ORCH-VOCAB-R821.2`.
+  - Storage: n/a: the row stores nothing. Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
-  - Semantics: concurrency: the spend is one compare-and-set on the record revision; idempotency: confirming the same tuple twice returns the same receipt; durability: the engine KV write is committed before the answer.
-  - Limits: `operation` at most 128 characters; ids at most 128 characters; receipts live as long as their plan lease (default 3600 s).
-  - Observability: counter `arbora_receipts_total{state}` and trace events `receipt_issued` and `receipt_spent` with the operation id and never the params.
-  - Security: confirming needs scope `approvals:decide` and the approver role of the plan class; reading needs `kg:read`; records are tenant-scoped, a foreign tenant receipt reads as `absent`.
-  - Out of scope: deciding which steps need a receipt (the engine, `MEDULLA-DECISION-ENGINE-R704.8`), the effect class (ARBORA-OPS-R070.9) and the order proposal receipt (ARBORA-OPS-R070).
-  - Accept: `uv run pytest tests/api/test_receipt_ops_served.py -k test_confirm_binds_the_tuple_and_a_receipt_is_spent_once_and_never_covers_another_run`.
+  - Semantics: concurrency: a pure read; idempotency: two reads can differ when the engine moved between them; durability: none.
+  - Limits: `action_id` at most 128 characters; one engine read for each call.
+  - Observability: counter `arbora_receipt_reads_total{state}`; no parameter of the action in a log.
+  - Security: tenant-scoped, a foreign action reads as `absent` with no reason; the parameters and the preview of the action are not in the answer.
+  - Out of scope: approving an action (ARBORA-OPS-R918.3), moving it (ARBORA-OPS-R945.1) and the order proposal receipt (ARBORA-OPS-R070).
+  - Accept: `uv run pytest tests/api/test_receipt_ops_served.py -k test_the_receipt_is_a_view_of_the_action_and_one_run_never_shows_another`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9023 [US1] ARBORA-OPS-R070.9 Every served operation declares its effect class and an undeclared operation is irreversible.
   - Files: `arbora/api/registry/registry.py`, new: `arbora/api/ops/effects.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_operation_effects.py`.
@@ -724,52 +749,157 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Limits: 200 ids per call; ids at most 128 characters.
   - Observability: trace event `operation_effects_read` with the id count.
   - Security: scope `kg:read`; the answer lists only operations the caller may see in the registry and reads `irreversible` for any other id, so absence never reveals an operation. Tenant isolation: every record and call is scoped to the verified caller tenant.
-  - Out of scope: the playbook policy that uses the class (the engine) and the receipt operation (ARBORA-OPS-R070.8).
+  - Out of scope: the playbook policy that uses the class (`MEDULLA-DECISION-ENGINE-R704.8`).
   - Accept: `uv run pytest tests/api/test_operation_effects.py -k test_an_undeclared_operation_is_irreversible_and_a_declared_restart_is_recoverable`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
-- [ ] T9030 [US1] ARBORA-OPS-R918.12 A sole operator may approve their own plan only after fresh reauthentication with a second factor.
-  - Files: new: `arbora/api/ops/approvals_reauth.py`, `arbora/api/ops/approvals.py`, `arbora/api/ops/identity_mfa.py`, `arbora/identity/mfa.py`, new: `tests/api/test_approvals_reauth_served.py`.
-  - Types: `ReauthEvidence` (frozen: `human: bool`, `delegated: bool`, `second_factor: bool`, `age_s: int`, `evidence_digest: str`); `build_evidence(session) -> ReauthEvidence`.
-  - Wire: operation `approvals.reauth` (verb act, effect WRITE, scope `identity:reauth`); the decide request gains the optional field `evidence`. Wire change: yes (one operation and one additive field).
-  - Refusal triggers: REAUTH_REQUIRED: the session has no second-factor sign-in younger than 300 s (declared in `arbora/api/errors.py`); REAUTH_NOT_HUMAN: the caller is an agent, a service identity or a delegated token (declared in `arbora/api/errors.py`)
+- [ ] T9024 [US1] ARBORA-OPS-R853.3 The publish operation writes the release job records through the engine.
+  - Files: new: `arbora/api/ops/release_builders.py`, `arbora/api/ops/lifecycle.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_release_builders_served.py`.
+  - Types: `ReleaseJobParams` (`release: str`, `kind: Literal["validation","build","publish"]`, `inputs_digest: str`, `result: Literal["passed","failed"]`, `evidence: list[str]`, plus the build fields of R853.5 when kind is `build`).
+  - Wire: operation `release.job.record` (verb act, effect WRITE, scope `lifecycle:write`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`) forwarding `RecordReleaseJob`. Wire change: yes (one operation).
+  - Refusal triggers: RELEASE_EVIDENCE_MISSING: the engine found no passed validation or build record, or the release evidence rule fails (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_SET_INCOMPLETE: a required target has no passing build for the source tree of the Release (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_DIGEST_DIFFERS: two passing builds of one target hold different member digests (declared in `arbora/api/engine_errors.py`); JOB_RECORD_CREDENTIAL_PRESENT: a field of the record carries a secret value (declared in `arbora/api/engine_errors.py`)
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
-  - Semantics: concurrency: one evidence per sign-in; idempotency: a repeat in the same sign-in returns the same digest; durability: none, the evidence is recomputed from the session and recorded by the engine audit event.
+  - Semantics: concurrency: the engine orders records per Release; idempotency: the envelope key replays the stored record; durability: the engine commits the record before the answer.
+  - Limits: evidence at most 64 digests; every text field 1 to 128 bytes of `[A-Za-z0-9._:@/-]`.
+  - Observability: counter `arbora_release_jobs_total{kind,result}` and trace event `release_job_recorded`.
+  - Security: scope `lifecycle:write`; the engine stores the principal; Release and job records are tenant-scoped.
+  - Out of scope: the acceptance rules and the artifact set computation (the engine), builders (R853.4) and running the build (R853.5).
+  - Accept: `uv run pytest tests/api/test_release_builders_served.py -k test_a_publish_record_goes_to_the_engine_and_every_engine_refusal_passes_through_unchanged`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9025 [US1] ARBORA-OPS-R853.4 Builder operations register, transition and list builders through the engine.
+  - Files: new: `arbora/api/ops/release_builders.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_release_builders_served.py`.
+  - Types: `BuilderParams` (`id: str`, `targets: list[str]`, `capabilities: list[str]`, `host_class: Literal["owned","hosted"]`, `concurrency: int`, `toolchain_digest: str`); `BuilderTransitionParams` (`id`, `event: Literal["activated","drain_requested","resumed","retired"]`); `ForTargetParams` (`target: str`).
+  - Wire: verbs manage (register, transition, scope `lifecycle:write`) and ask (for_target, scope `kg:read`) over the three engine methods. Wire change: yes (three operations).
+  - Refusal triggers: BUILDER_UNKNOWN: the engine holds no builder with the named id (declared in `arbora/api/engine_errors.py`); BUILDER_TOOLCHAIN_DIGEST_MISSING: the toolchain digest is empty or not 64 lowercase hex (declared in `arbora/api/engine_errors.py`); TRANSITION_REFUSED: the event is not legal in the builder state (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the engine applies each event as one compare-and-set; idempotency: register is keyed by id and the envelope key; durability: engine records.
+  - Limits: targets 1 to 32; capabilities 0 to 16 labels of 1 to 64 bytes; concurrency 1 to 64.
+  - Observability: trace event `release_builder_changed` with the id and the new state.
+  - Security: scopes as the verbs say; builder records are tenant-scoped and hold no credential.
+  - Out of scope: the machine and the target ordering (the engine) and the builder host setup.
+  - Accept: `uv run pytest tests/api/test_release_builders_served.py -k test_register_activate_and_list_builders_for_a_target_in_the_engine_order`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9026 [US1] ARBORA-OPS-R853.5 The build job operation runs the builder script and records the build receipt.
+  - Files: new: `arbora/release/build_job.py`, new: `arbora/api/ops/release_builders.py`, new: `tests/release/test_build_job.py`.
+  - Types: `BuildReceipt` (frozen: `kind`, `builder`, `target`, `source_commit`, `source_tree`, `toolchain_digest`, `inputs_digest`, `pass_`, `result`, `log_digest`, `artifact_set: tuple[Member, ...]`, `time`); `Member` (`name: str`, `sha256: str`, `size: int`); `compare_receipts(a, b) -> str` returning `equal` or the first differing member name.
+  - Wire: operation `release.build.run` (verb act, effect WRITE, scope `lifecycle:write`, idempotency key) answering the receipt; the receipt JSON is the seam shape. Wire change: yes (one operation).
+  - Refusal triggers: BUILD_TARGET_UNSUPPORTED: the builder does not list the target of the job (declared in `arbora/api/engine_errors.py`); JOB_RECORD_BUILDER_MISMATCH: the job toolchain digest differs from the builder digest (declared in `arbora/api/engine_errors.py`); INPUTS_DIFFER: the two repeat builds name different inputs (declared in `arbora/release/build_job.py`); ARTIFACT_NAME_DIFFERS: the two repeat builds hold different member names (declared in `arbora/release/build_job.py`); ARTIFACT_DIGEST_DIFFERS: a member digest differs between the two repeat builds and the first differing member is named (declared in `arbora/release/build_job.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: at most the builder `concurrency` jobs per builder; idempotency: the key is source commit, target and toolchain digest; durability: the receipt digest is recorded through R853.3 before the job returns.
+  - Limits: a build has a 7200 s deadline; at most 2000 members; a member name 3 to 256 bytes.
+  - Observability: counter `arbora_build_jobs_total{target,result}` and trace event `build_receipt_compared` with `equal` or the differing member.
+  - Security: scope `lifecycle:write`; the container runs offline with no credential; the receipt carries no environment, no host path and no secret. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: the container image and sysroot steps (the medulla builder scripts) and the VM test (ARBORA-OPS-R853.7).
+  - Accept: `uv run pytest tests/release/test_build_job.py -k test_two_builds_of_one_input_compare_equal_and_a_differing_member_is_named`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9027 [US1] ARBORA-OPS-R853.6 The artifact set of a Release is read through the engine for the publish decision.
+  - Files: new: `arbora/api/ops/release_builders.py`, new: `tests/api/test_release_builders_served.py`.
+  - Types: `ArtifactSetParams` (`release: str`); answer `ArtifactSet` (`required: list[str]`, `optional: list[str]`, `targets: dict[str, TargetState]`).
+  - Wire: operation `release.artifact_set.get` (verb ask, effect READ, scope `kg:read`). Wire change: yes (one operation).
+  - Refusal triggers: COMPETENCY_SUBJECT_UNKNOWN: the engine holds no Release with the id in the caller tenant (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: a pure read; idempotency: repeated reads of an unchanged Release return the same set; durability: none.
+  - Limits: at most 32 required and 32 optional targets; the call has a 10 s deadline.
+  - Observability: trace event `artifact_set_read` with the release id and the count of complete targets.
+  - Security: scope `kg:read`; a foreign tenant Release reads as COMPETENCY_SUBJECT_UNKNOWN.
+  - Out of scope: computing completeness (the engine) and the hot-path journey of `MEDULLA-SDLC-R018.8` (an engine test).
+  - Accept: `uv run pytest tests/api/test_release_builders_served.py -k test_the_artifact_set_read_returns_the_engine_states_and_repeat_fields`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9028 [US1] ARBORA-OPS-R853.7 The Windows VM test job runs the wheel on a fresh overlay and records the smoke receipt.
+  - Files: new: `arbora/release/vm_test.py`, new: `arbora/api/ops/release_builders.py`, new: `tests/release/test_vm_test.py`.
+  - Types: `SmokeReceipt` (frozen: `result: Literal["passed","failed"]`, `checks: tuple[str, ...]`, `missing_checks: tuple[str, ...]`, `failed_checks: tuple[str, ...]`, `wheel_sha256: str`, `golden_image_sha256: str`); `run_vm_test(context, wheel, deps_dir, golden_digest, version) -> SmokeReceipt`.
+  - Wire: operation `release.vm_test.run` (verb act, effect WRITE, scope `lifecycle:write`, idempotency key). Wire change: yes (one operation).
+  - Refusal triggers: GOLDEN_DIGEST_MISMATCH: the golden image digest differs from the pinned digest (declared in `arbora/release/vm_test.py`); WHEEL_NOT_WINDOWS: the wheel platform tag is not a Windows tag (declared in `arbora/release/vm_test.py`); KVM_UNAVAILABLE: the test host has no usable KVM device (declared in `arbora/release/vm_test.py`); TOOL_MISSING: a required host tool is absent (declared in `arbora/release/vm_test.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one VM test per test host at a time; idempotency: the key is wheel digest plus golden digest; durability: the receipt digest is recorded before the answer.
+  - Limits: the test has a 1800 s deadline; the overlay is destroyed after the run; at most 64 checks.
+  - Observability: counter `arbora_vm_tests_total{result}` and trace event `vm_smoke_receipt` with the wheel digest.
+  - Security: scope `lifecycle:write`; the VM has no network and no credential, the wheel arrives on a read-only disc image and the result leaves on the serial port. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: the guest script and the checks (the medulla builder scripts) and the Windows build itself (ARBORA-OPS-R853.5).
+  - Accept: `uv run pytest tests/release/test_vm_test.py -k test_a_smoke_that_stopped_half_way_reads_as_failed_and_a_full_pass_reads_passed`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9029 [US1] ARBORA-OPS-R918.11 A human decision raises a workstream spend cap through the approval inbox.
+  - Files: `arbora/api/ops/capacity.py`, `arbora/api/ops/approvals.py`, new: `tests/api/test_spend_cap_raise_served.py`.
+  - Types: `SpendCapRaiseParams` (`workstream_key: str`, `new_capacity_tokens: int`, `reason: str`); answer `{cell_id: str, capacity: int, verdict: str}`.
+  - Wire: operation `spend.cap.raise` (verb manage, effect WRITE, `Confirm.PLAN`, scope `capacity:admin` for the executing call, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`) forwarding `UpdateCapacityCell`. Wire change: yes (one operation).
+  - Refusal triggers: SPEND_CELL_UNSET: the engine holds no spend cell for the workstream key (declared in `arbora/api/engine_errors.py`); SELF_APPROVAL: the approving principal is the proposer or its delegate (declared in `arbora/api/errors.py`); PLAN_EXPIRED: the plan lease lapsed before the decision (declared in `arbora/api/errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the plan consume is compare-and-set; idempotency: the envelope key replays the stored result; durability: the engine commits the cell update before the answer.
+  - Limits: `new_capacity_tokens` 1 to 100000000000; `reason` at most 500 characters.
+  - Observability: trace event `spend_cap_raised` with the cell id, the old and the new capacity.
+  - Security: proposing needs `capacity:propose`, deciding needs `approvals:decide` and the approver role of the class, execution needs `capacity:admin`; cells are tenant-scoped.
+  - Out of scope: the cap arithmetic and enforcement (the engine) and the reservation at admission (ARBORA-HOST-R031.2).
+  - Accept: `uv run pytest tests/api/test_spend_cap_raise_served.py -k test_a_cap_is_raised_only_after_a_distinct_approver_and_changes_nothing_on_denial`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9030 [US1] ARBORA-OPS-R918.12 A sole operator may approve their own plan only after fresh reauthentication with a second factor.
+  - Files: new: `arbora/api/ops/approvals_reauth.py`, `arbora/api/ops/approvals.py`, `arbora/api/ops/identity_mfa.py`, `arbora/identity/mfa.py`, new: `tests/api/test_approvals_reauth_served.py`.
+  - Types: `ReauthEvidence` (frozen: `human: bool`, `delegated: bool`, `second_factor: bool`, `age_s: int`, `action_id: str`, `preview_digest: str`, `evidence_digest: str`); `ReauthParams` (`action_id: str` and `preview_digest: str`, or `list_digest: str`); `build_evidence(session, subject: ReauthParams) -> ReauthEvidence`.
+  - Wire: operation `approvals.reauth` (verb act, effect WRITE, scope `identity:reauth`); the decide request gains the optional field `evidence`. Wire change: yes (one operation and one additive field).
+  - Refusal triggers: REAUTH_REQUIRED: the session has no second-factor sign-in younger than 300 s (declared in `arbora/api/errors.py`); REAUTH_NOT_HUMAN: the caller is an agent, a service identity or a delegated token (declared in `arbora/api/errors.py`); GOVERNED_SOLE_APPROVER_WAIT: the approval follows less than 24 hours after a person lost the group, passed through from the engine with `until_ms` (new entry in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one evidence for each second factor; idempotency: a repeat with the same subject returns the same digest, another subject needs a new second factor; durability: none, the evidence is recomputed from the session and recorded by the engine audit event.
   - Limits: the bound is the constant 300 s; the evidence digest is 64 lowercase hex of the canonical evidence.
   - Observability: trace event `reauth_evidence_built` with the digest and `age_s`, never the factor value.
   - Security: scope `identity:reauth`; evidence is built only for a human session and never for a delegated token; the audit event records `single_operator_reauth` and the digest. Tenant isolation: every record and call is scoped to the verified caller tenant.
   - Out of scope: the decision whether the self approval holds (the engine) and the sign-in ceremony code (ARBORA-IDENTITY).
   - Accept: `uv run pytest tests/api/test_approvals_reauth_served.py -k test_evidence_is_built_for_a_fresh_human_second_factor_session_only`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9031 [US1] ARBORA-OPS-R999 The alert receiver maps each alert to one fleet event in the engine.
+  - Files: `arbora/gateway/fleet_events.py`, `arbora/api/errors.py`, new: `tests/gateway/test_fleet_events.py`.
+  - Types: `FleetEvent` (frozen: `node_id: str`, `tenant: str`, `source: str`, `fingerprint: str`, `starts_at: str`, `severity: str`, `subject: str`, `status: Literal["firing","resolved"]`, `summary: str`, `labels: dict[str, str]`); `to_fleet_event(alert: dict, tenant: str) -> FleetEvent`.
+  - Wire: route `POST /api/v1/alerts/webhook` with body `{alerts: [...]}` answering `{results: [{node_id, created: bool, code?: str}]}`; engine `CreateNodeIfAbsent`. Wire change: yes (one route).
+  - Refusal triggers: ALERT_PAYLOAD_INVALID: the webhook body is not a list of 1 to 200 alerts or an alert lacks its fingerprint, start time or status (declared in `arbora/api/errors.py`); FLEET_EVENT_FINGERPRINT_MISSING: the engine saw an alert without a fingerprint (declared in `arbora/api/engine_errors.py`); FLEET_EVENT_STATUS_DOWNGRADE: a resolved event came back as firing on the same id (declared in `arbora/api/engine_errors.py`); FLEET_EVENT_TENANT_MISMATCH: the tenant claim differs from the caller tenant (declared in `arbora/api/engine_errors.py`); FLEET_EVENT_FIELD_TOO_LARGE: a summary or label value exceeds 2048 bytes (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: alerts of a batch are sent in order and independently; idempotency: the same id and status writes nothing and returns the stored node; durability: the engine commits each node before the result is reported.
+  - Limits: 1 to 200 alerts per body; body at most 1048576 bytes; summary and label values at most 2048 bytes.
+  - Observability: counter `arbora_fleet_events_total{result}` and trace event `fleet_event_sent` with the node id.
+  - Security: service bearer with scope `kg:write`; the tenant comes from the verified claims and never from the body; the route is rate limited by the door.
+  - Out of scope: incident state and the link to an incident (the engine, `MEDULLA-UNIFIED-DATA-PLANE-R760.8`), the retention (the engine knob) and the alert rules.
+  - Accept: `uv run pytest tests/gateway/test_fleet_events.py -k test_each_alert_becomes_one_node_and_a_refire_is_a_new_node`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9032 [US1] ARBORA-OPS-R940 The plan lease persists as a governed action with the rule proposer_confirm.
   - Files: `arbora/api/invoke/plan.py`, new: `arbora/api/ops/governed.py`, `arbora/api/errors.py`, `tests/api/test_plan_lease_machine.py`.
   - Types: `PlanState` stays the six names; `plan_state_of(action_state: str) -> PlanState`; `ERROR_MAP: dict[str, str]` from the three old codes to the three governed codes.
   - Wire: the plan_ref stays opaque; the stored object is the engine governed action. Wire change: yes (three refusal codes are replaced, no alias kept).
-  - Refusal triggers: GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); TRANSITION_REFUSED: the engine refused an edge that is not legal in the action state (declared in `arbora/api/engine_errors.py`)
+  - Refusal triggers: APPROVAL_REQUIRED: the plan is confirmed but its operation or tool needs an approval that is missing (declared in `arbora/api/errors.py`); GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); TRANSITION_REFUSED: the engine refused an edge that is not legal in the action state (declared in `arbora/api/engine_errors.py`)
   - Machine: the engine machine: states proposed, previewed, approved, denied, withdrawn, expired, executing, applied, failed, revoked; arbora drives `preview`, `approve`, `begin`, `finish_ok`, `finish_err` and `expire`; terminal states have no exit; the 60 s execute deadline of the kind applies.
   - Storage: no arbora store; the action is the record. Migration: leases open at the cutover are read as `Applied` or `Expired` by the engine migration pass; a lease in `Issued` is re-proposed on first use.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: `begin` succeeds once under concurrency by the engine compare-and-set; idempotency: propose is idempotent by `(tenant, kind, bound_digest)`; durability: the engine audit event of every edge.
   - Limits: plan lease TTL stays the existing 3600 s as the kind `pending_ttl_s`; p99 of one transition is 5 ms at the engine.
   - Observability: counter `arbora_plan_transitions_total{event}` and trace event `plan_governed_edge`.
-  - Security: the kind `plan.confirm` has scope `tenant`; the confirming principal must be the proposer; an agent proposer is bound by the delegation lineage rules of the engine.
+  - Security: the kind `plan.confirm` has scope `tenant`; the confirming principal must be the proposer and needs only `governance:propose`; the kind names no approver scope; an agent proposer is bound by the delegation lineage rules of the engine.
   - Out of scope: the machine itself and guard atoms (the engine) and the approval inbox classes (R918, R941.1).
   - Accept: `uv run pytest tests/api/test_plan_lease_machine.py -k test_the_six_edges_run_over_the_governed_action_and_old_codes_are_gone`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9033 [US1] ARBORA-OPS-R941 Approval items, receipts and elevation requests are governed actions (rollup) (rollup). Deliver through its children.
-- [ ] T9034 [US1] ARBORA-OPS-R941.1 The approval inbox item and the confirmation receipt are governed action records.
-  - Files: `arbora/api/ops/approvals.py`, new: `arbora/api/ops/receipts.py`, new: `arbora/api/ops/governed.py`, `tests/api/test_approvals_ops.py`.
+- [ ] T9034 [US1] ARBORA-OPS-R941.1 The approval inbox item is a governed action record.
+  - Files: `arbora/api/ops/approvals.py`, new: `arbora/governed/kinds/approval.item.json`, new: `arbora/governed/kinds/approval.payment.json`, new: `arbora/api/ops/governed.py`, `tests/api/test_approvals_ops.py`.
   - Types: `ItemParams` (`operation: str`, `params_digest: str`, `gate_class: Literal["legal_filing","money_movement","publishing","production_qa"]`); `item_view(action) -> ApprovalItem`.
   - Wire: the inbox operations keep their names and result fields; refusal codes change as listed. Wire change: yes (codes replaced, no alias).
-  - Refusal triggers: GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); TRANSITION_REFUSED: the engine refused an edge that is not legal in the action state (declared in `arbora/api/engine_errors.py`)
+  - Refusal triggers: GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes or no approver role of the class (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); TRANSITION_REFUSED: the engine refused an edge that is not legal in the action state (declared in `arbora/api/engine_errors.py`)
   - Machine: the engine machine; the inbox states pending, approved, denied, expired map to previewed, approved, denied, expired; `revoked` is shown as denied.
   - Storage: no arbora store. Migration: items open at the cutover are re-proposed from their plans at first read.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: the engine serializes decisions; idempotency: a repeated decision changes nothing; durability: engine audit events.
   - Limits: inbox page 1 to 100 items; class expiry from the engine decision capability.
   - Observability: counter `arbora_approval_decisions_total{decision}` and trace event `approval_item_decided`.
-  - Security: deciding needs `approvals:decide` and a scope of the kind approver scopes; the proposer never approves; items are tenant-scoped and a foreign item reads as absent.
+  - Security: deciding needs `governance:approve-action`, the approver scope of the kind (`approvals:decide`, for a payment `connector:approve-payment`) and an approver role of the class; the proposer never approves; items are tenant-scoped and a foreign item reads as absent.
   - Out of scope: gate class resolution (ARBORA-OPS-R918.2) and the machine (the engine).
   - Accept: `uv run pytest tests/api/test_approvals_ops.py -k test_decide_runs_over_the_governed_action_and_the_old_codes_are_replaced`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
@@ -788,11 +918,26 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: the access check against the window (the engine isolation layer).
   - Accept: `uv run pytest tests/api/test_access_elevation_governed.py -k test_two_distinct_approvers_apply_an_elevation_and_one_principal_counts_once`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9036 [US1] ARBORA-OPS-R942 A robot actuation proposal is approved against its digest, checked, simulated and handed to the actuator port.
+  - Files: new: `arbora/api/ops/actuation.py`, new: `arbora/actuation/gate.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_actuation_served.py`.
+  - Types: `ActionProposal` (frozen: `proposal_id`, `rollout_id`, `action_digest`, `action_blob_ref`, `envelope: Envelope`, `predicted_ref`, `source_step`, `model_digest`, `max_age_ms: int`); `Envelope` (`axis_bounds: dict[str, tuple[float, float]]`, `max_rate: float`, `workspace: dict[str, tuple[float, float]]`, `max_duration_ms: int`); `ActuationReceipt` (`proposal_id`, `action_digest`, `approver`, `decision_digest`, `status`, `interval_ms: tuple[int, int]`, `observed_refs: tuple[str, ...]`, `breaches: tuple[str, ...]`).
+  - Wire: operation `actuation.apply` (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.IDENTITY_CHAIN`); proposal and receipt are the seam shapes. Wire change: yes (one operation).
+  - Refusal triggers: ACTUATION_APPROVAL_REQUIRED: the plan has no approval by a distinct approver (declared in `arbora/actuation/gate.py`); ACTUATION_DIGEST_MISMATCH: the approved digest differs from the proposal digest (declared in `arbora/actuation/gate.py`); ACTUATION_ENVELOPE_BREACH: a step of the sequence leaves the envelope (declared in `arbora/actuation/gate.py`); ACTUATION_ESTOP_ENGAGED: the emergency stop is engaged for the robot (declared in `arbora/actuation/gate.py`); ACTUATION_PROPOSAL_STALE: the proposal is older than its maximum age or the model artifact is revoked (declared in `arbora/actuation/gate.py`); ACTUATION_NOT_SIMULATED: the world-model simulation did not run or did not pass (declared in `arbora/actuation/gate.py`)
+  - Machine: gate steps in order: `proposed`, `approved`, `checked`, `simulated`, `dispatched`, then one of `applied`, `partial`, `refused`, `uncertain`, `aborted`; any refusal before `dispatched` ends with no motion; `uncertain` is terminal and blocks retry.
+  - Storage: the receipt is sent to the engine and kept as the audit event of the operation; arbora keeps no robot state. Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one dispatch per proposal id (a second apply returns the stored receipt); idempotency: the envelope key; durability: the audit event is written before dispatch and the receipt after the port answers.
+  - Limits: action sequence at most 4096 steps; maximum age 1 to 3600 s; simulation deadline 30 s; dispatch deadline equals the envelope maximum duration plus 5000 ms.
+  - Observability: counter `arbora_actuation_total{status}` and trace events `actuation_checked`, `actuation_dispatched`, `actuation_uncertain`.
+  - Security: deciding needs `approvals:decide` and the approver role of `production_qa`; the proposer never approves; proposals and receipts are tenant-scoped.
+  - Out of scope: choosing the candidate and recording the proposal (the engine), the port and its failures `ACTUATION_PORT_UNAVAILABLE` and `ACTUATION_OUTCOME_UNCERTAIN` (the connector SDK) and robot control.
+  - Accept: `uv run pytest tests/api/test_actuation_served.py -k test_an_approved_proposal_is_checked_simulated_applied_once_and_uncertain_is_never_applied`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9037 [US1] ARBORA-OPS-R943 Design approvals and deploy approvals are governed actions that the engine checks in its own store.
-  - Files: new: `arbora/api/ops/network_design.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_network_design_ops.py`.
+  - Files: new: `arbora/api/ops/network_design.py`, new: `arbora/governed/kinds/network.design.approve.json`, new: `arbora/governed/kinds/network.deploy.approve.json`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_network_design_ops.py`.
   - Types: `DesignGetParams` (`machine: str`); `DesignApproveParams` (`record_id: str`, `candidate_digest: str`); `DeployApproveParams` (`record_id: str`, `artifact_digest: str`, `machine: str`); the read answer is the engine body.
   - Wire: `network.design.get` (verb ask, scope `reasoning:run`); the two approvals (verb act, effect WRITE, `Confirm.PLAN`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`). Wire change: yes (three operations).
-  - Refusal triggers: DESIGN_RECORD_NOT_FOUND: the engine holds no record for the machine in the caller tenant (declared in `arbora/api/engine_errors.py`); NETWORK_SCOPE_DENIED: the caller lacks scope `reasoning:run` (declared in `arbora/api/engine_errors.py`); NO_CANDIDATE_FITS: the record is Refused, the answer carries the excluding limits and the view shows them (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the approved digest differs from the record candidate digest or the artifact digest (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer or its delegate (declared in `arbora/api/engine_errors.py`)
+  - Refusal triggers: DESIGN_RECORD_NOT_FOUND: the engine holds no record for the machine in the caller tenant (declared in `arbora/api/engine_errors.py`); NETWORK_SCOPE_DENIED: the caller lacks scope `reasoning:run` (declared in `arbora/api/engine_errors.py`); NO_CANDIDATE_FITS: the record is Refused, the answer carries the excluding limits and the view shows them (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the approved digest differs from the record candidate digest or the artifact digest (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer and the conditions of ARBORA-OPS-R918.12 do not hold, or acts for the proposer (declared in `arbora/api/engine_errors.py`); GOVERNED_SOLE_APPROVER_WAIT: another person lost the approver group less than 24 hours ago (new entry in `arbora/api/engine_errors.py`)
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
@@ -803,11 +948,72 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: the design computation, the proofs and the phrase table (the engine), and the view (overstory).
   - Accept: `uv run pytest tests/api/test_network_design_ops.py -k test_the_view_parts_pass_through_and_each_approval_binds_its_digest`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9038 [US1] ARBORA-OPS-R944 The editor review view reaches draft changesets through the served workspace.changeset operations (rollup) (rollup). Deliver through its children.
+- [ ] T9039 [US1] ARBORA-OPS-R944.1 Draft lifecycle operations submit, get, list and discard drafts.
+  - Files: new: `arbora/api/ops/workspace_changesets.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_workspace_changesets_served.py`.
+  - Types: `SubmitParams` (`repo`, `branch`, `workspace_id: str | None`, `base_rev`, `message`, `reason`, `spec_rows: list[str]`, `files: list[DraftFile]`, `run_trace_id: str | None`); `DraftFile` (`path`, `op: Literal["add","modify","delete"]`, `base_blob`, `proposed_blob`, `mode: Literal["100644","100755","120000"]`); `ListParams` (`workspace_id`, `repo`, `states`, `limit: int = 50`, `cursor`); `DiscardParams` (`draft_id`, `hunk_ids`). Models use `extra="forbid"`.
+  - Wire: four operations: `submit` and `discard` verb write scope `graph:write`; `get` and `list` verb ask scope `graph:read`; the engine body is returned unchanged. Wire change: yes (four operations).
+  - Refusal triggers: DRAFT_NOT_FOUND: the draft is absent or belongs to another tenant or principal (declared in `arbora/api/engine_errors.py`); DRAFT_STATE_ILLEGAL: the event is not legal in the draft state, any call on a discarded or accepted draft refuses with it (declared in `arbora/api/engine_errors.py`); CHANGESET_INVALID: a request bound is broken, the engine checks it before any store read and names the first failing field (declared in `arbora/api/engine_errors.py`); WORKSPACE_NOT_FOUND: `submit` names a workspace that is absent or belongs to another tenant (declared in `arbora/api/engine_errors.py`); PATH_WRITE_DENIED: a hunk path lacks the write grant of `MEDULLA-SCM-R007` (declared in `arbora/api/engine_errors.py`); AGENT_RUN_TRACE_MISSING: the run trace check of `MEDULLA-SCM-R012` fails (declared in `arbora/api/engine_errors.py`); RUN_TRACE_UNKNOWN: `run_trace_id` names no trace (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the engine serializes per draft; idempotency: `submit` is content addressed and the envelope key replays the rest; durability: the engine commits before the answer.
+  - Limits: 256 files and 4096 hunks per draft; 14 day expiry; `list` limit 1 to 200 default 50; message 65536 bytes; `reason` 4096 bytes; `spec_rows` 64 entries; ids 64 lowercase hex.
+  - Observability: trace events `draft_submitted`, `draft_discarded` with the draft id and the file count.
+  - Security: scopes as the verbs say; a draft is visible to its `author_principal` only and another tenant or principal reads as `DRAFT_NOT_FOUND`; tenant and principal are never request fields.
+  - Out of scope: merge and hunk computation (the engine), accepting (R944.2), preview (R944.3) and gates (R944.8).
+  - Accept: `uv run pytest tests/api/test_workspace_changesets_served.py -k test_submit_get_list_discard_pass_the_engine_bodies_and_list_shows_the_callers_drafts_only`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9040 [US1] ARBORA-OPS-R944.2 Accepting hunks lands one changeset and rebases the rest.
+  - Files: new: `arbora/api/ops/workspace_changesets.py`, new: `tests/api/test_workspace_changesets_served.py`.
+  - Types: `AcceptParams` (`draft_id: str`, `hunk_ids: list[str]`, `message: str`) with `extra="forbid"`; answer `AcceptResult` (`changeset: dict`, `draft: dict`).
+  - Wire: operation `workspace.changeset.accept` (verb write, effect WRITE, scope `graph:write`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`). Wire change: yes (one operation).
+  - Refusal triggers: HUNK_STALE: a chosen hunk no longer merges on the head, the message reads `HUNK_STALE: hunks=<ids> head=<commit id>` and nothing lands (declared in `arbora/api/engine_errors.py`); CHANGESET_INVALID: `hunk_ids` is empty, repeats an id, names an id the draft lacks or an Applied hunk, exceeds 4096, or `message` is empty or over 65536 bytes (declared in `arbora/api/engine_errors.py`); DRAFT_STATE_ILLEGAL: the draft is discarded or accepted (declared in `arbora/api/engine_errors.py`); DRAFT_NOT_FOUND: the draft is absent or foreign (declared in `arbora/api/engine_errors.py`); PATH_WRITE_DENIED: a hunk path lacks the write grant (declared in `arbora/api/engine_errors.py`); REVISION_NOT_ON_CHAIN: the base revision is not on the repository chain (declared in `arbora/api/engine_errors.py`); BLOB_NOT_FOUND: a blob of a chosen hunk is absent (declared in `arbora/api/engine_errors.py`); CHANGESET_REQUIREMENT_MISSING: a requirement of the accept path is missing (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the merge and the append share one engine registry transaction, so `SOURCE_CONFLICT` cannot arise; idempotency: the envelope key returns the stored changeset; durability: committed before the answer.
+  - Limits: `hunk_ids` 1 to 4096; `message` 1 to 65536 bytes.
+  - Observability: trace event `draft_hunks_accepted` with the draft id and the hunk count.
+  - Security: scope `graph:write`; the draft is visible to its author only; tenant and principal come from the verified claims.
+  - Out of scope: the merge (the engine) and gates before accept (R944.8).
+  - Accept: `uv run pytest tests/api/test_workspace_changesets_served.py -k test_accept_lands_one_changeset_and_a_stale_hunk_lands_nothing`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9041 [US1] ARBORA-OPS-R944.3 Impact preview and the tree read overlay a draft.
+  - Files: new: `arbora/api/ops/workspace_changesets.py`, new: `tests/api/test_workspace_changesets_served.py`.
+  - Types: `PreviewParams` (`draft_id: str | None`, `hunk_ids: list[str] | None`, `repo`, `branch`, `base_rev`, `paths: list[PathOp] | None`); `TreeParams` (`repo`, `branch`, `path`, `draft_id: str | None`).
+  - Wire: operations `workspace.changeset.preview` and `workspace.changeset.tree` (verb ask, scope `graph:read`). Wire change: yes (two operations).
+  - Refusal triggers: CHANGESET_INVALID: both or neither of `draft_id` and `paths` is set (an empty `paths` counts as not set), `hunk_ids` is set with `paths`, `paths` exceeds 256 or repeats a path, or a bound of the request fails (declared in `arbora/api/engine_errors.py`); DRAFT_NOT_FOUND: the draft is absent or foreign (declared in `arbora/api/engine_errors.py`); PATH_READ_DENIED: a path lacks the read grant of `MEDULLA-SCM-R007` (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: pure reads; idempotency: repeated reads of an unchanged draft are equal; durability: none.
+  - Limits: each preview list at most 2000 entries; `paths` at most 256; the call has a 30 s deadline.
+  - Observability: trace event `draft_preview_read` with `truncated` and the withheld count.
+  - Security: scope `graph:read`; paths the caller cannot read are counted in `withheld` and never listed. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: impact computation (the engine) and the editor rendering.
+  - Accept: `uv run pytest tests/api/test_workspace_changesets_served.py -k test_preview_by_draft_and_by_paths_and_the_tree_flags_draft_and_stale_entries`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9042 [US1] ARBORA-OPS-R944.8 The draft gates run through the engine and the editor reads each verdict.
+  - Files: new: `arbora/api/ops/workspace_changesets.py`, new: `tests/api/test_workspace_changesets_served.py`.
+  - Types: `GatesParams` (`draft_id: str`, `hunk_ids: list[str] | None`); answer `{verdicts: list[dict], withheld: int}`.
+  - Wire: operation `workspace.changeset.gates` (verb act, effect WRITE, scope `lifecycle:write`, idempotency key). Wire change: yes (one operation).
+  - Refusal triggers: DRAFT_NOT_FOUND: the draft is absent or foreign (declared in `arbora/api/engine_errors.py`); DRAFT_STATE_ILLEGAL: the draft is discarded or accepted (declared in `arbora/api/engine_errors.py`); CHANGESET_INVALID: `hunk_ids` repeats an id or names an id the draft lacks (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the engine runs the gates under its own lease; idempotency: the envelope key replays the verdicts; durability: verdict records are engine records.
+  - Limits: the call has a 600 s deadline; at most 4096 hunks.
+  - Observability: trace event `draft_gates_run` with the draft id and the count of failed verdicts.
+  - Security: scope `lifecycle:write`; verdicts for paths the caller cannot read are counted in `withheld`. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: gate selection and the native gates (the engine, `MEDULLA-SCM-R015.3`).
+  - Accept: `uv run pytest tests/api/test_workspace_changesets_served.py -k test_gates_return_the_verdict_records_with_the_draft_id_and_do_not_gate_accept`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9043 [US1] ARBORA-OPS-R945 Arbora serves the governed action surface and registers the kinds it owns (rollup) (rollup). Deliver through its children.
 - [ ] T9044 [US1] ARBORA-OPS-R945.1 Three generic operations carry propose, transition and read of governed actions.
   - Files: new: `arbora/api/ops/governed.py`, new: `arbora/governed/machine.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_governed_actions_served.py`.
-  - Types: `GovernedActionClient.propose(context, kind, params, idempotency_key) -> Action`, `.transition(context, action_id, event, evidence=None) -> Action`, `.read(context, read) -> dict`; `Action` (frozen: `action_id`, `kind`, `state`, `bound_digest`, `approvals: tuple[dict, ...]`, `expires_at: int`, `revision: int`, `audit: tuple[dict, ...]`).
-  - Wire: three operations: `propose` (verb write, scope `governed:propose`), `transition` (verb act, scope `governed:decide` for approve, deny, revoke and withdraw, scope `governed:execute` for begin, finish_ok, finish_err), `read` (verb ask, scope `kg:read`); all idempotency key required. Wire change: yes (three operations).
+  - Types: `GovernedActionClient.propose(context, kind, params, idempotency_key, min_approvals=None, pending_ttl_s=None) -> Action`, `.transition(context, action_id, event, evidence=None) -> Action`, `.read(context, read) -> dict`; `Action` (frozen: `action_id`, `kind`, `state`, `bound_digest`, `approvals: tuple[dict, ...]`, `expires_at: int`, `revision: int`, `audit: tuple[dict, ...]`).
+  - Wire: three operations: `propose` (verb write, scope `governance:propose`), `transition` (verb act, scope `governance:approve-action` for approve, deny and revoke, scope `governance:propose` for preview, for withdraw, which only the proposer may do, and for approve of a `proposer_confirm` kind, scope `governance:execute-action` for begin, finish_ok and finish_err), `read` (verb ask, scope `governance:read`); all idempotency key required. Wire change: yes (three operations).
   - Refusal triggers: TRANSITION_REFUSED: the engine refused an edge that is not legal in the action state (declared in `arbora/api/engine_errors.py`); GOVERNED_KIND_UNKNOWN: the kind is not declared for the tenant (declared in `arbora/api/engine_errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no scope of the kind approver scopes (declared in `arbora/api/engine_errors.py`); GOVERNED_DIGEST_MISMATCH: the digest the caller bound differs from the stored bound digest (declared in `arbora/api/engine_errors.py`); GOVERNED_ALREADY_SPENT: `begin` was already applied to the action (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the approval or the execute deadline lapsed (declared in `arbora/api/engine_errors.py`); GOVERNED_KIND_INVALID: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`); GOVERNED_PARAMS_INVALID: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`); GOVERNED_ACTION_NOT_FOUND: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`); GOVERNED_DUPLICATE_APPROVER: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`); GOVERNED_EXECUTOR_NOT_PROCESS: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`); GOVERNED_REFERENCE_INVALID: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`); GOVERNED_AUDIT_UNAVAILABLE: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`); TENANT_SCOPE_REQUIRED: the engine refusal of `MEDULLA-ORCH-VOCAB-R821` passes through unchanged (declared in `arbora/api/engine_errors.py`)
   - Machine: the engine machine of `MEDULLA-ORCH-VOCAB-R821.2` (states proposed, previewed, approved, denied, withdrawn, expired, executing, applied, failed, revoked); arbora holds only the generated mirror used for client-side event validation.
   - Storage: no arbora store; the mirror file is generated at build from the engine `MachineTable`. Migration: none.
@@ -821,7 +1027,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9045 [US1] ARBORA-OPS-R945.2 Arbora registers the heal kinds and executes an approved heal step once.
   - Files: new: `arbora/governed/heal.py`, new: `arbora/governed/kinds/playbook.heal.json`, new: `arbora/governed/kinds/playbook.declare.json`, new: `arbora/governed/kinds/playbook.revert.json`, new: `tests/api/test_heal_governed_served.py`.
-  - Types: `HealProposal` (`playbook_id: str`, `revision: int`, `step_id: str`, `target_id: str`, `preview_digest: str`); `propose_heal(context, proposal) -> Action`; `run_heal(context, action_id) -> HealResult` (`state`, `receipt_digest`).
+  - Types: `HealProposal` (`playbook_id: str`, `revision: int`, `run_id: str`, `step_id: str`, `target_id: str`, `preview_digest: str`, `min_approvals: int | None`); `propose_heal(context, proposal) -> Action`; `run_heal(context, action_id) -> HealResult` (`state`, `receipt_digest`).
   - Wire: uses the three governed methods; kind params as above; refusal codes pass through. Wire change: no.
   - Refusal triggers: PLAYBOOK_EVALUATE_ONLY: the engine refused an execute for a playbook that is untested or has no approved action (declared in `arbora/api/engine_errors.py`); CASE_APPROVAL_REQUIRED: the engine case needs an approval that is missing (declared in `arbora/api/engine_errors.py`); SELF_APPROVAL: the approver is the proposer or its delegate (declared in `arbora/api/engine_errors.py`); CASE_TRANSITION_REFUSED: the engine refused the alert case edge (declared in `arbora/api/engine_errors.py`)
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
@@ -830,7 +1036,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Semantics: concurrency: `begin` once under the engine compare-and-set; idempotency: propose is idempotent by bound digest; durability: engine audit events.
   - Limits: heal deadline is the engine knob `playbook.heal_deadline_secs` (default 1800 s); destructive quorum 2 (knob `playbook.destructive_quorum`, range 1 to 5).
   - Observability: counter `arbora_heal_actions_total{result}` and trace events `heal_proposed`, `heal_begun`, `heal_finished`.
-  - Security: proposing needs `governed:propose`; running as the arbora process identity needs `governed:execute`; no agent or service identity approves; tenant-scoped.
+  - Security: proposing needs `governance:propose`; running as the arbora process identity needs `governance:execute-action`; approving needs `governance:approve-action` and `playbook:approve-heal`; no agent or service identity approves; tenant-scoped.
   - Out of scope: the alert case machine and verification (the engine), the connector tools (container-manager) and the playbook content.
   - Accept: `uv run pytest tests/api/test_heal_governed_served.py -k test_a_heal_runs_only_after_approval_of_the_same_digest_and_only_once`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
@@ -860,7 +1066,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Semantics: concurrency: children proposed in manifest order; idempotency: bound digest dedupes a retry; durability: engine records.
   - Limits: at most 64 kinds per manifest; `kind` 1 to 64 characters; `description` at most 256 bytes.
   - Observability: trace event `work_kind_registered` with the kind and the parent action id.
-  - Security: proposing needs `work-kind:propose` or the arbora service identity; approving needs role `kind-registrar`; tenant-scoped.
+  - Security: proposing needs `governance:propose`; approving needs `work-kind:approve`, which the engine group `kind-registrar` gives; tenant-scoped.
   - Out of scope: the enum and the stored kind set (the engine) and the pack import.
   - Accept: `uv run pytest tests/fleet/test_kind_registration.py -k test_manifest_kinds_register_by_reference_and_an_extra_kind_needs_its_own_approval`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
@@ -879,6 +1085,142 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: the engine migration pass for existing tenants and the closed engine enum of eight kinds.
   - Accept: `uv run pytest tests/fleet/test_kind_registration.py -k test_a_new_tenant_registers_all_twelve_kinds_under_one_provisioning_approval`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9141 [US1] ARBORA-OPS-R867.5 Show the declared consequences in the preview and in the approval item; bind `tests/api/test_fleet_call_consequences.py::test_the_preview_and_the_item_show_the_declared_consequences` (planned).
+  - Files: `arbora/api/invoke/pipeline_authority.py`, `arbora/api/ops/approvals.py`, `arbora/fleet/declarations.py`, new: `tests/api/test_fleet_call_consequences.py`.
+  - Types: `CONSEQUENCE_WORDS: Mapping[str, str]` (ten entries).
+  - Wire: plan details and approval item gain `consequences: list[str]` or `not_declared`. Wire change: yes (additive).
+  - Refusal triggers: CONFIRMATION_REQUIRED: the ordinary preview carries the field.
+  - Machine: n/a: the states are those of the engine governed action; arbora adds no state.
+  - Storage: n/a: the engine holds the only record. Migration: none.
+  - Flags: no feature flag and no setting; the operations are registered when the pinned engine declares the scoped cover.
+  - Semantics: concurrency: pure; idempotency: equal previews; durability: none.
+  - Limits: ten values.
+  - Observability: none beyond the plan events.
+  - Security: the values come from the admitted catalog item only. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: any decision that uses the values.
+  - Accept: `uv run pytest tests/api/test_fleet_call_consequences.py`.
+  - Docs: `docs/` page of the approvals operations and the generated registry.
+- [ ] T9160 [US1] ARBORA-OPS-R945.7 A request that nobody can approve says so at once and reaches the administrator.
+  - Files: new: `arbora/api/ops/governed.py`, `arbora/api/ops/approvals.py`, new: `tests/api/test_approver_gap_served.py`.
+  - Types: `ApproverGap` (frozen: `needed: int`, `possible: int`, `groups: tuple[str, ...]`, `until_ms: int | None`); `gap_notice(gap: ApproverGap) -> str` ("Nobody can approve this: the group {name} is empty. An administrator can add a person to it."; several names as "the groups {a} and {b} are empty"; with `until_ms` "You can approve this yourself from {time}, because another approver left the group."; with `possible` above 0 "This needs {needed} people and only {possible} can approve it. An administrator can add a person to the group {name}."); `Action` and `ApprovalItem` gain `approver_gap: ApproverGap | None`; `approvals.list` gains `without_approver: bool = False`.
+  - Wire: `approver_gap: {needed, possible, groups, notice}` in the answers, left out when there is none. Wire change: yes (one optional field and one optional filter).
+  - Refusal triggers: SCOPE_DENIED: `without_approver` is asked by a caller with neither `identity:read` nor `approvals:read` (declared in `arbora/api/errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: computed by the engine at each answer. Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: each answer is one engine read; idempotency: a repeat read changes nothing; durability: n/a.
+  - Limits: page 1 to 100 items; the notice is at most 500 characters.
+  - Observability: gauge `arbora_requests_without_approver` and trace event `approver_gap_reported` with kind and groups.
+  - Security: groups and counts only, no member; the administrator sees no params; tenant-scoped.
+  - Out of scope: the count itself (the engine), adding a member (`identity.groups.set_members`) and the pages that show the notice (the frontends).
+  - Accept: `uv run pytest tests/api/test_approver_gap_served.py`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9142 [US1] ARBORA-OPS-R945.8 Prove the group approval over its children.
+- [ ] T9143 [US1] ARBORA-OPS-R945.8.1 Propose a group approval and let only a person decide it; bind `tests/api/test_group_approval.py::test_only_a_person_with_a_fresh_factor_activates_a_group_approval` (planned).
+  - Files: new: `arbora/api/ops/fleet_grants.py`, new: `arbora/governed/kinds_grant.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_group_approval.py`.
+  - Types: `GrantProposeParams` (`principal`, `server`, `target`, `tools`, `span_ms`, `max_uses`); `FLEET_GRANT_KIND`, `FLEET_GRANT_CALL_KIND`.
+  - Wire: operation `fleet.grant.propose` (verb write, scope `governance:propose`), result `{action_id, state, preview}`. Wire change: yes (one operation).
+  - Refusal triggers: GRANT_SELF_REQUEST: an agent or service names itself, an agent it started, its delegate or its delegator; GRANT_REQUEST_LIMIT: 5 open requests or 8 live grants; POLICY_DENIED: the approver has no operator role; the GOVERNED codes come from the engine.
+  - Machine: n/a: the states are those of the engine governed action; arbora adds no state.
+  - Storage: n/a: the engine holds the only record. Migration: none.
+  - Flags: no feature flag and no setting; the operations are registered when the pinned engine declares the scoped cover.
+  - Semantics: concurrency: the engine decides one of two decisions; idempotency: the bound digest returns the stored proposal; durability: engine record.
+  - Limits: 5 open requests, 8 live grants, 24 hours without a decision, second factor at most 300 seconds old.
+  - Observability: trace event `fleet_grant_proposed` with the number of tools and uses.
+  - Security: the engine checks that the approver is a person; the door checks the role in addition. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: the scope check (.2) and the use of a grant (.3).
+  - Accept: `uv run pytest tests/api/test_group_approval.py -k only_a_person`.
+  - Docs: `docs/` page of the approvals operations and the generated registry.
+- [ ] T9144 [US1] ARBORA-OPS-R945.8.2 Check the closed scope and refuse the nine consequences from declared data; bind `tests/api/test_group_approval_scope.py::test_each_forbidden_consequence_and_each_open_scope_is_refused` (planned).
+  - Files: new: `arbora/api/domain/fleet/grant_scope.py`, `arbora/api/ops/fleet_grants.py`, new: `tests/api/test_group_approval_scope.py`.
+  - Types: `GrantTool` (`name`, `limits`, `free_arguments`); `ArgumentLimit` (`one_of` or `starts_with`); `validate_scope(request, items) -> CoverScope`.
+  - Wire: no new operation. Wire change: no.
+  - Refusal triggers: GRANT_SCOPE_INVALID: the scope is open, over a bound or names an unknown argument; GRANT_TOOL_NOT_GRANTABLE: with `tool` and `consequence`, `undeclared`, `admin`, `service_credential`, `attended` or `not_admitted`.
+  - Machine: n/a: the states are those of the engine governed action; arbora adds no state.
+  - Storage: n/a: the engine holds the only record. Migration: none.
+  - Flags: no feature flag and no setting; the operations are registered when the pinned engine declares the scoped cover.
+  - Semantics: concurrency: pure; idempotency: pure; durability: none.
+  - Limits: one target of 1 to 4 arguments, 20 tools, 20 values in a limit inside the target, prefix of 3 characters, 7 days, 500 calls, 64 KiB.
+  - Observability: counter of refusals by reason, without tool names.
+  - Security: declarations only; a missing one is never read as harmless. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: whether a declaration is right, which the connector review decides.
+  - Accept: `uv run pytest tests/api/test_group_approval_scope.py`.
+  - Docs: `docs/` page of the approvals operations and the generated registry.
+- [ ] T9145 [US1] ARBORA-OPS-R945.8.3 Run a covered connector call under one counted child and fall back to the single approval; bind `tests/api/test_group_approval.py::test_two_parallel_calls_at_the_last_use_run_one` (planned).
+  - Files: new: `arbora/api/invoke/grant_cover.py`, `arbora/api/invoke/pipeline.py`, `arbora/api/ops/fleet.py`, `arbora/api/domain/fleet/approval_meta.py`, new: `tests/api/test_group_approval.py`.
+  - Types: `GrantCover` (`grant_id`, `use_id`); `covered_by_grant(call) -> GrantCover | GrantMiss`.
+  - Wire: the preview gains `grant_reason`; a covered result gains `grant_id`. Wire change: yes (additive).
+  - Refusal triggers: CONFIRMATION_REQUIRED: no grant covers the call, with `grant_reason`; GOVERNED_ALREADY_SPENT: a second `begin` of one child.
+  - Machine: n/a: the states are those of the engine governed action; arbora adds no state.
+  - Storage: n/a: the engine holds the only record. Migration: none.
+  - Flags: no feature flag and no setting; the operations are registered when the pinned engine declares the scoped cover.
+  - Semantics: concurrency: the engine counts in one transaction; idempotency: one key is one use; durability: the use is stored before the call leaves.
+  - Limits: one engine read and two engine writes for each covered call; the engine deadline of the pipeline applies.
+  - Observability: trace event `fleet_grant_used` or `fleet_grant_missed` with the reason.
+  - Security: the verified principal and session kind are sent, never values from the arguments; the forbidden gates run first. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: calls that a connector makes to its own tools.
+  - Accept: `uv run pytest tests/api/test_group_approval.py -k parallel_calls`.
+  - Docs: `docs/` page of the approvals operations and the generated registry.
+- [ ] T9146 [US1] ARBORA-OPS-R945.8.4 Bind a group approval to the definition of all its tools and to the connector version; bind `tests/api/test_group_approval.py::test_any_change_of_a_granted_tool_or_its_package_stops_the_grant` (planned).
+  - Files: new: `arbora/api/domain/fleet/grant_scope.py`, new: `arbora/api/invoke/grant_cover.py`, new: `tests/api/test_group_approval.py`.
+  - Types: `definition_digest(items, package) -> str` (64 lowercase hex).
+  - Wire: no new field beyond `definition_digest` of the engine scope. Wire change: no.
+  - Refusal triggers: CONFIRMATION_REQUIRED: `grant_reason` is `tool_changed`.
+  - Machine: n/a: the states are those of the engine governed action; arbora adds no state.
+  - Storage: n/a: the engine holds the only record. Migration: none.
+  - Flags: no feature flag and no setting; the operations are registered when the pinned engine declares the scoped cover.
+  - Semantics: concurrency: pure; idempotency: equal definitions, equal digest; durability: none.
+  - Limits: 20 tools.
+  - Observability: one notice to the operator for each stopped grant.
+  - Security: a change of one tool stops all tools of the grant. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: a change inside the outside service, which no digest shows.
+  - Accept: `uv run pytest tests/api/test_group_approval.py -k any_change`.
+  - Docs: `docs/` page of the approvals operations and the generated registry.
+- [ ] T9147 [US1] ARBORA-OPS-R945.8.5 Revoke a group approval and stop every call that has not begun; bind `tests/api/test_group_approval.py::test_a_revocation_between_preview_and_call_stops_the_call` (planned).
+  - Files: new: `arbora/api/ops/fleet_grants.py`, new: `tests/api/test_group_approval.py`.
+  - Types: `GrantRevokeParams` (`action_id`, `reason`).
+  - Wire: operation `fleet.grant.revoke` (verb act, scope `governance:approve-action`), result `{state, begun_calls}`. Wire change: yes (one operation).
+  - Refusal triggers: GOVERNED_APPROVER_NOT_AUTHORIZED: an agent or a person without the right; GOVERNED_ACTION_NOT_FOUND: no such grant in the tenant; TRANSITION_REFUSED: the grant is already revoked.
+  - Machine: n/a: the states are those of the engine governed action; arbora adds no state.
+  - Storage: n/a: the engine holds the only record. Migration: none.
+  - Flags: no feature flag and no setting; the operations are registered when the pinned engine declares the scoped cover.
+  - Semantics: concurrency: ordered with `begin` by the engine; idempotency: a second revocation changes nothing; durability: engine record.
+  - Limits: one engine write.
+  - Observability: trace event `fleet_grant_revoked`.
+  - Security: no second factor, because the operation only takes a right away. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: taking back a call that has left.
+  - Accept: `uv run pytest tests/api/test_group_approval.py -k revocation`.
+  - Docs: `docs/` page of the approvals operations and the generated registry.
+- [ ] T9148 [US1] ARBORA-OPS-R945.8.6 Record each use with its grant and list grants without the content of calls; bind `tests/api/test_group_approval.py::test_the_audit_names_the_grant_and_holds_no_text_of_the_call` (planned).
+  - Files: `arbora/api/invoke/eg_audit.py`, `arbora/api/invoke/pipeline.py`, new: `arbora/api/ops/fleet_grants.py`, new: `tests/api/test_group_approval.py`.
+  - Types: `GrantListParams` (`state`, `limit`, `cursor`).
+  - Wire: operation `fleet.grant.list` (verb ask, scope `governance:read`); audit evidence keys `grant_id` and `grant_use_id`. Wire change: yes (one operation, two keys).
+  - Refusal triggers: SCOPE_REQUIRED: the caller has no scope to read approvals.
+  - Machine: n/a: the states are those of the engine governed action; arbora adds no state.
+  - Storage: n/a: the engine holds the only record. Migration: none.
+  - Flags: no feature flag and no setting; the operations are registered when the pinned engine declares the scoped cover.
+  - Semantics: concurrency: a read; idempotency: a read; durability: the audit chain and the engine record.
+  - Limits: 100 grants in a page.
+  - Observability: counters `fleet_grant_uses` and `fleet_grant_misses{reason}`.
+  - Security: free arguments appear as names and one digest only. Tenant isolation: every record and call is scoped to the verified caller tenant.
+  - Out of scope: the retention time of engine records.
+  - Accept: `uv run pytest tests/api/test_group_approval.py -k audit_names`.
+  - Docs: `docs/` page of the approvals operations and the generated registry.
+- [ ] T9161 [US1] ARBORA-OPS-R945.10 After an upgrade one request lists every new kind of action, and the first sign-in says so.
+  - Files: new: `arbora/api/ops/governed.py`, new: `arbora/governed/declare.py`, `CHANGELOG.md`, new: `tests/api/test_new_kinds_request_served.py`, new: `tests/governed/test_new_kinds_in_release_notes.py`.
+  - Types: `PendingKinds` (frozen: `action_id: str | None`, `kinds: tuple[PendingKind, ...]`, `notice: str | None`); `PendingKind` (`kind: str`, `title: str`, `allows: str`, `approver_group: str`, `bound_digest: str`).
+  - Wire: `governed.kinds.pending` (verb ask, scope `governance:read`); `governed.action.transition` with `approve` takes the evidence `selected`. Wire change: yes (one operation).
+  - Refusal triggers: SCOPE_DENIED: the caller lacks `governance:read` (declared in `arbora/api/errors.py`)
+  - Machine: the engine machine of the request; arbora holds no state.
+  - Storage: n/a: no arbora store. Migration: none.
+  - Flags: no feature flag and no setting.
+  - Semantics: concurrency: the bound digest makes two starts find one request; idempotency: a start with nothing missing proposes nothing; durability: engine records.
+  - Limits: at most 64 kinds in one request; a sentence has at most 200 characters.
+  - Observability: gauge `arbora_kinds_waiting` and trace event `new_kinds_requested` with the count.
+  - Security: the notice names kinds and groups and no person; approving needs `governance:approve-action` and `governance:admin-kinds`.
+  - Out of scope: the pages that show the notice (the frontends).
+  - Accept: `uv run pytest tests/api/test_new_kinds_request_served.py tests/governed/test_new_kinds_in_release_notes.py`.
+  - Docs: `CHANGELOG.md`, heading "Needs approval after the upgrade".
 - [ ] T9049 [US1] ARBORA-OPS-R998 Natural-language answers carry a reference and each row can be explained (rollup) (rollup). Deliver through its children.
 - [ ] T9050 [US1] ARBORA-OPS-R998.1 query.nl binds NlQueryExplain and returns answer_ref in the result and the envelope meta.
   - Files: `arbora/api/ops/query.py`, new: `tests/api/test_query_nl_answer_ref.py`.
@@ -910,6 +1252,45 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: computing the proof and the sources (the engine) and the scenario of `ARBORA-ACCEPTANCE-R006.9`.
   - Accept: `uv run pytest tests/api/test_answer_explain.py -k test_explain_forwards_reference_and_row_and_returns_the_engine_body_unchanged`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T828 [US1] ARBORA-OPS-R022.2.14 A comparison runs again when a compared project releases or a cited own row changes.
+  - Files: new: `arbora/evolution/comparison_rerun.py`, `arbora/api/ops/schedules.py`, new: `tests/evolution/test_comparison_rerun.py`.
+  - Types: `async def run_comparison(run: LoopRun, heartbeat: Callable[[], Awaitable[None]]) -> LoopBodyResult`.
+  - Wire: n/a: no wire change.
+  - Refusal triggers: COMPARISON_NOT_FOUND: the engine holds no visible comparison with the id.
+  - Machine: n/a: the row holds no lifecycle.
+  - Storage: n/a: the row stores nothing. Migration: none.
+  - Semantics: one run for each tick; resumes by comparison id.
+  - Limits: one run of a subject in 7 days; 32 subjects; one release read each with a 10 s limit.
+  - Observability: the tick outcome is a schedule run record with the count of new releases.
+  - Security: the verified caller is forwarded; the engine decides visibility; arbora stores no copy and logs no text of a finding, a trace or a report.
+  - Out of scope: collecting findings, which the harness does.
+  - Accept: `uv run pytest tests/evolution/test_comparison_rerun.py`.
+- [ ] T829 [US1] ARBORA-OPS-R022.2.15 The weekly evolution report is written once and delivered to its readers.
+  - Files: new: `arbora/evolution/weekly_report.py`, `arbora/api/ops/schedules.py`, new: `tests/evolution/test_weekly_report.py`.
+  - Types: `async def run_weekly(run: LoopRun, heartbeat: Callable[[], Awaitable[None]]) -> LoopBodyResult` and `def render_report(report: Mapping[str, Any]) -> str`.
+  - Wire: n/a: no wire change.
+  - Refusal triggers: EVOLUTION_PERIOD_OPEN: passed through from the engine.
+  - Machine: n/a: the row holds no lifecycle.
+  - Storage: n/a: the row stores nothing. Migration: none.
+  - Semantics: one report for each tenant and week; one message for each named reader and report.
+  - Limits: 20 items a section; the job wait ends after 15 min and the tick retries.
+  - Observability: the tick outcome names the report id and the message count.
+  - Security: the verified caller is forwarded; the engine decides visibility; arbora stores no copy and logs no text of a finding, a trace or a report.
+  - Out of scope: choosing what evolves.
+  - Accept: `uv run pytest tests/evolution/test_weekly_report.py`.
+- [ ] T830 [US1] ARBORA-OPS-R853.8 The owner sees what a release misses and signs it off once.
+  - Files: `arbora/api/ops/development.py`, `arbora/api/ops/release_builders.py` (created by `ARBORA-OPS-R853.3`), new: `tests/api/test_release_signoff_served.py`.
+  - Types: four values of the `question` literal; the declaration `release.signoff`.
+  - Wire: n/a: no wire change.
+  - Refusal triggers: INVALID_ARGUMENT: the question is not in the closed set (declared in `arbora/api/errors.py`); GOVERNED_SELF_APPROVAL: the approver is the proposer, its delegate or the executor (declared in `arbora/api/engine_errors.py`); GOVERNED_APPROVER_NOT_AUTHORIZED: the caller holds no `release:approve` (declared in `arbora/api/engine_errors.py`); GOVERNED_EXPIRED: the request is older than its seven days (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle.
+  - Storage: n/a: the row stores nothing. Migration: none.
+  - Semantics: one action for each release and digest set.
+  - Limits: seven days for a request and seven days for a given sign-off.
+  - Observability: the audit event of the governed action.
+  - Security: the verified caller is forwarded; the engine decides visibility; arbora stores no copy; a self approval needs a second factor at most 300 s old and one active approver; arbora logs no text of a finding, a trace or a report.
+  - Out of scope: deciding readiness and publishing the bytes.
+  - Accept: `uv run pytest tests/api/test_release_signoff_served.py`.
 - [ ] T9132 [US1] ARBORA-OPS-R947 Turn a goal into a plan that a person can read before it runs. Size: M, 1 PR, 1 day.
   - Files: new: `arbora/api/ops/plan_propose.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_plan_propose.py`.
   - Types: `PlanProposeParams` (`goal: str`, `max_tasks: int`); answer `PlanProposal` (`plan: dict`, `plan_digest: str`), where `plan` validates as `PlanRunParams.plan`.

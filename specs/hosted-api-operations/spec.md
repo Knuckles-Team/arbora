@@ -200,6 +200,8 @@ A caller recalls memory, asks what the graph believed at an earlier time, supers
 - **FR-016**: Memory recall, remember, fact supersession and invalidation, and as-of reads must be served as intent operations over existing engine methods, with a preview before any interval closes and with the caller's tenant on every call. Rows: `ARBORA-OPS-R897.9`.
 - **FR-017**: Contradictions must be listed and resolved through served operations that close the losing interval in one batch and name the principal in the audit record. Rows: `ARBORA-OPS-R897.10`.
 - **FR-018**: One served operation must take a fresh tenant to a first answered, grounded question and return a receipt of wall clock, steps and errors. Rows: `ARBORA-OPS-R898.9`.
+- **FR-019**: Comparisons run again on a new release, each week gets one evolution report, and a person signs off a release once. Rows: `ARBORA-OPS-R022.2.14`, `ARBORA-OPS-R022.2.15`, `ARBORA-OPS-R853.8`.
+- **FR-020**: Outreach leaves only through one gate that needs eligibility and the approval of a person. Rows: `ARBORA-OPS-R200`.
 
 ## Success Criteria
 
@@ -209,6 +211,7 @@ A caller recalls memory, asks what the graph believed at an earlier time, supers
 - **SC-004**: An as-of read of a 10^5-edge neighbourhood costs p95 <= 60 ms engine time plus p95 <= 15 ms door overhead. Rows: `ARBORA-OPS-R897.9`.
 - **SC-005**: Resolving 100 contradictions through the door costs p95 <= 120 ms each. Rows: `ARBORA-OPS-R897.10`.
 - **SC-006**: A first answered question on a fresh deployment takes <= 10 minutes, <= 15 steps and 0 errors. Rows: `ARBORA-OPS-R898.9`.
+- **SC-007**: No served path delivers a message to a suppressed or unapproved prospect. Rows: `ARBORA-OPS-R200.3`, `ARBORA-OPS-R200.4`.
 
 ## Assumptions
 

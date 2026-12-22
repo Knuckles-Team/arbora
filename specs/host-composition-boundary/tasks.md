@@ -209,3 +209,48 @@
 - [ ] T207 [US1] ARBORA-HOST-R044 decide_run answers a named run plan from the engine's decision
 - [x] T208 ARBORA-HOST-R008.1007.1 One health collection is bounded by the slowest single probe, never their sum. Evidence: `tests/observability/test_runtime_health.py::test_the_health_collection_wall_is_the_slowest_probe_not_the_sum`, plus `::test_a_collection_past_the_route_wall_reports_itself_unhealthy`, `::test_the_readiness_route_answers_within_its_wall_bound`, `tests/gateway/test_dashboard_api.py::test_health_answers_within_its_wall_bound`.
 - [ ] T209 [US1] ARBORA-HOST-R045 Create the session graph so its tenant's principals can use it, and record the end-to-end check. Size: S, 1 PR, 4 hours.
+- [ ] T9007 [US1] ARBORA-HOST-R031.2 Run admission reserves the workstream token spend before the claim.
+  - Files: `arbora/api/ops/run_capacity.py`, `arbora/api/ops/plans.py`, `arbora/api/ops/capacity.py`, `tests/api/test_run_capacity_served.py`.
+  - Types: `EngineRunCapacity.reserve_spend(context, workstream_key: str, run_id: str, tokens: int) -> SpendLease` and `SpendLease` (frozen: `lease_id: str`, `fence: int`, `cell_id: str`, `tokens: int`); `plan_run` params gain `token_ceiling: int | None`.
+  - Wire: engine call `AcquireCapacity {cell_id, amount, priority, holder, idempotency_key}` and the metadata key `spend_lease_id`; `agents.plan_run` gains the optional integer param `token_ceiling`. Wire change: yes (one additive optional param).
+  - Refusal triggers: SPEND_CAP_EXCEEDED: the engine denied the reservation because the cell remaining capacity is below the requested ceiling (declared in `arbora/api/engine_errors.py`); SPEND_CELL_UNSET: the engine reports a settle or read that names a spend cell it does not hold (declared in `arbora/api/engine_errors.py`); PRIORITY_NOT_ALLOWED_FOR_RESOURCE: the engine refused the priority sent for a spend cell (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the engine serializes the reservation on the cell; idempotency: the run id is the key, so a replayed admission finds its own lease; durability: the lease and the settlement are engine records and a lease not settled expires with its TTL.
+  - Limits: `token_ceiling` 1000 to 10000000 with the workspace default 200000; one reservation per run; the engine round trip has a 5 s deadline.
+  - Observability: counter `arbora_spend_reservations_total{result}` and trace event `spend_reserved` with the cell id and amount, never a credential.
+  - Security: scope `capacity:lease` as the verified caller; the cell key holds the workstream key of the caller tenant only, so a foreign tenant cell reads as unset.
+  - Out of scope: the cap arithmetic, pricing and settlement (the engine), the stop at the ceiling (MERISTEM-HARNESS-CYCLE-R105.1) and raising a cap (ARBORA-OPS-R918.11).
+  - Accept: `uv run pytest tests/api/test_run_capacity_served.py -k test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9008 [US1] ARBORA-HOST-R031.3 A run that writes in a checkout holds the exclusive checkout lease.
+  - Files: `arbora/api/ops/run_capacity.py`, `arbora/api/ops/plans.py`, `tests/api/test_run_capacity_served.py`.
+  - Types: `checkout_key(host, path) -> str` (64 lowercase hex); `EngineRunCapacity.reserve_checkout(context, run_id, host, path) -> CheckoutLease` (frozen: `lease_id`, `fence`, `cell_id`); `CheckoutHeld` error carrying `holders: list[str]` (at most 8 work item ids).
+  - Wire: engine call `AcquireCapacity` and `ReleaseCapacity`; denial `exhausted` with `available[0].holders` and a message starting `CAPACITY_CHECKOUT_HELD`. Wire change: no.
+  - Refusal triggers: CAPACITY_CHECKOUT_HELD: the engine denied the acquire because another lease holds the one slot of the checkout cell (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: the engine admits one holder per checkout cell; idempotency: run id is the key, release uses key `release:<lease id>`; durability: the lease is an engine record with a TTL and `ReclaimExpiredCapacity` frees a dead holder.
+  - Limits: 1 slot per checkout; at most 8 holder ids returned; lease TTL 3600000 ms renewed while the run lives.
+  - Observability: counter `arbora_checkout_lease_refusals_total` and trace event `checkout_lease_held` with the holder ids.
+  - Security: scope `capacity:lease` as the verified caller; the key hashes host and path so a foreign tenant cannot read a checkout path from a denial.
+  - Out of scope: the cell and its denial shape (MEDULLA-PLACEMENT-R786.10) and the choice of which runs write (the plan).
+  - Accept: `uv run pytest tests/api/test_run_capacity_served.py -k test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9133 [US1] ARBORA-HOST-R031.4 The terminal commit carries the measured token usage of the run.
+  - Files: `arbora/api/ops/plans.py`, `arbora/api/ops/run_capacity.py`, `tests/api/test_run_capacity_served.py`.
+  - Types: `completion_usage(block: Mapping[str, Any] | None) -> dict[str, int] | None`; `_settle_native_plan_run` and `_commit_native_plan_run` gain `usage: Mapping[str, Any] | None`.
+  - Wire: `CommitWorkItemResult.run_completion.usage` with the optional integers `total_tokens`, `input_tokens`, `output_tokens` and `requests` that the engine type already holds. Wire change: no.
+  - Refusal triggers: none, because the row refuses nothing (`Refuses: none.`).
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one terminal commit for each run under its fence; idempotency: the commit key is the existing key of the item and fence, so a replay sends the same usage; durability: usage and outcome are one engine commit.
+  - Limits: each count 0 to 9007199254740991; a negative, fractional or larger value counts as unknown and is left out.
+  - Observability: counter `arbora_run_usage_total{known}` and trace event `run_usage_committed` with the counts.
+  - Security: counts only, never a prompt or an answer; the commit runs as the run principal.
+  - Out of scope: measuring usage (MERISTEM-HARNESS-CYCLE-R105.2), charging and settlement (the engine) and the reservation (ARBORA-HOST-R031.2). This row lands before ARBORA-HOST-R031.2.
+  - Accept: `uv run pytest tests/api/test_run_capacity_served.py -k test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows

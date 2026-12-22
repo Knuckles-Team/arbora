@@ -53,8 +53,8 @@ Each entry names the test that proves the row Outcome.
 - `ARBORA-CAPACITY-R757`: `tests/api/test_model_endpoint_registry.py::test_register_admit_and_release_hold_the_bounds_and_refuse_by_name` (new: `tests/api/test_model_endpoint_registry.py`) (L2, planned) proves the Outcome.
   - Tests: `tests/api/test_model_endpoint_registry.py::test_register_admit_and_release_hold_the_bounds_and_refuse_by_name`
   - Fixture: `endpoint_registry_two`, two endpoints (`max_concurrency` 1 and 2) in one tenant and one foreign-tenant endpoint with the same name.
-  - Asserts: registration then `get` returns the entry without any credential value; admission returns a token and a second concurrent admit on the 1-slot endpoint refuses; release frees the slot; the idempotent admit returns the same token.
-  - Negative: an unknown name refuses MODEL_ENDPOINT_UNREGISTERED; a payload above `max_payload_bytes` or a full endpoint refuses MODEL_ENDPOINT_CAPACITY_EXCEEDED; a foreign tenant name reads as unregistered; a loopback url refuses INVALID_ARGUMENT.
+  - Asserts: registration then `get` returns the entry without any credential value; admission returns a token and a second concurrent admit on the 1-slot endpoint refuses; release frees the slot; the idempotent admit returns the same token; with the clock at 1000 and `deadline_ms` 2000 `expires_at_ms` is 8000 and the slot is free after it; 100 names register and an update at 100 passes.
+  - Negative: an unknown name refuses MODEL_ENDPOINT_UNREGISTERED; a payload above `max_payload_bytes` or a full endpoint refuses MODEL_ENDPOINT_CAPACITY_EXCEEDED; name 101 refuses the same code with `limit` 100 and `scope` `endpoints`; a class the endpoint does not list refuses INVALID_ARGUMENT naming `latency_class`; a missing `deadline_ms` or 600001 refuses INVALID_ARGUMENT; a foreign tenant name reads as unregistered; a loopback url refuses INVALID_ARGUMENT.
 
 ## Failure modes
 

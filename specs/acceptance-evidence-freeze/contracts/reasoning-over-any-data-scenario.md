@@ -15,11 +15,11 @@ Consumer: arbora ARBORA-ACCEPTANCE-R006.9
 
 ## Refusal codes
 
-- `SCENARIO_FIXTURE_DIGEST_MISMATCH`: the SHA-256 of a fixture file under `tests/scenarios/fixtures/reasoning/` differs from the digest recorded for it in `question.json`; the scenario fails before any call.
+- `SCENARIO_FIXTURE_DIGEST_MISMATCH`: the SHA-256 of a fixture file under `tests/scenarios/fixtures/reasoning/` differs from the digest recorded for it in `digests.json`, a listed file is missing, or `digests.json` differs from the pinned SHA-256; the scenario fails before any call.
 
 ## Authoritative types
 
-- `ARBORA-ACCEPTANCE-R006.9`: `load_fixture_set(root) -> FixtureSet` (`FixtureSet`: `question: dict`, `files: dict[str, bytes]`) and `verify_digests(fixture_set) -> None` in `tests/scenarios/reasoning_support.py`.
+- `ARBORA-ACCEPTANCE-R006.9`: `load_fixture_set(root) -> FixtureSet` (`FixtureSet`: `question: dict`, `files: dict[str, bytes]`, `digests: dict[str, str]`), the constant `DIGESTS_SHA256: str` and `verify_digests(fixture_set) -> None` in `tests/scenarios/reasoning_support.py`.
 
 ## Test vectors
 

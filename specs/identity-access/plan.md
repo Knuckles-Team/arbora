@@ -715,7 +715,8 @@ Each row names its entry point and caller chain in its own text. This plan adds 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
 
 - `ARBORA-IDENTITY-R030.3.1` provides the operation API's protected-resource metadata that the phone client reads to find the issuer. Contract: `contracts/protected-resource-metadata.md`.
+- `ARBORA-IDENTITY-R660.2`, `ARBORA-IDENTITY-R660.5` and `ARBORA-IDENTITY-R660.6` provide the approval that the screen provider and the run loop read. Contract: `contracts/computer-use-approval.md`.
 
 ### Amendments
 
-2026-12-19: Added the rollup `ARBORA-IDENTITY-R660` (computer-use action approvals) and its child rows `.1` to `.4`. This family owns the approval state machine (`ARBORA-IDENTITY-R019.7`, `ARBORA-IDENTITY-R019.8`), so the gating of the owner-approved computer-use feature extends this family instead of creating a new family. The connector-side approval marker and the loop retry are sibling seams, stated by behaviour in `research.md`.
+2026-12-19: Added the rollup `ARBORA-IDENTITY-R660` (computer-use action approvals) and its child rows `.1` to `.6`. This family owns the approval state machine (`ARBORA-IDENTITY-R019.7`, `ARBORA-IDENTITY-R019.8`), so the gating of the owner-approved computer-use feature extends this family instead of creating a new family. The connector-side approval marker and the loop retry are sibling seams, stated by behaviour in `research.md`.

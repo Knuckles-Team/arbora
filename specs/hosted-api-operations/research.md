@@ -57,6 +57,8 @@ Decisions and rejected options.
 - Per-principal record: `arbora/api/ops/preferences.py:25` keeps one engine KV record per principal (`ARBORA-OPS-R024.7`, `ARBORA-OPS-R847`). Rows `ARBORA-OPS-R990.1` and `ARBORA-OPS-R990.2` reuse that pattern.
 - Memory and fact writes: `participant.turn.append` sends `MemoryRemember` in `arbora/api/ops/participants.py`; the generic `eg.*` pass-through reaches `SupersedeEdge`, `InvalidateEdge` and `UnifiedQuery` (`arbora/api/invoke/pipeline_services.py`); no intent-level wrapper exists. Rows `ARBORA-OPS-R897.9` and `ARBORA-OPS-R897.10`.
 - Onboarding: `ensure_tenant_graph` (`arbora/semantic_provisioning.py`), `fleet.servers.register`, `agents.library.create` and `agents.run` exist as separate operations; no operation joins them. Row `ARBORA-OPS-R898.9`.
+- Receipts: `ARBORA-OPS-R070.1` binds a proposal, an operation and a principal, and `ARBORA-OPS-R993` forbids the proposer as approver.
+- Standing authorizations: `ARBORA-OPS-R867.3` admits any ordinary write, so a send needs an effect that it cannot hold.
 
 ## Assumptions
 
@@ -68,6 +70,7 @@ Decisions and rejected options.
 - A-6: Every served operation reaches its handler only through `invoke`. Status: resolved-by-fact `arbora/api/invoke/pipeline.py:1157`. Decision: failure-mode authz cells cite `ARBORA-OPS-R009` for rows without their own authz rule.
 - A-7: Refusal codes come from the closed `ArboraErrorCode` set or the engine contract. Status: resolved-by-fact `arbora/api/errors.py:17`. Decision: a row names only codes in that set, in the engine contract, or already in its own text.
 - A-8: The engine rows `MEDULLA-DURABLE-KERNEL-R078.2` and `MEDULLA-DECISION-ENGINE-R700.8` land before rows `ARBORA-OPS-R897.9` and `ARBORA-OPS-R897.10` leave SPECIFIED. Status: decided D-11. Decision: the seams are in `contracts/as-of-time-unit.md` and `contracts/contradiction-review.md`.
+- A-9: Email through the campaign capability is the only dispatch channel that has a provider at the start. Status: decided D-16. Decision: the call and text channels keep their rules, and `outreach.send` refuses them with `CAPABILITY_UNAVAILABLE` until a provider declares them.
 
 ## Gap sweep
 
@@ -116,6 +119,11 @@ Decisions and rejected options.
 - D-11: The memory and fact operations are intent-level wrappers over existing engine methods and add no engine method; `query.as_of` wraps the `AS OF` stage so a caller never writes the stage or the time unit. The operations take the graph from the verified session and have no `graph` param.
 - D-12: `contradiction.resolve` is `Confirm.NONE` because it closes an interval and deletes nothing, so history stays readable `AS OF`; `fact.supersede` and `fact.invalidate` keep `Confirm.PLAN` because a caller names the edge directly.
 - D-13: `onboard.first_agent` composes four registered operations and adds no engine method, so each step passes the door's admission and audit.
+- D-14: Design of `ARBORA-OPS-R200`. Owner: `arbora/api/ops/outreach.py` (new). Cohesion: the preview, the approval binding, the second check and the opt-out change together. Dependency direction: the handler calls the engine rule and the campaign capability and names no connector. Interface depth: three operations. Special cases: a reply in a thread of the prospect. State: the message lifecycle in the engine and the receipt machine. Environment: no secret is read by the handler.
+- D-15: The send has the effect destructive, because a sent message cannot be taken back.
+- D-16: Email through a campaign provider is the first dispatch channel.
+- D-17: Gap sweep of this extension: crud: `ARBORA-OPS-R200.1`; consumers: `ARBORA-OPS-R200.4`; config: n/a: the rule record of the engine holds the parameters; docs: n/a: the operation descriptions state the gate; observability: `ARBORA-OPS-R200.6`; security-privacy: `ARBORA-OPS-R200.6`; performance: `ARBORA-OPS-R200.1`; deploy: n/a: no new workload; non-goals: n/a: no message is sent without a person.
+- D-18: The send switch (`ARBORA-OPS-R200.7`) is a setting and not an approval, because it covers every campaign. The rules are general and not legal advice, so a person reviews them before the first send.
 
 ## Alternatives
 
@@ -127,6 +135,8 @@ Decisions and rejected options.
 - A bespoke operation for each memory question. Rejected: five intent operations over existing methods cover recall, remember, supersede, invalidate and as-of, and the six intent tools already route them.
 - A hosted onboarding wizard that holds its own state. Rejected: one operation over four registered operations keeps one audit path and one receipt record.
 - Tighter as-of numbers than the engine time of 60 ms for a 10^5-edge neighbourhood plus a door overhead of 15 ms. Rejected: no measurement supports them, and a measurement on this platform replaces the starting default.
+- A second approval system for campaigns. Rejected: the inbox and the receipt exist.
+- Eligibility at the preview only. Rejected: an opt-out can arrive between the approval and the send.
 
 ## Row and code differences
 
@@ -237,3 +247,34 @@ source reads one named connector tool through `fleet.call` and is configured by 
 none set it refuses. The desired status lives in the connector control plane, whose repository port
 has no production adapter yet, so the reader is bound over an optional `connector_repository` and
 answers null until one is bound.
+
+## R070.2 and R945.8: one approval for a named group of calls
+
+Every change of an outside system counts as destructive, so each call needs a person. A person who
+approves fifty equal comments one after the other stops reading them. A group approval replaces
+these with one decision that states who, what, where, how often and until when. The price is that
+nobody reads the single text before it is sent.
+
+- Decision: the group approval is a governed action with a scope, and each call is a counted child. Rejected: a file of grants, a lease with its own counter and an extended standing authorization, because each is a second record of an approval.
+- Decision: the forbidden consequences come from the declaration of the connector. Rejected: words in tool names, because a name proves nothing.
+- Decision: every argument of a call is listed as limited or free. Rejected: checking the limited arguments only, because an argument that the person did not see could change the meaning of the call.
+- Decision: a new connector version ends the grant, also with equal tool definitions, because the code behind the tools changed.
+
+| Attack or fault | What stops it | What remains |
+|---|---|---|
+| An agent approves for itself | The engine accepts only a person, undelegated, with a second factor at most 300 seconds old, on every path (MEDULLA-ORCH-VOCAB-R821.16) | A stolen operator session with a fresh second factor |
+| An agent asks until a person agrees | An agent cannot name itself; 5 open requests for each proposer | A careless decision |
+| A delegated token or a sub-agent uses the grant | The scope names one principal and its session kind | Two programs that share one service identity share the grant |
+| An argument that the person did not see changes the call | A call with an argument that is not listed needs a single approval; a JSON text of further arguments can never be listed | A free argument is free; the preview shows it |
+| A default does something else than expected | A limited argument must be present in the call | A default that the connector does not declare |
+| The address is bent to another target | A text argument that is not declared content refuses dot segments, encoded dots and slashes, backslashes, control characters, `?` and `#` | None known; the connector library checks the address again |
+| A file is written that runs with rights of its own | The declaration names the argument that avoids the consequence, for example the path or the branch, and the scope must limit it | The tests of a branch may run; the person must know the target |
+| A comment starts automation in the outside system | The preview says so for each tool with free text | Remains; do not grant comments on such a target |
+| An agent that read hostile text publishes private data | Argument screening, the count and the end time | Remains; this is the main price on a public target |
+| A tool changes after the approval | The definition digest over all granted tools and the package version | A change inside the outside service |
+| A connector declares too little | A missing or unknown declaration is never grantable; values are reviewed with the effects | A false declaration that passed the review |
+| A tool calls another tool of its connector | The declaration covers everything that the outer call leads to | As above |
+| Two calls at the last use | The engine checks and counts in one transaction | None |
+| Revocation during a call | The engine orders the revocation and `begin` | A call that had begun completes |
+| Another tenant | The grant reads as absent | None |
+| The engine does not answer | The call refuses | Unattended work stops |

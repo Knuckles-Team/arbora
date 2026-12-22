@@ -663,6 +663,15 @@ Machine contracts (R080 to R082). Each row `.1` holds the closed state set, the 
 Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classes of rows `R080.3`, `R081.3` and `R082.3`. Each extends the core classes of the medulla core state-machine vocabulary row (pending: medulla branch only), with no `owl:imports`. Tests: one parameter id per legal edge, plus all illegal pairs, in each row's Verification cell.
 
 ### Two classes of MCP server
+### City planet edits (ARBORA-FLEET-R160)
+- **Owner.** Arbora owns the door, the rights and the grant. The engine owns the order and the bytes. The city owns the meaning of an entry and decides which entries are folded.
+- **One pipeline.** The eleven operations are ordinary registry entries. The grant is no second plan mechanism: the plan flow confirms it once, and the handlers check it on every call.
+- **One writer.** The grant names one principal. The engine compares the expected offset, so even two processes of that principal cannot fork the log.
+- **Hide, then purge.** A reset or a restore adds a cut to the world record. That is one atomic step for any size of world, and it can be undone while the history lasts.
+- **Special cases.** A small edit and a large brush use one append. The large one carries an approval.
+- **Release order.** The rows need the engine release with the three stream rows. Until the pin has it, the operations refuse `UNAVAILABLE`.
+- `ARBORA-FLEET-R160.1` to `ARBORA-FLEET-R160.7` provide the planet operations that a row of arbora-city that lands next, a row of arbora-city that lands next, a row of arbora-city that lands next and a row of understory that lands next consume. Contract: [contracts/city-planet-operations.md](contracts/city-planet-operations.md).
+- `ARBORA-FLEET-R160.2` and `ARBORA-FLEET-R160.3` consume the ordered append, the paged read and the named trim of a row of medulla that lands next, a row of medulla that lands next and a row of medulla that lands next, and the key-value records of `MEDULLA-DURABLE-KERNEL-R102.3`. Contract: [contracts/medulla-ordered-append-log.md](contracts/medulla-ordered-append-log.md).
 
 The class of a server comes from the engine registry before any connection opens. A connector keeps the release gate unchanged. An external server is an operator-admitted registration with the credential it declared and no other.
 
@@ -674,13 +683,19 @@ The class of a server comes from the engine registry before any connection opens
 - **Instructions.** The transport keeps the `initialize` instructions. The probe carries them into the digest, so a change holds the server.
 - **Planned.** The stdio sandbox (R101.14), the typed engine record (R101.15) and `DeregisterServer` (R101.16) land later. Until the sandbox exists, an external stdio command runs with the rights of arbora's process. The admit preview and the documentation say so.
 
+### Agent coverage of fleet tools (`ARBORA-FLEET-R137`)
+
+The connector owns the answer and states it as facts in its pack. Importing the pack brings the facts into the graph, and one graph question answers which agents can use a tool and which one acts (`ARBORA-FLEET-R137.2`). `find`, the census and `ask` use that one question. Arbora writes no copy, and it adds no registry, table or ontology term. The fact property rolls up to the core properties for "uses a tool" and "acts with a tool". The facts grant nothing: policy and confirmation read the served hints, as `ARBORA-FLEET-R015.6` states.
+
 ## Cross-repo seams
 
 - `ARBORA-FLEET-R085.2` consumes the fixture profiles of `SCION-CONNECTOR-CONTROL-R932`. Contract: [contracts/city-fixture-profiles.md](contracts/city-fixture-profiles.md).
 - `ARBORA-FLEET-R094.4` provides the first-try report that `PIPE-GATES-R107` reads. Contract: [contracts/first-try-report.md](contracts/first-try-report.md).
+- `ARBORA-FLEET-R089` provides the connection state that `OVERSTORY-APPS-R005.3` shows. Contract: [contracts/connection-state-read.md](contracts/connection-state-read.md).
+- `ARBORA-FLEET-R140.2`, `ARBORA-FLEET-R140.4`, `ARBORA-FLEET-R140.8`, `ARBORA-FLEET-R140.9` and `ARBORA-FLEET-R140.10` consume the screen provider, the shared session contract and the evidence store. Contract: [contracts/computer-use-door.md](contracts/computer-use-door.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
 
 ### Amendments
 
-2026-12-19: Added the rollup `ARBORA-FLEET-R140` (computer-use operations served through the one door) and its child rows `.1` to `.7`. This family owns the `fleet.call` classification (`ARBORA-FLEET-R015`, `ARBORA-FLEET-R015.6`) and the intent surface, so the serving slice of the owner-approved computer-use feature extends this family instead of creating a new family. The approval gate reuses the identity family rollup `ARBORA-IDENTITY-R660`; the measurement numbers derive from the baseline record stated in `research.md`.
+2026-12-19: Added the rollup `ARBORA-FLEET-R140` (computer-use operations served through the one door) and its child rows `.1` to `.10`. This family owns the `fleet.call` classification (`ARBORA-FLEET-R015`, `ARBORA-FLEET-R015.6`) and the intent surface, so the serving slice of the owner-approved computer-use feature extends this family instead of creating a new family. The approval gate reuses the identity family rollup `ARBORA-IDENTITY-R660`; the measurement numbers derive from the baseline record stated in `research.md`.

@@ -139,3 +139,34 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Out of scope: the interrupt node and the harness resume (`MERISTEM-RUN-R024`), engine leases and the WorkItem methods, the person-initiated pause of a run (`ARBORA-CAPACITY-R756`), approval inbox pages.
   - Docs: `docs/a2a.md` (a section "Suspend and resume").
   - Accept: `uv run pytest tests/a2a/test_run_suspend_served.py tests/a2a/test_run_suspend_bench.py tests/processes/test_approvals.py`.
+- [ ] T9001 [US1] ARBORA-A2A-R027 The host supervises run liveness and asks the engine whether a run is stalled (rollup). Deliver through its children.
+- [ ] T9002 [US1] ARBORA-A2A-R027.1 Liveness facts are sampled for every active run.
+  - Files: new: `arbora/a2a/run_stall.py`, `arbora/a2a/run_lifecycle.py`, `arbora/a2a/run_events.py`, new: `tests/a2a/test_run_stall.py`.
+  - Types: `RunLiveness` (frozen dataclass: `run_id: str`, `last_act_ms: int`, `last_commit_ms: int`, `consecutive_failed_calls: int`, `suspend_gap_ms: int`, `hold_active: bool`); `RunLivenessSampler.note_act(run_id, now_ms) -> None`, `note_commit(run_id, now_ms) -> None`, `note_call_result(run_id, ok: bool, now_ms) -> None`, `note_hold(run_id, active: bool) -> None`, `tick(now_ms) -> None`, `snapshot(run_id, now_ms) -> dict[str, int | str | bool]`, `drop(run_id) -> None`.
+  - Wire: n/a: the sampler is in-process and sends nothing; its snapshot is the request fact set of R027.2. Wire change: no.
+  - Refusal triggers: none, because the row refuses nothing (`Refuses: none.`).
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one lock per sampler guards the dict and every note call takes it for one dict update; idempotency: the same sequence of notes gives the same snapshot; durability: none, the record lives in process memory and a restart starts every run with `last_act_ms` and `last_commit_ms` set to the restart time.
+  - Limits: at most 10000 tracked runs; a snapshot of an unknown run id returns the facts with both timestamps 0 and counter 0; `suspend_gap_ms` is clamped to 86400000.
+  - Observability: gauge `arbora_run_liveness_tracked_runs` and trace event `run_liveness_dropped` with the run id.
+  - Security: the sampler holds run ids and counters and no content; it is read only by the supervisor of R027.2 inside the same tenant scope as the run.
+  - Out of scope: asking the engine and acting on the verdict (ARBORA-A2A-R027.2), the stall thresholds (the engine, MEDULLA-DECISION-ENGINE-R133.9) and any persisted liveness history.
+  - Accept: `uv run pytest tests/a2a/test_run_stall.py -k test_snapshot_carries_the_seven_facts_and_resets_the_failed_call_counter`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9003 [US1] ARBORA-A2A-R027.2 The supervisor sends the stall question to the engine and the host admits any stop.
+  - Files: new: `arbora/a2a/run_stall.py`, `arbora/a2a/engine_decide.py`, `arbora/a2a/run_lifecycle.py`, `arbora/api/engine_errors.py`, new: `tests/a2a/test_run_stall.py`.
+  - Types: `RunStallSupervisor(sampler, decide, lifecycle, now_ms, interval_s=30)` with `tick() -> list[StallDecision]`; `StallDecision` (frozen dataclass: `run_id: str`, `outcome: Literal["stalled","healthy","abstain"]`, `cause: str`, `idle_ms: int`, `acted: bool`).
+  - Wire: request: `Decide` with `question_kind` `run_stall` and the params `run_id`, `last_act_ms`, `last_commit_ms`, `consecutive_failed_calls`, `now_ms`, `suspend_gap_ms` as decimal text and `hold_active` as text `true` or `false`; answer: the advisory option with the verdict, cause, idle time and limits and three `Claim` premises. Wire change: no.
+  - Refusal triggers: STALL_CLOCK_REGRESSED: the engine saw `now_ms` earlier than `last_act_ms` or `last_commit_ms`, the supervisor records the refusal and takes no action (new entry `(400, False)` in `ENGINE_ERRORS` of `arbora/api/engine_errors.py`, added when the pinned engine release holds the code of MEDULLA-DECISION-ENGINE-R133.9.4); PARAMETER_INVALID: the engine saw a missing or malformed fact, the supervisor records the refusal and takes no action (declared in `arbora/api/engine_errors.py`)
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: ticks of one supervisor never overlap (a tick that finds the previous one running is skipped); idempotency: a second `stalled` verdict for a run already stopping requests no second stop; durability: the `DecisionLog` write happens before the stop request returns and a failed write is logged and does not block the stop.
+  - Limits: interval 30 s, fixed as the constructor argument `interval_s=30`; at most 200 Decide calls per tick, never-asked runs first, then the oldest last question, ties by run id; each call has a 5 s deadline.
+  - Observability: counter `arbora_run_stall_verdicts_total{outcome}` and trace events `run_stall_asked`, `run_stall_stop_requested` and `run_stall_refused` with the engine code.
+  - Security: the Decide call runs as the host service identity of the run tenant with scope `query:decide`; the stop request uses the existing stop authority of the run; a foreign tenant run is never sampled.
+  - Out of scope: the stall rule and thresholds (MEDULLA-DECISION-ENGINE-R133.9), collecting facts (ARBORA-A2A-R027.1) and any stop of a run on a verdict alone.
+  - Accept: `uv run pytest tests/a2a/test_run_stall.py`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows

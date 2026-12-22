@@ -1250,6 +1250,10 @@ Each row names its entry point and caller chain in its own text. The development
 
 The delivery rows add two entry points. Code-host webhooks enter at `POST /api/v1/development/scm-events/{connector}` and reach `arbora/development/scm_intake.py::handle_scm_event`. Pending assignments reach `arbora/development/assignments.py::start_assignment`. Both call the engine and hold no decision. Arming calls a connector tool only after the engine verdict and an owner receipt on the head commit.
 
+### Comparison re-runs, the weekly report and release sign-off (R022.2.14, R022.2.15, R853.8)
+
+Both schedule targets are loop bodies of the one worker, so they share its lease, admission and retry. The engine decides what changed, what evolved and what is missing. Arbora starts the run, delivers the message and carries the approval. The release questions join the question list of `spec.query`, and no new read operation exists.
+
 ## Cross-repo seams
 
 - `MEDULLA-SDLC-R014.6` and `MEDULLA-SDLC-R014.7` provide the competency queries that `ARBORA-OPS-R896.1` runs. The medulla contract is `specs/development-lifecycle/contracts/spec-artifact-graph.md`.
@@ -1295,7 +1299,7 @@ Machine contracts. Plan lease (`R901`): states `Issued`, `Consumed`, `Executing`
 
 ### Knowledge factory operations
 
-The operations `knowledge.flag.*` (R950), `knowledge.curation.*` (R951), `skills.friction.*` (R952), `skills.telemetry.ingest` (R953), the discovery reads (R954), `skills.eval.*` (R955), `skills.ablation.run` and `skills.canary.decide` (R956) and `skills.tier.promote` with the persona reads (R957) are thin wrappers over the engine methods that `MEDULLA-DECISION-ENGINE-R708` to `R715` own. Arbora checks the grant, binds the tenant and the principal, and forwards. It holds no flag state, no ranking, no tier list and no cadence. `CuratorScheduler` (R958) only ticks, asks the engine whether a cycle is due, claims the lease and starts the curator agent.
+The operations `knowledge.flag.*` (R950), `knowledge.curation.*` (R951), `skills.friction.*` (R952), `skills.telemetry.ingest` (R953), the discovery reads (R954), `skills.eval.*` (R955), `skills.ablation.run` and `skills.canary.decide` (R956), `skills.canary.start` (R956.1) and `skills.tier.promote` with the persona reads (R957) are thin wrappers over the engine methods that `MEDULLA-DECISION-ENGINE-R708` to `R715` own. Arbora checks the grant, binds the tenant and the principal, and forwards. It holds no flag state, no ranking, no tier list and no cadence. `CuratorScheduler` (R958) only ticks, asks the engine whether a cycle is due, claims the lease and starts the curator agent.
 ### Graph store media types, bundle operations and guided Discover (R857.3 to R857.5, R923, R924)
 
 Call paths.
@@ -1317,7 +1321,9 @@ Decisions. Arbora forwards RDF bodies as text with their media type, because a p
 - `ARBORA-OPS-R916` and `ARBORA-OPS-R916.1` read the statement of `MEDULLA-ORCH-VOCAB-R818`. Contract: `contracts/tool-call-page.md`.
 - `ARBORA-OPS-R959.13` writes the observations of `MEDULLA-MACHINE-R010`. Contract: `contracts/machine-observations.md`.
 - `ARBORA-OPS-R915.1` and `ARBORA-OPS-R915.2` read and write the city state of `MEDULLA-WORLD-VIEW-R004`. Contract: `contracts/city-state.md`.
-- `ARBORA-OPS-R962` records a review receipt through the revision review write of `MEDULLA-DECISION-ENGINE-R805.15`. Contract: `contracts/evolution-proposal-decide.md`.
+- `ARBORA-OPS-R956.1` starts and ends a skill split through `MEDULLA-DECISION-ENGINE-R712.2` and `MEDULLA-DECISION-ENGINE-R712.3`. Contract: `contracts/skill-canary-start.md`.
+- `ARBORA-OPS-R962` records a review receipt through the revision review write of `MEDULLA-DECISION-ENGINE-R805.15`, and decides an ontology proposal through a row of medulla that lands next. Contract: `contracts/evolution-proposal-decide.md`.
 - The engine methods and the SDK codec are served and proved by `ARBORA-OPS-R988.1` to `R988.4` and `R988.6`. Contract: `contracts/document-intelligence-ops.md`.
 - `ARBORA-OPS-R989` to `ARBORA-OPS-R989.3` provide the typed task operations that the phone client calls; scion-sdk generates the client types from the published schemas. Contract: `contracts/agent-task-types.md`.
 - `ARBORA-OPS-R990` to `ARBORA-OPS-R990.3` provide the activity feed and push registration that the phone client reads. Contract: `contracts/activity-feed-and-push.md`.
+- `ARBORA-OPS-R890.7` commits the verdict of `MEDULLA-DECISION-ENGINE-R121.101.3` as the record of `MEDULLA-DECISION-ENGINE-R121.101.5`. Contract: `contracts/completion-verdict-commit.md`.

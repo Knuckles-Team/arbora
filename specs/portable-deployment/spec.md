@@ -77,6 +77,42 @@ An operator drains, replaces or retires a service endpoint, such as an embedding
 2. **Given** a planned second embedder, **When** the operator sends `deploy` and then `verify`, **Then** the entry is `serving` with the date of the move, and every comment stays.
 3. **Given** a model profile with `inventory://embedder/primary`, **When** Arbora loads its configuration, **Then** it uses the endpoint of the serving primary.
 
+### User Story 4 - An operator provisions dev and prod from a host inventory in one step (Priority: P1)
+
+The operator approves one list of digests. The fleet then runs exactly these digests, and a bad release goes back by itself.
+An operator gives an inventory of hosts, one machine or several, bare metal, docker or k8s, and asks for a development environment, a production instance or both. Arbora previews the placement, applies it after approval, verifies it and can remove one environment without touching the other.
+
+**Acceptance Scenarios**:
+
+1. **Given** seven connectors to upgrade, **When** the operator approves the plan, **Then** one connector is upgraded and proved first, and the others follow in waves of at most five.
+2. **Given** a connector that does not answer after its upgrade, **When** its wave ends, **Then** the wave runs its earlier digests and no later wave starts.
+1. **Given** one machine that may run both environments, **When** the operator plans `both`, **Then** the preview shows two engines on disjoint partitions and nothing is written.
+2. **Given** an approved plan, **When** the hosts changed since the preview, **Then** apply refuses `PROVISION_PLAN_STALE` and runs no effect.
+3. **Given** an applied plan, **When** every probe passes, **Then** the run is `Verified`; a failed probe leaves it `Failed` and names the probe.
+4. **Given** a verified pair of environments, **When** the operator tears down `dev`, **Then** the removal proof passes and the `prod` probes still pass.
+
+### User Story 6 - A person connects a new system without editing a file (Priority: P2)
+- A host that declares only `prod` never takes a `dev` role; the plan names the host in `why_not`.
+- A re-run of an interrupted apply resumes after the last applied step and repeats none.
+
+The person names a system. The flow ends with a served connector and proposals for its agents.
+**Acceptance Scenarios**:
+1. **Given** a system that a connector covers, **When** the person asks for it, **Then** the answer names that connector and nothing is built.
+2. **Given** a built connector, **When** no person has released it, **Then** nothing is published and nothing is deployed.
+### User Story 7 - An operator adds a host (Priority: P1)
+The operator enters a host once. Arbora proves its identity, shows each change and takes it in.
+**Acceptance Scenarios**:
+1. **Given** a host key that differs from the fingerprint, **When** the run starts, **Then** it refuses `HOST_KEY_MISMATCH` and changes nothing.
+2. **Given** a host entry without `remote_reach`, **When** the run ends, **Then** no remote-desktop client is installed.
+### User Story 8 - A wiped host comes back (Priority: P2)
+The operator reinstalls the operating system and approves one plan. The host has its role again.
+**Acceptance Scenarios**:
+1. **Given** a service with no backup, **When** the plan is shown, **Then** it says `no_backup`, and the service starts only after its own confirmation.
+### User Story 9 - A person gets remote help (Priority: P2)
+The person at the host sees who asks and agrees, and the session always ends.
+**Acceptance Scenarios**:
+1. **Given** a sleeping host, **When** the owner approves the wake and the person at the host agrees, **Then** the help runs and the report names each change.
+### User Story 5 - An operator deploys or upgrades the connector fleet (Priority: P1)
 ### Edge Cases
 
 - A missing secret reference, an unwritable runtime path or an unsafe identity mode stops apply before any process launches.
@@ -84,6 +120,22 @@ An operator drains, replaces or retires a service endpoint, such as an embedding
 - A pre-push shim whose configuration path was relocated fails loudly instead of passing.
 - An inventory edited by hand between preview and apply refuses `INVENTORY_STALE` and writes nothing.
 - An endpoint transition from a terminal state refuses `ENDPOINT_TRANSITION_ILLEGAL`.
+
+## Requirements
+
+- **FR-610**: The fleet is deployed and upgraded from released digests in proved waves with a rollback. Rows: `ARBORA-DEPLOY-R610`, `ARBORA-DEPLOY-R610.1`, `ARBORA-DEPLOY-R610.2`, `ARBORA-DEPLOY-R610.3`, `ARBORA-DEPLOY-R610.4`, `ARBORA-DEPLOY-R610.5`.
+- **FR-611**: A new system is connected in one flow in which a person confirms the brief and the release. Rows: `ARBORA-DEPLOY-R611`, `ARBORA-DEPLOY-R611.1`, `ARBORA-DEPLOY-R611.2`, `ARBORA-DEPLOY-R611.3`, `ARBORA-DEPLOY-R611.4`, `ARBORA-DEPLOY-R611.5`.
+- **FR-612**: A host is proved, prepared, joined and equipped in one approved run. Rows: `ARBORA-DEPLOY-R612`, `ARBORA-DEPLOY-R612.1`, `ARBORA-DEPLOY-R612.2`, `ARBORA-DEPLOY-R612.3`, `ARBORA-DEPLOY-R612.4`, `ARBORA-DEPLOY-R612.5`, `ARBORA-DEPLOY-R612.6`.
+- **FR-613**: A wiped host gets its role back, and lost data is named. Rows: `ARBORA-DEPLOY-R613`, `ARBORA-DEPLOY-R613.1`, `ARBORA-DEPLOY-R613.2`, `ARBORA-DEPLOY-R613.3`.
+- **FR-614**: Remote help is one plan with approval and consent. Rows: `ARBORA-DEPLOY-R614`.
+
+## Success Criteria
+
+- **SC-610**: 0 connectors run a digest that is not in an approved plan. Rows: `ARBORA-DEPLOY-R610.2`, `ARBORA-DEPLOY-R610.3`.
+- **SC-611**: 0 releases and 0 deployments happen in an expansion without a person's own call. Rows: `ARBORA-DEPLOY-R611.3`, `ARBORA-DEPLOY-R611.5`.
+- **SC-612**: A failed host run leaves 0 parts that it added. Rows: `ARBORA-DEPLOY-R612.2`, `ARBORA-DEPLOY-R612.6`.
+- **SC-613**: 100 percent of the data sets of a rebuilt host are restored from a named backup or named as lost. Rows: `ARBORA-DEPLOY-R613.2`.
+- **SC-614**: 0 reports hold screen content, and 0 sessions stay open after the plan. Rows: `ARBORA-DEPLOY-R614`.
 
 ## Assumptions
 
