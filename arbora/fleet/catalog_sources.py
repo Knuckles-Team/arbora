@@ -20,10 +20,15 @@ from arbora.fleet.catalog_items import (
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
 from arbora.fleet.release_proof import (
     EVIDENCE,
+    PackEffects,
     is_proven,
+    known_effect,
     live_effect,
     note_catalog,
+    pack_effects,
+    recorded_effects,
     unproven,
+    with_known_effect,
 )
 from arbora.fleet.server_class import (
     INSTRUCTIONS_KEY,
@@ -383,34 +388,41 @@ def _first_seen(name: str, digests: Mapping[str, str]) -> Mapping[str, str]:
     return {}
 
 
-#: An item as merged, the item of the last proven pack, the effect that the server
+#: An item as merged, its effect in the last proven pack, the effect that the server
 #: declares now, and what is served instead.
-_Marked = tuple[CatalogItem, CatalogItem | None, str, CatalogItem]
+_Marked = tuple[CatalogItem, str, str, CatalogItem]
 
 
 def _mark_unproven(
     merged: dict[str, CatalogItem],
     probe: Mapping[str, Mapping[str, Any]],
-    packs: Mapping[str, CatalogItem],
+    effects: PackEffects,
     before: Mapping[str, _Marked],
 ) -> dict[str, _Marked]:
     """Serve the items of connectors without a proven release with the mark.
 
-    ``packs`` holds the items of the proven packs. ``before`` holds the result of the
-    last merge: an unchanged item stays the same.
+    ``effects`` holds the effects in the last proven packs. ``before`` holds the result
+    of the last merge: an unchanged item stays the same.
     """
-    had_pack = {item.server for item in packs.values()}
-    open_items = _items_without_proof(merged, probe)
     marked: dict[str, _Marked] = {}
-    for item_id, item in open_items.items():
-        pack, known = packs.get(item_id), before.get(item_id)
-        live = _live_effect(item, probe)
-        if known is None or known[:3] != (item, pack, live):
-            served = unproven(item, pack, had_pack=item.server in had_pack, live=live)
-            known = (item, pack, live, served)
-        marked[item_id] = known
-        merged[item_id] = known[3]
+    for item_id, item in _items_without_proof(merged, probe).items():
+        pack = known_effect(effects, item.server or "", item.name)
+        live, last = _live_effect(item, probe), before.get(item_id)
+        if last is None or last[:3] != (item, pack, live):
+            last = (item, pack, live, unproven(item, pack, live=live))
+        marked[item_id] = last
+        merged[item_id] = last[3]
     return marked
+
+
+def _restore_effects(merged: dict[str, CatalogItem], effects: PackEffects) -> None:
+    """Before the first read of the engine catalog the recorded effects count.
+
+    A pack can correct what its connector declares (ARBORA-FLEET-R101.27).
+    """
+    for item_id, item in merged.items():
+        if item.kind == "tool" and item.server in effects:
+            merged[item_id] = with_known_effect(item, effects)
 
 
 def _live_effect(item: CatalogItem, probe: Mapping[str, Mapping[str, Any]]) -> str:
@@ -687,6 +699,17 @@ class CombinedFleetSource:
         self._last = (made_from, sdk, items)
         return items
 
+    @staticmethod
+    def _known_effects(
+        snapshot: Any, merged: dict[str, CatalogItem], packs: PackEffects
+    ) -> PackEffects:
+        """The effects of the packs, or the recorded ones before the first read."""
+        if not getattr(snapshot, "unread", False):
+            return packs
+        recorded = recorded_effects()
+        _restore_effects(merged, recorded)
+        return recorded
+
     def _merge(
         self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]], sdk: list[Any]
     ) -> tuple[CatalogItem, ...]:
@@ -694,7 +717,7 @@ class CombinedFleetSource:
         subjects = _admitted_subjects(snapshot)
         _require_service_subjects(admitted, subjects)
         merged = _eg_merged_items(snapshot, admitted, subjects)
-        packs = dict(merged)
+        packs = pack_effects(admitted, merged.values())
         redeployed = self._redeployed(snapshot)
         if redeployed:
             probe = {k: v for k, v in probe.items() if k not in redeployed}
@@ -704,7 +727,8 @@ class CombinedFleetSource:
             merged, admitted, probe, held, self._probed
         )
         self.held = held
-        self._marked = _mark_unproven(merged, probe, packs, self._marked)
-        note_catalog(admitted, map(operator.itemgetter(3), self._marked.values()))
+        effects = self._known_effects(snapshot, merged, packs)
+        self._marked = _mark_unproven(merged, probe, effects, self._marked)
+        note_catalog(effects, map(operator.itemgetter(3), self._marked.values()))
         _merge_sdk_items(merged, sdk)
         return tuple(merged[name] for name in sorted(merged))

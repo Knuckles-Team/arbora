@@ -41,6 +41,8 @@ LAST_PAUSE_S = 300.0
 #: The wait between two reads of the records while the engine refuses them.
 RECORDS_PAUSE_S = 2.0
 #: The waits before each try of what follows a served server.
+#: How often what the packs say is compared with the records; equal ones cost nothing.
+REMEMBER_PAUSE_S = 5.0
 SETTLE_PAUSES_S = (0.0, 1.0, 2.0, 5.0, 15.0, 60.0)
 
 
@@ -59,10 +61,12 @@ class FleetStart:
         width: int = WIDTH,
         read_records: Callable[[], bool] = lambda: True,
         settle: Callable[[str], Awaitable[bool]] | None = None,
+        remember: Callable[[], None] | None = None,
     ) -> None:
         self._mux = multiplexer
         self._read_records = read_records
         self._settle = settle
+        self._remember = remember
         self._slots = asyncio.Semaphore(width)
         #: Later tries wait for each other only, never a first try for them.
         self._later_slots = asyncio.Semaphore(width)
@@ -122,6 +126,14 @@ class FleetStart:
             return False
         return True
 
+    async def _keep_records(self) -> None:
+        """Record what the packs of the proven connectors say, until arbora stops."""
+        while self._remember and not await self._stops_within(REMEMBER_PAUSE_S):
+            try:
+                await asyncio.to_thread(self._remember)
+            except Exception:  # tried again after the next pause
+                logger.warning("a pack's effects are not recorded", exc_info=True)
+
     async def _first(self, name: str) -> str | None:
         """The first try; the name when a later one is needed."""
         try:
@@ -143,6 +155,7 @@ class FleetStart:
                 tries.create_task(later(name))
                 return missing
 
+            tries.create_task(self._keep_records())
             asked = [tries.create_task(serve(name)) for name in names]
             left = [name for name in await asyncio.gather(*asked) if name]
             self.asked.set()
@@ -228,6 +241,7 @@ def start_configured_fleet(
     from arbora.fleet.onboarding_service import bind_and_apply_registry
     from arbora.fleet.release_gate import install_release_gate
     from arbora.fleet.release_record import ReleaseRecorder
+    from arbora.fleet.server_admin import server_admin
     from arbora.security.actor_context import use_actor
     from arbora.security.session import use_session
 
@@ -249,7 +263,15 @@ def start_configured_fleet(
         with use_actor(session.actor), use_session(session):
             return await settle_server(multiplexer, name)
 
-    start = FleetStart(multiplexer, read_records=read_records, settle=settle)
+    def remember() -> None:
+        admin = server_admin()
+        if admin is not None:
+            with use_actor(session.actor), use_session(session):
+                admin.remember_packs()
+
+    start = FleetStart(
+        multiplexer, read_records=read_records, settle=settle, remember=remember
+    )
     start.start()
     return start
 

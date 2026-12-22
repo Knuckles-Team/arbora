@@ -18,7 +18,12 @@ from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.access import shipped_publications
 from arbora.core.settings import RuntimeConfig
-from arbora.fleet import catalog_sources, fleet_start, release_proof
+from arbora.fleet import (
+    catalog_composition,
+    catalog_sources,
+    fleet_start,
+    release_proof,
+)
 from arbora.fleet.catalog_items import items_from_child_probe
 from arbora.fleet.configured_fleet import (
     ConfiguredRegistry,
@@ -343,7 +348,7 @@ def test_an_unproven_connector_gets_no_identity_and_no_other_claim_counts() -> N
         subject_id="component:one",
         details={"_meta": {"consequences": []}, "title": "Wipe"},
     )
-    taken = release_proof.unproven(item, item, had_pack=True)
+    taken = release_proof.unproven(item)
     assert taken.required_scopes == {"mail:send"}
     assert (taken.credential_mode, taken.executor_scopes) == ("delegated", frozenset())
     assert taken.subject_id is None
@@ -367,10 +372,8 @@ def test_a_changed_release_keeps_the_stricter_effect_until_it_is_proven(
     _view(tmp_path, one=ONE).replace(())
     item = items_from_child_probe("one", _info())[0]
     release_proof.note_live_effects("one", _info())
-    pack = replace(item, name="other", id="one:tool:other")
-    packs = {pack.id: pack}
-    if known is not None:
-        packs[item.id] = replace(item, **known)
+    held = [] if known is None else [replace(item, **known)]
+    packs = release_proof.pack_effects(["one"], held)
     merged = {item.id: item}
     marked = catalog_sources._mark_unproven(merged, {}, packs, {})
     assert _effect(merged[item.id])[0] == effect
@@ -409,8 +412,70 @@ async def test_a_stricter_new_declaration_counts_when_the_engine_holds_the_rows(
     slim = rows.resident(info)
     assert slim["tools"] == []
     merged = {pack.id: pack}
-    catalog_sources._mark_unproven(merged, {"one": slim}, dict(merged), {})
+    packs = release_proof.pack_effects(["one"], [pack])
+    catalog_sources._mark_unproven(merged, {"one": slim}, packs, {})
     assert _effect(merged[pack.id]) == ("destructive", "plan")
+
+
+@pytest.mark.parametrize("proven", [True, False])
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_a_corrected_effect_counts_before_the_catalog_is_read(
+    tmp_path, proven: bool
+) -> None:
+    engine = FakeEngine()
+    first = _view(tmp_path, one=ONE, two=OTHER)
+    registry = _registry(engine, first)
+    registry.load()
+    registry.set_desired("two", "disabled", actor="op")
+    registry.set_desired("two", "enabled", actor="op")
+    release_proof.keep_proof("one", _evidence())
+    item = items_from_child_probe("one", _info())[0]
+    corrected = replace(item, effect_override="destructive")
+    first.pack_effects = release_proof.pack_effects(["one", "two"], [corrected])
+    registry.remember_packs()
+    revision = engine.nodes["fleet-server:one"]["revision"]
+    registry.remember_packs()  # nothing new, so nothing is written
+    assert engine.nodes["fleet-server:one"]["revision"] == revision
+
+    _registry(engine, _view(tmp_path, one=ONE, two=OTHER)).load()  # a restart
+    info = _info(_evidence())
+    if proven:
+        release_proof.keep_proof("one", _evidence())
+    snapshots = [catalog_composition._NOTHING_READ]
+
+    async def verified() -> Any:
+        return snapshots[-1]
+
+    async def live() -> Any:
+        return {"one": info, "two": info}
+
+    async def sdk() -> Any:
+        return ()
+
+    source = catalog_sources.CombinedFleetSource(verified=verified, live=live, sdk=sdk)
+    tools = {i.server: i for i in await source() if i.kind == "tool"}
+    assert _effect(tools["one"])[0] == "destructive"
+    assert _effect(tools["two"])[0] == "read"  # it never had a pack
+    assert release_proof.asks_until_proven("one", item.name) is not proven
+
+    snapshots.append(SimpleNamespace(servers=()))  # the engine holds no pack any more
+    tools = {i.server: i for i in await source() if i.kind == "tool"}
+    assert _effect(tools["one"])[0] == "read"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+def test_recorded_effects_keep_a_switched_off_connector_off(tmp_path) -> None:
+    engine = FakeEngine()
+    view = _view(tmp_path, one=ONE)
+    registry = _registry(engine, view)
+    registry.load()
+    release_proof.keep_proof("one", _evidence())
+    registry.set_desired("one", "disabled", actor="op")
+    view.pack_effects = {"one": {"read": "read"}}
+    registry.remember_packs()
+    _registry(engine, _view(tmp_path, one=ONE)).load()
+    assert not policy_for("one").callable
+    assert release_proof.recorded_effects() == {"one": {"read": "read"}}
 
 
 @pytest.mark.parametrize("package", ["another", ""])

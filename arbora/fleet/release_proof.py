@@ -30,22 +30,27 @@ from arbora.observability.gateway_metrics import publish_fleet_faults
 
 __all__ = [
     "EVIDENCE",
+    "PackEffects",
     "asks_until_proven",
     "drop_changed_proof",
     "failed_proof",
     "is_proven",
     "keep_proof",
+    "known_effect",
     "note_catalog",
     "note_check",
     "note_live_effects",
+    "pack_effects",
     "prove",
     "proven_evidence",
     "read_evidence",
+    "recorded_effects",
     "release_proofs",
     "fleet_faults",
     "release_fields",
     "release_refused",
     "unproven",
+    "with_known_effect",
 ]
 
 logger = logging.getLogger(__name__)
@@ -180,7 +185,7 @@ def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     if failed:
         return {"state": "failed", **note, "reason": failed}
     # Every start proves again: before the first check nothing is lost.
-    lost = name in view.with_pack and "reason" in note
+    lost = name in view.pack_effects and "reason" in note
     state = {True: _LOST, False: UNPROVEN}[lost]
     return {"state": state, "reason": "NOT_CHECKED", **note}
 
@@ -297,40 +302,21 @@ def live_effect(server: str, tool: str) -> str:
     return known.get(tool, "destructive")
 
 
-def _stricter(own: str, proven: CatalogItem | None, had_pack: bool) -> str:
-    """The stricter of the declared effect and the one of the last proven pack.
-
-    A tool that a proven pack does not know is undeclared; without a proven pack the
-    declared effect counts.
-    """
-    if not had_pack:
-        return own
-    if proven is None:
-        return "destructive"
-    known = _effect(proven.annotations, proven.effect_override)
-    return max(own, known, key=_EFFECTS.index)
-
-
 def unproven(
-    item: CatalogItem,
-    proven: CatalogItem | None = None,
-    *,
-    had_pack: bool = False,
-    live: str = "read",
+    item: CatalogItem, known: str = "read", *, live: str = "read"
 ) -> CatalogItem:
     """The item of a connector whose release is not proven yet (ARBORA-FLEET-R101.27).
 
-    Its declared effect counts, but never a lower one than its last proven pack had.
-    Nothing else that it says about itself counts, it gets no service identity, and the
-    scopes that the last proven pack asked for stay. ``live`` is the effect the server
-    declares now, when the item itself comes from the pack.
+    Its declared effect counts, but never a lower one than ``known``, the effect in its
+    last proven pack. Nothing else that it says about itself counts, it gets no service
+    identity, and the scopes that the last proven pack asked for stay. ``live`` is the
+    effect the server declares now, when the item itself comes from the pack.
     """
     details = {k: v for k, v in (item.details or {}).items() if k not in _CLAIMS}
     said, override = _own_effect(item.annotations), None
     if item.kind == "tool":
         own = _effect(said)
-        now = max(own, live, key=_EFFECTS.index)
-        effect = _stricter(now, proven, had_pack)
+        effect = max(own, live, known, key=_EFFECTS.index)
         # Without an override a tool with a confirm argument is still planned.
         override = None if effect == own else effect
         details["attended_only"] = effect in _ASKS
@@ -345,7 +331,44 @@ def unproven(
     )
 
 
-def note_catalog(with_pack: Iterable[str], marked: Iterable[CatalogItem]) -> None:
+#: The effect of each tool in the last proven pack of each connector.
+PackEffects = Mapping[str, Mapping[str, str]]
+
+
+def pack_effects(
+    servers: Iterable[str], items: Iterable[CatalogItem]
+) -> dict[str, dict[str, str]]:
+    """The effects of the packs that the engine holds, one entry for each server."""
+    found: dict[str, dict[str, str]] = {server: {} for server in servers}
+    for item in items:
+        if item.kind == "tool":
+            effect = _effect(item.annotations, item.effect_override)
+            found[item.server or ""][item.name] = effect
+    return found
+
+
+def recorded_effects() -> PackEffects:
+    """The effects that the connectors' records keep; they are read at every start."""
+    view = _configured_view()
+    records = view.snapshot() if view is not None else ()
+    return {r.name: r.effects for r in records if r.kind == "connector" and r.effects}
+
+
+def known_effect(effects: PackEffects, server: str, tool: str) -> str:
+    """The effect of a tool in the last proven pack; one it does not know asks."""
+    pack = effects.get(server)
+    return "read" if pack is None else pack.get(tool, "destructive")
+
+
+def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:
+    """The item with the stricter of its declared and its recorded effect."""
+    own = _effect(item.annotations, item.effect_override)
+    known = known_effect(effects, item.server or "", item.name)
+    effect = max(own, known, key=_EFFECTS.index)
+    return item if effect == own else replace(item, effect_override=effect)
+
+
+def note_catalog(effects: PackEffects, marked: Iterable[CatalogItem]) -> None:
     """Keep what a path without a catalog has to know about the unproven connectors."""
     view = _configured_view()
     if view is None:
@@ -353,7 +376,7 @@ def note_catalog(with_pack: Iterable[str], marked: Iterable[CatalogItem]) -> Non
     unasked: dict[str, set[str]] = {}
     for item in filter(_runs_unasked, marked):
         unasked.setdefault(item.server or "", set()).add(item.name)
-    view.with_pack = frozenset(with_pack)
+    view.pack_effects = effects
     view.unasked = {name: frozenset(tools) for name, tools in unasked.items()}
 
 

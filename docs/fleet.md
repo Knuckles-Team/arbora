@@ -28,7 +28,8 @@ on an empty store.
   proven, the stricter effect counts until the new one is proven too.
 - A release that does not fit its record takes the connector out. The list names it with
   the reason, and `arbora_fleet_fault{source="release_failed"}` is 1. Repair the
-  connector, then use `fleet.server.enable`.
+  connector, then use `fleet.server.enable`. After a restart Arbora serves it again with
+  the effects it declares, until the check has run once more.
 - A proof that Arbora can not make yet, for example because the package index does not
   answer, is tried again. The connector stays served.
 - A missing release record, a refused pack or a failed projection is a note in

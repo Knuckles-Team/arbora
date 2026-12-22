@@ -84,6 +84,11 @@ class ServerAdmin:
         if isinstance(self._registry, ConfiguredRegistry):
             self._registry.remember_first_sight()
 
+    def remember_packs(self) -> None:
+        """Record the effects in the packs of the proven connectors."""
+        if isinstance(self._registry, ConfiguredRegistry):
+            self._registry.remember_packs()
+
     async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
         from arbora.security.actor_context import use_actor
         from arbora.security.session import use_session

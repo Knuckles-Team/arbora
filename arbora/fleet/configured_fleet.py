@@ -155,8 +155,9 @@ class ConfiguredView(ServerRegistryView):
         self._failed: dict[str, tuple[tuple[Any, ...], str]] = {}
         #: Takes a server out of the running catalog; bound by the start of the fleet.
         self.leave: Callable[[str], Awaitable[Any]] | None = None
-        #: The connectors with a pack in the engine: only a proven release gets there.
-        self.with_pack: frozenset[str] = frozenset()
+        #: The effects in the pack of each connector that the engine holds or its record
+        #: names. Only a proven release gets there.
+        self.pack_effects: Mapping[str, Mapping[str, str]] = {}
         #: The effects each unproven connector declares now, by tool.
         self.live_effects: dict[str, dict[str, str]] = {}
         #: The tools of each unproven connector that run without a question.
@@ -249,9 +250,8 @@ class ConfiguredView(ServerRegistryView):
         desired = _desired(stored, named)
         if _admitted_outside(stored, named):
             return stored.model_copy(update={"desired": desired})
-        return named.model_copy(
-            update={"desired": desired, "revision": stored.revision}
-        )
+        kept = {"desired": desired, "revision": stored.revision}
+        return named.model_copy(update=kept | _kept_effects(stored, named))
 
 
 #: Which list of a server brings each kind of definition; a kind without one always came.
@@ -293,6 +293,15 @@ def _doubtful(
     return _by_name(
         _switched_off(merged[name] for name in unreadable if name in merged)
     )
+
+
+def _kept_effects(
+    stored: ServerRegistration, named: ServerRegistration
+) -> dict[str, Any]:
+    """The effects of a connector's last proven pack, and who decided its state."""
+    if named.kind != "connector":
+        return {}
+    return {"origin": stored.origin, "effects": stored.effects}
 
 
 def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
@@ -384,11 +393,29 @@ class ConfiguredRegistry(ServerRegistry):
             current = self._view.get(name)
             if current is None or not _takes_first_sight(current, digests):
                 continue
-            seen = current.model_copy(
-                update={"approved": digests, "revision": current.revision + 1}
-            )
-            self._swap(current, seen, "first-sight")
-            self._finish("first-sight", seen, "first-sight")
+            self._remember(current, "first-sight", approved=digests)
+
+    def remember_packs(self) -> None:
+        """Record the effects of each proven connector's pack.
+
+        A start reads the records before it contacts a server, and the engine catalog
+        much later. A stricter effect of the pack counts from the first call.
+        """
+        for name, effects in self._view.pack_effects.items():
+            current = self._view.get(name)
+            if current is None or not self._view.proven_evidence(name):
+                continue
+            if current.kind == "connector" and current.effects != effects:
+                self._remember(current, "pack-effects", effects=dict(effects))
+
+    def _remember(
+        self, current: ServerRegistration, action: str, **update: Any
+    ) -> None:
+        """Write what arbora itself saw; the record keeps its state and its origin."""
+        update["revision"] = current.revision + 1
+        seen = current.model_copy(update=update)
+        self._swap(current, seen, action)
+        self._finish(action, seen, action)
 
     def _record(self, name: str) -> ServerRegistration | None:
         stored = super()._record(name)

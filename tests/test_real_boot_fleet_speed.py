@@ -38,6 +38,9 @@ BAD_PACKS = ("refused", "failed")
 SLOW_ANSWER_S = 6.0
 #: The caller's own patience: a call to a slow connector takes several of its answers.
 CALL_S = 15 * SLOW_ANSWER_S
+#: How long the report waits for the pack imports, and what a server without one shows.
+IMPORTS_S = 300.0
+_NO_PACK = frozenset({"unadmitted", "registered_unpublished", None})
 COLD_S, WARM_S, READY_S = 20.0, 5.0, 30.0
 #: How many connectors one fixture process serves.
 PER_PROCESS = 11
@@ -263,11 +266,18 @@ async def _report_proofs(stack: dict[str, Any], fleet: _Fleet, limit_s: float) -
     assert not _unproven(found, fleet.healthy)
 
 
-def _imports(stack: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The import state of each connector, as arbora reports it."""
-    answer = real_boot._post_op(stack, "fleet.status", {}, CALL_S)
-    surfaces = (_find(answer, "fleet_onboarding") or {}).get("surfaces", {})
-    return {name: entry.get("onboarding", {}) for name, entry in surfaces.items()}
+def _packs(stack: dict[str, Any]) -> dict[str, str]:
+    """The pack status of each server, as arbora lists it."""
+    rows: list[dict[str, Any]] = []
+    more: dict[str, Any] = {}
+    while True:
+        params = {"limit": 100, **more}
+        answer = real_boot._post_op(stack, "fleet.servers", params, CALL_S)
+        rows += _find(answer, "servers") or []
+        cursor = _find(answer, "next_cursor")
+        if not cursor:
+            return {row["name"]: row["pack"] for row in rows}
+        more = {"cursor": cursor}
 
 
 def _find(value: Any, key: str) -> Any:
@@ -280,36 +290,20 @@ def _find(value: Any, key: str) -> Any:
     return next((item for item in inner if item is not None), None)
 
 
-async def _imports_ended(
-    stack: dict[str, Any], names: list[str], limit_s: float
-) -> dict[str, dict[str, Any]]:
-    """Wait until no import of these connectors is waiting or running."""
-    open_states = {"debouncing", "running"}
-    deadline = time.monotonic() + limit_s
-    found: dict[str, dict[str, Any]] = {}
-    while time.monotonic() < deadline:
-        found = await asyncio.to_thread(_imports, stack)
-        states = [found.get(name, {}).get("state", "running") for name in names]
-        if not open_states & set(states):
-            break
-        await asyncio.sleep(1)
-    return found
-
-
 async def _report_imports(stack: dict[str, Any], fleet: _Fleet) -> None:
-    """Print when the packs were imported, which failed, and how the engine did."""
+    """Print how many packs are imported, which were refused, and how the engine did.
+
+    The tools need no pack, so this waits a bounded time and requires nothing.
+    """
     names = [*fleet.healthy, *fleet.slow]
-    found = await _imports_ended(stack, names, 900.0)
-    ended_s = _started_s(stack)
-    bad = {
-        name: {key: found[name].get(key) for key in ("state", "attempts", "error")}
-        for name in names
-        if found.get(name, {}).get("attempts") or found.get(name, {}).get("error")
-    }
-    states = Counter(found.get(name, {}).get("state", "unknown") for name in names)
-    print(
-        f"PHASE imports: ended after {ended_s:.1f} s, {dict(states)}, not clean {bad}"
-    )
+    deadline = time.monotonic() + IMPORTS_S
+    waiting = names
+    while waiting and time.monotonic() < deadline:
+        await asyncio.sleep(2)
+        found = await asyncio.to_thread(_packs, stack)
+        waiting = [name for name in names if found.get(name) in _NO_PACK]
+    states = Counter(found.get(name, "absent") for name in names)
+    print(f"PHASE imports: after {_started_s(stack):.1f} s {dict(states)}")
     assert fleet.watch is not None
     took = fleet.watch.finish()
     peak = peak_memory_gb(stack["socket_path"])

@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 
 #: The engine's catalog before its first read.
-_NOTHING_READ = SimpleNamespace(servers=())
+_NOTHING_READ = SimpleNamespace(servers=(), unread=True)
 
 
 class VerifiedReader(Protocol):
