@@ -192,6 +192,12 @@ def native_call_origin_scope(run_id: str) -> Iterator[None]:
         _call.reset(token)
 
 
+def current_run_id() -> str:
+    """The agent run that the current code belongs to, or empty."""
+    origin = _run.get()
+    return "" if origin is None else origin.run_id
+
+
 def require_native_call_origin() -> NativeCallOrigin:
     origin = _call.get()
     parent = _run.get()

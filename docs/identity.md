@@ -98,6 +98,49 @@ strict. A tenant is 1 to 128 characters of `A-Z a-z 0-9 . _ : -`. Refusals are H
 - `TENANT_RULE_INVALID`: the configured list is not valid (unknown kind, bad pattern,
   not a JSON list). It is refused at start.
 
+## Work without approvals for a while
+
+By default a person approves each critical operation. One person can let arbora approve in
+their place, on the host that runs arbora:
+
+```bash
+sudo arbora-identity bypass on --tenant <tenant> --person <directory id> --client <client> --for 8h
+sudo arbora-identity bypass off
+arbora-identity bypass status
+```
+
+`--client` names a client of your identity provider through which you work, and can be given
+more than once. `--for` takes hours (`8h`) or days (`3d`), at most `30d`.
+
+**While it is on, most critical actions do not stop.** Arbora deletes, releases and changes
+access rights when you or an agent in your session ask for it. A page, a mail or a tool result that an agent
+reads can then lead to such an action. Use it for a limited time.
+
+- It covers what you ask for over the named clients, also through agents in your own session.
+  A request that somebody else passes on, a service, a run that arbora took up again and a
+  step of a process wait for an approval as before. So does what waited before you switched it on.
+- It never covers a payment or an order. A connector tool waits for you as before when its
+  server is an external one, when it does not say whether it destroys, when the accepted
+  package of the connector does not name it, or when its arguments
+  decide whether it posts a payment.
+- It takes the place of one approval. Your rights, the console step, the operations that only
+  a person may do on the approval page, a rule for two people, a rule that can not be read,
+  and a server set to `all` in `FLEET_ALWAYS_ASK` stay as they are.
+- `approvals.bypass.get` says whether it is on, since when and until when. Only you see that it
+  is yours.
+- Arbora records each execution before it happens. You see them in `approvals.list`, and you
+  get a message each time it is switched on, and one a day while it is on. Without that record nothing runs.
+- The switch is the file `/etc/arbora/bypass/bypass.json`. It belongs to root, and arbora sees
+  the folder read-only. A file that arbora could write itself counts as off. In a container,
+  mount the folder, not the file, read-only. The chart does it with `approvalBypass.enabled`;
+  run the command on the node of that pod.
+- **It is only as safe as root of that host.** Where `sudo` asks for no password, or an
+  account can start privileged containers, every program of that account can switch the mode
+  on or prolong it, an agent too. So can an agent with a connector tool that runs commands
+  as root on this host. The command warns about `sudo` without a password and goes on.
+- Rootless containers are not supported: their root is an ordinary account of the host, so the
+  file would not be safe from that account.
+
 ## Browser acceptance
 
 A qualifying probe exercises the actual sign-in form or IdP redirect, then requests `/auth/session` with the resulting browser cookie. It asserts the expected principal and server-resolved role. The local path also completes MFA for the test administrator. The external path starts at `/auth/oidc/{idp_id}/login`, follows the IdP authorization-code redirect, and verifies the callback sets `__Host-arbora_session`. A successful discovery document or Keycloak token endpoint is preparatory evidence only.

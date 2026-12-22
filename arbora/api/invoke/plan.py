@@ -34,11 +34,12 @@ from arbora.api.invoke.inner_calls import (
     InnerPlan,
     inner_effect_of,
     inner_text,
+    needs_a_person,
     shown_calls,
 )
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
-from arbora.run_origin import asked_over
+from arbora.run_origin import asked_over, current_run_id
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
 
@@ -166,6 +167,8 @@ class PlanBinding:
     inner: str = ""
     #: How the request came: an agent run or a client (ARBORA-OPS-R918.27).
     asked_over: str = ""
+    #: ``yes`` when only a person approves the called tool (ARBORA-OPS-R918.29).
+    only_a_person: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -226,6 +229,10 @@ def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
     return json.dumps({**calls, **rest}, ensure_ascii=False)
 
 
+def _persons_only(op: Any) -> str:
+    return "yes" if op.only_a_person else ""
+
+
 def bind_plan(
     op: Any,
     params: Mapping[str, Any],
@@ -246,6 +253,7 @@ def bind_plan(
         _shown(op, params, inner),
         inner_text(inner),
         asked_over(caller.session),
+        _persons_only(op),
     )
 
 
@@ -257,6 +265,39 @@ class ExpectedContent(Protocol):
     """The process's own record of what each approval item asks for."""
 
     async def write(self, lease_id: str, grant: Mapping[str, Any]) -> None: ...
+
+
+class AutoApproval(Protocol):
+    """Approves in the place of one person, and says whether it did."""
+
+    async def approve(
+        self,
+        session: Any,
+        ref: str,
+        facts: Mapping[str, Any],
+        *,
+        asked_at_ms: int,
+    ) -> bool: ...
+
+    async def covers(self, session: Any, asked_at_ms: int) -> bool: ...
+
+    async def approved(self, tenant: str, ref: str, digest: str) -> Approved | None: ...
+
+
+class _NoBypass:
+    """The default: arbora approves nothing."""
+
+    async def covers(self, _session: Any, _asked_at_ms: int) -> bool:
+        return False
+
+    async def approve(self, *_args: Any, **_options: Any) -> bool:
+        return False
+
+    async def approved(self, *_args: Any) -> None:
+        return None
+
+
+NO_BYPASS: AutoApproval = _NoBypass()
 
 
 class EgPlanStore:
@@ -271,7 +312,10 @@ class EgPlanStore:
         clock_ms: Callable[[], int] | None = None,
         authority: ApprovalAuthority | None = None,
         expected: Callable[[str], ExpectedContent] | None = None,
+        bypass: AutoApproval = NO_BYPASS,
     ) -> None:
+        #: Approves in the place of a person who switched that on (R918.29).
+        self._bypass = bypass
         #: Where the process keeps what each item asks for; an item that is not in it is
         #: never approvable.
         self._expected = expected
@@ -449,6 +493,8 @@ class EgPlanStore:
         *,
         gate: GateResolution | None = None,
         person: ConfirmingPerson | None = None,
+        session: Any = None,
+        gate_unreadable: bool = False,
     ) -> OpError | None:
         """Consume a confirmed plan.
 
@@ -456,7 +502,9 @@ class EgPlanStore:
         the lease is only compared with it. ``person`` is set when the confirming caller is
         the person themselves: a human, undelegated, on the console with a fresh second
         factor. They may stand for the approval of their own plan only as the sole
-        approver (R918.12), and never for a money plan.
+        approver (R918.12), and never for a money plan. ``session`` is the verified session
+        of the caller: for the person who switched it on, arbora approves by itself
+        (R918.29). ``gate_unreadable`` says that no rule could be read.
         """
         now_ms = self._clock_ms()  # one clock read per consume (R918.4)
         lease, refusal = await self.validate(plan_ref, binding, now_ms)
@@ -464,11 +512,17 @@ class EgPlanStore:
             return refusal
         assert lease is not None
         binding = binding.as_issued(lease["grant"])
-        refusal = await self._gated_refusal(
+        refusal = _unreadable_gate(gate_unreadable) or await self._gated_refusal(
             lease["grant"], plan_ref, binding, gate, person
         )
-        if refusal is not None:
-            return refusal
+        return await self._unless_auto_approved(
+            refusal, lease, binding, session
+        ) or await self._used(plan_ref, binding, lease)
+
+    async def _used(
+        self, plan_ref: str, binding: PlanBinding, lease: Mapping[str, Any]
+    ) -> OpError | None:
+        """Mark the plan as used, once."""
         answer = await self._leases.transition(
             tenant=binding.tenant,
             lease_id=plan_ref,
@@ -478,12 +532,42 @@ class EgPlanStore:
         )
         return None if answer.get("outcome") == "applied" else OpError("PLAN_EXPIRED")
 
+    async def _covered(self, session: Any, plan: Mapping[str, Any]) -> bool:
+        """Whether arbora may approve ``plan`` in the place of the person of ``session``."""
+        if _only_a_person(plan["grant"]):
+            return False
+        return await self._bypass.covers(session, _asked_at(plan))
+
+    async def _unless_auto_approved(
+        self,
+        refusal: OpError | None,
+        lease: Mapping[str, Any],
+        binding: PlanBinding,
+        session: Any,
+    ) -> OpError | None:
+        """``refusal``, unless the plan only waits for a person whom arbora stands in for."""
+        rule = None if refusal is None else _WAITS.get(refusal.details.get("reason"))
+        if rule is None or not await self._covered(session, lease):
+            return refusal
+        facts = {
+            "op": binding.op_id,
+            "request_digest": binding.params_digest,
+            "arguments": binding.arguments,
+            "rule": rule,
+            "run": current_run_id(),
+        }
+        recorded = await self._bypass.approve(
+            session, str(lease["lease_id"]), facts, asked_at_ms=_asked_at(lease)
+        )
+        return None if recorded else refusal
+
     async def approval_wait(
-        self, plan_ref: str, tenant: str, principal: str
+        self, plan_ref: str, tenant: str, principal: str, session: Any = None
     ) -> dict[str, Any] | None:
         """What a plan that still waits for a person tells its caller, else ``None``.
 
-        Only the principal the plan was shown to learns the approval's id and roles.
+        A plan that arbora approves for ``session`` does not wait (R918.29). Only the
+        principal the plan was shown to learns the approval's id and roles.
         """
         lease = await self._leases.get(tenant=tenant, lease_id=plan_ref)
         grant = lease.get("grant") if isinstance(lease, Mapping) else None
@@ -493,13 +577,7 @@ class EgPlanStore:
         ):
             return None
         item = await self._leases.get(tenant=tenant, lease_id=approval_id_for(plan_ref))
-        if not isinstance(item, Mapping) or item.get("status") != "active":
-            return None
-        deadline = min(
-            int(item.get("expires_at_ms", 0) or 0),
-            int(item.get("hard_expires_at_ms", 0) or 0),
-        )
-        if self._clock_ms() >= deadline:
+        if not _open(item, self._clock_ms()) or await self._covered(session, lease):
             return None
         return _wait_details(grant, plan_ref) if grant["principal"] == principal else {}
 
@@ -561,13 +639,29 @@ class EgPlanStore:
         Raises:
             ApprovalRefusal: nobody's approval of this plan counts.
         """
+        plan = await self._leases.get(tenant=binding.tenant, lease_id=plan_ref)
+        auto = await self._bypass.approved(
+            binding.tenant, plan_ref, binding.params_digest
+        )
+        return (
+            auto
+            if auto and _used_at(plan)
+            else await self._approval_of(plan, plan_ref, binding, gate)
+        )
+
+    async def _approval_of(
+        self,
+        plan: Any,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+    ) -> Approved:
         if self._authority is None or not gate.asks:
             raise (
                 _no_authority()
                 if self._authority is None
                 else ApprovalRefusal("APPROVAL_REQUIRED", "approval_absent")
             )
-        plan = await self._leases.get(tenant=binding.tenant, lease_id=plan_ref)
         used_at_ms = _used_at(plan)
         binding = binding.as_issued(plan["grant"])
         return await self._authority.verify(
@@ -624,6 +718,20 @@ class EgPlanStore:
         return await self._item(plan_ref, binding)
 
 
+#: The refusals that only say that a person has to approve, and what each says about the
+#: rule. Whatever else refuses a plan refuses it under the bypass too, also a rule that can
+#: not be read: it may ask for two people.
+_NO_RULE = "no approval rule covers this operation"
+_UNREADABLE = "the approval gate is unreadable"
+_WAITS: Mapping[Any, str] = MappingProxyType(
+    {"approval_pending": "read", _NO_RULE: "none"}
+)
+
+
+def _unreadable_gate(unreadable: bool) -> OpError | None:
+    return OpError("UNAVAILABLE", {"reason": _UNREADABLE}) if unreadable else None
+
+
 def _used_at(plan: Any) -> int:
     """When the engine consumed ``plan``; one that was never used supports no call."""
     state = plan_state(plan, 0) if isinstance(plan, Mapping) else PlanState.EXPIRED
@@ -661,7 +769,7 @@ def _gate_refusal(
     if not gated and _needs_approval(binding):
         return _no_gate_refusal(binding, _judged_class(binding, gate))
     if gate is None and gated:
-        return OpError("PLAN_STALE", {"reason": "the approval gate is unreadable"})
+        return OpError("PLAN_STALE", {"reason": _UNREADABLE})
     rest = {k: v for k, v in grant.items() if k not in binding.as_grant()}
     rest.pop(_SEALED, None)
     if gate is not None and rest != stored:
@@ -679,6 +787,31 @@ def _own_may_approve(
     """
     held = bool(person.roles & set(gate.approver_roles))
     return held and _waiting(item) and _single_destructive(binding, gate)
+
+
+def _only_a_person(grant: Mapping[str, Any]) -> bool:
+    """Whether arbora never approves this plan by itself, whatever is switched on."""
+    return any(
+        (
+            grant.get("gate_two_person") is True,
+            grant.get("only_a_person") != "",
+            grant.get("op_id") in MONEY_OPERATIONS,
+            needs_a_person(str(grant.get("inner") or "")),
+        )
+    )
+
+
+def _asked_at(plan: Mapping[str, Any]) -> int:
+    """When the engine issued ``plan``; an unknown time is before every bypass."""
+    return int(plan.get("issued_at_ms") or 0)
+
+
+def _open(item: Any, now_ms: int) -> bool:
+    """Whether an approval item still waits for a decision."""
+    if not _waiting(item):
+        return False
+    ends = (item.get("expires_at_ms"), item.get("hard_expires_at_ms"))
+    return now_ms < min(int(end or 0) for end in ends)
 
 
 def _waiting(item: Any) -> bool:
@@ -732,7 +865,7 @@ def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
     return OpError(
         "APPROVAL_REQUIRED",
         {
-            "reason": "no approval rule covers this operation",
+            "reason": _NO_RULE,
             "approver_roles": [OPERATOR_ROLE],
             "where": _WHERE[binding.op_id in MONEY_OPERATIONS],
             "op": binding.op_id,
@@ -809,6 +942,8 @@ class PlanStore(Protocol):
         *,
         gate: GateResolution | None = None,
         person: ConfirmingPerson | None = None,
+        session: Any = None,
+        gate_unreadable: bool = False,
     ) -> OpError | None: ...
 
     async def approval_of(

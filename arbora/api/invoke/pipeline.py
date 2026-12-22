@@ -212,6 +212,7 @@ async def _effective_op(
                 "secret_arguments": resolved.secret_arguments,
                 "fixed_values": resolved.fixed_values,
                 "built_in_rule": resolved.built_in_rule,
+                "only_a_person": resolved.only_a_person,
             }
         )
         return updated, resolved
@@ -719,7 +720,10 @@ async def _approval_wait(call: _Call) -> OpError | None:
     if wait is None:
         return None
     try:
-        found = await wait(call.plan_ref, call.caller.tenant, call.caller.principal)
+        caller = call.caller
+        found = await wait(
+            call.plan_ref, caller.tenant, caller.principal, caller.session
+        )
     except Exception:
         logging.getLogger(__name__).debug(
             "an unreadable lease is not a wait", exc_info=True

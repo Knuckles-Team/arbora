@@ -214,6 +214,10 @@ async def tick(
     return done
 
 
+async def _nothing() -> None:
+    """The extra task until one is bound."""
+
+
 class OutboxRunner:
     """The serving process's schedule for the outbox consumers (R855.3.1, R918.6).
 
@@ -243,6 +247,8 @@ class OutboxRunner:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self.last: dict[str, int] = {}
+        #: One more task of each tick, bound once the approval check exists.
+        self.also: Callable[[], Awaitable[Any]] = _nothing
         #: ``readiness key -> topic`` of every topic the engine does not serve.
         self.unavailable: dict[str, str] = {}
 
@@ -269,7 +275,14 @@ class OutboxRunner:
             )
         except Exception:  # the next tick retries the same events
             logger.exception("outbox consumers: tick failed; the events stay queued")
+        await self._run_also()
         return self.last
+
+    async def _run_also(self) -> None:
+        try:
+            await self.also()
+        except Exception:  # the next tick tries again
+            logger.warning("outbox consumers: the extra task failed", exc_info=True)
 
     def _loop(self) -> None:
         import asyncio

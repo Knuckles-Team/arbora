@@ -1,0 +1,98 @@
+"""Which connector calls the bypass never covers (ARBORA-OPS-R918.29)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from arbora.fleet import asked_calls
+from arbora.fleet.asked_calls import AskedCalls
+from arbora.fleet.declarations import Declarations
+from arbora.fleet.server_class import ServerClass
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
+
+OWN = "notes"
+
+
+TOOLS = (
+    "delete_note",
+    "keycloak_create_user",
+    "github_add_collaborator",
+    "craft_suite_stripe_create_checkout_session_json_handler",
+    "erpnext_run_document_method",
+    "erpnext_submit_document",
+    "emerald_submit_order",
+)
+
+
+def _declared(
+    capabilities: Any = (), *, admitted: bool = True, effects: Any = None
+) -> Declarations:
+    held = Declarations()
+    held.remember_tool_effects(OWN, effects or dict.fromkeys(TOOLS, "irreversible"))
+    held.remember(OWN, {"connector": OWN, "capabilities": list(capabilities)})
+    if admitted:
+        held.remember_deployed(OWN, object())
+    return held
+
+
+def _asks(
+    tool: str = "delete_note",
+    *,
+    destroys: Any = True,
+    held: Any = None,
+    level: str = "",
+    arguments: Any = None,
+) -> bool:
+    calls = AskedCalls(lambda _: level, held or _declared())
+    return calls.only_a_person(OWN, tool, destroys, arguments)
+
+
+@pytest.mark.parametrize("destroys", [True, False])
+def test_an_own_connector_that_says_what_its_tool_does_is_covered(
+    destroys: bool,
+) -> None:
+    assert _asks(destroys=destroys) is False
+    # A tool that changes rights is covered as well; it is no payment.
+    assert _asks("keycloak_create_user", destroys=destroys) is False
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"destroys": None},
+        # A tool that changes rights and does not say what it does.
+        {"tool": "github_add_collaborator", "destroys": None},
+        {"held": _declared(admitted=False)},
+        {"held": Declarations()},
+        {"level": "all"},
+        {"level": "changes"},
+        {"tool": "craft_suite_stripe_create_checkout_session_json_handler"},
+        {"tool": "erpnext_run_document_method"},
+        {"tool": "erpnext_submit_document"},
+        {"tool": "emerald_submit_order"},
+        {"held": _declared([{"tool": "delete_note", "id": "payment.send"}])},
+        {"held": _declared([{"tool": "delete_note", "id": "not.known"}])},
+        # The running server says what it does, and the accepted pack does not name it.
+        {"tool": "added_later"},
+        {"held": _declared(effects={"delete_note": "read_only"})},
+    ],
+)
+def test_every_other_call_waits_for_a_person(case: dict[str, Any]) -> None:
+    assert _asks(**case) is True
+
+
+@pytest.mark.parametrize("kind", [ServerClass.EXTERNAL, ServerClass.PENDING])
+def test_a_server_that_is_no_own_connector_waits(
+    kind: ServerClass, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = SimpleNamespace(server_class=kind)
+    monkeypatch.setattr(asked_calls, "policy_for", lambda _server: policy)
+    assert _asks() is True
+
+
+def test_a_gateway_without_declarations_leaves_nothing_to_the_bypass() -> None:
+    assert AskedCalls(lambda _: "", None).only_a_person(OWN, "delete_note", True, {})

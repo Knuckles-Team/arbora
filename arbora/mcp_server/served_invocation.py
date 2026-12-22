@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import time
 from collections.abc import Callable, Coroutine, Mapping
 from functools import partial
 from typing import Any
@@ -738,6 +739,35 @@ def _approval_authority(
     )
 
 
+def _bypass_of(
+    authority: Any, bindings: Mapping[str, Any] | None, runtime: Any, graph: str
+) -> Any:
+    """What arbora approves in a person's place, with the daily reminder (R918.29)."""
+    if authority is None:
+        return None
+    from arbora.access.bypass import BYPASS_FOLDER
+    from arbora.access.bypass_approvals import BypassApprovals, remind
+    from arbora.api.domain.fleet.approval_notifier import notify_each
+    from arbora.api.ops.approval_ports import ProcessKeyValues, ProcessNumbers
+    from arbora.messaging.service import ReachNotifier
+
+    bypass = BypassApprovals(BYPASS_FOLDER, authority)
+
+    def numbers(tenant: str) -> ProcessNumbers:
+        return ProcessNumbers(ProcessKeyValues(runtime, graph, tenant).send)
+
+    def send(person: str, text: str) -> bool:
+        return notify_each(ReachNotifier(), [person], text) > 0
+
+    async def reminder() -> None:
+        await remind(bypass, numbers, send, int(time.time() * 1000))
+
+    runner = (bindings or {}).get("outbox_runner")
+    if runner is not None:
+        runner.also = reminder
+    return bypass
+
+
 def _with_approval_check(
     services: Any,
     authority: Any,
@@ -747,6 +777,7 @@ def _with_approval_check(
     graph: str,
     action_policies: Any,
     process_session: Any,
+    bypass: Any = None,
 ) -> Any:
     """``services`` and the action policy, both judged by the one approval check."""
     from arbora.api.ops.approval_host import with_approvals
@@ -760,6 +791,7 @@ def _with_approval_check(
         leases=leases,
         plan_lease_kind=PLAN_LEASE_KIND,
         expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
+        bypass=bypass,
     )
     bind_action_approvals(
         action_policies,
@@ -1073,6 +1105,7 @@ def compose_served_invocation(
     authority = _approval_authority(
         config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
     )
+    bypass = _bypass_of(authority, bindings, runtime, graph)
     services = build_invoke_services(
         gate_send=gate_send,
         registry=registry,
@@ -1083,6 +1116,7 @@ def compose_served_invocation(
             seal_key=plan_seal_key,
             authority=authority,
             expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
+            bypass=bypass,
         ),
         policy_gate=PolicyGate(policy_mode),
         audit_client_factory=audit_client,
@@ -1098,6 +1132,7 @@ def compose_served_invocation(
         graph=graph,
         action_policies=action_policies,
         process_session=process_session,
+        bypass=bypass,
     )
     _bind_late_doors(
         services,

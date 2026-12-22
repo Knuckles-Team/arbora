@@ -8,21 +8,27 @@ credentials or rights, and the servers that the operator lists.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.access.fixed_values import FixedValues
 from arbora.access.rights_tools import changes_of
-from arbora.access.shown_targets import TargetNotShown, target_values
+from arbora.access.shown_targets import TargetNotShown, names_its_target, target_values
 from arbora.api.domain.finance.order_outlet import moves_money
 from arbora.api.domain.finance.released_money_tools import asks_as_money
 from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.fleet.listed_servers import require_direct
-from arbora.fleet.server_class import call_needs_approval
+from arbora.fleet.server_class import (
+    ServerClass,
+    call_needs_approval,
+    policy_for,
+)
 
 __all__ = ["UNLISTED", "AskedCalls", "shown_target"]
 
 _GRAVE = frozenset({Effect.DESTRUCTIVE, Effect.ADMIN})
+#: What an accepted pack calls a tool that is no read (``tool_effects``).
+_WRITING = frozenset({"irreversible"})
 
 
 class AskedCalls:
@@ -69,6 +75,47 @@ class AskedCalls:
         return effect in _GRAVE and not moves_money(
             self._declarations, server, tool, arguments
         )
+
+    def only_a_person(
+        self, server: str, tool: str, destroys: Any, arguments: Any
+    ) -> bool:
+        """Whether nothing but a person may approve the call (ARBORA-OPS-R918.29).
+
+        ``destroys`` is the tool's own ``destructiveHint``. A call is left to the bypass
+        only when an own connector with a readable declaration says what the tool does.
+        """
+        said = (
+            _own_connector(server),
+            self._is_declared(server),
+            self._says_it_writes(server, tool) and isinstance(destroys, bool),
+            not self._level(server),
+            not _is_general(tool, arguments),
+            not moves_money(self._declarations, server, tool, arguments),
+        )
+        return not all(said)
+
+    def _says_it_writes(self, server: str, tool: str) -> bool:
+        """Whether the accepted pack names the tool, and as no read.
+
+        A tool that only the running server names, or that the pack calls a read, waits.
+        """
+        held = self._declarations
+        return held is not None and held.effect_class(server, tool) in _WRITING
+
+    def _is_declared(self, server: str) -> bool:
+        held = self._declarations
+        if held is None or held.deployed_pack(server) is None:
+            return False
+        return isinstance(held.declaration_of(server), Mapping)
+
+
+def _own_connector(server: str) -> bool:
+    return policy_for(server).server_class is ServerClass.CONNECTOR
+
+
+def _is_general(tool: str, arguments: Any) -> bool:
+    """A tool whose arguments decide whether it moves money, or one that does."""
+    return names_its_target(tool) or asks_as_money(tool, arguments)
 
 
 def _asks_by_itself(server: str, tool: str, arguments: Any) -> bool:

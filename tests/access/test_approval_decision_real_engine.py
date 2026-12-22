@@ -7,6 +7,7 @@ import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +15,10 @@ import msgpack
 import pytest
 
 from arbora.access.approval_decision import ApprovalRefusal, Gate, Way
+from arbora.access.bypass import Bypass
+from arbora.access.bypass_approvals import BypassApprovals
+from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.plan import EgPlanStore, PlanBinding
 from arbora.api.ops.approval_ports import (
     ExpectedGrants,
     ProcessDecisionRecords,
@@ -139,6 +144,27 @@ async def _make_an_approver(runtime: Runtime, subject: str = OWNER) -> None:
         await send("access", "change_membership", member)
 
 
+async def enter_people(runtime: Runtime, *subjects: str) -> None:
+    """One directory entry for each subject, all of them operators who may approve."""
+    admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
+    claims = runtime.claims(PROCESS_SUBJECT, ["identity:admin"])
+    await _make_an_approver(runtime, "nobody-signs-in-as-this")
+    async with runtime.as_principal(PROCESS_SUBJECT, "identity:admin") as client:
+
+        async def send(
+            family: str, op: str, request: dict[str, Any], expect: str = "done"
+        ) -> None:
+            await admin.identity(client, claims, family, op, request, expect=expect)
+
+        for number, subject in enumerate(subjects):
+            person = {"principal_id": f"usr:person-{number}"}
+            entry = {**person, "username": f"person-{number}", "kind": "human"}
+            await send("user", "create", entry, "principal")
+            await send("idp", "link", {**person, "idp_id": IDP_ID, "subject": subject})
+            member = {**person, "group_id": "action-approvers", "change": "add"}
+            await send("access", "change_membership", member)
+
+
 async def _item(runtime: Runtime) -> tuple[str, dict[str, Any]]:
     now = int(time.time() * 1000)
     lease_id = f"action_approval:{uuid.uuid4().hex}"
@@ -182,9 +208,7 @@ async def _assumed(_self: Any, _tenant: str) -> bool:
     return True
 
 
-async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    runtime = Runtime(stack)
-    await _prepare(runtime, stack["signer_key"])
+def _authority_of(runtime: Runtime) -> Any:
     authority = compose_approval_authority(
         admin=EngineIdentityAdmin(graph=TENANT_GRAPH),
         runtime=runtime,
@@ -199,6 +223,13 @@ async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> N
         ),
     )
     assert authority is not None
+    return authority
+
+
+async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    authority = _authority_of(runtime)
 
     def now() -> int:
         return int(time.time() * 1000)
@@ -260,6 +291,83 @@ async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> N
     await _close(runtime, AGENT, lease_id)
     with pytest.raises(ApprovalRefusal, match="decider_unknown"):
         await verify(lease_id, grant)
+
+
+class _ProcessLeases:
+    """The engine's control leases, each call as the process."""
+
+    def __init__(self, runtime: Runtime) -> None:
+        self._runtime = runtime
+
+    def __getattr__(self, name: str) -> Any:
+        async def call(**params: Any) -> Any:
+            scopes = ("lease:read", "lease:write")
+            async with self._runtime.as_principal(PROCESS_SUBJECT, *scopes) as client:
+                return await getattr(client.control_leases, name)(**params)
+
+        return call
+
+
+async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
+    """A plan that arbora approves: recorded first, used once, and only while it is on."""
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    await _make_an_approver(runtime)
+    authority = _authority_of(runtime)
+    until = int(time.time() * 1000) + 600_000
+    switch: list[Any] = [Bypass(TENANT, "usr:bootstrap", ("editor",), 1, until)]
+    bypass = BypassApprovals(Path("/"), authority, read=lambda *_: switch[0])
+    grants = ExpectedGrants(ProcessKeyValues(runtime, TENANT_GRAPH, TENANT).send)
+    store = EgPlanStore(
+        SimpleNamespace(control_leases=_ProcessLeases(runtime)),
+        lease_kind="arbora.plan",
+        authority=authority,
+        expected=lambda _tenant: grants,
+        bypass=bypass,
+    )
+    gate = GateResolution("production_qa", ("operator",), 600_000, "engine")
+    binding = PlanBinding(
+        "host.remove", "d" * 64, OWNER, TENANT, "r", "g", "destructive", "plan", "human"
+    )
+    session = SimpleNamespace(
+        actor=SimpleNamespace(
+            actor_id=OWNER,
+            actor_type="human",
+            authenticated=True,
+            verified_service=False,
+            delegated=False,
+            asked_through="editor",
+        ),
+        tenant=TENANT,
+        delegation_id="",
+    )
+
+    async def confirm(ref: str) -> Any:
+        return await store.consume(ref, binding, gate=gate, session=session)
+
+    ref = await store.issue(binding, gate=gate)
+    assert await confirm(ref) is None
+    assert await confirm(ref) is not None  # a plan runs once
+    found = await bypass.approved(TENANT, ref, "d" * 64)
+    assert found is not None and found.person == "usr:bootstrap"
+    listed = await bypass.executions(TENANT, "usr:bootstrap")
+    assert [row["approval_id"] for row in listed] == [ref]
+    assert await bypass.executions(TENANT, "usr:bootstrap", since_ms=until) == []
+    assert await bypass.executions(TENANT, "usr:other") == []
+
+    # The record is the process's own: nobody else writes one, also not for a new plan.
+    records = ProcessDecisionRecords(runtime, TENANT_GRAPH)
+    [kept] = listed
+    async with runtime.as_principal(AGENT, "node:write", "kg:write") as client:
+        for method in ("CreateNodeIfAbsent", "AddNode"):
+            await _refused_write(client, method, f"approval-reauth:{method}", kept)
+            assert await records.read(TENANT, f"approval-reauth:{method}") is None
+
+    # Switched off between the record and its use, it stands for nothing.
+    switch[0] = None
+    assert await bypass.approved(TENANT, ref, "d" * 64) is None
+    waits = await confirm(await store.issue(binding, gate=gate))
+    assert waits is not None and waits.code == "APPROVAL_REQUIRED"
 
 
 async def _keys(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
@@ -331,7 +439,7 @@ async def _refused_write(
     assert (method, answer) == ("CreateNodeIfAbsent", False), (node_id, answer)
 
 
-@pytest.mark.parametrize("scenario", [_scenario, _keys, _planted])
+@pytest.mark.parametrize("scenario", [_scenario, _keys, _planted, _bypass])
 def test_a_real_engine_backs_the_check(
     scenario: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

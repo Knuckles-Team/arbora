@@ -202,6 +202,8 @@ class OpSpec(BaseModel):
     fixed_values: frozenset[tuple[str, str]] = Field(default=frozenset(), exclude=True)
     #: A called tool that a person approves also while no rule covers it (ARBORA-OPS-R918.28).
     built_in_rule: bool = Field(default=False, exclude=True)
+    #: A called tool that only a person approves, whatever is switched on (R918.29).
+    only_a_person: bool = Field(default=False, exclude=True)
 
     @field_validator("tags")
     @classmethod

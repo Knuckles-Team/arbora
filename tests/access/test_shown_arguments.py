@@ -100,6 +100,7 @@ def _plan(arguments: dict[str, Any], secret: frozenset[str] | None) -> PlanBindi
         confirm=effect,
         secret_arguments=secret,
         fixed_values=frozenset(),
+        only_a_person=False,
     )
     params = {"server": "mail", "tool": "drop", "arguments": arguments}
     return bind_plan(op, params, CALLER, "g")  # type: ignore[arg-type]
@@ -212,6 +213,7 @@ async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
         confirm=SimpleNamespace(value="console"),
         secret_arguments=None,
         fixed_values=frozenset(),
+        only_a_person=False,
     )
     plan_ref = await store.issue(bind_plan(op, params, CALLER, "g"), params)  # type: ignore[arg-type]
     assert SECRET not in json.dumps(leases.rows, default=str)
@@ -232,6 +234,7 @@ async def test_a_plan_sealed_before_the_last_start_says_what_to_do() -> None:
         confirm=SimpleNamespace(value="console"),
         secret_arguments=None,
         fixed_values=frozenset(),
+        only_a_person=False,
     )
     plan_ref = await before.issue(bind_plan(op, {"a": 1}, CALLER, "g"), {"a": 1})  # type: ignore[arg-type]
     shown, refusal = await after.get_console_plan(plan_ref, CALLER, "g")  # type: ignore[arg-type]

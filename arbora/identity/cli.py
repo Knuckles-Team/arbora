@@ -1,6 +1,7 @@
 """``arbora-identity``: the operator identity commands (ARBORA-IDENTITY-R013, R015).
 
-``reconcile`` is served by the client-contract reconciler. The account lifecycle
+``reconcile`` is served by the client-contract reconciler. ``bypass`` is a switch of the host
+and needs neither the engine nor the identity provider (ARBORA-OPS-R918.29). The account lifecycle
 commands (``claim``, ``link-claim``, ``add-approver``, ``transition``, ``reset-admin``, ``rotate``)
 send engine ``Identity`` operations through the one administration port. Arbora
 holds no identity record: every answer is the engine's. Each command prints one
@@ -20,9 +21,10 @@ import logging
 import secrets
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 UNAVAILABLE_EXIT = 3
@@ -45,7 +47,7 @@ PENDING_COMMANDS: tuple[str, ...] = (
     "reset-admin",
     "rotate",
 )
-COMMANDS: tuple[str, ...] = ("reconcile", *PENDING_COMMANDS)
+COMMANDS: tuple[str, ...] = ("reconcile", "bypass", *PENDING_COMMANDS)
 
 logger = logging.getLogger("arbora.identity.audit")
 
@@ -419,6 +421,24 @@ def _no_environment() -> Environment:
     raise IdentityUnavailable("no engine environment is composed")
 
 
+def _reconcile(argv: Sequence[str]) -> int:
+    from arbora.identity.client_contract import reconcile_command
+
+    return reconcile_command(argv)
+
+
+def _bypass(argv: Sequence[str]) -> int:
+    from arbora.identity.bypass_cli import bypass_command
+
+    return bypass_command(argv)
+
+
+#: Commands that open no engine environment.
+_OF_THE_HOST: Mapping[str, Callable[[Sequence[str]], int]] = MappingProxyType(
+    {"reconcile": _reconcile, "bypass": _bypass}
+)
+
+
 def main(
     argv: Sequence[str] | None = None,
     environment: Callable[[], Environment] = _no_environment,
@@ -429,10 +449,8 @@ def main(
     if not args or args[0] not in COMMANDS:
         print(json.dumps({"status": "usage", "commands": list(COMMANDS)}))
         return USAGE_EXIT
-    if args[0] == "reconcile":
-        from arbora.identity.client_contract import reconcile_command
-
-        return reconcile_command(args[1:])
+    if args[0] in _OF_THE_HOST:
+        return _OF_THE_HOST[args[0]](args[1:])
     try:
         parsed = _parser().parse_args(args)
     except SystemExit:

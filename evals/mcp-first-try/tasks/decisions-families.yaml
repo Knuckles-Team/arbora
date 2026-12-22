@@ -1,4 +1,13 @@
 tasks:
+- id: approvals-bypass
+  area: decisions
+  family: approvals.bypass
+  prompt: 'Say whether arbora approves by itself now, since when, until when and for whom.'
+  expect:
+    kind: op_call
+    op: approvals.bypass.get
+    params_match: {}
+  budget: 3
 - id: approvals-decide
   area: decisions
   family: approvals.decide

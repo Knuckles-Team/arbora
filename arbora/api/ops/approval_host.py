@@ -22,6 +22,7 @@ from arbora.access.approval_decision import (
     grant_refusal,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
+from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.attended import own_factor
 from arbora.api.invoke.gate_class import (
@@ -144,7 +145,10 @@ class Approvals:
         gate_reader: GateReader,
         expected: Callable[[str], ExpectedGrants],
         clock_ms: Callable[[], int] = lambda: int(time.time() * 1000),
+        bypass: BypassApprovals | None = None,
     ) -> None:
+        #: What arbora approves in a person's place (R918.29); unbound, nothing.
+        self.bypass = bypass
         self._authority = authority
         self._leases = leases
         self._plan_lease_kind = plan_lease_kind
@@ -230,7 +234,15 @@ class Approvals:
         request = await self.request_of(tenant, lease)
         if request is None:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "approval_not_verifiable")
-        done = await self._authority.verify(
+        return await self._decided(tenant, lease, request), request
+
+    async def _decided(
+        self, tenant: str, lease: Mapping[str, Any], request: Request
+    ) -> Approved:
+        auto = await self._by_arbora(tenant, request)
+        if auto is not None:
+            return auto
+        return await self._authority.verify(
             lease,
             tenant=tenant,
             proposer=request.proposer,
@@ -239,7 +251,22 @@ class Approvals:
             now_ms=self._clock_ms(),
             consumed_at_ms=request.consumed_at_ms,
         )
-        return done, request
+
+    async def _by_arbora(self, tenant: str, request: Request) -> Approved | None:
+        """The approval in a person's place by which this used plan ran, while it is on."""
+        if self.bypass is None or request.consumed_at_ms is None:
+            return None
+        grant = request.grant
+        return await self.bypass.approved(
+            tenant, str(grant.get("plan_ref")), str(grant.get("request_digest"))
+        )
+
+    async def ran_by_itself(self, tenant: str, lease: Mapping[str, Any]) -> bool:
+        """Whether arbora approved the plan of ``lease`` in a person's place."""
+        plan_ref = (lease.get("grant") or {}).get("plan_ref")
+        if self.bypass is None or not isinstance(plan_ref, str):
+            return False
+        return await self._authority.auto_of(tenant, plan_ref) is not None
 
     async def file(
         self,

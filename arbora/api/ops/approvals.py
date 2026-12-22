@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -20,7 +21,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field
 
-from arbora.access.approval_decision import ApprovalRefusal
+from arbora.access.approval_decision import AUTO_APPROVED, ApprovalRefusal
 from arbora.access.approval_leases import (
     ACTION_APPROVAL_KIND,
     APPROVAL_ID_PREFIX,
@@ -39,6 +40,8 @@ from arbora.api.ops.approval_content import (
 from arbora.api.ops.approval_host import Approvals, approvals_of, refused
 from arbora.api.registry import OpSpec, PrincipalRule
 from arbora.run_origin import in_agent_run
+
+logger = logging.getLogger(__name__)
 
 State = Literal["pending", "approved", "denied", "expired"]
 #: How many items of one page are checked at once.
@@ -74,7 +77,9 @@ class ApprovalItem(Params):
     model_config = ConfigDict(extra="allow")
 
     approval_id: str
-    state: Literal["pending", "approved", "denied", "expired", "not_verifiable"]
+    state: Literal[
+        "pending", "approved", "denied", "expired", "not_verifiable", "auto_approved"
+    ]
     op: str | None = None
     #: What an approval is bound to; ``approvals.decide`` takes the one that was shown.
     plan_digest: str | None = None
@@ -107,6 +112,20 @@ class ApprovalDetail(ApprovalItem):
 class ApprovalsListResult(Params):
     items: list[ApprovalItem]
     next_cursor: str | None = None
+    #: What arbora approved in the caller's place, the newest first (R918.29).
+    auto_approved: list[dict[str, Any]] | None = None
+    #: Why that part is missing, when it could not be read.
+    auto_approved_note: str | None = None
+
+
+class ApprovalsBypassResult(Params):
+    """Whether arbora approves in a person's place (R918.29); a host command sets it."""
+
+    on: bool
+    since_ms: int | None = None
+    until_ms: int | None = None
+    #: The one person for whom it is on.
+    person: str | None = None
 
 
 class ApprovalsGetParams(Params):
@@ -263,6 +282,25 @@ async def _checked(
     and says how to go on. Nobody can approve it; an approver may still deny it.
     """
     tenant = str(caller.tenant)
+    if item["state"] == "pending" and await _ran(approvals, tenant, lease):
+        # No person decided this item, and nobody has to any more.
+        return {**item, "state": AUTO_APPROVED}
+    return await _judged(approvals, caller, lease, item)
+
+
+async def _ran(approvals: Approvals, tenant: str, lease: Mapping[str, Any]) -> bool:
+    """Whether arbora approved this by itself; an unreadable answer leaves it to the check."""
+    try:
+        return await approvals.ran_by_itself(tenant, lease)
+    except Exception:
+        logger.warning("the record of a bypass can not be read", exc_info=True)
+        return False
+
+
+async def _judged(
+    approvals: Approvals, caller: Any, lease: Mapping[str, Any], item: dict[str, Any]
+) -> dict[str, Any]:
+    tenant = str(caller.tenant)
     try:
         if item["state"] == "approved":
             done, _ = await approvals.approved(tenant, str(lease["lease_id"]))
@@ -363,7 +401,43 @@ async def handle_approvals_list(
             if _visible(item, context.caller):
                 found.append((lease, item))
     items = await _all_checked(context, found[: params["limit"]])
-    return {"items": items, "next_cursor": cursor}
+    own = await _ran_for(context, params["limit"])
+    return {"items": items, "next_cursor": cursor, **own}
+
+
+_NOT_READABLE = "What arbora approved in your place can not be read now."
+
+
+async def _ran_for(context: Any, limit: int) -> dict[str, Any]:
+    """What arbora approved in the caller's place; empty without any."""
+    check = _bypass_of(context)
+    if check is None:
+        return {}
+    try:
+        done = await check.executions_of(context.caller.session, limit)
+    except Exception:  # the list of what waits is served without this part
+        logger.warning("the records of the bypass can not be read", exc_info=True)
+        return {"auto_approved_note": _NOT_READABLE}
+    return {"auto_approved": done} if done else {}
+
+
+def _bypass_of(context: Any) -> Any:
+    bound = getattr(context.operation_services, "approvals", None)
+    return getattr(bound, "bypass", None)
+
+
+async def handle_approvals_bypass_get(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Whether arbora approves in a person's place now; the switch is on the host."""
+    check = _bypass_of(context)
+    switch = check.now() if check else None
+    if switch is None or switch.tenant != str(context.caller.tenant):
+        return {"on": False}
+    state = {"on": True, "since_ms": switch.since_ms, "until_ms": switch.until_ms}
+    # Whose mode it is only this person learns.
+    own = await check.of(context.caller.session)
+    return {**state, "person": switch.person} if own else state
 
 
 async def handle_approvals_get(
@@ -520,6 +594,15 @@ def operations() -> tuple[OpSpec, ...]:
             scope="approvals:read",
         ),
         build_read_op(
+            op_id="approvals.bypass.get",
+            summary="Show whether arbora approves in a person's place",
+            examples=("is the approval bypass on",),
+            params=Params,
+            result=ApprovalsBypassResult,
+            handler="arbora.api.ops.approvals.handle_approvals_bypass_get",
+            scope="approvals:read",
+        ),
+        build_read_op(
             op_id="approvals.digest",
             summary="Count pending approval items by gate class",
             examples=("how many approvals are waiting",),
@@ -554,6 +637,7 @@ specs = operations
 
 __all__ = [
     "NATIVE_IDEMPOTENCY",
+    "handle_approvals_bypass_get",
     "handle_approvals_decide",
     "handle_approvals_digest",
     "handle_approvals_digest_send",

@@ -118,10 +118,18 @@ spec:
             - {name: connector-identities, mountPath: /etc/arbora/connector-identities, readOnly: true}
             - {name: issuer-access, mountPath: /var/run/arbora-issuer, readOnly: true}
             {{- end }}
+            {{- if .Values.approvalBypass.enabled }}
+            # The folder, not the file: a new file of the host shows at once.
+            - {name: approval-bypass, mountPath: /etc/arbora/bypass, readOnly: true}
+            {{- end }}
             {{- with .Values.arbora.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
       volumes:
+        {{- if .Values.approvalBypass.enabled }}
+        - name: approval-bypass
+          hostPath: {path: /etc/arbora/bypass, type: DirectoryOrCreate}
+        {{- end }}
         - name: tmp
           emptyDir: {}
         - name: engine-socket

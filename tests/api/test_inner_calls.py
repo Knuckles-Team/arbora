@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,6 +21,8 @@ from test_approvals_served import Clock, _decide
 from test_invoke_contract import FixtureRuntime, run, setup_services
 from test_invoke_governance import fleet_decision
 
+from arbora.access.bypass import Bypass, read_bypass
+from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.gate_class import current_gate
@@ -45,6 +49,11 @@ SCOPES = frozenset(
 )
 CREATE = {"definition": {"name": "weekly report"}}
 TOOL = "fleet.call:business-process:create"
+
+
+def read_as_test_owner(folder: Path, now_ms: int) -> Bypass | None:
+    """The switch as arbora reads it, with the user of this test in the place of root."""
+    return read_bypass(folder, now_ms, owner=os.getuid())
 
 
 class _Runtime(FixtureRuntime):
@@ -96,6 +105,7 @@ class _Host:
         rules: Mapping[str, Any],
         effects: Mapping[str, Effect] | None = None,
         clients: frozenset[str] = frozenset(),
+        bypass_folder: Path = Path("/nonexistent"),
         *,
         built_in: bool = False,
         **bindings: Any,
@@ -104,6 +114,9 @@ class _Host:
         self.connector, clock = _Connector(), Clock()
         self.leases = EngineLeases(clock)
         self.trusted = True
+        #: What the gateway says of the called tool while the bypass is on.
+        self.only_a_person = False
+        self.asker: dict[str, Any] = {}
 
         async def reader(name: str, _tenant: str) -> Any:
             return self.rules.get(name)
@@ -120,6 +133,7 @@ class _Host:
                 confirm=confirm,
                 required_scopes=frozenset(),
                 built_in_rule=built_in & gated,
+                only_a_person=self.only_a_person,
             )
 
         wanted = {"fleet.call", *INNER_CALLS}
@@ -142,8 +156,12 @@ class _Host:
             plan_lease_kind="fixture.plan",
             clients=clients,
         )
+        self.bypass = check.host.bypass = BypassApprovals(
+            bypass_folder, check.authority, clock_ms=clock, read=read_as_test_owner
+        )
         plans = EgPlanStore(
             SimpleNamespace(control_leases=self.leases),
+            bypass=self.bypass,
             lease_kind="fixture.plan",
             seal_key=b"x" * 32,
             clock_ms=clock,
@@ -156,10 +174,9 @@ class _Host:
         self.host, self.records = check.host, check.records
 
     def ask(self, op_id: str, params: dict[str, Any], **options: Any) -> Any:
+        facts = {"principal": "agent:one", "session": service_session("agent:one")}
         agent = make_verified_caller("example:write")(
-            principal="agent:one",
-            session=service_session("agent:one"),
-            effective_scopes=SCOPES,
+            **{**facts, "effective_scopes": SCOPES, **self.asker}
         )
         return run(self.services, op_id=op_id, params=params, supplied=agent, **options)
 

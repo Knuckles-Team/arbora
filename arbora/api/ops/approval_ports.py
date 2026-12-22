@@ -15,21 +15,31 @@ from typing import Any
 import msgpack
 
 from arbora.access.approval_clients import approval_clients
-from arbora.access.approval_decision import DECISION_KIND, ApprovalAuthority
+from arbora.access.approval_decision import (
+    AUTO_APPROVED,
+    DECISION_KIND,
+    ApprovalAuthority,
+)
 from arbora.api.ops.engine_calls import node_rows, send_on_client
 from arbora.identity.ports import identity_read_port
 
 __all__ = [
     "APPROVAL_SCOPES",
+    "BYPASS_NAMESPACE",
     "EXPECTED_NAMESPACE",
     "ExpectedGrants",
     "ProcessKeyValues",
+    "ProcessNumbers",
     "compose_approval_authority",
 ]
 
 EXPECTED_NAMESPACE = "approval.expected"
+#: The process's own notes about the bypass: when it last reminded a person.
+BYPASS_NAMESPACE = "approval.bypass"
 _WRITE = frozenset({"node:write"})
 _READ = frozenset({"node:read"})
+#: A bounded, ordered read needs a query; of the scopes of the process this one admits it.
+_QUERY = frozenset({"kg:admin"})
 _OBSERVE = frozenset({"observe:read"})
 _KV_READ = frozenset({"kv:read"})
 _KV_WRITE = frozenset({"kv:write"})
@@ -96,6 +106,21 @@ class ProcessDecisionRecords:
             )
         return dict(node_rows(answer)).get(node_id)
 
+    async def newest_auto(
+        self, tenant: str, person: str, since_ms: int, limit: int
+    ) -> list[dict[str, Any]]:
+        """The newest records of what arbora approved for ``person``, at most ``limit``."""
+        # A JSON string is a Cypher string, so the id can not end the literal.
+        query = (
+            f"MATCH (r:{DECISION_KIND} "
+            f"{{decision: '{AUTO_APPROVED}', approver: {json.dumps(person)}}}) "
+            f"WHERE r.at_ms >= {int(since_ms)} "
+            f"RETURN r ORDER BY r.at_ms DESC LIMIT {int(limit)}"
+        )
+        async with self._runtime.as_service(tenant, required_scopes=_QUERY) as client:
+            rows = await client.query.cypher_read(query)
+        return [dict(row["r"]) for row in rows]
+
 
 class ProcessKeyValues:
     """The process identity's own, non-shared key space of one tenant.
@@ -115,6 +140,36 @@ class ProcessKeyValues:
             self._tenant, required_scopes=scopes
         ) as client:
             return await send_on_client(client, method, params, self._graph, key=key)
+
+
+class ProcessNumbers:
+    """Numbers of the process that only ever rise."""
+
+    def __init__(self, send: Callable[..., Awaitable[Any]]) -> None:
+        self._send = send
+
+    async def _read(self, key: str) -> tuple[int, int]:
+        answer = await self._send("KvGet", {"namespace": BYPASS_NAMESPACE, "key": key})
+        found = answer if isinstance(answer, Mapping) else {}
+        return int(found.get("value") or 0), int(found.get("version") or 0)
+
+    async def number(self, key: str) -> int:
+        return (await self._read(key))[0]
+
+    async def raise_number(self, key: str, value: int) -> None:
+        """Raise the number of ``key``; a concurrent change wins."""
+        now, version = await self._read(key)
+        if value > now:
+            await self._send(
+                "KvCas",
+                {
+                    "namespace": BYPASS_NAMESPACE,
+                    "key": key,
+                    "expected_version": version,
+                    "new": str(value),
+                },
+                f"{BYPASS_NAMESPACE}:{key}:{value}",
+            )
 
 
 class ExpectedGrants:

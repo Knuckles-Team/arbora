@@ -56,6 +56,9 @@ class InnerPlan:
     server: str = ""
     tool: str = ""
     built_in_rule: bool = False
+    #: Only a person approves the inner call, unless it is known otherwise
+    #: (ARBORA-OPS-R918.29).
+    only_a_person: bool = True
 
     @classmethod
     def of(cls, op: Any, judged: str, arguments: Mapping[str, Any]) -> InnerPlan:
@@ -68,6 +71,7 @@ class InnerPlan:
             str(arguments["server"]) if called else "",
             str(arguments["tool"]) if called else "",
             op.built_in_rule,
+            op.only_a_person,
         )
 
     def as_text(self) -> str:
@@ -135,6 +139,11 @@ def gate_key(op: Any, judged: str, inner: str) -> str:
 def inner_effect_of(text: str) -> str:
     """The effect named in ``PlanBinding.inner``, or empty."""
     return str(json.loads(text)["effect"]) if text else ""
+
+
+def needs_a_person(inner: str) -> bool:
+    """Whether only a person approves the call that ``PlanBinding.inner`` names."""
+    return bool(inner) and json.loads(inner)["only_a_person"] is not False
 
 
 def inner_text(inner: InnerPlan | None) -> str:

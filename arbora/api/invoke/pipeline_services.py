@@ -66,6 +66,8 @@ class FleetCallDecision:
     fixed_values: frozenset[tuple[str, str]] = frozenset()
     #: The call asks a person also while no approval rule covers it (ARBORA-OPS-R918.28).
     built_in_rule: bool = False
+    #: Only a person approves this call, also while the bypass is on (ARBORA-OPS-R918.29).
+    only_a_person: bool = True
 
 
 FleetEffect = Callable[
