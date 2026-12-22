@@ -135,6 +135,11 @@ def test_the_chart_starts_with_the_documented_minimum(
             '{"token_url":"http://localhost.example.invalid/token",'
             '"client_secret":"env://ARBORA_CLIENT_SECRET"}',
         ),
+        (
+            "KG_IDENTITY_OAUTH2",
+            '{"token_url":"http://localhost:x@idp.example.invalid/token",'
+            '"client_secret":"env://ARBORA_CLIENT_SECRET"}',
+        ),
         ("KG_IDENTITY_OAUTH2", "a-made-up-word"),
     ],
 )

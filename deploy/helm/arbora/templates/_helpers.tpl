@@ -111,7 +111,7 @@ embedded
 {{- fail "arbora.config.KG_IDENTITY_OAUTH2 must be a JSON object whose client_secret is a reference, for example env://ARBORA_CLIENT_SECRET" -}}
 {{- end -}}
 {{- /* This address receives the secret. */ -}}
-{{- if not (regexMatch "^(https://.+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])([:/].*)?)$" (toString (get $oauth2 "token_url"))) -}}
+{{- if not (regexMatch "^(https://.+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?(/.*)?)$" (toString (get $oauth2 "token_url"))) -}}
 {{- fail "arbora.config.KG_IDENTITY_OAUTH2 must have an https token_url; http is taken for this host only" -}}
 {{- end -}}
 {{- end -}}
