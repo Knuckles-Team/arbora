@@ -19,7 +19,7 @@
 - **A2A `message/send` that waits for the reply is refused before the agent runs.** It ran the agent and then refused the reply, because arbora has no reviewer for replies yet. The error is `-32004` with reason `OUTPUT_REVIEW_UNAVAILABLE`. Use `message/stream`. A send with `blocking: false` works as before. This version does not review agent replies. A reply over `message/stream`, and a task that is read after `blocking: false`, is returned without a review.
 - **A chat channel starts no agent in this version.** A turn needs the sender's own verified session, which comes in a later version. A listed sender gets a sentence that says so, and `/help` and `/status` still answer. `/tools` is no longer a built-in command. Use the web interface, a terminal client or A2A.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
-- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
+- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default. The readiness report shows the curator as not available in this version.
 - A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
 
 ### Fixed
