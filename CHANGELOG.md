@@ -22,11 +22,6 @@
 - Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
 - A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
 
-### Known limits
-
-- No agent runs from a chat channel. A message in a channel never decides an approval.
-- Stored messages without an answer are not retried.
-
 ### Fixed
 
 - **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.
@@ -46,12 +41,18 @@
 - A schedule timing needs every field of its form, and a refusal names the field that is missing or wrong.
 - A schedule of agent runs is refused, because nothing runs its queued tasks yet.
 - The check that a server configuration holds secrets only as references also covers lists.
+- An unexpected fault of an A2A request answers with the code `INTERNAL` and a reference (`data.request_id`) that the log holds too. It was a bare HTTP 500 before. A stream ends with the same error in its last frame.
 
 ### Security
 
 - arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
 - A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
 - arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
+
+### Known limits
+
+- No agent runs from a chat channel. A message in a channel never decides an approval.
+- Stored messages without an answer are not retried.
 
 ## [0.1.12] - 2026-12-10
 
