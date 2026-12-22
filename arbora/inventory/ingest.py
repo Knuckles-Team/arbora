@@ -7,8 +7,6 @@ from typing import Any
 
 from arbora.inventory.declaration import (
     CONNECTOR,
-    CONTRACT_DIGEST,
-    CONTRACT_IRI,
     ENTITY_TYPES,
     OBSERVATION_STREAM,
     STREAM,
@@ -58,8 +56,8 @@ class InventoryIngestWriter:
     ) -> dict[str, int]:
         from scion_sdk.ingest import (
             ChangeSet,
+            ContractSource,
             Entity,
-            IngestBinding,
             KnowledgeIngest,
             Relationship,
         )
@@ -83,12 +81,7 @@ class InventoryIngestWriter:
             mode=mode,
             live_ids=tuple(e.id for e in records.entities) if reconcile else None,
         )
-        binding = IngestBinding(
-            connector=CONNECTOR,
-            stream=stream,
-            contract_iri=CONTRACT_IRI,
-            contract_digest=CONTRACT_DIGEST,
-        )
+        binding = ContractSource().bind(CONNECTOR, stream)
         ingest = KnowledgeIngest(
             MedullaIngestTransport(self.client, tenant_id=self.tenant)
         )

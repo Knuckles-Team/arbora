@@ -50,6 +50,12 @@ from arbora.api.domain.ingest.service import (
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
 from arbora.fleet.declarations import RESOURCES_URI, parse_declaration
+from arbora.ingest.accepted_contract import (
+    ContractWatch,
+    accepted_contract_source,
+    note_refused_sync,
+    refusal_detail,
+)
 from arbora.observer.ci_gate import changed_runs, emit_changes
 
 __all__ = [
@@ -180,29 +186,6 @@ def _knowledge_ingest(client: Any, tenant: str) -> KnowledgeIngest:
     return KnowledgeIngest(MedullaIngestTransport(client, tenant_id=tenant))
 
 
-async def _accepted_contract_source(
-    client: Any, tenant: str, connector: str
-) -> ContractSource:
-    """The contract the engine accepted for ``connector``: its pack head.
-
-    A batch runs under the digest and revision of the accepted connector pack
-    head, which is what the engine compares and what its receipts name. A
-    connector with no accepted head is bound by its name, so the SDK refuses the
-    batch as ``contract_not_accepted`` and nothing is written.
-    """
-    from medulla.connector_pack import ConnectorPackClient
-
-    status = await ConnectorPackClient(client).status(
-        tenant_id=tenant, connector=connector
-    )
-    head = status.head
-    if head is None:
-        return ContractSource(digest=connector)
-    return ContractSource(
-        digest=str(head.pack_digest), revision=str(head.binding_revision)
-    )
-
-
 class _ObservedIngest:
     """An ingest service that reports changed pipeline run statuses after each commit.
 
@@ -313,7 +296,7 @@ class ConnectorIngestRunner:
         self._data_client = data_client
         self._control_client = control_client
         self._ingest_for = ingest_for or _knowledge_ingest
-        self._contract_for = contract_for or _accepted_contract_source
+        self._contract_for = contract_for or accepted_contract_source
         self._last_runs: dict[tuple[str, str, str], dict[str, str]] = {}
 
     async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
@@ -458,19 +441,18 @@ class ConnectorIngestRunner:
         if claim is None:
             return self._receipt(item_id, source_id, tenant, mode, "queued")
         client = await self._data_client(tenant)
-        runner = SourceSyncRunner(
-            connector=declaration.connector,
-            server=server,
-            session=FleetSourceSession(self._fleet, caller, server),
-            ingest=_ObservedIngest(
-                self._ingest_for(client, tenant), self._last_runs, tenant
-            ),
-            checkpoints=KvSourceCheckpoints(client),
-            contract=await self._contract_for(client, tenant, declaration.connector),
-        )
+        watch = ContractWatch(self._ingest_for(client, tenant))
         try:
-            report: SourceSyncReport = await runner.sync(
-                spec, mode=mode, job_id=item_id
+            report = await self._sync(
+                client,
+                tenant,
+                declaration,
+                spec,
+                ingest=_ObservedIngest(watch, self._last_runs, tenant),
+                server=server,
+                session=FleetSourceSession(self._fleet, caller, server),
+                mode=mode,
+                job_id=item_id,
             )
         except SourceSyncError as exc:
             # The receipt carries only the reason code; keep the cause visible
@@ -485,17 +467,25 @@ class ConnectorIngestRunner:
                 error_ref=_error_ref(exc.reason, None),
             )
             return self._receipt(
-                item_id, source_id, tenant, mode, "failed", reason=exc.reason
+                item_id,
+                source_id,
+                tenant,
+                mode,
+                "failed",
+                reason=exc.reason,
+                detail=refusal_detail(exc),
             )
         outcome = "failed" if report.state == "failed" else "succeeded"
+        reason, refused = watch.reason_of(report)
         if outcome == "failed":
             # ARBORA-OPS-R020.6.8: a failed run names its cause, never a payload.
             logger.warning(
-                "source sync %s failed: reason=%s engine_code=%s records_seen=%d",
+                "source sync %s failed: reason=%s engine_code=%s records_seen=%d %s",
                 source_id,
-                report.reason,
+                reason,
                 report.engine_code,
                 report.records_seen,
+                refused,
             )
         await _seam(
             work_items.commit_result,
@@ -504,7 +494,7 @@ class ConnectorIngestRunner:
             claim,
             outcome=outcome,
             result_ref=f"ingest-source:{report.state}:{report.submitted}",
-            error_ref=_error_ref(report.reason, report.engine_code),
+            error_ref=_error_ref(reason, report.engine_code),
         )
         return self._receipt(
             item_id,
@@ -512,9 +502,43 @@ class ConnectorIngestRunner:
             tenant,
             mode,
             outcome,
-            reason=report.reason,
+            reason=reason,
             engine_code=report.engine_code,
+            detail=refused,
         )
+
+    async def _sync(
+        self,
+        client: Any,
+        tenant: str,
+        declaration: IngestSourceDeclaration,
+        spec: Any,
+        *,
+        ingest: Any,
+        server: str,
+        session: FleetSourceSession,
+        mode: str,
+        job_id: str,
+    ) -> SourceSyncReport:
+        """Run one claimed sync, if the engine has accepted a pack to judge it by."""
+        connector = declaration.connector
+        checkpoints = KvSourceCheckpoints(client)
+        try:
+            contract = await self._contract_for(client, tenant, connector)
+        except SourceSyncError as exc:
+            await note_refused_sync(
+                checkpoints, connector, spec.source_id, job_id, exc.reason
+            )
+            raise
+        runner = SourceSyncRunner(
+            connector=connector,
+            server=server,
+            session=session,
+            ingest=ingest,
+            checkpoints=checkpoints,
+            contract=contract,
+        )
+        return await runner.sync(spec, mode=mode, job_id=job_id)
 
     @staticmethod
     def _receipt(
@@ -526,6 +550,7 @@ class ConnectorIngestRunner:
         *,
         reason: str | None = None,
         engine_code: str | None = None,
+        detail: str | None = None,
     ) -> IngestSyncReceipt:
         mapped: dict[str, IngestJobStatus] = {
             "succeeded": "completed",
@@ -540,6 +565,7 @@ class ConnectorIngestRunner:
             status=mapped.get(str(status), "queued"),
             reason=reason,
             engine_code=engine_code,
+            detail=detail,
         )
 
     async def index_repository(self, **_: Any) -> Any:
