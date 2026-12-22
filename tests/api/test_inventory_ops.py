@@ -47,7 +47,7 @@ def _term(value: Any, *, predicate: bool = False) -> dict[str, Any]:
 
 def _answer() -> dict[str, Any]:
     recorded = json.loads((FIXTURES / "describe-alpha-rows.json").read_text("utf-8"))
-    rows = [
+    rows: list[list[dict[str, Any] | None]] = [
         [_term(r["s"]), _term(r["p"], predicate=True), _term(r["o"])] for r in recorded
     ]
     return sparql_table(["s", "p", "o"], rows)
@@ -842,7 +842,9 @@ OBS_NEW = "urn:obs:alpha-new"
 OBS_OLD = "urn:obs:alpha-old"
 
 
-def _mrow(machine: str, subject: str, predicate: str, obj: Any) -> list[str]:
+def _mrow(
+    machine: str, subject: str, predicate: str, obj: Any
+) -> list[dict[str, Any] | None]:
     """One ``?m ?s ?p ?o`` row as the engine's result terms."""
     return [
         _term(machine),

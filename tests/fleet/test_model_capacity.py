@@ -136,7 +136,7 @@ async def _peak(slots, endpoint: str, callers: int) -> int:
 async def test_the_gateway_runs_an_endpoint_within_the_engine_limit() -> None:
     from arbora.fleet.model_slots import ModelObservations, ModelSlots
 
-    gate = _Gate((3, "closed", 2))  # the group grants two of the three
+    gate: Any = _Gate((3, "closed", 2))  # the group grants two of the three
     observations = ModelObservations()
     slots = ModelSlots(gate, observations)
     assert await _peak(slots, "model-a", 6) == 2
@@ -156,7 +156,7 @@ async def test_an_open_breaker_refuses_and_a_failed_call_is_recorded() -> None:
     from arbora.api.domain.fleet.throttle_service import CapacityThrottled
     from arbora.fleet.model_slots import ModelObservations, ModelSlots
 
-    gate = _Gate((0, "open", 0))
+    gate: Any = _Gate((0, "open", 0))
     observations = ModelObservations()
     slots = ModelSlots(gate, observations)
     with pytest.raises(CapacityThrottled):
@@ -216,7 +216,8 @@ async def test_the_host_models_port_gates_registry_endpoints_only() -> None:
     from arbora.fleet.model_slots import ModelObservations, ModelSlots
     from arbora.mcp_server.harness_ports import _model_slots
 
-    slots = ModelSlots(_Gate((1, "closed", 1)), ModelObservations())
+    gate: Any = _Gate((1, "closed", 1))
+    slots = ModelSlots(gate, ModelObservations())
     resolve = gated_models(
         lambda model_id: TestModel() if model_id == "ep" else model_id, slots
     )
@@ -243,7 +244,11 @@ def test_an_endpoint_without_declared_capacity_warns_once_at_start(caplog) -> No
     declared = {
         k: 1 for k in ("initial", "min", "ceiling", "cell_ceiling", "group_slots")
     } | {"group": "g"}
-    entries = {"a": {"capacity": declared}, "b": {}, "c": {"base_url": "x"}}
+    entries: dict[str, dict[str, Any]] = {
+        "a": {"capacity": declared},
+        "b": {},
+        "c": {"base_url": "x"},
+    }
     with caplog.at_level(logging.WARNING):
         assert warn_undeclared_endpoints(entries) == ["b", "c"]
     messages = [

@@ -226,9 +226,9 @@ async def test_read_span_sends_only_the_four_fields_the_engine_takes(
         frozenset(params) for method, params, _ in engine.sent if method == "ReadSpan"
     }
     assert keys == {frozenset({"document_id", "revision", "line_start", "line_end"})}
-    with pytest.raises(ValidationError):
-        retrieval.RetrievalSpanReadParams(
-            document_id="d1", revision=1, line_start=0, line_end=4
+    with pytest.raises(ValidationError, match="toc_digest"):
+        retrieval.RetrievalSpanReadParams.model_validate(
+            {"document_id": "d1", "revision": 1, "line_start": 0, "line_end": 4}
         )
 
 

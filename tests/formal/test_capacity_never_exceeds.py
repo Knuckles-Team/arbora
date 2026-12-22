@@ -47,8 +47,8 @@ def _step(
 
 
 def test_the_theorem_checks_against_the_current_model() -> None:
-    seen = {_START}
-    frontier = [_START]
+    seen: set[tuple[AdmissionRecord, ...]] = {_START}
+    frontier: list[tuple[AdmissionRecord, ...]] = [_START]
     for _ in range(_DEPTH):
         grown = []
         for records in frontier:

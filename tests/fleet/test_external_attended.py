@@ -222,6 +222,7 @@ async def test_an_external_prompt_keeps_no_field_a_system_prompt_is_composed_fro
     assert prompts
     for prompt in prompts:
         assert "_meta" not in (prompt.details or {})
+        assert prompt.details is not None
         assert prompt.details["origin"] == "external"
         assert prompt.details["untrusted"] is True
 

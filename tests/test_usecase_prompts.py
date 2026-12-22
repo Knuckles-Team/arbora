@@ -480,7 +480,11 @@ def _scripted_agents(started: list[str], both_started: asyncio.Event) -> Any:
             if len(started) == 2:
                 both_started.set()
             await asyncio.wait_for(both_started.wait(), timeout=10)
-        args = {"server": match[1], "tool": match[2], "arguments": {}}
+        args: dict[str, Any] = {
+            "server": match[1],
+            "tool": match[2],
+            "arguments": {},
+        }
         return ModelResponse(parts=[ToolCallPart("fleet_call", args)])
 
     return FunctionModel(respond)
@@ -688,19 +692,19 @@ def test_a_planned_case_does_not_cover_an_agent_that_ships(
     # The same rule on the catalogue itself: planned names cover nothing.
     from types import SimpleNamespace
 
-    def case(availability: str, *agents: str) -> Any:
+    def row(availability: str, *agents: str) -> Any:
         return SimpleNamespace(availability=availability, agents=agents)
 
-    held = SimpleNamespace(
+    held: Any = SimpleNamespace(
         cases=(
-            case("planned", "arbora/prompts/builtin-a", "arbora/prompts/builtin-b"),
-            case("next_release", "arbora/prompts/builtin-b"),
-            case("works_today", "arbora/prompts/builtin-c"),
+            row("planned", "arbora/prompts/builtin-a", "arbora/prompts/builtin-b"),
+            row("next_release", "arbora/prompts/builtin-b"),
+            row("works_today", "arbora/prompts/builtin-c"),
         )
     )
     assert uncovered_builtin_agents(
         held,
-        ("builtin-a", "builtin-b", "builtin-c"),  # type: ignore[arg-type]
+        ("builtin-a", "builtin-b", "builtin-c"),
     ) == ("builtin-a",)
 
 

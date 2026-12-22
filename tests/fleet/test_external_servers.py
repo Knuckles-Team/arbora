@@ -505,7 +505,8 @@ def _admin(registry) -> tuple[ServerAdmin, _Mux]:
     async def direct(fn: Any, *args: Any, **kwargs: Any) -> Any:
         return fn(*args, **kwargs)
 
-    admin._write = direct  # the registry is synchronous over the fake engine
+    patched: Any = admin
+    patched._write = direct  # the registry is synchronous over the fake engine
     return admin, mux
 
 

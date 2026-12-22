@@ -68,7 +68,7 @@ async def test_approving_needs_its_own_grant(monkeypatch: pytest.MonkeyPatch) ->
     assert sent[1][1]["transition"]["to"] == "triaged"
 
 
-_FRICTION_OPS = (
+_FRICTION_OPS: tuple[tuple[str, dict[str, Any]], ...] = (
     ("skills.friction.report", REPORT),
     ("skills.friction.transition", {"group_ref": "g", "to": "triaged", "at_ms": 3}),
     ("skills.friction.group", {}),

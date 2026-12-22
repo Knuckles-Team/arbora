@@ -29,7 +29,8 @@ class Relay:
     """The served relay: the connector's prompt list and the render of one prompt."""
 
     def __init__(self, rows: list[dict[str, Any]], refuse: bool = False) -> None:
-        self.rows, self.refuse, self.calls = rows, refuse, []
+        self.rows, self.refuse = rows, refuse
+        self.calls: list[tuple[str, Any]] = []
 
     async def __call__(self, op_id, params, caller, surface, *, services):
         self.calls.append((op_id, params))
@@ -99,7 +100,7 @@ async def _run(monkeypatch, relay: Relay) -> tuple[Any, Any]:
 async def test_a_delegated_task_runs_with_the_connector_prompt_as_system_prompt(
     monkeypatch,
 ) -> None:
-    rows = [
+    rows: list[dict[str, Any]] = [
         {"name": "z-other", "server": "triage", "_meta": {}},
         {"name": "b-system", "server": "triage", "_meta": PROMPT_META},
         {
@@ -150,6 +151,7 @@ def test_the_host_composes_the_connector_prompt_reader_into_the_a2a_authority() 
         config=RuntimeConfig(),
         connector_prompt=connector_system_prompt,
     )
-    assert service.authority.connector_prompt is connector_system_prompt
+    authority: Any = service.authority
+    assert authority.connector_prompt is connector_system_prompt
     # The served host passes the same reader (the real production composition).
     assert host_context.connector_system_prompt is connector_system_prompt
