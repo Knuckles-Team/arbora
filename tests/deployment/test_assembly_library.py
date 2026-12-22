@@ -122,8 +122,11 @@ def test_startup_publishes_templates_and_components_once_per_tenant() -> None:
     first_writes = len(engine.writes)
     assert first_writes == 2 * (5 + 12 + 1 + 4)
 
+    async def no_decision(_tenant: str, key: str) -> dict[str, Any]:
+        raise AssertionError(f"an unchanged library asks no policy: {key}")
+
     again = asyncio.run(
-        library.publish_at_startup(engine.send, _context, ["tenant-a"], _bindings())
+        library.publish_at_startup(engine.send, no_decision, ["tenant-a"], _bindings())
     )
     assert again["tenant-a"] == dict.fromkeys(library.TARGETS, True)
     assert len(engine.writes) == first_writes
