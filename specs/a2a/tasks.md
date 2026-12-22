@@ -197,3 +197,9 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The test must build the bundle and send each generated call through the real door.
   - Refusal triggers: n/a: the row states no refusal.
   - Accept: `pytest tests/integration/test_run_limits.py::test_each_generated_agent_call_is_accepted -q`.
+- [ ] T9014 [US1] ARBORA-A2A-R002.2.3.2 Start the tool-task consumer only where an admitter is composed.
+  - Files: `arbora/mcp_server/served_background.py`, `tests/a2a/test_tool_task_served.py`, `tests/test_real_boot.py`.
+  - Accept: `pytest tests/a2a/test_tool_task_served.py -q`.
+- [ ] T9015 [US1] ARBORA-A2A-R002.2.5 Compose the admitter, run as the orderer and hand out the result.
+  - Files: `arbora/a2a/tool_task_card.py`, `arbora/a2a/tool_task_host.py`, `arbora/a2a/tool_task_requests.py`, `arbora/api/ops/agents.py`.
+  - Release: the release after the current one.
