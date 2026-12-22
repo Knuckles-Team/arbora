@@ -240,8 +240,8 @@ def test_root_builds_ports_once_and_injects_boundary():
         for name, text in sources.items()
         if "build_engine_identity_ports(" in text and name != "identity/composition.py"
     ]
-    # ``identity_cli.py`` is the one-shot admin CLI: its own process, its own root.
-    assert builders == ["identity_cli.py", "mcp_server/browser_composition.py"]
+    # The one-shot host commands take the administration port only, never this runtime.
+    assert builders == ["mcp_server/browser_composition.py"]
     constructors = [
         name
         for name, text in sources.items()

@@ -31,10 +31,11 @@ def _session() -> Any:
 @pytest.mark.parametrize("command", cli.PENDING_COMMANDS)
 def test_a_run_holds_only_what_its_command_needs(command: str) -> None:
     claims = identity_cli._run_claims(_session(), command)
-    wanted = {"identity:admin"}
-    if command == "transition":
-        wanted.add("identity:authenticate")
-    assert set(claims["scopes"]) == wanted
+    also = {
+        "transition": {"identity:authenticate"},
+        "add-approver": {"security:audit-write"},
+    }
+    assert set(claims["scopes"]) == {"identity:admin"} | also.get(command, set())
     assert (claims["principal"], claims["roles"], claims["delegation"]) == ("p", [], [])
 
 

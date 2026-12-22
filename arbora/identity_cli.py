@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from arbora.identity.cli import (
@@ -25,15 +26,18 @@ from arbora.identity.cli import main as identity_main
 RUN_SECONDS = 300
 ADMIN_SCOPE = "identity:admin"
 _AUTHENTICATE_SCOPE = "identity:authenticate"
-#: Commands with a call that the engine answers for ``identity:authenticate`` only:
-#: ``config.get``.
-_ALSO_AUTHENTICATE = frozenset({"transition"})
+_RECORD_SCOPE = "security:audit-write"
+#: What a command needs beside the administration right. The engine answers ``config.get``
+#: for ``identity:authenticate`` only; ``add-approver`` writes an audit event itself,
+#: before it changes anything.
+_ALSO: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"transition": (_AUTHENTICATE_SCOPE,), "add-approver": (_RECORD_SCOPE,)}
+)
 
 
 def _run_scopes(command: str) -> list[str]:
     """The rights of one run of ``command``, and nothing else."""
-    also = [_AUTHENTICATE_SCOPE] if command in _ALSO_AUTHENTICATE else []
-    return [ADMIN_SCOPE, *also]
+    return [ADMIN_SCOPE, *_ALSO.get(command, ())]
 
 
 def _run_claims(session: Any, command: str) -> dict[str, Any]:
@@ -70,14 +74,31 @@ class _OneRun:
         self._clock = clock
         self._ends = clock() + RUN_SECONDS
 
-    async def identity(self, _client: Any, *args: Any, **kwargs: Any) -> Any:
+    async def _connection(self) -> Any:
         if self._clock() >= self._ends:
             raise CommandRefused(
                 "RUN_EXPIRED", f"start again; {RUN_SECONDS} s are over"
             )
         if self._client is None:
             self._client = await self._connect()
-        return await self._admin.identity(self._client, *args, **kwargs)
+        return self._client
+
+    async def identity(self, _client: Any, *args: Any, **kwargs: Any) -> Any:
+        return await self._admin.identity(await self._connection(), *args, **kwargs)
+
+    async def record(self, *args: Any) -> None:
+        await self._admin.record(await self._connection(), *args)
+
+
+def _notify(person: str, text: str) -> bool:
+    """One message over the installation's own messaging; false when it did not leave."""
+    from arbora.messaging.service import reach_user_sync
+
+    return bool(
+        reach_user_sync(
+            text, user_id=person, source="arbora-identity", reason="host command"
+        ).success
+    )
 
 
 def command_environment(command: str) -> Environment:
@@ -108,6 +129,7 @@ def command_environment(command: str) -> Environment:
             lambda: handles.connected(session),
         ),
         client=None,
+        notify=_notify,
         claims=_run_claims(session, command),
         ring=KeyRing(config_dir() / "identity" / "issuer-signing-keys"),
         overlap_seconds=min(max(overlap or DEFAULT_OVERLAP_SECONDS, low), high),

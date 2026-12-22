@@ -115,6 +115,15 @@ class Environment:
         )
     )
 
+    #: One message to one person of the directory; false when it did not leave.
+    notify: Callable[[str, str], bool] = field(default=lambda _person, _text: False)
+
+    async def record(
+        self, op: str, status: str, request_id: str, evidence: dict[str, str]
+    ) -> None:
+        """Append one event to the engine's audit chain, or raise."""
+        await self.admin.record(self.claims, op, status, request_id, evidence)
+
     async def identity(
         self, family: str, op: str, request: dict[str, Any] | None, expect: str
     ) -> Any:
@@ -363,6 +372,11 @@ def _parser() -> argparse.ArgumentParser:
     approver.add_argument("--provider", required=True)
     approver.add_argument("--subject", required=True)
     approver.add_argument("--person", default="", help="a directory id to link")
+    approver.add_argument(
+        "--even-if-one-exists",
+        action="store_true",
+        help="add another person when the present approvers can not approve any more",
+    )
     commands.add_parser("transition").add_argument(
         "--to", required=True, choices=("none", "local", "external")
     )
@@ -377,7 +391,9 @@ async def _name_person(env: Environment, args: argparse.Namespace) -> dict[str, 
         return await link_claim(env, args.provider, args.subject)
     from arbora.identity.first_approver import add_approver
 
-    return await add_approver(env, args.provider, args.subject, args.person)
+    return await add_approver(
+        env, args.provider, args.subject, args.person, args.even_if_one_exists
+    )
 
 
 async def _run(env: Environment, args: argparse.Namespace) -> dict[str, Any]:

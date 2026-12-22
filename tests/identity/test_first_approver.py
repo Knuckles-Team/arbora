@@ -30,7 +30,24 @@ class Directory:
         self.groups: dict[str, dict[str, Any]] = {}
         self.roles: dict[str, list[str]] = {}
         self.changes: list[str] = []
+        self.events: list[tuple[str, dict[str, str]]] = []
+        self.told: list[tuple[str, str]] = []
         self.lost = False
+        self.audit_answers = True
+        self.outcome_lost = False
+
+    def tell(self, person: str, text: str) -> bool:
+        self.told.append((person, text))
+        return True
+
+    async def record(
+        self, _claims: Any, op: str, status: str, request_id: str, evidence: Any
+    ) -> None:
+        if not self.audit_answers or (self.outcome_lost and status == "ok"):
+            raise RuntimeError("AUDIT_WRITER_UNAVAILABLE")
+        assert request_id
+        self.changes.append(f"audit {status}")
+        self.events.append((op, evidence))
 
     async def identity(
         self,
@@ -99,6 +116,7 @@ def _run(
         claims={},
         ring=cli.KeyRing(Path("unused")),
         confirm=confirm,
+        notify=directory.tell,
         audit=lambda command, ok, code: audits.append((command, ok, code)),
     )
     code = cli.main(["add-approver", *argv], environment=lambda: env)
@@ -210,3 +228,77 @@ def test_only_the_host_command_reaches_it() -> None:
         if "first_approver" in path.read_text(encoding="utf-8")
     ]
     assert readers == ["identity/cli.py"]
+
+
+_ANOTHER = "--even-if-one-exists"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R013.7")
+def test_another_approver_is_recorded_first_and_the_present_ones_are_told(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = Directory()
+    _second_approver(directory)
+    held = dict(directory.groups[APPROVER_GROUP]["members"])
+    code, out, (shown,), _ = _run(directory, capsys, *_args(), _ANOTHER)
+    assert code == 0 and out["person"] == "usr:ann" and out["not_notified"] == []
+    assert shown.index("usr:bob") < shown.index("usr:ann")
+    assert directory.changes[0] == "audit reserved"
+    assert directory.changes[-1] == "audit ok"
+    assert {op for op, _ in directory.events} == {"identity.approver.add_another"}
+    assert directory.events[0][1]["person"] == "usr:ann"
+    members = directory.groups[APPROVER_GROUP]["members"]
+    assert members == {**held, "usr:ann": {}}
+    assert [person for person, _ in directory.told] == ["usr:bob"]
+    assert "usr:ann" in directory.told[0][1]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R013.7")
+def test_another_approver_needs_the_option_and_the_typed_person(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = Directory()
+    _second_approver(directory)
+    code, out, _, _ = _run(directory, capsys, *_args())
+    assert (code, out["code"]) == (2, "APPROVER_EXISTS")
+    assert _ANOTHER in out["detail"]
+    for typed in ("", "sub-ann", "usr:bob"):
+        code, out, _, _ = _run(directory, capsys, *_args(), _ANOTHER, answer=typed)
+        assert (code, out["code"]) == (2, "NOT_CONFIRMED")
+    assert directory.changes == [] and directory.told == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R013.7")
+def test_nothing_changes_without_the_audit_event(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = Directory()
+    _second_approver(directory)
+    directory.audit_answers = False
+    code, out, _, _ = _run(directory, capsys, *_args(), _ANOTHER)
+    assert (code, out["code"]) == (2, "AUDIT_UNAVAILABLE")
+    assert directory.changes == [] and directory.told == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R013.7")
+def test_the_present_approvers_are_told_also_when_the_outcome_is_not_recorded(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = Directory()
+    _second_approver(directory)
+    directory.outcome_lost = True
+    code, out, _, _ = _run(directory, capsys, *_args(), _ANOTHER)
+    assert code == 0 and out["outcome_recorded"] is False
+    assert "usr:ann" in directory.groups[APPROVER_GROUP]["members"]
+    assert [person for person, _ in directory.told] == ["usr:bob"]
+
+
+def test_who_can_approve_by_a_role_of_their_own_is_a_present_approver(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = Directory()
+    directory.users[1]["roles"] = ["operator"]
+    argv = ("--provider", "idp", "--subject", "sub-ann")
+    code, detail, _shown, _audits = _run(directory, capsys, *argv)
+    assert code != 0 and "APPROVER_EXISTS" in json.dumps(detail)
+    assert directory.changes == []

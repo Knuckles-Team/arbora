@@ -5,10 +5,14 @@ group, so a store without one can approve nothing. This command adds that one pe
 runs on the host only, with a credential made for this one run (``arbora.identity_cli``):
 no served operation or connector reaches it, and the running process lacks the right. Every further
 approver is added by ``identity.groups.set_members``, which the first approver approves.
+When no present approver can approve any more, ``--even-if-one-exists`` adds one more person;
+it removes nobody and resets no second factor.
 """
 
 from __future__ import annotations
 
+import logging
+import uuid
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
@@ -18,10 +22,12 @@ from arbora.identity.cli import CommandRefused, Environment
 __all__ = ["APPROVER_GROUP", "add_approver"]
 
 APPROVER_GROUP = "action-approvers"
+logger = logging.getLogger(__name__)
 #: The roles of the group and the scopes each one is created with when it is missing.
 _ROLES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {"operator": (), APPROVER_GROUP: ("approvals:read", "approvals:decide")}
 )
+_RECOVERY_EVENT = "identity.approver.add_another"
 _PAGE = 100
 _MAX_PAGES = 100
 
@@ -141,24 +147,12 @@ async def _read_back(env: Environment, provider: str, subject: str, who: str) ->
         raise CommandRefused("NOT_ADDED", "the subject is not linked to the person")
 
 
-async def add_approver(
-    env: Environment, provider: str, subject: str, person: str
-) -> dict[str, Any]:
-    """Make ``subject`` of ``provider`` the first active person of the approver group."""
-    who, linked = await _person_of(env, provider, subject, person)
-    people = await _active_people(env)
-    if who not in people:
-        raise CommandRefused("NOT_AN_ACTIVE_PERSON", who)
-    group = await _group(env)
-    members = set(group.get("members") or ()) & set(people)
-    if members - {who}:
-        raise CommandRefused(
-            "APPROVER_EXISTS",
-            "the present approver approves another one: identity.groups.set_members",
-        )
-    _confirm(env, provider, subject, people[who])
+async def _apply(
+    env: Environment, group: Mapping[str, Any], link: dict[str, str], linked: bool
+) -> None:
+    """Add the person of ``link`` to the group and read the result back."""
+    who = link["principal_id"]
     await _ensure_group(env, group)
-    link = {"idp_id": provider, "principal_id": who, "subject": subject}
     if not linked:
         await env.identity("idp", "link", link, "done")
     await env.identity(
@@ -167,10 +161,110 @@ async def add_approver(
         {"group_id": APPROVER_GROUP, "principal_id": who, "change": "add"},
         "done",
     )
-    await _read_back(env, provider, subject, who)
+    await _read_back(env, link["idp_id"], link["subject"], who)
+
+
+def _name(row: Mapping[str, Any]) -> str:
+    who = str(row["principal_id"])
+    return f"{who} ({row.get('display_name') or row.get('username') or who})"
+
+
+async def _add_another(
+    env: Environment,
+    group: Mapping[str, Any],
+    link: dict[str, str],
+    linked: bool,
+    person: Mapping[str, Any],
+    present: list[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Add one more approver on the host, recorded before it happens and told to the others."""
+    who = link["principal_id"]
+    listed = "".join(f"  {_name(row)}\n" for row in present)
+    if not env.confirm(
+        f"These people can approve already:\n{listed}"
+        "Go on only when none of them can approve any more. All of them stay approvers and "
+        "get a message.\n"
+        f"provider: {link['idp_id']}\nsubject:  {link['subject']}\n"
+        f"new:      {_name(person)}\n"
+        "Type the directory id of the new approver to go on: ",
+        who,
+    ):
+        raise CommandRefused("NOT_CONFIRMED")
+    request_id = uuid.uuid4().hex
+    evidence = {
+        "person": who,
+        "provider": link["idp_id"],
+        "present_approvers": str(len(present)),
+    }
+    try:
+        await env.record(_RECOVERY_EVENT, "reserved", request_id, evidence)
+    except Exception as error:  # whatever the reason, nothing happens unrecorded
+        raise CommandRefused("AUDIT_UNAVAILABLE", "nothing was changed") from error
+    await _apply(env, group, link, linked)
+    outcome_recorded = True
+    try:
+        await env.record(_RECOVERY_EVENT, "ok", request_id, evidence)
+    except (
+        Exception
+    ):  # the person is added; the present approvers still get their message
+        logger.warning("the outcome of add-approver is not recorded", exc_info=True)
+        outcome_recorded = False
+    text = f"{who} was added as an approver on the host. If you did not expect this, act now."
+    ids = [str(row["principal_id"]) for row in present]
     return {
+        "not_notified": [one for one in ids if not env.notify(one, text)],
+        "outcome_recorded": outcome_recorded,
+    }
+
+
+def _others(
+    people: Mapping[str, dict[str, Any]], members: set[str], who: str
+) -> list[dict[str, Any]]:
+    """The other people who can approve now: through the group, or by a role of their own."""
+    able = {i for i, row in people.items() if set(row.get("roles") or ()) & set(_ROLES)}
+    return [people[one] for one in sorted((able | members) - {who})]
+
+
+async def add_approver(
+    env: Environment,
+    provider: str,
+    subject: str,
+    person: str,
+    even_if_one_exists: bool = False,
+) -> dict[str, Any]:
+    """Make ``subject`` of ``provider`` an active person of the approver group."""
+    who, linked = await _person_of(env, provider, subject, person)
+    people = await _active_people(env)
+    if who not in people:
+        raise CommandRefused("NOT_AN_ACTIVE_PERSON", who)
+    group = await _group(env)
+    members = set(group.get("members") or ()) & set(people)
+    link = {"idp_id": provider, "principal_id": who, "subject": subject}
+    added = {
         "provider": provider,
         "subject": subject,
         "person": who,
         "group": APPROVER_GROUP,
     }
+    present = _others(people, members, who)
+    if not present:
+        _confirm(env, provider, subject, people[who])
+        await _apply(env, group, link, linked)
+        return added
+    _refuse_unasked(even_if_one_exists, who, members)
+    return {
+        **added,
+        **await _add_another(env, group, link, linked, people[who], present),
+    }
+
+
+def _refuse_unasked(even_if_one_exists: bool, who: str, members: set[str]) -> None:
+    """Refuse one more approver unless the option asks for it and it changes something."""
+    if not even_if_one_exists:
+        raise CommandRefused(
+            "APPROVER_EXISTS",
+            "the present approver approves another one: identity.groups.set_members; "
+            "if no approver can approve any more, use --even-if-one-exists",
+        )
+    if who in members:
+        raise CommandRefused("APPROVER_ALREADY", who)

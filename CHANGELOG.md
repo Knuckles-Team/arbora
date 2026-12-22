@@ -28,6 +28,7 @@
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 - `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
 - State that arbora acts on can not be written through the generic key-value and lease operations of the engine.
+- `arbora-identity add-approver --even-if-one-exists` adds one more approver on the host when no present approver can approve any more. The present approvers get a message, and the audit chain records it first.
 
 ### Removed
 
