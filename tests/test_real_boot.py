@@ -496,9 +496,7 @@ class _Issuer:
         self._server.server_close()
 
 
-async def _admit_process_identity(
-    socket_path: Path, secret: str, signer_key: str
-) -> None:
+async def _admit_process_only(socket_path: Path, secret: str, signer_key: str) -> None:
     from medulla import MedullaClient
 
     client = await MedullaClient.connect(
@@ -522,6 +520,13 @@ async def _admit_process_identity(
         )
     finally:
         await client.close()
+
+
+async def _admit_process_identity(
+    socket_path: Path, secret: str, signer_key: str
+) -> None:
+    """Admit the process and claim the tenant's identity store for it."""
+    await _admit_process_only(socket_path, secret, signer_key)
     await _initialize_tenant_identity(socket_path, secret)
 
 
@@ -644,6 +649,10 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
         )
     finally:
         await client.close()
+
+
+#: By ``claim_tenant``: how a booted stack admits its process.
+_ADMIT = {True: _admit_process_identity, False: _admit_process_only}
 
 
 def _wait(predicate: Any, *, timeout: float, what: str, logs: Any = None) -> None:
@@ -772,8 +781,13 @@ def _booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    claim_tenant: bool = True,
 ) -> Iterator[dict[str, Any]]:
-    """Boot a native stack while holding the single heavy-engine slot."""
+    """Boot a native stack while holding the single heavy-engine slot.
+
+    ``claim_tenant=False`` leaves the tenant's identity store unclaimed, for a caller
+    that claims it itself with local accounts: the engine takes one first administrator.
+    """
     with _heavy_engine_slot():
         yield from _do_booted_stack(
             extra_config=extra_config,
@@ -784,6 +798,7 @@ def _booted_stack(
             private_root=private_root,
             before_serve=before_serve,
             boot_stage=boot_stage,
+            claim_tenant=claim_tenant,
         )
 
 
@@ -796,6 +811,7 @@ def _do_booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    claim_tenant: bool = True,
 ) -> Iterator[dict[str, Any]]:
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
     issuer = _Issuer()
@@ -883,7 +899,7 @@ def _do_booted_stack(
         # arbora process principal as the system identity, signing as itself.
         if boot_stage is not None:
             boot_stage("native_system_bootstrap")
-        asyncio.run(_admit_process_identity(socket_path, secret, signer_key))
+        asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key))
 
         model_port = _free_port()
         processes.append(
