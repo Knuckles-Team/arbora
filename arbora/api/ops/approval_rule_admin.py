@@ -23,6 +23,7 @@ from typing import Any, Literal
 import msgpack
 from pydantic import Field
 
+from arbora.api.invoke.action_class import parent_class
 from arbora.api.invoke.approval_rules import (
     OPERATOR_ROLE,
     rule_node_id,
@@ -126,6 +127,29 @@ def _looser_class(new: str | None, held: str) -> bool:
     return new in order and held in order and order.index(new) > order.index(held)
 
 
+async def _removal_weakens(
+    kind: str, existing: GateResolution, reader: GateReader, tenant: str
+) -> bool:
+    """Whether the operation is gated less strictly once its rule is gone.
+
+    A called tool then falls back to the rule of ``fleet.call`` (ARBORA-OPS-R867.4), so its
+    rule is compared with that one; any other operation falls back to the strict default.
+    """
+    parent = parent_class(kind)
+    next_gate = None if parent is None else await resolve_gate(reader, parent, tenant)
+    if next_gate is None or next_gate.source == "default":
+        return weakens(existing, role=None, quorum=1, gate_class=None, expiry_ms=None)
+    if next_gate.source == "none":
+        return existing.source == "engine"
+    return weakens(
+        existing,
+        role=",".join(next_gate.approver_roles),
+        quorum=2 if next_gate.two_person else 1,
+        gate_class=next_gate.gate_class,
+        expiry_ms=next_gate.expires_in_ms,
+    )
+
+
 async def gate_subject(
     op_id: str, params: Mapping[str, Any], reader: GateReader, tenant: str
 ) -> str:
@@ -137,9 +161,7 @@ async def gate_subject(
         return op_id
     existing = await resolve_gate(reader, kind, tenant)
     if op_id == "approvals.rules.remove":
-        changed = weakens(
-            existing, role=None, quorum=1, gate_class=None, expiry_ms=None
-        )
+        changed = await _removal_weakens(kind, existing, reader, tenant)
     else:
         new = RuleSetParams.model_validate(dict(params))
         changed = weakens(

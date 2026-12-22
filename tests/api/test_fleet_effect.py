@@ -155,8 +155,13 @@ async def test_delegated_child_refusal_detail_falls_back_to_text_content(
     assert refused.value.detail == "connection refused by child"
 
 
-def test_annotations_default_to_write_and_destructive_wins() -> None:
-    assert annotation_effect(None) == (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
+def test_annotations_default_to_destructive_and_destructive_wins() -> None:
+    assert annotation_effect({"destructiveHint": False}) == (
+        Effect.WRITE,
+        Confirm.NONE,
+        PrincipalRule.ANY,
+    )
+    assert annotation_effect(None)[0] is Effect.DESTRUCTIVE
     assert annotation_effect({"readOnlyHint": True})[0] is Effect.READ
     assert annotation_effect({"readOnlyHint": True, "destructiveHint": True}) == (
         Effect.DESTRUCTIVE,
@@ -199,7 +204,9 @@ async def test_gateway_rechecks_child_scope_and_policy_before_delegation() -> No
     dispatched: list[str] = []
 
     async def tool_for(_server: str, _tool: str, _caller: object) -> AdmittedTool:
-        return AdmittedTool(None, None, frozenset({"finance:read"}), "delegated")
+        return AdmittedTool(
+            {"destructiveHint": False}, None, frozenset({"finance:read"}), "delegated"
+        )
 
     async def delegate(_server: str, _tool: str, _args: object, _caller: object) -> str:
         dispatched.append("called")

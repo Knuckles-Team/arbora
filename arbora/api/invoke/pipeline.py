@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.errors import EngineRefusal, FleetRefusal
+from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION, action_class
 from arbora.api.invoke.agent_ref import bind_agent_ref
 from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.audit_evidence import result_evidence
@@ -136,7 +137,7 @@ async def _effective_op(
     caller: RequestCaller,
     services: InvokeServices,
 ) -> tuple[Any, FleetCallDecision | None] | OpError:
-    if op.id != "fleet.call":
+    if op.id != CALLED_TOOL_OPERATION:
         return _local_effective_op(op, params), None
     if services.fleet_effect is None:
         return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
@@ -294,6 +295,11 @@ class _Call:
     envelope: Mapping[str, Any] = field(default_factory=dict)
 
     @property
+    def action_class(self) -> str:
+        """What every gate of this call decides about (ARBORA-OPS-R867.4)."""
+        return action_class(self.op.id, self.arguments)
+
+    @property
     def needs_plan(self) -> bool:
         return _plan_gated(self.op, self.resolved_from_intent, self.require_plan)
 
@@ -394,9 +400,15 @@ def _with_audit_ref(result: OpResult | OpError, audit_ref: str) -> OpResult | Op
     return replace(result, details={**result.details, "audit_ref": audit_ref})
 
 
+def _class_evidence(call: _Call) -> dict[str, str]:
+    """The called tool of a connector call, for the audit entry (ARBORA-OPS-R867.4)."""
+    judged = call.action_class
+    return {} if judged == call.op.id else {"action_class": judged}
+
+
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
-    merged = {**call.admission_evidence, **(extra or {})}
+    merged = {**_class_evidence(call), **call.admission_evidence, **(extra or {})}
     if call.hook_records and "hooks" not in merged:
         merged["hooks"] = json.dumps(
             [record.as_json() for record in call.hook_records], separators=(",", ":")
@@ -593,7 +605,7 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
         return refused
     cleared = await require_autonomy_clearance(
         call.services.autonomy,
-        op_id=call.op.id,
+        op_id=call.action_class,
         tenant=call.caller.tenant,
         is_read=call.op.effect == Effect.READ,
         plan_approved=call.plan_ref is not None,
@@ -678,7 +690,14 @@ async def _audit_preflight(call: _Call) -> str | OpError:
     unavailable = OpError("UNAVAILABLE", {"reason": "audit reservation unavailable"})
     try:
         audit_ref = await call.services.audit_preflight(
-            audit_event(op, call.arguments, call.caller, call.surface, "PENDING"),
+            audit_event(
+                op,
+                call.arguments,
+                call.caller,
+                call.surface,
+                "PENDING",
+                evidence=_class_evidence(call),
+            ),
             op.audit,
             call.caller,
         )

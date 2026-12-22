@@ -5,7 +5,9 @@ that no person watches, such as a monitoring webhook, can never confirm one. The
 grants it a standing authorization at provisioning: ``standing_authorizations.json`` in the
 configuration directory names one operation and one exact principal per row. A grant clears
 only the ``uncalibrated`` hold of an ordinary write; it never clears an engine verdict that
-reached a decision, a destructive, admin or money operation, or any other caller. The file is
+reached a decision, a destructive, admin or money operation, or any other caller.
+``fleet.call`` cannot be granted: its effect is the effect of the tool its arguments name, so
+a grant for it would cover every tool of every connector. The file is
 read again whenever it changes, so removing a row revokes it at the next call, and an
 unreadable or invalid file revokes every grant. Each use is recorded as audit evidence.
 """
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION
 from arbora.api.registry import Effect, Registry
 
 __all__ = [
@@ -54,9 +57,24 @@ class StandingGrant:
     principal: str
 
 
-def _grant_from_row(row: Any, registry: Registry) -> StandingGrant:
+def _require_grantable(row_id: str, op: Any) -> None:
+    """Refuse an operation that no grant may name."""
     from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 
+    if op is None:
+        raise StandingAuthorizationError(f"{row_id}: the operation is unknown")
+    if op.id == CALLED_TOOL_OPERATION:
+        raise StandingAuthorizationError(
+            f"{row_id}: {op.id} takes its effect from its arguments and "
+            "cannot be granted; remove the row"
+        )
+    if op.effect is not Effect.WRITE or op.id in MONEY_OPERATIONS:
+        raise StandingAuthorizationError(
+            f"{row_id}: only an ordinary write may be granted"
+        )
+
+
+def _grant_from_row(row: Any, registry: Registry) -> StandingGrant:
     if not isinstance(row, Mapping) or set(row) != _FIELDS:
         raise StandingAuthorizationError("a row needs exactly id, op and principal")
     values = {key: row[key] for key in _FIELDS}
@@ -66,13 +84,7 @@ def _grant_from_row(row: Any, registry: Registry) -> StandingGrant:
         raise StandingAuthorizationError(
             "a grant names one operation and one principal"
         )
-    op = registry.get(values["op"])
-    if op is None:
-        raise StandingAuthorizationError(f"{values['id']}: the operation is unknown")
-    if op.effect is not Effect.WRITE or op.id in MONEY_OPERATIONS:
-        raise StandingAuthorizationError(
-            f"{values['id']}: only an ordinary write may be granted"
-        )
+    _require_grantable(values["id"], registry.get(values["op"]))
     return StandingGrant(values["id"], values["op"], values["principal"])
 
 
