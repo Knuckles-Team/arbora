@@ -189,6 +189,9 @@ def probe_engine(
     The probe opens the transport, then calls the engine ``Health`` method. An
     engine that answers with a refusal still counts as running. A transport
     that refuses, or a reply later than ``timeout_s``, counts as absent.
+
+    The probe proves neither encryption nor the identity of the engine, and it
+    sends no credential.
     """
     timeout = _DEFAULT_PROBE_TIMEOUT_S if timeout_s is None else float(timeout_s)
     if not _reachable(endpoint, timeout):
