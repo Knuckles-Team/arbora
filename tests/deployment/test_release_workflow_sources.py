@@ -13,6 +13,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -331,11 +332,31 @@ def test_checks_never_run_on_pull_requests():
     assert "if" not in jobs["install-smoke"]
     # Nothing in the read-only checks can publish or write.
     text = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
-    assert "uv publish" not in text and "secrets." not in text
+    assert "uv publish" not in text
     assert "write" not in yaml.safe_dump(
         [workflow["permissions"], *(job.get("permissions") for job in jobs.values())]
     )
     assert not {"publish-pypi", "github-release"} & set(jobs)
+
+
+def test_the_checks_may_name_one_optional_secret() -> None:
+    """The identity catalog of the gates: optional, passed by name, and no other."""
+    optional = {"PROHIBITED_IDENTITY_CATALOG": {"required": False}}
+    assert _workflow()[True]["workflow_call"]["secrets"] == optional
+    workflows = ROOT / ".github" / "workflows"
+    text = (workflows / "checks.yml").read_text(encoding="utf-8")
+    assert set(re.findall(r"secrets[.\[]\W*(\w+)", text)) == set(optional)
+
+
+@pytest.mark.parametrize("caller", ["ci.yml", "release.yml"])
+def test_a_caller_hands_the_checks_that_one_secret_by_name(caller: str) -> None:
+    text = (ROOT / ".github" / "workflows" / caller).read_text(encoding="utf-8")
+    jobs = yaml.safe_load(text)["jobs"].values()
+    calls = [j for j in jobs if j.get("uses") == "./.github/workflows/checks.yml"]
+    named = {
+        "PROHIBITED_IDENTITY_CATALOG": "${{ secrets.PROHIBITED_IDENTITY_CATALOG }}"
+    }
+    assert [job["secrets"] for job in calls] == [named]
 
 
 def test_only_a_v_tag_or_manual_dispatch_publishes() -> None:
