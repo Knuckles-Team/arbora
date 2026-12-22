@@ -1,4 +1,4 @@
-"""A scheduled agent run over the real engine and the served MCP surface.
+"""A schedule over the real engine and the served MCP surface.
 
 The owner runs this test against a booted engine (ARBORA-OPS-R022.2.10). It needs
 the engine scheduler to tick; it polls the tick history with a bounded deadline
@@ -87,7 +87,7 @@ async def test_scheduled_agent_run_fires_pauses_and_reports_over_mcp(
         "schedules.create",
         {
             "name": name,
-            "task_kind": "agent_run",
+            "task_kind": "association.refresh",
             "spec": {
                 "interval": {"every_ms": 1000, "start_ms": int(time.time() * 1000)}
             },

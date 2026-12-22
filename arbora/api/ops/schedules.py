@@ -140,6 +140,20 @@ def _body(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
 
 
 ROLE_TARGET = "roles.run"
+#: The task kind the engine only queues; no consumer runs it.
+AGENT_RUN_TARGET = "agent_run"
+
+
+def _refuse_agent_run(params: Mapping[str, Any]) -> None:
+    """Refuse a schedule whose runs would stay queued and never start."""
+    if params.get("task_kind") == AGENT_RUN_TARGET:
+        raise OperationRefused(
+            "UNAVAILABLE",
+            {
+                "field": "task_kind",
+                "reason": "scheduled agent runs come with the next version",
+            },
+        )
 
 
 def _instance_budget(entry: Mapping[str, Any]) -> int | None:
@@ -192,6 +206,7 @@ async def handle_schedule(
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") != ROLE_TARGET
     ):
+        _refuse_agent_run(params)
         # The engine takes only its tagged timing forms; refuse before it is asked.
         schedule_spec(params.get("spec"))
     if op.id in ("schedules.create", "schedules.update") and (
