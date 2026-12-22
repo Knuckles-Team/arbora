@@ -344,14 +344,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "MESSAGING_INBOX_RETRY_S",
-        "string",
-        "120",
-        "ARBORA-HOST-R011",
-        ("arbora.messaging.router",),
-        False,
-    ),
-    (
         "MESSAGING_INTAKE_PLATFORMS",
         "string",
         "",

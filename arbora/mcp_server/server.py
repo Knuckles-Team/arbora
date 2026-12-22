@@ -598,7 +598,6 @@ def mcp_server(
         host_context.caches.tools,
         host_context.observability.signals.runtime,
         host_context.delegation,
-        build_toolset=runtime.fleet_toolset(host_context.caches.tools),
     )
     from arbora.a2a.chain_composition import run_plan_binding
     from arbora.agent_host.port_backends import HostSeams
