@@ -173,6 +173,10 @@ engine:
   tls:
     # Secret with tls.crt / tls.key for the engine TCP listener.
     secretName: ""
+    # out-of-process-shared: the key of that secret with the certificate authority that
+    # arbora trusts. The certificate names <release name>-arbora-engine (with
+    # fullnameOverride: <that name>-engine). "" uses the public authorities.
+    authorityKey: ca.crt
   extraArgs: []
   config:
     MEDULLA_PERSIST_BACKEND: redb

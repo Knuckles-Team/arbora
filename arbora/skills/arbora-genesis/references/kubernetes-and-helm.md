@@ -56,6 +56,7 @@ Use `--create-namespace` only when the contract grants namespace creation.
 | `engine.placement` | unified only: `sidecar` (default; native sidecar container, Unix socket on a shared `emptyDir`) or `child` (arbora supervises the engine in its own container) |
 | `engine.image` | empty = reuse the arbora unified image; set it for the shared StatefulSet |
 | `engine.tcp.enabled`, `engine.tls.secretName` | expose the engine's TLS listener to in-cluster connectors; required TLS for any non-loopback listener |
+| `engine.tls.authorityKey` | `out-of-process-shared`: the key of `engine.tls.secretName` with the certificate authority that arbora trusts (default `ca.crt`; empty uses the public authorities). The certificate must name `<release name>-arbora-engine`, with `fullnameOverride` `<that name>-engine` |
 | `identity.mode` | forward configuration only — arbora does not read it yet (see identity-and-access.md's "Not available yet"); the chart still refuses to render `none` without `identity.noneExposeAck` set to the exact acknowledgement |
 | `identity.issuer`, `identity.tenant` | forward configuration for the same not-yet-served identity mode |
 | `identityBroker.*` | the client that arbora signs people in with: `clientId`, `clientSecretRef` (a reference, never the secret) and, for another endpoint, `tokenUrl`; required with `AUTH_JWT_ISSUER` |

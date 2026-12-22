@@ -7,6 +7,7 @@ import pytest
 from arbora.mcp_server.composition import (
     EngineEndpoint,
     EngineEndpointError,
+    is_remote_engine,
     parse_engine_endpoint,
 )
 
@@ -27,6 +28,11 @@ def test_both_forms_parse_and_empty_or_malformed_is_rejected() -> None:
     )
     assert parse_engine_endpoint("localhost:65535").address == "localhost:65535"
 
+    tls = EngineEndpoint("tls", "engine.example.com:7687")
+    assert parse_engine_endpoint("tls://engine.example.com:7687") == tls
+    assert tls.client_kwargs() == {"tcp_addr": tls.address, "tls": True}
+    assert is_remote_engine(tls)  # it needs the engine's credential like any other
+
     for empty in ("", "   ", None):
         with pytest.raises(EngineEndpointError) as refused:
             parse_engine_endpoint(empty)
@@ -43,7 +49,8 @@ def test_both_forms_parse_and_empty_or_malformed_is_rejected() -> None:
         "host:0",
         "host:65536",
         "host:-1",
-        "tls://host:4000",
+        "tls://host",
+        "https://host:4000",
     ):
         with pytest.raises(EngineEndpointError) as refused:
             parse_engine_endpoint(bad)

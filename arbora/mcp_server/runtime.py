@@ -915,11 +915,7 @@ async def _connect_anonymous_medulla(endpoint: Any) -> Any:
     """Connect the anonymous A2A read client over the endpoint's unix socket or TCP address."""
     from medulla import MedullaClient
 
-    if endpoint.kind == "unix":
-        return await MedullaClient.connect(
-            socket_path=endpoint.address, auth_mode="none"
-        )
-    return await MedullaClient.connect(tcp_addr=endpoint.address, auth_mode="none")
+    return await MedullaClient.connect(**endpoint.client_kwargs(), auth_mode="none")
 
 
 def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:

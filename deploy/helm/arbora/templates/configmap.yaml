@@ -64,6 +64,9 @@ data:
   XDG_RUNTIME_DIR: /run/medulla
   {{- if not (include "arbora.unified" .) }}
   GRAPH_SERVICE_ENDPOINTS: {{ printf "tls://%s-engine:%v" (include "arbora.fullname" .) .Values.engine.port | quote }}
+  {{- if .Values.engine.tls.authorityKey }}
+  GRAPH_SERVICE_TLS_CA: /etc/arbora/engine-ca/ca.crt
+  {{- end }}
   KG_DAEMON_ROLE: "client"
   {{- else if include "arbora.sidecar" . }}
   GRAPH_SERVICE_ENDPOINTS: "unix:///run/medulla/medulla.sock"
