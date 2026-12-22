@@ -172,7 +172,6 @@ class HubFederation:
                 "the reply to message %s was not appended: %s",
                 details["message_id"],
                 getattr(exc, "code", type(exc).__name__),
-                exc_info=True,
             )
             raise FederationRefused(
                 "INDETERMINATE", {**details, "effect_applied": True}

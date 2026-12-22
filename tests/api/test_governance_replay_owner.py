@@ -132,6 +132,24 @@ def test_a_forward_with_the_same_key_reaches_the_peer_once(lost: bool) -> None:
     assert len(runtime.calls) == 1
 
 
+@pytest.mark.spec("ARBORA-A2A-R024")
+def test_a_forward_cut_off_after_the_send_is_not_sent_again() -> None:
+    """The process ends after the send and before a result reaches the journal."""
+
+    class Ending(FixtureRuntime):
+        async def dispatch(self, op: Any, params: Any, context: Any) -> Any:
+            self.calls.append((op, params, context))
+            raise SystemExit
+
+    runtime = Ending()
+    params = {"peer": "hub-b", "topic": "ops.alerts", "topic_scope": ["ops"]}
+    send = _sender("a2a.federation.forward", params, runtime)
+    with pytest.raises(SystemExit):
+        send()
+    assert send().code == "INDETERMINATE"
+    assert len(runtime.calls) == 1
+
+
 @pytest.mark.spec("ARBORA-OPS-R009.10")
 @pytest.mark.parametrize("op_id", REPLAYED)
 def test_the_same_key_twice_answers_the_first_answer_and_effects_once(
