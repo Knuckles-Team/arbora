@@ -28,7 +28,8 @@ services:
       - --port
       - "8000"
     restart: unless-stopped
-    stop_grace_period: 90s
+    # Arbora drains first (90 seconds at most), then the engine closes its store.
+    stop_grace_period: 990s
     environment:
       APP_PROFILE: ${ARBORA_APP_PROFILE:-dev}
       DEPLOYMENT_PROFILE: ${ARBORA_DEPLOYMENT_PROFILE:-tiny}
@@ -77,8 +78,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      # A large store recovers for minutes on a cold start.
-      start_period: 300s
+      # The engine reads a large store after an unclean stop before it answers.
+      start_period: 5400s
     logging:
       driver: json-file
       options:
