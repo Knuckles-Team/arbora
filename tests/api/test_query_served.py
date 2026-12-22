@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+import msgpack
 import pytest
 
 from arbora.security import request_identity
@@ -17,6 +18,13 @@ from tests.test_served_operation_api import (  # noqa: F401
 )
 
 EXTRA = ("query:sql", "query:nl", "timeseries:read", "compute:semantic")
+
+#: The engine's own shape: each row is one packed byte string.
+SQL_ANSWER = {
+    "columns": ["n", "name"],
+    "rows": [list(msgpack.packb([1, "one"]))],
+    "warnings": [],
+}
 
 
 def _caller(*scopes: str) -> Any:
@@ -49,7 +57,7 @@ def _route(client: Any, monkeypatch: pytest.MonkeyPatch, *scopes: str) -> Engine
     route_methods(
         client,
         {
-            "Sql": engine.record("Sql", {"rows": [{"n": 1}]}),
+            "Sql": engine.record("Sql", SQL_ANSWER),
             "TsRange": engine.record("TsRange", [[1, 2.0]]),
         },
         monkeypatch,
@@ -70,6 +78,12 @@ def test_uql_sql_series_and_index_ops_reach_engine(
     assert [m for m, *_ in client.sent if m == "Uql"] == ["Uql"]
     sql = _call(app, "query.sql", {"query": "SELECT 1 AS n"})
     assert sql.status_code == 200, sql.text
+    # A row arrives as its cells, never as the packed bytes the engine sends.
+    assert _value(sql) == {
+        "columns": ["n", "name"],
+        "rows": [[1, "one"]],
+        "warnings": [],
+    }
     series = _call(
         app,
         "eg.storage.TsRange",
