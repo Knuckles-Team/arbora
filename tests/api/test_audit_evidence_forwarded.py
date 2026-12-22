@@ -32,6 +32,8 @@ EVENT = {
     "redaction_count": "1",
     "action_class": "fleet.call:wiki:page_get",
     "standing_authorization": "monitoring-alert",
+    "subject": "person:two",
+    "subject_session": "sess:two",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
 }
 
