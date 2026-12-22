@@ -154,6 +154,22 @@ class ServerAdmin:
         await self._apply(changed)
         return self._report(changed)
 
+    async def hold_by_call(self, name: str, reason: str) -> None:
+        """Record that a connector broke the contract of ``effect_by_call``."""
+        await self._write(self._registry.set_by_call_hold, name, reason, actor="arbora")
+
+    async def release_hold(
+        self, caller: Any, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """A person looked at the reason; the connector judges its calls again."""
+        cleared = await self._write(
+            self._registry.set_by_call_hold,
+            params["name"],
+            "",
+            actor=_actor(caller),
+        )
+        return self._report(cleared)
+
     async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """Approve what the server serves now, and its effects, as an external server.
 

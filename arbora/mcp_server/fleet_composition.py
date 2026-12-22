@@ -47,7 +47,7 @@ class LateServerAdmin:
                 "UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"}
             )
         try:
-            if action in ("register", "update", "admit"):
+            if action in ("register", "update", "admit", "release_hold"):
                 return await getattr(admin, action)(caller, params)
             desired = {"disable": "disabled", "enable": "enabled", "remove": "removed"}
             return await admin.set_desired(caller, params, desired[action])
@@ -187,6 +187,10 @@ class LateFleetGateway:
     async def call(self, caller: Any, *args: Any, **kwargs: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().call(caller, *args, **kwargs)
+
+    async def call_without_approval(self, caller: Any, *args: Any) -> Any:
+        with _caller_session(caller):
+            return await self._bound().call_without_approval(caller, *args)
 
     @property
     def ready(self) -> bool:

@@ -34,9 +34,11 @@ from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
 from arbora.api.registry import (
     AuditClass,
     Composite,
+    Confirm,
     Effect,
     HttpShape,
     OpSpec,
+    PrincipalRule,
     Surface,
     Verb,
 )
@@ -114,7 +116,7 @@ class FleetServerUpdateParams(_Params):
 
 
 class FleetServerNameParams(_Params):
-    """``fleet.server.disable``, ``.enable`` and ``.remove``: one server by name."""
+    """``fleet.server.disable``, ``.enable``, ``.remove`` and ``.release_hold``: one server by name."""
 
     name: str = Field(min_length=1, max_length=128)
 
@@ -657,7 +659,7 @@ async def _gateway_call(
     """Forward the call, admitted and recorded per partition when capacity is bound."""
 
     async def forward() -> dict[str, Any]:
-        return await _forward(gateway, context, params, op)
+        return await _sender(context, op)(gateway, context, params, op)
 
     return await _capacity_guard(context).run(
         lambda: _capacity_partition(context, params, op), forward
@@ -710,6 +712,30 @@ async def _forward(
     return {"value": result}
 
 
+def _sent_without_approval(context: Any, op: OpSpec) -> bool:
+    """The pipeline runs a destructive tool as a write only to ask its connector."""
+    decision = context.fleet_decision
+    return (
+        getattr(decision, "effect_by_call", False) is True and op.effect == Effect.WRITE
+    )
+
+
+async def _forward_without_approval(
+    gateway: Any, context: Any, params: Mapping[str, Any], _op: OpSpec
+) -> dict[str, Any]:
+    result = await gateway.call_without_approval(
+        context.caller, params["server"], params["tool"], params["arguments"]
+    )
+    return {"value": result}
+
+
+def _sender(context: Any, op: OpSpec) -> Any:
+    """How this call goes out: under its effect, or as a question to its connector."""
+    return (
+        _forward_without_approval if _sent_without_approval(context, op) else _forward
+    )
+
+
 async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> str:
     """The checked approval of a plan-confirmed call; refuses before the call.
 
@@ -732,8 +758,22 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
         raise OperationRefused(refusal.code) from refusal
 
 
+#: The authority of the server operations that are more than a plain write. Only a
+#: person in the console, with a fresh second factor, releases a hold.
+_SERVER_AUTHORITY: Mapping[str, dict[str, Any]] = MappingProxyType(
+    {
+        "remove": {"effect": Effect.DESTRUCTIVE},
+        "release_hold": {
+            "effect": Effect.ADMIN,
+            "confirm": Confirm.CONSOLE,
+            "principals": PrincipalRule.HUMAN_UNDELEGATED,
+        },
+    }
+)
+
+
 def _server_operations() -> tuple[OpSpec, ...]:
-    """The ``fleet.server.*`` operations: register, update, disable, enable, remove, admit."""
+    """The ``fleet.server.*`` operations: register, update, disable, enable, remove, admit, release_hold."""
     return tuple(
         OpSpec(
             id=f"fleet.server.{action}",
@@ -746,8 +786,8 @@ def _server_operations() -> tuple[OpSpec, ...]:
                 handler="arbora.api.ops.fleet.handle_fleet_server_operation"
             ),
             scopes=frozenset({"fleet:control"}),
-            effect=Effect.DESTRUCTIVE if action == "remove" else Effect.WRITE,
             audit=AuditClass.EVENT,
+            **_SERVER_AUTHORITY.get(action, {"effect": Effect.WRITE}),
         )
         for action, params_cls, summary, example in (
             (
@@ -785,6 +825,12 @@ def _server_operations() -> tuple[OpSpec, ...]:
                 FleetServerAdmitParams,
                 "Approve a pending server as external, with the effect of each tool",
                 "admit this pending server",
+            ),
+            (
+                "release_hold",
+                FleetServerNameParams,
+                "Let a connector judge the effect of its calls again after a hold",
+                "release the effect hold of this server",
             ),
         )
     )

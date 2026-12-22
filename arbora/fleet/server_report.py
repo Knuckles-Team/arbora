@@ -49,7 +49,7 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
     }
     digests = _digests(name, probe)
     describe = {
-        "connector": _no_detail,
+        "connector": _connector_detail,
         "pending": _pending_detail,
         "external": _external_detail,
     }[registration.kind]
@@ -83,8 +83,15 @@ def _digests(name: str, probe: Mapping[str, Any] | None) -> dict[str, str]:
     return _taken_digests(name, probe)
 
 
-def _no_detail(_registration: Any, _digests: dict[str, str]) -> dict[str, Any]:
-    return {}
+def _connector_detail(registration: Any, _digests: dict[str, str]) -> dict[str, Any]:
+    """Why a connector may not judge its calls, and the operation that releases the hold."""
+    if not registration.by_call_hold:
+        return {}
+    return {
+        "effect_hold": registration.by_call_hold,
+        "effect_hold_hint": "each destructive tool of this connector needs a plan "
+        "until a person calls fleet.server.release_hold in the console",
+    }
 
 
 def _pending_detail(registration: Any, digests: dict[str, str]) -> dict[str, Any]:

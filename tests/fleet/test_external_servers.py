@@ -733,15 +733,20 @@ async def test_the_server_operations_are_served_through_the_bound_registry(
     ops = {
         op.id: op for op in fleet_ops.operations() if op.id.startswith("fleet.server.")
     }
+    special = {
+        "fleet.server.remove": Effect.DESTRUCTIVE,
+        "fleet.server.release_hold": Effect.ADMIN,
+    }
     assert set(ops) == {
-        f"fleet.server.{a}"
-        for a in ("register", "update", "disable", "enable", "remove", "admit")
+        *special,
+        *(
+            f"fleet.server.{a}"
+            for a in ("register", "update", "disable", "enable", "admit")
+        ),
     }
     for op in ops.values():
         assert op.verb is Verb.MANAGE
-        assert op.effect is (
-            Effect.DESTRUCTIVE if op.id == "fleet.server.remove" else Effect.WRITE
-        )
+        assert op.effect is special.get(op.id, Effect.WRITE)
         assert op.scopes == frozenset({"fleet:control"})
     mux = _Mux()
     mux.load_catalog = lambda: {"known-connector": {}}  # type: ignore[attr-defined]

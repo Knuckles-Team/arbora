@@ -151,6 +151,9 @@ class ServerRegistration(_Closed):
     #: Seed inputs that were not taken because they held a literal secret
     #: (``env:NAME`` or ``header:NAME``). Names only, never a value.
     refused: tuple[str, ...] = ()
+    #: The tool and the effect it reported without the approval it needed. While it
+    #: is set, no call of this connector is judged by the connector (ARBORA-OPS-R867.6).
+    by_call_hold: str = Field(default="", max_length=512)
 
     @field_validator("name")
     @classmethod
@@ -237,8 +240,16 @@ def _check_effects(registration: ServerRegistration) -> None:
         raise ValueError("effect is invalid")
 
 
+def _record_fields(registration: ServerRegistration) -> dict[str, Any]:
+    """The stored fields; the hold only while there is one."""
+    fields = registration.model_dump(mode="json")
+    if not registration.by_call_hold:
+        del fields["by_call_hold"]
+    return fields
+
+
 def registration_digest(registration: ServerRegistration) -> str:
-    return canonical_digest(registration.model_dump(mode="json"))
+    return canonical_digest(_record_fields(registration))
 
 
 def _node_id(name: str) -> str:
@@ -246,7 +257,7 @@ def _node_id(name: str) -> str:
 
 
 def _encode(registration: ServerRegistration) -> str:
-    return json.dumps(registration.model_dump(mode="json"), sort_keys=True)
+    return json.dumps(_record_fields(registration), sort_keys=True)
 
 
 def _decode(body: str) -> ServerRegistration:
@@ -359,7 +370,13 @@ class ServerRegistry:
         elif existing.desired != "removed":
             raise RegistryRefused("SERVER_EXISTS", fresh.name)
         else:
-            fresh = fresh.model_copy(update={"revision": existing.revision + 1})
+            # Removing and registering again is no way around a hold.
+            fresh = fresh.model_copy(
+                update={
+                    "revision": existing.revision + 1,
+                    "by_call_hold": existing.by_call_hold,
+                }
+            )
             self._swap(existing, fresh, actor)
         return self._finish("register", fresh, actor)
 
@@ -397,6 +414,23 @@ class ServerRegistry:
         action = {"enabled": "enable", "disabled": "disable", "removed": "remove"}[
             desired
         ]
+        return self._finish(action, nxt, actor)
+
+    def set_by_call_hold(
+        self, name: str, reason: str, *, actor: str
+    ) -> ServerRegistration:
+        """Hold a connector's judgement of its own calls, or release the hold with ``""``."""
+        current = self._require(name)
+        if bool(current.by_call_hold) == bool(reason):
+            return current  # the first reason stays until a person releases the hold
+        nxt = current.model_copy(
+            update={
+                "by_call_hold": reason[:512],
+                "revision": current.revision + 1,
+            }
+        )
+        self._swap(current, nxt, actor)
+        action = "effect_hold" if reason else "effect_hold_released"
         return self._finish(action, nxt, actor)
 
     def admit_external(

@@ -17,7 +17,7 @@ if _typing.TYPE_CHECKING:
     from mcp_types import CallToolResult as MCPCallToolResult
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.finance.order_outlet import guard_child_call
-from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
+from arbora.api.domain.fleet.effect_by_call import send_tool_call
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
     _child_failure_result,
@@ -1022,6 +1022,6 @@ class ProxiedCalls:
         # ARBORA-FLEET-R077: a plan-confirmed call arms this dedicated session
         # to accept the connector's confirmation, as the pooled path does.
         async with self._fleet.confirmations.armed(session, original_name):
-            return await session.call_tool(
-                original_name, arguments, **approval_call_kwargs(approval_ref)
+            return await send_tool_call(
+                session.call_tool, server_name, original_name, arguments, approval_ref
             )
