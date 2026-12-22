@@ -7,13 +7,26 @@ how to send it back. Nothing has run then.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import hashlib
+import json
+import time
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from arbora.api.invoke.autonomy import HINT_PREVIEW
+from arbora.api.invoke.plan import PLAN_TTL_MS
 
-__all__ = ["NEXT_STEP", "PLAN_HEADER", "planned_call", "say_next_step", "with_plan"]
+__all__ = [
+    "MAX_OPEN_PLANS",
+    "NEXT_STEP",
+    "OpenPlans",
+    "PLAN_HEADER",
+    "planned_call",
+    "request_name",
+    "say_next_step",
+    "with_plan",
+]
 
 PLAN_HEADER = "Arbora-Plan-Ref"
 NEXT_STEP = (
@@ -22,6 +35,21 @@ NEXT_STEP = (
 )
 _HELD = "CONFIRMATION_REQUIRED"
 _HINT_RESUBMIT = "resubmit_with_plan_ref"
+#: How many plans of held calls one caller can have open in one process.
+MAX_OPEN_PLANS = 32
+#: A plan is not handed out again in its last minute.
+_MARGIN_S = 60
+#: The refusals after which the same request needs a new plan. The last one answers a plan
+#: that was sent with another call before.
+_ENDED = frozenset({"PLAN_STALE", "PLAN_EXPIRED", "PLAN_MISMATCH", "INVALID_ARGUMENT"})
+_Caller = tuple[str, str]
+_Request = str
+Preview = Callable[[], Awaitable[Any]]
+
+
+class _Open(NamedTuple):
+    plan: Any
+    ends: float
 
 
 def _details(outcome: Any, code: str) -> dict[str, Any] | None:
@@ -36,19 +64,82 @@ def planned_call(asked: bool, plan_ref: str | None) -> bool:
     return asked or plan_ref is not None
 
 
-async def with_plan(outcome: Any, preview: Callable[[], Awaitable[Any]]) -> Any:
+class OpenPlans:
+    """The plans that arbora made for held calls and that nobody has confirmed yet.
+
+    The same request gets the same plan again, so a client that keeps trying fills no
+    store. Each caller has a small number of them; beyond it a held call answers without
+    a plan. The memory is this process's own and is no authority: the plan store judges
+    each plan that comes back.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._held: dict[_Caller, dict[_Request, _Open]] = {}
+
+    @classmethod
+    def shared(cls, given: OpenPlans | None) -> OpenPlans:
+        """The memory that the doors share, or one of its own for a door built alone."""
+        return given or cls()
+
+    def _of(self, caller: _Caller) -> dict[_Request, _Open]:
+        """The live plans of one caller; every ended one of all callers is dropped."""
+        now = self._clock()
+        live = {
+            who: {what: held for what, held in rows.items() if held.ends > now}
+            for who, rows in self._held.items()
+        }
+        self._held = {who: rows for who, rows in live.items() if rows}
+        return self._held.setdefault(caller, {})
+
+    async def plan_for(
+        self, caller: _Caller, request: _Request, preview: Preview
+    ) -> Any | None:
+        """The open plan of ``request``, else a new one; ``None`` when none can be made."""
+        rows = self._of(caller)
+        if request in rows:
+            return rows[request].plan
+        if len(rows) >= MAX_OPEN_PLANS:
+            return None
+        planned = await preview()
+        if "plan_ref" not in (_details(planned, _HELD) or {}):
+            return None
+        rows[request] = _Open(planned, self._clock() + PLAN_TTL_MS / 1000 - _MARGIN_S)
+        return planned
+
+    def forget(self, caller: _Caller, request: _Request) -> None:
+        """Drop a plan that came back and can no longer be confirmed."""
+        self._held.get(caller, {}).pop(request, None)
+
+
+async def with_plan(
+    outcome: Any,
+    open_plans: OpenPlans,
+    named: Callable[[], tuple[_Caller, _Request]],
+    preview: Preview,
+) -> Any:
     """``outcome``, with the plan of the call when the engine only holds it.
 
     Without a plan the refusal stays as it is: it says how to ask for one.
     """
+    if getattr(outcome, "code", None) in _ENDED:
+        open_plans.forget(*named())
     held = _details(outcome, _HELD)
     if held is None or held.get("hint") != HINT_PREVIEW:
         return outcome
-    planned = await preview()
-    plan = _details(planned, _HELD)
-    if plan is None or "plan_ref" not in plan:
+    planned = await open_plans.plan_for(*named(), preview)
+    if planned is None:
         return outcome
-    return replace(planned, details={**held, **plan, "hint": _HINT_RESUBMIT})
+    return replace(planned, details={**held, **planned.details, "hint": _HINT_RESUBMIT})
+
+
+def request_name(
+    caller: Any, op_id: str, params: Mapping[str, Any], key: str | None
+) -> tuple[_Caller, _Request]:
+    """Who asks, and for what: the operation, its arguments and the idempotency key."""
+    text = json.dumps([op_id, key, params], sort_keys=True, default=str)
+    who = (str(caller.tenant), str(caller.principal))
+    return who, hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def say_next_step(payload: dict[str, Any]) -> dict[str, Any]:

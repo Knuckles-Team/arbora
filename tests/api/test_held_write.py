@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -12,10 +13,11 @@ from test_invoke_contract import caller, operation, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.api.http.app import _outcome_response
-from arbora.api.http.held_write import NEXT_STEP
+from arbora.api.http.held_write import MAX_OPEN_PLANS, NEXT_STEP, OpenPlans
 from arbora.api.http.routes import make_endpoint
-from arbora.api.invoke import invoke
+from arbora.api.invoke import OpResult, invoke
 from arbora.api.invoke.autonomy import Verdict
+from arbora.api.invoke.plan import PLAN_TTL_MS
 from arbora.fleet.gateway_ops import annotation_effect
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R867.12")
@@ -47,12 +49,13 @@ def _door(annotations: dict[str, bool], **changes: Any) -> tuple[Send, Any, list
         return fleet_decision(effect=effect, confirm=confirm)
 
     op = operation(id="fleet.call")
-    services, runtime, *_ = setup_services(
+    services, runtime, _, _, leases = setup_services(
         op, fleet_effect=decide, autonomy=verdict, **changes
     )
+    runtime.leases = leases
 
-    async def authenticate(_request: Any) -> Any:
-        return caller()
+    async def authenticate(request: Any) -> Any:
+        return caller(principal=request.headers.get("x-who", "person:one"))
 
     app = FastAPI()
     endpoint = make_endpoint(
@@ -68,9 +71,9 @@ def _door(annotations: dict[str, bool], **changes: Any) -> tuple[Send, Any, list
     app.add_api_route("/call", endpoint, methods=["POST"])
     client = TestClient(app)
 
-    def send(**headers: str) -> Any:
+    def send(body: Any = CALL, **headers: str) -> Any:
         keyed = {"Idempotency-Key": "k", **headers}
-        return client.post("/call", json=CALL, headers=keyed)
+        return client.post("/call", json=body, headers=keyed)
 
     return send, runtime, asked
 
@@ -117,3 +120,95 @@ def test_a_plan_that_can_not_be_made_leaves_the_refusal_as_it_is() -> None:
     assert "plan_ref" not in details and "next_step" not in details
     assert details["hint"] == "preview_with_require_plan"
     assert not runtime.calls
+
+
+def _open(runtime: Any) -> int:
+    """How many plans the store holds; an approval item is no plan."""
+    rows = runtime.leases.rows.values()
+    return sum(row["kind"] == "fixture.plan" for row in rows)
+
+
+def _plan(answer: Any) -> dict[str, str]:
+    return {"Arbora-Plan-Ref": answer.json()["error"]["details"]["plan_ref"]}
+
+
+def test_a_client_that_keeps_trying_gets_the_same_open_plan() -> None:
+    send, runtime, _ = _door(WRITES)
+    plans = [_plan(send()) for _ in range(5)]
+    assert plans == [plans[0]] * 5 and _open(runtime) == 1
+    other = [_plan(send({"subject": "b"})), _plan(send(**{"x-who": "person:two"}))]
+    other.append(_plan(send(**{"Idempotency-Key": "k2"})))
+    assert plans[0] not in other and _open(runtime) == 4
+
+
+def test_one_caller_has_few_open_plans_and_blocks_nobody_else() -> None:
+    send, runtime, _ = _door(WRITES)
+    for number in range(MAX_OPEN_PLANS + 5):
+        held = send(**{"Idempotency-Key": f"k{number}"})
+        assert held.status_code == 428
+    details = held.json()["error"]["details"]
+    assert "plan_ref" not in details
+    assert details["hint"] == "preview_with_require_plan"
+    assert _open(runtime) == MAX_OPEN_PLANS
+    assert _plan(send(**{"x-who": "person:two"}))
+
+
+def test_a_plan_comes_back_only_for_its_own_call_and_caller() -> None:
+    send, runtime, _ = _door(WRITES)
+    plan = _plan(send())
+    for refused in (
+        send({"subject": "b"}, **plan),
+        send(**plan, **{"x-who": "person:two"}),
+    ):
+        assert refused.status_code >= 400, refused.text
+    assert not runtime.calls
+    # A plan that was sent with another call is used up; the next one runs the call.
+    assert send(**plan).status_code >= 400 and not runtime.calls
+    done = send(**_plan(send()))
+    assert done.status_code == 200, done.text
+
+
+def test_a_plan_that_came_back_runs_its_call_once() -> None:
+    send, runtime, _ = _door(WRITES)
+    plan = _plan(send())
+    assert send(**plan).status_code == send(**plan).status_code == 200
+    # The same request without the header names the used plan, not a new one.
+    assert _plan(send()) == plan
+    assert send(**_plan(send())).status_code == 200
+    assert len(runtime.calls) == 1
+
+
+def test_a_plan_that_waits_for_an_approver_stays_held() -> None:
+    send, runtime, _ = _door({})
+    runtime.leases.auto_approve = False
+    plan = _plan(send())
+    waits = send(**plan)
+    assert waits.status_code >= 400 and not runtime.calls
+    assert waits.json()["error"]["code"] == "APPROVAL_REQUIRED", waits.text
+
+
+def test_a_plan_is_not_handed_out_after_its_time() -> None:
+    now = [0.0]
+    open_plans = OpenPlans(lambda: now[0])
+    made: list[int] = []
+
+    async def preview() -> Any:
+        made.append(len(made))
+        details = {"plan_ref": f"p{len(made)}"}
+        return OpResult(code="CONFIRMATION_REQUIRED", details=details)
+
+    def ref() -> str:
+        plan = asyncio.run(open_plans.plan_for(("t", "p"), "r", preview))
+        assert plan is not None
+        return str(plan.details["plan_ref"])
+
+    assert [ref(), ref()] == ["p1", "p1"]
+    now[0] = PLAN_TTL_MS / 1000 - 60
+    assert ref() == "p2"
+    open_plans.forget(("t", "p"), "r")
+    assert ref() == "p3"
+
+
+def test_the_answer_with_the_plan_repeats_no_argument() -> None:
+    send, _, _ = _door(WRITES)
+    assert "made-up-value" not in send({"subject": "made-up-value"}).text
