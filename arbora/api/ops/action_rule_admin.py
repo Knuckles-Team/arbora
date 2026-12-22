@@ -29,7 +29,6 @@ from arbora.api.ops import _common
 from arbora.api.ops.approvals import caller_roles
 from arbora.api.ops.engine_calls import (
     PROCESS_READ_SCOPE,
-    PROCESS_SCOPE,
     engine_send_as_process,
     governance_record,
     node_rows,
@@ -39,12 +38,9 @@ from arbora.api.registry import (
     Composite,
     Confirm,
     Effect,
-    Executor,
     Idempotency,
     OpSpec,
     PrincipalRule,
-    SubjectRef,
-    SubjectSource,
     Verb,
 )
 
@@ -153,8 +149,6 @@ def _op(op_id: str, summary: str, handler: str, **kwargs: Any) -> OpSpec:
         examples=(summary.lower(),),
         result=ActionRuleResult,
         binding=Composite(handler=_HANDLER + handler),
-        executor=Executor.SERVICE,
-        subject=SubjectRef(source=SubjectSource.CALLER_TENANT),
         principals=PrincipalRule.HUMAN_UNDELEGATED,
         **kwargs,
     )
@@ -170,7 +164,6 @@ def operations() -> tuple[OpSpec, ...]:
             params=ListParams,
             effect=Effect.READ,
             scopes=frozenset({"approvals:read"}),
-            executor_scopes=frozenset({PROCESS_READ_SCOPE}),
         ),
         _op(
             "policy.action_rules.remove",
@@ -180,7 +173,6 @@ def operations() -> tuple[OpSpec, ...]:
             params=RemoveParams,
             effect=Effect.DESTRUCTIVE,
             scopes=frozenset({"approvals:decide"}),
-            executor_scopes=frozenset({PROCESS_SCOPE}),
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.IDENTITY_CHAIN,
             confirm=Confirm.PLAN,

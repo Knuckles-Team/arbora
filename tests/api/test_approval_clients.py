@@ -205,7 +205,6 @@ NAME_ONLY = "the word has another meaning here"
 #: Operations with such a name or scope that are not a person's own act, and why.
 NOT_ATTENDED = {
     "access.elevation.request": "asks for an elevation; a person approves it",
-    "access.share.grant": OWN_THING,
     "agents.certify": JUDGEMENT,
     "approvals.decide": "the approval check judges the client itself",
     "approvals.digest.send": "sends a list and decides nothing",
