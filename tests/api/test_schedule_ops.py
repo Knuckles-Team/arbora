@@ -97,7 +97,7 @@ async def test_create_requires_loops_control_key_and_forwards_owner(
     context = _context(client, monkeypatch)
     params = schedules.ScheduleWriteParams(
         name="nightly",
-        task_kind="agent_run",
+        task_kind="association.refresh",
         spec={"cron": {"minute": "0", "hour": "3"}},
         max_tokens=10,
     ).model_dump()
@@ -284,7 +284,7 @@ async def test_role_target_inherits_binding_budget_and_group(
         30,
     )
     plain = schedules.ScheduleWriteParams(
-        name="n", task_kind="agent_run", spec="0 * * * *"
+        name="n", task_kind="association.refresh", spec="0 * * * *"
     ).model_dump()
     client = _LibraryClient(_library_answer())
     await schedules.handle_schedule(
@@ -360,7 +360,7 @@ async def test_a_spec_outside_the_engines_forms_is_refused_by_field_name(
     spec: Any, field: str
 ) -> None:
     params = schedules.ScheduleWriteParams(
-        name="n", task_kind="agent_run", spec=spec
+        name="n", task_kind="association.refresh", spec=spec
     ).model_dump()
     with pytest.raises(OperationRefused) as refused:
         await schedules.handle_schedule(object(), params, OPS["schedules.create"])
@@ -391,7 +391,7 @@ async def test_a_timing_spec_passes_the_whole_pipeline(
     )[0]
     outcome = await invoke(
         op_id,
-        {"name": "n", "task_kind": "agent_run", "spec": spec},
+        {"name": "n", "task_kind": "association.refresh", "spec": spec},
         make_verified_caller("loops:control")(),
         Surface.MCP,
         services=services,
@@ -401,3 +401,18 @@ async def test_a_timing_spec_passes_the_whole_pipeline(
     ((_method, sent, _graph),) = client.sent
     ((_engine_op, body),) = sent["op"].items()
     assert json.loads(json.dumps(body["spec"])) == spec
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.6")
+@pytest.mark.parametrize("op_id", ["schedules.create", "schedules.update"])
+async def test_a_scheduled_agent_run_is_refused_before_the_engine(op_id: str) -> None:
+    params = schedules.ScheduleWriteParams(
+        name="n", task_kind="agent_run", spec={"one_shot": {"at_ms": 5}}
+    ).model_dump()
+    with pytest.raises(OperationRefused) as refused:
+        await schedules.handle_schedule(object(), params, OPS[op_id])
+    assert refused.value.code == "UNAVAILABLE"
+    assert refused.value.details == {
+        "field": "task_kind",
+        "reason": "scheduled agent runs come with the next version",
+    }
