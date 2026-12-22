@@ -429,13 +429,12 @@ def _dependency(kind: str, component_id: str, digest: str) -> dict[str, str]:
 _VOLATILE = frozenset({"actor_scope", "purpose_id", "policy_digest"})
 
 
-def _body_of(value: Any) -> Any:
-    """``value`` without the context of its write, at every depth."""
-    if isinstance(value, Mapping):
-        return {k: _body_of(v) for k, v in value.items() if k not in _VOLATILE}
-    if isinstance(value, list | tuple):
-        return [_body_of(item) for item in value]
-    return value
+def _body_of(value: Mapping[str, Any]) -> dict[str, Any]:
+    """``value`` without the context of its write; the base of a template has its own."""
+    body = {k: v for k, v in value.items() if k not in _VOLATILE}
+    if isinstance(body.get("base"), Mapping):
+        body["base"] = _body_of(body["base"])
+    return body
 
 
 def _same_body(entry: Any, *, draft: Mapping[str, Any]) -> bool:
