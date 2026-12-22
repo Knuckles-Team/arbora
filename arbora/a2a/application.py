@@ -32,6 +32,7 @@ from arbora.api.http.auth import HTTPAuthenticationError
 from arbora.core.a2a_errors import (
     A2ADelegationUnavailable,
     A2AIdempotencyConflict,
+    A2ARunLimitNotEnforced,
     A2ARunLimitReached,
 )
 from arbora.modality.models import ModalityRefused
@@ -449,6 +450,7 @@ _ERROR_CODES: Mapping[type[Exception], tuple[int, int]] = MappingProxyType(
         A2AOperationBridgeUnavailable: (-32011, 501),
         # The A2A code for an operation that this agent does not support.
         OutputReviewUnavailable: (-32004, 501),
+        A2ARunLimitNotEnforced: (-32004, 501),
         A2ATransitionHistoryUnavailable: (-32012, 501),
     }
 )
@@ -491,6 +493,13 @@ def _assembly_reason(error: Exception) -> dict[str, Any] | None:
     reason = getattr(error, "reason", None)
     named = isinstance(error, (A2AAssemblyUnavailable, OutputReviewUnavailable))
     return {"reason": reason} if named and reason else None
+
+
+def _refusal_data(error: Exception) -> dict[str, Any] | None:
+    """What a refusal tells its caller beside the message; never caller input."""
+    if isinstance(error, A2ARunLimitNotEnforced):
+        return error.details()
+    return _assembly_reason(error)
 
 
 def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
@@ -568,7 +577,7 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     mapped = _ERROR_CODES.get(type(error))
     if mapped is not None:
         code, status = mapped
-        return _error(request_id, code, str(error), status, _assembly_reason(error))
+        return _error(request_id, code, str(error), status, _refusal_data(error))
     if isinstance(error, A2ARunLimitReached):
         return _run_limited(request_id, error)
     # The text of an error may echo the caller's message, in its own message and in the
@@ -738,6 +747,7 @@ async def _unary_request(
         A2ADelegationUnavailable,
         A2ATerminalEventUnavailable,
         A2AIdempotencyConflict,
+        A2ARunLimitNotEnforced,
         A2ARunLimitReached,
         A2AAssemblyUnavailable,
         A2AOperationBridgeUnavailable,

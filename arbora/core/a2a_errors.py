@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from .run_limit_fields import RUN_LIMIT_NOT_ENFORCED
+
 __all__ = [
     "A2ADelegationUnavailable",
     "A2AIdempotencyConflict",
+    "A2ARunLimitNotEnforced",
     "A2ARunLimitReached",
 ]
 
@@ -45,3 +48,18 @@ class A2ARunLimitReached(RuntimeError):
     def details(self) -> dict[str, int]:
         """What the caller may read: the limit of a day, and the seconds to wait."""
         return {"limit_per_day": self.limit, "retry_after_seconds": self.retry_after_s}
+
+
+class A2ARunLimitNotEnforced(RuntimeError):
+    """The message limits its run in ``field``, and this version would not hold the limit."""
+
+    def __init__(self, field: str) -> None:
+        super().__init__(
+            f"{RUN_LIMIT_NOT_ENFORCED}: this version does not hold a run to {field}, "
+            "so it starts no such run"
+        )
+        self.field = field
+
+    def details(self) -> dict[str, str]:
+        """What the caller may read: the closed code and the known name of the field."""
+        return {"reason": RUN_LIMIT_NOT_ENFORCED, "field": self.field}

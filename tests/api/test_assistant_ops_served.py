@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import assistants
 from tests.api._knowledge_support import NO_OP, caller_context
 
@@ -115,14 +116,18 @@ async def _run_carries_the_profile_reference(monkeypatch: pytest.MonkeyPatch) ->
     import arbora.security.session as session
 
     monkeypatch.setattr(session, "use_session", lambda _session: nullcontext())
-    await agents.handle_agent(
-        context,
-        {
-            "message": {"parts": [], "metadata": {"agent_name": "a"}},
-            "assistant_profile_ref": "profile:p1",
-        },
-        op,
-    )
+    profiled = {
+        "message": {"parts": [], "metadata": {"agent_name": "a"}},
+        "assistant_profile_ref": "profile:p1",
+    }
+    with pytest.raises(OperationRefused) as limited:
+        await agents.handle_agent(context, profiled, op)
+    assert limited.value.code == "RUN_LIMIT_NOT_ENFORCED"
+    assert limited.value.details == {"field": "assistant_profile_ref"}
+    assert calls == []
+    # Behind the refusal lies the admission of a run whose limits are held.
+    monkeypatch.setattr(agents, "_refuse_run_limits", lambda _params: None)
+    await agents.handle_agent(context, profiled, op)
     await agents.handle_agent(context, {"message": {"parts": []}}, op)
     # The reference rides in the message metadata beside the caller's own; a run
     # with none sends the message unchanged.
