@@ -53,8 +53,8 @@ from arbora.fleet.declarations import RESOURCES_URI, parse_declaration
 from arbora.ingest.accepted_contract import (
     ContractWatch,
     accepted_contract_source,
-    note_refused_sync,
     refusal_detail,
+    show_refused_sync,
 )
 from arbora.observer.ci_gate import changed_runs, emit_changes
 
@@ -526,7 +526,7 @@ class ConnectorIngestRunner:
         try:
             contract = await self._contract_for(client, tenant, connector)
         except SourceSyncError as exc:
-            await note_refused_sync(
+            await show_refused_sync(
                 checkpoints, connector, spec.source_id, job_id, exc.reason
             )
             raise

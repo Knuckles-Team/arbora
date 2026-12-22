@@ -145,7 +145,7 @@ Hot-path proof for `ARBORA-OPS-R067`: `tests/api/test_research_web_served.py::te
 |---|---|---|
 | `ARBORA-OPS-R020.6` | Connector sources served through the composed SDK sync runner | The rollup closes when `ARBORA-OPS-R020.6.1` through `ARBORA-OPS-R020.6.7` pass their proving tests. |
 | `ARBORA-OPS-R020.6.1` | Model | `tests/ingest/test_connector_sources.py::test_source_record_shape` validates the record and refuses a malformed source ID. |
-| `ARBORA-OPS-R020.6.2` | Behavior | `tests/ingest/test_connector_sources.py::test_list_sync_status_compose_runner` drives the three operations over a fake gateway and engine. `::test_a_connector_without_an_accepted_pack_is_refused_before_a_read`; `tests/ingest/test_connector_sources_real_engine.py::test_a_connector_without_an_accepted_pack_reads_nothing` (L4). |
+| `ARBORA-OPS-R020.6.2` | Behavior | `tests/ingest/test_connector_sources.py::test_list_sync_status_compose_runner` drives the three operations over a fake gateway and engine. `::test_a_connector_without_an_accepted_pack_is_refused_before_a_read`; `::test_a_damaged_pack_record_is_a_named_refusal_that_ends_the_job`; `tests/ingest/test_connector_sources_real_engine.py::test_a_connector_without_an_accepted_pack_reads_nothing` (L4). |
 | `ARBORA-OPS-R020.6.3` | Wiring | `tests/ingest/test_connector_sources.py::test_served_invocation_binds_ingest_runner` finds the composed runner in the operation runtime bindings. |
 | `ARBORA-OPS-R020.6.4` | Refusal | `tests/ingest/test_connector_sources.py::test_refusals_fail_closed` covers each refusal and the failed WorkItem commit. |
 | `ARBORA-OPS-R020.6.5` | Evidence | `tests/ingest/test_connector_sources.py::test_receipt_binds_work_item` compares the receipt job ID with the committed WorkItem. |

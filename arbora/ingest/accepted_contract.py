@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
+from medulla import EngineResponseError
 from scion_sdk.ingest.errors import ContractNotAcceptedError
 from scion_sdk.ingest.source_sync import (
     ContractSource,
@@ -18,14 +20,22 @@ __all__ = [
     "accepted_contract_source",
     "note_refused_sync",
     "refusal_detail",
+    "show_refused_sync",
 ]
+
+logger = logging.getLogger(__name__)
+
+#: The longest detail that a log line and an answer carry.
+DETAIL_CHARS = 300
 
 #: The SDK's own code for a connector whose pack the engine has not accepted.
 CONTRACT_NOT_ACCEPTED = ContractNotAcceptedError.code
 
 
 def _without_code(message: str) -> str:
-    return message.removeprefix(f"{CONTRACT_NOT_ACCEPTED}: ")
+    """One bounded line: the names in it can come from the source."""
+    line = " ".join(message.removeprefix(f"{CONTRACT_NOT_ACCEPTED}: ").split())
+    return line[:DETAIL_CHARS]
 
 
 def refusal_detail(error: SourceSyncError) -> str | None:
@@ -78,6 +88,32 @@ async def note_refused_sync(
     await checkpoints.store(refused, version)
 
 
+async def show_refused_sync(checkpoints: Any, connector: str, *refused: str) -> None:
+    """``note_refused_sync``, whose own failure never hides the refusal."""
+    try:
+        await note_refused_sync(checkpoints, connector, *refused)
+    except Exception:  # the refusal itself is the answer, and ends the job
+        logger.warning(
+            "source status of %s does not show the refusal", refused[0], exc_info=True
+        )
+
+
+async def _pack_status(client: Any, tenant: str, connector: str) -> Any:
+    from medulla.connector_pack import ConnectorPackClient
+
+    try:
+        return await ConnectorPackClient(client).status(
+            tenant_id=tenant, connector=connector
+        )
+    except EngineResponseError as damaged:
+        if damaged.code != "PACK_RECORD_UNDECODABLE":
+            raise
+        raise SourceSyncError(
+            CONTRACT_NOT_ACCEPTED,
+            f"the stored pack of {connector} is not readable, onboard it again",
+        ) from damaged
+
+
 async def accepted_contract_source(
     client: Any, tenant: str, connector: str
 ) -> ContractSource:
@@ -87,12 +123,7 @@ async def accepted_contract_source(
     evidence of the run. A connector with no accepted pack is refused here, before
     anything is read from its source (ARBORA-OPS-R020.6.2).
     """
-    from medulla.connector_pack import ConnectorPackClient
-
-    status = await ConnectorPackClient(client).status(
-        tenant_id=tenant, connector=connector
-    )
-    head = status.head
+    head = (await _pack_status(client, tenant, connector)).head
     if head is None:
         raise SourceSyncError(
             CONTRACT_NOT_ACCEPTED, f"the engine has no accepted pack of {connector}"
