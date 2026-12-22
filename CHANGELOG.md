@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
+
 ### Changed
 
 - **Action needed: `fleet.call` can no longer hold a standing authorization.** Arbora does not start while `standing_authorizations.json` has a row whose `op` is `fleet.call`; the message is `standing_authorization_invalid` and names the file and the row. Remove that row before the upgrade. If such a row is added while arbora runs, every grant in the file is revoked until the row is removed. Such a grant covered every tool of every connector. An unattended caller that needs a connector tool needs an approved plan for each call.
@@ -9,11 +13,13 @@
   - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
+- The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 
 ### Fixed
 
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
 - When an effect took place but its outcome could not be recorded, the `INDETERMINATE` error says so (`effect_applied`) and tells the caller not to repeat the request.
+- Records that arbora writes as its process identity are sent with the scope the engine asks for.
 
 ## [0.1.12] - 2026-12-10
 
