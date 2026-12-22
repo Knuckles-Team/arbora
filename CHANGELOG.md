@@ -16,6 +16,7 @@
 
 ### Changed
 
+- Each person has their own names for memory files. Two people can use the same name for different documents. A document that was saved before the upgrade stays in the engine but is not listed any more; save it again from its text.
 - After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
 - Approvals that were asked for or given before the upgrade do not count. Ask for them again.
 - An approval step of a process run is an item of the approval inbox. `approvals.list` and `approvals.decide` replace `process.approvals.list`, `process.approval.decide` and the `grant_approval` action of `graph_governance`.
@@ -35,6 +36,7 @@
 
 ### Removed
 
+- **Action needed: arbora writes no memory file to a disk any more.** Memory files were copied to the folder `MEMORY_FILES_ROOT`; the engine keeps every revision, and nothing read the copies. The setting has no effect now. Arbora does not delete the folder; look through it and remove it.
 - A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
 - The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 

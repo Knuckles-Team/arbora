@@ -323,7 +323,7 @@ Decision: the engine ranks and Arbora bounds the space. Rejected: returning rank
 [MEDULLA-DURABLE-KERNEL-R085](https://github.com/Knuckles-Team/medulla/tree/c0b952776129fd509b9f87b411a298593c2591ec/specs/durable-graph-kernel) owns authoritative content, versions, conflicts and sync evidence.
 R085 is a producer definition. Its merge does not establish runtime availability.
 R084.3, R084.4 and R084.6 remain concurrency prerequisites, not a file-sync contract.
-Arbora owns hosted file projection, authenticated serving and materialization acknowledgments.
+Arbora owns authenticated serving and the name that ties a document to its owner. It writes no copy to a disk.
 AU remains an Medulla-driven harness. WebUI displays returned state and submits edits.
 
 Current `arbora/api/ops/memory.py` defines tenant-scoped generic `memory.read` and `memory.write` through `MemoryStore`.
@@ -368,41 +368,26 @@ Caller-visible logs, status views and error details must not recover withheld me
 An authorized stale save may return conflict_retained only after EG durably retains both versions under R085.3 and R085.7.
 That outcome is not an authorization refusal and must not become a generic error that loses its content references.
 Arbora must preserve accepted and submitted contents, digests and provenance in authorized hosted conflict artifacts.
-The accepted head remains unchanged. Storage failure must not claim conflict retention or successful materialization.
+The accepted head remains unchanged. Storage failure must not claim conflict retention.
 Only an authorized exact-head resolve may change that head.
 EG controls retention and named holders; hosted artifact deletion must not release engine history independently.
 
-#### Hosted files and observation-generation acknowledgments
+#### Names and ownership
 
-A new host adapter must project snapshots under a configured hosted-memory root.
-The root and capability wiring attach beside `build_operation_runtime` at `arbora/api/invoke/bootstrap.py:167`.
-Use validated logical paths below that root; reject absolute paths, traversal, duplicate paths and symlink escapes.
-Host paths are private implementation details, never engine paths or caller-controlled authority.
-Write through an atomic replacement that preserves unobserved local edits; do not overwrite concurrent edits silently.
-The host must durably submit an observed edit through EG observe_file before replacing its contents.
-Unobserved or pending edits must block replacement until the engine admits their treatment.
-A failed observation or retention request must preserve the local file and withhold acknowledgment.
-
-The materializer reads the authorized snapshot and observation_generation before writing.
-It binds graph incarnation, document ID, accepted revision, digest, observation_generation and materialization attempt in the acknowledgment.
-Only the verified host materializer may invoke acknowledge_materialization through the same engine-backed port and governed authority path.
-Browser save bodies must reject observe_file and acknowledge_materialization actions.
-A client assertion or successful filesystem call alone must never establish in_sync.
-EG atomically checks both the head and generation under R085.6.
-A newer observed edit invalidates an old acknowledgment even if the accepted revision is unchanged.
-Pending edits and unresolved conflicts prevent in_sync; missing evidence yields unavailable.
-Arbora must display EG's in_sync, graph_ahead, file_ahead, conflict or unavailable without a local competing state machine.
-Crash recovery must reread EG evidence and current hosted bytes before retrying materialization or acknowledgment.
+The engine keeps one set of document names per tenant.
+Arbora puts a digest of the verified tenant and principal in front of every name it sends.
+One function makes the name for reads, lists and saves. Answers carry the name the caller gave.
+Arbora writes no copy to a disk: nothing reads one, and the engine keeps every revision.
+A document saved before this rule keeps its old name in the engine and is not listed.
 
 #### R009 authority and R013 idempotency alignment
 
 The generated HTTP route must enter `invoke` at `arbora/api/invoke/pipeline.py:810` before calling the memory port.
 Use its verified tenant, principal, graph incarnation and policy; request bodies must not replace them.
-Recheck access for read, list page, save, conflict artifacts and host acknowledgment.
+Recheck access for read, list page, save and conflict artifacts.
 Use R013 authentication, cookie CSRF checks and idempotency handling without a private bypass route.
 Bind mutation identity to the exact action, graph incarnation, document, precondition, bytes and digest.
-Bind acknowledgment identity to observation generation and materialization attempt as well.
-Same-identity, same-body replay must preserve the original receipt without repeating mutation or file effects.
+Same-identity, same-body replay must preserve the original receipt without repeating the mutation.
 Same identity with another body must refuse. Replay after revocation must not reveal a cached authorized result.
 Arbora journal integration must preserve EG's durable idempotency identity rather than minting another identity on retry.
 Existing R009/R013 delivery evidence does not prove these new memory-specific requirements.
@@ -417,7 +402,7 @@ This Arbora change does not edit or deliver WebUI requirements.
 | OVERSTORY-APPS-R031.2 | R024.4.1–.3 and .6 | `listMemoryFiles` uses memory.files.list; `saveMemoryFile` uses memory.files.save; exact content uses memory.files.read |
 | OVERSTORY-APPS-R031.3 | R024.4.2 and .6 | The real Files tab uses registered generated contracts through WebUI's `invoke` in `src/lib/arbora-api/invoke.ts` |
 | OVERSTORY-APPS-R031.4 | R024.4.3 and .5 | Display both versions only for authorized conflict_retained; refused contains no versions or head |
-| OVERSTORY-APPS-R031.7 | R024.4.4–.6 | Prove two-client conflict, restart readback and generation-bound acknowledgment through real served components |
+| OVERSTORY-APPS-R031.7 | R024.4.4–.6 | Prove two-client conflict, and restart readback through real served components |
 
 Producer order is R085 implementation and generated contracts, Arbora port and serving, host materializer, then WebUI consumption.
 Missing producer implementation must remain unavailable. Definitions and planned tests must never count as served receipts.

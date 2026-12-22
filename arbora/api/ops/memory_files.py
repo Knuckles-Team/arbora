@@ -9,32 +9,29 @@ the served result. Arbora never merges and never keeps a copy.
 from __future__ import annotations
 
 import hashlib
-import logging
-import os
-import time
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, model_validator
 
 from arbora.api.ops._common import Params
-from arbora.core.settings import RuntimeConfig
 
 _DIGEST = r"^[0-9a-f]{64}$"
+#: The engine takes names of 256 bytes; the owner's part needs 39 of them.
+_NAME_BYTES = 217
 
 
 class MemoryFilesRead(Params):
     """Read the head of one document, or one retained revision."""
 
-    doc_id: str = Field(min_length=1, max_length=512)
+    doc_id: str = Field(min_length=1, max_length=_NAME_BYTES)
     revision: int | None = Field(default=None, ge=0)
 
 
 class MemoryFilesList(Params):
     """List document heads under a prefix, in document order."""
 
-    prefix: str = Field(default="", max_length=512)
+    prefix: str = Field(default="", max_length=_NAME_BYTES)
     cursor: str | None = Field(default=None, max_length=1024)
     limit: int = Field(default=50, ge=1, le=200)
 
@@ -56,7 +53,7 @@ class MemoryFilesSave(Params):
     )
 
     action: Literal["submit", "resolve"] = "submit"
-    doc_id: str = Field(min_length=1, max_length=512)
+    doc_id: str = Field(min_length=1, max_length=_NAME_BYTES)
     content: str | None = None
     content_digest: str | None = Field(default=None, pattern=_DIGEST)
     expected_revision: int | None = Field(default=None, ge=0)
@@ -94,8 +91,10 @@ def digest_matches(content: str, digest: str) -> bool:
     return hashlib.sha256(content.encode()).hexdigest() == digest
 
 
-def sync_request(params: Mapping[str, Any], request_id: str) -> dict[str, Any]:
-    """The engine ``SyncRequest`` for one save, fields forwarded unchanged."""
+def sync_request(
+    params: Mapping[str, Any], request_id: str, document: str
+) -> dict[str, Any]:
+    """The engine ``SyncRequest`` for one save of the engine's ``document``."""
     if params["action"] == "submit":
         action: dict[str, Any] = {
             "action": "submit",
@@ -118,7 +117,7 @@ def sync_request(params: Mapping[str, Any], request_id: str) -> dict[str, Any]:
     return {
         "request": {
             "action": action,
-            "doc_id": params["doc_id"],
+            "doc_id": document,
             "request_id": request_id,
         }
     }
@@ -136,83 +135,33 @@ def sync_outcome(outcome: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in outcome.items() if key != "code"}
 
 
-_logger = logging.getLogger(__name__)
+def own_prefix(context: Any) -> str:
+    """Where the caller's own documents live in the engine (ARBORA-OPS-R024.4.4).
 
-
-class MemoryMaterializer:
-    """Writes accepted heads to the hosted directory, then reports them.
-
-    ARBORA-OPS-R024.4.4. The directory is ``MEMORY_FILES_ROOT``. Unset, the
-    materializer refuses before any engine call. A failed file write sends no
-    acknowledgment. The observation generation only grows, so the engine
-    ignores a late acknowledgment for an older generation.
+    The engine keeps one set of document names per tenant. The verified tenant
+    and principal are part of every name, as a digest, so two people never meet
+    at one name and no request can reach another one's.
     """
+    owner = f"{context.caller.tenant}\x00{context.caller.principal}"
+    return f"files/{hashlib.sha256(owner.encode()).hexdigest()[:32]}/"
 
-    def __init__(
-        self, config: RuntimeConfig, root: str | os.PathLike[str] | None = None
-    ) -> None:
-        self._config = config
-        self._root = root
-        self._generation = 0
 
-    def root(self) -> Path:
-        """The configured directory, or a fail-closed refusal."""
-        from arbora.api.invoke.pipeline import OperationRefused
+def own_document(context: Any, doc_id: str) -> str:
+    """The engine's name of one of the caller's documents."""
+    from arbora.api.invoke.pipeline import OperationRefused
 
-        configured = self._root or self._config.memory_files_root
-        if not configured:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "memory files root is not configured"}
-            )
-        return Path(configured)
+    parts = doc_id.split("/")
+    if "\x00" in doc_id or any(part in ("", ".", "..") for part in parts):
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "doc_id"})
+    return own_prefix(context) + doc_id
 
-    def next_generation(self) -> int:
-        self._generation = max(self._generation + 1, int(time.time() * 1000))
-        return self._generation
 
-    def path_for(self, doc_id: str) -> Path:
-        """The file of one document; a path outside the root is refused."""
-        from arbora.api.invoke.pipeline import OperationRefused
+def shown(context: Any, head: Mapping[str, Any]) -> dict[str, Any]:
+    """One head under the name the caller gave the document."""
+    name = str(head["doc_id"]).removeprefix(own_prefix(context))
+    return {**head, "doc_id": name}
 
-        root = self.root().resolve()
-        parts = doc_id.split("/")
-        if (
-            doc_id.startswith("/")
-            or "\x00" in doc_id
-            or any(part in ("", ".", "..") for part in parts)
-        ):
-            raise OperationRefused("INVALID_ARGUMENT", {"field": "doc_id"})
-        target = root.joinpath(*parts)
-        if not target.resolve().is_relative_to(root):
-            raise OperationRefused("INVALID_ARGUMENT", {"field": "doc_id"})
-        return target
 
-    def write(self, doc_id: str, content: str) -> bool:
-        """Write the projection atomically; ``False`` when the write fails."""
-        try:
-            target = self.path_for(doc_id)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.parent.resolve().is_relative_to(self.root().resolve()):
-                return False
-            scratch = target.with_name(f".{target.name}.{os.getpid()}.part")
-            scratch.write_text(content, encoding="utf-8")
-            os.replace(scratch, target)
-        except OSError:
-            _logger.warning("memory file projection failed for one document")
-            return False
-        return True
-
-    def acknowledgment(self, doc_id: str, head: Mapping[str, Any], key: str) -> dict:
-        """The engine ``acknowledge`` request for one materialized head."""
-        return {
-            "request": {
-                "action": {
-                    "action": "acknowledge",
-                    "revision": head["revision"],
-                    "content_digest": head["content_digest"],
-                    "observation_generation": self.next_generation(),
-                },
-                "doc_id": doc_id,
-                "request_id": f"{key}:ack",
-            }
-        }
+def shown_page(context: Any, page: Mapping[str, Any]) -> dict[str, Any]:
+    """One page of heads under the names the caller gave."""
+    return {**page, "heads": [shown(context, head) for head in page["heads"]]}

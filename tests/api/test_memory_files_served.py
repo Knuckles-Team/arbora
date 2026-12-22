@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from arbora.api.ops.memory_files import MemoryFilesSave, digest_matches, sync_outcome
+from arbora.api.ops.memory_files import (
+    MemoryFilesSave,
+    digest_matches,
+    own_document,
+    own_prefix,
+    sync_outcome,
+)
 from arbora.observability.state import SubsystemWindows
 from tests import test_served_operation_api as served_api
 from tests.test_served_operation_api import (  # noqa: F401
@@ -32,7 +38,6 @@ class _Snapshots:
         self.docs: dict[str, list[dict[str, Any]]] = {}
         self.retained: dict[str, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, Any, Any]] = []
-        self.acks: list[tuple[str, Any, Any]] = []
 
     def head(self, doc: str, text: str, revision: int, parent: int | None) -> dict:
         return {
@@ -51,7 +56,7 @@ class _Snapshots:
 
     def read(self, params: Any) -> Any:
         doc = params["doc_id"]
-        if doc.startswith("denied/") or doc not in self.docs:
+        if "/denied/" in doc or doc not in self.docs:
             raise PermissionError("MEMSYNC_NOT_AVAILABLE")
         revisions = self.docs[doc]
         wanted = params.get("revision")
@@ -69,7 +74,7 @@ class _Snapshots:
     def sync(self, params: Any) -> Any:
         request = params["request"]
         doc, action = request["doc_id"], request["action"]
-        if doc.startswith("denied/"):
+        if "/denied/" in doc:
             return {"outcome": "refused", "code": "MEMSYNC_NOT_AVAILABLE"}
         rows = self.docs.setdefault(doc, [])
         if action["action"] == "submit":
@@ -89,9 +94,6 @@ class _Snapshots:
             head = self.head(doc, text, len(rows) + 1, head_rev)
             rows.append({"text": text, "head": head})
             return {"outcome": "accepted", "head": head}
-        if action["action"] == "acknowledge":
-            self.acks.append((doc, action, request["request_id"]))
-            return {"outcome": "acknowledged", "state": "in_sync"}
         candidate = self.retained[doc].pop()
         if action["resolution"]["resolution"] == "take_candidate":
             head = self.head(doc, candidate["text"], len(rows) + 1, len(rows))
@@ -103,9 +105,7 @@ class _Snapshots:
 def files(
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
-    tmp_path: Path,
 ) -> Any:
-
     composed: list[Any] = []
     compose = served_api.compose_served_invocation
 
@@ -115,7 +115,6 @@ def files(
 
     monkeypatch.setattr(served_api, "compose_served_invocation", capture)
 
-    monkeypatch.setenv("MEMORY_FILES_ROOT", str(str(tmp_path / "root")))
     monkeypatch.setattr(
         served_api, "SCOPES", (*served_api.SCOPES, "memory:read", "memory:write")
     )
@@ -176,8 +175,10 @@ def test_complete_served_memory_file_journey(files: Any) -> None:
     listed = _value(_call(app, "memory.files.list", {"prefix": "notes/"}))
     assert [h["doc_id"] for h in listed["heads"]] == ["notes/a"]
     assert listed["next_cursor"] is None
+    assert {read["head"]["doc_id"], stale["head"]["doc_id"]} == {"notes/a"}
+    assert resolved["head"]["doc_id"] == "notes/a"
     saves = [c for c in snapshots.calls if c[0] == "SyncMemorySnapshot"]
-    assert [c[2] for c in saves if not c[2].endswith(":ack")] == ["k1", "k2", "k3"]
+    assert [c[2] for c in saves] == ["k1", "k2", "k3"]
 
 
 def _save_resolution(app: Any, doc: str, candidate: int, key: str) -> Any:
@@ -211,65 +212,73 @@ def test_a_denied_save_is_redacted_and_carries_no_head(files: Any) -> None:
     assert denied == {"outcome": "refused"}
 
 
+def _as(tenant: str, principal: str) -> Any:
+    return SimpleNamespace(caller=SimpleNamespace(tenant=tenant, principal=principal))
+
+
+# spec: ARBORA-OPS-R024.4.4
 @pytest.mark.spec("ARBORA-OPS-R024.4.4")
-def test_materialization_writes_the_file_then_acknowledges_with_a_growing_generation(
-    files: Any, tmp_path: Path
+def test_two_people_never_meet_at_one_document_name() -> None:
+    names = {
+        own_document(_as(tenant, person), "notes/x")
+        for tenant, person in (
+            ("acme", "usr:1"),
+            ("acme", "usr:2"),
+            ("other", "usr:1"),
+            ("acm", "eusr:1"),
+        )
+    }
+    assert len(names) == 4
+    assert own_prefix(_as("acme", "usr:1")) == own_prefix(_as("acme", "usr:1"))
+
+
+# spec: ARBORA-OPS-R024.4.4
+@pytest.mark.spec("ARBORA-OPS-R024.4.4")
+def test_every_request_carries_the_name_of_the_caller(files: Any) -> None:
+    app, snapshots, _ = files
+    foreign = own_document(_as("acme", "usr:somebody-else"), "notes/a")
+    snapshots.docs[foreign] = [
+        {"text": "theirs", "head": snapshots.head(foreign, "theirs", 1, None)}
+    ]
+    assert _value(_save(app, "notes/a", "mine", "k1"))["outcome"] == "accepted"
+    read = _value(_call(app, "memory.files.read", {"doc_id": "notes/a"}))
+    assert read["content"] == "mine"
+    listed = _value(_call(app, "memory.files.list", {}))
+    assert [head["doc_id"] for head in listed["heads"]] == ["notes/a"]
+    assert _call(app, "memory.files.read", {"doc_id": foreign}).status_code >= 400
+    assert snapshots.docs[foreign][-1]["text"] == "theirs"
+
+
+# spec: ARBORA-OPS-R024.4.4
+@pytest.mark.spec("ARBORA-OPS-R024.4.4")
+@pytest.mark.parametrize(
+    "doc", ["../escape", "/abs", "a//b", "a/./b", "a/../../b", "a\x00b"]
+)
+def test_a_name_that_leaves_the_own_part_is_refused_before_any_engine_call(
+    files: Any, doc: str
 ) -> None:
     app, snapshots, _ = files
-    first = _value(_save(app, "notes/a", "one", "k1"))
-    assert first["materialized"] is True
-    assert (tmp_path / "root/notes/a").read_text() == "one"
-    (_, ack, request_id) = snapshots.acks[0]
-    assert ack["revision"] == 1
-    assert ack["content_digest"] == _digest("one")
-    assert request_id == "k1:ack"
-    second = _value(_save(app, "notes/a", "two", "k2", expected_revision=1))
-    assert second["head"]["revision"] == 2
-    assert (tmp_path / "root/notes/a").read_text() == "two"
-    assert (
-        snapshots.acks[1][1]["observation_generation"] > ack["observation_generation"]
-    )
-
-
-@pytest.mark.spec("ARBORA-OPS-R024.4.4")
-def test_an_unset_root_refuses_before_any_engine_call(
-    files: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-
-    app, snapshots, _ = files
-    monkeypatch.delenv("MEMORY_FILES_ROOT", raising=False)
-    response = _save(app, "notes/a", "one", "k1")
-    assert response.status_code == 503
+    assert _save(app, doc, "x", "k1").status_code == 400
+    assert _call(app, "memory.files.read", {"doc_id": doc}).status_code == 400
     assert snapshots.calls == []
 
 
+# spec: ARBORA-OPS-R024.4.4
 @pytest.mark.spec("ARBORA-OPS-R024.4.4")
-def test_a_path_outside_the_root_is_refused_before_any_engine_call(files: Any) -> None:
-    app, snapshots, _ = files
-    for doc in ("../escape", "/abs", "a//b", "a/./b"):
-        assert _save(app, doc, "x", f"k-{doc}").status_code == 400
-    assert snapshots.calls == []
-
-
-@pytest.mark.spec("ARBORA-OPS-R024.4.4")
-def test_a_failed_file_write_sends_no_acknowledgment(
-    files: Any, tmp_path: Path
-) -> None:
-    app, snapshots, _ = files
-    root = tmp_path / "root"
+def test_a_save_writes_no_file(files: Any, monkeypatch, tmp_path) -> None:
+    app, _, _ = files
+    root = tmp_path / "memory-files"
     root.mkdir()
-    (root / "notes").write_text("a file where the directory must go")
-    outcome = _value(_save(app, "notes/a", "one", "k1"))
-    assert outcome["outcome"] == "accepted"
-    assert outcome["materialized"] is False
-    assert snapshots.acks == []
+    monkeypatch.setenv("MEMORY_FILES_ROOT", str(root))
+    saved = _value(_save(app, "notes/a", "one", "k1"))
+    assert saved["outcome"] == "accepted"
+    assert "materialized" not in saved
+    assert list(root.iterdir()) == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R024.4.6")
 @pytest.mark.asyncio
-async def test_the_journey_over_mcp(files: Any, tmp_path: Path) -> None:
-    from types import SimpleNamespace
-
+async def test_the_journey_over_mcp(files: Any) -> None:
     from starlette.requests import Request
 
     from arbora.api.invoke import invoke
@@ -305,7 +314,6 @@ async def test_the_journey_over_mcp(files: Any, tmp_path: Path) -> None:
     )
     assert saved["ok"] is True, saved
     assert saved["result"]["value"]["outcome"] == "accepted"
-    assert (tmp_path / "root/notes/m").read_text() == "one"
     read = await dispatch_verb(
         "ask", projection, op="memory.files.read", params={"doc_id": "notes/m"}
     )
@@ -313,5 +321,6 @@ async def test_the_journey_over_mcp(files: Any, tmp_path: Path) -> None:
     listed = await dispatch_verb(
         "ask", projection, op="memory.files.list", params={"prefix": "notes/"}
     )
-    assert [h["doc_id"] for h in listed["result"]["value"]["heads"]] == ["notes/m"]
-    assert snapshots.acks[-1][2] == "m1:ack"
+    (head,) = listed["result"]["value"]["heads"]
+    assert head["doc_id"] == "notes/m"
+    assert [call[0] for call in snapshots.calls].count("SyncMemorySnapshot") == 1

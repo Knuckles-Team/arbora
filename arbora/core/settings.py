@@ -575,11 +575,6 @@ class ArboraConfig(BaseModel):
         alias="CONTENT_SCREEN_MAX_SCAN_BYTES",
         description="Largest open-web result the screen scans; larger content is quarantined (ARBORA-OPS-R042.2).",
     )
-    memory_files_root: str | None = Field(
-        default=None,
-        alias="MEMORY_FILES_ROOT",
-        description="Directory that holds the hosted projection of the versioned memory files. Unset refuses every memory.files.save (ARBORA-OPS-R024.4.4).",
-    )
     kg_policy_version: str | None = Field(
         default=None,
         alias="KG_POLICY_VERSION",
