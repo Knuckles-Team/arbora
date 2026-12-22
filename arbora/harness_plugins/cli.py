@@ -34,7 +34,6 @@ from arbora.harness_plugins import install as inst
 from arbora.harness_plugins.compose import (
     DOOR_URL_PLACEHOLDER,
     HOSTED_FILES,
-    AgentDef,
     SkillMissing,
     compose_bundle,
     installed_skill_roots,
@@ -139,16 +138,6 @@ def _skill_roots(args: argparse.Namespace) -> list[Path] | None:
     env = read_env("ARBORA_PLUGIN_SKILL_ROOTS", "")
     roots += [Path(p) for p in env.split(os.pathsep) if p]
     return roots or None
-
-
-def _agents(config_path: Path) -> list[AgentDef]:
-    if not config_path.is_file():
-        return []
-    raw = json.loads(config_path.read_text(encoding="utf-8")).get("agents") or []
-    return [
-        AgentDef(name=a["name"], description=a["description"], profile_id=a["profile"])
-        for a in raw
-    ]
 
 
 def _door_token(prof: HarnessProfile) -> str | None:
@@ -290,7 +279,6 @@ def build(
             door_url=door_url(layers),
             groups_off=groups_off(layers),
             skills=[*config.skills, *(getattr(args, "skill", None) or [])],
-            agents=_agents(inst.config_path()),
             skill_roots=roots,
             persona=persona,
             persona_skills=persona_skills,
