@@ -424,6 +424,7 @@ def _start_catalog_warmup(
     gateway: Any,
     feature_schema: Any = None,
     after_pass: Any = None,
+    served_url: str = "",
 ) -> Any:
     """Compose the catalog authorities, then onboard the fleet, off boot.
 
@@ -435,6 +436,7 @@ def _start_catalog_warmup(
     """
     from arbora.mcp_server.catalog_composition import compose_catalog_authorities
     from arbora.mcp_server.catalog_warmup import start_catalog_warmup
+    from arbora.mcp_server.local_content import provision_local_content
     from arbora.security.actor_context import use_actor
     from arbora.security.session import use_session
 
@@ -446,6 +448,12 @@ def _start_catalog_warmup(
         # pool clients (the onboarding thread does the same, R041.18).
         with use_actor(session.actor), use_session(session):
             async with temporary_client_scope():
+                await provision_local_content(
+                    engine=engine,
+                    session=session,
+                    action_policies=action_policies,
+                    served_url=served_url,
+                )
                 boot_mark("catalog_compose_started")
                 await compose_catalog_authorities(
                     gateway=gateway,
@@ -817,6 +825,7 @@ def mcp_server(
                 host_context.gateway,
                 getattr(invocation, "decision_feature_schema", None),
                 after_pass=_after_pass(mcp, usecase_prompts, door),
+                served_url=f"http://127.0.0.1:{port}/mcp",
             )
 
             graph_compute = host_context.engine.served().graph_compute
