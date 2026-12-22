@@ -38,7 +38,7 @@ from arbora.fleet.local_skill_catalog import (
     missing_core_pack_names,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
-from arbora.fleet.release_proof import EVIDENCE, read_evidence
+from arbora.fleet.release_proof import EVIDENCE, note_live_effects, read_evidence
 from arbora.security.log_redaction import redact_for_log
 
 logger = logging.getLogger("mcp_multiplexer")
@@ -303,6 +303,7 @@ class FleetProbe:
         cfg = self._load_catalog().get(server_name)
         if cfg is not None and oauth_gated(cfg):
             return info
+        note_live_effects(server_name, info)
         self._probe_cache[server_name] = self._resident(server_name, info)
         return info
 

@@ -213,20 +213,15 @@ def tool_needs_approval(registration: ServerRegistration, tool: str) -> bool:
 def call_needs_approval(server: str, tool: str) -> bool:
     """:func:`tool_needs_approval` for the server's current registration.
 
-    Every tool of a connector whose release is not proven yet needs one too.
+    A tool of a connector whose release is not proven yet needs one when it is
+    destructive, admin or undeclared.
     """
+    from arbora.fleet.release_proof import asks_until_proven
+
     registration = policy_for(server).registration
     if registration is None or registration.kind != "external":
-        return _awaits_proof(server)
+        return asks_until_proven(server, tool)
     return tool_needs_approval(registration, tool)
-
-
-def _awaits_proof(server: str) -> bool:
-    """Whether a configured connector still has to prove its release (R101.27)."""
-    from arbora.fleet.configured_fleet import is_configured
-    from arbora.fleet.release_proof import proven_evidence
-
-    return is_configured(server) and not proven_evidence(server)
 
 
 def mark_description(server: str, description: str) -> str:

@@ -23,6 +23,7 @@ from arbora.fleet.multiplexer_guards import (
 )
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
+from arbora.fleet.release_proof import release_fields
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -559,6 +560,7 @@ class MultiplexerOps(PinOperations):
             if error is not None:
                 row["probe_error"] = error
             row.update(class_row(name, self._probe_for(name)))
+            row.update(release_fields(name))
             terms = query.lower().split()
             if terms and not any(
                 t in f"{name} {row['description']}".lower() for t in terms
@@ -798,9 +800,11 @@ class MultiplexerOps(PinOperations):
             snapshot["suspended"] = await self._suspended_pins(caller, key)
         snapshot["coverage"] = await self._coverage_block()
         # The registry imports the multiplexer catalog, so the import is local.
+        from arbora.fleet.release_proof import release_proofs
         from arbora.fleet.server_registry import registry_faults
 
         snapshot["registry_faults"] = registry_faults()
+        snapshot["release_proofs"] = release_proofs()
         return snapshot
 
     #: ``async (caller, query, role, context_budget_tokens) -> ordered item ids``: the

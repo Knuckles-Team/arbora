@@ -664,9 +664,9 @@ Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classe
 
 ### Two classes of MCP server
 
-The class of a server comes from the engine registry before any connection opens. A connector keeps the release gate unchanged. An external server is an operator-admitted registration with the credential it declared and no other.
+The class of a server comes from the fleet file and the engine registry before any connection opens. A connector proves its release after it is served, and until then it carries a mark; a release that does not fit takes it out (`release_proof.py`). An external server is an operator-admitted registration with the credential it declared and no other.
 
-- **Registry.** `ServerRegistry` (`arbora/fleet/server_registry.py`) holds one generic engine node per server and an event node per change. The config file only seeds it.
+- **Registry.** `ServerRegistry` (`arbora/fleet/server_registry.py`) holds one generic engine node per server and an event node per change. The fleet file is the authority for the servers it names: `ConfiguredView` (`arbora/fleet/configured_fleet.py`) holds them in memory, and a record of the engine can switch one off.
 - **Class policy.** `policy_for` (`arbora/fleet/server_class.py`) is the one decision point. Transport, credential choice and gate choice all read it.
 - **Admission.** `ServerAdmin` (`arbora/fleet/server_admin.py`) backs the six `fleet.server.*` operations. The handler reaches it through the `server_admin` service, so `api/ops` imports no fleet module.
 - **Approval per call.** An external write tool not in the unattended list needs a plan approval for each call. `tool_needs_approval` decides. The gateway raises the confirm to a plan, and each direct path refuses without an approval reference.

@@ -11,11 +11,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import statistics
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ import httpx
 import pytest
 
 from tests import test_real_boot as real_boot
+from tests._engine_watch import EngineWatch, peak_memory_gb
 from tests.test_real_boot import (  # noqa: F401
     _booted_stack,
     pytestmark,
@@ -47,6 +48,18 @@ def _module(name: str) -> str:
     return f"{name}-mcp".replace("-", "_")
 
 
+async def _create_tenant_graph(setup: dict[str, Any]) -> None:
+    """The releases are recorded in it before arbora makes it at its own start."""
+    from medulla import MedullaClient
+
+    connection = real_boot._process_connection(setup["socket_path"], setup["secret"])
+    client = await MedullaClient.connect(**connection)
+    try:
+        await client.tenants.create(real_boot.TENANT_GRAPH)
+    finally:
+        await client.close()
+
+
 class _Fleet:
     """The connectors, already running when arbora starts, as in a deployment."""
 
@@ -57,6 +70,7 @@ class _Fleet:
         self.dead: list[str] = []
         self.unproven = ""
         self.site = Path()
+        self.watch: EngineWatch | None = None
 
     def before_serve(self, setup: dict[str, Any]) -> None:
         ports = real_boot._free_ports(HEALTHY + SLOW + DEAD + UNPROVEN)
@@ -76,6 +90,10 @@ class _Fleet:
         for name in (*self.healthy, *self.slow, self.unproven):
             self._wait_for(int(served[name].split(":")[0]), name)
         self._write(setup["config_dir"] / "mcp_config.json", names)
+        self.watch = EngineWatch(
+            real_boot._process_connection(setup["socket_path"], setup["secret"])
+        )
+        self.watch.start()
 
     def _wait_for(self, port: int, name: str) -> None:
         real_boot._wait(lambda: real_boot._listening(port), timeout=120, what=name)
@@ -112,6 +130,7 @@ class _Fleet:
         wheels = real_boot._build_fixture_wheels(root, fixtures)
         real_boot._install_fixture_wheels(wheels, self.site)
         socket_path = Path(setup["socket_path"])
+        asyncio.run(_create_tenant_graph(setup))
         real_boot._record_from_index(socket_path, setup["secret"], wheels)
 
     def _start(self, delay_s: float, connectors: list[str], *program: str) -> None:
@@ -200,13 +219,105 @@ def _started_s(stack: dict[str, Any]) -> float:
     return time.time() - stack["arbora_started_at"]()
 
 
-def _report_proofs(stack: dict[str, Any]) -> None:
-    """Print how long the proofs of the releases took, as arbora logged them."""
-    found = re.findall(r"release proven in ([0-9.]+) s", stack["logs"]())
-    took = sorted(float(text) for text in found)
-    assert took, "no release was proven"
-    middle, last = statistics.median(took) * 1000, took[-1] * 1000
-    print(f"PHASE proof: {len(took)}, median {middle:.0f} ms, longest {last:.0f} ms")
+def _proofs(stack: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """What arbora's status says about the release of each connector."""
+    answer = real_boot._post_op(stack, "fleet.status", {}, CALL_S)
+    return _find(answer, "release_proofs") or {}
+
+
+async def _all_proven(
+    stack: dict[str, Any], names: list[str], limit_s: float
+) -> dict[str, dict[str, Any]]:
+    """Wait until these releases are proven, and return the last status."""
+    deadline = time.monotonic() + limit_s
+    found = await asyncio.to_thread(_proofs, stack)
+    while _unproven(found, names) and time.monotonic() < deadline:
+        await asyncio.sleep(1)
+        found = await asyncio.to_thread(_proofs, stack)
+    return found
+
+
+def _unproven(found: dict[str, dict[str, Any]], names: list[str]) -> dict[str, Any]:
+    """Each of these connectors without a proof, and why."""
+    rows = {name: found.get(name, {}) for name in names}
+    return {n: r.get("reason") for n, r in rows.items() if r.get("state") != "proven"}
+
+
+def _print_proofs(found: dict[str, dict[str, Any]], names: list[str]) -> None:
+    left = _unproven(found, names)
+    rows = [found[name] for name in names if name not in left]
+    took = sorted(row["took_ms"] for row in rows) or [0]
+    last_s = max((row["after_s"] for row in rows), default=0.0)
+    print(
+        f"PHASE proof of {len(names)} from {names[0]}: {len(rows)} proven, the last "
+        f"{last_s:.1f} s after the process start, median {statistics.median(took):.0f} "
+        f"ms, longest {took[-1]} ms, not proven {left}"
+    )
+
+
+async def _report_proofs(stack: dict[str, Any], fleet: _Fleet, limit_s: float) -> None:
+    """Print when the last release was proven, how long one took and what stays open."""
+    found = await _all_proven(stack, [*fleet.healthy, *fleet.slow], limit_s)
+    for group in (fleet.healthy, fleet.slow, [*fleet.dead, fleet.unproven]):
+        _print_proofs(found, group)
+    assert not _unproven(found, fleet.healthy)
+
+
+def _imports(stack: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The import state of each connector, as arbora reports it."""
+    answer = real_boot._post_op(stack, "fleet.status", {}, CALL_S)
+    surfaces = (_find(answer, "fleet_onboarding") or {}).get("surfaces", {})
+    return {name: entry.get("onboarding", {}) for name, entry in surfaces.items()}
+
+
+def _find(value: Any, key: str) -> Any:
+    """The first value under ``key`` anywhere in the answer."""
+    if not isinstance(value, dict):
+        return None
+    if key in value:
+        return value[key]
+    inner = (_find(item, key) for item in value.values())
+    return next((item for item in inner if item is not None), None)
+
+
+async def _imports_ended(
+    stack: dict[str, Any], names: list[str], limit_s: float
+) -> dict[str, dict[str, Any]]:
+    """Wait until no import of these connectors is waiting or running."""
+    open_states = {"debouncing", "running"}
+    deadline = time.monotonic() + limit_s
+    found: dict[str, dict[str, Any]] = {}
+    while time.monotonic() < deadline:
+        found = await asyncio.to_thread(_imports, stack)
+        states = [found.get(name, {}).get("state", "running") for name in names]
+        if not open_states & set(states):
+            break
+        await asyncio.sleep(1)
+    return found
+
+
+async def _report_imports(stack: dict[str, Any], fleet: _Fleet) -> None:
+    """Print when the packs were imported, which failed, and how the engine did."""
+    names = [*fleet.healthy, *fleet.slow]
+    found = await _imports_ended(stack, names, 900.0)
+    ended_s = _started_s(stack)
+    bad = {
+        name: {key: found[name].get(key) for key in ("state", "attempts", "error")}
+        for name in names
+        if found.get(name, {}).get("attempts") or found.get(name, {}).get("error")
+    }
+    states = Counter(found.get(name, {}).get("state", "unknown") for name in names)
+    print(
+        f"PHASE imports: ended after {ended_s:.1f} s, {dict(states)}, not clean {bad}"
+    )
+    assert fleet.watch is not None
+    took = fleet.watch.finish()
+    peak = peak_memory_gb(stack["socket_path"])
+    print(
+        f"PHASE engine: {len(took)} reads ({fleet.watch.refused} refused), median "
+        f"{statistics.median(took) * 1000:.0f} ms, longest {took[-1]:.2f} s, "
+        f"peak memory {peak:.2f} GB"
+    )
 
 
 async def _healthy_fleet(
@@ -237,9 +348,9 @@ async def test_the_fleet_is_callable_within_seconds_of_every_start(
     print(f"PHASE slow: {len(fleet.slow)} callable after {_started_s(stack):.1f} s")
     assert not late, late
     assert all((await _all_answer(stack, fleet.dead, 1.0)).values())
-    asks = _call(stack, fleet.unproven)
-    assert "CONFIRMATION_REQUIRED" in asks, asks
-    _report_proofs(stack)
+    assert not _call(stack, fleet.unproven)  # the missing proof is only a mark
+    await _report_proofs(stack, fleet, 120.0)
+    await _report_imports(stack, fleet)
 
     await asyncio.to_thread(stack["restart_arbora"])
     _, warm_s = await _healthy_fleet(stack, fleet, "warm")

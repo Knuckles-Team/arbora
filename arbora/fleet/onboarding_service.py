@@ -661,11 +661,12 @@ def bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> bool
 
     Returns whether the records were read.
     """
+    from arbora.fleet.release_proof import fleet_faults
     from arbora.observability.gateway_metrics import publish_fleet_faults
 
     mounted, before = _registered(), getattr(registry_view(), "recorded", False)
     registry = bind_server_registry(engine, session, multiplexer)
-    publish_fleet_faults(registry_faults())
+    publish_fleet_faults(fleet_faults())
     if registry is not None:
         # The first read switches the whole fleet on; one step serves all of it.
         follow = {

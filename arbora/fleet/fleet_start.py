@@ -12,6 +12,7 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 from arbora.access.shipped_publications import bind_configured_servers
@@ -20,7 +21,7 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
-from arbora.fleet.server_registry import install_registry_view
+from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
 from arbora.security.error_surface import carry_errors
 
@@ -208,6 +209,13 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     return view
 
 
+def _bind_leave(leave: Callable[[str], Awaitable[Any]]) -> None:
+    """How a connector whose proof failed leaves the running catalog."""
+    view = registry_view()
+    if isinstance(view, ConfiguredView):
+        view.leave = leave
+
+
 def start_configured_fleet(
     multiplexer: Any, engine: Any, session: Any, *, action_policies: Any
 ) -> FleetStart:
@@ -231,6 +239,7 @@ def start_configured_fleet(
         release_recorder=ReleaseRecorder(),
     )
     install_release_gate(onboarding.release_gate)
+    _bind_leave(partial(multiplexer.apply_registration, config=None))
 
     def read_records() -> bool:
         with use_actor(session.actor), use_session(session):
@@ -247,27 +256,38 @@ def start_configured_fleet(
 
 async def settle_server(multiplexer: Any, name: str) -> bool:
     """Prove the release of a served connector, or record an outside server's texts."""
-    from scion_sdk.runner.errors import ReleaseVerificationError
-
     from arbora.fleet.release_gate import installed_gate
-    from arbora.fleet.release_proof import EVIDENCE, prove
-    from arbora.fleet.server_admin import server_admin
+    from arbora.fleet.release_proof import EVIDENCE, note_check
     from arbora.fleet.server_class import policy_for
 
     if not policy_for(name).sends_arbora_credentials:
-        admin = server_admin()
-        if admin is not None:
-            await asyncio.to_thread(admin.remember_first_sight)
-        return admin is not None
+        return await _record_first_sight()
     gate = installed_gate()
     evidence = str(multiplexer._probe_cache.get(name, {}).get(EVIDENCE) or "")
     if gate is None or not evidence:
+        note_check(name, 0.0, "RELEASE_GATE_MISSING" if evidence else "NO_EVIDENCE")
         return not evidence
-    began = time.monotonic()
+    return await _prove_release(gate, name, evidence)
+
+
+async def _record_first_sight() -> bool:
+    from arbora.fleet.server_admin import server_admin
+
+    admin = server_admin()
+    if admin is not None:
+        await asyncio.to_thread(admin.remember_first_sight)
+    return admin is not None
+
+
+async def _prove_release(gate: Any, name: str, evidence: str) -> bool:
+    """Prove one release; ``False`` when a later try can still succeed."""
+    from scion_sdk.runner.errors import ReleaseVerificationError
+
+    from arbora.fleet.release_proof import failed_proof, prove
+
     try:
         await prove(gate, name, evidence)
     except ReleaseVerificationError as refusal:
-        logger.warning("%s is served without a proven release: %s", name, refusal.code)
-        return False
-    logger.info("%s: release proven in %.3f s", name, time.monotonic() - began)
+        logger.warning("the release of %s is not proven: %s", name, refusal.code)
+        return bool(failed_proof(name))
     return True

@@ -12,12 +12,14 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
 from arbora.fleet.mcp_catalog import parse_mcp_servers
+from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
     REGISTRATION_LABEL,
@@ -147,6 +149,18 @@ class ConfiguredView(ServerRegistryView):
         self._proofs: dict[str, tuple[tuple[Any, ...], str]] = {}
         #: Changes with every proof, so that a kept catalog is known to be old.
         self.proof_mark: object = object()
+        #: What the status says about the last check of each connector's release.
+        self.proof_notes: dict[str, dict[str, Any]] = {}
+        #: Connectors whose proof failed, with their address and the reason.
+        self._failed: dict[str, tuple[tuple[Any, ...], str]] = {}
+        #: Takes a server out of the running catalog; bound by the start of the fleet.
+        self.leave: Callable[[str], Awaitable[Any]] | None = None
+        #: The connectors with a pack in the engine: only a proven release gets there.
+        self.with_pack: frozenset[str] = frozenset()
+        #: The effects each unproven connector declares now, by tool.
+        self.live_effects: dict[str, dict[str, str]] = {}
+        #: The tools of each unproven connector that run without a question.
+        self.unasked: Mapping[str, frozenset[str]] = {}
         #: The definitions an outside server had when this process first saw them.
         self.first_seen: dict[str, dict[str, str]] = {}
         super().replace(_switched_off(self.configured.values()))
@@ -159,7 +173,7 @@ class ConfiguredView(ServerRegistryView):
         """Take the engine's records; an unreadable one switches its server off."""
         merged = self.configured | _by_name(map(self._merged, registrations))
         merged |= _doubtful(merged, unreadable)
-        super().replace(tuple(merged.values()))
+        super().replace(tuple(map(self._without_failed, merged.values())))
         self.recorded = True
 
     def proven_evidence(self, name: str) -> str:
@@ -171,20 +185,57 @@ class ConfiguredView(ServerRegistryView):
 
     def keep_proof(self, registration: ServerRegistration, evidence: str) -> None:
         self._proofs[registration.name] = (registration.endpoint_fields(), evidence)
+        self.live_effects.pop(registration.name, None)
         self.proof_mark = object()
 
     def drop_proof(self, name: str) -> None:
         self._proofs.pop(name, None)
         self.proof_mark = object()
 
+    def take_out(self, registration: ServerRegistration, reason: str) -> None:
+        """Switch a connector off whose proof failed, until a person enables it."""
+        self._failed[registration.name] = (registration.endpoint_fields(), reason)
+        super().put(self._without_failed(registration))
+        self.drop_proof(registration.name)
+
+    def failed(self, name: str) -> str:
+        """Why the proof of this connector failed at its present address, or empty."""
+        found = self.get(name)
+        return self._reason(found) if found is not None else ""
+
+    def _reason(self, item: ServerRegistration) -> str:
+        endpoint, reason = self._failed.get(item.name, ((), ""))
+        return reason if item.endpoint_fields() == endpoint else ""
+
+    def _without_failed(self, item: ServerRegistration) -> ServerRegistration:
+        off = item.desired == "enabled" and bool(self._reason(item))
+        return item.model_copy(update={"desired": "disabled"}) if off else item
+
+    def first_sight(
+        self, name: str, unseen: Mapping[str, str] = MappingProxyType({})
+    ) -> Mapping[str, str]:
+        """What an outside server served first, now or at an earlier start."""
+        return self.first_seen.get(name) or self.recorded_sight(name) or unseen
+
+    def recorded_sight(self, name: str) -> dict[str, str]:
+        """What an earlier start recorded without a person's approval."""
+        found = self.get(name)
+        return {} if found is None or found.approved_by else dict(found.approved)
+
     def note_first_sight(self, name: str, info: Mapping[str, Any]) -> None:
-        """Keep the digests of the first whole answer of an outside server."""
-        found, digests = self.get(name), info.get("definition_digests")
-        whole = not info.get("error") and not info.get("catalog_family_errors")
-        if found is not None and found.kind == "external" and digests and whole:
-            self.first_seen.setdefault(name, dict(digests))
+        """Keep the digests of the first answer of each list of an outside server.
+
+        A list that failed is kept with its first answer. A server that lets one list
+        fail for ever still has its other lists pinned.
+        """
+        found = self.get(name)
+        if found is None or found.kind != "external" or info.get("error"):
+            return
+        known = self.first_sight(name)
+        self.first_seen[name] = {**known, **_first_answers(info, known)}
 
     def put(self, registration: ServerRegistration) -> None:
+        self._failed.pop(registration.name, None)
         super().put(self._merged(registration))
 
     def _merged(self, stored: ServerRegistration) -> ServerRegistration:
@@ -201,6 +252,38 @@ class ConfiguredView(ServerRegistryView):
         return named.model_copy(
             update={"desired": desired, "revision": stored.revision}
         )
+
+
+#: Which list of a server brings each kind of definition; a kind without one always came.
+_LIST_OF = MappingProxyType(
+    {
+        "prompt": "prompts",
+        "resource": "resources",
+        "skill": "resources",
+        "resource_template": "resource_templates",
+    }
+)
+_KINDS = ("tool", *_LIST_OF)
+
+
+def _first_answers(info: Mapping[str, Any], known: Mapping[str, str]) -> dict[str, str]:
+    """The digests of the lists that answered now for the first time.
+
+    The entry ``<kind>:`` says that the list of this kind was seen, also an empty one.
+    """
+    failed = info.get("catalog_family_errors") or {}
+    new = {
+        f"{kind}:"
+        for kind in _KINDS
+        if _LIST_OF.get(kind) not in failed and f"{kind}:" not in known
+    }
+    digests = info.get("definition_digests") or {}
+    taken = {
+        key: digest
+        for key, digest in digests.items()
+        if f"{key.partition(':')[0]}:" in new or (key == INSTRUCTIONS_KEY and not known)
+    }
+    return dict.fromkeys(new, "seen") | taken
 
 
 def _doubtful(
@@ -222,6 +305,12 @@ def _admitted_outside(stored: ServerRegistration, named: ServerRegistration) -> 
     return kinds == {"external"} and stored.endpoint_fields() == named.endpoint_fields()
 
 
+def _takes_first_sight(current: ServerRegistration, digests: Mapping[str, str]) -> bool:
+    """Whether the record of an outside server still lacks what was seen first."""
+    open_record = current.kind == "external" and not current.approved_by
+    return open_record and dict(current.approved) != dict(digests)
+
+
 def _by_name(
     registrations: Iterable[ServerRegistration],
 ) -> dict[str, ServerRegistration]:
@@ -236,6 +325,15 @@ def _switched_off(
     )
 
 
+def _names_of(row: Mapping[str, Any]) -> list[str]:
+    """Every name that an unreadable record gives; without one the whole read failed."""
+    key = str(row.get("id") or "").removeprefix(_node_id(""))
+    names = [name for name in (key, row.get("name")) if name]
+    if not names:
+        raise ValueError("a server record without a name is unreadable")
+    return [str(name) for name in names]
+
+
 class ConfiguredRegistry(ServerRegistry):
     """The registry of record; a configured server gets a record with its first change."""
 
@@ -244,7 +342,8 @@ class ConfiguredRegistry(ServerRegistry):
     def load(self) -> tuple[ServerRegistration, ...]:
         """Read every record with one query and refresh the view."""
         rows = self._engine.query_cypher(
-            f"MATCH (n:{REGISTRATION_LABEL}) RETURN n.name AS name, n.body_json AS body"
+            f"MATCH (n:{REGISTRATION_LABEL}) "
+            "RETURN n.id AS id, n.name AS name, n.body_json AS body"
         )
         found: list[ServerRegistration] = []
         unreadable: list[str] = []
@@ -252,7 +351,7 @@ class ConfiguredRegistry(ServerRegistry):
             try:
                 found.append(_decode(row["body"]))
             except (KeyError, TypeError, ValueError):
-                unreadable.append(str(row.get("name")))
+                unreadable.extend(_names_of(row))
         if unreadable:
             logger.error(
                 "switched off, their records are unreadable: %s", ", ".join(unreadable)
@@ -283,7 +382,7 @@ class ConfiguredRegistry(ServerRegistry):
         """
         for name, digests in dict(self._view.first_seen).items():
             current = self._view.get(name)
-            if current is None or current.kind != "external" or current.approved:
+            if current is None or not _takes_first_sight(current, digests):
                 continue
             seen = current.model_copy(
                 update={"approved": digests, "revision": current.revision + 1}

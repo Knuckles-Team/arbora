@@ -364,6 +364,26 @@ async def _index_source_commit(client: Any, source: Any, graph: str) -> None:
         raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
 
 
+def _process_connection(socket_path: Path | str, secret: str) -> dict[str, Any]:
+    """How the process principal connects to the tenant graph of the stack's engine."""
+    roles = [*ROLES, "lifecycle:write"]
+    return {
+        "socket_path": str(socket_path),
+        "auth_secret": secret,
+        "graph_name": TENANT_GRAPH,
+        "verified_context": {
+            "principal": PROCESS_SUBJECT,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "agent_id": PROCESS_SUBJECT,
+            "roles": roles,
+            "scopes": roles,
+            "policy_version": POLICY_VERSION,
+            "delegation": [],
+        },
+    }
+
+
 async def _record_fixture_releases(
     socket_path: Path, secret: str, wheels: dict[str, Path], index_url: str
 ) -> None:
@@ -382,21 +402,7 @@ async def _record_fixture_releases(
 
     from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
 
-    client = await MedullaClient.connect(
-        socket_path=str(socket_path),
-        auth_secret=secret,
-        graph_name=TENANT_GRAPH,
-        verified_context={
-            "principal": PROCESS_SUBJECT,
-            "tenant": TENANT,
-            "audience": AUDIENCE,
-            "agent_id": PROCESS_SUBJECT,
-            "roles": [*ROLES, "lifecycle:write"],
-            "scopes": [*ROLES, "lifecycle:write"],
-            "policy_version": POLICY_VERSION,
-            "delegation": [],
-        },
-    )
+    client = await MedullaClient.connect(**_process_connection(socket_path, secret))
 
     async def send(request: dict[str, Any]) -> Any:
         return await _send_release_request(client, request)

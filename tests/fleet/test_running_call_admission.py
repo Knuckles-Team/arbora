@@ -178,6 +178,12 @@ def _credential(fleet: _Fleet) -> None:
         (_approval, "approval rule"),
         (_credential, "credential rule"),
         (lambda fleet: fleet.view.drop_proof("one"), "proven release"),
+        (
+            lambda fleet: fleet.view.take_out(
+                _registration(), "RELEASE_DIGEST_MISMATCH"
+            ),
+            "the server",
+        ),
     ],
 )
 @pytest.mark.usefixtures("stdio_fleet_authority")
@@ -191,6 +197,32 @@ async def test_a_call_is_refused_when_its_own_admission_changed(
     assert refused.value.code == "UNAVAILABLE"
     assert "nothing was sent" in refused.value.detail
     assert reason in refused.value.detail
+
+
+@pytest.mark.parametrize(
+    ("proven", "sent"),
+    [
+        (READ, ["read"]),
+        (replace(READ, annotations={"destructiveHint": True}), []),
+        (replace(READ, required_scopes=frozenset({"files:read"})), []),
+    ],
+)
+@pytest.mark.usefixtures("stdio_fleet_authority")
+async def test_a_waiting_call_goes_on_when_the_proof_only_confirms_it(
+    fleet, proven: CatalogItem, sent: list[str]
+) -> None:
+    fleet.view.drop_proof("one")
+    fleet.view.unasked = {"one": frozenset({"read"})}
+    fleet.item = replace(READ, details={"release": "unproven", "attended_only": False})
+
+    def proof_arrives() -> None:
+        fleet.view.keep_proof(_registration(), "proof")
+        fleet.item = proven
+
+    fleet.while_opening = proof_arrives
+    with nullcontext() if sent else pytest.raises(FleetRefusal):
+        await fleet.call()
+    assert fleet.sent == sent
 
 
 @pytest.mark.usefixtures("stdio_fleet_authority")

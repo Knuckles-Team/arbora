@@ -13,7 +13,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +22,7 @@ from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
-from arbora.fleet.release_proof import proven_evidence
+from arbora.fleet.release_proof import failed_proof, proven_evidence
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
 
@@ -265,6 +265,8 @@ class AdmittedTool:
     #: The server the call was admitted for: its address, whether it is switched on,
     #: and the proven release. Empty for a server outside the registry.
     connection: tuple[Any, ...] = ()
+    #: ``unproven`` while the release of the connector is not proven yet.
+    release: str = ""
 
 
 #: What a changed field of an admitted tool means to the caller.
@@ -275,6 +277,7 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "required_scopes": "the required scopes",
         "attended_only": "the approval rule",
         "connection": "the server, its address or its proven release",
+        "release": "its proven release",
     }
 )
 
@@ -282,11 +285,52 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
 def _what_changed(admitted: AdmittedTool, now: AdmittedTool | None) -> str:
     if now is None:
         return "the tool is held or no longer served"
+    now = _as_admitted(admitted, now)
     names = (field.name for field in fields(AdmittedTool))
     changed = [n for n in names if getattr(admitted, n) != getattr(now, n)]
     return ", ".join(
         dict.fromkeys(_CHANGED.get(n, "the credential rule") for n in changed)
     )
+
+
+def _refuse_taken_out(server: str) -> None:
+    """Name a connector whose release proof failed, and the reason (R101.27)."""
+    reason = failed_proof(server)
+    if not reason:
+        return
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    raise OperationRefused(
+        "UNAVAILABLE",
+        {
+            "server": server,
+            "retry_after_s": None,
+            "reason": f"the connector is taken out, its release does not fit: {reason}",
+        },
+    )
+
+
+def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
+    """The present tool, seen as before its proof when the proof changes nothing."""
+    if not _proven_meanwhile(admitted, now):
+        return now
+    return replace(admitted, required_scopes=now.required_scopes)
+
+
+def _proven_meanwhile(admitted: AdmittedTool, now: AdmittedTool) -> bool:
+    """The proof came while the call waited, and it asks for no stricter handling.
+
+    The call goes on as it was admitted: with the caller's own credential.
+    """
+    same_server = admitted.connection[:-1] == now.connection[:-1]
+    proven = (bool(admitted.release), bool(now.release)) == (True, False)
+    asked = _rank(admitted) >= _rank(now)
+    return same_server and proven and asked
+
+
+def _rank(tool: AdmittedTool) -> int:
+    effect = annotation_effect(tool.annotations, override=tool.effect_override)[0]
+    return ("read", "write", "destructive", "admin").index(effect.value)
 
 
 def _connection(server: str) -> tuple[Any, ...]:
@@ -420,7 +464,13 @@ def _described(
         confirm_argument=_declares_confirm(getattr(item, "schema", None)),
         attended_only=_attended_only(item),
         connection=connection,
+        release=_release_mark(item),
     )
+
+
+def _release_mark(item: Any) -> str:
+    """``unproven`` while the release of the item's connector is not proven yet."""
+    return str((getattr(item, "details", None) or {}).get("release") or "")
 
 
 def _attended_only(item: Any) -> bool:
@@ -844,6 +894,7 @@ class FleetGateway:
             credential_mode=descriptor.credential_mode,
             resource_protocol=getattr(descriptor, "resource_protocol", None),
             resource_param=getattr(descriptor, "resource_param", None),
+            release=descriptor.release,
         )
 
     async def _admitted_tool(self, caller: Any, server: str, tool: str) -> AdmittedTool:
@@ -851,6 +902,7 @@ class FleetGateway:
             raise PermissionError("mcp:delegate is required")
         if caller.session is None:
             raise PermissionError("verified fleet session is required")
+        _refuse_taken_out(server)
         descriptor = await self._tool_for(server, tool, caller)
         _require_descriptor_authority(descriptor)
         if not descriptor.required_scopes.issubset(caller.effective_scopes):

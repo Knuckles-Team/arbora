@@ -423,9 +423,19 @@ def _class_evidence(call: _Call) -> dict[str, str]:
     return {} if judged == call.op.id else {"action_class": judged}
 
 
+def _release_evidence(decision: FleetCallDecision | None) -> dict[str, str]:
+    """The mark of a connector whose release is not proven (ARBORA-FLEET-R101.27)."""
+    return {"release": decision.release} if decision and decision.release else {}
+
+
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
-    merged = {**_class_evidence(call), **call.admission_evidence, **(extra or {})}
+    merged = {
+        **_class_evidence(call),
+        **_release_evidence(call.decision),
+        **call.admission_evidence,
+        **(extra or {}),
+    }
     if call.hook_records and "hooks" not in merged:
         merged["hooks"] = json.dumps(
             [record.as_json() for record in call.hook_records], separators=(",", ":")

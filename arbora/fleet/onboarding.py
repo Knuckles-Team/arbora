@@ -355,11 +355,13 @@ class FleetOnboarding:
         from scion_sdk.runner.errors import ReleaseVerificationError
 
         from arbora.fleet.configured_fleet import is_configured
+        from arbora.fleet.release_proof import release_refused
 
         tolerated = {True: (ReleaseVerificationError,), False: ()}
         try:
             return await self._verified_release(endpoint, auth=auth)
         except tolerated[is_configured(endpoint.name)] as refusal:
+            await release_refused(endpoint.name, refusal.code)
             return _unproven(refusal)
 
     def _record_contract(self, connector: str, pack: Any) -> None:

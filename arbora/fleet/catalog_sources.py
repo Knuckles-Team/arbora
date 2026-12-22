@@ -18,7 +18,13 @@ from arbora.fleet.catalog_items import (
     items_from_eg_catalog,
 )
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
-from arbora.fleet.release_proof import EVIDENCE, is_proven, undeclared
+from arbora.fleet.release_proof import (
+    EVIDENCE,
+    is_proven,
+    live_effect,
+    note_catalog,
+    unproven,
+)
 from arbora.fleet.server_class import (
     INSTRUCTIONS_KEY,
     ServerClass,
@@ -357,40 +363,75 @@ def _held_definitions(
     A server that the deployment names is served as it was first seen; what it changes
     or adds later waits like a change after an admission (ARBORA-FLEET-R101.3).
     """
-    approved = registration.approved or _first_seen(registration.name, digests)
-    return held_items(approved, digests)
+    return held_items(_accepted(registration, digests), digests)
+
+
+def _accepted(
+    registration: ServerRegistration, digests: Mapping[str, str]
+) -> Mapping[str, str]:
+    """What a person approved, else what the server served first."""
+    if registration.approved_by:
+        return registration.approved
+    return _first_seen(registration.name, digests) or registration.approved
 
 
 def _first_seen(name: str, digests: Mapping[str, str]) -> Mapping[str, str]:
     """What a configured server served first; nothing for a server added later."""
     view = registry_view()
     if isinstance(view, ConfiguredView) and is_configured(name):
-        return view.first_seen.get(name, digests)
+        return view.first_sight(name, digests)
     return {}
 
 
-def _undeclare_unproven(
+#: An item as merged, the item of the last proven pack, the effect that the server
+#: declares now, and what is served instead.
+_Marked = tuple[CatalogItem, CatalogItem | None, str, CatalogItem]
+
+
+def _mark_unproven(
     merged: dict[str, CatalogItem],
     probe: Mapping[str, Mapping[str, Any]],
-    before: Mapping[str, tuple[CatalogItem, CatalogItem]],
-) -> dict[str, tuple[CatalogItem, CatalogItem]]:
-    """Take back what connectors without a proven release say about their tools.
+    packs: Mapping[str, CatalogItem],
+    before: Mapping[str, _Marked],
+) -> dict[str, _Marked]:
+    """Serve the items of connectors without a proven release with the mark.
 
-    ``before`` holds the pairs of the last merge: an unchanged item stays the same.
+    ``packs`` holds the items of the proven packs. ``before`` holds the result of the
+    last merge: an unchanged item stays the same.
     """
-    proven: dict[str, bool] = {}
-    taken: dict[str, tuple[CatalogItem, CatalogItem]] = {}
-    for item_id, item in merged.items():
-        server = item.server or ""
-        if server not in proven:
-            connector = policy_for(server).server_class is ServerClass.CONNECTOR
-            proven[server] = not connector or is_proven(server, probe.get(server, {}))
-        if not proven[server]:
-            known = before.get(item_id)
-            same = known is not None and known[0] is item
-            taken[item_id] = known if known and same else (item, undeclared(item))
-            merged[item_id] = taken[item_id][1]
-    return taken
+    had_pack = {item.server for item in packs.values()}
+    open_items = _items_without_proof(merged, probe)
+    marked: dict[str, _Marked] = {}
+    for item_id, item in open_items.items():
+        pack, known = packs.get(item_id), before.get(item_id)
+        live = _live_effect(item, probe)
+        if known is None or known[:3] != (item, pack, live):
+            served = unproven(item, pack, had_pack=item.server in had_pack, live=live)
+            known = (item, pack, live, served)
+        marked[item_id] = known
+        merged[item_id] = known[3]
+    return marked
+
+
+def _live_effect(item: CatalogItem, probe: Mapping[str, Mapping[str, Any]]) -> str:
+    """What the server declares now for a tool whose row comes from the engine."""
+    server = item.server or ""
+    if item.kind != "tool" or probe.get(server, {}).get("tools"):
+        return "read"  # the item itself carries what the server declares
+    return live_effect(server, item.name)
+
+
+def _items_without_proof(
+    merged: Mapping[str, CatalogItem], probe: Mapping[str, Mapping[str, Any]]
+) -> dict[str, CatalogItem]:
+    servers = {item.server or "" for item in merged.values()}
+    waiting = {
+        name
+        for name in servers
+        if policy_for(name).server_class is ServerClass.CONNECTOR
+        and not is_proven(name, probe.get(name, {}))
+    }
+    return {key: item for key, item in merged.items() if item.server in waiting}
 
 
 def _merge_external_items(
@@ -602,7 +643,7 @@ class CombinedFleetSource:
         self._on_redeploy = on_redeploy
         self._digests: dict[str, str] = {}
         self._probed = _ProbedItems()
-        self._undeclared: dict[str, tuple[CatalogItem, CatalogItem]] = {}
+        self._marked: dict[str, _Marked] = {}
         #: What the last result was made from, and that result.
         self._last: tuple[tuple[Any, ...], list[Any], tuple[CatalogItem, ...]] | None
         self._last = None
@@ -653,6 +694,7 @@ class CombinedFleetSource:
         subjects = _admitted_subjects(snapshot)
         _require_service_subjects(admitted, subjects)
         merged = _eg_merged_items(snapshot, admitted, subjects)
+        packs = dict(merged)
         redeployed = self._redeployed(snapshot)
         if redeployed:
             probe = {k: v for k, v in probe.items() if k not in redeployed}
@@ -662,6 +704,7 @@ class CombinedFleetSource:
             merged, admitted, probe, held, self._probed
         )
         self.held = held
-        self._undeclared = _undeclare_unproven(merged, probe, self._undeclared)
+        self._marked = _mark_unproven(merged, probe, packs, self._marked)
+        note_catalog(admitted, map(operator.itemgetter(3), self._marked.values()))
         _merge_sdk_items(merged, sdk)
         return tuple(merged[name] for name in sorted(merged))

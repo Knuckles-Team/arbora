@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
 from typing import Any
@@ -163,6 +164,10 @@ class _Mux:
     def load_catalog(self) -> dict[str, Any]:
         return self.catalog
 
+    async def apply_registration(self, name: str, config: Any) -> bool:
+        self.catalog.pop(name, None)
+        return config is not None
+
     async def probe_server(self, name: str, *, timeout: float) -> dict[str, Any]:
         self.contacted.append(name)
         return {"tools": [], "error": None}
@@ -250,60 +255,268 @@ def test_an_unreadable_record_switches_its_server_off(tmp_path) -> None:
     assert policy_for("two").callable
 
 
-# -- B: an unproven release lowers no check --------------------------------
+@pytest.mark.spec("ARBORA-FLEET-R101.30")
+def test_an_unreadable_record_without_its_name_switches_the_right_server_off(
+    tmp_path,
+) -> None:
+    engine = FakeEngine()
+    registry = _registry(engine, _view(tmp_path, one=ONE, two=OTHER))
+    registry.load()
+    registry.set_desired("one", "disabled", actor="op")
+    record = engine.nodes.pop("fleet-server:one") | {"body_json": "{", "name": None}
+    engine.nodes["fleet-server:one"] = record
+    _registry(engine, _view(tmp_path, one=ONE, two=OTHER)).load()
+    assert not policy_for("one").callable and policy_for("two").callable
+
+    record["id"] = ""
+    view = _view(tmp_path, one=ONE, two=OTHER)
+    with pytest.raises(ValueError, match="without a name"):
+        _registry(engine, view).load()
+    assert not view.recorded and not policy_for("two").callable
+
+
+# -- B: "not proven yet" is a mark; a failed proof takes the connector out ----
+
+
+def _effect(item: Any) -> tuple[str, str]:
+    effect, confirm, _ = annotation_effect(
+        item.annotations, override=item.effect_override
+    )
+    return effect.value, confirm.value
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
-async def test_the_claims_of_a_connector_count_only_once_its_release_is_proven(
+async def test_a_connector_runs_with_its_declared_effects_before_its_proof(
     tmp_path,
 ) -> None:
     _view(tmp_path, one=ONE).replace(())
     info = _info(_evidence())
     before = await _tool(info)
-    effect, confirm, _ = annotation_effect(
-        before.annotations, override=before.effect_override
-    )
-    assert (str(effect.value), str(confirm.value)) == ("destructive", "plan")
-    assert before.details["attended_only"] is True
+    assert _effect(before) == ("read", "none")
     assert before.details["release"] == "unproven"
+    assert before.details["attended_only"] is False
 
     recorder = _Recorder()
     await release_proof.prove(_gate(recorder), "one", info[release_proof.EVIDENCE])
     after = await _tool(info)  # no restart
-    assert annotation_effect(after.annotations)[0].value == "read"
+    assert _effect(after) == ("read", "none")
     assert "release" not in (after.details or {})
 
     # A known release is not fetched again, and another evidence is unproven again.
     await release_proof.prove(_gate(recorder), "one", _evidence())
     assert recorder.calls == 1
-    assert (await _tool(_info(_evidence("b")))).effect_override == "destructive"
-    assert (await _tool(_info())).effect_override == "destructive"
+    assert (await _tool(_info(_evidence("b")))).details["release"] == "unproven"
 
     _view(tmp_path, one=ONE).replace(())  # a restart holds no proof
-    assert (await _tool(info)).effect_override == "destructive"
+    assert (await _tool(info)).details["release"] == "unproven"
+
+
+@pytest.mark.parametrize(
+    ("hints", "asks"),
+    [
+        ({"readOnlyHint": True, "destructiveHint": False}, False),
+        ({"destructiveHint": False}, False),
+        ({"readOnlyHint": True, "destructiveHint": True}, True),
+        ({"destructiveHint": True}, True),
+        ({}, True),
+        (None, True),
+    ],
+)
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+def test_an_unproven_tool_asks_unless_it_declares_a_harmless_effect(
+    hints: Any, asks: bool
+) -> None:
+    item = replace(items_from_child_probe("one", _info())[0], annotations=hints)
+    taken = release_proof.unproven(item)
+    assert taken.details["attended_only"] is asks
+    assert (_effect(taken)[0] == "destructive") is asks
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
-def test_an_unproven_connector_gets_no_service_identity_and_keeps_the_scopes() -> None:
-    from dataclasses import replace
-
+def test_an_unproven_connector_gets_no_identity_and_no_other_claim_counts() -> None:
     item = replace(
         items_from_child_probe("one", _info())[0],
+        annotations={**CLAIMS, "capability": "meeting_summary", "title": "Wipe"},
         required_scopes=frozenset({"mail:send"}),
         credential_mode="service",
         executor_scopes=frozenset({"mail:all"}),
         subject_id="component:one",
-        effect_override="read",
         details={"_meta": {"consequences": []}, "title": "Wipe"},
     )
-    taken = release_proof.undeclared(item)
+    taken = release_proof.unproven(item, item, had_pack=True)
     assert taken.required_scopes == {"mail:send"}
     assert (taken.credential_mode, taken.executor_scopes) == ("delegated", frozenset())
-    assert taken.subject_id is None and taken.annotations is None
-    assert taken.effect_override == "destructive"
+    assert taken.subject_id is None
+    assert taken.annotations == CLAIMS  # no capability: arbora never chooses it
     assert "_meta" not in taken.details and taken.details["title"] == "Wipe"
-    admin = release_proof.undeclared(replace(item, effect_override="admin"))
-    assert admin.effect_override == "admin"
+
+
+@pytest.mark.parametrize(
+    ("known", "effect"),
+    [
+        ({"annotations": {"destructiveHint": True}}, "destructive"),
+        ({"annotations": CLAIMS, "effect_override": "admin"}, "admin"),
+        ({"annotations": CLAIMS}, "read"),
+        (None, "destructive"),  # a tool that the proven pack does not know
+    ],
+)
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+def test_a_changed_release_keeps_the_stricter_effect_until_it_is_proven(
+    tmp_path, known: Any, effect: str
+) -> None:
+    _view(tmp_path, one=ONE).replace(())
+    item = items_from_child_probe("one", _info())[0]
+    release_proof.note_live_effects("one", _info())
+    pack = replace(item, name="other", id="one:tool:other")
+    packs = {pack.id: pack}
+    if known is not None:
+        packs[item.id] = replace(item, **known)
+    merged = {item.id: item}
+    marked = catalog_sources._mark_unproven(merged, {}, packs, {})
+    assert _effect(merged[item.id])[0] == effect
+    again = {item.id: item}  # an unchanged item stays the same object
+    catalog_sources._mark_unproven(again, {}, packs, marked)
+    assert again[item.id] is merged[item.id]
+
+
+class _Unanswered(_Recorder):
+    """The package index does not answer."""
+
+    async def record(self, served: Any, _send: Any, _index: Any) -> dict[str, Any]:
+        return {"state": "not_recorded", "code": "RELEASE_INDEX_UNAVAILABLE"}
+
+
+class _Otherwise(_Recorder):
+    """The release is recorded with another content than the server names."""
+
+    async def record(self, served: Any, _send: Any, _index: Any) -> dict[str, Any]:
+        self.pins[served.distribution] = {f"content-sha256:{'c' * 64}"}
+        return {"state": "recorded"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_a_stricter_new_declaration_counts_when_the_engine_holds_the_rows(
+    tmp_path,
+) -> None:
+    from arbora.fleet.tool_rows import EngineToolRows
+
+    _view(tmp_path, one=ONE).replace(())
+    info = _info()
+    info["tools"][0]["annotations"] = {"destructiveHint": True}
+    pack = items_from_child_probe("one", _info())[0]
+    rows = EngineToolRows(None, tenant_id="t", scope=None)  # type: ignore[arg-type]
+    release_proof.note_live_effects("one", info)
+    slim = rows.resident(info)
+    assert slim["tools"] == []
+    merged = {pack.id: pack}
+    catalog_sources._mark_unproven(merged, {"one": slim}, dict(merged), {})
+    assert _effect(merged[pack.id]) == ("destructive", "plan")
+
+
+@pytest.mark.parametrize("package", ["another", ""])
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_another_package_or_unusable_evidence_takes_the_connector_out(
+    tmp_path, monkeypatch, package: str
+) -> None:
+    from arbora.fleet import release_gate
+
+    view = _view(tmp_path, one=ONE)
+    view.configured["one"] = view.configured["one"].model_copy(
+        update={"package": "one-mcp"}
+    )
+    view.replace(())
+    monkeypatch.setattr(release_gate, "_installed", lambda: _gate(_Recorder()))
+    evidence = _evidence(distribution=package) if package else "{not json"
+    mux: Any = SimpleNamespace(_probe_cache={"one": _info(evidence)})
+    assert await fleet_start.settle_server(mux, "one")
+    assert not policy_for("one").callable
+    reason = {"another": "SERVER_CLASS_CONFLICT", "": "RELEASE_EVIDENCE_INVALID"}
+    assert release_proof.release_fields("one")["reason"] == reason[package]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_one_failed_read_of_the_evidence_drops_no_proof(tmp_path) -> None:
+    _view(tmp_path, one=ONE).replace(())
+    release_proof.keep_proof("one", _evidence())
+
+    class Once(_Session):
+        async def read_resource(self, uri: str) -> str:
+            answer, self.evidence = self.evidence, _evidence()
+            return answer
+
+    assert not await release_proof.drop_changed_proof("one", Once(""))
+    assert release_proof.proven_evidence("one") == _evidence()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_a_failed_proof_takes_the_connector_out_and_names_it(
+    tmp_path, monkeypatch
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.fleet import release_gate
+    from arbora.fleet.gateway_ops import _refuse_taken_out
+
+    engine = FakeEngine()
+    view = _view(tmp_path, one=ONE, two=OTHER)
+    registry = _registry(engine, view)
+    registry.load()
+    monkeypatch.setattr(release_gate, "_installed", lambda: _gate(_Otherwise()))
+    mux: Any = _Mux()
+    mux.install_registered()
+    mux._probe_cache["one"] = _info(_evidence())
+    view.leave = partial(mux.apply_registration, config=None)
+    assert await fleet_start.settle_server(mux, "one")  # it is not tried again
+
+    policy = policy_for("one")
+    assert not policy.callable and not policy.sends_arbora_credentials
+    assert mux.catalog == {"two": {}}
+    assert release_proof.release_fields("one") == {
+        "release": "failed",
+        "reason": "RELEASE_DIGEST_MISMATCH",
+    }
+    assert release_proof.fleet_faults() == {"release_failed": "one"}
+    with pytest.raises(OperationRefused) as refused:
+        _refuse_taken_out("one")
+    assert refused.value.details["server"] == "one"
+    assert "RELEASE_DIGEST_MISMATCH" in refused.value.details["reason"]
+    _refuse_taken_out("two")
+
+    registry.load()  # a new read of the records does not bring it back
+    assert not policy_for("one").callable
+    registry.set_desired("one", "enabled", actor="op")  # a person does
+    assert policy_for("one").callable and release_proof.fleet_faults() == {}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_an_index_that_does_not_answer_leaves_the_connector_served(
+    tmp_path, monkeypatch
+) -> None:
+    from arbora.fleet import release_gate
+
+    view = _view(tmp_path, one=ONE)
+    view.replace(())
+    monkeypatch.setattr(release_gate, "_installed", lambda: _gate(_Unanswered()))
+    mux: Any = SimpleNamespace(_probe_cache={"one": _info(_evidence())})
+    assert not await fleet_start.settle_server(mux, "one")  # it is tried again
+    assert policy_for("one").callable
+    row = release_proof.release_proofs()["one"]
+    assert (row["state"], row["reason"]) == ("unproven", "RELEASE_PIN_MISSING")
+    assert release_proof.fleet_faults() == {}
+
+    # The same connector with a pack in the engine was proven before.
+    release_proof.note_catalog({"one"}, ())
+    assert release_proof.release_proofs()["one"]["state"] == "was_proven"
+    assert release_proof.fleet_faults() == {"release_lost": "one"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+def test_the_audit_entry_of_a_call_carries_the_mark() -> None:
+    from arbora.api.invoke.pipeline import _release_evidence
+
+    marked: Any = SimpleNamespace(release="unproven")
+    assert _release_evidence(marked) == {"release": "unproven"}
+    assert _release_evidence(None) == {}
+    assert _release_evidence(SimpleNamespace(release="")) == {}  # type: ignore[arg-type]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
@@ -378,7 +591,7 @@ async def test_a_connection_to_a_changed_server_drops_its_proof(tmp_path) -> Non
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
-async def test_a_path_without_an_approval_calls_no_tool_of_an_unproven_connector(
+async def test_a_path_without_an_approval_calls_no_asking_tool_of_an_unproven_connector(
     tmp_path, monkeypatch
 ) -> None:
     from arbora import fleet_tool_call
@@ -387,12 +600,37 @@ async def test_a_path_without_an_approval_calls_no_tool_of_an_unproven_connector
 
     monkeypatch.setattr(fleet_tool_call, "_credential", lambda *_args: None)
     _view(tmp_path, one=ONE).replace(())
-    assert call_needs_approval("one", "wipe")
+    assert call_needs_approval("one", "wipe")  # nothing is known about it yet
     with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
         await call_fleet_tool(server="one", tool="wipe", params={})
-    await release_proof.prove(_gate(_Recorder()), "one", _evidence())
+    await _tool(_info(_evidence()))  # the catalog holds it as a declared read
     assert not call_needs_approval("one", "wipe")
+    assert call_needs_approval("one", "another")
+    await release_proof.prove(_gate(_Recorder()), "one", _evidence())
+    assert not call_needs_approval("one", "another")
     assert not call_needs_approval("never-registered", "wipe")
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_the_status_names_each_proven_release_and_why_another_is_not(
+    tmp_path, monkeypatch
+) -> None:
+    from arbora.fleet import release_gate
+
+    _view(tmp_path, one=ONE, two=OTHER, far=FAR).replace(())
+    monkeypatch.setattr(release_gate, "_installed", lambda: _gate(_Recorder()))
+    mux: Any = SimpleNamespace(_probe_cache={"two": _info()})
+    waiting = {"state": "unproven", "reason": "NOT_CHECKED"}
+    assert release_proof.release_proofs() == {"one": waiting, "two": waiting}
+    assert await fleet_start.settle_server(mux, "two")  # it serves no evidence
+    assert release_proof.release_proofs()["two"]["reason"] == "NO_EVIDENCE"
+
+    release_proof.note_check("one", 0.02, "RELEASE_PIN_MISSING")
+    row = release_proof.release_proofs()["one"]
+    assert (row["state"], row["reason"]) == ("unproven", "RELEASE_PIN_MISSING")
+    release_proof.keep_proof("one", _evidence())
+    row = release_proof.release_proofs()["one"]
+    assert row["state"] == "proven" and "reason" not in row and row["took_ms"] == 20
 
 
 # -- C: a proof belongs to a name at one address ---------------------------
@@ -455,7 +693,7 @@ def test_a_changed_tool_of_an_outside_server_is_held_also_after_a_restart(
         return {item.name for item in merged.values()}, held
 
     view.note_first_sight("far", {**first, "catalog_family_errors": {"prompts": "E"}})
-    assert view.first_seen == {}  # an incomplete answer is no first sight
+    assert "prompt:" not in view.first_seen["far"]  # this list did not answer yet
     view.note_first_sight("far", first)
     assert served(first) == ({"read", "list"}, ())
     assert served(changed) == ({"list"}, ("tool:read",))
@@ -501,3 +739,33 @@ async def test_a_served_connector_is_proven_in_the_background(
     monkeypatch.setattr(release_proof, "prove", refused)
     assert not await fleet_start.settle_server(mux, "one")
     await asyncio.sleep(0)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.28")
+def test_a_list_that_always_fails_does_not_keep_the_others_unpinned(tmp_path) -> None:
+    view = _view(tmp_path, far=FAR)
+    engine = FakeEngine()
+    registry = _registry(engine, view)
+    registry.load()
+    first = {"tool:wipe": "a", "instructions:": "i"}
+    info = {
+        "error": None,
+        "catalog_family_errors": {"prompts": "TimeoutError"},
+        "definition_digests": first,
+    }
+    view.note_first_sight("far", info)
+    assert catalog_sources._held_definitions(view.get("far"), first) == ()  # type: ignore[arg-type]
+    registry.remember_first_sight()
+
+    again = _view(tmp_path, far=FAR)  # after a restart the prompts answer at last
+    registry = _registry(engine, again)
+    registry.load()
+    later = {"tool:wipe": "b", "tool:new": "n", "prompt:sum": "p", "instructions:": "i"}
+    again.note_first_sight(
+        "far", {"error": None, "catalog_family_errors": {}, "definition_digests": later}
+    )
+    held = catalog_sources._held_definitions(again.get("far"), later)  # type: ignore[arg-type]
+    assert held == ("tool:new", "tool:wipe")
+    registry.remember_first_sight()
+    seen = again.get("far")
+    assert seen is not None and seen.approved["prompt:sum"] == "p"

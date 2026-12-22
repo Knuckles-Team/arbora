@@ -21,8 +21,16 @@ on an empty store.
   tries again.
 - All handshakes then start at once, at most 32 at the same time. A server that is
   dead or slow holds up no other one, and Arbora asks it again until it answers.
-- Arbora proves the release of a connector after it serves it. Until then each call
-  of its tools needs an approved plan, and its pack is not imported.
+- Arbora proves the release of a connector after it serves it. A proven connector names
+  a release that Arbora knows. This does not verify the code that runs. Until then the connector
+  is marked `unproven` in the list, in `fleet.status` and in the audit log, and its pack
+  is not imported. Its tools run with the effect they declare. If an earlier release was
+  proven, the stricter effect counts until the new one is proven too.
+- A release that does not fit its record takes the connector out. The list names it with
+  the reason, and `arbora_fleet_fault{source="release_failed"}` is 1. Repair the
+  connector, then use `fleet.server.enable`.
+- A proof that Arbora can not make yet, for example because the package index does not
+  answer, is tried again. The connector stays served.
 - A missing release record, a refused pack or a failed projection is a note in
   `fleet.status`. The tools stay callable. Only the features that read the pack wait
   for it.
