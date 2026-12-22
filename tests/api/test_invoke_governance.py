@@ -11,7 +11,8 @@ from types import SimpleNamespace
 import pytest
 from test_invoke_contract import caller, operation, run, setup_services
 
-from arbora.api.invoke import FleetCallDecision, invoke
+from arbora.api.errors import to_envelope
+from arbora.api.invoke import FleetCallDecision, OpError, OpResult, invoke
 from arbora.api.invoke.eg_audit import EgAuditAdapter
 from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.plan import bind_plan
@@ -106,6 +107,51 @@ def test_uncertain_outcome_stays_pending_without_redispatch(failure):
     assert all(
         reservation.state == "pending" for _, reservation in journal.rows.values()
     )
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.12")
+@pytest.mark.parametrize(
+    ("failure", "applied"), [("audit", True), ("completion", True), ("dispatch", False)]
+)
+def test_a_failed_record_says_whether_the_effect_took_place(failure, applied):
+    services, runtime, audit, journal, _ = setup_services()
+
+    async def dispatch():
+        raise RuntimeError("possibly dispatched")
+
+    if failure == "dispatch":
+        runtime.on_dispatch = dispatch
+    audit.fail_write = failure == "audit"
+    journal.fail_complete = failure == "completion"
+
+    refused = run(services, idempotency_key="same")
+    status, envelope = to_envelope(
+        refused, op="example.write", request_id="r", registry_digest="d"
+    )
+
+    error = envelope["error"]
+    assert status == 500 and error["code"] == "INDETERMINATE"
+    assert error["retryable"] is False
+    assert error["details"].get("effect_applied", False) is applied
+    assert ("do not repeat it" in error["message"]) is applied
+    assert ("Outcome unknown" in error["message"]) is not applied
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.12")
+def test_a_read_claims_no_effect():
+    services, _, audit, _, _ = setup_services(operation(effect=Effect.READ))
+    audit.fail_write = True
+
+    # A read writes no audit record, so a failing audit store does not concern it.
+    assert isinstance(run(services), OpResult)
+    _, envelope = to_envelope(
+        OpError("INDETERMINATE", {"audit_ref": "", "effect_applied": "yes"}),
+        op="example.read",
+        request_id="r",
+        registry_digest="d",
+    )
+    assert "effect_applied" not in envelope["error"].get("details", {})
+    assert "may or may not have taken effect" in envelope["error"]["message"]
 
 
 def test_cancellation_retains_pending_and_does_not_complete():
