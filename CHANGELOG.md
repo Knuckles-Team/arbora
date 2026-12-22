@@ -11,6 +11,7 @@
 ### Changed
 
 - A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
+- **Action needed: a store of an earlier version does not start.** Arbora now creates the graph of a tenant with the type `Tenant`, so that each person who holds the tenant's role can use it. Earlier versions created it as `Team`, which the engine opens only to its creator. When arbora finds such a graph it stops and names it. Back up the store, then start with an empty one; this version has no converter.
 - **Action needed: `fleet.call` can no longer hold a standing authorization.** Arbora does not start while `standing_authorizations.json` has a row whose `op` is `fleet.call`; the message is `standing_authorization_invalid` and names the file and the row. Remove that row before the upgrade. If such a row is added while arbora runs, every grant in the file is revoked until the row is removed. Such a grant covered every tool of every connector. An unattended caller that needs a connector tool needs an approved plan for each call.
 - **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.
   - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
