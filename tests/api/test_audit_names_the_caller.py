@@ -13,7 +13,7 @@ import pytest
 from test_audit_evidence_forwarded import EVENT, PROCESS, _receipt
 from test_invoke_contract import caller
 
-from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
+from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit, _outcome_status
 from arbora.api.registry import AuditClass
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R036.1")
@@ -102,3 +102,80 @@ def test_two_people_with_one_request_id_have_two_entries() -> None:
 def test_a_name_that_can_not_be_recorded_whole_refuses_the_entry(name: str) -> None:
     with pytest.raises(ValueError, match="audit actor can not be recorded"):
         _write(replace(caller(), principal=name))
+
+
+@pytest.mark.spec("ARBORA-OPS-R036.3")
+@pytest.mark.parametrize("fault", ["", "reserve", "effect"])
+def test_ending_a_session_answers_and_leaves_its_entry(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from arbora.api.ops import identity
+    from arbora.security.session_revocation import CallerRevocations
+
+    engine = Engine()
+    if fault == "reserve":
+        engine.admin = SimpleNamespace()
+
+    async def client(_tenant: str) -> Any:
+        return engine
+
+    sent: list[str] = []
+
+    async def owner(*_args: Any) -> str:
+        return "usr:bob"
+
+    async def send(_context: Any, method: str, _params: Any) -> None:
+        sent.append(method)
+        if fault == "effect":
+            raise RuntimeError("the engine did not answer")
+
+    monkeypatch.setattr(identity, "_session_principal", owner)
+    monkeypatch.setattr(identity, "engine_send", send)
+    adapter = EgAuditAdapter(ProcessAudit(client, lambda _tenant: PROCESS))
+    who = caller()
+    services = SimpleNamespace(
+        audit_preflight=adapter.preflight, audit_write=adapter.write
+    )
+    context = SimpleNamespace(caller=who, operation_services=services, surface="http")
+    ended = identity.revoke_session(
+        context,
+        session_id="s-1",
+        reason="left",
+        admin=True,
+        registry=CallerRevocations(),
+    )
+    if fault:
+        with pytest.raises(RuntimeError):
+            asyncio.run(ended)
+    else:
+        assert asyncio.run(ended)["value"]["revoked"] is True
+    # No reservation, no effect. A failed effect leaves its reservation open.
+    assert sent == ([] if fault == "reserve" else ["CompareAndSetNodeFields"])
+    entries = {
+        "": ["reserved", "ok"],
+        "reserve": [],
+        "effect": ["reserved"],
+    }[fault]
+    assert [entry["status"] for entry in engine.entries] == entries
+    for entry in engine.entries:
+        named = entry["evidence"]
+        assert (named["actor"], named["subject"]) == (who.principal, "usr:bob")
+        assert named["subject_session"] == "s-1"
+
+
+@pytest.mark.spec("ARBORA-OPS-R036.3")
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        ("OK", "ok"),
+        ("ok", "ok"),
+        ("TASK_STATE_SUBMITTED", "ok"),
+        ("input-required", "ok"),
+        ("TASK_STATE_FAILED", "error"),
+        ("failed", "error"),
+        ("ENGINE_FAULT", "error"),
+        ("POLICY_DENIED", "denied"),
+    ],
+)
+def test_a_run_that_started_is_not_recorded_as_an_error(code: str, status: str) -> None:
+    assert _outcome_status(code) == status

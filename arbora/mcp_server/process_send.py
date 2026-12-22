@@ -5,7 +5,29 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-__all__ = ["process_sender"]
+__all__ = ["PROCESS_METHODS", "process_sender"]
+
+#: Arbora's own questions (verdict, approval rules, resource gate) and its own records
+#: (rule seeds, team coordination, critique of a held output). Nothing else goes out as the
+#: process: any other method belongs to the caller and needs the caller's right.
+PROCESS_METHODS = frozenset(
+    {
+        "ApprovalGateResolve",
+        "BatchUpdate",
+        "CheckResourceAccess",
+        "CompareAndSetNodeFields",
+        "CreateNodeIfAbsent",
+        "Decide",
+        "DecisionEval",
+        "GetNodePropertiesBatch",
+        "GetNodesByLabel",
+    }
+)
+
+
+def _require_own(method: str) -> None:
+    if method not in PROCESS_METHODS:
+        raise PermissionError(f"the process does not send {method}")
 
 
 def process_sender(
@@ -19,6 +41,7 @@ def process_sender(
     """
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        _require_own(method)
         from medulla.generated import send_by_id
 
         async with pool.bind(connect_context(tenant), graph) as client:

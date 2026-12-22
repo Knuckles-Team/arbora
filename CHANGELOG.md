@@ -24,6 +24,8 @@
 ### Fixed
 
 - People without administrator rights can change things again: writes, connector calls and agent runs were refused with "audit reservation unavailable", because arbora wrote the audit entry with the right of the caller. Arbora now writes each entry itself, and the entry names the person, the client, the agent and the run.
+- Ending somebody's session and sending an inbox message answer with success again and leave an audit entry that names the affected person and session. Both took effect, answered with an error and left no such entry.
+- The audit entry of a run that has not failed has the status `ok`. It had `error`.
 - People can start a named agent: arbora asked the engine for the route with the identity of the person and then refused the answer.
 - `a2a.federation.forward` sends a message at most once to a peer that may have received it. After a time-out it was sent up to three times, and each time could start a run on the peer. A lost answer is now `INDETERMINATE` with the message id; only a send that never reached the peer is repeated. A second call with the same idempotency key forwards nothing. When the peer answered but the reply could not be written to the topic, the error says so.
 - An A2A task no longer has `null` fields, for example `artifacts` before the run has ended. The field is absent now. The A2A client of scion-sdk refused such a task and never read the reply. The metadata is unchanged, and the last page of a history or a list still says `null` for its cursor.

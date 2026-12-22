@@ -341,6 +341,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T267 ARBORA-OPS-R036 Pre-dispatch audit reservation for governed effects.
 - [ ] T9231 ARBORA-OPS-R036.1 The process writes the audit entry, and the entry names who acted. Size: S, 1 PR, 4 hours.
 - [ ] T9232 ARBORA-OPS-R036.2 Arbora asks its own questions as itself. Size: S, 1 PR, 2 hours.
+- [ ] T9473 ARBORA-OPS-R036.3 An effect on another person or session is recorded before it happens. Size: S, 1 PR, 2 hours.
 - [ ] T268 ARBORA-OPS-R037 Native first-party A2A facade.
 - [ ] T269 ARBORA-OPS-R038 Generated OpenAPI served through Swagger UI.
 - [ ] T270 ARBORA-OPS-R039.1 Dashboard route census.

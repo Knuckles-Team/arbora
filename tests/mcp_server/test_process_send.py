@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import medulla.generated as generated
@@ -16,9 +17,9 @@ PERSON = {"principal": "usr:ada", "tenant": "tenant:a"}
 
 # spec: ARBORA-OPS-R036.2
 @pytest.mark.spec("ARBORA-OPS-R036.2")
-@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("fault", [None, RuntimeError, asyncio.CancelledError])
 async def test_a_question_inside_a_persons_call_is_asked_as_the_process(
-    monkeypatch: pytest.MonkeyPatch, fails: bool
+    monkeypatch: pytest.MonkeyPatch, fault: type[BaseException] | None
 ) -> None:
     clients: list[Client] = []
     asked: list[Any] = []
@@ -29,8 +30,8 @@ async def test_a_question_inside_a_persons_call_is_asked_as_the_process(
 
     async def send_by_id(client: Client, method: str, params: Any, graph: str) -> Any:
         asked.append((client.context["principal"], method, params, graph))
-        if fails:
-            raise RuntimeError("the engine refused")
+        if fault is not None:
+            raise fault
         return "record"
 
     monkeypatch.setattr(generated, "send_by_id", send_by_id)
@@ -39,8 +40,8 @@ async def test_a_question_inside_a_persons_call_is_asked_as_the_process(
     send = process_sender(pool, lambda _tenant: process, "graph")
     client: Any = await pool.connected_client(process, "graph")
     with client.use_verified_context(PERSON):
-        if fails:
-            with pytest.raises(RuntimeError, match="refused"):
+        if fault is not None:
+            with pytest.raises(fault):
                 await send("Decide", {"request": 1}, "tenant:a")
         else:
             assert await send("Decide", {"request": 1}, "tenant:a") == "record"
@@ -54,3 +55,11 @@ async def test_a_question_inside_a_persons_call_is_asked_as_the_process(
     )
     assert question[0] != PERSON["principal"]
     await pool.close()
+
+
+# spec: ARBORA-OPS-R036.2
+@pytest.mark.spec("ARBORA-OPS-R036.2")
+async def test_only_the_listed_methods_go_out_as_the_process() -> None:
+    send = process_sender(None, lambda _tenant: None, "graph")
+    with pytest.raises(PermissionError, match="does not send DeleteNode"):
+        await send("DeleteNode", {"node_id": "n"}, "tenant:a")

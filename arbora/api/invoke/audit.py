@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
@@ -72,6 +73,36 @@ def run_event_caller(caller: RequestCaller) -> RequestCaller:
     from dataclasses import replace
 
     return replace(caller, request_id=run_request_id(caller))
+
+
+@asynccontextmanager
+async def recorded_effect(
+    context: Any, op_id: str, params: Mapping[str, Any], evidence: Mapping[str, str]
+) -> AsyncIterator[None]:
+    """A second entry beside the call's, for whom or what an effect touched.
+
+    It is reserved before the effect, so an effect that nobody can record does not
+    happen. When the effect fails the reservation stays open, because part of the effect
+    may have happened (ARBORA-OPS-R036.3).
+    """
+    from arbora.api.registry import AuditClass
+
+    services = context.operation_services
+    if services is None:
+        yield
+        return
+    caller = run_event_caller(context.caller)
+    event = {
+        **evidence,
+        **_base_fields(context.surface, params, context.caller),
+        "op": op_id,
+        "tenant": caller.tenant,
+        "principal": caller.principal,
+        "result_status": "OK",
+    }
+    event["audit_ref"] = await services.audit_preflight(event, AuditClass.EVENT, caller)
+    yield
+    await services.audit_write(event, AuditClass.EVENT, caller)
 
 
 class ReservationState(StrEnum):

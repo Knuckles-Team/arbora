@@ -146,6 +146,8 @@ class EgAuditAdapter:
         "hooks",
         "action_class",
         "standing_authorization",
+        "subject",
+        "subject_session",
     )
 
     @classmethod
@@ -247,8 +249,15 @@ _DENIED_CODES = frozenset(
 )
 
 
+#: The answer of a call that did its work, and the states of a run that has not failed.
+_OK_STATES = frozenset(
+    {"ok", "submitted", "working", "completed", "input-required", "auth-required"}
+)
+
+
 def _outcome_status(code: str) -> str:
-    if code == "OK":
+    state = code.lower().removeprefix("task_state_").replace("_", "-")
+    if state in _OK_STATES:
         return "ok"
     return "denied" if code in _DENIED_CODES else "error"
 
