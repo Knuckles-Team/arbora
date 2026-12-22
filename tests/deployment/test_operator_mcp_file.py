@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
+from arbora.deployment import render
 from tests.deployment.test_helm_extensions import _render
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.36")
@@ -69,6 +70,40 @@ def test_the_stack_and_compose_mount_the_file_read_only() -> None:
     (bind,) = compose["volumes"]
     assert (bind["target"], bind["read_only"]) == (FILE, True)
     assert bind["bind"] == {"create_host_path": False}
+
+
+class _Filled(dict[str, Any]):
+    """A topology with a plain value for each key that a test does not name."""
+
+    def __missing__(self, key: str) -> str:
+        return f"/{key}/x"
+
+
+def _rendered_pod() -> dict[str, Any]:
+    gateway = _Filled(name="arbora", metric=_Filled(mode="none"))
+    topology = _Filled(nodes=[], workloads={"gateway": gateway})
+    documents = yaml.safe_load_all(render._render(topology))
+    (found,) = [d for d in documents if d and d["kind"] == "Deployment"]
+    pod: dict[str, Any] = found["spec"]["template"]["spec"]
+    return pod
+
+
+def _named(entries: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    (found,) = [entry for entry in entries if entry["name"] == name]
+    return found
+
+
+def test_the_rendered_deployment_reads_the_file_from_a_read_only_mount() -> None:
+    pod = _rendered_pod()
+    (container,) = pod["containers"]
+    settings = {entry["name"]: entry["value"] for entry in container["env"]}
+    assert settings[SETTING] == FILE and "MCP_CONFIG" not in settings
+    mount = _named(container["volumeMounts"], "mcp-config")
+    assert mount == {"name": "mcp-config", "mountPath": FOLDER, "readOnly": True}
+    (item,) = _named(pod["volumes"], "mcp-config")["configMap"]["items"]
+    assert item["path"] == "mcp_config.json"
+    # The seed of the writable folder holds no copy that somebody could take for the file.
+    assert "mcp_config.json" not in str(pod["initContainers"])
 
 
 @pytest.mark.parametrize("path", ["swarm/stack.yml", "compose/compose.yaml"])
