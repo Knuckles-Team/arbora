@@ -293,6 +293,21 @@ def test_the_present_approvers_are_told_also_when_the_outcome_is_not_recorded(
     assert [person for person, _ in directory.told] == ["usr:bob"]
 
 
+def test_who_can_approve_through_another_group_is_a_present_approver(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = Directory()
+    directory.groups["leads"] = {
+        "group_id": "leads",
+        "roles": ["operator"],
+        "members": {directory.users[1]["principal_id"]: {}},
+    }
+    argv = ("--provider", "idp", "--subject", "sub-ann")
+    code, detail, _shown, _audits = _run(directory, capsys, *argv)
+    assert code != 0 and "APPROVER_EXISTS" in json.dumps(detail)
+    assert directory.changes == []
+
+
 def test_who_can_approve_by_a_role_of_their_own_is_a_present_approver(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

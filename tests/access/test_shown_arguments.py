@@ -269,6 +269,32 @@ def test_an_approver_reads_where_a_server_is_and_what_it_starts() -> None:
 
 
 @pytest.mark.parametrize(
+    ("word", "read"),
+    [
+        (f"https://ann:{SECRET}@a.example/mcp?x=1", "https://a.example/mcp [user part"),
+        (
+            f"--url=https://ann:{SECRET}@a.example/?x=1",
+            "--url=https://a.example/ [user",
+        ),
+        (f"ann:{SECRET}@a.example/db?x=1", "[address not readable]"),
+        (f"TO=ann:{SECRET}@a.example/db", "TO=[address not readable]"),
+        ("img:7@sha256:ab12", "img:7@sha256:ab12"),
+        ("a\u202eb", "[not readable]"),
+    ],
+)
+def test_no_word_of_a_command_shows_a_user_part_or_a_query(
+    word: str, read: str
+) -> None:
+    config = {"command": f"run {word}", "args": [word, "--to", word]}
+    shown = _shown("fleet.servers.register", name="files", config=config)
+    assert SECRET not in json.dumps(shown)
+    assert shown["config.args[0]"].startswith(read)
+    assert shown["config.args[2]"].startswith(read)
+    whole = "[not readable]" if "\u202e" in word else f"run {read}"
+    assert shown["config.command"].startswith(whole)
+
+
+@pytest.mark.parametrize(
     "url",
     ["no address", "https://a.example\\@b.example/", "https://a\n.example", "x", 7],
 )
@@ -281,6 +307,7 @@ def test_an_approver_reads_the_issuer_of_a_sign_in_provider() -> None:
     config = {
         "issuer": "https://id.example/realms/one",
         "client_id": "arbora",
+        "provisioner": "service:people",
         "client_secret": SECRET,
         "claims": {"role": SECRET},
     }
@@ -291,6 +318,7 @@ def test_an_approver_reads_the_issuer_of_a_sign_in_provider() -> None:
         "provider_id": "idp",
         "config_json.issuer": "https://id.example/realms/one",
         "config_json.client_id": "arbora",
+        "config_json.provisioner": "service:people",
         "config_json.client_secret": "[NOT_SHOWN]",
         "config_json.claims.role": "[NOT_SHOWN]",
     }

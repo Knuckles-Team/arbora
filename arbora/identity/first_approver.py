@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
@@ -88,9 +88,12 @@ async def _active_people(env: Environment) -> dict[str, dict[str, Any]]:
     raise CommandRefused("DIRECTORY_UNREADABLE", "the list of people is incomplete")
 
 
-async def _group(env: Environment) -> dict[str, Any]:
-    groups = await env.identity("access", "list_groups", None, "groups")
-    return next((g for g in groups or () if g.get("group_id") == APPROVER_GROUP), {})
+async def _groups(env: Environment) -> list[dict[str, Any]]:
+    return list(await env.identity("access", "list_groups", None, "groups") or ())
+
+
+def _approver_group(groups: list[dict[str, Any]]) -> dict[str, Any]:
+    return next((g for g in groups if g.get("group_id") == APPROVER_GROUP), {})
 
 
 async def _ensure_group(env: Environment, group: Mapping[str, Any]) -> None:
@@ -141,7 +144,7 @@ def _confirm(
 
 async def _read_back(env: Environment, provider: str, subject: str, who: str) -> None:
     """What a decision will be judged by; a half-done change is not a success."""
-    if who not in ((await _group(env)).get("members") or ()):
+    if who not in (_approver_group(await _groups(env)).get("members") or ()):
         raise CommandRefused("NOT_ADDED", "the group does not name the person")
     if (await _links(env, subject)).get(provider) != who:
         raise CommandRefused("NOT_ADDED", "the subject is not linked to the person")
@@ -175,7 +178,7 @@ async def _add_another(
     link: dict[str, str],
     linked: bool,
     person: Mapping[str, Any],
-    present: list[Mapping[str, Any]],
+    present: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     """Add one more approver on the host, recorded before it happens and told to the others."""
     who = link["principal_id"]
@@ -217,12 +220,26 @@ async def _add_another(
     }
 
 
+def _approves(entry: Mapping[str, Any]) -> bool:
+    """Whether a person or a group holds a role that approves, or is the group for it."""
+    named = entry.get("group_id") == APPROVER_GROUP
+    return named or not set(_ROLES).isdisjoint(entry.get("roles") or ())
+
+
+def _members_of(groups: Iterable[Mapping[str, Any]]) -> set[str]:
+    return set().union(*(group.get("members") or () for group in groups))
+
+
 def _others(
-    people: Mapping[str, dict[str, Any]], members: set[str], who: str
+    people: Mapping[str, dict[str, Any]], groups: list[dict[str, Any]], who: str
 ) -> list[dict[str, Any]]:
-    """The other people who can approve now: through the group, or by a role of their own."""
-    able = {i for i, row in people.items() if set(row.get("roles") or ()) & set(_ROLES)}
-    return [people[one] for one in sorted((able | members) - {who})]
+    """The other people who can approve now, as the approval check counts them.
+
+    A role of their own counts, and a role through any group.
+    """
+    direct = (one for one, row in people.items() if _approves(row))
+    able = _members_of(filter(_approves, groups)).union(direct)
+    return [people[one] for one in sorted(able & set(people) - {who})]
 
 
 async def add_approver(
@@ -237,7 +254,8 @@ async def add_approver(
     people = await _active_people(env)
     if who not in people:
         raise CommandRefused("NOT_AN_ACTIVE_PERSON", who)
-    group = await _group(env)
+    groups = await _groups(env)
+    group = _approver_group(groups)
     members = set(group.get("members") or ()) & set(people)
     link = {"idp_id": provider, "principal_id": who, "subject": subject}
     added = {
@@ -246,7 +264,7 @@ async def add_approver(
         "person": who,
         "group": APPROVER_GROUP,
     }
-    present = _others(people, members, who)
+    present = _others(people, groups, who)
     if not present:
         _confirm(env, provider, subject, people[who])
         await _apply(env, group, link, linked)

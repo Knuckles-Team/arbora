@@ -7,12 +7,17 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from arbora.api.invoke.action_class import action_class, with_inner_class
+from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.executor import (
     prepare_executor,
 )
-from arbora.api.invoke.gate_class import GateResolution, current_gate, resolve_gate
-from arbora.api.invoke.inner_calls import InnerPlan, inner_class_of
+from arbora.api.invoke.gate_class import (
+    GateResolution,
+    NoCommonRole,
+    current_gate,
+    resolve_gate,
+)
+from arbora.api.invoke.inner_calls import InnerPlan, gate_key
 from arbora.api.invoke.pipeline_services import (
     _PLAN_GATED_CONFIRMS,
     FleetCallDecision,
@@ -201,7 +206,7 @@ async def _gate_subject(
 
     if op.id not in RULE_OPERATIONS:
         own = action_class(str(op.id), params)
-        return with_inner_class(own, inner_class_of(binding.inner))
+        return gate_key(op, own, binding.inner)
     return await gate_subject(op.id, params, services.gate_reader, binding.tenant)
 
 
@@ -242,21 +247,36 @@ async def _subject_changed(
     return None if issued == (now if now != op.id else "") else OpError("PLAN_STALE")
 
 
+async def _issued(
+    op: Any,
+    binding: PlanBinding,
+    params: Mapping[str, Any],
+    services: InvokeServices,
+) -> tuple[Any, str] | OpError:
+    """The gate and the reference of a new plan, or why there is none."""
+    try:
+        gate = await _plan_gate(op, params, services, binding)
+        reference = await services.plans.issue(binding, params, gate)
+    except NoCommonRole as nobody:
+        return OpError("POLICY_DENIED", {"reason": str(nobody)})
+    except Exception:
+        logging.getLogger(__name__).warning("authority call failed", exc_info=True)
+        reference = ""
+    if not isinstance(reference, str) or not reference:
+        return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
+    return gate, reference
+
+
 async def _issue_plan(
     op: Any,
     binding: PlanBinding,
     params: Mapping[str, Any],
     services: InvokeServices,
 ) -> OpResult | OpError:
-    unavailable = OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
-    try:
-        gate = await _plan_gate(op, params, services, binding)
-        reference = await services.plans.issue(binding, params, gate)
-    except Exception:
-        logging.getLogger(__name__).warning("authority call failed", exc_info=True)
-        return unavailable
-    if not isinstance(reference, str) or not reference:
-        return unavailable
+    issued = await _issued(op, binding, params, services)
+    if isinstance(issued, OpError):
+        return issued
+    gate, reference = issued
     details: dict[str, Any] = {
         "plan_ref": reference,
         "op": op.id,

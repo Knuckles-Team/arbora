@@ -27,6 +27,7 @@ from arbora.api.invoke.gate_class import (
     GateReader,
     GateResolution,
     GateUnreadable,
+    NoCommonRole,
     current_gate,
 )
 from arbora.api.invoke.pipeline import OperationRefused
@@ -206,7 +207,7 @@ class Approvals:
     async def _gate_now(self, op_id: str, subject: str, tenant: str) -> GateResolution:
         try:
             gate = await current_gate(self._gate_reader, subject or op_id, tenant)
-        except GateUnreadable as error:
+        except (GateUnreadable, NoCommonRole) as error:
             raise ApprovalRefusal(
                 "APPROVAL_REQUIRED", "approval_gate_unreadable"
             ) from error

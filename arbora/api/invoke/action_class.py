@@ -11,14 +11,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 __all__ = [
     "CALLED_TOOL_OPERATION",
     "action_class",
-    "judged_together",
+    "JointClass",
+    "joint_of",
     "parent_class",
-    "with_inner_class",
 ]
 
 #: The one operation whose effect is the effect of the tool its arguments name.
@@ -27,8 +27,6 @@ _PREFIX = f"{CALLED_TOOL_OPERATION}:"
 #: The engine bound on one operation name and on one audit evidence value.
 _MAX_BYTES = 256
 _AUDIT_SEPARATORS = "|;"
-#: Joins an operation with the inner call that its approval covers.
-_WITH = " with "
 #: Stands in the place of the server name when a pair is named by its digest.
 _DIGEST = "sha256"
 
@@ -59,17 +57,22 @@ def _fits(name: str) -> bool:
     )
 
 
-def with_inner_class(outer: str, inner: str) -> str:
-    """The class of a plan that also covers one inner call; both rules gate it.
+class JointClass(NamedTuple):
+    """An operation and the inner call that its approval covers; both rules gate it."""
 
-    ``inner`` is empty for a plan that covers none.
-    """
-    return f"{outer}{_WITH}{inner}" if inner else outer
+    outer: str
+    inner: str
+    #: The rule of the operation does not stand for the inner call: that one needs its own.
+    own_rule: bool
+
+    def key(self) -> str:
+        """The pair as one JSON array: a name inside it is never read as two."""
+        return json.dumps(self, ensure_ascii=False)
 
 
-def judged_together(name: str) -> tuple[str, ...]:
-    """The classes whose rules gate ``name``; an operation id never holds the separator."""
-    return tuple(name.split(_WITH, 1))
+def joint_of(name: str) -> JointClass | None:
+    """The pair that ``name`` is the key of; no single class begins with a bracket."""
+    return JointClass(*json.loads(name)) if name.startswith("[") else None
 
 
 def parent_class(name: str) -> str | None:

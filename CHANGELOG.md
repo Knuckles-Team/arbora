@@ -10,7 +10,7 @@
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
 - For arbora's own operations an approver reads the values that matter, for example which person joins which group. A change of an approval rule shows the present rule beside the new one.
 - An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.
-- One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied.
+- One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied. A destructive tool needs a rule for the tool or for `fleet.call`, unless the operation itself is destructive.
 - The sign-in answer says when an installation has no administrator yet.
 - The start names each role that the process identity needs for approvals and lacks, and says when nobody can approve yet.
 

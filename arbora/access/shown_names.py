@@ -127,6 +127,8 @@ SHOWN_INSIDE: Mapping[str, Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         "fleet.servers.register": _SERVER,
         "fleet.servers.update": _SERVER,
-        "identity.providers.upsert": {"config_json": _names("issuer client_id")},
+        "identity.providers.upsert": {
+            "config_json": _names("issuer client_id provisioner")
+        },
     }
 )

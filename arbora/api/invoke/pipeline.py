@@ -20,7 +20,6 @@ from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
     CALLED_TOOL_OPERATION,
     action_class,
-    with_inner_class,
 )
 from arbora.api.invoke.agent_ref import bind_agent_ref
 from arbora.api.invoke.audit import EffectReservation, ReservationState
@@ -36,6 +35,7 @@ from arbora.api.invoke.inner_calls import (
     InnerCall,
     InnerPlan,
     NestedCall,
+    gate_key,
     nested_key,
 )
 from arbora.api.invoke.pipeline_authority import (
@@ -391,7 +391,7 @@ class _Call:
                 self.services.registry.digest,
                 self.inner,
             ),
-            with_inner_class(self.op.id, self.inner.action_class),
+            gate_key(self.op, self.op.id, self.inner.as_text()),
             self.inner,
         )
 

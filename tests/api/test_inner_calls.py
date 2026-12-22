@@ -6,6 +6,7 @@ and the connector itself are doubles.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
@@ -18,10 +19,13 @@ from test_approvals_served import Clock, _decide
 from test_invoke_contract import FixtureRuntime, run, setup_services
 from test_invoke_governance import fleet_decision
 
+from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.executor import BoundOperationRuntime
-from arbora.api.invoke.inner_calls import nested_key
+from arbora.api.invoke.gate_class import current_gate
+from arbora.api.invoke.inner_calls import InnerPlan, gate_key, nested_key
 from arbora.api.invoke.plan import EgPlanStore, approval_id_for
 from arbora.api.ops import finance, fleet, operator_surface
+from arbora.api.ops.approval_rule_admin import RuleSetParams
 from arbora.api.ops.inner_calls import INNER_CALLS
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
@@ -174,7 +178,8 @@ def _shown(host: _Host, plan_ref: str) -> dict[str, Any]:
 
 def test_a_covered_inner_call_runs_once_under_the_approval_that_named_it() -> None:
     """Also a tool that needs a plan on its own, and an action the engine does not trust."""
-    host = _Host({"workflows.create": RULE}, {"create": Effect.DESTRUCTIVE})
+    rules = {"workflows.create": RULE, "fleet.call": RULE}
+    host = _Host(rules, {"create": Effect.DESTRUCTIVE})
     host.trusted = False
     ref = host.planned("workflows.create", CREATE)
     shown = _shown(host, ref)
@@ -221,7 +226,8 @@ def test_a_destructive_inner_call_without_any_rule_never_runs(
 def test_another_server_tool_or_argument_is_not_covered(
     monkeypatch: pytest.MonkeyPatch, name: str, value: Any
 ) -> None:
-    host = _Host({"workflows.create": RULE}, {"create": Effect.DESTRUCTIVE})
+    rules = {"workflows.create": RULE, "fleet.call": RULE}
+    host = _Host(rules, {"create": Effect.DESTRUCTIVE})
     host.effects["delete"] = Effect.DESTRUCTIVE
     ref = host.planned("workflows.create", CREATE)
     host.approve(ref)
@@ -311,9 +317,71 @@ def test_two_rules_gate_the_plan_together() -> None:
     grant = host.leases.rows[approval_id_for(ref)]["grant"]
     assert (grant["approver_roles"], grant["gate_two_person"]) == (["editors"], True)
     nobody = _Host({"workflows.create": RULE, TOOL: {**RULE, "approver_roles": ["x"]}})
-    ref = nobody.planned("workflows.create", CREATE)
-    assert nobody.confirm("workflows.create", CREATE, ref).code == "UNAVAILABLE"
-    assert nobody.status(ref) == "active" and nobody.connector.sent == []
+    refused = nobody.ask("workflows.create", CREATE, require_plan=True)
+    assert refused.code == "POLICY_DENIED"
+    assert refused.details["reason"] == "no role satisfies both approval rules"
+    assert nobody.leases.rows == {} and nobody.connector.sent == []
+
+
+NONE = {"gate": "none"}
+
+
+@pytest.mark.parametrize(
+    ("outer", "called", "outer_rule", "inner_rule", "gated"),
+    [
+        # The rule of the operation stands for an inner write.
+        ("workflows.create", "write", RULE, None, True),
+        # For a destructive or administrative call the tool needs a rule of its own.
+        ("workflows.create", "destructive", RULE, None, False),
+        ("workflows.create", "admin", RULE, None, False),
+        ("workflows.create", "destructive", RULE, RULE, True),
+        ("workflows.create", "destructive", None, RULE, True),
+        # The operation is as grave itself, or moves money.
+        ("grave.op", "destructive", RULE, None, True),
+        ("orders.change", "destructive", RULE, None, True),
+        # "No approval" for the operation never frees the inner call.
+        ("grave.op", "destructive", NONE, None, False),
+        ("workflows.create", "write", NONE, None, False),
+    ],
+)
+def test_which_rule_stands_for_the_inner_call(
+    outer: str, called: str, outer_rule: Any, inner_rule: Any, gated: bool
+) -> None:
+    effect = Effect.DESTRUCTIVE if outer == "grave.op" else Effect.WRITE
+    op = SimpleNamespace(id=outer, effect=effect)
+    inner = InnerPlan("fleet.call", TOOL, called, "digest")
+    rules = {outer: outer_rule, TOOL: inner_rule}
+
+    async def read(name: str, _tenant: str) -> Any:
+        return rules.get(name)
+
+    key = gate_key(op, outer, inner.as_text())
+    gate = asyncio.run(current_gate(read, key, "t1"))
+    assert gate.source == ("engine" if gated else "default")
+
+
+@pytest.mark.parametrize(
+    "tool", ["wipe with backup", "status with wipe", 'x", "y', '["status", "wipe"]']
+)
+def test_a_tool_name_is_never_read_as_two_classes(tool: str) -> None:
+    """The rule of exactly this tool is asked for, alone and as an inner call."""
+    asked: list[str] = []
+
+    async def read(name: str, _tenant: str) -> Any:
+        asked.append(name)
+        return RULE
+
+    judged = action_class("fleet.call", {"server": "srv", "tool": tool})
+    asyncio.run(current_gate(read, judged, "t1"))
+    assert asked == [judged]
+    op = SimpleNamespace(id="workflows.create", effect=Effect.WRITE)
+    inner = InnerPlan("fleet.call", judged, "write", "digest")
+    key = gate_key(op, op.id, inner.as_text())
+    asyncio.run(current_gate(read, key, "t1"))
+    assert asked == [judged, op.id, judged]
+    assert RuleSetParams(action_kind=judged, required_role="r").action_kind == judged
+    with pytest.raises(ValueError, match="action_kind"):
+        RuleSetParams(action_kind=key, required_role="r")
 
 
 def test_the_paper_order_keeps_the_venue_its_approver_read() -> None:

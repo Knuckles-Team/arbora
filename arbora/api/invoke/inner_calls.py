@@ -15,7 +15,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION
+from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION, JointClass
 from arbora.core.claims import params_digest
 
 __all__ = [
@@ -24,7 +25,7 @@ __all__ = [
     "InnerCall",
     "InnerPlan",
     "NestedCall",
-    "inner_class_of",
+    "gate_key",
     "nested_key",
     "shown_calls",
 ]
@@ -100,9 +101,22 @@ class NestedCall:
     approved: ApprovedInner | None = None
 
 
-def inner_class_of(text: str) -> str:
-    """The action class named in ``PlanBinding.inner``, or empty."""
-    return str(json.loads(text)["action_class"]) if text else ""
+#: The effects that a rule for an ordinary write does not decide about.
+_GRAVE = frozenset({"destructive", "admin"})
+
+
+def gate_key(op: Any, judged: str, inner: str) -> str:
+    """The class whose rules gate a plan of ``op``; ``inner`` is ``PlanBinding.inner``.
+
+    The rule of the operation also stands for an inner write. It stands for a destructive
+    or administrative inner call only when the operation itself is one or moves money.
+    """
+    if not inner:
+        return judged
+    call = json.loads(inner)
+    grave = op.effect.value in _GRAVE or op.id in MONEY_OPERATIONS
+    own_rule = call["effect"] in _GRAVE and not grave
+    return JointClass(judged, call["action_class"], own_rule).key()
 
 
 def inner_effect_of(text: str) -> str:
