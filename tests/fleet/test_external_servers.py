@@ -953,7 +953,16 @@ async def test_the_server_operations_are_served_through_the_bound_registry(
     }
     assert set(ops) == {
         f"fleet.server.{a}"
-        for a in ("register", "update", "disable", "enable", "remove", "admit")
+        for a in (
+            "register",
+            "update",
+            "disable",
+            "enable",
+            "remove",
+            "admit",
+            "prolong",
+            "recheck",
+        )
     }
     for op in ops.values():
         assert op.verb is Verb.MANAGE

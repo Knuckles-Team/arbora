@@ -35,6 +35,7 @@ from arbora.fleet.multiplexer_ops import (
 from arbora.fleet.pin_store import PinStore
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
+from arbora.fleet.takeover_service import taken_over_names
 
 logger = logging.getLogger(__name__)
 
@@ -51,9 +52,31 @@ class CachedProbe(Protocol):
 
 #: The engine's code in the text of a rejected import or a refused step.
 _REJECTED = re.compile(r"(?:was rejected:|\brefused) ([A-Z][A-Z0-9_]+)\b")
+#: A release the gate refused; its code ends the failure text (ARBORA-HOST-R037.3).
+_RELEASE = re.compile(r"^Release[A-Za-z]+: (RELEASE_[A-Z_]+)$")
 _EXCEPTION = re.compile(
     r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Refused|Failed))\b"
 )
+
+
+def _named_code(message: str) -> re.Match[str] | None:
+    """The code a failure text names, else its exception type."""
+    return (
+        _REJECTED.search(message)
+        or _RELEASE.match(message)
+        or _EXCEPTION.match(message)
+    )
+
+
+def _refused_connectors(status: Mapping[str, Any]) -> dict[str, str]:
+    """Every connector the last onboarding or launch refused, with its reason."""
+    record = status.get("fleet_onboarding") or {}
+    refused = {
+        **rejection_codes(record.get("failed") or {}),
+        **(status.get("release_refusals") or {}),
+    }
+    unproven = taken_over_names()
+    return {name: code for name, code in refused.items() if name not in unproven}
 
 
 def rejection_codes(failed: Mapping[str, Any]) -> dict[str, str]:
@@ -63,8 +86,7 @@ def rejection_codes(failed: Mapping[str, Any]) -> dict[str, str]:
     is never hidden (ARBORA-FLEET-R096)."""
     codes: dict[str, str] = {}
     for name, text in failed.items():
-        message = str(text)
-        found = _REJECTED.search(message) or _EXCEPTION.match(message)
+        found = _named_code(str(text))
         codes[str(name)] = found.group(1) if found else "UNKNOWN"
     return codes
 
@@ -306,8 +328,7 @@ def compose_multiplexer_ops(
             return list(mux.status_snapshot().get("unadmitted_servers", ()))
 
     def pack_rejections() -> Mapping[str, str]:
-        record = mux.status_snapshot().get("fleet_onboarding") or {}
-        return rejection_codes(record.get("failed") or {})
+        return _refused_connectors(mux.status_snapshot())
 
     return MultiplexerOps(
         catalog=catalog,

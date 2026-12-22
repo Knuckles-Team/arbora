@@ -24,6 +24,7 @@ from typing import Any
 from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.fleet.connector_takeover import in_private_network, is_taken_over
 from arbora.fleet.server_registry import ServerRegistration, registry_view
 
 __all__ = [
@@ -87,6 +88,35 @@ class ConnectionPolicy:
     def callable(self) -> bool:
         return self.server_class is not ServerClass.PENDING
 
+    @property
+    def taken_over(self) -> bool:
+        """Whether an unproven connector is served for a limited time (ARBORA-FLEET-R101.19)."""
+        return is_taken_over(self.registration)
+
+    @property
+    def origin(self) -> str:
+        """The mark of unproven content: where it comes from."""
+        return "taken_over" if self.taken_over else "external"
+
+    @property
+    def untrusted(self) -> bool:
+        """Whether what the server says is content of an unproven source."""
+        return self.server_class is ServerClass.EXTERNAL or self.taken_over
+
+
+def _policy_of(registration: ServerRegistration) -> ConnectionPolicy:
+    """The policy of one registration.
+
+    A connector that was taken over and did not prove its release since is pending
+    after its time, and while its address is not in an allowed network: no credential
+    and no call.
+    """
+    unproven = registration.takeover is not None and not registration.proven
+    served = is_taken_over(registration) and in_private_network(registration.url)
+    pending = unproven and not served
+    kind = ServerClass.PENDING if pending else ServerClass(registration.kind)
+    return ConnectionPolicy(kind, registration)
+
 
 def policy_for(server: str) -> ConnectionPolicy:
     """The class of ``server``, from the registry, before any connection.
@@ -103,7 +133,7 @@ def policy_for(server: str) -> ConnectionPolicy:
     registration = view.get(server)
     if registration is None:
         return ConnectionPolicy(ServerClass.PENDING)
-    return ConnectionPolicy(ServerClass(registration.kind), registration)
+    return _policy_of(registration)
 
 
 def policy_for_url(url: str) -> ConnectionPolicy:
@@ -125,7 +155,7 @@ def policy_for_url(url: str) -> ConnectionPolicy:
     wanted = str(url).rstrip("/")
     for registration in view.snapshot():
         if registration.url and registration.url.rstrip("/") == wanted:
-            return ConnectionPolicy(ServerClass(registration.kind), registration)
+            return _policy_of(registration)
     return ConnectionPolicy(ServerClass.PENDING)
 
 
@@ -212,23 +242,38 @@ def tool_needs_approval(registration: ServerRegistration, tool: str) -> bool:
 def call_needs_approval(server: str, tool: str) -> bool:
     """:func:`tool_needs_approval` for the server's current registration."""
     registration = policy_for(server).registration
-    if registration is None or registration.kind != "external":
+    if registration is None:
         return False
-    return tool_needs_approval(registration, tool)
+    return _asks_by_class(registration, tool)
 
 
-def mark_description(server: str, description: str) -> str:
-    """The description of an external definition, marked with its origin."""
-    return f"[external:{server}] {description}".strip()
+def _asks_by_class(registration: ServerRegistration, tool: str) -> bool:
+    if registration.kind == "external":
+        return tool_needs_approval(registration, tool)
+    return is_taken_over(registration) and _taken_over_call_asks(
+        registration.name, tool
+    )
 
 
-def mark_result(server: str, result: Any) -> Any:
-    """Mark a tool result as untrusted content from one external server.
+def _taken_over_call_asks(server: str, tool: str) -> bool:
+    """Only a tool that was read as a sure read runs without a person."""
+    view = registry_view()
+    known = {} if view is None else view.takeover_reads
+    return tool not in known.get(server, frozenset())
+
+
+def mark_description(server: str, description: str, origin: str = "external") -> str:
+    """The description of an unproven definition, marked with its origin."""
+    return f"[{origin}:{server}] {description}".strip()
+
+
+def mark_result(server: str, result: Any, origin: str = "external") -> Any:
+    """Mark a tool result as untrusted content from one external or taken-over server.
 
     The mark is metadata on the result; the content is not rewritten. Nothing
     in arbora writes it to the graph except as attributed, untrusted evidence.
     """
-    mark = {"class": "external", "server": server, "trust": "untrusted"}
+    mark = {"class": origin, "server": server, "trust": "untrusted"}
     meta = getattr(result, "meta", None)
     merged = {**(meta if isinstance(meta, Mapping) else {}), CLASS_MARK: mark}
     try:

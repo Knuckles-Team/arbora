@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.fleet.catalog_sources import external_definitions
+from arbora.fleet.connector_takeover import TAKEOVER_SECONDS, takeover_state
 from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -92,6 +93,54 @@ class ServerAdmin:
             raise
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
+
+    async def amend(self, name: str, change: Any, action: str) -> ServerRegistration:
+        """Write one change that arbora itself makes to a record."""
+        actor = str(getattr(self._session.actor, "actor_id", "") or "arbora")
+        amended: ServerRegistration = await self._write(
+            self._registry.amend, name, change, action=action, actor=actor
+        )
+        return amended
+
+    async def prolong(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Serve one taken-over connector 14 days longer, once (ARBORA-FLEET-R101.19)."""
+        prolonged = await self._write(
+            self._registry.amend,
+            str(params["name"]),
+            prolonged_takeover,
+            action="prolong",
+            actor=_actor(caller),
+        )
+        await self._apply(prolonged)
+        return self._report(prolonged)
+
+    async def recheck(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Check once, by a person's decision, whether an ended connector has a record now.
+
+        ``url`` is the address the person approves; another one in the record refuses.
+        """
+        from arbora.fleet.takeover_service import prove_now
+
+        name = str(params["name"])
+        current = await self._write(self._registry.get, name)
+        if takeover_state(current) not in ("expired", "ended") or current.proven:
+            raise RegistryRefused("NOT_TAKEN_OVER", name)
+        if current.url != params.get("url"):
+            raise RegistryRefused("REGISTRATION_CONFLICT", name)
+        await prove_now(current, self._mux.fleet.config)
+        endpoint = current.endpoint_fields()
+
+        def proven(found: ServerRegistration) -> ServerRegistration:
+            if found.endpoint_fields() != endpoint:
+                raise RegistryRefused("REGISTRATION_CONFLICT", name)
+            return found.model_copy(update={"kind": "connector", "proven": True})
+
+        actor = _actor(caller)
+        checked = await self._write(
+            self._registry.amend, name, proven, action="recheck", actor=actor
+        )
+        await self._apply(checked)
+        return self._report(checked)
 
     async def _apply(self, registration: ServerRegistration) -> None:
         """Make the running multiplexer follow the record, for this one server."""
@@ -210,6 +259,20 @@ class ServerAdmin:
             else:
                 report["admit"] = admit_call(registration.name, "<probe first>")
         return report
+
+
+def prolonged_takeover(registration: ServerRegistration) -> ServerRegistration:
+    """``registration`` with 14 more days; only a live or lapsed takeover, and only once."""
+    if takeover_state(registration) not in ("active", "expired"):
+        raise RegistryRefused("NOT_TAKEN_OVER", registration.name)
+    takeover = registration.takeover
+    assert takeover is not None
+    if takeover.prolonged:
+        raise RegistryRefused("TAKEOVER_PROLONGED_ONCE", registration.name)
+    longer = takeover.model_copy(
+        update={"until": takeover.until + TAKEOVER_SECONDS, "prolonged": True}
+    )
+    return registration.model_copy(update={"takeover": longer})
 
 
 def _check_effects(

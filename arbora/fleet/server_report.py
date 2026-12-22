@@ -11,11 +11,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from arbora.fleet.catalog_sources import external_definitions
+from arbora.fleet.connector_takeover import takeover_state
 from arbora.fleet.server_admin import admit_call, definitions_digest
 from arbora.fleet.server_class import held_items, stdio_notice
 from arbora.fleet.server_registry import registry_view
+from arbora.fleet.takeover_service import RELEASE_GUIDANCE, REPLACE_GUIDANCE
 
-__all__ = ["class_row", "no_probe", "registered_names"]
+__all__ = ["class_row", "no_probe", "refusal_row", "registered_names"]
 
 
 def no_probe(_server: str) -> None:
@@ -49,8 +51,8 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
     }
     digests = _digests(name, probe)
     describe = {
-        "connector": _no_detail,
-        "pending": _pending_detail,
+        "connector": _connector_detail,
+        "pending": _held_back_detail,
         "external": _external_detail,
     }[registration.kind]
     return {
@@ -59,6 +61,13 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
         **_refused_detail(registration),
         **stdio_notice(registration),
     }
+
+
+def _held_back_detail(registration: Any, digests: Any) -> dict[str, Any]:
+    """A connector whose takeover ended is not a new server that waits for a class."""
+    unproven = registration.takeover is not None and not registration.proven
+    describe = _connector_detail if unproven else _pending_detail
+    return describe(registration, digests)
 
 
 def _refused_detail(registration: Any) -> dict[str, Any]:
@@ -83,8 +92,24 @@ def _digests(name: str, probe: Mapping[str, Any] | None) -> dict[str, str]:
     return _taken_digests(name, probe)
 
 
-def _no_detail(_registration: Any, _digests: dict[str, str]) -> dict[str, Any]:
-    return {}
+def refusal_row(code: str | None) -> dict[str, str]:
+    """Why a connector is refused, and what an operator does about it."""
+    if not code:
+        return {}
+    guidance = RELEASE_GUIDANCE.get(code)
+    return {"reason": f"{code}: {guidance}" if guidance else code}
+
+
+def _connector_detail(registration: Any, _digests: dict[str, str]) -> dict[str, Any]:
+    """The state of a connector without a release record: served for a time, or ended."""
+    if registration.takeover is None or registration.proven:
+        return {}
+    state = takeover_state(registration)
+    return {
+        "state": {"active": "taken_over"}.get(state, state),
+        "until": registration.takeover.until,
+        "reason": REPLACE_GUIDANCE,
+    }
 
 
 def _pending_detail(registration: Any, digests: dict[str, str]) -> dict[str, Any]:

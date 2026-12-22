@@ -35,7 +35,6 @@ from arbora.fleet.fleet_capabilities import (
 )
 from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.server_class import (
-    ServerClass,
     call_needs_approval,
     mark_result,
     policy_for,
@@ -111,9 +110,10 @@ def _gate_state(server_name: str, tool: str, approval_ref: str) -> str:
 
 
 def _marked(server_name: str, result: _typing.Any) -> _typing.Any:
-    """An external server's result carries its origin mark; a connector's does not."""
-    if policy_for(server_name).server_class is ServerClass.EXTERNAL:
-        return mark_result(server_name, result)
+    """The result of an unproven server carries its origin mark; a connector's does not."""
+    policy = policy_for(server_name)
+    if policy.untrusted:
+        return mark_result(server_name, result, policy.origin)
     return result
 
 

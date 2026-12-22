@@ -227,3 +227,25 @@ async def test_connector_redeploy_refreshes_its_schemas(tmp_path) -> None:
     state["snapshot"] = _snapshot(new)  # the connector redeploys
     assert await schema() == new
     assert "craft" not in probe_cache  # the stale probe is dropped
+
+
+@pytest.mark.spec("ARBORA-FLEET-R040.3")
+async def test_a_refused_connector_is_listed_with_its_reason(tmp_path) -> None:
+    from arbora.fleet.catalog_composition import rejection_codes
+
+    failed = {
+        "beta": "ReleaseNotRecorded: RELEASE_SOURCE_UNKNOWN",
+        "delta": "ReleaseVerificationError: RELEASE_DIGEST_UNREPORTED",
+    }
+    served = _served(
+        tmp_path, _rows(*_tools("alpha", 1)), registered=["alpha", "beta", "delta"]
+    )
+    served.gateway._catalog(served.caller, "mcp:discover")._pack_rejections = lambda: (
+        rejection_codes(failed)
+    )
+
+    rows = {r["server"]: r for r in (await _list(served, summary=True))["servers"]}
+    assert "refusal" not in rows["alpha"]
+    assert rows["beta"]["pack_status"] == "registered_unpublished"
+    assert rows["beta"]["refusal"] == "RELEASE_SOURCE_UNKNOWN"
+    assert rows["delta"]["refusal"] == "RELEASE_DIGEST_UNREPORTED"

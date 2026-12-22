@@ -34,6 +34,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.fleet.connector_takeover import Takeover, takeover_endpoint
 from arbora.unique_records import create_record
 
 logger = logging.getLogger("arbora.fleet.server_registry")
@@ -68,6 +69,10 @@ _SENSITIVE = re.compile(
 
 #: Names no registration may take: they name arbora itself.
 RESERVED_SERVER_NAMES = frozenset({"arbora", "mcp-multiplexer"})
+#: The fields no change of a registration may name.
+_FIXED_FIELDS = frozenset(
+    {"name", "kind", "revision", "package", "origin", "takeover", "proven"}
+)
 
 
 class RegistryRefused(Exception):
@@ -156,6 +161,11 @@ class ServerRegistration(_Closed):
     origin: Literal["", "seed", "operator"] = ""
     #: The package a connector of the seed must serve its release evidence for.
     package: str = ""
+    #: The time-limited service of a connector without a release record
+    #: (ARBORA-FLEET-R101.19). No operation writes it except its one prolongation.
+    takeover: Takeover | None = None
+    #: The server passed the release gate once; it never falls back to a takeover.
+    proven: bool = False
 
     @field_validator("name")
     @classmethod
@@ -242,6 +252,30 @@ def _check_effects(registration: ServerRegistration) -> None:
         raise ValueError("effect is invalid")
 
 
+def _after_change(
+    current: ServerRegistration, candidate: ServerRegistration
+) -> ServerRegistration:
+    """``candidate``, without the approval or takeover that its new endpoint voids."""
+    if candidate.endpoint_fields() == current.endpoint_fields():
+        return candidate
+    if current.kind == "external":
+        return candidate.model_copy(
+            update={"kind": "pending", "approved": {}, "effects": {}}
+        )
+    return end_takeover(candidate, "ADDRESS_CHANGED")
+
+
+def end_takeover(registration: ServerRegistration, reason: str) -> ServerRegistration:
+    """``registration`` with its takeover ended for good, and no class.
+
+    It is pending: arbora sends it no credential until a person registers it again.
+    """
+    if registration.takeover is None or registration.proven:
+        return registration
+    ended = registration.takeover.model_copy(update={"ended": reason})
+    return registration.model_copy(update={"kind": "pending", "takeover": ended})
+
+
 def registration_digest(registration: ServerRegistration) -> str:
     return canonical_digest(registration.model_dump(mode="json"))
 
@@ -272,6 +306,9 @@ class ServerRegistryView:
         #: What keeps the fleet from its full state, by source, for the operator
         #: (ARBORA-FLEET-R101.18). Readiness and ``fleet.status`` report it.
         self.faults: dict[str, str] = {}
+        #: The tools of each taken-over connector that a call may read without
+        #: approval, from its last probe. A tool not named here asks.
+        self.takeover_reads: dict[str, frozenset[str]] = {}
 
     def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
         with self._lock:
@@ -306,6 +343,13 @@ def install_registry_view(view: ServerRegistryView | None) -> None:
 def registry_view() -> ServerRegistryView | None:
     """The process's registry view, or ``None`` when no registry is bound."""
     return _installed
+
+
+def _seed_may_correct(current: ServerRegistration, fresh: ServerRegistration) -> bool:
+    """Only an untouched pending record that the manifest names now is corrected."""
+    if current.takeover is not None or not fresh.package:
+        return False
+    return (current.kind, current.origin) == ("pending", "seed")
 
 
 class ServerRegistry:
@@ -356,7 +400,13 @@ class ServerRegistry:
         self._check_name(registration.name)
         existing = self._record(registration.name)
         fresh = registration.model_copy(
-            update={"revision": 1, "desired": "enabled", "origin": "operator"}
+            update={
+                "revision": 1,
+                "desired": "enabled",
+                "origin": "operator",
+                "takeover": None,
+                "proven": False,
+            }
         )
         if existing is None:
             if not create_record(
@@ -378,21 +428,15 @@ class ServerRegistry:
     ) -> ServerRegistration:
         """Change a registration; a change of endpoint or auth voids an external approval."""
         current = self._require(name)
-        if "name" in changes or "kind" in changes or "revision" in changes:
-            raise RegistryRefused("FIELD_NOT_UPDATABLE", "name, kind and revision")
+        if _FIXED_FIELDS & set(changes):
+            raise RegistryRefused("FIELD_NOT_UPDATABLE", ", ".join(_FIXED_FIELDS))
         merged = {**current.model_dump(), **{k: v for k, v in changes.items()}}
         merged["refused"] = _still_refused(current, changes)
         try:
             candidate = ServerRegistration.model_validate(merged)
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
-        if candidate.endpoint_fields() != current.endpoint_fields() and (
-            current.kind == "external"
-        ):
-            candidate = candidate.model_copy(
-                update={"kind": "pending", "approved": {}, "effects": {}}
-            )
-        nxt = candidate.model_copy(
+        nxt = _after_change(current, candidate).model_copy(
             update={"revision": current.revision + 1, "origin": "operator"}
         )
         self._swap(current, nxt, actor)
@@ -473,6 +517,26 @@ class ServerRegistry:
             self.load()
         return tuple(changed)
 
+    def settle_takeovers(
+        self, entries: Mapping[str, Any], packages: Mapping[str, str]
+    ) -> None:
+        """End each takeover whose address or package the file and manifest changed."""
+        named = {
+            item.name: takeover_endpoint(item)
+            for item in _file_registrations(entries, frozenset(), packages)
+        }
+        for item in self._view.snapshot():
+            takeover = item.takeover
+            if takeover is None or takeover.ended or item.proven:
+                continue
+            if named.get(item.name) != takeover.endpoint:
+                self.amend(
+                    item.name,
+                    lambda found: end_takeover(found, "MANIFEST_CHANGED"),
+                    action="end_takeover",
+                    actor="seed",
+                )
+
     def _seed_one(self, fresh: ServerRegistration, actor: str) -> bool:
         """Create the record, or correct what a former seed could not know.
 
@@ -491,12 +555,64 @@ class ServerRegistry:
                 self._event("seed", fresh, actor)
                 _log_refused(fresh)
             return created
-        if not fresh.package or (current.kind, current.origin) != ("pending", "seed"):
+        if not _seed_may_correct(current, fresh):
             return False
         nxt = fresh.model_copy(update={"revision": current.revision + 1})
         self._swap(current, nxt, actor)
         self._event("seed", nxt, actor)
         return True
+
+    def amend(
+        self,
+        name: str,
+        change: Callable[[ServerRegistration], ServerRegistration],
+        *,
+        action: str,
+        actor: str,
+    ) -> ServerRegistration:
+        """Write what ``change`` makes of the current record; an equal result writes nothing."""
+        current = self._require(name)
+        changed = change(current)
+        if changed == current:
+            return current
+        nxt = changed.model_copy(update={"revision": current.revision + 1})
+        self._swap(current, nxt, actor)
+        return self._finish(action, nxt, actor)
+
+    def decide_once(self, topic: str, decide: Callable[[], Any], actor: str) -> Any:
+        """The decision recorded under ``topic``; ``decide`` runs only while none exists.
+
+        The record is create-only, so the first decision stands for every later start
+        and for every other process of the same store.
+        """
+        kept = self.decision(topic)
+        if kept is not None:
+            return kept
+        create_record(
+            self._engine,
+            f"fleet-server-event:{topic}",
+            EVENT_LABEL,
+            {
+                "name": topic,
+                "action": "decide",
+                "actor": actor,
+                "body_json": json.dumps(decide(), sort_keys=True),
+                "at": self._clock(),
+            },
+        )
+        return self.decision(topic)
+
+    def decision(self, topic: str) -> Any:
+        """The decision recorded under ``topic``, or ``None``."""
+        rows = self._engine.query_cypher(
+            f"MATCH (n:{EVENT_LABEL} {{name: $name}}) RETURN n.body_json AS body",
+            {"name": topic},
+        )
+        for row in rows or ():
+            body = row.get("body") if isinstance(row, Mapping) else None
+            if isinstance(body, str):
+                return json.loads(body)
+        return None
 
     # -- internals -----------------------------------------------------
 

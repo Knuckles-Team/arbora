@@ -49,6 +49,10 @@ logger = logging.getLogger(__name__)
 
 #: How often the boot thread re-runs a pass after the first.
 PASS_INTERVAL_S = 1800.0
+#: How soon the next pass follows one that left a connector out, by how many of them
+#: came in a row (ARBORA-FLEET-R041.24). Six passes in the first hour stay inside the
+#: engine's import limit for one connector.
+INCOMPLETE_PASS_S = (15.0, 60.0, 240.0, 960.0)
 #: How soon a registry that holds a fault is read again.
 FAULT_RETRY_S = 60.0
 
@@ -96,6 +100,8 @@ class FleetOnboardingService:
     after_pass: Callable[[], Awaitable[None]] | None = None
     #: Binds the server registry again while it holds a fault (ARBORA-FLEET-R101.18).
     rebind: Callable[[], object] | None = None
+    #: How many passes in a row left a connector out.
+    incomplete: int = 0
 
     def endpoints(self) -> tuple[FleetEndpoint, ...]:
         exclude = {*self_served_connectors(), *self._skipped()}
@@ -104,7 +110,12 @@ class FleetOnboardingService:
     def _skipped(self) -> Collection[str]:
         return getattr(self.multiplexer, "_skip_servers", None) or ()
 
+    def _note_outcome(self, report: OnboardingReport, fleet: list[str]) -> None:
+        if not self._left_out(report, fleet):
+            self.incomplete = 0
+
     async def run_pass(self) -> OnboardingReport:
+        self.incomplete += 1  # until this pass brought every connector in
         endpoints = self.endpoints()
         report = await onboard_fleet(
             self.onboarding,
@@ -117,8 +128,41 @@ class FleetOnboardingService:
         self.multiplexer._fleet_onboarding = merge_handshake_records(
             report.as_dict(), self.onboarding.handshake
         )
+        self._publish_admission(report, fleet)
+        self._note_outcome(report, fleet)
         logger.info("fleet onboarding pass: %s", report.as_dict())
         return report
+
+    def _left_out(self, report: OnboardingReport, fleet: list[str]) -> set[str]:
+        """The connectors this pass did not bring in: failed, or not held by the engine."""
+        from arbora.fleet.takeover_service import taken_over_names
+
+        held = self.multiplexer.admitted_connectors()
+        return ({*report.failed, *fleet} - held) - taken_over_names()
+
+    def next_delay(self) -> float:
+        """The wait before the next pass; soon after a pass that left a connector out."""
+        if not self.incomplete:
+            return self.interval_s
+        steps = (*INCOMPLETE_PASS_S, self.interval_s)
+        return min(self.interval_s, steps[min(self.incomplete, len(steps)) - 1])
+
+    def _publish_admission(self, report: OnboardingReport, fleet: list[str]) -> None:
+        """Count what this pass left registered, served and refused (ARBORA-FLEET-R040.5)."""
+        from arbora.fleet.catalog_composition import rejection_codes
+        from arbora.fleet.takeover_service import report_takeovers, taken_over_names
+        from arbora.observability.gateway_metrics import publish_fleet_admission_gauges
+
+        unproven = taken_over_names()
+        refused = {
+            name: code
+            for name, code in rejection_codes(report.failed).items()
+            if name not in unproven
+        }
+        publish_fleet_admission_gauges(
+            fleet, self.multiplexer.admitted_connectors(), refused
+        )
+        report_takeovers()
 
     def passes(self) -> Iterator[None]:
         """Yield before each pass: one now, then one per interval until stopped."""
@@ -129,7 +173,7 @@ class FleetOnboardingService:
 
     def _stopped_before_next_pass(self) -> bool:
         """Wait for the next pass; a repaired registry starts it at once."""
-        left = self.interval_s
+        left = self.next_delay()
         while left > 0:
             step = min(left, FAULT_RETRY_S) if registry_faults() else left
             if self.stop.wait(step):
@@ -591,6 +635,14 @@ def fleet_endpoints(*, exclude: Collection[str] = ()) -> tuple[FleetEndpoint, ..
     return configured_fleet_endpoints(exclude=exclude)
 
 
+def _may_import(registration: Any) -> bool:
+    """A connector without a release record imports nothing until a connection proved it
+    (ARBORA-FLEET-R101.19)."""
+    return registration.kind == "connector" and (
+        registration.takeover is None or registration.proven
+    )
+
+
 def registered_fleet_endpoints(
     *, exclude: Collection[str] = ()
 ) -> tuple[FleetEndpoint, ...] | None:
@@ -606,7 +658,7 @@ def registered_fleet_endpoints(
     found = (
         FleetEndpoint(name=r.name, url=r.url)
         for r in view.snapshot()
-        if r.kind == "connector"
+        if _may_import(r)
         and r.desired == "enabled"
         and r.transport == "streamable-http"
         and r.name not in exclude
@@ -616,6 +668,17 @@ def registered_fleet_endpoints(
 
 #: The fault sources of :attr:`ServerRegistryView.faults`.
 _REGISTRY, _FLEET_FILE, _MANIFEST = "server_registry", "fleet_file", "manifest"
+_TAKEOVER = "takeover"
+
+
+def _next_view(last: Any) -> Any:
+    """An empty view that keeps the read tools which the last view knew."""
+    from arbora.fleet.server_registry import ServerRegistryView
+
+    view = ServerRegistryView()
+    if last is not None:
+        view.takeover_reads = last.takeover_reads
+    return view
 
 
 def bind_server_registry(
@@ -629,13 +692,10 @@ def bind_server_registry(
     tries again (ARBORA-FLEET-R101.18).
     """
     from arbora.fleet.server_admin import ServerAdmin, install_server_admin
-    from arbora.fleet.server_registry import (
-        ServerRegistry,
-        ServerRegistryView,
-        install_registry_view,
-    )
+    from arbora.fleet.server_registry import ServerRegistry, install_registry_view
 
-    view = ServerRegistryView()
+    last = registry_view()
+    view = _next_view(last)
     registry = ServerRegistry(
         engine,
         view,
@@ -647,7 +707,6 @@ def bind_server_registry(
         registry.load()
     except Exception as exc:
         logger.error("server registry not read: %s", exc, exc_info=True)
-        last = registry_view()
         kept = last if last is not None and last.loaded else view
         kept.faults[_REGISTRY] = _fault(exc)
         install_registry_view(kept)
@@ -663,6 +722,12 @@ def _fault(exc: Exception) -> str:
     return str(getattr(exc, "code", "") or type(exc).__name__)
 
 
+def _settle_takeovers(registry: Any, view: Any, entries: Any, packages: Any) -> None:
+    """End the takeovers that the file changed; a fault means the file is not known."""
+    if not view.faults:
+        registry.settle_takeovers(entries, packages)
+
+
 def _seed_registry(
     registry: Any, view: Any, multiplexer: Any, seed_file: Any = None
 ) -> None:
@@ -673,14 +738,61 @@ def _seed_registry(
     if path is None or not path.is_file():
         return
     try:
+        entries = parse_mcp_servers(path.read_bytes())
+        packages = _manifest_packages(view.faults)
         registry.seed(
-            parse_mcp_servers(path.read_bytes()),
+            entries,
             connectors=multiplexer.admitted_connectors() | _installed_connectors(),
-            packages=_manifest_packages(view.faults),
+            packages=packages,
         )
+        _settle_takeovers(registry, view, entries, packages)
     except Exception as exc:
         logger.error("fleet file not taken into the registry: %s", exc, exc_info=True)
         view.faults[_FLEET_FILE] = _fault(exc)
+
+
+def _decide_takeovers(registry: Any, engine: Any, session: Any) -> None:
+    """Take over the connectors without a release record, once (ARBORA-FLEET-R101.19).
+
+    A failed read decides nothing: it is a fault, and the next bind tries again.
+    """
+    from arbora.fleet.takeover_service import decide_takeovers, report_takeovers
+
+    view = registry_view()
+    if registry is None or view is None:
+        return
+    try:
+        decide_takeovers(
+            registry, view, lambda names: _stored_packs(engine, session, names)
+        )
+    except Exception as exc:
+        logger.error("connectors not taken over: %s", exc, exc_info=True)
+        view.faults[_TAKEOVER] = _fault(exc)
+    report_takeovers()
+
+
+def _stored_packs(engine: Any, session: Any, names: tuple[str, ...]) -> frozenset[str]:
+    """The connectors in ``names`` whose pack the engine holds."""
+    from medulla.generated.connector_pack import ConnectorPackStatusRequest
+
+    from arbora.epistemic import temporary_client_scope
+    from arbora.semantic_content import pack_is_stored
+    from arbora.semantic_provisioning import bind_session_graph, session_context
+
+    graph = str(session.graph)
+    tenant = str(session_context(session)["tenant"])
+
+    async def stored(name: str) -> bool:
+        client = engine.graph_compute.for_graph(graph).async_client
+        request = ConnectorPackStatusRequest(connector=name, tenant_id=tenant)
+        return await pack_is_stored(client, request, graph)
+
+    async def read_all() -> frozenset[str]:
+        async with temporary_client_scope():
+            with bind_session_graph(graph):
+                return frozenset([name for name in names if await stored(name)])
+
+    return asyncio.run(read_all())
 
 
 def _bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> None:
@@ -689,6 +801,7 @@ def _bind_and_apply_registry(engine: Any, session: Any, multiplexer: Any) -> Non
 
     mounted = _registered()
     registry = bind_server_registry(engine, session, multiplexer)
+    _decide_takeovers(registry, engine, session)
     publish_fleet_faults(registry_faults())
     _mount_changes(multiplexer, registry, mounted)
 

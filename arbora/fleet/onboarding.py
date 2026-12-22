@@ -311,12 +311,15 @@ class FleetOnboarding:
         the next pass tries again.
         """
         from arbora.fleet.release_gate import admit_release
+        from arbora.fleet.takeover_service import note_proof
 
         opener = self.release_session or open_release_session
         async with opener(endpoint, auth=auth) as session:
-            return dict(
+            report = dict(
                 await admit_release(session, endpoint.name, gate=self.release_gate())
             )
+        await note_proof(endpoint.name)
+        return report
 
     def _record_contract(self, connector: str, pack: Any) -> None:
         """Digest the captured pack and report which resource keys moved.
@@ -1014,10 +1017,11 @@ def _failure_state(report: Mapping[str, Any], error: Exception) -> tuple[str, st
     from scion_sdk.runner.errors import ReleaseVerificationError
 
     from arbora.fleet.connect_contract import ContractRefused
+    from arbora.fleet.release_gate import refusal_reason
 
     contract = report.get("contract", {})
     if isinstance(error, ReleaseVerificationError):
-        return "release_refused", error.code
+        return "release_refused", refusal_reason(error)
     if contract.get("outcome") == "contract_rejected":
         return "contract_rejected", str(contract.get("reason", ""))
     if isinstance(error, ProjectionFailed):

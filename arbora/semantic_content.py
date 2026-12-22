@@ -80,6 +80,19 @@ async def read_pack_status(client: Any, request: Any, graph: str) -> Any:
         return SimpleNamespace(head=None, projection=None)
 
 
+async def pack_is_stored(client: Any, request: Any, graph: str) -> bool:
+    """Whether the engine holds a pack of one connector, in a form it can read or not."""
+    from medulla.generated.storage import send_connector_pack_status
+
+    try:
+        status = await send_connector_pack_status(client, request, graph)
+    except RuntimeError as exc:
+        if getattr(exc, "code", None) != _UNDECODABLE:
+            raise
+        return True
+    return status.head is not None
+
+
 def _semantic_readers(
     status_reader: Callable[..., Awaitable[Any]] | None,
     schema_reader: Callable[..., Awaitable[Any]] | None,

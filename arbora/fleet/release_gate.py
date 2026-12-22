@@ -44,6 +44,43 @@ __all__ = [
 RELEASE_URI = "connector://release"
 
 
+class ReleaseNotRecorded(ReleaseVerificationError):
+    """No pin exists because the release could not be recorded; ``reason`` says why.
+
+    ``code`` stays the gate's own ``RELEASE_PIN_MISSING``. ``reason`` is the
+    recorder's code, such as ``RELEASE_SOURCE_UNKNOWN``, which is what an
+    operator has to fix (ARBORA-HOST-R037.3).
+    """
+
+    reason: str
+
+    @classmethod
+    def because(cls, reason: str) -> ReleaseNotRecorded:
+        """The refusal of a release the recorder answered ``reason`` for."""
+        refusal = cls("RELEASE_PIN_MISSING")
+        refusal.args = (reason,)
+        refusal.reason = reason
+        return refusal
+
+
+def refusal_reason(refusal: ReleaseVerificationError) -> str:
+    """The code an operator is shown: why the release was refused, not only that no pin exists."""
+    return str(getattr(refusal, "reason", refusal.code))
+
+
+async def _verified(
+    view: Any, connector: str, pins: ReleasePins, report: Mapping[str, Any]
+) -> None:
+    """Verify the release; a missing pin names what kept the release from being recorded."""
+    try:
+        await verify_release(view, connector, pins)
+    except ReleaseVerificationError as refusal:
+        reason = report.get("code")
+        if refusal.code != "RELEASE_PIN_MISSING" or not reason:
+            raise
+        raise ReleaseNotRecorded.because(str(reason)) from refusal
+
+
 class ReleaseRecording(Protocol):
     """Records the release a connector serves (``ReleaseRecorder``)."""
 
@@ -101,7 +138,7 @@ class ReleaseGate:
         if served is not None:
             refuse_other_package(connector, served.distribution)
             report = await self.recorder.record(served, self.send, self.source_index)
-        await verify_release(view, connector, self.pins)
+        await _verified(view, connector, self.pins, report)
         version = getattr(served, "version", "")
         return {**report, "version": version, "verified": True}
 
@@ -187,8 +224,22 @@ async def _listed_resources(session: Any) -> list[Any]:
     return list(getattr(listed, "resources", listed))
 
 
-async def _admit_connector(session: Any, label: str, _policy: Any) -> Mapping[str, Any]:
-    return await admit_release(session, label)
+async def _admit_connector(session: Any, label: str, policy: Any) -> Mapping[str, Any]:
+    """The release gate; a taken-over connector may lack a record (ARBORA-FLEET-R101.19)."""
+    return await _prove_or_tolerate(
+        session, label, getattr(policy.registration, "name", "")
+    )
+
+
+async def _prove_or_tolerate(session: Any, label: str, name: str) -> Mapping[str, Any]:
+    from arbora.fleet.takeover_service import note_proof, tolerate
+
+    try:
+        report = await admit_release(session, label)
+    except ReleaseVerificationError as refusal:
+        return await tolerate(session, name, refusal)
+    await note_proof(name)
+    return report
 
 
 async def admit_connection(session: Any, label: str, policy: Any) -> Mapping[str, Any]:

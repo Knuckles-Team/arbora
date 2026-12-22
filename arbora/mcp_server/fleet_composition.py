@@ -47,7 +47,7 @@ class LateServerAdmin:
                 "UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"}
             )
         try:
-            if action in ("register", "update", "admit"):
+            if action in ("register", "update", "admit", "prolong", "recheck"):
                 return await getattr(admin, action)(caller, params)
             desired = {"disable": "disabled", "enable": "enabled", "remove": "removed"}
             return await admin.set_desired(caller, params, desired[action])

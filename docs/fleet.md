@@ -45,6 +45,74 @@ imports a connector package. Langfuse reads do not trigger a Arbora-owned
 knowledge-graph ingestion side effect: durable source ingestion belongs to
 scion-sdk and the medulla contract.
 
+## A refused connector
+
+Arbora checks the release of every connector before it reads its tools. A connector it refuses stays in the fleet
+view with the reason: `fleet.servers` shows `rejected/<code>`, and `fleet.catalog.list` with `summary: true` shows
+the code as `refusal`.
+
+| Code | What it means | What to do |
+|------|---------------|------------|
+| `RELEASE_SOURCE_UNKNOWN` | The published wheel does not name its source repository and commit. | Install a release that does. |
+| `RELEASE_INDEX_UNAVAILABLE` | The package index does not answer, or does not hold this version. | Check the version and the network; Arbora tries again. |
+| `RELEASE_DIGEST_UNREPORTED` | The connector does not report its release, or its files were edited. | Install a current release again. |
+| `RELEASE_DIGEST_MISMATCH` | The installed files are not the ones of the recorded release. | Install the release again. |
+
+### Alert when connectors stop being served
+
+After each onboarding pass Arbora publishes three gauges: `arbora_fleet_connectors_registered`,
+`arbora_fleet_connectors_served` and `arbora_fleet_connectors_refused{code}`. These Prometheus rules report a
+fleet that shrinks or is refused:
+
+```yaml
+groups:
+  - name: arbora-fleet
+    rules:
+      - alert: ArboraConnectorsNoLongerServed
+        expr: max(arbora_fleet_connectors_served) < max(max_over_time(arbora_fleet_connectors_served[1d]))
+        for: 30m
+        labels: {severity: critical}
+        annotations:
+          summary: "Arbora serves {{ $value }} connectors, fewer than in the last 24 hours."
+          description: "Read fleet.catalog.list with summary true: each connector that is refused shows its reason."
+      - alert: ArboraConnectorsRefused
+        expr: max by (code) (arbora_fleet_connectors_refused) > 0
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Arbora refuses {{ $value }} connectors with {{ $labels.code }}."
+          description: "Read fleet.catalog.list with summary true for their names."
+```
+
+The 30 minutes cover a restart, where the count is 0 until the first pass ends.
+
+### Connectors without a release record
+
+A connector that was built with `scion-sdk` older than 0.12.0 has no release record. When Arbora starts for the
+first time after an upgrade, it takes over such a connector for 14 days. The workspace manifest must name the
+connector, and Medulla must already hold its pack. Replace each connector in this time by a version with a release
+record.
+
+- `fleet.status` shows each connector and its end under `taken_over`. The gauges
+  `arbora_fleet_connectors_taken_over` and `arbora_fleet_takeover_ends_timestamp_seconds{server}` hold the same.
+- A call runs at once only when the tool says that it reads and its name also reads. Each other call needs approval.
+- A connector that you add to the manifest gets Arbora's credential before its release check, because the connector
+  answers no request without it. Write only addresses that you trust into the manifest.
+- `fleet.server.prolong` adds 14 days, once.
+- After the end Arbora sends no credential to the connector. When you replaced it later, start one check with
+  `fleet.server.recheck` and name its address.
+- Arbora connects to private addresses only. `ARBORA_FLEET_TAKEOVER_NETWORKS` narrows them to a comma-separated list
+  of networks, for example `10.42.0.0/16,10.43.0.0/16`.
+
+```yaml
+      - alert: ArboraConnectorTakeoverEnds
+        expr: min by (server) (arbora_fleet_takeover_ends_timestamp_seconds) - time() < 7 * 86400
+        labels: {severity: warning}
+        annotations:
+          summary: "Arbora stops serving {{ $labels.server }} in {{ $value | humanizeDuration }}."
+          description: "Replace it by a version with a release record."
+```
+
 ## Composition invariants
 
 The MCP composition owns `attach_fleet_loader`, installs the gateway

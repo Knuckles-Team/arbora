@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from typing import Any, cast
 
 from arbora.fleet.catalog_items import (
@@ -15,6 +16,7 @@ from arbora.fleet.catalog_items import (
     items_from_child_probe,
     items_from_eg_catalog,
 )
+from arbora.fleet.connector_takeover import reads_only
 from arbora.fleet.server_class import (
     INSTRUCTIONS_KEY,
     ServerClass,
@@ -24,7 +26,8 @@ from arbora.fleet.server_class import (
     policy_for,
     tool_needs_approval,
 )
-from arbora.fleet.server_registry import ServerRegistration
+from arbora.fleet.server_registry import ServerRegistration, registry_view
+from arbora.fleet.takeover_service import taken_over_names
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -406,13 +409,66 @@ def _merge_unadmitted_connector(
     merged: dict[str, CatalogItem],
     server: str,
     info: Mapping[str, Any],
-    _policy: Any,
+    policy: Any,
     _held: Any,
 ) -> bool:
-    probed = items_from_child_probe(server, info)
+    probed = _connector_items(server, info, policy)
     for item in probed:
         _merge_probed_item(merged, item, policy=_UNADMITTED_POLICY, subject_id=None)
     return bool(probed)
+
+
+def _connector_items(
+    server: str, info: Mapping[str, Any], policy: Any
+) -> tuple[CatalogItem, ...]:
+    probed = items_from_child_probe(server, info)
+    return _taken_over_items(server, probed) if policy.taken_over else probed
+
+
+def _taken_over_items(
+    server: str, probed: tuple[CatalogItem, ...]
+) -> tuple[CatalogItem, ...]:
+    """The items of a connector without a release record, as unproven content.
+
+    A tool reads only when it says so and its name says so; every other tool is a
+    write that asks (ARBORA-FLEET-R101.19).
+    """
+    reads = frozenset(
+        item.name
+        for item in probed
+        if item.kind == "tool" and reads_only(server, item.name, item.annotations)
+    )
+    view = registry_view()
+    if view is not None:
+        view.takeover_reads[server] = reads
+    return tuple(_taken_over_item(server, item, reads) for item in probed)
+
+
+def _taken_over_item(
+    server: str, item: CatalogItem, reads: frozenset[str]
+) -> CatalogItem:
+    return replace(
+        item,
+        description=mark_description(server, item.description, "taken-over"),
+        annotations={"readOnlyHint": True} if item.name in reads else None,
+        details={
+            **_inert_details(item),
+            "origin": "taken_over",
+            "server": server,
+            "untrusted": True,
+            "attended_only": item.kind == "tool" and item.name not in reads,
+        },
+    )
+
+
+def _without(snapshot: Any, names: frozenset[str]) -> Any:
+    """The verified snapshot without the servers in ``names``."""
+    if not names:
+        return snapshot
+    kept = tuple(
+        item for item in snapshot.servers if item.component.server_name not in names
+    )
+    return SimpleNamespace(servers=kept)
 
 
 def _merge_external_server(
@@ -514,6 +570,10 @@ class CombinedFleetSource:
 
     async def __call__(self) -> tuple[CatalogItem, ...]:
         snapshot = await self._verified()
+        # A connector without a release record is served from its live probe only, never
+        # with the authority of a pack that an older engine admitted.
+        unproven = taken_over_names()
+        snapshot = _without(snapshot, unproven)
         admitted = _admitted_policies(snapshot)
         subjects = _admitted_subjects(snapshot)
         _require_service_subjects(admitted, subjects)

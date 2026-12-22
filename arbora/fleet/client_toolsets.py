@@ -36,18 +36,48 @@ def _http_client_factory(trust: Any, default_timeout: float) -> Any:
         headers: dict[str, str] | None = None,
         timeout: Any | None = None,
         auth: Any | None = None,
-        follow_redirects: bool = True,
         **_forward_compat: Any,
     ) -> Any:
+        # The credential goes to the named address only, whatever the client asks for.
         return create_async_http_client(
             headers=headers,
             auth=auth,
             timeout=_local_timeout(timeout, default_timeout),
-            follow_redirects=follow_redirects,
+            follow_redirects=False,
             **trust.httpx_kwargs(),
         )
 
     return factory
+
+
+def connector_transport(target: Any, *, pinned: bool = False) -> Any:
+    """``target`` as a transport that follows no redirect, when it is a remote URL.
+
+    A connector call carries an arbora credential, which is for the registered address
+    alone. ``pinned`` also binds the connection to the checked address of a taken-over
+    connector (ARBORA-FLEET-R101.19).
+    """
+    if not isinstance(target, str) or not target.startswith(("http://", "https://")):
+        return target
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
+
+    from arbora.fleet.pinned_connection import pinned_client
+
+    sse = target.rstrip("/").lower().endswith("/sse")
+    kind = SSETransport if sse else StreamableHttpTransport
+    factory = pinned_client if pinned else _direct_client
+    return kind(target, httpx_client_factory=factory)
+
+
+def _direct_client(
+    headers: Any = None, timeout: Any = None, auth: Any = None, **_ignored: Any
+) -> Any:
+    """The MCP client's own HTTP client without redirects."""
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+    client.follow_redirects = False
+    return client
 
 
 def _local_timeout(value: Any, default_timeout: float) -> Any:
@@ -163,11 +193,11 @@ def _refuse_external_toolset(policy: Any) -> None:
 
     An external server is reached through ``fleet.call`` and its approved plan.
     """
-    from arbora.fleet.server_class import ServerClass, ServerClassConflict
+    from arbora.fleet.server_class import ServerClassConflict
 
-    if policy.server_class is ServerClass.EXTERNAL:
+    if policy.untrusted:
         raise ServerClassConflict(
-            "toolset", "an external server is reached through fleet.call"
+            "toolset", "an unproven server is reached through fleet.call"
         )
 
 
@@ -191,13 +221,21 @@ def _target_policy(target: Any) -> Any:
 
     A pending server is refused here, before any connection or credential.
     """
-    from arbora.fleet.server_class import ServerClassConflict, policy_for_url
+    from arbora.fleet.server_class import policy_for_url
 
     url = isinstance(target, str) and target.startswith(("http://", "https://"))
     policy = {True: policy_for_url, False: _launched_policy}[url](target)
+    _require_toolset_policy(policy)
+    return policy
+
+
+def _require_toolset_policy(policy: Any) -> None:
+    from arbora.fleet.server_class import ServerClassConflict
+
     if not policy.callable:
         raise ServerClassConflict("toolset", "a pending server is not callable")
-    return policy
+    if policy.taken_over:
+        _refuse_external_toolset(policy)
 
 
 def _launched_policy(_target: Any) -> Any:
@@ -260,7 +298,13 @@ async def _client_for(
 
 @contextlib.asynccontextmanager
 async def _plain_transport(target: Any, *, config: RuntimeConfig) -> AsyncIterator[Any]:
-    yield target
+    yield connector_transport(target, pinned=_is_taken_over(target))
+
+
+def _is_taken_over(target: Any) -> bool:
+    from arbora.fleet.server_class import policy_for_url
+
+    return isinstance(target, str) and policy_for_url(target).taken_over
 
 
 @contextlib.asynccontextmanager

@@ -280,6 +280,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_FLEET_TAKEOVER_NETWORKS",
+        "string",
+        "",
+        "ARBORA-FLEET-R101.19",
+        ("arbora.fleet.pinned_connection",),
+        False,
+    ),
+    (
         "ARBORA_FORWARD_CREDENTIAL_MODE",
         "string",
         "signed_assertion",

@@ -262,6 +262,16 @@ _CURRENT_DISCOVERY_BINDING: contextvars.ContextVar[_typing.Any | None] = (
 RELEASE_ADMISSION_TIMEOUT_S = 120.0
 
 
+def _pinned(httpx: _typing.Any, trust: _typing.Any, policy: ConnectionPolicy) -> dict:
+    """The client argument that sends a taken-over connector's requests to one address."""
+    from arbora.fleet.pinned_connection import pinned_transport
+
+    if not policy.taken_over:
+        return {}
+    inner = httpx.AsyncHTTPTransport(verify=trust.ssl_context)
+    return {"transport": pinned_transport(httpx, inner)}
+
+
 class ChildTransport:
     """Opens one child session: the launch environment, remote-url and header validation, TLS trust, and the stdio or remote transport."""
 
@@ -729,6 +739,8 @@ class ChildTransport:
         stack: contextlib.AsyncExitStack,
         policy: ConnectionPolicy = _CONNECTOR_POLICY,
     ) -> tuple[_typing.Any, _typing.Any]:
+        import httpx
+
         from arbora.core.transport import create_async_http_client
 
         # release-gate: covered by arbora.fleet.child_transport.ChildTransport._open_one_session
@@ -741,6 +753,7 @@ class ChildTransport:
             return create_async_http_client(
                 timeout=timeout or 30.0,
                 verify=trust.ssl_context,
+                **_pinned(httpx, trust, policy),
                 headers=headers,
                 auth=auth,
                 trust_env=False,
@@ -1080,14 +1093,15 @@ class ChildTransport:
         """
         from scion_sdk.runner.errors import ReleaseVerificationError
 
-        from arbora.fleet.release_gate import admit_connection
+        from arbora.fleet.release_gate import admit_connection, refusal_reason
 
         try:
             async with asyncio.timeout(RELEASE_ADMISSION_TIMEOUT_S):
                 await admit_connection(session, server_name, policy)
         except ReleaseVerificationError as refusal:
-            self.release_refusals[server_name] = refusal.code
-            logger.warning("MCP child refused by the release gate: %s", refusal.code)
+            reason = refusal_reason(refusal)
+            self.release_refusals[server_name] = reason
+            logger.warning("MCP child refused by the release gate: %s", reason)
             raise
         self.release_refusals.pop(server_name, None)
 

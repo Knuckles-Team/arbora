@@ -70,7 +70,16 @@ class FleetCatalogParams(_Params):
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         f"fleet.server.{action}": "medulla:CompareAndSetNodeFields"
-        for action in ("register", "update", "disable", "enable", "remove", "admit")
+        for action in (
+            "register",
+            "update",
+            "disable",
+            "enable",
+            "remove",
+            "admit",
+            "prolong",
+            "recheck",
+        )
     }
 )
 
@@ -117,6 +126,13 @@ class FleetServerNameParams(_Params):
     """``fleet.server.disable``, ``.enable`` and ``.remove``: one server by name."""
 
     name: str = Field(min_length=1, max_length=128)
+
+
+class FleetServerRecheckParams(_Params):
+    """``fleet.server.recheck``: the address that gets the credential for one check."""
+
+    name: str = Field(min_length=1, max_length=128)
+    url: str = Field(min_length=1, max_length=8_192)
 
 
 class FleetServerAdmitParams(_Params):
@@ -733,7 +749,7 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
 
 
 def _server_operations() -> tuple[OpSpec, ...]:
-    """The ``fleet.server.*`` operations: register, update, disable, enable, remove, admit."""
+    """The ``fleet.server.*`` operations: register, update, disable, enable, remove, admit, prolong, recheck."""
     return tuple(
         OpSpec(
             id=f"fleet.server.{action}",
@@ -785,6 +801,18 @@ def _server_operations() -> tuple[OpSpec, ...]:
                 FleetServerAdmitParams,
                 "Approve a pending server as external, with the effect of each tool",
                 "admit this pending server",
+            ),
+            (
+                "prolong",
+                FleetServerNameParams,
+                "Serve a connector without a release record 14 days longer, once",
+                "prolong this connector",
+            ),
+            (
+                "recheck",
+                FleetServerRecheckParams,
+                "Check once whether a connector whose limited time ended has a release record",
+                "check the release of this connector at its address",
             ),
         )
     )

@@ -36,7 +36,8 @@ import contextlib
 import logging
 import threading
 import time
-from collections.abc import Mapping
+from collections import Counter as Counts
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from starlette.requests import Request
@@ -183,6 +184,9 @@ class _NoopMetric:
             child = _NoopMetric()
             self._children[key] = child
         return child
+
+    def clear(self) -> None:
+        self._children.clear()
 
     def inc(self, amount: float = 1.0) -> None:
         self._value.set(self._value.get() + float(amount))
@@ -675,10 +679,37 @@ MCP_SERVERS_DISPATCHABLE = _gauge(
 #: What the server registry could not read (ARBORA-FLEET-R101.18).
 FLEET_FAULT = _gauge(
     "arbora_fleet_fault",
-    "1 while the server registry, the fleet file or the manifest cannot be read.",
+    "1 while the server registry, the fleet file, the manifest or the takeover record "
+    "cannot be read.",
     ("source",),
 )
-FLEET_FAULT_SOURCES = ("server_registry", "fleet_file", "manifest")
+FLEET_FAULT_SOURCES = ("server_registry", "fleet_file", "manifest", "takeover")
+
+# The admission of the fleet (ARBORA-FLEET-R040.5), written after each onboarding
+# pass. ``code`` is a refusal code or an exception type, never the text of a failure.
+FLEET_CONNECTORS_REGISTERED = _gauge(
+    "arbora_fleet_connectors_registered",
+    "Connectors the last onboarding pass was asked to admit.",
+)
+FLEET_CONNECTORS_SERVED = _gauge(
+    "arbora_fleet_connectors_served",
+    "Registered connectors whose content the serving catalog holds.",
+)
+#: The connectors without a release record (ARBORA-FLEET-R101.19).
+FLEET_CONNECTORS_TAKEN_OVER = _gauge(
+    "arbora_fleet_connectors_taken_over",
+    "Connectors that are served for a limited time without a release record.",
+)
+FLEET_TAKEOVER_ENDS = _gauge(
+    "arbora_fleet_takeover_ends_timestamp_seconds",
+    "When arbora stops serving each connector that has no release record.",
+    ("server",),
+)
+FLEET_CONNECTORS_REFUSED = _gauge(
+    "arbora_fleet_connectors_refused",
+    "Registered connectors the last onboarding pass refused, by reason code.",
+    ("code",),
+)
 
 # Runtime usage granularity (CONCEPT:MERISTEM-OS.observability.persist-this-graph-run): per-tool / per-skill / per-db
 # call counters, siblings of MCP_CHILD_CALLS. Emitted alongside the usage-store
@@ -1119,6 +1150,30 @@ def publish_fleet_faults(faults: Mapping[str, str]) -> None:
     """Publish each fault source as 1 or 0, so an alert can fire and clear."""
     for source in FLEET_FAULT_SOURCES:
         FLEET_FAULT.labels(source=source).set(1 if source in faults else 0)
+
+
+def publish_fleet_takeovers(until: Mapping[str, float]) -> None:
+    """Publish each connector served without a release record and when that ends."""
+    FLEET_CONNECTORS_TAKEN_OVER.set(len(until))
+    FLEET_TAKEOVER_ENDS.clear()
+    for server, seconds in until.items():
+        FLEET_TAKEOVER_ENDS.labels(server=server).set(seconds)
+
+
+def publish_fleet_admission_gauges(
+    fleet: Collection[str], served: Collection[str], refused: Mapping[str, str]
+) -> None:
+    """Publish how many fleet connectors are served and how many are refused, by code.
+
+    ARBORA-FLEET-R040.5: written after each onboarding pass, so a fleet that is
+    mostly refused shows in the scrape and not only in a log line.
+    """
+    names = set(fleet)
+    FLEET_CONNECTORS_REGISTERED.set(len(names))
+    FLEET_CONNECTORS_SERVED.set(len(names & set(served)))
+    FLEET_CONNECTORS_REFUSED.clear()
+    for code, count in Counts(refused.values()).items():
+        FLEET_CONNECTORS_REFUSED.labels(code=code).set(count)
 
 
 def _collection_registry() -> Any:

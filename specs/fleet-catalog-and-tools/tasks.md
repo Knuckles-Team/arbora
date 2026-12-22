@@ -602,8 +602,10 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T324 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed, and has one schema. Size: M, 1 PR, 4 hours.
 - [ ] T325 [US1] ARBORA-FLEET-R100 A use-case run is the served plan operation, in parallel, with approvals as arbora enforces them. Size: L, 2 PRs, 8 hours.
 - [ ] T326 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
+- [x] T9143 [US1] ARBORA-FLEET-R040.5 Publish the registered, served and refused connector counts after each onboarding pass. Size: S, 1 PR, 2 hours.
 - [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
 - [ ] T9115 [US1] ARBORA-FLEET-R041.23 A pass onboards each registered connector that the engine does not hold.
+- [ ] T9173 [US1] ARBORA-FLEET-R041.24 A pass that left a connector out runs again soon.
 - [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
 - [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
 - [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
@@ -623,6 +625,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
 - [ ] T9111 [US1] ARBORA-FLEET-R101.17 The manifest makes a server a connector, also after an upgrade.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 A restart keeps the class of every server, and an unread registry is reported.
+- [ ] T9171 [US1] ARBORA-FLEET-R101.19 A connector without a release record is served for 14 days after an upgrade.
+- [ ] T9172 [US1] ARBORA-FLEET-R101.20 The credential of a taken-over connector goes to a checked private address only.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
 - [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.

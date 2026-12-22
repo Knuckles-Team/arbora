@@ -45,6 +45,21 @@ def _server_entry(server: str) -> dict[str, Any]:
     return entry
 
 
+def _connector_target(server: str, url: str, policy: Any) -> Any:
+    """The transport of a connector call: no redirect, and pinned for a taken-over one."""
+    from arbora.fleet.client_toolsets import connector_transport
+
+    if policy.taken_over:
+        return connector_transport(policy.registration.url, pinned=True)
+    if url:
+        return connector_transport(url)
+    entry = _server_entry(server)
+    named = str(entry.get("url") or "")
+    if named and set(entry) <= {"url", "transport", "type", "package", "disabled"}:
+        return connector_transport(named)
+    return {"mcpServers": {server: entry}}
+
+
 def _arguments(action: str, params: dict[str, Any], params_style: str) -> dict:
     arguments: dict[str, Any] = {"action": action} if action else {}
     if params_style == "json":
@@ -144,11 +159,12 @@ async def _call_connector(
     """A connector call: audience-bound forward credential, then the release gate."""
     server, url = target
     actor, exchange, config = caller
+    _require_unattended(getattr(policy.registration, "name", ""), tool)
     credential = _credential(actor, server, url, exchange, config)
     if client is None:
         from fastmcp import Client
 
-        mounted: Any = url or {"mcpServers": {server: _server_entry(server)}}
+        mounted = _connector_target(server, url, policy)
         # release-gate: covered by arbora.fleet_tool_call._gated_call
         client = Client(mounted, timeout=timeout)
     return await _gated_call(

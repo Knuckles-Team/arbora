@@ -294,6 +294,25 @@ RecordSender = Callable[[dict[str, Any]], Awaitable[Any]]
 SourceIndexer = Callable[[SourceCommit], Awaitable[Any]]
 
 
+def _source_of(
+    wheel: Path,
+    release: PublishedRelease,
+    evidence: ReleaseEvidence,
+    served: ReleaseEvidence,
+) -> SourceCommit:
+    """The wheel's source commit; without one, a server of other content is a mismatch.
+
+    ``RELEASE_SOURCE_UNKNOWN`` then means that the server runs the published wheel
+    and only its commit is unknown.
+    """
+    try:
+        return source_commit(_wheel_metadata(wheel), release.published_at)
+    except ReleaseRecordRefused:
+        if evidence.pin != served.pin:
+            raise ReleaseRecordRefused("RELEASE_DIGEST_MISMATCH") from None
+        raise
+
+
 @dataclass(slots=True)
 class ReleaseRecorder:
     """Record each connector version once from the package index.
@@ -325,10 +344,7 @@ class ReleaseRecorder:
                 await self.index.download_wheel(release, wheel)
                 try:
                     evidence = wheel_release_evidence(wheel)
-                    source = source_commit(
-                        _wheel_metadata(wheel),
-                        release.published_at,
-                    )
+                    source = _source_of(wheel, release, evidence, served)
                 except ReleaseDigestError:
                     raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID") from None
             if (_normalised(evidence.distribution), evidence.version) != key:
