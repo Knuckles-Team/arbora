@@ -243,18 +243,23 @@ def test_a_granted_alert_runs_once_and_closes_its_audit_record(
     ids=["removed", "another caller", "invalid file"],
 )
 def test_an_alert_without_a_valid_grant_sends_nothing_and_leaves_no_open_record(
-    stack: dict[str, Any], bot_api: _FakeBotApi, rows: list[dict[str, str]]
+    stack: dict[str, Any],
+    bot_api: _FakeBotApi,
+    rows: list[dict[str, str]],
+    request: pytest.FixtureRequest,
 ) -> None:
+    # One key per case: a key that already named another text is a conflict.
+    key = f"boot-refused-{request.node.callspec.id.replace(' ', '-')}"
     sent, audited = len(bot_api.sent), asyncio.run(_alert_audit(stack))
     _write_grants(stack["config_dir"], rows)
     try:
-        refused = _post_alert(stack, "[firing] refused", f"boot-alert-{len(rows)}")
+        refused = _post_alert(stack, "[firing] refused", key)
     finally:
         _write_grants(stack["config_dir"], [GRANT])
     assert refused.json()["error"]["code"] == "CONFIRMATION_REQUIRED", refused.text
     assert len(bot_api.sent) == sent
     assert asyncio.run(_alert_audit(stack)) == audited
     # The restored grant counts again at the next call, under the same key.
-    again = _post_alert(stack, "[firing] refused", f"boot-alert-{len(rows)}")
+    again = _post_alert(stack, "[firing] refused", key)
     assert again.status_code == 200, f"{again.text}\n{stack['logs']()}"
     assert len(bot_api.sent) == sent + 1
