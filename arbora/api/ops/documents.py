@@ -201,7 +201,10 @@ def operations() -> tuple[OpSpec, ...]:
         build_read_op(
             verb=Verb.FIND,
             op_id="kb.articles.read",
-            summary="List, read or search knowledge-base articles",
+            summary=(
+                "List, read or search knowledge-base articles; no hit is no proof of "
+                "absence, a fault of the text index is not reported"
+            ),
             examples=("find knowledge base articles",),
             params=KbArticlesParams,
             result=EngineReply,

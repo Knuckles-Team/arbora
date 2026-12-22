@@ -102,15 +102,19 @@ async def test_a_long_text_does_not_use_up_the_budget(
     assert len(hits[0]["text"]) == PASSAGE_CHARS
 
 
+def _piece(row_id: str, text: str, document: str) -> tuple[str, dict[str, str]]:
+    return row_id, {"text": text, "piece_of": document, "type": "KnowledgeAtom"}
+
+
 def test_a_document_appears_once_at_its_rank() -> None:
     rows = [
-        ("piece:a1", {"text": "one", "piece_of": "a"}),
+        _piece("piece:a1", "one", "a"),
         ("a", {"text": "whole a"}),
-        ("piece:a2", {"text": "two", "piece_of": "a"}),
-        ("piece:b1", {"text": "of b", "piece_of": "b"}),
+        _piece("piece:a2", "two", "a"),
+        _piece("piece:b1", "of b", "b"),
         ("b", {"text": "whole b"}),
         ("c", {"text": "whole c"}),
-        ("piece:c1", {"text": "of c", "piece_of": "c"}),
+        _piece("piece:c1", "of c", "c"),
     ]
     hits = joined_hits("q", rows, [span("b", 0), span("b", 5), span("d", 1)])
     assert [hit.ref for hit in hits] == [
@@ -121,6 +125,28 @@ def test_a_document_appears_once_at_its_rank() -> None:
         "b@1:5-6",
         "d@1:1-2",
     ]
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [
+        {"type": "KnowledgeAtom", "_owner_id": "someone"},
+        {"type": "KnowledgeAtom", "_owner": "someone"},
+        {"type": "Note"},
+        {},
+    ],
+)
+@pytest.mark.parametrize("spans", [[], [span("a", 0)]])
+def test_a_row_that_only_claims_to_be_a_piece_replaces_no_document(
+    forged: dict[str, str], spans: list[Any]
+) -> None:
+    rows = [
+        ("fake", {"text": "false", "piece_of": "a", **forged}),
+        ("a", {"text": "a"}),
+    ]
+    hits = joined_hits("q", rows, spans)
+    assert [hit.ref for hit in hits] == ["fake", "a@1:0-1" if spans else "a"]
+    assert hits[0].text == "false"
 
 
 @pytest.mark.parametrize(

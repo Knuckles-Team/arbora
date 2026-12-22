@@ -28,7 +28,11 @@ TEXT_FIELDS = (
     "title",
     "name",
 )
-_FIELDS = f"RETURN {', '.join(TEXT_FIELDS)}, piece_of"
+#: The type of the pieces an ingest cuts a document into.
+PIECE_TYPE = "KnowledgeAtom"
+#: What the engine puts on every row a person writes, and never on a piece of a document.
+OWNER_FIELDS = ("_owner_id", "_owner")
+_FIELDS = f"RETURN {', '.join((*TEXT_FIELDS, 'piece_of', 'type', *OWNER_FIELDS))}"
 
 Row = tuple[str, Mapping[str, Any]]
 
@@ -89,6 +93,17 @@ def _passage(fields: Mapping[str, Any], words: Sequence[str]) -> str:
     return text[start : start + PASSAGE_CHARS]
 
 
+def _document(row_id: str, fields: Mapping[str, Any]) -> str:
+    """The document a row stands for: of a true piece its document, else the row itself.
+
+    A person can write ``piece_of`` on an own row; such a row must not replace the document.
+    """
+    owned = any(fields.get(key) is not None for key in OWNER_FIELDS)
+    if owned or fields.get("type") != PIECE_TYPE:
+        return row_id
+    return str(fields.get("piece_of") or row_id)
+
+
 def _once(
     rows: Iterable[Row], exact: Set[str]
 ) -> Iterator[tuple[str, str, Mapping[str, Any]]]:
@@ -100,7 +115,7 @@ def _once(
     whole: set[str] = set()
     cut: set[str] = set()
     for row_id, fields in rows:
-        document = str(fields.get("piece_of") or row_id)
+        document = _document(row_id, fields)
         if whole & {row_id, document} or row_id in cut:
             continue
         whole.add(document if document in exact else row_id)

@@ -40,6 +40,13 @@ ROWS = {
     "note:tower": {"type": "Note", "body": "Der Leuchtturm schließt um fünf."},
     "page:plain": {"type": "Page", "title": "Harbour map"},
 }
+#: A person's own row that claims to be a piece of a shared document.
+FORGED = {
+    "type": "KnowledgeAtom",
+    "chunk": {"ordinal": 0},
+    "piece_of": "doc:shared",
+    "text": "Ferry ferry ferry.",
+}
 SHARED = {
     "doc:shared": {"type": "Document", "text": "Ferry departures at noon."},
     "doc:marked": {
@@ -121,10 +128,20 @@ async def _marked_journey(stack: dict[str, Any]) -> None:
     assert holder == ["doc:marked"]
 
 
+async def _forged_journey(stack: dict[str, Any]) -> None:
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    await _write(runtime)
+    async with runtime.as_principal(AGENT, "kg:read", "kg:write") as client:
+        await _add(client, "note:forged", FORGED, "org")
+    ferry = await _found(runtime, OWNER, "FERRY")
+    assert sorted(ferry) == ["doc:shared", "note:forged"]
+
+
 @pytest.mark.real_boot
 @pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S)
 @pytest.mark.spec("ARBORA-OPS-R021.2.3")
-@pytest.mark.parametrize("journey", [_journey, _marked_journey])
+@pytest.mark.parametrize("journey", [_journey, _marked_journey, _forged_journey])
 def test_a_person_finds_only_what_they_may_read(
     monkeypatch: pytest.MonkeyPatch, journey: Any
 ) -> None:
