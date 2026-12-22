@@ -74,6 +74,15 @@ A proof ends with its call, and a restart of arbora voids every open proof. The 
 each connector its identity with `connectorApprovals`; see `values.yaml`. A connector
 without an identity gets only the reference of the used up approval.
 
+## Who reads what a connector brings in
+
+Records that a connector sends without an access list get the readers of the server: the
+person whose credential it uses or who connected it, otherwise the administrators.
+`fleet.server.set_readers` changes that for the records sent from then on. The owner sets
+the readers of a personal server; for the others the caller needs `fleet:control`. A reader
+is `idm:<role>`, `group:<id>` or `usr:<id>`; `everybody` alone opens the server to everybody
+who signs in. The answer gives the calls that send the older records again.
+
 ## Register a server on a running arbora
 
 `fleet.server.register` adds a server, and `fleet.server.update` changes one. Both need

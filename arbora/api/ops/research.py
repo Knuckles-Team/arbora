@@ -39,6 +39,11 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
 
+from arbora.api.domain.ingest.source_readers import (
+    ADMINISTRATORS,
+    readers_of_caller,
+    with_readers,
+)
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import FleetCaller, Params
 from arbora.api.ops.ports import port_of
@@ -220,8 +225,13 @@ def search_hits(payload: Any) -> list[SearchHit]:
     return hits
 
 
-def document_id(canonical: str) -> str:
-    return "web:" + hashlib.sha256(canonical.encode()).hexdigest()[:32]
+def document_id(canonical: str, reader: str) -> str:
+    """The identity of one page for one reader.
+
+    A page also holds the query that found it, so two people never share one record: the
+    second search would otherwise take the page away from the first person.
+    """
+    return "web:" + hashlib.sha256(f"{reader}\n{canonical}".encode()).hexdigest()[:32]
 
 
 # ---------------------------------------------------------------------- fleet
@@ -407,6 +417,8 @@ class SourceIngestWriter:
     declarations: Any = None
     #: The tenant whose accepted connector pack the contract check reads.
     tenant: str = ""
+    #: Who may read the pages; the administrators when nobody is named.
+    readers: tuple[str, ...] = (ADMINISTRATORS,)
 
     async def commit(self, documents: Sequence[IngestedDocument]) -> dict[str, Any]:
         from scion_sdk.ingest import (
@@ -431,7 +443,7 @@ class SourceIngestWriter:
             records = [_page_document(Document, doc) for doc in batch]
             receipt = await ingest.submit(
                 ContractSource(revision=revision).bind(connector, PAGE_STREAM),
-                ChangeSet(documents=tuple(records)),
+                with_readers(ChangeSet(documents=tuple(records)), self.readers),
             )
             affected += receipt.affected_count
             relationships += receipt.relationship_count
@@ -754,6 +766,7 @@ async def _fetch_selected(
     params: Mapping[str, Any],
     query: str,
     deadline: float,
+    reader: str = "",
 ) -> tuple[list[IngestedDocument], list[dict[str, str]], bool]:
     """Fetch only the engine-selected URLs, bounded by the operation deadline."""
     documents: list[IngestedDocument] = []
@@ -783,7 +796,7 @@ async def _fetch_selected(
         digests.add(page.digest())
         documents.append(
             IngestedDocument(
-                document_id=document_id(page.canonical_url),
+                document_id=document_id(page.canonical_url, reader),
                 page=page,
                 hit=hit,
                 fallback_from=fallback_from,
@@ -864,8 +877,9 @@ async def handle_research_web(
             freshness_window_s=params["freshness_window_s"],
         )
         deadline = _clock() + params["deadline_s"]
+        readers = readers_of_caller(context.caller)
         documents, skipped, timed_out = await _fetch_selected(
-            fleet, selection, params, query, deadline
+            fleet, selection, params, query, deadline, readers[0]
         )
         receipt: dict[str, Any] = {}
         enriched = True
@@ -876,6 +890,7 @@ async def handle_research_web(
                 context.client,
                 context.services.get("fleet_declarations"),
                 str(context.caller.tenant),
+                readers,
             )
             receipt = await writer.commit(documents)
             enriched = await _enrich_all(enrich, documents, deadline)

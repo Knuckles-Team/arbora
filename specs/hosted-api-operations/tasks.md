@@ -1313,12 +1313,23 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `uv run pytest tests/api/test_plan_propose.py`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9174 [US1] ARBORA-OPS-R020.6.9 Run scheduled source syncs.
-- [ ] T9175 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
   - Files: `arbora/ingest/connector_sources.py`, `arbora/fleet/loop_worker.py`, new: `tests/ingest/test_scheduled_source_sync_served.py`.
   - Outcome: The test must create the schedule over MCP and read the records with `ask`.
   - Refusal triggers: SOURCE_NOT_FOUND, SCOPE_REQUIRED.
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/ingest/test_scheduled_source_sync_served.py::test_a_schedule_syncs_a_source_and_a_second_tick_writes_nothing -q`.
+- [ ] T9197 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
+  - Files: `arbora/api/domain/ingest/source_readers.py`, `arbora/ingest/connector_sources.py`, `arbora/mcp_server/server.py`, new: `tests/ingest/test_source_readers.py`.
+  - Refusal triggers: UNAVAILABLE.
+  - Accept: `pytest tests/ingest/test_source_readers.py -q`.
+- [ ] T9198 [US1] ARBORA-OPS-R020.6.11 Let the owner of a server, or an administrator, set who reads its sources.
+  - Files: new: `arbora/api/ops/fleet_source_readers.py`, `arbora/fleet/server_registry.py`, `arbora/fleet/server_admin.py`, new: `tests/fleet/test_source_readers_setting.py`.
+  - Refusal triggers: CONFIRMATION_REQUIRED, SCOPE_REQUIRED, POLICY_DENIED, CONFLICT, UNAVAILABLE.
+  - Accept: `pytest tests/fleet/test_source_readers_setting.py -q`.
+- [ ] T9199 [US1] ARBORA-OPS-R020.6.12 Name the readers of what arbora itself brings in.
+  - Files: `arbora/api/ops/research.py`, `arbora/finance/import_ports.py`, `arbora/inventory/ingest.py`, and their tests.
+  - Refusal triggers: none of its own.
+  - Accept: `pytest tests/api/test_research_ops.py tests/api/test_finance_import_served.py tests/inventory/test_ingest_writer.py -q`.
 - [ ] T9175 [US1] ARBORA-OPS-R022.2.16 Give the worker one body for each queue.
   - Files: `arbora/fleet/loop_worker.py`, `tests/fleet/test_loop_worker.py`.
   - Outcome: The test must hold one case for each result and one for a lost worker.

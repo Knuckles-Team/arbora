@@ -164,6 +164,18 @@ class ServerRegistration(_Closed):
     origin: Literal["", "seed", "operator"] = ""
     #: The package a connector of the seed must serve its release evidence for.
     package: str = ""
+    #: Who may read the records of this server's sources, as somebody set it. Empty: the
+    #: default holds (ARBORA-OPS-R020.6.11).
+    readers: tuple[str, ...] = ()
+    #: The person who connected this server. A record from before names nobody.
+    connected_by: str = Field(default="", max_length=512)
+
+    @field_validator("readers")
+    @classmethod
+    def _readers_valid(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        from arbora.api.domain.ingest.source_readers import checked_readers
+
+        return checked_readers(value) if value else ()
 
     @field_validator("name")
     @classmethod
@@ -371,7 +383,12 @@ class ServerRegistry:
         _check_references(registration, self._config)
         existing = self._record(registration.name)
         fresh = registration.model_copy(
-            update={"revision": 1, "desired": "enabled", "origin": "operator"}
+            update={
+                "revision": 1,
+                "desired": "enabled",
+                "origin": "operator",
+                "connected_by": actor,
+            }
         )
         if existing is None:
             if not create_record(
@@ -430,6 +447,22 @@ class ServerRegistry:
             desired
         ]
         return self._finish(action, nxt, actor)
+
+    def set_readers(
+        self, name: str, readers: tuple[str, ...], *, actor: str
+    ) -> ServerRegistration:
+        """Change only who reads the records that the sources send from now on."""
+        current = self._require(name)
+        # Validated again: ``model_copy`` checks nothing.
+        nxt = ServerRegistration.model_validate(
+            {
+                **current.model_dump(),
+                "readers": readers,
+                "revision": current.revision + 1,
+            }
+        )
+        self._swap(current, nxt, actor)
+        return self._finish("readers", nxt, actor)
 
     def admit_external(
         self,
