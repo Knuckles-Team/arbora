@@ -113,6 +113,7 @@ def _with_ingest_runner(
     if not bindings or "fleet_gateway" not in bindings or "ingest_runner" in bindings:
         return bindings
     from arbora.ingest.connector_sources import ConnectorIngestRunner
+    from arbora.ingest.source_readers import administrators_only
     from arbora.semantic_provisioning import CONTROL_GRAPH
 
     async def data_client(tenant: str) -> Any:
@@ -125,6 +126,7 @@ def _with_ingest_runner(
         fleet=bindings["fleet_gateway"],
         data_client=data_client,
         control_client=control_client,
+        readers_of=bindings.get("source_readers", administrators_only),
     )
     return {**bindings, "ingest_runner": runner}
 

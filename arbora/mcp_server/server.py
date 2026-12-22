@@ -217,6 +217,7 @@ def _served_invocation(
         DefaultAgentRegistrar,
     )
     from arbora.core.agent_names import FLEET_AGENT_NAME
+    from arbora.ingest.source_readers import SourceReaders
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.current_plan_reader import NativeCurrentPlanReader
     from arbora.mcp_server.fleet_composition import LateFleetGateway, LateServerAdmin
@@ -254,6 +255,7 @@ def _served_invocation(
             "health": host.observability.health,
             "config": host.config,
             "fleet_gateway": fleet,
+            "source_readers": SourceReaders(),
             "server_admin": LateServerAdmin(),
             "intent_verbs": host.caches.tools.verbs,
             "workflow_worker": WorkflowRunStarter(
@@ -299,6 +301,17 @@ def bind_credential_authority(fleet_mux: Any, invocation: Any) -> None:
     )
 
 
+def _bind_source_readers(readers: Any, fleet_mux: Any) -> None:
+    """Let the sync read who owns a server from the running fleet (ARBORA-OPS-R020.6.10)."""
+    if readers is None:
+        return
+
+    def config_of(name: str) -> Any:
+        return getattr(fleet_mux.children.get(name), "cfg", None)
+
+    readers.bind(config_of)
+
+
 def _bind_served_fleet(
     invocation: HostedInvocation | None, fleet_mux: Any, reader: Any
 ) -> None:
@@ -311,7 +324,9 @@ def _bind_served_fleet(
     )
 
     bind_credential_authority(fleet_mux, invocation)
-    late = getattr(invocation.services.runtime, "bindings", {}).get("fleet_gateway")
+    bound = getattr(invocation.services.runtime, "bindings", {})
+    _bind_source_readers(bound.get("source_readers"), fleet_mux)
+    late = bound.get("fleet_gateway")
     if isinstance(late, LateFleetGateway):
         bind_fleet_gateway(
             late,
