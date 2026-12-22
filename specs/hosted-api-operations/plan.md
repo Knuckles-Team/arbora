@@ -1168,7 +1168,7 @@ Pre-untangled design for these rows, one line per answer.
 - Cohesion. Operations that change together share a module: documents, settings and models, ontology objects, chats, workspace files, Atlas, agent library and prompts, fleet administration, ecosystem widgets.
 - Dependency direction. Handlers call ports declared in `arbora/api/ops/ports.py` (`ARBORA-HOST-R038.1`); they import no subsystem.
 - Interface depth. Each operation is one id with a closed request and result shape. A handler under 60 lines delegates to an engine binding, UQL or a connector call.
-- Special cases. None. A route family takes a mapped operation or a new one; no route keeps a host-local answer except the allowed browser-local set (`info`, `agent-icon`, `download`, `editor-context`, `sessions`, `mcp tools and apps`).
+- Special cases. None. A route family takes a mapped operation or a new one. No route keeps a host-local answer except the allowed browser-local set (`info`, `agent-icon`, `download`, `sessions`, `mcp tools and apps`).
 - State. Connection, mapping, change, goal and workflow states belong to the machines of their owners. No handler holds a status flag.
 - Environment. The workspace root and the specification repository are settings of the features that read them.
 
@@ -1215,6 +1215,19 @@ Format of the description (golden file `tests/fixtures/inventory/golden/describe
 | Operating system | Example OS 1.0 (kernel 6.0.0) |
 | Architecture | x86_64 |
 | Memory | 64.0 GiB |
+
+### Workspace served operations and channels (ARBORA-OPS-R946)
+
+Pre-untangled design for the rollup `ARBORA-OPS-R946`.
+
+- Owner. Arbora owns the door: names, scopes, admission, relay and refusals. The workspace host owns files, processes and trust. The engine owns changesets.
+- Cohesion. One module `arbora/api/ops/workspace.py` holds every `workspace.*` entry. One route module holds the channel endpoint and one holds the preview proxy.
+- Dependency direction. Handlers call the fleet call path and the engine ports. They import no host code and no process code.
+- Interface depth. Each operation is one id with a closed request and result. A handler under 60 lines validates, resolves the workspace in the caller's tenant and delegates.
+- Special cases. None. Anonymous mode and a foreign workspace use the existing admission and the existing elevation operations.
+- State. Arbora stores one context snapshot per principal (60 s). The host holds the workspace lifecycle and trust machines.
+- Environment. The preview origin and the channel caps are settings of the rows that read them.
+- The editor-context route family is served by `workspace.context.set` and `workspace.context.get` (`ARBORA-OPS-R946.5`). It is no longer a browser-local answer.
 
 ## Processors
 

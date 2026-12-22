@@ -59,6 +59,8 @@ Decisions and rejected options.
 - Onboarding: `ensure_tenant_graph` (`arbora/semantic_provisioning.py`), `fleet.servers.register`, `agents.library.create` and `agents.run` exist as separate operations; no operation joins them. Row `ARBORA-OPS-R898.9`.
 - Receipts: `ARBORA-OPS-R070.1` binds a proposal, an operation and a principal, and `ARBORA-OPS-R993` forbids the proposer as approver.
 - Standing authorizations: `ARBORA-OPS-R867.3` admits any ordinary write, so a send needs an effect that it cannot hold.
+- Workspace rows `ARBORA-OPS-R946` to `ARBORA-OPS-R946.10`: file entries `arbora/api/ops/workspace_files.py:1` (`ARBORA-OPS-R910`). Retired manifest `arbora/api/ops/workbench.py:1` (the deleted `ARBORA-HOST-R032`). Fleet call path `arbora/api/ops/fleet.py:510` (`handle_fleet_call`). Destructive write pattern `ARBORA-OPS-R848.2`. Checkout stream `arbora/api/http/checkout.py:215` (`make_checkout_endpoint`). Registry enums `arbora/api/registry/spec.py:26` (`Effect`), `:40` (`Confirm`), `:60` (`Idempotency`), `:73` (`AuditClass`). Per-principal record `arbora/api/ops/preferences.py:25`. Elevation `ARBORA-IDENTITY-R001`, `ARBORA-IDENTITY-R019`, share grants `ARBORA-IDENTITY-R651`. Anonymous mode `ARBORA-IDENTITY-R004`. Revocation `ARBORA-IDENTITY-R008.2`.
+- Cross-repository rows of the workspace rows: `RM-WORKSPACE-HOST-R002.2`, `RM-WORKSPACE-HOST-R005.5`, `RM-WORKSPACE-PROCESSES-R005.2`, `RM-WORKSPACE-PROCESSES-R006.1`, `SCION-CONNECTOR-CONTROL-R962.1`, `.3` and `.4`, `MEDULLA-SCM-R020.2` and `.3`. Contracts: `contracts/workspace-ops.md`, `contracts/workspace-host.md`, `contracts/engine-changesets.md`.
 
 ## Assumptions
 
@@ -71,6 +73,9 @@ Decisions and rejected options.
 - A-7: Refusal codes come from the closed `ArboraErrorCode` set or the engine contract. Status: resolved-by-fact `arbora/api/errors.py:17`. Decision: a row names only codes in that set, in the engine contract, or already in its own text.
 - A-8: The engine rows `MEDULLA-DURABLE-KERNEL-R078.2` and `MEDULLA-DECISION-ENGINE-R700.8` land before rows `ARBORA-OPS-R897.9` and `ARBORA-OPS-R897.10` leave SPECIFIED. Status: decided D-11. Decision: the seams are in `contracts/as-of-time-unit.md` and `contracts/contradiction-review.md`.
 - A-9: Email through the campaign capability is the only dispatch channel that has a provider at the start. Status: decided D-16. Decision: the call and text channels keep their rules, and `outreach.send` refuses them with `CAPABILITY_UNAVAILABLE` until a provider declares them.
+- A-8: A browser cannot set a header on a WebSocket upgrade. Status: decided D-11. Decision: `workspace.channel.open` returns a one-use `channel_id`, valid 30 s, and the upgrade presents it.
+- A-9: The open extension registry may limit automated installs. Status: decided D-12. Decision: the host throttles registry requests to 1 per second, and `ARBORA-OPS-R946.9` records the digest it admitted.
+- A-10: The four file operations of `ARBORA-OPS-R910` and the file entries of `ARBORA-OPS-R946.1` share names. Status: decided D-13. Decision: one registry entry per name; the R946.1 entry gains `workspace_id`.
 
 ## Gap sweep
 
@@ -85,6 +90,7 @@ Decisions and rejected options.
 - non-goals: n/a: viewers, per-question operations and policy tables stay out, as constitution article R-I says
 - Rows `ARBORA-OPS-R989` to `ARBORA-OPS-R990.3`: crud ARBORA-OPS-R990.1; consumers ARBORA-OPS-R989.3; config ARBORA-OPS-R990.3; observability ARBORA-OPS-R990.3; security-privacy ARBORA-OPS-R990.1; performance ARBORA-OPS-R990; deploy ARBORA-OPS-R990.3.
 - Rows `ARBORA-OPS-R897.9`, `ARBORA-OPS-R897.10` and `ARBORA-OPS-R898.9`: crud ARBORA-OPS-R897.9; consumers ARBORA-OPS-R898.9; config n/a: the operations add no setting; observability ARBORA-OPS-R897.9; security-privacy ARBORA-OPS-R897.10; performance ARBORA-OPS-R897.9; deploy n/a: no deployment change; docs ARBORA-OPS-R898.9.
+- Rows `ARBORA-OPS-R946` to `ARBORA-OPS-R946.10`: crud ARBORA-OPS-R946.1. Consumers ARBORA-OPS-R946.6. Config ARBORA-OPS-R946.7. Observability ARBORA-OPS-R946.3. Security-privacy ARBORA-OPS-R946.4. Performance ARBORA-OPS-R946.2. Deploy n/a: the rows add registry entries and two route modules to the served composition. Non-goals n/a: arbora runs no process and holds no file.
 
 ## Contradictions
 
@@ -103,6 +109,9 @@ Decisions and rejected options.
 - constitution: none found; every row serves through the registry and the one `invoke` chokepoint (article R-I)
 - ecosystem-boundaries: none found; arbora owns the served envelope and the engine keeps every record
 - same-repo: C-13 `ARBORA-OPS-R897` says arbora decides nothing about memory, and the new rows add intent wrappers. Resolution: resolved ARBORA-OPS-R897.9, since the wrappers forward to the engine and add no rule.
+- same-repo: C-14 `ARBORA-OPS-R910` serves `workspace.files.*` from one configured root, and `ARBORA-OPS-R946.1` serves the same names through a host. Resolution: decided D-13
+- same-repo: C-15 the plan listed `editor-context` among the browser-local answers, and `ARBORA-OPS-R946.5` serves the context. Resolution: resolved ARBORA-OPS-R946.5
+- cross-repo-index: C-16 the deleted `ARBORA-HOST-R032` named the consumer `OVERSTORY-APPS-R001.4`. Resolution: resolved ARBORA-OPS-R946.6, with the alias in `.config/spec-aliases.toml` and the new consumer `OVERSTORY-IDE-R001.1` in `contracts/workspace-ops.md`
 
 ## Decisions
 
@@ -124,6 +133,14 @@ Decisions and rejected options.
 - D-16: Email through a campaign provider is the first dispatch channel.
 - D-17: Gap sweep of this extension: crud: `ARBORA-OPS-R200.1`; consumers: `ARBORA-OPS-R200.4`; config: n/a: the rule record of the engine holds the parameters; docs: n/a: the operation descriptions state the gate; observability: `ARBORA-OPS-R200.6`; security-privacy: `ARBORA-OPS-R200.6`; performance: `ARBORA-OPS-R200.1`; deploy: n/a: no new workload; non-goals: n/a: no message is sent without a person.
 - D-18: The send switch (`ARBORA-OPS-R200.7`) is a setting and not an approval, because it covers every campaign. The rules are general and not legal advice, so a person reviews them before the first send.
+- D-11: Admission by a one-use `channel_id` from `workspace.channel.open`, because a browser sets no upgrade header.
+- D-12: The host throttles registry requests and the admission record keeps the digest.
+- D-13: R910 and R946.1 share one registry entry per name. The R946.1 handlers replace the R910 handlers when the entry gains `workspace_id`.
+- D-14: The root variant of the file operations adopts the host's codes (`FILE_NOT_FOUND`, `FILE_CONFLICT`, `FILE_TOO_LARGE`), `PATH_ESCAPE` and the `if_match` precondition. One operation name then has one refusal set and one shape. This is a hard cutover with no alias.
+- D-15: The channel ticket travels as a WebSocket subprotocol, not in the URL, so access logs never hold it. A reused or expired ticket refuses `CHANNEL_STATE_ILLEGAL`.
+- D-17: The rows of other repositories keep their own text until their reviewers fix them. The orchestrator received the list in R-25.
+- D-18: The door owns the tool-pack fetch and hash and the checkout reference. The repository manager owns the rows, in the workspace host, that load an admitted pack by digest. It also owns the rows that hand the checkout reference to the door. The orchestrator received both in R-32 and R-34.
+- D-16: `workspace.changeset.list` calls the engine method `ListDrafts` of `MEDULLA-SCM-R020.1` and returns summaries only. It supersedes the earlier UQL read.
 
 ## Alternatives
 
@@ -137,6 +154,10 @@ Decisions and rejected options.
 - Tighter as-of numbers than the engine time of 60 ms for a 10^5-edge neighbourhood plus a door overhead of 15 ms. Rejected: no measurement supports them, and a measurement on this platform replaces the starting default.
 - A second approval system for campaigns. Rejected: the inbox and the receipt exist.
 - Eligibility at the preview only. Rejected: an opt-out can arrive between the approval and the send.
+- A host-side interface for each interface. Rejected: the three interfaces would hold three admission paths. One door keeps one.
+- A second WebSocket server beside the door. Rejected: it would need a second admission mechanism. The channel route calls `invoke` for admission.
+- Keep the remote workbench manifest and add operations beside it. Rejected: two manifests describe one host. `workspace.capabilities.get` replaces it.
+- Arbora chooses the affected tasks. Rejected: the engine already holds the code graph and the gate selection (`MEDULLA-SCM-R020.3`).
 
 ## Row and code differences
 
@@ -194,7 +215,7 @@ The readiness clauses follow the code. These rows state behaviour that differs f
 ## Review
 
 - Author: spec-readiness author agent HAO
-- Reviewer: spec-readiness reviewer agent HAO-2
+- Reviewer: reviewer-arbora
 - R-1: an earlier review checked the registry and scope claims against the tree. Closed by: ARBORA-OPS-R987
 - R-2: D-8 audit of every row that refuses only UNAVAILABLE, UNAUTHENTICATED or INDETERMINATE found two rows whose failure-mode cells omitted the code. R880 said "refuses naming its row" and R038 said "refused" for an unauthenticated caller. Closed by: ARBORA-OPS-R880
 - R-3: the R038 failure-mode cell now names UNAUTHENTICATED, as `visible` in `arbora/api/http/app.py` returns it for a failed authentication. The other D-8 rows (R036, R042.5, R051.3, R052.3, R053.3, R053.6, R009.3, R009.10, R068.2) name the code. Closed by: ARBORA-OPS-R038
@@ -209,6 +230,37 @@ The readiness clauses follow the code. These rows state behaviour that differs f
 - R-12: R847 listed UNKNOWN_OP, but registry composition never refuses with it. The pipeline raises it only when a caller names an unknown operation. The clause now says `Refuses: none.` Closed by: ARBORA-OPS-R847
 - R-13: some Refuses codes appear only in their row and not in `ENGINE_ERRORS`, for example PROMOTION_NO_BASELINE (R860.4), REFERENCE_UNRESOLVED (R951) and EVAL_RUN_NOT_CLEAN_ROOM (R955). `_engine_error` fails closed on an unknown engine code, so today these surface as a contract error. Closed by: decided D-10
 - R-14: rows `ARBORA-OPS-R897.9`, `ARBORA-OPS-R897.10` and `ARBORA-OPS-R898.9` need an author-independent read against the implementation-ready table before landing. Closed by: ARBORA-OPS-R897.9
+- R-14: R910 refused `NOT_FOUND`, `WRITE_CONFLICT` and `PAYLOAD_TOO_LARGE`, while R946.1 and the host use `FILE_*`, and R946.1 and two contracts said `PATH_ESCAPES_ROOT`. R910 now names the `FILE_*` codes and `PATH_ESCAPE`, and the bound test is `test_write_conflict_on_stale_if_match`. Closed by: decided D-14
+- R-15: R910 gave write and delete `Effect.WRITE` and idempotency by digest, and its params used `expected_modified_at`. R946.1 sets `KEY_REQUIRED`, a plan for delete and the host `if_match`. R910 now defers to R946.1 for both. R910 names R946.1 in prose only, so no dependency cycle forms. Closed by: ARBORA-OPS-R910
+- R-16: `workspace.changeset.list` was missing from R946.1, the contracts and the journey. It now has a source (the draft nodes of `MEDULLA-SCM-R020.1`), a bound of 100 and a place in `.10`. Closed by: decided D-16
+- R-17: The channel ticket had no refusal code for reuse or expiry. It had no way to present it without a URL. It had no `session_id` for a resume. R946.2 and the SDK contract now define all three. Closed by: decided D-15
+- R-18: R946.8 and the engine contract said `PreviewImpact` takes a diff, and `AcceptHunks` lacked `message` and `idempotency_key`. `MEDULLA-SCM-R020.2` and `.3` take `{draft_id, hunk_ids?}` only. The rows and the contract now match. Closed by: ARBORA-OPS-R946.8
+- R-19: R946.1 listed `workspace.channel.open` under scope `workspace:exec` for every kind, and listed `.8` and `.9` operations as its own. It now names the scope per kind and points to `.2`, `.8` and `.9`. Closed by: ARBORA-OPS-R946.1
+- R-20: R946.1 listed 11 refusals and emitted at least 25 codes. It now lists every host and engine code it passes through, and adds `RECORD_INVALID` and `HOST_CONTRACT_UNSUPPORTED` for the answer check. The bound test asserts both. Closed by: ARBORA-OPS-R946.1
+- R-21: R946.6 deleted `workbench.py` but left the two `workbench` task families of the first-try evals, which name the deleted operations. R946.6 now deletes them. Closed by: ARBORA-OPS-R946.6
+- R-22: R946.5 let "agent principals the owner granted" read the context, with no grant mechanism. It now uses the delegated caller flag of the invoke pipeline and the redactor of `ARBORA-OPS-R042.2`. Closed by: ARBORA-OPS-R946.5
+- R-23: The reach of a desktop-local host was unstated. R946.1 and `contracts/workspace-host.md` now say arbora never dials a client machine and name the reverse tunnel. Closed by: ARBORA-OPS-R946.1
+- R-24: `SCION-CONNECTOR-CONTROL-R962.1` lacked `secret_bearing`, so terminal frames had no log rule. R946.2 now binds log and trace behaviour to it. Closed by: ARBORA-OPS-R946.2
+- R-25: The workspace host rows, its contract and the editor package contract still say `PATH_ESCAPES_ROOT`. The package contract still uses the singular `workspace` segment in the channel route. It lacks `workspace.changeset.list` and `session_id`. It lists `registry_digest` in `WorkspaceCapabilities`, which R946.6 does not. Closed by: decided D-17
+- R-26: `MEDULLA-SCM-R020.1` has no list method, so R946.1 reads the draft nodes by UQL. A dedicated list method would also apply path grants. Closed by: decided D-16
+- R-27: R946.1 read the drafts by UQL, but `MEDULLA-SCM-R020.1` now serves `ListDrafts`, which also applies the author and path rules. R946.1 calls `ListDrafts` and the contract lists it. Closed by: ARBORA-OPS-R946.1
+- R-28: `workspace.changeset.accept_hunks` called `SubmitChangeset`. It now calls `AcceptHunks{draft_id, hunk_ids, message, idempotency_key}`. `contracts/engine-changesets.md` lists `SubmitDraft`, `GetDraft`, `ListDrafts`, `DiscardDraft`, `AcceptHunks`, `PreviewImpact` and `RunDraftGates`. Closed by: ARBORA-OPS-R946.1
+- R-29: R946.8 called `PreviewImpact` only and never `RunDraftGates` (`MEDULLA-SCM-R020.4`, S2). It now runs the native gates through `RunDraftGates` and the tests on the host. Closed by: ARBORA-OPS-R946.8
+- R-30: `workspace.vcs.*` had no route. They now call `rm_workspace_vcs` (`RM-GOVERNANCE-R040.2`) through `fleet.call`, with a contract line in `contracts/workspace-host.md`. The fence token stays server side. Closed by: ARBORA-OPS-R946.1
+- R-31: R946.3 wrote terminal receipts while `RM-WORKSPACE-HOST-R005.3` serves events for a door pull. The door pulls `workspace_audit_list` and writes every receipt itself, keyed by event id. Closed by: ARBORA-OPS-R946.3
+- R-32: R946.9 said the host fetches and hashes a tool pack, and no host row owns that. The door now fetches and hashes, and writes the admission receipt. Closed by: decided D-18
+- R-33: R946.2 depended on a host file row for the channel declaration. It now depends on `RM-WORKSPACE-PROCESSES-R006.1`. Closed by: ARBORA-OPS-R946.2
+- R-34: the repository-manager contract keeps `checkout_id` and `fence_token` with arbora, but the host allocates the checkout. Its rows say the record holds no token. Closed by: decided D-18
+- R-35: R946.1 did not say where `checkout_id` and `fence_token` come from. The handler now calls the host tool `workspace_checkout_ref` before each `rm_workspace_vcs` call, keeps the pair for that call only. It never returns, logs or traces the pair. Closed by: ARBORA-OPS-R946.1
+- R-36: `contracts/engine-changesets.md` omitted `PATH_READ_DENIED`, `REVISION_NOT_ON_CHAIN` and the `paths` form of `PreviewImpact` (`MEDULLA-SCM-R020.3`, `.4`). The contract, R946.1 and R946.8 now carry them. Closed by: ARBORA-OPS-R946.8
+- R-37: R946.9 said the host load tool was not in a connector row. `RM-WORKSPACE-HOST-R005.6` now defines `workspace_packs_load`, and R946.9 calls it after the digest matches. Closed by: ARBORA-OPS-R946.9
+- R-38: `contracts/engine-changesets.md` said `CHANGESET_INVALID` meant "an empty or unknown `hunk_ids` list". The engine contract lists more conditions. The contract now lists them per method: `AcceptHunks`, `PreviewImpact`, `ListDrafts` and `SubmitDraft`. A Stale hunk is `HUNK_STALE`. Closed by: ARBORA-OPS-R946.1
+- R-39: R946.1 and R946.8 did not state the bounds of the engine request. R946.1 now states the `ListDrafts` limit (0 or over 200 refuses) and that `.propose` and `.accept_hunks` keep the engine bounds. R946.8 states the same for its engine calls. Closed by: ARBORA-OPS-R946.8
+- R-40: The refusal codes of R946.x lived in arbora prose lists with no shared owner. `SCION-CONNECTOR-CONTROL-R025.10` is now the one registry. Every `Refuses:` code of R946.1 to R946.10 is an entry there. R946.1 and the engine contract cite it and add no second list. Closed by: ARBORA-OPS-R946.1
+- R-41: `INVALID_ARGUMENT` is registered with owner arbora, so R946.1 keeps it. `NOT_FOUND`, `PAYLOAD_TOO_LARGE` and `WRITE_CONFLICT` are registered as legacy file codes. No R946.x row emits them, and R910 uses the `FILE_*` codes. `PATH_ESCAPES_ROOT` appears only in historical notes here. Closed by: ARBORA-OPS-R910
+- R-42: Nothing ran the registry conformance command over the arbora specs. Task T828 adds `python -m scion_sdk.refusals.conformance specs` to the spec gate. Closed by: ARBORA-OPS-R946
+- R-43: The wording pass found sentences over 20 words in our rows and contracts. They are now split. Lists of identifiers and caller chains stay as written. Closed by: decided D-14
+- R-44: R910 answered an unset root `UNAVAILABLE`, and R946.8 owned no source for `CAPABILITY_ABSENT`. R910 now refuses the registered `CONFIGURATION_MISSING` with the setting named. The SDK registry owns both codes. Closed by: ARBORA-OPS-R910
 
 ## Observer events: the served operation id (rows R960.1, R960.12, R975, R976)
 
