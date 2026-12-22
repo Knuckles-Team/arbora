@@ -34,7 +34,6 @@ logger = logging.getLogger(__name__)
 COMMONS_GRAPH: Final = "__commons__"
 SERVER_QUERY_SOURCE: Final = "RegisterServer:ServerQuery"
 COMPONENT_SEARCH_SOURCE: Final = "AgentComponent.Search"
-COMPONENT_CURRENT_SOURCE: Final = "AgentComponent.Current"
 COMPONENT_CONTENT_SOURCE: Final = "AgentComponent.Content"
 
 ComponentKind = Literal["mcp_server", "tool", "skill", "mcp_prompt", "mcp_resource"]
@@ -133,6 +132,8 @@ class ComponentRecord:
     #: facts (``readOnlyHint`` and so on); ``None`` for other kinds
     #: (ARBORA-FLEET-R072).
     tool_hints: Mapping[str, bool] | None = None
+    #: What the engine serves the content as.
+    media_type: str = "application/octet-stream"
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,14 +157,6 @@ class ComponentPage:
 
     entries: tuple[ComponentRecord, ...]
     next_cursor: Any | None
-    receipt: ReadReceipt
-
-
-@dataclass(frozen=True, slots=True)
-class CurrentComponent:
-    """AgentComponent.Current result with its verified read receipt."""
-
-    entry: ComponentRecord | None
     receipt: ReadReceipt
 
 
@@ -340,10 +333,6 @@ class FleetCatalogReadPort(Protocol):
         self, _request: ComponentSearchRequest, /
     ) -> ComponentPage: ...
 
-    async def current_component(
-        self, *, tenant_id: str, component_id: str
-    ) -> CurrentComponent: ...
-
     async def component_content(
         self, *, tenant_id: str, component_id: str, entry_revision: int
     ) -> ComponentContent: ...
@@ -351,10 +340,22 @@ class FleetCatalogReadPort(Protocol):
     async def reconciliation_receipt(self) -> ReconciliationReceipt | None: ...
 
 
+class BodySource(Protocol):
+    """Component bodies by their digest that need no read from the engine."""
+
+    def get(self, digest: str, /) -> bytes | None: ...
+
+    async def load(self) -> None: ...
+
+    def served(self, bodies: dict[str, bytes], /) -> None: ...
+
+    async def save(self) -> None: ...
+
+
 class FleetCatalogSource(Protocol):
     """A composed authority capable of returning one verified fleet view."""
 
-    async def read(self) -> FleetCatalog: ...
+    async def read(self, *, fresh: bool = False) -> FleetCatalog: ...
 
 
 _MAX_CACHED_SNAPSHOTS: Final = 64
@@ -366,12 +367,46 @@ _MAX_CACHED_CONTENTS: Final = 50_000
 _STALE_SERVE_FACTOR: Final = 3.0
 
 
+class _NoBodies:
+    """The body source of a reader that has none: every body comes from the engine."""
+
+    def get(self, _digest: str, /) -> bytes | None:
+        return None
+
+    async def load(self) -> None:
+        return None
+
+    def served(self, _bodies: dict[str, bytes], /) -> None:
+        return None
+
+    async def save(self) -> None:
+        return None
+
+
+_NO_BODIES: Final = _NoBodies()
+
+
+def forget_snapshots(source: Any) -> None:
+    """Have a catalog source read again; one that keeps no snapshot has none to drop."""
+    forget = getattr(source, "forget", None)
+    if forget is not None:
+        forget()
+
+
 def _log_refresh_failure(task: asyncio.Task[Any]) -> None:
     if task.cancelled():
         return
     exc = task.exception()
     if exc is not None:
         logger.warning("fleet catalog refresh failed: %s", type(exc).__name__)
+
+
+def _bodies_of(catalog: FleetCatalog) -> dict[str, bytes]:
+    return {
+        content.content_digest: content.body
+        for server in catalog.servers
+        for content in (server.content, *(item.content for item in server.provides))
+    }
 
 
 class FleetCatalogReader:
@@ -389,6 +424,7 @@ class FleetCatalogReader:
         snapshot_ttl_s: float = 0.0,
         replica: str = "local",
         clock: Callable[[], float] = time.monotonic,
+        bodies: BodySource = _NO_BODIES,
     ) -> None:
         if page_size < 1 or page_size > 256:
             raise ValueError("page_size must be between 1 and 256")
@@ -397,21 +433,26 @@ class FleetCatalogReader:
         if snapshot_ttl_s < 0:
             raise ValueError("snapshot_ttl_s must not be negative")
         self._port = port
+        # Bodies this process has already, by their own digest (ARBORA-FLEET-R067.1).
+        self._bodies = bodies
         self._page_size = page_size
         self._max_pages = max_pages
-        # A full read is ~3 EG round trips per component (thousands on a real
-        # fleet: ~1 min). One governed fleet.call admits its item several
+        # A full read is one EG round trip per component whose body this process does
+        # not have yet (thousands on a real fleet). One governed fleet.call admits its item several
         # times, so without reuse it outlived the caller's 300 s bearer. A
         # verified snapshot is reused per exact ReadContext (principal-bound)
         # for ``snapshot_ttl_s``; content is reused per immutable revision.
         self._snapshot_ttl_s = float(snapshot_ttl_s)
         self._cache_lock = threading.Lock()
-        self._snapshots: dict[tuple[Any, ...], tuple[float, FleetCatalog]] = {}
+        #: When each snapshot was read, the snapshot, and the epoch its read began in.
+        self._snapshots: dict[tuple[Any, ...], tuple[float, FleetCatalog, int]] = {}
         self._contents: dict[tuple[Any, ...], ComponentContent] = {}
         # One full read per key at a time, owned by the reader and shielded
         # from its callers (ARBORA-FLEET-R067): a caller whose own deadline
         # passes never cancels the read, so the snapshot always lands.
         self._inflight: dict[tuple[Any, ...], asyncio.Task[FleetCatalog]] = {}
+        # Counts the calls for a fresh read; a read that began before one is not kept.
+        self._epoch = 0
         # The one published generation (ARBORA-FLEET-R051.2): replaced only by
         # ``publish_generation``, whole, so a read never sees two generations.
         self._replica = replica
@@ -458,12 +499,18 @@ class FleetCatalogReader:
         return await self._port.reconciliation_receipt()
 
     async def publish_from_engine(
-        self, candidate: FleetCatalog, *, now_ms: int
+        self,
+        candidate: FleetCatalog,
+        *,
+        now_ms: Callable[[], int] = lambda: int(time.time() * 1000),
     ) -> FleetCatalog:
-        """Fetch the engine receipt and swap ``candidate`` in through the guard."""
-        return self.publish_generation(
-            candidate, await self.fetch_receipt(), now_ms=now_ms
-        )
+        """Fetch the engine receipt and swap ``candidate`` in through the guard.
+
+        The clock is read after the fetch: a receipt issued for this read is not older
+        than it, and would otherwise count as one from the future.
+        """
+        receipt = await self.fetch_receipt()
+        return self.publish_generation(candidate, receipt, now_ms=now_ms())
 
     async def generation_status(self) -> GenerationStatus:
         """Compare the active generation with the engine's current one.
@@ -507,14 +554,53 @@ class FleetCatalogReader:
         self,
         *,
         kinds: Sequence[ComponentKind] = FLEET_COMPONENT_KINDS,
+        fresh: bool = False,
     ) -> FleetCatalog:
-        """Return a fully verified, deterministic live fleet snapshot."""
+        """Return a fully verified, deterministic live fleet snapshot.
+
+        ``fresh`` always reads the engine, which holds a connector that no kept snapshot
+        has (ARBORA-FLEET-R041.17.6). Other callers keep their snapshot until that read
+        ends; then every older one is dropped, also when the read failed.
+        """
+        if not fresh:
+            return await self._read(kinds)
+        with self._cache_lock:
+            self._epoch += 1
+            self._inflight.clear()
+            epoch = self._epoch
+        try:
+            return await self._read(kinds, fresh=True)
+        finally:
+            self._drop_before(epoch)
+
+    def forget(self) -> None:
+        """Drop every snapshot now: something that one of them shows was taken away."""
+        with self._cache_lock:
+            self._epoch += 1
+            self._inflight.clear()
+            self._snapshots.clear()
+
+    async def save_bodies(self) -> None:
+        """Keep the bodies of the last whole catalog for the next start (R067.2)."""
+        await self._bodies.save()
+
+    def _drop_before(self, epoch: int) -> None:
+        with self._cache_lock:
+            old = [key for key, kept in self._snapshots.items() if kept[2] < epoch]
+            for key in old:
+                del self._snapshots[key]
+
+    async def _read(
+        self, kinds: Sequence[ComponentKind], *, fresh: bool = False
+    ) -> FleetCatalog:
         selected_kinds = self._validated_kinds(kinds)
         context = await self._port.read_context()
         self._validate_context(context)
         key = (context, selected_kinds)
         if self._snapshot_ttl_s <= 0:
             return await self._read_full(context, selected_kinds)
+        if fresh:
+            return await asyncio.shield(self._refresh(key, context, selected_kinds))
         with self._cache_lock:
             cached = self._snapshots.get(key)
         age = None if cached is None else time.monotonic() - cached[0]
@@ -530,6 +616,17 @@ class FleetCatalogReader:
             # read outlasts every interactive deadline on a real fleet.
             return cached[1]
         return await asyncio.shield(refresh)
+
+    def _keep_snapshot(
+        self, key: tuple[Any, ...], catalog: FleetCatalog, epoch: int
+    ) -> None:
+        """Keep a full read, unless the snapshots were dropped while it ran."""
+        with self._cache_lock:
+            if epoch != self._epoch:
+                return
+            if len(self._snapshots) >= _MAX_CACHED_SNAPSHOTS:
+                self._snapshots.clear()
+            self._snapshots[key] = (time.monotonic(), catalog, epoch)
 
     def _refresh(
         self,
@@ -547,13 +644,12 @@ class FleetCatalogReader:
         ):
             return task
 
+        epoch = self._epoch
+
         async def run() -> FleetCatalog:
             try:
                 catalog = await self._read_full(context, kinds)
-                with self._cache_lock:
-                    if len(self._snapshots) >= _MAX_CACHED_SNAPSHOTS:
-                        self._snapshots.clear()
-                    self._snapshots[key] = (time.monotonic(), catalog)
+                self._keep_snapshot(key, catalog, epoch)
                 return catalog
             finally:
                 if self._inflight.get(key) is task_ref[0]:
@@ -566,12 +662,28 @@ class FleetCatalogReader:
         self._inflight[key] = task
         return task
 
+    async def _join_unmoved(
+        self,
+        context: ReadContext,
+        kinds: tuple[ComponentKind, ...],
+        registrations: Any,
+        components: dict[str, ComponentRecord],
+    ) -> FleetCatalog:
+        """Join what was read; a body read from the engine must not have moved since."""
+        at_hand = all(self._at_hand(context, item) for item in components.values())
+        catalog = await self._join(context, registrations, components)
+        if not at_hand:
+            await self._require_unmoved(context, kinds, components)
+        return catalog
+
     async def _read_full(
         self, context: ReadContext, kinds: tuple[ComponentKind, ...]
     ) -> FleetCatalog:
         registrations, revision = await self._read_servers(context)
         components = await self._read_components(context, kinds)
-        catalog = await self._join(context, registrations, components)
+        await self._bodies.load()
+        catalog = await self._join_unmoved(context, kinds, registrations, components)
+        self._bodies.served(_bodies_of(catalog))
         return replace(
             catalog,
             generation=CatalogGeneration(
@@ -672,22 +784,30 @@ class FleetCatalogReader:
                     raise FleetCatalogIntegrityError(
                         f"duplicate component {entry.component_id!r}"
                     )
-                current = await self._port.current_component(
-                    tenant_id=context.tenant_id,
-                    component_id=entry.component_id,
-                )
-                self._verify_receipt(
-                    current.receipt,
-                    context,
-                    source=COMPONENT_CURRENT_SOURCE,
-                    graph=context.tenant_id,
-                )
-                if current.entry != entry:
-                    raise FleetCatalogIntegrityError(
-                        f"component {entry.component_id!r} changed during catalog read"
-                    )
                 components[entry.component_id] = entry
         return components
+
+    async def _require_unmoved(
+        self,
+        context: ReadContext,
+        kinds: tuple[ComponentKind, ...],
+        components: Mapping[str, ComponentRecord],
+    ) -> None:
+        """Refuse a catalog of which a component moved while its contents were read.
+
+        A read that needs no content from the engine is the listing itself, so it needs
+        no second one.
+
+        The search lists current components only, so listing them again proves every one
+        of them, after its content was read. One that came meanwhile is left for the
+        next read.
+        """
+        now = await self._read_components(context, kinds)
+        for component_id, entry in components.items():
+            if now.get(component_id) != entry:
+                raise FleetCatalogIntegrityError(
+                    f"component {component_id!r} changed during catalog read"
+                )
 
     def _partition_components(
         self, components: dict[str, ComponentRecord]
@@ -778,23 +898,13 @@ class FleetCatalogReader:
     async def _read_content(
         self, context: ReadContext, entry: ComponentRecord
     ) -> ComponentContent:
-        key = (
-            context,
-            entry.component_id,
-            entry.entry_revision,
-            entry.definition_digest,
-            entry.content_digest,
-        )
+        key = self._content_key(context, entry)
         if self._snapshot_ttl_s > 0:
             with self._cache_lock:
                 hit = self._contents.get(key)
             if hit is not None:
                 return hit
-        content = await self._port.component_content(
-            tenant_id=context.tenant_id,
-            component_id=entry.component_id,
-            entry_revision=entry.entry_revision,
-        )
+        content = await self._content_of(context, entry)
         self._verify_receipt(
             content.receipt,
             context,
@@ -818,6 +928,56 @@ class FleetCatalogReader:
                     self._contents.clear()
                 self._contents[key] = content
         return content
+
+    @staticmethod
+    def _content_key(context: ReadContext, entry: ComponentRecord) -> tuple[Any, ...]:
+        return (
+            context,
+            entry.component_id,
+            entry.entry_revision,
+            entry.definition_digest,
+            entry.content_digest,
+        )
+
+    def _at_hand(self, context: ReadContext, entry: ComponentRecord) -> bool:
+        """Whether this process has the content, which its revision never changes."""
+        with self._cache_lock:
+            if self._content_key(context, entry) in self._contents:
+                return True
+        return self._bodies.get(entry.content_digest) is not None
+
+    async def _content_of(
+        self, context: ReadContext, entry: ComponentRecord
+    ) -> ComponentContent:
+        """The content that is at hand, else what the engine answers."""
+        return self._known_content(
+            context, entry
+        ) or await self._port.component_content(
+            tenant_id=context.tenant_id,
+            component_id=entry.component_id,
+            entry_revision=entry.entry_revision,
+        )
+
+    def _known_content(
+        self, context: ReadContext, entry: ComponentRecord
+    ) -> ComponentContent | None:
+        """The content whose bytes this process has: the engine's digest names them."""
+        body = self._bodies.get(entry.content_digest)
+        if body is None:
+            return None
+        return ComponentContent(
+            component_id=entry.component_id,
+            entry_revision=entry.entry_revision,
+            definition_digest=entry.definition_digest,
+            content_digest=entry.content_digest,
+            media_type=entry.media_type,
+            body=body,
+            receipt=ReadReceipt(
+                context=context,
+                source=COMPONENT_CONTENT_SOURCE,
+                graph=context.tenant_id,
+            ),
+        )
 
     async def _server_pages(self) -> AsyncIterator[ServerPage]:
         cursor: Any | None = None
@@ -964,6 +1124,11 @@ class DeferredFleetCatalogReader:
     def installed(self) -> bool:
         return self._reader is not None
 
+    @property
+    def reader(self) -> FleetCatalogReader | None:
+        """The installed reader, or ``None`` until the authority installs."""
+        return self._reader
+
     def install(self, reader: FleetCatalogReader) -> None:
         if self._reader is not None:
             raise RuntimeError("fleet catalog authority is already installed")
@@ -973,6 +1138,7 @@ class DeferredFleetCatalogReader:
         self,
         *,
         kinds: Sequence[ComponentKind] = FLEET_COMPONENT_KINDS,
+        fresh: bool = False,
     ) -> FleetCatalog:
         if self._reader is None:
             # The typed, retryable refusal while the catalog warms (R078).
@@ -983,10 +1149,21 @@ class DeferredFleetCatalogReader:
                 "UNAVAILABLE",
                 {"reason": "catalog warming", "retry_after_s": FLEET_RETRY_AFTER_S},
             )
-        return await self._reader.read(kinds=kinds)
+        return await self._reader.read(kinds=kinds, fresh=fresh)
+
+    def forget(self) -> None:
+        if self._reader is not None:
+            self._reader.forget()
+
+    async def save_bodies(self) -> None:
+        if self._reader is not None:
+            await self._reader.save_bodies()
 
     async def publish_from_engine(
-        self, candidate: FleetCatalog, *, now_ms: int
+        self,
+        candidate: FleetCatalog,
+        *,
+        now_ms: Callable[[], int] = lambda: int(time.time() * 1000),
     ) -> FleetCatalog:
         if self._reader is None:
             raise RuntimeError("fleet catalog authority is not installed")

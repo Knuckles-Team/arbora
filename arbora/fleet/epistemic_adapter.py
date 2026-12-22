@@ -11,21 +11,21 @@ from medulla.generated.agent_component import (
     AgentComponentContentRequest,
     AgentComponentEntry,
     AgentComponentKind,
-    AgentComponentOpCurrent,
     AgentComponentSearchRequest,
     ComponentProvenanceMcpServer,
 )
 from medulla.generated.cluster import send_list_registered_servers
 from medulla.generated.storage import (
+    decode_kv_get,
     send_agent_component_content,
-    send_agent_component_current,
     send_agent_component_search,
+    send_kv_get,
+    send_kv_put,
 )
 
 from arbora.api.domain.fleet.catalog_reader import (
     COMMONS_GRAPH,
     COMPONENT_CONTENT_SOURCE,
-    COMPONENT_CURRENT_SOURCE,
     COMPONENT_SEARCH_SOURCE,
     SERVER_QUERY_SOURCE,
     ComponentContent,
@@ -35,13 +35,13 @@ from arbora.api.domain.fleet.catalog_reader import (
     ComponentPin,
     ComponentRecord,
     ComponentSearchRequest,
-    CurrentComponent,
     ReadContext,
     ReadReceipt,
     ServerPage,
     ServerRegistration,
 )
 from arbora.api.domain.fleet.mcp_resource_reconciliation import receipt_from_engine
+from arbora.fleet.stored_bodies import BODIES_KEY, BODIES_NAMESPACE
 
 _KINDS = MappingProxyType(
     {
@@ -159,25 +159,6 @@ class GeneratedFleetCatalogPort:
             receipt=self._receipt(COMPONENT_SEARCH_SOURCE, self._context.tenant_id),
         )
 
-    async def current_component(
-        self, *, tenant_id: str, component_id: str
-    ) -> CurrentComponent:
-        if tenant_id != self._context.tenant_id:
-            raise ValueError("component current read crossed the verified tenant")
-        with self._bind_graph(self._tenant_graph):
-            result = await send_agent_component_current(
-                self._tenant,
-                AgentComponentOpCurrent(
-                    op="current", tenant_id=tenant_id, component_id=component_id
-                ),
-                self._tenant_graph,
-            )
-        entry = None if result is None else self._component(result)
-        return CurrentComponent(
-            entry=entry,
-            receipt=self._receipt(COMPONENT_CURRENT_SOURCE, self._context.tenant_id),
-        )
-
     async def component_content(
         self, *, tenant_id: str, component_id: str, entry_revision: int
     ) -> ComponentContent:
@@ -202,6 +183,23 @@ class GeneratedFleetCatalogPort:
             body=result.body,
             receipt=self._receipt(COMPONENT_CONTENT_SOURCE, self._context.tenant_id),
         )
+
+    async def stored_bodies(self) -> bytes | None:
+        """The record of the component bodies (ARBORA-FLEET-R067.2), if there is one."""
+        with self._bind_graph(self._tenant_graph):
+            entry = decode_kv_get(
+                await send_kv_get(
+                    self._tenant, {"namespace": BODIES_NAMESPACE, "key": BODIES_KEY}
+                )
+            )
+        return None if entry is None else bytes(entry.value)
+
+    async def store_bodies(self, record: bytes) -> None:
+        with self._bind_graph(self._tenant_graph):
+            await send_kv_put(
+                self._tenant,
+                {"namespace": BODIES_NAMESPACE, "key": BODIES_KEY, "value": record},
+            )
 
     async def reconciliation_receipt(self) -> Any:
         """The engine's catalog reconciliation receipt for the verified tenant."""
@@ -243,7 +241,8 @@ class GeneratedFleetCatalogPort:
         kind = entry.kind.value
         if kind not in _KINDS:
             raise RuntimeError("EG returned an unrequested fleet component kind")
-        connector = (entry.attributes or {}).get("pack.connector")
+        attributes = entry.attributes or {}
+        connector = attributes.get("pack.connector")
         if not connector:
             raise RuntimeError("pack-owned fleet component lacks connector identity")
         provenance = entry.provenance
@@ -270,6 +269,9 @@ class GeneratedFleetCatalogPort:
             lifecycle=ComponentLifecycle(entry.lifecycle.value),
             provenance_server=pin,
             tool_hints=_tool_hints(getattr(entry, "facts", None)),
+            media_type=str(
+                attributes.get("content.media_type", "application/octet-stream")
+            ),
         )
 
 

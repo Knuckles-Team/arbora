@@ -8,8 +8,11 @@ connector's record-type mappings.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -18,10 +21,47 @@ from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
 __all__ = [
     "RESOURCES_URI",
     "Declarations",
+    "KnownBodies",
     "entry_bytes",
     "parse_declaration",
     "tool_effects",
 ]
+
+
+class KnownBodies:
+    """The bodies of captured packs by their digest, so the catalog read asks for none.
+
+    A digest names exactly one content, so a body from here equals the engine's. The
+    bound keeps the newest bodies; one that is missing is read from the engine.
+    """
+
+    def __init__(self, max_bytes: int = 64 * 1024 * 1024) -> None:
+        self._max_bytes = max_bytes
+        self._size = 0
+        self._lock = threading.Lock()
+        self._bodies: OrderedDict[str, bytes] = OrderedDict()
+
+    def keep(self, archive: Any) -> None:
+        """Keep every body of one captured pack; a damaged one is left out."""
+        for entry in (archive.server, *archive.entries):
+            with contextlib.suppress(ValueError, TypeError, AttributeError):
+                self.put(entry_bytes(archive, entry))
+
+    def put(self, body: bytes) -> str:
+        """Keep one body under the digest of its own bytes, which is returned."""
+        digest = f"sha256:{hashlib.sha256(body).hexdigest()}"
+        with self._lock:
+            if digest not in self._bodies:
+                self._size += len(body)
+            self._bodies[digest] = body
+            self._bodies.move_to_end(digest)
+            while self._size > self._max_bytes:
+                self._size -= len(self._bodies.popitem(last=False)[1])
+        return digest
+
+    def get(self, digest: str) -> bytes | None:
+        with self._lock:
+            return self._bodies.get(digest)
 
 
 def entry_bytes(archive: Any, entry: Any) -> bytes:
@@ -32,8 +72,6 @@ def entry_bytes(archive: Any, entry: Any) -> bytes:
     sha256) that locates it. A section outside the archive or whose bytes do
     not hash to its digest is refused, never read as content.
     """
-    import hashlib
-
     section = entry.body
     data = archive.data
     start, length = int(section.offset), int(section.length)
@@ -127,6 +165,26 @@ class Declarations:
                 return None
             return self._tool_effects.get(connector, {}).get(tool)
 
+    def take_over(
+        self,
+        connector: str,
+        *,
+        deployed: Any,
+        declaration: Mapping[str, Any] | None,
+        effects: Mapping[str, str],
+    ) -> None:
+        """Keep a pack the engine admitted: what is deployed and what it declares.
+
+        One step, so no call sees the new pack with the effects of the one before
+        (ARBORA-FLEET-R123).
+        """
+        with self._lock:
+            self._deployed[connector] = deployed
+            self._tool_effects[connector] = dict(effects)
+            self._declarations.pop(connector, None)
+            if declaration is not None:
+                self._declarations[connector] = declaration
+
     def remember_deployed(self, connector: str, deployed: Any) -> None:
         """Keep the pack revision, digest and tool fingerprints onboarding deployed."""
         with self._lock:
@@ -142,6 +200,7 @@ class Declarations:
         with self._lock:
             self._declarations.pop(connector, None)
             self._deployed.pop(connector, None)
+            self._tool_effects.pop(connector, None)
 
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""

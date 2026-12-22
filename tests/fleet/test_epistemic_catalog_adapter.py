@@ -11,7 +11,6 @@ import pytest
 
 from arbora.api.domain.fleet.catalog_reader import (
     COMMONS_GRAPH,
-    COMPONENT_CURRENT_SOURCE,
     COMPONENT_SEARCH_SOURCE,
     SERVER_QUERY_SOURCE,
     ComponentSearchRequest,
@@ -151,29 +150,18 @@ async def test_component_reads_use_only_generated_contracts(
         assert binder.active == graph
         return SimpleNamespace(entries=(server,), next_cursor=None)
 
-    async def current(client: Any, request: Any, graph: str | None) -> Any:
-        calls.append(("current", request, graph))
-        assert binder.active == graph
-        return server
-
     monkeypatch.setattr(adapter, "send_agent_component_search", search)
-    monkeypatch.setattr(adapter, "send_agent_component_current", current)
     port = make_port(binder=binder)
 
     page = await port.search_components(
         ComponentSearchRequest(tenant_id="tenant-a", kinds=("mcp_server",), limit=64)
     )
-    resolved = await port.current_component(
-        tenant_id="tenant-a", component_id="component:server"
-    )
 
     assert page.entries[0].server_name == "github"
     assert page.receipt.source == COMPONENT_SEARCH_SOURCE
-    assert resolved.entry == page.entries[0]
-    assert resolved.receipt.source == COMPONENT_CURRENT_SOURCE
-    assert [call[0] for call in calls] == ["search", "current"]
+    assert [call[0] for call in calls] == ["search"]
     assert all(call[2] == TENANT_GRAPH for call in calls)
-    assert binder.bound == [TENANT_GRAPH, TENANT_GRAPH]
+    assert binder.bound == [TENANT_GRAPH]
     assert page.receipt.graph == CONTEXT.tenant_id
 
 
@@ -184,8 +172,8 @@ async def test_adapter_rejects_cross_tenant_and_non_commons_reads() -> None:
     with pytest.raises(ValueError, match="__commons__"):
         await port.query_registered_servers("tenant-a", 10, None)
     with pytest.raises(ValueError, match="verified tenant"):
-        await port.current_component(
-            tenant_id="tenant-b", component_id="component:server"
+        await port.component_content(
+            tenant_id="tenant-b", component_id="component:server", entry_revision=1
         )
 
 

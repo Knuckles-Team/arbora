@@ -7,6 +7,7 @@ in its constructor and every other reader receives it by argument.
 
 from __future__ import annotations
 
+import threading
 import weakref
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,7 +18,7 @@ from arbora.api.domain.fleet.ranking import HostRanking
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.actor_exchange import ActorExchange
 from arbora.fleet.credential_reuse import CredentialReuse
-from arbora.fleet.declarations import Declarations
+from arbora.fleet.declarations import Declarations, KnownBodies
 from arbora.fleet.gateway_ops import ConfirmingTools
 from arbora.fleet.oauth_brokers import RemoteOAuthBrokers
 from arbora.fleet.virtual_catalog import VirtualCatalog
@@ -59,6 +60,12 @@ class FleetState:
     confirming_tools: ConfirmingTools = field(default_factory=ConfirmingTools)
     virtual_catalog: VirtualCatalog = field(default_factory=VirtualCatalog)
     declarations: Declarations = field(default_factory=Declarations)
+    #: What the packs of this process hold, for the catalog read.
+    bodies: KnownBodies = field(default_factory=KnownBodies)
+    #: One refresh of the served catalog at a time: the start and the passes both do it.
+    catalog_turn: threading.Lock = field(default_factory=threading.Lock)
+    #: Set once the first connectors are in with their catalogs, or none is to come.
+    connectors_stored: threading.Event = field(default_factory=threading.Event)
     #: The one ranking port every fleet ranking site asks (ARBORA-FLEET-R083).
     ranking: HostRanking = field(default_factory=HostRanking)
     #: The one fleet catalog authority; startup installs the engine-backed reader once.
