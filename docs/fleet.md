@@ -104,6 +104,21 @@ does not declare its secret arguments, the approver reads only the values that t
 schema fixes (a choice, a constant, a yes or no), and the item says that the target is not
 shown.
 
+## Rules for actions that arbora takes itself
+
+The rules of a deployment are in the file that `ACTION_POLICY_PATH` names, YAML or JSON with
+the keys `rules` and `defaults`. Without the setting the shipped defaults apply. While the
+file is missing or cannot be read, each action that needs a decision waits, and the refusal
+names the setting. A rule in it with an unknown tier or a refused end asks a person, and the
+log names it.
+
+A store can hold rules of its own, which decide first. No operation writes one. While these
+rules cannot be read, each action that needs a decision waits. A damaged one holds only what
+it names, and the health check `action_rules` names it by its id. A person with the role
+`operator` reads the rules with `policy.action_rules.list` and removes one with
+`policy.action_rules.remove`; `effect` is the text that the list shows for the rule. The
+removed rule stays in the store as a record.
+
 ## Register a server on a running arbora
 
 `fleet.server.register` adds a server, and `fleet.server.update` changes one. Both need

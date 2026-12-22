@@ -34,6 +34,8 @@ class _CreateOnlyEngine:
     def query_cypher(self, query: str, params: Any = None) -> list[Any]:
         return []
 
+    process_cypher = query_cypher
+
 
 @pytest.mark.spec("ARBORA-HOST-R033")
 def test_action_policy_decisions_and_approvals_are_created() -> None:

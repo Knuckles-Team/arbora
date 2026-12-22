@@ -439,6 +439,39 @@ class ServedEngine:
 
         return list(run_blocking(run))
 
+    def _process_view(self, caller: Any) -> SessionRoutedClient:
+        """The caller's graph, read under the process identity in the caller's tenant.
+
+        The engine shows a record of the process to nobody else, and a reader who may not
+        see it gets an empty answer. So whoever needs such a record reads it here.
+        """
+        process = self.door_session()
+        if process is None:
+            raise RuntimeError("a process session is required for a process read")
+        view = _ClaimsClient(self.pool, str(caller.graph))
+        view._context = replace(_session_context(process), tenant=str(caller.tenant))
+        return view
+
+    def process_cypher(
+        self, query: str, params: Mapping[str, Any] | None = None
+    ) -> list[Any]:
+        """Read records of the process for the ambient caller's tenant and graph."""
+        view = self._process_view(_ambient_session(self.process_session))
+        bound = _bind_parameters(query, params)
+        return list(run_blocking(lambda: view.query.cypher_read(bound)))
+
+    async def process_cypher_async(
+        self, query: str, params: Mapping[str, Any] | None = None, *, session: Any
+    ) -> list[Any]:
+        """:meth:`process_cypher` on this loop for exactly ``session``."""
+        from arbora.security.session import resolve_session
+
+        caller = resolve_session(session, required_scope="kg:read")
+        view = self._process_view(caller)
+        rows = await view.query.cypher_read(_bind_parameters(query, params))
+        resolve_session(caller, required_scope="kg:read")
+        return list(rows)
+
     async def query_cypher_async(
         self,
         query: str,

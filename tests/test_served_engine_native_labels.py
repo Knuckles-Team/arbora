@@ -56,7 +56,7 @@ def native_engine(tmp_path, local_mode):
             )
             session = replace(anonymous.session(), graph="__commons__")
             with use_session(session):
-                yield ServedEngine(pool), session
+                yield ServedEngine(pool, lambda: session), session
         finally:
             asyncio.run(pool.close())
             _terminate(process)

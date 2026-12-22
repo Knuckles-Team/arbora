@@ -47,6 +47,8 @@ class _Engine:
     def query_cypher(self, query: str, params: Any = None) -> list[Any]:
         return []
 
+    process_cypher = query_cypher
+
 
 class _Keys:
     """The process identity's key space with the engine's compare-and-set."""

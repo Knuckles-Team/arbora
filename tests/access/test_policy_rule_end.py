@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from arbora.access import action_policy as ap
+from arbora.access.action_rules import StoredRules
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R019.10")
 
@@ -42,7 +43,7 @@ def _policy(
     policy = ap.ActionPolicy(engine=object())
     ledger: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        policy, "_rule_inputs", lambda _source: (_defaults(document), [])
+        policy, "_rule_inputs", lambda _source: (_defaults(document), StoredRules())
     )
     monkeypatch.setattr(policy, "_recent_decisions", lambda _kind: list(ledger))
     monkeypatch.setattr(policy, "_audit", partial(_audit, ledger))

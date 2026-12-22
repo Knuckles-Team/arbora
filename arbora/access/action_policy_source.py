@@ -14,8 +14,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from arbora.access.action_rules import (
+    StoredRules,
+    stored_rules,
+    stored_rules_async,
+)
+
 _MAX_POLICY_BYTES = 1_048_576
-_MAX_OVERRIDE_RULES = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,46 +55,16 @@ def _configured_document(path: Path | None) -> dict[str, Any]:
     return data
 
 
-def _override_rules(engine: Any) -> list[Any]:
+def _required(engine: Any) -> Any:
     if engine is None:
         raise RuntimeError("Canonical policy override authority required")
-    rows = engine.query_cypher(
-        "MATCH (r:governance_rule {scope: 'action_policy'}) RETURN r LIMIT 101"
-    )
-    return _rules_from_rows(rows)
+    return engine
 
 
-def _rules_from_rows(rows: Any) -> list[Any]:
-    if not isinstance(rows, list) or len(rows) > _MAX_OVERRIDE_RULES:
-        raise RuntimeError("Complete bounded policy overrides required")
-    rules = []
-    for row in rows:
-        rule = _override_rule(row)
-        if rule is not None:
-            rules.append(rule)
-    rules.sort(key=lambda rule: -rule.priority)
-    return rules
-
-
-def _override_rule(row: Any) -> Any:
-    from arbora.access.action_policy import _coerce_rule
-
-    props = row.get("r") if isinstance(row, dict) else None
-    if not isinstance(props, dict):
-        raise RuntimeError("Malformed policy override")
-    if str(props.get("active", "true")).lower() in {"false", "0", "no"}:
-        return None
-    raw = props
-    if props.get("rule_json"):
-        payload = json.loads(props["rule_json"])
-        if not isinstance(payload, dict):
-            raise RuntimeError("Malformed policy override payload")
-        raw = {**props, **payload}
-    _validate_rule(raw)
-    rule = _coerce_rule(raw, origin="kg")
-    if rule is None:
-        raise RuntimeError("Malformed effective policy override")
-    return rule
+def _override_rules(stored: StoredRules) -> list[Any]:
+    if not stored.complete:
+        raise RuntimeError("Complete policy overrides required")
+    return list(stored.rules)
 
 
 def _validate_rule(raw: Any) -> None:
@@ -156,7 +131,7 @@ def qualified_policy_source(policy: Any) -> _QualifiedPolicySource:
     try:
         source = _source_from_inputs(
             _validated_document(policy.policy_path),
-            _override_rules(policy.engine),
+            _override_rules(stored_rules(_required(policy.engine))),
             policy._irreversibility_aversion,
         )
     except Exception:
@@ -219,13 +194,10 @@ async def qualified_policy_source_async(policy: Any) -> _QualifiedPolicySource:
         document = await _retained_file_document(path)
         _check_selection(policy, engine, path, aversion)
         resolve_session(caller, required_scope="kg:read")
-        rows = await engine.query_cypher_async(
-            "MATCH (r:governance_rule {scope: 'action_policy'}) RETURN r LIMIT 101",
-            session=caller,
-        )
+        stored = await stored_rules_async(_required(engine), session=caller)
         _check_selection(policy, engine, path, aversion)
         resolve_session(caller, required_scope="kg:read")
-        source = _source_from_inputs(document, _rules_from_rows(rows), aversion)
+        source = _source_from_inputs(document, _override_rules(stored), aversion)
     except Exception:
         logging.getLogger(__name__).debug(
             "redact source failures before refusal", exc_info=True

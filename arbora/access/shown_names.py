@@ -50,6 +50,7 @@ _DEFINED = MappingProxyType(
         "identity.users.enable": "user_id",
         "identity.users.force_logout": "user_id",
         "identity.users.unlock": "user_id",
+        "policy.action_rules.remove": "rule_id effect",
         "policy.bundle.bind": "name",
         "wire_access.grant": "identity principal_ref",
         "wire_access.revoke": "identity",

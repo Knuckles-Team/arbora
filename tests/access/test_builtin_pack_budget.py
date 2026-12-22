@@ -45,6 +45,8 @@ class _RecordingLedger:
             return [dict(row) for row in self.decisions if row["kind"] == kind]
         return []
 
+    process_cypher = query_cypher
+
     def create_node(self, node_id: str, label: str, props: dict[str, Any]) -> bool:
         if label == "ActionDecision":
             self.decisions.append(

@@ -34,6 +34,8 @@ class _Ledger:
     def query_cypher(self, query: str, params: dict | None = None) -> list[dict]:
         return [{"n": 0}] if "count(" in query else []
 
+    process_cypher = query_cypher
+
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.11")
 def test_the_sandbox_policy_authorizes_its_closed_fleet_and_nothing_else(
