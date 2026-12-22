@@ -254,7 +254,7 @@ def test_the_log_names_the_failure_and_no_private_value(
         raise LookupError(f"{reference} holds nothing")
 
     with pytest.raises(FederationRefused):
-        _forward(Peer(_error(-32000)))
+        _forward(Peer(_error(-32602)))
     transport = A2APeerTransport(resolve_credential=no_credential, inner=Peer())
     with pytest.raises(FederationRefused) as caught:
         asyncio.run(transport.forward(PEER, [b"m1"], ["id-1"]))
@@ -274,3 +274,27 @@ def test_a_group_that_ran_in_part_is_never_an_ordinary_failure(act: Behaviour) -
     assert caught.value.details["answered"] == 1
     assert caught.value.details["message_id"] == peer.attempts[-1][0]
     assert "m3" not in peer.runs and peer.runs.count("m1") == 1
+
+
+def test_a_task_leaves_absent_fields_out_and_keeps_its_metadata_and_cursors() -> None:
+    from arbora.api.domain.a2a.models import A2AListResult, A2ATask
+
+    task = A2ATask.model_validate(
+        {
+            "id": "a2a-" + "0" * 64,
+            "context_id": "a2a-context-" + "0" * 64,
+            "status": {"state": "working"},
+            "metadata": {"note": None},
+        }
+    )
+    document = task.document()
+    assert set(document) == {"id", "contextId", "kind", "status", "metadata"}
+    assert document["status"] == {"state": "working"}
+    assert document["metadata"] == {"note": None}
+    assert A2AListResult(tasks=[task]).document() == {
+        "tasks": [document],
+        "nextCursor": None,
+    }
+    page = task.model_copy(update={"transition_history": []}).document()
+    assert page["transitionHistory"] == []
+    assert page["transitionHistoryNextCursor"] is None

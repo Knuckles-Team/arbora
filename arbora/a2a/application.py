@@ -314,8 +314,7 @@ async def _event_frames(
 
     try:
         if first is not None:
-            document = first.model_dump(mode="json", by_alias=True, exclude_none=True)
-            yield _sse_frame(envelope(document))
+            yield _sse_frame(envelope(first.document()))
         while True:
             with caller_session_scope(caller):
                 records = await stream.batch()
@@ -751,12 +750,7 @@ def _unary_response(result: Any, request_id: Any) -> Any:
     if isinstance(result, (JSONResponse, StreamingResponse)):
         return result
     # ``arbora.plan/confirm`` answers a plain mapping; the task methods answer models.
-    payload = (
-        dict(result)
-        if isinstance(result, Mapping)
-        # A2A leaves an absent field out: a client may refuse a null.
-        else result.model_dump(mode="json", by_alias=True, exclude_none=True)
-    )
+    payload = dict(result) if isinstance(result, Mapping) else result.document()
     return JSONResponse(
         {"jsonrpc": "2.0", "id": request_id, "result": payload},
         headers={"Cache-Control": "no-store"},
