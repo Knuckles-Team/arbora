@@ -5,24 +5,98 @@ ARBORA-MESSAGING-R008: a monitoring source posts the alert-bridge's
 served process admits it through the normal invoke pipeline and sends it with
 the Telegram channel adapter. The adapter talks to a local Bot API double
 (``TELEGRAM_API_BASE_URL``), so no message leaves the host.
+
+ARBORA-OPS-R867.3: the webhook runs under a standing authorization, and the real
+engine closes the audit reservation of such a call.
 """
 
 from __future__ import annotations
 
+import asyncio
 import http.server
 import json
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.test_real_boot import PROCESS_SUBJECT, _booted_stack, _free_port, pytestmark
+from tests.test_real_boot import (
+    AUDIENCE,
+    POLICY_VERSION,
+    PROCESS_SUBJECT,
+    ROLES,
+    TENANT,
+    TENANT_GRAPH,
+    _booted_stack,
+    _free_port,
+    pytestmark,
+)
 
 __all__ = ["pytestmark"]
 
 BOT_TOKEN = "123456:boot-test-token"  # nosec B105 - a fake token for the double
 CHAT_ID = "4242"
+GRANT = {
+    "id": "boot-monitoring-alert",
+    "op": "messaging.alert",
+    "principal": PROCESS_SUBJECT,
+}
+
+
+def _write_grants(config_dir: Path, rows: list[dict[str, str]]) -> None:
+    (config_dir / "standing_authorizations.json").write_text(
+        json.dumps({"authorizations": rows}), encoding="utf-8"
+    )
+
+
+async def _alert_audit(stack: dict[str, Any]) -> list[dict[str, str]]:
+    """The fields of each engine audit record of ``messaging.alert``, oldest first."""
+    from medulla import MedullaClient
+
+    roles = [*ROLES, "audit:operator"]
+    client = await MedullaClient.connect(
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
+        graph_name=TENANT_GRAPH,
+        verified_context={
+            "principal": PROCESS_SUBJECT,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "agent_id": PROCESS_SUBJECT,
+            "roles": roles,
+            "scopes": roles,
+            "policy_version": POLICY_VERSION,
+            "delegation": [],
+        },
+    )
+    try:
+        page = await client.admin.audit_list(chain="graph", op="messaging.alert")
+    finally:
+        await client.close()
+    return [
+        dict(
+            part.split("=", 1)
+            for part in record["event_line"].split("|")
+            if "=" in part
+        )
+        for record in page["records"]
+    ]
+
+
+def _post_alert(stack: dict[str, Any], text: str, key: str) -> Any:
+    import httpx
+
+    return httpx.post(
+        f"{stack['base_url']}/api/v1/messaging/alert",
+        json={"text": text},
+        headers={
+            "Authorization": f"Bearer {stack['token']}",
+            "Idempotency-Key": key,
+        },
+        timeout=60,
+    )
 
 
 class _FakeBotApi(http.server.ThreadingHTTPServer):
@@ -93,22 +167,12 @@ def bot_api() -> Iterator[_FakeBotApi]:
 def stack(bot_api: _FakeBotApi) -> Iterator[dict[str, Any]]:
     host, port = str(bot_api.server_address[0]), int(bot_api.server_address[1])
 
+    config_dirs: list[Path] = []
+
     def grant_the_webhook(setup: dict[str, Any]) -> None:
         # The provisioning step of ARBORA-OPS-R867.3: one operation, one declared caller.
-        (setup["config_dir"] / "standing_authorizations.json").write_text(
-            json.dumps(
-                {
-                    "authorizations": [
-                        {
-                            "id": "boot-monitoring-alert",
-                            "op": "messaging.alert",
-                            "principal": PROCESS_SUBJECT,
-                        }
-                    ]
-                }
-            ),
-            encoding="utf-8",
-        )
+        config_dirs.append(setup["config_dir"])
+        _write_grants(setup["config_dir"], [GRANT])
 
     with _booted_stack(
         before_serve=grant_the_webhook,
@@ -119,6 +183,7 @@ def stack(bot_api: _FakeBotApi) -> Iterator[dict[str, Any]]:
             "MESSAGING_DEFAULT_CHANNEL": CHAT_ID,
         },
     ) as booted:
+        booted["config_dir"] = config_dirs[0]
         yield booted
 
 
@@ -152,3 +217,49 @@ def test_an_admitted_alert_reaches_the_telegram_double(
     assert [(m["chat_id"], m["text"]) for m in bot_api.sent] == [
         (int(CHAT_ID), "[firing] boot alert")
     ]
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.3")
+def test_a_granted_alert_runs_once_and_closes_its_audit_record(
+    stack: dict[str, Any], bot_api: _FakeBotApi
+) -> None:
+    sent, audited = len(bot_api.sent), len(asyncio.run(_alert_audit(stack)))
+    for _ in range(2):  # the same key again answers the recorded result
+        response = _post_alert(stack, "[firing] granted", "boot-alert-granted")
+        assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
+    assert [m["text"] for m in bot_api.sent[sent:]] == ["[firing] granted"]
+    records = asyncio.run(_alert_audit(stack))[audited:]
+    assert [record["status"] for record in records] == ["reserved", "ok"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.3")
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [],
+        [{**GRANT, "principal": "someone-else"}],
+        [GRANT, {**GRANT, "op": "fleet.call"}],
+    ],
+    ids=["removed", "another caller", "invalid file"],
+)
+def test_an_alert_without_a_valid_grant_sends_nothing_and_leaves_no_open_record(
+    stack: dict[str, Any],
+    bot_api: _FakeBotApi,
+    rows: list[dict[str, str]],
+    request: pytest.FixtureRequest,
+) -> None:
+    # One key per case: a key that already named another text is a conflict.
+    key = f"boot-refused-{request.node.callspec.id.replace(' ', '-')}"
+    sent, audited = len(bot_api.sent), asyncio.run(_alert_audit(stack))
+    _write_grants(stack["config_dir"], rows)
+    try:
+        refused = _post_alert(stack, "[firing] refused", key)
+    finally:
+        _write_grants(stack["config_dir"], [GRANT])
+    assert refused.json()["error"]["code"] == "CONFIRMATION_REQUIRED", refused.text
+    assert len(bot_api.sent) == sent
+    assert asyncio.run(_alert_audit(stack)) == audited
+    # The restored grant counts again at the next call, under the same key.
+    again = _post_alert(stack, "[firing] refused", key)
+    assert again.status_code == 200, f"{again.text}\n{stack['logs']()}"
+    assert len(bot_api.sent) == sent + 1

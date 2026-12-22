@@ -125,7 +125,8 @@ def session_caller_for(
 
 
 def tool_item(server: str, name: str, **kwargs: Any) -> CatalogItem:
-    """One synthetic tool catalog item of the projection universe."""
+    """One synthetic tool catalog item of the projection universe: a declared write."""
+    kwargs.setdefault("annotations", {"destructiveHint": False})
     return CatalogItem(
         f"fleet:tool:{server}/{name}",
         "tool",

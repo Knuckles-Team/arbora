@@ -5,7 +5,9 @@ that no person watches, such as a monitoring webhook, can never confirm one. The
 grants it a standing authorization at provisioning: ``standing_authorizations.json`` in the
 configuration directory names one operation and one exact principal per row. A grant clears
 only the ``uncalibrated`` hold of an ordinary write; it never clears an engine verdict that
-reached a decision, a destructive, admin or money operation, or any other caller. The file is
+reached a decision, a destructive, admin or money operation, or any other caller.
+``fleet.call`` cannot be granted: its effect is the effect of the tool its arguments name, so
+a grant for it would cover every tool of every connector. The file is
 read again whenever it changes, so removing a row revokes it at the next call, and an
 unreadable or invalid file revokes every grant. Each use is recorded as audit evidence.
 """
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION
 from arbora.api.registry import Effect, Registry
 
 __all__ = [
@@ -54,9 +57,39 @@ class StandingGrant:
     principal: str
 
 
-def _grant_from_row(row: Any, registry: Registry) -> StandingGrant:
+def _require_grantable(op: Any) -> None:
+    """Refuse an operation that no grant may name."""
     from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 
+    if op is None:
+        raise StandingAuthorizationError("the operation is unknown")
+    if op.id == CALLED_TOOL_OPERATION:
+        raise StandingAuthorizationError(
+            f"{op.id} takes its effect from its arguments and "
+            "cannot be granted; remove the row"
+        )
+    if op.effect is not Effect.WRITE or op.id in MONEY_OPERATIONS:
+        raise StandingAuthorizationError("only an ordinary write may be granted")
+
+
+def _row_name(position: int, row: Any) -> str:
+    """How a refusal names one row: its position and, when it has one, its id."""
+    row_id = row.get("id") if isinstance(row, Mapping) else None
+    return (
+        f"row {position} ({row_id})" if isinstance(row_id, str) else f"row {position}"
+    )
+
+
+def _grant_at(position: int, row: Any, registry: Registry) -> StandingGrant:
+    try:
+        return _grant_from_row(row, registry)
+    except StandingAuthorizationError as exc:
+        raise StandingAuthorizationError(
+            f"{_row_name(position, row)}: {exc.detail}"
+        ) from exc
+
+
+def _grant_from_row(row: Any, registry: Registry) -> StandingGrant:
     if not isinstance(row, Mapping) or set(row) != _FIELDS:
         raise StandingAuthorizationError("a row needs exactly id, op and principal")
     values = {key: row[key] for key in _FIELDS}
@@ -66,17 +99,19 @@ def _grant_from_row(row: Any, registry: Registry) -> StandingGrant:
         raise StandingAuthorizationError(
             "a grant names one operation and one principal"
         )
-    op = registry.get(values["op"])
-    if op is None:
-        raise StandingAuthorizationError(f"{values['id']}: the operation is unknown")
-    if op.effect is not Effect.WRITE or op.id in MONEY_OPERATIONS:
-        raise StandingAuthorizationError(
-            f"{values['id']}: only an ordinary write may be granted"
-        )
+    _require_grantable(registry.get(values["op"]))
     return StandingGrant(values["id"], values["op"], values["principal"])
 
 
 def _read(path: Path, registry: Registry) -> tuple[StandingGrant, ...]:
+    """The grants of ``path``; a refusal names the file and the row."""
+    try:
+        return _parse(path, registry)
+    except StandingAuthorizationError as exc:
+        raise StandingAuthorizationError(f"{path}: {exc.detail}") from exc
+
+
+def _parse(path: Path, registry: Registry) -> tuple[StandingGrant, ...]:
     if not path.exists():
         return ()
     try:
@@ -86,7 +121,9 @@ def _read(path: Path, registry: Registry) -> tuple[StandingGrant, ...]:
     rows = document.get("authorizations") if isinstance(document, Mapping) else None
     if not isinstance(rows, list):
         raise StandingAuthorizationError("the file needs an authorizations list")
-    grants = tuple(_grant_from_row(row, registry) for row in rows)
+    grants = tuple(
+        _grant_at(position, row, registry) for position, row in enumerate(rows, 1)
+    )
     pairs = {(g.op_id, g.principal) for g in grants}
     if len(pairs) != len(grants) or len({g.id for g in grants}) != len(grants):
         raise StandingAuthorizationError("a grant id or pair is repeated")
@@ -117,8 +154,8 @@ class StandingAuthorizations:
         self._stamp = stamp
         try:
             self._grants = _read(self._path, self._registry)
-        except StandingAuthorizationError:
-            _logger.error("standing authorizations revoked: the file is invalid")
+        except StandingAuthorizationError as exc:
+            _logger.error("standing authorizations revoked: %s", exc.detail)
             self._grants = ()
 
     def grant_for(self, op_id: str, principal: str) -> StandingGrant | None:

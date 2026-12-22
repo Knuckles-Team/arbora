@@ -52,7 +52,9 @@ graph, and an agent can reach the same backend over MCP.
 - [ ] Each automated caller that no person watches, such as a monitoring
       webhook, has one row in `standing_authorizations.json` naming its one
       operation and its exact principal. No row grants a destructive, admin or
-      money operation or a wildcard.
+      money operation, `fleet.call` or a wildcard: any of them stops the start.
+- [ ] An approval rule for `fleet.call` exists, so a destructive connector tool
+      can be approved. A rule for `fleet.call:<server>:<tool>` gates one tool.
 
 ## 3. Browser sign-in path
 
