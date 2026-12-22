@@ -297,7 +297,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R008.1000` | `arbora/mcp_server/server.py::mcp_server` | Exists |
 | `ARBORA-HOST-R008.1000` | `arbora/host_bindings.py::bind_messaging_ports` | Exists |
 | `ARBORA-HOST-R008.1000` | `tests/test_host_bindings.py::test_bind_messaging_ports_starts_no_agent_from_a_channel` | Exists |
-| `ARBORA-HOST-R008.1001` | `arbora/host_bindings.py::SendDecision` | Planned, not yet written |
+| `ARBORA-HOST-R008.1001` | `arbora/host_bindings.py::SendDecision` | Exists |
 | `ARBORA-HOST-R008.1001` | `tests/test_host_bindings.py::test_send_gate_admits_only_a_session_with_a_send_scope` | Exists |
 | `ARBORA-HOST-R008.1002` | `arbora/unique_records.py::create_record` | Exists |
 | `ARBORA-HOST-R008.1002` | `tests/test_host_bindings.py::test_outbound_mirror_records_one_node_per_message` | Exists |
@@ -396,6 +396,8 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R001.8` | ARBORA-HOST-R001.8 (a served method without a client coroutine fails the gate) | ARBORA-HOST-R001.8 (an installed client without the class fails the gate) | n/a: the gate reads fixed code | n/a: the gate passes whole or fails | n/a: repeatable | n/a: no deadline of its own | ARBORA-HOST-R001.8 (the planner method needs the scope kg:read) | ARBORA-HOST-R001.8 (a new medulla client is read by the same gate) |
 | `ARBORA-HOST-R008.1000` | n/a: the start takes no request input | ARBORA-HOST-R008.1004 (an unbound probe makes the process not ready) | n/a: one start in each process | ARBORA-HOST-R008.1000 (an error in a bind ends the start) | n/a: a new start binds again | n/a: no deadline of its own | ARBORA-HOST-R008.1004 (a request without authority is refused) | n/a: no state migrates |
 | `ARBORA-HOST-R008.1003` | n/a: the start takes no request input | ARBORA-HOST-R008.1004 (an unbound probe makes the process not ready) | n/a: one mount in each process | ARBORA-HOST-R008.1003 (an A2A application that ends early raises its error) | n/a: a new start mounts again | n/a: no deadline of its own | ARBORA-HOST-R008.1004 (a request without authority gets 401) | n/a: no state migrates |
+| `ARBORA-HOST-R008.1001` | ARBORA-HOST-R008.1001 (a call without a verified session gets a denied decision) | ARBORA-HOST-R008.1001 (a run whose agent has no entry in the library refuses the source as unavailable) | n/a: the decision is one frozen record | n/a: the decision is not stored | ARBORA-HOST-R008.1001 (an entry that exists is never written again) | n/a: one read of the session | ARBORA-HOST-R008.1001 (a session without a send scope is denied) | n/a: no stored shape changes |
+| `ARBORA-HOST-R008.1002` | ARBORA-HOST-R008.1002 (a call without a verified session is denied) | n/a: an engine without a record writer leaves the message unrecorded, which is the stated behaviour of the mirror | n/a: the id of a record comes from its content | n/a: one record is one write | ARBORA-HOST-R008.1002 (the same message gives one node) | n/a: the ring of signals has a fixed size | ARBORA-HOST-R008.1002 (a session with only kg:read is denied) | n/a: no stored shape changes |
 
 ## Row test entries
 

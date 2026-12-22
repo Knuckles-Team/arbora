@@ -143,8 +143,8 @@
 - [ ] T144 ARBORA-HOST-R009.8.1 Admit exact source generations.
 - [ ] T145 ARBORA-HOST-R009.8.2.1 Replay retained host files after restart.
 - [ ] T146 ARBORA-HOST-R008.1000 Startup bindings for messaging, A2A and readiness.
-- [ ] T147 ARBORA-HOST-R008.1001 Model of the send decision and the fleet agent.
-- [ ] T148 ARBORA-HOST-R008.1002 Behaviour of the turn handler and send gate.
+- [ ] T147 ARBORA-HOST-R008.1001 Model of the send decision and the default agent.
+- [ ] T148 ARBORA-HOST-R008.1002 The send gate and the record of a sent message.
 - [ ] T149 ARBORA-HOST-R008.1003 Wiring of messaging, readiness and A2A mounting.
 - [ ] T150 ARBORA-HOST-R008.1004 Refusals of send, A2A and readiness.
 - [x] T151 ARBORA-HOST-R008.1005 Evidence.
