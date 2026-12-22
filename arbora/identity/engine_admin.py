@@ -64,6 +64,9 @@ class EngineIdentityAdmin:
                 "CONFLICT",
             }:
                 raise IdentityRefused(str(error.code)) from None
+            logging.getLogger(__name__).warning(
+                "the engine did not answer %s.%s: %s", family, op, error.code
+            )
             raise IdentityUnavailable("identity operation unavailable") from None
         except Exception:
             logging.getLogger(__name__).warning(

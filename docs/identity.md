@@ -14,11 +14,11 @@ Arbora keeps identity state in the engine and serves browser sign-in from its ow
 ## Before first boot
 
 1. Generate the configuration for the chosen profile and run `setup-config doctor --profile <profile>`. A production profile must not use an automatically generated `GRAPH_SERVICE_AUTH_SECRET` or an exposed `none` mode.
-2. Deliver the engine data-key reference, arbora service credential, issuer signer material, `ARBORA_IDENTITY_ISSUER`, `ARBORA_IDENTITY_TENANT`, and optional `ARBORA_SETUP_CODE` through the deployment's secret backend. Store references in configuration, not secret values. The arbora service credential must match the engine's copy.
+2. Deliver the engine data-key reference, arbora service credential, issuer signer material, `ARBORA_IDENTITY_ISSUER` and `ARBORA_IDENTITY_TENANT` through the deployment's secret backend. Store references in configuration, not secret values. The arbora service credential must match the engine's copy.
 3. Put a TLS endpoint in front of any non-loopback browser listener. Keep the `none` profile loopback-only. Do not use `ARBORA_AUTH_NONE_EXPOSE` to turn a demo into a production deployment.
 4. Back up the engine store and test restore before changing a live identity mode. Record the running image digest as the rollback anchor.
 
-The first administrator for a fresh `local` or `external` store uses `/auth/setup` and the one-time setup code. A `none` install begins with `usr:bootstrap`; claim it with `arbora-identity claim --username <name>` before switching to local. The CLI prompts for passwords and second factors. Do not pass them on a command line or write them into a log.
+The first administrator of a fresh store is created on the host that runs arbora, with a terminal: `arbora-identity claim --username <name>`. The web interface has no page for this step. The command makes itself a credential for this one run; do not grant `identity:admin` to the arbora service identity. A second run answers `CLAIM_ALREADY_DONE`. The CLI prompts for passwords and second factors. Do not pass them on a command line or write them into a log.
 
 ## Harden a demo install
 

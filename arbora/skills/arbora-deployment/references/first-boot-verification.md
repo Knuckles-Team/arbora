@@ -66,6 +66,28 @@ graph, and an agent can reach the same backend over MCP.
 - [ ] An approval rule for `fleet.call` exists, so a destructive connector tool
       can be approved. A rule for `fleet.call:<server>:<tool>` gates one tool.
 
+## 2b. The first approver
+
+An approval counts only when the engine's directory names an active person of the
+group `action-approvers`. A role in the token alone is not enough, so a new
+installation and an upgraded one both need this step once:
+
+- [ ] The person signs in once, so the directory has an entry linked to the
+      provider's subject.
+- [ ] On the host, with a terminal, a person runs `arbora-identity add-approver
+      --provider <registry id> --subject <subject>`. The command makes itself a
+      credential for this one run and stores nothing. It shows provider, subject and person and waits for the subject to
+      be typed. For a person who cannot sign in first, add `--person <directory
+      id>` to create the link; an existing link is never moved.
+- [ ] That person approves one harmless plan with a fresh second factor. Do this
+      before the first real change is due.
+- [ ] A further approver is added with the operation
+      `identity.groups.set_members`, and the present approver approves it.
+
+After a restore of an older store, treat every plan that was approved before the
+restore as open: check in the target system whether its call already ran before
+you approve it again.
+
 ## 3. Browser sign-in path
 
 Drive a real browser session (a headless browser is fine) — never only a

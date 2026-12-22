@@ -576,14 +576,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "ARBORA_SETUP_CODE",
-        "string",
-        None,
-        "ARBORA-OPS-R032",
-        ("arbora.identity.deployment_settings",),
-        True,
-    ),
-    (
         "ARBORA_SOURCE_REPO",
         "string",
         None,

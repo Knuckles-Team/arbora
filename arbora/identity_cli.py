@@ -1,51 +1,114 @@
 """The ``arbora-identity`` composition root: the engine environment of the identity commands.
 
 The identity package never imports a served package (ARBORA-IDENTITY-R021). This module sits
-beside the served host, mints Arbora's own process session, opens the engine client and hands
-the identity commands their :class:`~arbora.identity.cli.Environment`.
+beside the served host, opens the engine client under Arbora's own identity with the rights of
+this one command, and hands the command its :class:`~arbora.identity.cli.Environment`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import sys
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any
 
 from arbora.identity.cli import (
     DEFAULT_OVERLAP_SECONDS,
     OVERLAP_RANGE,
+    CommandRefused,
     Environment,
     KeyRing,
 )
 from arbora.identity.cli import main as identity_main
 
+#: How long the credential of one run is good for; a person types a password meanwhile.
+RUN_SECONDS = 300
+ADMIN_SCOPE = "identity:admin"
+_AUTHENTICATE_SCOPE = "identity:authenticate"
+#: Commands with a call that the engine answers for ``identity:authenticate`` only:
+#: ``idp.list_provisioned`` and ``config.get``.
+_ALSO_AUTHENTICATE = frozenset({"link-claim", "transition"})
 
-def process_environment() -> Environment:
-    """The composition-owned engine client under Arbora's own process session."""
-    from arbora.core.settings import RuntimeConfig, config_dir
-    from arbora.identity.composition import build_engine_identity_ports
+
+def _run_scopes(command: str) -> list[str]:
+    """The rights of one run of ``command``, and nothing else."""
+    also = [_AUTHENTICATE_SCOPE] if command in _ALSO_AUTHENTICATE else []
+    return [ADMIN_SCOPE, *also]
+
+
+def _run_claims(session: Any, command: str) -> dict[str, Any]:
+    """The claims of one run: the process's identity with the rights of ``command`` only.
+
+    The process itself never holds these rights. Whoever runs a command on the host can
+    read the engine secret that signs these claims, so the command asks for no more proof.
+    Without credentials (mode ``none``) there is nothing to sign and nothing changes.
+    """
+    from arbora.security.anonymous import session_context
+
+    claims = dict(session_context(session))
+    if claims.get("auth_mode") == "none":
+        return claims
+    return {**claims, "roles": [], "scopes": _run_scopes(command), "delegation": []}
+
+
+class _OneRun:
+    """The administration port of one run; it refuses once the run is over.
+
+    It connects at the first call, inside the event loop that the run has by then, and
+    hands every call that one connection.
+    """
+
+    def __init__(
+        self,
+        admin: Any,
+        connect: Callable[[], Awaitable[Any]],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._admin = admin
+        self._connect = connect
+        self._client: Any = None
+        self._clock = clock
+        self._ends = clock() + RUN_SECONDS
+
+    async def identity(self, _client: Any, *args: Any, **kwargs: Any) -> Any:
+        if self._clock() >= self._ends:
+            raise CommandRefused(
+                "RUN_EXPIRED", f"start again; {RUN_SECONDS} s are over"
+            )
+        if self._client is None:
+            self._client = await self._connect()
+        return await self._admin.identity(self._client, *args, **kwargs)
+
+
+def command_environment(command: str) -> Environment:
+    """The composition-owned engine client with the credential of this one run."""
+    from arbora.core.settings import RuntimeConfig, config_dir, load_config
+    from arbora.identity.ports import engine_identity_admin
     from arbora.mcp_server import bootstrap
     from arbora.mcp_server.served_engine import EngineHandles
-    from arbora.security.anonymous import session_context
     from arbora.security.key_cache import JwksCache
 
+    # The command reads the installation's own config.json, like the service it serves.
+    load_config()
     # This one-shot CLI is its own composition root and owns its key cache.
     runtime_config = RuntimeConfig()
     session = bootstrap._mint_process_session(
         "http", JwksCache(runtime_config), runtime_config
     )
     # This one-shot CLI is its own composition root and owns its engine.
-    engine = EngineHandles(config=runtime_config).served()
-    bootstrap._wait_for_engine_materialization(engine)
-    graph = str(session.graph)
-    client = engine.graph_compute.for_graph(graph).async_client
-    ports = build_engine_identity_ports(client, graph=graph)
+    handles = EngineHandles(config=runtime_config)
+    bootstrap._wait_for_engine_materialization(handles.served())
     overlap = int(
         getattr(runtime_config, "identity_issuer_key_overlap_seconds", 0) or 0
     )
     low, high = OVERLAP_RANGE
     return Environment(
-        admin=ports.admin,
-        client=client,
-        claims=dict(session_context(session)),
+        admin=_OneRun(
+            engine_identity_admin(str(session.graph)),
+            lambda: handles.connected(session),
+        ),
+        client=None,
+        claims=_run_claims(session, command),
         ring=KeyRing(config_dir() / "identity" / "issuer-signing-keys"),
         overlap_seconds=min(max(overlap or DEFAULT_OVERLAP_SECONDS, low), high),
     )
@@ -53,7 +116,7 @@ def process_environment() -> Environment:
 
 def main() -> int:
     """Console entry point of ``arbora-identity``."""
-    return identity_main(environment=process_environment)
+    return identity_main(environment=lambda: command_environment(sys.argv[1]))
 
 
 def token_command(argv: Sequence[str]) -> int:

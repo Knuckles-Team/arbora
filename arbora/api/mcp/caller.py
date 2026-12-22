@@ -55,13 +55,18 @@ def caller_from_session(
         engine_claims=claims,
         principal_kind=principal_kind,
         authenticated=not anonymous,
-        delegated=bool(claims["delegation"]),
+        delegated=_delegated(claims, actor),
         credential_kind="none" if anonymous else credential_kind,
         policy_revision=session.policy_version,
         request_id=request_id,
         mfa_at_ms=mfa_at_ms,
         session=session,
     )
+
+
+def _delegated(claims: Any, actor: Any) -> bool:
+    """Whether the chain or the verified token itself says that another party acts."""
+    return bool(claims["delegation"]) or actor.delegated is True
 
 
 def _require_step_up_authority(mfa_at_ms: int | None) -> None:

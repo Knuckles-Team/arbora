@@ -139,7 +139,7 @@ def test_unshipped_features_are_in_a_marked_section(skill: Path) -> None:
     """Capability gaps are named by what they are, never by a private
     program label (a ticket id, a train number or a wave letter)."""
     corpus = "\n".join(p.read_text(encoding="utf-8") for p in skill.rglob("*.md"))
-    if "ARBORA_AUTH_MODE" in corpus or "/auth/setup" in corpus:
+    if "ARBORA_AUTH_MODE" in corpus:
         assert "## Not available yet" in corpus
         assert "`none`" in corpus and "`local`" in corpus and "`external`" in corpus
 

@@ -7,6 +7,8 @@
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `agents.tasks.list` and `agents.tasks.get` name the run of a task in `run_id`, for the `runs.*` reads. It is set before the run starts; `state` says whether the task runs.
+- `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
+- The sign-in answer says when an installation has no administrator yet.
 
 ### Changed
 
@@ -22,6 +24,12 @@
 - Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
 - `access.share.grant` with named grantees shares the node with them only, and the result says who reads it. Sent again without names it withdraws the last one; revoke the share first to open the node to the whole tenant. This needs the engine 3.3.6 (ARBORA-IDENTITY-R651).
 - A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
+- After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
+- `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
+
+### Removed
+
+- The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 
 ### Fixed
 

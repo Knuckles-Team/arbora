@@ -216,6 +216,12 @@ def surface_caller_admitted(caller: Any) -> bool:
     return caller is not None and caller.authenticated is True
 
 
+def _delegation_matches(chain: Any, delegated: bool) -> bool:
+    """The verified token itself may say more than the claims: a caller can be delegated
+    without a chain, never undelegated with one."""
+    return delegated or not chain
+
+
 def _claims_match(caller: RequestCaller) -> bool:
     claims = caller.engine_claims
     if not isinstance(claims, Mapping) or caller.principal_kind not in {
@@ -229,7 +235,7 @@ def _claims_match(caller: RequestCaller) -> bool:
         and claims.get("tenant") == caller.tenant
         and _scopes_match(claims.get("scopes"), caller.effective_scopes)
         and claims.get("policy_version") == caller.policy_revision
-        and bool(claims.get("delegation")) == caller.delegated
+        and _delegation_matches(claims.get("delegation"), caller.delegated)
     )
 
 

@@ -45,28 +45,11 @@ from typing import Any
 
 from arbora.core.environment import inherited_environment
 from arbora.core.settings import RuntimeConfig
+from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.identity.client_registrar import realm_admin_base
 
 #: The realm roles the process token must carry.
-PROCESS_ROLES = (
-    "kg:admin",
-    "connector:catalog-attest",
-    "admin:connector-pack",
-    "agent:pack-control",
-    "security:admin",
-    "mcp:discover",
-    "mcp:delegate",
-    "query:unified",
-    "node:read",
-    "ingest:read",
-    "ingest:write",
-    "query:nl",
-    "source:ingest",
-    "kv:read",
-    "kv:write",
-    "kv:shared:read",
-    "kv:shared:write",
-)
+PROCESS_ROLES = (*PROCESS_IDENTITY_ROLES, "query:nl")
 CREDENTIAL_SUFFIXES = ("_SECRET", "_PASSWORD", "_TOKEN", "_API_KEY", "_PRIVATE_KEY")
 REFERENCE_SCHEMES = ("env://", "openbao://")
 PRINCIPAL_KINDS = ("client", "username", "service")
