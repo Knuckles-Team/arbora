@@ -374,3 +374,4 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T195 [US1] ARBORA-IDENTITY-R660.2 Dispatch proceeds only under a consumed, unexpired lease of the same request digest. Size: S, 1 PR, 2 hours.
 - [ ] T196 [US1] ARBORA-IDENTITY-R660.3 The approval gate attaches at the one fleet call handler for every door. Size: S, 1 PR, 2 hours.
 - [ ] T197 [US1] ARBORA-IDENTITY-R660.4 The hot-path proof counts one lease probe per dispatch. Size: S, 1 PR, 1 hour.
+- [ ] T9477 [US1] ARBORA-IDENTITY-R056 One command prepares the sign-in through the configured provider. Size: M, 1 PR, 4 hours.

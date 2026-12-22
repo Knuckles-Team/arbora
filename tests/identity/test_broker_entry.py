@@ -12,6 +12,7 @@ import pytest
 
 from arbora.identity import broker_entry, cli
 from arbora.identity.broker_token import BrokerUnavailable
+from arbora.identity.own_keys import KeyFiles
 from arbora.identity.ports import report_broker_entry
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R013.8")
@@ -95,7 +96,7 @@ def _environment(
         admin=directory,
         client=object(),
         claims={},
-        ring=cli.KeyRing(tmp_path / "ring"),
+        keys=lambda: KeyFiles(tmp_path / "ring"),
         prompt_password=lambda: "typed-at-the-prompt",
         broker=broker or configured,
     )

@@ -446,6 +446,30 @@ class VaultBackend(SecretsBackend):
         )
         logger.info("Secret stored in the configured vault backend")
 
+    def set_if_absent(self, key: str, value: str, **metadata: Any) -> bool:
+        """Write version 1 or nothing: the vault itself decides between two writers.
+
+        A key that was deleted keeps its versions, so it does not count as absent.
+        """
+        return self._create(self._full_path(key), {"value": value, **metadata})
+
+    def _create(self, path: str, secret: dict[str, Any]) -> bool:
+        from hvac.exceptions import InvalidRequest, VaultError
+
+        self._ensure_authenticated()
+        try:
+            self._client.secrets.kv.v2.create_or_update_secret(
+                path=path,
+                secret=secret,
+                cas=0,
+                mount_point=self._mount,
+            )
+        except VaultError as error:
+            if isinstance(error, InvalidRequest) and "check-and-set" in str(error):
+                return False
+            raise RuntimeError("the vault did not take the write") from error
+        return True
+
     def delete(self, key: str) -> bool:
         self._ensure_authenticated()
         full_key = self._full_path(key)

@@ -19,7 +19,7 @@ from typing import Any
 
 from arbora.identity.cli import CommandRefused, Environment
 
-__all__ = ["APPROVER_GROUP", "add_approver"]
+__all__ = ["APPROVER_GROUP", "add_approver", "ensure_approver_group"]
 
 APPROVER_GROUP = "action-approvers"
 logger = logging.getLogger(__name__)
@@ -91,6 +91,11 @@ async def _active_people(env: Environment) -> dict[str, dict[str, Any]]:
 async def _group(env: Environment) -> dict[str, Any]:
     groups = await env.identity("access", "list_groups", None, "groups")
     return next((g for g in groups or () if g.get("group_id") == APPROVER_GROUP), {})
+
+
+async def ensure_approver_group(env: Environment) -> None:
+    """The approver group with its roles, for a rule that names it."""
+    await _ensure_group(env, await _group(env))
 
 
 async def _ensure_group(env: Environment, group: Mapping[str, Any]) -> None:

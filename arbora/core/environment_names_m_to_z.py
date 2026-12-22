@@ -1004,6 +1004,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "WEBUI_OIDC_CLIENT_ID",
+        "string",
+        "",
+        "ARBORA-IDENTITY-R056",
+        ("arbora.security.provider_claims",),
+        False,
+    ),
+    (
         "XDG_CACHE_HOME",
         "string",
         None,

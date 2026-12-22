@@ -12,6 +12,7 @@ from arbora import identity_cli
 from arbora.api.ops.registry_factory import get_registry
 from arbora.identity import cli
 from arbora.identity.first_approver import APPROVER_GROUP
+from arbora.identity.own_keys import KeyFiles
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R013.4")
 
@@ -114,7 +115,7 @@ def _run(
         admin=directory,
         client=object(),
         claims={},
-        ring=cli.KeyRing(Path("unused")),
+        keys=lambda: KeyFiles(Path("unused")),
         confirm=confirm,
         notify=directory.tell,
         audit=lambda command, ok, code: audits.append((command, ok, code)),
@@ -227,7 +228,8 @@ def test_only_the_host_command_reaches_it() -> None:
         for path in sorted(root.rglob("*.py"))
         if "first_approver" in path.read_text(encoding="utf-8")
     ]
-    assert readers == ["identity/cli.py"]
+    # `setup` is a command of the same tool.
+    assert readers == ["identity/cli.py", "identity/installation.py"]
 
 
 _ANOTHER = "--even-if-one-exists"

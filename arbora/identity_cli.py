@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -18,7 +19,6 @@ from arbora.identity.cli import (
     OVERLAP_RANGE,
     CommandRefused,
     Environment,
-    KeyRing,
 )
 from arbora.identity.cli import main as identity_main
 
@@ -31,8 +31,15 @@ _RECORD_SCOPE = "security:audit-write"
 #: for ``identity:authenticate`` only; ``add-approver`` writes an audit event itself,
 #: before it changes anything.
 _ALSO: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {"transition": (_AUTHENTICATE_SCOPE,), "add-approver": (_RECORD_SCOPE,)}
+    {
+        "setup": (_AUTHENTICATE_SCOPE,),
+        "transition": (_AUTHENTICATE_SCOPE,),
+        "add-approver": (_RECORD_SCOPE,),
+    }
 )
+
+#: How long one engine call of a host command may take.
+HOST_ANSWER_S = 60.0
 
 
 def _run_scopes(command: str) -> list[str]:
@@ -109,12 +116,23 @@ async def _broker_principal(config: Any, keys: Any, session: Any) -> str | None:
     return None if broker is None else str((await broker())["principal"])
 
 
+def _advice(command: str, config: Any) -> Any:
+    """What the setup says about the own clients at the provider; nothing elsewhere."""
+    from arbora.identity.provider_check import check_own_clients
+
+    return check_own_clients(config) if command == "setup" else ()
+
+
 def command_environment(command: str) -> Environment:
     """The composition-owned engine client with the credential of this one run."""
-    from arbora.core.settings import RuntimeConfig, config_dir, load_config
+    from arbora.api.ops.registry_factory import get_registry
+    from arbora.core.settings import RuntimeConfig, load_config
+    from arbora.identity.installation import configured_plan
     from arbora.identity.ports import engine_identity_admin
+    from arbora.identity.provider_check import check_provider
     from arbora.mcp_server import bootstrap
     from arbora.mcp_server.served_engine import EngineHandles
+    from arbora.security.auth import fetch_jwks
     from arbora.security.key_cache import JwksCache
 
     # The command reads the installation's own config.json, like the service it serves.
@@ -122,6 +140,8 @@ def command_environment(command: str) -> Environment:
     # This one-shot CLI is its own composition root and owns its key cache.
     runtime_config = RuntimeConfig()
     keys = JwksCache(runtime_config)
+    # A missing audience would end the next line without a word about its reason.
+    advice = _advice(command, runtime_config)
     session = bootstrap._mint_process_session("http", keys, runtime_config)
     # This one-shot CLI is its own composition root and owns its engine.
     handles = EngineHandles(config=runtime_config)
@@ -132,15 +152,22 @@ def command_environment(command: str) -> Environment:
     low, high = OVERLAP_RANGE
     return Environment(
         admin=_OneRun(
-            engine_identity_admin(str(session.graph)),
+            engine_identity_admin(str(session.graph), HOST_ANSWER_S),
             lambda: handles.connected(session),
         ),
         client=None,
         notify=_notify,
         claims=_run_claims(session, command),
-        ring=KeyRing(config_dir() / "identity" / "issuer-signing-keys"),
         overlap_seconds=min(max(overlap or DEFAULT_OVERLAP_SECONDS, low), high),
         broker=lambda: _broker_principal(runtime_config, keys, session),
+        ask_provider=partial(
+            check_provider,
+            lambda: fetch_jwks(keys, str(runtime_config.auth_jwt_jwks_uri)),
+        ),
+        advice=advice,
+        plan=lambda: configured_plan(
+            runtime_config, str(session.tenant), get_registry()
+        ),
     )
 
 
@@ -151,7 +178,8 @@ def main() -> int:
 
 def token_command(argv: Sequence[str]) -> int:
     """``arbora token``: a one-shot command that is its own composition root."""
-    from arbora.core.settings import RuntimeConfig
+    from arbora.core.settings import RuntimeConfig, load_config
     from arbora.identity.client_enrollment_cli import token_main
 
+    load_config()  # the settings of the installation may be only in its config.json
     return token_main(argv, config=RuntimeConfig())

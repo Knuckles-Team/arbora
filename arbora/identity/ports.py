@@ -227,7 +227,7 @@ class IdentityAdminPort(Protocol):
         ...
 
 
-def engine_identity_admin(graph: str) -> IdentityAdminPort:
+def engine_identity_admin(graph: str, answer_s: float = 5.0) -> IdentityAdminPort:
     """The engine-backed administration port, for the served composition.
 
     Served packages read the one port through here and never import the
@@ -235,7 +235,7 @@ def engine_identity_admin(graph: str) -> IdentityAdminPort:
     """
     from .engine_admin import EngineIdentityAdmin
 
-    return EngineIdentityAdmin(graph=graph)
+    return EngineIdentityAdmin(graph=graph, timeout_s=answer_s)
 
 
 def identity_read_port(

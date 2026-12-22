@@ -32,6 +32,7 @@ def _session() -> Any:
 def test_a_run_holds_only_what_its_command_needs(command: str) -> None:
     claims = identity_cli._run_claims(_session(), command)
     also = {
+        "setup": {"identity:authenticate"},
         "transition": {"identity:authenticate"},
         "add-approver": {"security:audit-write"},
     }

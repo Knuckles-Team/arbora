@@ -1,7 +1,7 @@
 """``arbora-identity``: the operator identity commands (ARBORA-IDENTITY-R013, R015).
 
 ``reconcile`` is served by the client-contract reconciler. The account lifecycle
-commands (``claim``, ``register-broker``, ``link-claim``, ``add-approver``, ``transition``, ``reset-admin``, ``rotate``)
+commands (``setup``, ``claim``, ``register-broker``, ``link-claim``, ``add-approver``, ``transition``, ``reset-admin``, ``rotate``)
 send engine ``Identity`` operations through the one administration port. Arbora
 holds no identity record: every answer is the engine's. Each command prints one
 JSON object ``{"command", "ok", "detail"}`` and exits 0 (done) or 2 (refused),
@@ -22,7 +22,6 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 UNAVAILABLE_EXIT = 3
@@ -31,12 +30,13 @@ REFUSED_EXIT = 2
 
 #: The administrator a fresh store is claimed for.
 BOOTSTRAP_PRINCIPAL = "usr:bootstrap"
-DEFAULT_OVERLAP_SECONDS = 600
+DEFAULT_OVERLAP_SECONDS = 600  # as own_keys.OVERLAP_SECONDS
 OVERLAP_RANGE = (300, 86400)
 RESET_TTL_MS = 15 * 60 * 1000
 
 #: Account lifecycle commands served over the engine ``Identity`` operations.
 PENDING_COMMANDS: tuple[str, ...] = (
+    "setup",
     "claim",
     "register-broker",
     "register-idp",
@@ -60,36 +60,18 @@ class CommandRefused(Exception):
         super().__init__(code)
 
 
-@dataclass
-class KeyRing:
-    """The issuer signing-key ring ``arbora/identity/issuer-signing-keys``.
-
-    Private halves stay in the ring (mode 0600); the engine receives only the
-    public key. ``rotated_at`` is the last rotation instant, which opens the
-    overlap window that keeps the previous key valid.
-    """
-
-    root: Path
-    clock: Callable[[], float] = time.time
-
-    def last_rotation(self) -> float | None:
-        marker = self.root / "rotated_at"
-        return float(marker.read_text()) if marker.is_file() else None
-
-    def store(self, kid: str, private_pem: bytes) -> None:
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        key = self.root / f"{kid}.pem"
-        key.write_bytes(private_pem)
-        key.chmod(0o600)
-        (self.root / "rotated_at").write_text(str(self.clock()))
-
-
 def _typed(text: str) -> str:
     """One line from the terminal; without a terminal nothing is confirmed."""
     if not sys.stdin.isatty():
         return ""
     print(text, end="", file=sys.stderr, flush=True)
     return sys.stdin.readline().strip()
+
+
+def _own_keys() -> Any:
+    from arbora.identity.own_keys import own_key_store
+
+    return own_key_store()
 
 
 async def _no_broker() -> None:
@@ -103,7 +85,9 @@ class Environment:
     admin: Any
     client: Any
     claims: dict[str, Any]
-    ring: KeyRing
+    #: Where arbora's own keys lie.
+    keys: Callable[[], Any] = field(default=lambda: _own_keys())
+    clock: Callable[[], float] = time.time
     prompt_password: Callable[[], str] = field(
         default=lambda: getpass.getpass("administrator password: ")
     )
@@ -122,6 +106,12 @@ class Environment:
         )
     )
 
+    #: What the configuration says about sign-in, for ``setup``.
+    plan: Callable[[], Any] | None = None
+    #: Ask the provider whether it knows the client for people, for ``setup``.
+    ask_provider: Callable[[], Awaitable[None]] = field(default=lambda: _nothing())
+    #: What the operator should look at, printed with the result of ``setup``.
+    advice: tuple[str, ...] = ()
     #: One message to one person of the directory; false when it did not leave.
     notify: Callable[[str, str], bool] = field(default=lambda _person, _text: False)
 
@@ -246,11 +236,41 @@ async def claim(env: Environment, username: str) -> dict[str, Any]:
     return await _complete_claim(env)
 
 
+#: The emergency account that ``setup`` claims a new store with.
+EMERGENCY_NAME = "emergency-administrator"
+
+
+async def claim_store(env: Environment) -> tuple[str, bool]:
+    """``(mode, claimed now)``; a new store is claimed for the emergency account.
+
+    Its password is made here and forgotten: ``reset-admin`` on the host gives a new one.
+    """
+    state = await _config(env)
+    claimed = state is None and await _initialize(
+        env,
+        {
+            "admin_username": EMERGENCY_NAME,
+            "admin_password": secrets.token_urlsafe(48),
+            "mode": "local",
+        },
+    )
+    if state is None:
+        state = await _config(env)
+    mode = str((state or {}).get("mode") or "")
+    if mode != "none":
+        await _claim_broker(env)
+    return mode, claimed
+
+
 DEFAULT_IDP_ID = "primary-oidc"
 
 
-def _mapping_rule(index: int, text: str) -> dict[str, Any]:
-    """``claim=value=role:<id>`` as one equals rule of an IdP's mapping."""
+def _mapping_rule(index: int, text: str, privileged: bool) -> dict[str, Any]:
+    """``claim=value=role:<id>`` as one equals rule of an IdP's mapping.
+
+    ``privileged`` says that the rule may give administrator or approver rights; without
+    it the engine refuses such a target.
+    """
     claim_path, value, target = text.split("=", 2)
     return {
         "rule_id": f"rule-{index}",
@@ -258,11 +278,16 @@ def _mapping_rule(index: int, text: str) -> dict[str, Any]:
         "match_kind": "equals",
         "value": value,
         "target": target,
+        "privileged": privileged,
     }
 
 
 async def register_idp(
-    env: Environment, idp_id: str, issuer: str, mappings: Sequence[str] = ()
+    env: Environment,
+    idp_id: str,
+    issuer: str,
+    mappings: Sequence[str] = (),
+    privileged: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Register the deployment's OIDC IdP under its registry id, creating users on first sign-in.
 
@@ -282,7 +307,10 @@ async def register_idp(
             "email_domains": [],
             "jit_policy": "create",
             "order": 0,
-            "rules": [_mapping_rule(i, text) for i, text in enumerate(mappings, 1)],
+            "rules": [
+                _mapping_rule(i, text, i > len(mappings))
+                for i, text in enumerate((*mappings, *privileged), 1)
+            ],
         },
         "done",
     )
@@ -325,34 +353,28 @@ async def _revoke_sessions(env: Environment) -> int:
     return len(rows)
 
 
-async def transition(env: Environment, target: str) -> dict[str, Any]:
+async def transition(
+    env: Environment, target: str, local_fallback: str = ""
+) -> dict[str, Any]:
     """Run the wizard steps non-interactively and compare-and-set the mode."""
     from arbora.identity.admin_console import AdminConsoleTab, transition_mode_step
+    from arbora.identity.own_keys import signing_key_name
 
     transition_mode_step(AdminConsoleTab("policy"), target)
     state = await _config(env)
     if state is None or "epoch" not in state:
         raise CommandRefused("TRANSITION_PRECONDITION_FAILED", "no mode epoch")
-    keys = await env.identity("token", "read_issuer_keys", None, "issuer_keys")
-    active = (
-        next(
-            (
-                key.get("kid")
-                for key in keys
-                if isinstance(key, dict) and key.get("state") == "active"
-            ),
-            None,
-        )
-        if isinstance(keys, list)
-        else None
-    )
-    if not active:
-        raise CommandRefused("TRANSITION_PRECONDITION_FAILED", "no issuer key")
+    active = signing_key_name(env.keys())
     try:
         await env.identity(
             "config",
             "transition",
-            {"expected_epoch": state["epoch"], "issuer_kid": active, "to": target},
+            {
+                "expected_epoch": state["epoch"],
+                "issuer_kid": active,
+                "to": target,
+                **({"local_fallback": local_fallback} if local_fallback else {}),
+            },
             "config",
         )
     except Exception as error:
@@ -382,33 +404,26 @@ async def reset_admin(env: Environment) -> dict[str, Any]:
     }
 
 
-async def rotate(env: Environment) -> dict[str, Any]:
-    """Replace the issuer signing key; the previous key stays for the overlap."""
-    last = env.ring.last_rotation()
-    if last is not None and env.ring.clock() - last < env.overlap_seconds:
-        raise CommandRefused("ROTATION_OVERLAP_ACTIVE", f"{env.overlap_seconds}s")
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+async def rotate(env: Environment, stolen: bool = False) -> dict[str, Any]:
+    """Replace the key that signs arbora's tokens; the old one can sign nothing more.
 
-    private = Ed25519PrivateKey.generate()
-    public = private.public_key().public_bytes(
-        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    ``stolen`` also refuses what the old keys made before, and ends every sign-in.
+    """
+    from arbora.identity.own_keys import (
+        RotationTooSoon,
+        replace_stolen_keys,
+        rotate_signing_key,
     )
-    kid = "iss-" + secrets.token_hex(8)
-    await env.identity(
-        "token",
-        "rotate_issuer_key",
-        {"algorithm": "EdDSA", "kid": kid, "public_key_hex": public.hex()},
-        "issuer_keys",
-    )
-    env.ring.store(
-        kid,
-        private.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        ),
-    )
+
+    if stolen:
+        kid = replace_stolen_keys(env.keys())
+        return {"kid": kid, "overlap_seconds": 0, "next": "restart arbora now"}
+    try:
+        kid = rotate_signing_key(env.keys(), env.overlap_seconds, env.clock)
+    except RotationTooSoon:
+        raise CommandRefused(
+            "ROTATION_OVERLAP_ACTIVE", f"{env.overlap_seconds}s"
+        ) from None
     return {"kid": kid, "overlap_seconds": env.overlap_seconds}
 
 
@@ -416,12 +431,38 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="arbora-identity")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("reconcile")
+    setup = commands.add_parser("setup")
+    setup.add_argument(
+        "--accept-change",
+        action="store_true",
+        help="apply a changed configuration to a provider that is registered already",
+    )
+    setup.add_argument(
+        "--new-keys",
+        action="store_true",
+        help="make a lost key of this installation again; everybody signs in again",
+    )
+    setup.add_argument(
+        "--wait",
+        metavar="URL",
+        default="",
+        help="wait until arbora answers at this health address, and repeat while the "
+        "identity provider or the engine is away; for an installation that starts the "
+        "command beside arbora",
+    )
     commands.add_parser("claim").add_argument("--username", required=True)
     commands.add_parser("register-broker")
     idp = commands.add_parser("register-idp")
     idp.add_argument("--idp-id", default=DEFAULT_IDP_ID)
     idp.add_argument("--issuer", required=True)
     idp.add_argument("--map", action="append", default=[], dest="mappings")
+    idp.add_argument(
+        "--map-privileged",
+        action="append",
+        default=[],
+        dest="privileged",
+        help="like --map, for a role with administrator or approver rights",
+    )
     link = commands.add_parser("link-claim")
     link.add_argument("--provider", required=True)
     link.add_argument("--subject", required=True)
@@ -438,7 +479,13 @@ def _parser() -> argparse.ArgumentParser:
         "--to", required=True, choices=("none", "local", "external")
     )
     commands.add_parser("reset-admin")
-    commands.add_parser("rotate")
+    new_key = commands.add_parser("rotate")
+    new_key.add_argument(
+        "--stolen",
+        action="store_true",
+        help="use this when somebody else may have a key: nothing made with the old keys "
+        "is accepted any more, and everybody signs in again. Restart arbora afterwards",
+    )
     return parser
 
 
@@ -453,18 +500,37 @@ async def _name_person(env: Environment, args: argparse.Namespace) -> dict[str, 
     )
 
 
+async def _set_up(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
+    from arbora.identity.installation import set_up
+    from arbora.identity.own_keys import make_own_keys
+
+    if env.plan is None:
+        raise CommandRefused("SETUP_INCOMPLETE", "no sign-in is configured")
+    plan = env.plan()
+    made = make_own_keys(store=env.keys(), again=args.new_keys)
+    await env.ask_provider()
+    done = await set_up(env, plan, accept_change=args.accept_change)
+    said = {"new_keys": made, "advice": list(env.advice)}
+    return {**done, **{name: value for name, value in said.items() if value}}
+
+
+async def _nothing() -> None:
+    return None
+
+
 async def _run(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
     run: dict[str, Callable[[], Awaitable[dict[str, Any]]]] = {
+        "setup": lambda: _set_up(env, args),
         "claim": lambda: claim(env, args.username),
         "register-broker": lambda: register_broker(env),
         "register-idp": lambda: register_idp(
-            env, args.idp_id, args.issuer, args.mappings
+            env, args.idp_id, args.issuer, args.mappings, args.privileged
         ),
         "link-claim": lambda: _name_person(env, args),
         "add-approver": lambda: _name_person(env, args),
         "transition": lambda: transition(env, args.to),
         "reset-admin": lambda: reset_admin(env),
-        "rotate": lambda: rotate(env),
+        "rotate": lambda: rotate(env, args.stolen),
     }
     return await run[args.command]()
 
@@ -494,7 +560,26 @@ def main(
         parsed = _parser().parse_args(args)
     except SystemExit:
         return USAGE_EXIT
+    if getattr(parsed, "wait", ""):
+        from arbora.identity.setup_record import write_state
+        from arbora.identity.setup_wait import until_done
+
+        def finished(ok: bool, code: str) -> None:
+            if code != "UNAVAILABLE":
+                write_state("done" if ok else "failed", code)
+
+        return until_done(parsed.wait, lambda: _once(parsed, environment, finished))
+    return _once(parsed, environment)
+
+
+def _once(
+    parsed: argparse.Namespace,
+    environment: Callable[[], Environment],
+    finished: Callable[[bool, str], None] = lambda _ok, _code: None,
+) -> int:
+    """One run of a command; ``finished`` hears how it ended."""
     from arbora.identity.engine import IdentityUnavailable
+    from arbora.identity.own_keys import OwnKeyUnavailable
 
     env: Environment | None = None
     try:
@@ -506,17 +591,26 @@ def main(
             **({"detail": refused.detail} if refused.detail else {}),
         }
         _emit(env, parsed.command, False, out, refused.code)
+        finished(False, refused.code)
         return REFUSED_EXIT
-    except IdentityUnavailable:
-        _emit(env, parsed.command, False, {"code": "UNAVAILABLE"}, "UNAVAILABLE")
+    except OwnKeyUnavailable as lost:
+        out = {"code": "OWN_KEY_UNAVAILABLE", "detail": str(lost)}
+        _emit(env, parsed.command, False, out, "OWN_KEY_UNAVAILABLE")
+        finished(False, "OWN_KEY_UNAVAILABLE")
+        return REFUSED_EXIT
+    except IdentityUnavailable as missing:  # its sentences name no secret
+        out = {"code": "UNAVAILABLE", "detail": str(missing)}
+        _emit(env, parsed.command, False, out, "UNAVAILABLE")
         return UNAVAILABLE_EXIT
     except Exception as error:  # an engine refusal keeps its wire code
         code = _refusal_code(error)
         if not code:
             raise
         _emit(env, parsed.command, False, {"code": code}, code)
+        finished(False, code)
         return REFUSED_EXIT
     _emit(env, parsed.command, True, detail, "")
+    finished(True, "")
     return 0
 
 

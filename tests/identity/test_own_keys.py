@@ -1,0 +1,157 @@
+"""The keys that arbora makes for itself (ARBORA-IDENTITY-R056, ARBORA-IDENTITY-R013.9)."""
+
+from __future__ import annotations
+
+import json
+import stat
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+from joserfc import jwt
+from joserfc.errors import JoseError
+from joserfc.jwk import KeySet, RSAKey
+
+from arbora.identity import own_keys
+from arbora.identity.issuer import ISSUER_KEY_RING_PATH
+from arbora.identity.own_keys import (
+    OVERLAP_SECONDS,
+    SESSION_KEY_PATH,
+    KeyFiles,
+    OwnKeyUnavailable,
+    RotationTooSoon,
+    make_own_keys,
+    published_keys,
+    replace_stolen_keys,
+    rotate_signing_key,
+    session_key,
+)
+
+_PRIVATE = {"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
+
+
+@pytest.fixture(name="store")
+def _store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> KeyFiles:
+    monkeypatch.setattr(own_keys, "_marker", lambda: tmp_path / "keys-made.json")
+    return KeyFiles(tmp_path / "keys")
+
+
+class Clock:
+    now = 10_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _active(store: KeyFiles) -> dict[str, Any]:
+    held = store.get(ISSUER_KEY_RING_PATH)
+    assert held is not None
+    ring: dict[str, Any] = json.loads(held)
+    return ring
+
+
+def _token(key: dict[str, Any]) -> str:
+    header = {"alg": "RS256", "kid": key["kid"]}
+    return jwt.encode(header, {"sub": "usr:1"}, RSAKey.import_key(key))
+
+
+def _accepted(token: str, public: dict[str, Any]) -> bool:
+    try:
+        jwt.decode(token, KeySet.import_key_set(public), algorithms=["RS256"])
+    except (JoseError, ValueError):
+        return False
+    return True
+
+
+# spec: ARBORA-IDENTITY-R056
+@pytest.mark.spec("ARBORA-IDENTITY-R056")
+def test_the_keys_are_made_once_and_closed_to_other_users(store: KeyFiles) -> None:
+    assert make_own_keys(store=store) == ["issuer-signing-keys", "web-session-key"]
+    first = {path: store.get(path) for path in (ISSUER_KEY_RING_PATH, SESSION_KEY_PATH)}
+    assert make_own_keys(store=store) == []
+    assert first == {path: store.get(path) for path in first}
+    for file in store.root.iterdir():
+        assert stat.S_IMODE(file.stat().st_mode) == 0o600
+        file.chmod(0o640)
+        with pytest.raises(OwnKeyUnavailable, match="chmod 600"):
+            store.get(file.name)
+
+
+# spec: ARBORA-IDENTITY-R056
+@pytest.mark.spec("ARBORA-IDENTITY-R056")
+def test_several_instances_get_the_same_keys(store: KeyFiles) -> None:
+    seen: list[str] = []
+    start = threading.Barrier(4)
+
+    def boot() -> None:
+        start.wait()
+        make_own_keys(store=KeyFiles(store.root))
+        seen.append(session_key(store) + _active(store)["active"]["kid"])
+
+    instances = [threading.Thread(target=boot) for _ in range(4)]
+    for instance in instances:
+        instance.start()
+    for instance in instances:
+        instance.join()
+    assert len(seen) == 4 and len(set(seen)) == 1
+
+
+# spec: ARBORA-IDENTITY-R056
+@pytest.mark.spec("ARBORA-IDENTITY-R056")
+def test_a_lost_key_stops_and_only_the_operator_replaces_it(store: KeyFiles) -> None:
+    make_own_keys(store=store)
+    (store.root / "web-session-key").unlink()
+    with pytest.raises(OwnKeyUnavailable, match="setup --new-keys"):
+        make_own_keys(store=store)
+    assert not (store.root / "web-session-key").exists()
+    kept = _active(store)
+    assert make_own_keys(store=store, again=True) == ["web-session-key"]
+    assert _active(store) == kept
+
+
+# spec: ARBORA-IDENTITY-R013.9
+@pytest.mark.spec("ARBORA-IDENTITY-R013.9")
+def test_after_a_rotation_the_old_key_signs_nothing_and_ends(store: KeyFiles) -> None:
+    make_own_keys(store=store)
+    clock, old = Clock(), _active(store)["active"]
+    before = _token(old)
+    fresh = rotate_signing_key(store, OVERLAP_SECONDS, clock)
+    ring = _active(store)
+    assert ring["active"]["kid"] == fresh != old["kid"]
+    assert not _PRIVATE & set(ring["previous"])
+
+    during = published_keys(store, clock=clock)
+    assert _accepted(before, during) and _accepted(_token(ring["active"]), during)
+    assert all(not _PRIVATE & set(key) for key in during["keys"])
+    with pytest.raises(RotationTooSoon):
+        rotate_signing_key(store, OVERLAP_SECONDS, clock)
+
+    clock.now += OVERLAP_SECONDS
+    after = published_keys(store, clock=clock)
+    assert not _accepted(before, after) and _accepted(_token(ring["active"]), after)
+
+
+# spec: ARBORA-IDENTITY-R013.9
+@pytest.mark.spec("ARBORA-IDENTITY-R013.9")
+def test_nothing_made_with_a_stolen_key_is_accepted(store: KeyFiles) -> None:
+    make_own_keys(store=store)
+    old, cookie_key = _active(store)["active"], session_key(store)
+    rotate_signing_key(store, OVERLAP_SECONDS)
+    second = _active(store)["active"]
+    replace_stolen_keys(store)
+    now = published_keys(store)
+    assert not _accepted(_token(old), now) and not _accepted(_token(second), now)
+    assert _accepted(_token(_active(store)["active"]), now)
+    assert session_key(store) != cookie_key
+
+
+# spec: ARBORA-IDENTITY-R013.9
+@pytest.mark.spec("ARBORA-IDENTITY-R013.9")
+def test_a_damaged_key_is_named_and_not_replaced(store: KeyFiles) -> None:
+    make_own_keys(store=store)
+    store.set(ISSUER_KEY_RING_PATH, "{}")
+    for use in (published_keys, lambda s: rotate_signing_key(s, OVERLAP_SECONDS)):
+        with pytest.raises(OwnKeyUnavailable, match="is damaged"):
+            use(store)
+    assert store.get(ISSUER_KEY_RING_PATH) == "{}"

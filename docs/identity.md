@@ -22,6 +22,21 @@ The first administrator of a fresh store is created on the host that runs arbora
 
 The claimed administrator is an emergency account: it does not sign in through the web interface. This version has no documented way to set up local accounts for other people. Use an identity provider for them. The CLI prompts for passwords and second factors. Do not pass them on a command line or write them into a log.
 
+### Prepare the sign-in with your provider
+
+`arbora-identity setup` does the steps above and the ones for your provider in one run: it claims the store, registers the provider with its rules, gives the broker its entry, and turns the mode to `external`. It asks nothing and reads only the settings, also when they stand only in `config.json`. Run it on the host, or let the installation run it with `--wait <health address of arbora>`.
+
+| Setting | Value |
+|---------|-------|
+| `AUTH_JWT_ISSUER`, `AUTH_JWT_JWKS_URI`, `AUTH_JWT_AUDIENCE` | the provider's issuer, its key address and the audience of its access tokens for arbora |
+| `IDENTITY_BROKER_CLIENT_ID`, `IDENTITY_BROKER_CLIENT_SECRET_REF` | the client for the identity broker, and a reference to its secret |
+| `ARBORA_ADMIN_CLAIM` | who administers, as the provider states it: `roles=<name>` or `groups=<name>` |
+| `ARBORA_EDITOR_CLAIM` | who may change shared data; nobody when unset |
+| `ARBORA_APPROVER_CLAIM` | who decides approvals; the administrators when unset |
+| `ARBORA_REQUIRED_CLAIM` | who may enter at all, for example `groups=staff`; needed for a provider that signs in anybody |
+
+The command checks arbora's two clients at the provider before it writes anything, and names what is missing. It may run again: it leaves alone what is as configured, and stops when a setting differs from the registered provider. `--accept-change` applies the difference.
+
 ## Harden a demo install
 
 1. Run `setup-config doctor` and confirm the stored mode, bind address, issuer, tenant, secret delivery and policy status.

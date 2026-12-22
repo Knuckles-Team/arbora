@@ -4,6 +4,8 @@
 
 ### Added
 
+- `arbora-identity setup` prepares sign-in with an OpenID Connect provider in one run, from the settings alone. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` say who gets more rights than a new person. It checks arbora's own clients at the provider first and names what is missing.
+- `arbora-identity rotate --stolen` replaces arbora's own keys at once and refuses what the old ones signed.
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
@@ -40,6 +42,7 @@
 
 ### Fixed
 
+- `arbora token` reads the settings of the installation from its `config.json`, as the service does.
 - `arbora-identity claim` registers the identity broker in the engine's directory. Without that entry every sign-in through arbora ended with 503. If the identity broker is set up after the claim, run `arbora-identity register-broker`; arbora names the command at its start.
 - Sign-in with an OIDC provider starts again. Arbora sent the engine a login state that it refuses and expected another reply kind, so every start ended with 503.
 - A sign-in through a provider ends only in the browser that started it. Before, the answer of a sign-in opened a session in any browser that brought it.

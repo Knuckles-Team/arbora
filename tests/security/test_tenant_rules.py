@@ -54,6 +54,8 @@ def test_bad_rule_configuration_is_refused_and_the_default_matches_the_fixed_key
         '[{"kind":"group_regex","value":"("}]',
         '[{"kind":"group_regex","value":"no-group"}]',
         '[{"kind":"claim"}]',
+        '[{"kind":"everyone","value":"acme"}]',
+        '[{"kind":"claim","value":"tid","issuer":"https://idp.example"}]',
     ):
         with pytest.raises(TenantRefused) as refused:
             parse_rules(text)
@@ -78,3 +80,21 @@ def test_an_invalid_rule_list_refuses_at_the_identity_start(
     with pytest.raises(TenantRefused) as refused:
         identity_deployment()
     assert refused.value.code == "TENANT_RULE_INVALID"
+
+
+# spec: ARBORA-IDENTITY-R056
+@pytest.mark.spec("ARBORA-IDENTITY-R056")
+def test_everybody_of_one_issuer_belongs_to_the_named_tenant() -> None:
+    issuer = "https://idp.example/"
+    rules = parse_rules(f'[{{"kind":"everyone","value":"acme","issuer":"{issuer}"}}]')
+    assert resolve_tenant({"iss": issuer}, rules) == "acme"
+    assert resolve_tenant({"iss": issuer, "tenant_id": "acme"}, rules) == "acme"
+    # Another issuer, a lookalike and a token that states another tenant stay outside.
+    for claims in (
+        {"iss": "https://other.example/"},
+        {"iss": issuer + "more"},
+        {"iss": issuer, "tenant_id": "other"},
+        {},
+    ):
+        with pytest.raises(TenantRefused):
+            resolve_tenant(claims, rules)
