@@ -475,6 +475,13 @@ class MultiplexerOps(PinOperations):
         unadmitted = set(self._unadmitted_servers())
         return tuple(sorted((n, c) for n, c in counts.items() if n not in unadmitted))
 
+    def _failure_reasons(
+        self, name: str, refusals: Mapping[str, str]
+    ) -> dict[str, str]:
+        """Why a connector is refused or cannot be reached, each only when known."""
+        known = {"refusal": refusals.get(name), "probe_error": self._probe_error(name)}
+        return {key: text for key, text in known.items() if text}
+
     async def census(
         self, caller: Any, *, cursor: str | None = None, limit: int = 50
     ) -> dict[str, Any]:
@@ -482,7 +489,8 @@ class MultiplexerOps(PinOperations):
 
         Every registered connector appears, served or not, whatever surfaces
         it serves: a server with no prompts (or no items at all) is listed
-        with those surfaces ``not served``. No items are returned."""
+        with those surfaces ``not served``. A connector the last onboarding or
+        launch refused carries the reason as ``refusal``. No items are returned."""
         _require_discover_scope(caller)
         if not 1 <= limit <= 100:
             raise ValueError("limit must be in 1..100")
@@ -494,6 +502,7 @@ class MultiplexerOps(PinOperations):
             start = names.index(cursor) + 1
         page = names[start : start + limit]
         surfaces = await self.catalog.server_surfaces(caller, page)
+        refusals = dict(self._pack_rejections())
         rows: builtins.list[dict[str, Any]] = []
         for name in page:
             row: dict[str, Any] = {
@@ -501,9 +510,7 @@ class MultiplexerOps(PinOperations):
                 **surfaces[name],
                 "pack_status": statuses[name],
             }
-            error = self._probe_error(name)
-            if error is not None:
-                row["probe_error"] = error
+            row.update(self._failure_reasons(name, refusals))
             rows.append(row)
         more = start + limit < len(names) and bool(page)
         return {

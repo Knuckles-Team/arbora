@@ -113,8 +113,18 @@ class FleetOnboardingService:
         self.multiplexer._fleet_onboarding = merge_handshake_records(
             report.as_dict(), self.onboarding.handshake
         )
+        self._publish_admission(report, fleet)
         logger.info("fleet onboarding pass: %s", report.as_dict())
         return report
+
+    def _publish_admission(self, report: OnboardingReport, fleet: list[str]) -> None:
+        """Count what this pass left registered, served and refused (ARBORA-FLEET-R040.5)."""
+        from arbora.fleet.catalog_composition import rejection_codes
+        from arbora.observability.gateway_metrics import publish_fleet_admission_gauges
+
+        publish_fleet_admission_gauges(
+            fleet, self.multiplexer.load_catalog(), rejection_codes(report.failed)
+        )
 
     def passes(self) -> Iterator[None]:
         """Yield before each pass: one now, then one per interval until stopped."""

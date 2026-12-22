@@ -597,6 +597,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T324 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed, and has one schema. Size: M, 1 PR, 4 hours.
 - [ ] T325 [US1] ARBORA-FLEET-R100 A use-case run is the served plan operation, in parallel, with approvals as arbora enforces them. Size: L, 2 PRs, 8 hours.
 - [ ] T326 [US1] ARBORA-FLEET-R040.4 Deliver the delegated-task prompt load: compose the admitting connector's served prompt as the run's system prompt; fall back to the host default with the R040.3 gap count.
+- [x] T9143 [US1] ARBORA-FLEET-R040.5 Publish the registered, served and refused connector counts after each onboarding pass. Size: S, 1 PR, 2 hours.
 - [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
 - [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
 - [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.

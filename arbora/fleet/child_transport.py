@@ -1080,14 +1080,15 @@ class ChildTransport:
         """
         from scion_sdk.runner.errors import ReleaseVerificationError
 
-        from arbora.fleet.release_gate import admit_connection
+        from arbora.fleet.release_gate import admit_connection, refusal_reason
 
         try:
             async with asyncio.timeout(RELEASE_ADMISSION_TIMEOUT_S):
                 await admit_connection(session, server_name, policy)
         except ReleaseVerificationError as refusal:
-            self.release_refusals[server_name] = refusal.code
-            logger.warning("MCP child refused by the release gate: %s", refusal.code)
+            reason = refusal_reason(refusal)
+            self.release_refusals[server_name] = reason
+            logger.warning("MCP child refused by the release gate: %s", reason)
             raise
         self.release_refusals.pop(server_name, None)
 

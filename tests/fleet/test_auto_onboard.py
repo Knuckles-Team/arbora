@@ -12,6 +12,8 @@ from arbora.fleet import onboarding_service as _onboarding_service
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingTrigger, onboard_fleet
 from arbora.fleet.onboarding_capture import FleetEndpoint
 from arbora.fleet.onboarding_service import FleetOnboardingService
+from arbora.fleet.release_gate import ReleaseNotRecorded
+from arbora.observability import gateway_metrics
 from tests.fleet.test_fleet_onboarding import (
     ALPHA,
     _Mux,
@@ -20,6 +22,51 @@ from tests.fleet.test_fleet_onboarding import (
     _run_in_session,
     eg,  # noqa: F401
 )
+
+
+def _refused_connectors() -> dict[str, float]:
+    """The refused gauge by code, as a scrape reads it."""
+    return {
+        labels[0]: child._value.get()
+        for labels, child in gateway_metrics.FLEET_CONNECTORS_REFUSED._metrics.items()
+    }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R040.5")
+def test_a_pass_counts_registered_served_and_refused_connectors(
+    eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("prometheus_client")
+    fleet = tuple(
+        FleetEndpoint(name=name, url="http://127.0.0.1:1/mcp") for name in "abcd"
+    )
+    orphan = RuntimeError("ConnectorPack.Import was rejected: ONTOLOGY_ORPHAN")
+    refusals: dict[str, Exception] = {
+        "b": orphan,
+        "c": orphan,
+        "d": ReleaseNotRecorded.because("RELEASE_SOURCE_UNKNOWN"),
+    }
+
+    async def onboard(self: FleetOnboarding, endpoint: FleetEndpoint, **_: Any) -> bool:
+        if endpoint.name in refusals:
+            raise refusals[endpoint.name]
+        return False
+
+    monkeypatch.setattr(FleetOnboarding, "onboard", onboard)
+    monkeypatch.setattr(_onboarding_service, "fleet_endpoints", lambda **_: fleet)
+
+    service = FleetOnboardingService(
+        onboarding=_onboarding(eg), multiplexer=_Mux({"a": 1, "other": 1})
+    )
+    _run_in_session(service.run_pass())
+    assert gateway_metrics.FLEET_CONNECTORS_REGISTERED._value.get() == 4
+    assert gateway_metrics.FLEET_CONNECTORS_SERVED._value.get() == 1
+    assert _refused_connectors() == {"ONTOLOGY_ORPHAN": 2, "RELEASE_SOURCE_UNKNOWN": 1}
+
+    # A code that no longer occurs leaves the scrape.
+    refusals.clear()
+    _run_in_session(service.run_pass())
+    assert _refused_connectors() == {}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.3")

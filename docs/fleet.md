@@ -45,6 +45,47 @@ imports a connector package. Langfuse reads do not trigger a Arbora-owned
 knowledge-graph ingestion side effect: durable source ingestion belongs to
 scion-sdk and the medulla contract.
 
+## A refused connector
+
+Arbora checks the release of every connector before it reads its tools. A connector it refuses stays in the fleet
+view with the reason: `fleet.servers` shows `rejected/<code>`, and `fleet.catalog.list` with `summary: true` shows
+the code as `refusal`.
+
+| Code | What it means | What to do |
+|------|---------------|------------|
+| `RELEASE_SOURCE_UNKNOWN` | The published wheel does not name its source repository and commit. | Install a release that does. |
+| `RELEASE_INDEX_UNAVAILABLE` | The package index does not answer, or does not hold this version. | Check the version and the network; Arbora tries again. |
+| `RELEASE_DIGEST_UNREPORTED` | The connector does not report its release, or its files were edited. | Install a current release again. |
+| `RELEASE_DIGEST_MISMATCH` | The installed files are not the ones of the recorded release. | Install the release again. |
+
+### Alert when connectors stop being served
+
+After each onboarding pass Arbora publishes three gauges: `arbora_fleet_connectors_registered`,
+`arbora_fleet_connectors_served` and `arbora_fleet_connectors_refused{code}`. These Prometheus rules report a
+fleet that shrinks or is refused:
+
+```yaml
+groups:
+  - name: arbora-fleet
+    rules:
+      - alert: ArboraConnectorsNoLongerServed
+        expr: max(arbora_fleet_connectors_served) < max(max_over_time(arbora_fleet_connectors_served[1d]))
+        for: 30m
+        labels: {severity: critical}
+        annotations:
+          summary: "Arbora serves {{ $value }} connectors, fewer than in the last 24 hours."
+          description: "Read fleet.catalog.list with summary true: each connector that is refused shows its reason."
+      - alert: ArboraConnectorsRefused
+        expr: max by (code) (arbora_fleet_connectors_refused) > 0
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Arbora refuses {{ $value }} connectors with {{ $labels.code }}."
+          description: "Read fleet.catalog.list with summary true for their names."
+```
+
+The 30 minutes cover a restart, where the count is 0 until the first pass ends.
+
 ## Composition invariants
 
 The MCP composition owns `attach_fleet_loader`, installs the gateway

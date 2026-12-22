@@ -176,6 +176,10 @@ def test_a_child_installed_outside_arbora_has_no_pin_and_is_refused(
         asyncio.run(_open(mux))
 
     assert refusal.value.code == "RELEASE_PIN_MISSING"
+    # The operator reads why no pin exists, not only that none does.
+    assert mux.status_snapshot()["release_refusals"] == {
+        "fakeconn": "RELEASE_INDEX_UNAVAILABLE"
+    }
 
 
 def test_a_process_with_no_gate_refuses_every_launch(

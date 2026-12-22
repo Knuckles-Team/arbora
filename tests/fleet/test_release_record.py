@@ -280,7 +280,10 @@ def refused(eg: Any, index: Any) -> tuple[Any, str]:
     )
     with pytest.raises(ReleaseVerificationError) as refusal:
         _run_in_session(onboarding.onboard(ALPHA, auth=None))
-    assert onboarding.surfaces[ALPHA.name]["onboarding_state"] == "release_refused"
+    report = onboarding.surfaces[ALPHA.name]
+    assert report["onboarding_state"] == "release_refused"
+    # The surface names what kept the release from being recorded.
+    assert report["cause"] == spy.reports[-1]["code"]
     return spy.reports[-1], refusal.value.code
 
 

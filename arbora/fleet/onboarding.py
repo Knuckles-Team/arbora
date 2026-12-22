@@ -1011,10 +1011,11 @@ def _failure_state(report: Mapping[str, Any], error: Exception) -> tuple[str, st
     from scion_sdk.runner.errors import ReleaseVerificationError
 
     from arbora.fleet.connect_contract import ContractRefused
+    from arbora.fleet.release_gate import refusal_reason
 
     contract = report.get("contract", {})
     if isinstance(error, ReleaseVerificationError):
-        return "release_refused", error.code
+        return "release_refused", refusal_reason(error)
     if contract.get("outcome") == "contract_rejected":
         return "contract_rejected", str(contract.get("reason", ""))
     if isinstance(error, ProjectionFailed):
