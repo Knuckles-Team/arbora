@@ -101,6 +101,14 @@ def _notify(person: str, text: str) -> bool:
     )
 
 
+async def _broker_principal(config: Any, keys: Any, session: Any) -> str | None:
+    """The principal of the verified broker credential, or ``None`` without a broker."""
+    from arbora.identity.ports import identity_broker
+
+    broker = identity_broker(config, keys, lambda: session)
+    return None if broker is None else str((await broker())["principal"])
+
+
 def command_environment(command: str) -> Environment:
     """The composition-owned engine client with the credential of this one run."""
     from arbora.core.settings import RuntimeConfig, config_dir, load_config
@@ -113,9 +121,8 @@ def command_environment(command: str) -> Environment:
     load_config()
     # This one-shot CLI is its own composition root and owns its key cache.
     runtime_config = RuntimeConfig()
-    session = bootstrap._mint_process_session(
-        "http", JwksCache(runtime_config), runtime_config
-    )
+    keys = JwksCache(runtime_config)
+    session = bootstrap._mint_process_session("http", keys, runtime_config)
     # This one-shot CLI is its own composition root and owns its engine.
     handles = EngineHandles(config=runtime_config)
     bootstrap._wait_for_engine_materialization(handles.served())
@@ -133,6 +140,7 @@ def command_environment(command: str) -> Environment:
         claims=_run_claims(session, command),
         ring=KeyRing(config_dir() / "identity" / "issuer-signing-keys"),
         overlap_seconds=min(max(overlap or DEFAULT_OVERLAP_SECONDS, low), high),
+        broker=lambda: _broker_principal(runtime_config, keys, session),
     )
 
 

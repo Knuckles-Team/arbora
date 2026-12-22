@@ -18,7 +18,8 @@
 #   ARBORA_IMAGE=<registry>/<arbora-image>@sha256:<digest> \
 #     docker stack config -c deploy/swarm/stack.yml     # validate
 #   ARBORA_IMAGE=... docker stack deploy -c deploy/swarm/stack.yml arbora
-#   docker exec -it <arbora container> arbora-identity claim --username <name>   # first administrator
+#   docker exec -it <arbora container> arbora-identity claim --username <name>
+#   # the emergency administrator; it does not sign in in the browser, people use an identity provider
 #
 # Limits versus Kubernetes: no NetworkPolicy (isolation is the overlay network
 # plus host firewalling), no External Secrets (rotate by creating a new secret

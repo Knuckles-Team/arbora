@@ -39,6 +39,8 @@
 
 ### Fixed
 
+- `arbora-identity claim` registers the identity broker in the engine's directory. Without that entry every sign-in through arbora ended with 503. For a store claimed before, run `arbora-identity register-broker`; arbora names the command at its start.
+- Sign-in with an OIDC provider starts again. Arbora sent the engine a login state that it refuses and expected another reply kind, so every start ended with 503.
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
 - When an effect took place but its outcome could not be recorded, the `INDETERMINATE` error says so (`effect_applied`) and tells the caller not to repeat the request.
 - Records that arbora writes as its process identity are sent with the scope the engine asks for.

@@ -9,7 +9,7 @@ the separately released broker-managed account lifecycle.
 
 > The identity broker, local users, and mode transitions are available from the identity-broker release. Check the installed release and [capability status](status.md) before following this runbook. Earlier releases use the external OIDC configuration described in [deployment](deployment.md).
 
-Arbora keeps identity state in the engine and serves browser sign-in from its own identity broker. The durable mode is `none`, `local`, or `external`. `ARBORA_AUTH_MODE` seeds only a fresh store; a later environment edit does not change the stored mode. Use `arbora-identity transition` to change it. The engine still applies the same scopes and RBAC decisions in each mode.
+People sign in through your identity provider, and arbora checks what the provider issued. Arbora keeps identity state in the engine. The durable mode is `none`, `local`, or `external`. `ARBORA_AUTH_MODE` seeds only a fresh store; a later environment edit does not change the stored mode. Use `arbora-identity transition` to change it. The engine still applies the same scopes and RBAC decisions in each mode.
 
 ## Before first boot
 
@@ -18,18 +18,19 @@ Arbora keeps identity state in the engine and serves browser sign-in from its ow
 3. Put a TLS endpoint in front of any non-loopback browser listener. Keep the `none` profile loopback-only. Do not use `ARBORA_AUTH_NONE_EXPOSE` to turn a demo into a production deployment.
 4. Back up the engine store and test restore before changing a live identity mode. Record the running image digest as the rollback anchor.
 
-The first administrator of a fresh store is created on the host that runs arbora, with a terminal: `arbora-identity claim --username <name>`. The web interface has no page for this step. The command makes itself a credential for this one run; do not grant `identity:admin` to the arbora service identity. A second run answers `CLAIM_ALREADY_DONE`. The CLI prompts for passwords and second factors. Do not pass them on a command line or write them into a log.
+The first administrator of a fresh store is created on the host that runs arbora, with a terminal: `arbora-identity claim --username <name>`. The web interface has no page for this step. The command makes itself a credential for this one run; do not grant `identity:admin` to the arbora service identity. The command also gives the identity broker its entry in the engine's directory; without that entry nobody can sign in through arbora. A second run answers `CLAIM_ALREADY_DONE`, unless the first one stopped before the broker's entry: then it adds that entry. For a store that was claimed by an earlier version, run `arbora-identity register-broker` once. The start of arbora names this command in its log while the entry is missing.
+
+The claimed administrator is an emergency account: it does not sign in through the web interface. This version has no documented way to set up local accounts for other people. Use an identity provider for them. The CLI prompts for passwords and second factors. Do not pass them on a command line or write them into a log.
 
 ## Harden a demo install
 
 1. Run `setup-config doctor` and confirm the stored mode, bind address, issuer, tenant, secret delivery and policy status.
-2. Claim the bootstrap administrator, choose an administrator-only registration policy, and enrol MFA. Administrators and approvers must have MFA. Keep recovery codes in the operator's secret store.
-3. If email is unavailable, use administrator-issued one-time reset tokens and recovery codes. A reset token is shown once; a reset also revokes the user's sessions.
-4. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
-5. In local mode, prove a normal user and an administrator can sign in through the browser. Inspect `/auth/session` after each sign-in; a health request or a service-token call does not prove human login.
-6. Configure an external IdP only after its issuer, redirect URI, trust roots and scope mappings are reviewed. Dry-run mapping rules on sample claims, especially rules that could grant `identity:admin` or an approver group.
-7. Link the existing administrator to the IdP before transition. Run the link migration dry-run and require **zero ownership changes**. Then transition to `external` with `local_fallback=break-glass` and verify both the external browser path and the MFA-protected local break-glass account.
-8. Export and verify the identity audit chain. Recheck sign-in, session revocation and engine authorization after the cutover.
+2. Claim the store with `arbora-identity claim`. Keep the password in the operator's secret store: the account is for emergencies on the host.
+3. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
+4. Configure an external IdP only after its issuer, redirect URI, trust roots and scope mappings are reviewed. Dry-run mapping rules on sample claims, especially rules that could grant `identity:admin` or an approver group.
+5. Link the claimed administrator to the IdP before the transition. Run the link migration dry-run and require **zero ownership changes**. Then transition to `external` and verify the browser path with an ordinary user of the provider.
+6. Prove that a normal user and an administrator can sign in through the browser with the identity provider. Inspect `/auth/session` after each sign-in; a health request or a service-token call does not prove human login.
+7. Export and verify the identity audit chain. Recheck sign-in, session revocation and engine authorization after the cutover.
 
 Mode transitions rotate the local issuer signer and revoke sessions. Plan a maintenance window and a fresh administrator sign-in. A binary rollback cannot undo an identity-store transition; use the stored-mode CLI and an operator-tested recovery path. Never create a second identity store or copy a production reset token into a test environment.
 
@@ -100,7 +101,7 @@ strict. A tenant is 1 to 128 characters of `A-Z a-z 0-9 . _ : -`. Refusals are H
 
 ## Browser acceptance
 
-A qualifying probe exercises the actual sign-in form or IdP redirect, then requests `/auth/session` with the resulting browser cookie. It asserts the expected principal and server-resolved role. The local path also completes MFA for the test administrator. The external path starts at `/auth/oidc/{idp_id}/login`, follows the IdP authorization-code redirect, and verifies the callback sets `__Host-arbora_session`. A successful discovery document or Keycloak token endpoint is preparatory evidence only.
+A qualifying probe follows the IdP redirect, then requests `/auth/session` with the resulting browser cookie. It asserts the expected principal and server-resolved role. The external path starts at `/auth/oidc/login?provider=<provider id>`, follows the IdP authorization-code redirect, and verifies the callback sets `__Host-arbora_session`. A successful discovery document or Keycloak token endpoint is preparatory evidence only.
 
 Use dedicated, non-production test users and keep their credentials in the deployment secret backend. Run the browser probe again against the production URL after rollout; a test namespace pass alone does not qualify production. Keep probe output free of cookies, tokens, credentials, and one-time codes.
 

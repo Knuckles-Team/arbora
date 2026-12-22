@@ -82,10 +82,10 @@ authenticator (per mode) → identity store → ONE stable principal id + scopes
   and `enterprise` refuse `none` without the same acknowledgement; every
   request's Host must be `localhost`/`127.0.0.1`/`[::1]`; a red banner, a
   `[DEMO]` title and a startup warning mark the install unsecured.
-- `local` — built-in users: on a fresh instance nobody can sign in until a
-  person with a terminal on the host creates the first administrator with
-  `arbora-identity claim --username <name>`, which asks for the password. No
-  web page does this. Passwords follow
+- `local` — built-in users. This version cannot set up local accounts for
+  people: `arbora-identity claim --username <name>`, run with a terminal on the
+  host, creates one emergency administrator, and that account does not sign in
+  through the web interface. Passwords follow
   NIST 800-63B; MFA (TOTP, WebAuthn, recovery codes) is optional per user and
   can be required per group.
 - `external` — an identity provider for people: one or more OIDC providers,
@@ -122,7 +122,9 @@ only the right that its calls need (`identity:admin`; `transition` also
 only a person on the host can read.
 
 Related symptoms once served: nobody can sign in to a fresh instance means that
-the first administrator is missing (run `arbora-identity claim`); startup refused for a non-loopback bind in `none` means a
+the first administrator is missing (run `arbora-identity claim`); every sign-in
+answers 503 while the start log names the identity broker's missing entry: run
+`arbora-identity register-broker`; startup refused for a non-loopback bind in `none` means a
 missing acknowledgement; discovery empty with `POLICY_UNAVAILABLE` means
 Eunomia is on and the policy service is unreachable — restore it, never turn
 Eunomia off to compensate.
@@ -140,14 +142,11 @@ factor. `none → local` uses `arbora-identity claim --username <name>`;
 `local → external` requires an enabled IdP, reviewed mapping dry-run and a
 linked administrator before `arbora-identity transition --to external
 --local-fallback break-glass --as <name>`. The signer rotates and sessions are
-revoked. If the IdP is unavailable, the local break-glass administrator must
-still be able to sign in with MFA.
+revoked. If the IdP is unavailable, nobody signs in through the browser; an
+operator works on the host with the `arbora-identity` commands.
 
-A browser probe must check the whole path. For local sign-in, submit the
-browser's JSON `/auth/login` request from the same origin, complete MFA for the
-administrator, and fetch `/auth/session` with the resulting
-`__Host-arbora_session` cookie. For external sign-in, begin at
-`/auth/oidc/{idp_id}/login`, follow the IdP's PKCE authorization-code form and
+A browser probe must check the whole path. Begin at
+`/auth/oidc/login?provider=<provider id>`, follow the IdP's PKCE authorization-code form and
 callback, then fetch `/auth/session` with that cookie. Compare the returned
 principal and **server-resolved** role for ordinary and administrator test
 users. Never infer admin authority from a UI label or a service token.

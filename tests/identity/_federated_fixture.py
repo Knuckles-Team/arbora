@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -69,6 +70,16 @@ class Engine:
         self.last: dict[str, Any] = {}
         self.login_outcome = "ok"
 
+    def _hold(self, body: dict[str, Any]) -> None:
+        from medulla import EngineResponseError
+
+        # The engine's own rule for a token that the caller made.
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,512}", body["state"]):
+            raise EngineResponseError("IDENTITY_INVALID")
+        assert body["ttl_ms"] <= 600_000
+        self.states[body["state"]] = {**body, "expires": self.now_ms + body["ttl_ms"]}
+        self.last = body
+
     async def send(self, client: Any, req: Any, graph: str) -> Any:
         from medulla import EngineResponseError
 
@@ -77,13 +88,7 @@ class Engine:
         kind: str = "done"
         value: Any = {"changed": True}
         if op == "register_login_state":
-            assert body["ttl_ms"] <= 600_000
-            self.states[body["state"]] = {
-                **body,
-                "expires": self.now_ms + body["ttl_ms"],
-            }
-            self.last = body
-            kind, value = "login_state_sealed", {"sealed": "opaque"}
+            self._hold(body)
         elif op == "consume_login_state":
             held = self.states.pop(body["state"], None)
             if held is None or held["expires"] <= self.now_ms:

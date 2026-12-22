@@ -43,8 +43,9 @@ def _callback(world: SimpleNamespace, state: str, code: str = "code-1"):
 @pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
 def test_pkce_state_nonce_mapping_and_hinted_logout(world: SimpleNamespace) -> None:
     query = _start(world)
-    held = world.engine.states[query["state"]]
-    # The engine holds the state, nonce and verifier; the browser gets a S256 challenge.
+    # The engine holds a digest of the state, because it refuses the dot in it.
+    held = world.engine.states[hashlib.sha256(query["state"].encode()).hexdigest()]
+    # It also holds the nonce and verifier; the browser gets a S256 challenge.
     digest = hashlib.sha256(held["pkce_verifier"].encode()).digest()
     assert (
         query["code_challenge"]

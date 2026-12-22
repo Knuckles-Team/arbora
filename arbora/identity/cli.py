@@ -1,7 +1,7 @@
 """``arbora-identity``: the operator identity commands (ARBORA-IDENTITY-R013, R015).
 
 ``reconcile`` is served by the client-contract reconciler. The account lifecycle
-commands (``claim``, ``link-claim``, ``add-approver``, ``transition``, ``reset-admin``, ``rotate``)
+commands (``claim``, ``register-broker``, ``link-claim``, ``add-approver``, ``transition``, ``reset-admin``, ``rotate``)
 send engine ``Identity`` operations through the one administration port. Arbora
 holds no identity record: every answer is the engine's. Each command prints one
 JSON object ``{"command", "ok", "detail"}`` and exits 0 (done) or 2 (refused),
@@ -20,7 +20,7 @@ import logging
 import secrets
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -38,6 +38,7 @@ RESET_TTL_MS = 15 * 60 * 1000
 #: Account lifecycle commands served over the engine ``Identity`` operations.
 PENDING_COMMANDS: tuple[str, ...] = (
     "claim",
+    "register-broker",
     "register-idp",
     "link-claim",
     "add-approver",
@@ -91,6 +92,10 @@ def _typed(text: str) -> str:
     return sys.stdin.readline().strip()
 
 
+async def _no_broker() -> None:
+    return None
+
+
 @dataclass
 class Environment:
     """What the commands act through; tests bind recorded ports here."""
@@ -109,6 +114,8 @@ class Environment:
         default=lambda text: print(text, file=sys.stderr)
     )
     overlap_seconds: int = DEFAULT_OVERLAP_SECONDS
+    #: The configured identity broker's principal id, or ``None`` without a broker.
+    broker: Callable[[], Awaitable[str | None]] = field(default=lambda: _no_broker())
     audit: Callable[[str, bool, str], None] = field(
         default=lambda command, ok, code: logger.info(
             "identity.cli command=%s ok=%s code=%s", command, ok, code
@@ -166,28 +173,73 @@ async def _users(env: Environment, limit: int) -> list[dict[str, Any]]:
     return list(value) if isinstance(value, list) else []
 
 
-def _refuse_a_claimed_store(error: Exception) -> None:
-    """The command's own answer for a store that is claimed already."""
-    if _refusal_code(error) == ALREADY_INITIALIZED:
-        raise CommandRefused("CLAIM_ALREADY_DONE") from None
+async def _claim_broker(env: Environment) -> str:
+    """The broker's entry as the second half of ``claim``: what became of it."""
+    from arbora.identity.broker_entry import REGISTER_COMMAND, ensure_broker
+
+    try:
+        broker = await env.broker()
+        if not broker:
+            return "not configured"
+        return "registered" if await ensure_broker(env, broker) else "present"
+    except Exception as error:
+        code = _refusal_code(error) or "UNAVAILABLE"
+        raise CommandRefused(
+            "BROKER_NOT_REGISTERED",
+            f"{code}: the store is claimed, but nobody can sign in yet; "
+            f"repair the identity broker, then run {REGISTER_COMMAND}",
+        ) from error
+
+
+async def register_broker(env: Environment) -> dict[str, Any]:
+    """Give the configured identity broker its directory entry in a claimed store."""
+    from arbora.identity.broker_entry import ensure_broker
+
+    broker = await env.broker()
+    if not broker:
+        raise CommandRefused("BROKER_NOT_CONFIGURED", "no identity broker is set")
+    created = await ensure_broker(env, broker)
+    return {"broker": broker, "created": created}
+
+
+async def _initialize(env: Environment, request: dict[str, Any]) -> bool:
+    """Claim the store; ``False`` when it is claimed already."""
+    try:
+        await env.identity("config", "initialize", request, "principal")
+    except Exception as error:
+        if _refusal_code(error) != ALREADY_INITIALIZED:
+            raise
+        return False
+    return True
+
+
+async def _complete_claim(env: Environment) -> dict[str, Any]:
+    """What a claim can still do in a claimed store: add the broker's missing entry."""
+    if await _claim_broker(env) != "registered":
+        raise CommandRefused("CLAIM_ALREADY_DONE")
+    return {"principal": BOOTSTRAP_PRINCIPAL, "completed": "broker"}
 
 
 async def claim(env: Environment, username: str) -> dict[str, Any]:
     """Claim ``usr:bootstrap`` of a fresh store and enrol its password.
 
     The engine itself refuses a store that is claimed already, so nothing is read first.
+    The identity broker gets its directory entry in the same run. A claim that stopped
+    before that is completed by the next one, which leaves the administrator as it is.
     """
     request = {
         "admin_username": username,
         "admin_password": env.prompt_password(),
         "mode": "local",
     }
-    try:
-        await env.identity("config", "initialize", request, "principal")
-    except Exception as error:
-        _refuse_a_claimed_store(error)
-        raise
-    return {"principal": BOOTSTRAP_PRINCIPAL, "username": username}
+    if await _initialize(env, request):
+        broker = await _claim_broker(env)
+        return {
+            "principal": BOOTSTRAP_PRINCIPAL,
+            "username": username,
+            "broker": broker,
+        }
+    return await _complete_claim(env)
 
 
 DEFAULT_IDP_ID = "primary-oidc"
@@ -361,6 +413,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("reconcile")
     commands.add_parser("claim").add_argument("--username", required=True)
+    commands.add_parser("register-broker")
     idp = commands.add_parser("register-idp")
     idp.add_argument("--idp-id", default=DEFAULT_IDP_ID)
     idp.add_argument("--issuer", required=True)
@@ -397,19 +450,19 @@ async def _name_person(env: Environment, args: argparse.Namespace) -> dict[str, 
 
 
 async def _run(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
-    match args.command:
-        case "claim":
-            return await claim(env, args.username)
-        case "register-idp":
-            return await register_idp(env, args.idp_id, args.issuer, args.mappings)
-        case "link-claim" | "add-approver":
-            return await _name_person(env, args)
-        case "transition":
-            return await transition(env, args.to)
-        case "reset-admin":
-            return await reset_admin(env)
-        case _:
-            return await rotate(env)
+    run: dict[str, Callable[[], Awaitable[dict[str, Any]]]] = {
+        "claim": lambda: claim(env, args.username),
+        "register-broker": lambda: register_broker(env),
+        "register-idp": lambda: register_idp(
+            env, args.idp_id, args.issuer, args.mappings
+        ),
+        "link-claim": lambda: _name_person(env, args),
+        "add-approver": lambda: _name_person(env, args),
+        "transition": lambda: transition(env, args.to),
+        "reset-admin": lambda: reset_admin(env),
+        "rotate": lambda: rotate(env),
+    }
+    return await run[args.command]()
 
 
 def _no_environment() -> Environment:

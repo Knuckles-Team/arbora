@@ -54,6 +54,28 @@ async def sign_in_readiness(broker: Any) -> dict[str, Any]:
     return {} if state is None else {"sign_in": state}
 
 
+async def report_broker_entry(
+    broker: Any, admin: Any, connect: Any, claims: Callable[[], Mapping[str, Any]]
+) -> None:
+    """Warn at the start when the engine's directory does not hold the broker (R013.8).
+
+    ``connect`` gives the client of the process and ``claims`` its own verified claims.
+    """
+    from .broker_entry import report_missing_entry
+
+    async def read(principal: str) -> Any:
+        return await admin.identity(
+            await connect(),
+            claims(),
+            "user",
+            "get",
+            {"id": principal},
+            expect="user",
+        )
+
+    await report_missing_entry(read, str((await broker())["principal"]))
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class CredentialState:
     """Exact credential's current owner response, supplied by an injected port."""

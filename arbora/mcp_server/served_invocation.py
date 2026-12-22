@@ -781,6 +781,16 @@ def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
     return bindings.get("identity_broker"), rest
 
 
+async def _report_sign_in(
+    config: Any, broker: Any, admin: Any, connect: Any, claims: Any
+) -> None:
+    """Where arbora signs people in itself, say at the start when nobody can."""
+    from arbora.identity.ports import report_broker_entry
+
+    if config.enable_web_ui and config.webui_auth_mode == "eg":
+        await report_broker_entry(broker, admin, connect, claims)
+
+
 def compose_served_invocation(
     *,
     keys: JwksCache,
@@ -890,7 +900,10 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
-    from arbora.identity.ports import check_identity_broker
+    from arbora.identity.ports import (
+        check_identity_broker,
+        engine_identity_admin,
+    )
 
     broker, bindings = _take_identity_broker(bindings)
     if broker is not None or config.auth_jwt_issuer:
@@ -899,6 +912,13 @@ def compose_served_invocation(
         # over-scoped credential refuses the boot.
         async def broker_startup() -> None:
             await check_identity_broker(broker, external=bool(config.auth_jwt_issuer))
+            await _report_sign_in(
+                config,
+                broker,
+                engine_identity_admin(graph),
+                lambda: pool.connected_client(connect_context(session().tenant), graph),
+                lambda: connect_context(session().tenant).to_claims(),
+            )
 
         process_startup = _chained_startup(process_startup, broker_startup)
     if (
@@ -942,8 +962,6 @@ def compose_served_invocation(
     if bindings is not None and "identity_admin" not in bindings:
         # ARBORA-IDENTITY-R018.1: the identity operations reach the engine
         # through the one administration port of the composition root.
-        from arbora.identity.ports import engine_identity_admin
-
         bindings = {**bindings, "identity_admin": engine_identity_admin(graph)}
     if bindings is not None and "memory_materializer" not in bindings:
         # ARBORA-OPS-R024.4.4: one materializer writes accepted memory file

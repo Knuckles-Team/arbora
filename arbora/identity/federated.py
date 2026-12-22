@@ -180,6 +180,9 @@ async def token_op(
     except EngineResponseError as refused:
         if refused.code in (_SPENT, _REPLAY):
             raise FederatedRefused(refused.code) from None
+        logging.getLogger(__name__).warning(
+            "the engine refused %s: %s", op, refused.code
+        )
         raise IdentityUnavailable("qualified identity operation unavailable") from None
     except Exception:  # an unanswered question refuses nothing and admits nothing
         logging.getLogger(__name__).warning(
@@ -238,6 +241,15 @@ def _s256(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
+def _state_key(state: str) -> str:
+    """The name the engine keeps a login state under.
+
+    The state in the address starts with the provider's id, and the engine takes only the
+    letters of URL-safe base64. The digest binds the whole state, the provider included.
+    """
+    return hashlib.sha256(state.encode()).hexdigest()
+
+
 class Federation:
     """The OIDC and SAML sign-in steps over one engine client and one public origin."""
 
@@ -288,12 +300,12 @@ class Federation:
             self._graph,
             "register_login_state",
             {
-                "state": state,
+                "state": _state_key(state),
                 "nonce": nonce,
                 "pkce_verifier": verifier,
                 "ttl_ms": LOGIN_STATE_TTL_MS,
             },
-            "login_state_sealed",
+            "done",
         )
         endpoint = await self._transport.authorization_endpoint(provider.issuer)
         query = urlencode(
@@ -321,7 +333,7 @@ class Federation:
                 self._client,
                 self._graph,
                 "consume_login_state",
-                {"state": state},
+                {"state": _state_key(state)},
                 "login_state",
             )
         except FederatedRefused:
