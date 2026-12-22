@@ -57,16 +57,12 @@ class ProcessHost:
         authority = ProcessAuthority(JwksCache(config), config=config)
         return lambda: bootstrap._refresh_process_authority(authority, session)
 
-    def action_policies(self, session: Any) -> ActionPolicies:
+    def action_policies(self, session: Any, engine: Any) -> ActionPolicies:
         """The command's policy gates; a held action waits in the served inbox."""
 
         from arbora.mcp_server.action_approval_binding import one_shot_action_policies
-        from arbora.mcp_server.served_engine import EngineHandles
 
-        config = RuntimeConfig()
-        return one_shot_action_policies(
-            session, EngineHandles(config=config).pool(), config
-        )
+        return one_shot_action_policies(session, engine.pool, RuntimeConfig())
 
 
 def main(argv: list[str] | None = None) -> int:

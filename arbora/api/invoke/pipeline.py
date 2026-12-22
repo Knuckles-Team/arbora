@@ -17,7 +17,11 @@ from pydantic import BaseModel
 
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.errors import EngineRefusal, FleetRefusal
-from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION, action_class
+from arbora.api.invoke.action_class import (
+    CALLED_TOOL_OPERATION,
+    action_class,
+    with_inner_class,
+)
 from arbora.api.invoke.agent_ref import bind_agent_ref
 from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.audit_evidence import result_evidence
@@ -26,6 +30,14 @@ from arbora.api.invoke.executor import (
     execution_context,
 )
 from arbora.api.invoke.hooks import HookRecord
+from arbora.api.invoke.inner_calls import (
+    NESTED_KEY,
+    ApprovedInner,
+    InnerCall,
+    InnerPlan,
+    NestedCall,
+    nested_key,
+)
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
     _console_ready,
@@ -216,6 +228,7 @@ async def _dispatch(
     audit_ref: str = "",
     surface: str = "",
     envelope: Mapping[str, Any] = MappingProxyType({}),
+    approved: tuple[ApprovedInner | None, ApprovedInner | None] = (None, None),
 ) -> Any:
     async with execution_context(
         op,
@@ -237,6 +250,8 @@ async def _dispatch(
             audit_ref=audit_ref,
             surface=surface,
             envelope=MappingProxyType(dict(envelope)),
+            inner=approved[0],
+            covered_by=approved[1],
         )
         return await services.runtime.dispatch(op, params, context)
 
@@ -294,6 +309,12 @@ class _Call:
     admission_evidence: Mapping[str, str] = field(default_factory=dict)
     #: The declared envelope fields, separated from the params before hashing.
     envelope: Mapping[str, Any] = field(default_factory=dict)
+    #: A handler of this process makes the call (ARBORA-OPS-R918.20).
+    nested: bool = False
+    #: The consumed plan of the outer operation that covers exactly this call.
+    covered_by: ApprovedInner | None = None
+    #: The inner call that the plan of this operation covers.
+    inner: InnerPlan | None = None
 
     @property
     def action_class(self) -> str:
@@ -303,6 +324,21 @@ class _Call:
     @property
     def needs_plan(self) -> bool:
         return _plan_gated(self.op, self.resolved_from_intent, self.require_plan)
+
+    @property
+    def plans_itself(self) -> bool:
+        return self.covered_by is None and self.needs_plan
+
+    @property
+    def key_usable(self) -> bool:
+        """Whether the key, if any, is one that this kind of caller may send."""
+        usable = _own_key if self.nested else _usable_key
+        return usable(self.idempotency_key)
+
+    @property
+    def plan_approved(self) -> bool:
+        """An approved plan covers this call, its own or the outer operation's."""
+        return self.plan_ref is not None or self.covered_by is not None
 
     @property
     def external_replay(self) -> bool:
@@ -337,8 +373,26 @@ class _Call:
             self.surface,
             self.services,
             plan_ref=plan_ref,
-            resolved_from_intent=self.resolved_from_intent,
-            require_plan=self.require_plan,
+            gated=self.plans_itself,
+            inner=self.inner,
+        )
+
+    @property
+    def approved_inner(self) -> ApprovedInner | None:
+        """What the handler may hand on to its inner call, once the plan is consumed."""
+        if self.inner is None or self.plan_ref is None:
+            return None
+        return ApprovedInner(
+            self.plan_ref,
+            bind_plan(
+                self.op,
+                self.arguments,
+                self.caller,
+                self.services.registry.digest,
+                self.inner,
+            ),
+            with_inner_class(self.op.id, self.inner.action_class),
+            self.inner,
         )
 
 
@@ -480,20 +534,28 @@ async def _resolve(
 
 
 def _usable_key(key: Any) -> bool:
-    """A caller's key, if any, is well formed and is not one of a confirmed plan.
+    """A caller's key, if any, is well formed and is not one that only arbora makes.
 
-    Only the pipeline makes a ``plan:`` key, when it dispatches such a plan.
+    The pipeline makes a ``plan:`` key when it dispatches a confirmed plan, and a handler
+    of this process makes a ``nested:`` key for a call of its own.
     """
-    return key is None or (_valid_key(key) and not key.startswith("plan:"))
+    return key is None or (
+        _valid_key(key) and not key.startswith(("plan:", NESTED_KEY))
+    )
+
+
+def _own_key(key: Any) -> bool:
+    """The key of a call that a handler of this process makes."""
+    return key is None or (_valid_key(key) and key.startswith(NESTED_KEY))
 
 
 def _reference_refusal(call: _Call) -> OpError | None:
     """A malformed idempotency key, or a plan reference this call cannot use."""
-    if not _usable_key(call.idempotency_key):
+    if not call.key_usable:
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
     plan_ref = call.plan_ref
     if plan_ref is not None and (
-        not isinstance(plan_ref, str) or not plan_ref or not call.needs_plan
+        not isinstance(plan_ref, str) or not plan_ref or not call.plans_itself
     ):
         return OpError("PLAN_MISMATCH")
     return None
@@ -506,7 +568,7 @@ def _request_refusal(call: _Call) -> OpError | None:
     if call.require_plan and call.op.effect == Effect.READ:
         # A plan has no effect to confirm on a read (ARBORA-OPS-R007.3).
         return OpError("INVALID_ARGUMENT", {"field": "require_plan"})
-    if call.needs_plan and not call.external_replay:
+    if call.plans_itself and not call.external_replay:
         # OperationIdentity replays only by resubmitting the mutation. It cannot
         # prove whether a consumed confirmation already reached that owner. A
         # post-consumption retry must never become a new, unconfirmed effect.
@@ -622,7 +684,7 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     refused = _request_refusal(call)
     if refused is not None:
         return refused
-    if call.needs_plan and call.plan_ref is None:
+    if call.plans_itself and call.plan_ref is None:
         preview = await call.effect(None)
         assert preview is not None
         return preview
@@ -634,7 +696,7 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
         op_id=call.action_class,
         tenant=call.caller.tenant,
         is_read=call.op.effect == Effect.READ,
-        plan_approved=call.plan_ref is not None,
+        plan_approved=call.plan_approved,
         irreversible=call.op.effect == Effect.DESTRUCTIVE,
     )
     cleared = _standing_clears(call, cleared)
@@ -858,7 +920,7 @@ async def _plan_binding_changed(call: _Call) -> bool:
     if call.plan_ref is None:
         return False
     binding = bind_plan(
-        call.op, call.arguments, call.caller, call.services.registry.digest
+        call.op, call.arguments, call.caller, call.services.registry.digest, call.inner
     )
     try:
         _, refusal = await call.services.plans.validate(call.plan_ref, binding)
@@ -912,6 +974,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
                 audit_ref,
                 call.surface.value,
                 call.envelope,
+                (call.approved_inner, call.covered_by),
             ),
             timeout=DISPATCH_TIMEOUT_SECONDS,
         )
@@ -1259,22 +1322,16 @@ def _observed(inner: Any) -> Any:
     return invoke
 
 
-@names_the_fix
-@_observed
-async def invoke(
+async def _prepared(
     op_id: str,
     params: Mapping[str, Any],
     caller: RequestCaller | None,
     surface: Surface,
-    *,
     services: InvokeServices,
-    plan_ref: str | None = None,
-    idempotency_key: str | None = None,
-    resolved_from_intent: bool = False,
-    hooks_enabled: bool = True,
-    require_plan: bool = False,
-) -> OpResult | OpError:
-    """One fail-closed validation, authorization, effect and outcome boundary."""
+    nested: NestedCall | None = None,
+    **options: Any,
+) -> _Call | OpError:
+    """Validate, authorize and admit one request; nothing is confirmed or run yet."""
     op = services.registry.get(op_id)
     if op is None:
         return OpError("UNKNOWN_OP")
@@ -1292,15 +1349,13 @@ async def invoke(
     bound_arguments = bind_agent_ref(effective_op, arguments, verified)
     if isinstance(bound_arguments, OpError):
         return bound_arguments
-    arguments = bound_arguments
+    enabled = options.get("hooks_enabled", True)
     hooked = await _input_hooks(
-        op, arguments, verified, surface, services, hooks_enabled
+        op, bound_arguments, verified, surface, services, enabled
     )
     if isinstance(hooked, OpError):
         return hooked
     arguments, input_records = hooked
-    if idempotency_key is None and plan_ref is None:
-        idempotency_key = _derived_fleet_key(effective_op, arguments, verified)
     call = _Call(
         effective_op,
         arguments,
@@ -1308,18 +1363,132 @@ async def invoke(
         surface,
         services,
         decision,
-        plan_ref,
-        idempotency_key,
-        resolved_from_intent,
-        input_records,
-        hooks_enabled,
-        require_plan=require_plan,
+        hook_records=input_records,
         envelope=envelope,
+        nested=nested is not None,
+        covered_by=_covering(nested, effective_op, arguments),
+        **options,
     )
     admitted = await _admission_gate(call)
     if isinstance(admitted, OpError):
         return admitted
-    call = replace(call, admission_evidence=admitted)
+    return replace(call, admission_evidence=admitted)
+
+
+def _covering(
+    nested: NestedCall | None, op: Any, arguments: Mapping[str, Any]
+) -> ApprovedInner | None:
+    """The outer plan, when it covers exactly this call; else the call stands alone."""
+    approved = nested.approved if nested is not None else None
+    if approved is None or not approved.covers(op, arguments):
+        return None
+    return approved
+
+
+async def _declared_inner(call: _Call) -> InnerCall | OpError | None:
+    """The call that this operation makes by its own definition."""
+    from arbora.api.ops.inner_calls import INNER_CALLS, inner_call_of
+
+    if call.op.id not in INNER_CALLS:
+        return None
+    services = call.services
+    try:
+        async with execution_context(
+            call.op,
+            call.caller,
+            services.runtime,
+            None,
+            call.decision,
+            services.registry.digest,
+        ) as context:
+            context = replace(context, operation_services=services)
+            return await inner_call_of(context, call.op.id, call.arguments)
+    except (OperationRefused, EngineRefusal, FleetRefusal) as refused:
+        return _typed_refusal(refused)
+    except Exception:
+        _logger.warning("the inner call of %s is unknown", call.op.id, exc_info=True)
+        return OpError("UNAVAILABLE", {"reason": "the inner call is not known"})
+
+
+async def _with_inner(call: _Call) -> _Call | OpError:
+    """Check the inner call of a gated operation before its plan is issued or used up.
+
+    An inner call that would be refused refuses here, so no approval is used up for
+    nothing (ARBORA-OPS-R918.20).
+    """
+    if not call.plans_itself:
+        return call
+    found = await _declared_inner(call)
+    if found is None or isinstance(found, OpError):
+        return found or call
+    checked = await _prepared(
+        found.op_id,
+        claim_values(found.arguments),
+        call.caller,
+        Surface.HTTP,
+        call.services,
+        NestedCall(),
+        plan_ref=None,
+        idempotency_key=nested_key(call.plan_ref or "plan", found.op_id, None),
+        resolved_from_intent=False,
+    )
+    if isinstance(checked, _Call) and found.covered:
+        inner = InnerPlan.of(checked.op, checked.action_class, checked.arguments)
+        call = replace(call, inner=inner)
+        checked = replace(checked, covered_by=ApprovedInner("", None, "", inner))
+    refused = checked if isinstance(checked, OpError) else await _own_gate(checked)
+    if refused is None:
+        return call
+    return OpError(refused.code, {**refused.details, "inner_op": found.op_id})
+
+
+async def _own_gate(call: _Call) -> OpError | None:
+    """Why the inner call would not run now; it never gets a plan of its own here."""
+    if call.plans_itself:
+        reason = "the inner call needs an approval of its own"
+        return OpError("CONFIRMATION_REQUIRED", {"reason": reason})
+    refused = await _confirmation_gate(call)
+    return refused if isinstance(refused, OpError) else None
+
+
+@names_the_fix
+@_observed
+async def invoke(
+    op_id: str,
+    params: Mapping[str, Any],
+    caller: RequestCaller | None,
+    surface: Surface,
+    *,
+    services: InvokeServices,
+    plan_ref: str | None = None,
+    idempotency_key: str | None = None,
+    resolved_from_intent: bool = False,
+    hooks_enabled: bool = True,
+    require_plan: bool = False,
+    nested: NestedCall | None = None,
+) -> OpResult | OpError:
+    """One fail-closed validation, authorization, effect and outcome boundary."""
+    prepared = await _prepared(
+        op_id,
+        params,
+        caller,
+        surface,
+        services,
+        nested,
+        plan_ref=plan_ref,
+        idempotency_key=idempotency_key,
+        resolved_from_intent=resolved_from_intent,
+        hooks_enabled=hooks_enabled,
+        require_plan=require_plan,
+    )
+    if isinstance(prepared, OpError):
+        return prepared
+    if idempotency_key is None and plan_ref is None:
+        key = _derived_fleet_key(prepared.op, prepared.arguments, prepared.caller)
+        prepared = replace(prepared, idempotency_key=key)
+    call = await _with_inner(prepared)
+    if isinstance(call, OpError):
+        return call
     early = await _confirmation_gate(call)
     if early is not None:
         return early

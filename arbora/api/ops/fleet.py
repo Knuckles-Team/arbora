@@ -642,12 +642,21 @@ def _plan_confirmed(context: Any, op: OpSpec) -> bool:
     only after it validated and consumed that plan; an expired or mismatched
     ``plan_ref`` never reaches dispatch.
     """
-    key = getattr(context, "idempotency_key", None)
-    return (
-        op.effect == Effect.DESTRUCTIVE
-        and isinstance(key, str)
-        and key.startswith("plan:")
+    return op.effect == Effect.DESTRUCTIVE and _plan_key(context, op)[0].startswith(
+        "plan:"
     )
+
+
+def _plan_key(context: Any, op: OpSpec) -> tuple[str, str]:
+    """The key and the operation of the plan this call runs under; the key may be another.
+
+    The one inner call that an outer plan covers runs under that plan
+    (ARBORA-OPS-R918.20).
+    """
+    covering = getattr(context, "covered_by", None)
+    if covering is not None:
+        return f"plan:{covering.plan_ref}", covering.binding.op_id
+    return str(getattr(context, "idempotency_key", None) or ""), op.id
 
 
 def _plan_confirmation(context: Any, params: Mapping[str, Any], op: OpSpec) -> Any:
@@ -740,8 +749,8 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
     """
     from arbora.api.ops.approval_host import approvals_of, refused
 
-    key = getattr(context, "idempotency_key", None)
-    if not (key or "").startswith("plan:"):
+    key, op_id = _plan_key(context, op)
+    if not key.startswith("plan:"):
         return ""
     try:
         return await checked_approval_ref(
@@ -749,7 +758,7 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
             lambda: approvals_of(context),
             tenant=context.caller.tenant,
             idempotency_key=key,
-            op_id=op.id,
+            op_id=op_id,
         )
     except ApprovalRefusal as refusal:
         raise refused(refusal) from refusal

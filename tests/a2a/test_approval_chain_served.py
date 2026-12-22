@@ -74,11 +74,9 @@ class AsyncLeases:
         from arbora.security.session import use_session
 
         async def call(**fields: Any) -> Any:
-            def run() -> Any:
-                with use_session(_session()):
-                    return getattr(self._engine.control_leases, name)(**fields)
-
-            return await asyncio.to_thread(run)
+            graph = self._engine.graph_compute.for_graph("__control__")
+            with use_session(_session()):
+                return await getattr(graph.async_client.control_leases, name)(**fields)
 
         return call
 

@@ -548,14 +548,16 @@ _ALIAS: Mapping[str, Alias] = MappingProxyType(
 )
 
 
+def alias_call(op_id: str, params: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The operation that carries out ``op_id``, and its params."""
+    alias = _ALIAS[op_id]
+    return alias.target(params), alias.arguments(params)
+
+
 async def handle_alias(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    alias = _ALIAS[op.id]
-    value = await invoke_registered(
-        context, alias.target(params), alias.arguments(params)
-    )
-    return {"value": value}
+    return {"value": await invoke_registered(context, *alias_call(op.id, params))}
 
 
 # --- commands: an operation id is the only command --------------------------
@@ -664,6 +666,15 @@ async def _submit_run(context: Any, params: Mapping[str, Any]) -> str:
     return run_id
 
 
+def workflow_call(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The connector call that carries out ``op_id``."""
+    return {
+        "server": WORKFLOW_SERVER,
+        "tool": _WORKFLOW_TOOL[op_id],
+        "arguments": {k: v for k, v in params.items() if v is not None},
+    }
+
+
 async def handle_workflow(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -673,15 +684,7 @@ async def handle_workflow(
         if starter is not None:
             starter.start(run_id, context.caller.session)
         return {"value": {"run_id": run_id}}
-    reply = await invoke_registered(
-        context,
-        "fleet.call",
-        {
-            "server": WORKFLOW_SERVER,
-            "tool": _WORKFLOW_TOOL[op.id],
-            "arguments": {k: v for k, v in params.items() if v is not None},
-        },
-    )
+    reply = await invoke_registered(context, "fleet.call", workflow_call(op.id, params))
     value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
     if isinstance(value, Mapping) and set(value) == {"error"}:
         # The fleet has no such server or tool: refuse, never fabricate an answer.

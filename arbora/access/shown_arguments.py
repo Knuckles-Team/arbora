@@ -21,7 +21,8 @@ from scion_sdk.mcp.secret_arguments import (
 )
 from scion_sdk.privacy import sanitize_tool_response
 
-from arbora.access.shown_names import SHOWN_NAMES
+from arbora.access.shown_configuration import readable_parts
+from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
 
 __all__ = [
     "declared_secret_arguments",
@@ -112,12 +113,42 @@ def _own_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     """What an approver may read of one of arbora's own operations."""
     names = SHOWN_NAMES.get(op_id, frozenset())
     given = {name: params[name] for name in names if name in params}
-    return dict(_leaves(shown_arguments(given))) if given else {}
+    plain = dict(_leaves(shown_arguments(given))) if given else {}
+    return plain | _configured_values(op_id, params)
+
+
+def _configured_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    rows: dict[str, Any] = {}
+    for name, parts in SHOWN_INSIDE.get(op_id, {}).items():
+        rows |= _configuration(name, params.get(name), parts)
+    return rows
+
+
+def _configuration(name: str, value: Any, parts: Collection[str]) -> dict[str, Any]:
+    """The rows of one argument that holds free configuration."""
+    read = readable_parts(value, parts)
+    if read is None:
+        return {}
+    shown, hidden = read
+    rows = dict(_leaves({name: shown})) if shown else {}
+    return rows | {
+        path: NOT_SHOWN for path, _ in (_leaves({name: hidden}) if hidden else ())
+    }
 
 
 def _root(path: str) -> str:
     """The argument a shown path belongs to."""
     return re.split(r"[.\[]", path, maxsplit=1)[0]
+
+
+def _place(row: tuple[str, Any]) -> tuple[bool, bool, bool, str]:
+    """Where a row stands; the order of the arguments in the request does not count.
+
+    The text is bounded, so a value that can be read comes before a list and before a
+    hidden one: no number of further arguments can push it out.
+    """
+    name, value = row
+    return name not in ("server", "tool"), value == NOT_SHOWN, "[" in name, name
 
 
 def shown_plan_arguments(
@@ -126,8 +157,8 @@ def shown_plan_arguments(
     """The arguments of one plan as text: each name, and the value where it may be shown.
 
     A connector call shows its server and tool, and its other values when the tool's
-    declaration was read. An operation of arbora shows the values of the closed list
-    ``SHOWN_NAMES``; of everything else the approver reads the name and that it is hidden.
+    declaration was read. An operation of arbora shows the values of the closed lists
+    ``SHOWN_NAMES`` and ``SHOWN_INSIDE``; of everything else the approver reads the name and that it is hidden.
     """
     called = op_id == _FLEET_CALL
     plain = _call_values(params, secret_paths) if called else _own_values(op_id, params)
@@ -135,8 +166,7 @@ def shown_plan_arguments(
     shown = {_root(name) for name in plain}
     hidden = {k: v for k, v in params.items() if k not in shown}
     rows += [(name, NOT_SHOWN) for name, _ in (_leaves(hidden) if hidden else ())]
-    # By name: the text is part of the plan, and the order of the arguments is not.
-    rows.sort(key=lambda row: (row[0] not in ("server", "tool"), row[0]))
+    rows.sort(key=_place)
     listed = dict(rows[:_MAX_SHOWN])
     if len(rows) > _MAX_SHOWN:
         listed["..."] = f"{len(rows) - _MAX_SHOWN} more"

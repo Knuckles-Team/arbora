@@ -3,7 +3,7 @@
 A closed list: an operation shows the arguments named here and nothing else, so a new
 argument stays hidden until somebody decides that an approver may read it. Even a shown
 value passes the mask for credentials first. Left out on purpose are free configuration
-and its values, e-mail addresses, signatures and proofs.
+beyond the parts in ``SHOWN_INSIDE``, e-mail addresses, signatures and proofs.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
-__all__ = ["SHOWN_NAMES"]
+__all__ = ["SHOWN_INSIDE", "SHOWN_NAMES"]
 
 
 def _names(text: str) -> frozenset[str]:
@@ -117,4 +117,16 @@ _DEFINED = {
 
 SHOWN_NAMES: Mapping[str, frozenset[str]] = MappingProxyType(
     {op_id: _names(text) for op_id, text in _DEFINED.items()}
+)
+
+#: Where a server is reached and what it starts.
+_SERVER = {"config": _names("url transport command args")}
+
+#: The parts an approver reads of an argument that holds free configuration.
+SHOWN_INSIDE: Mapping[str, Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "fleet.servers.register": _SERVER,
+        "fleet.servers.update": _SERVER,
+        "identity.providers.upsert": {"config_json": _names("issuer client_id")},
+    }
 )

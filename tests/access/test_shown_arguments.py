@@ -243,6 +243,78 @@ def test_a_value_outside_the_closed_list_is_named_as_hidden() -> None:
     assert _shown("unknown.op", name="x") == {"name": hidden}
 
 
+def test_an_approver_reads_where_a_server_is_and_what_it_starts() -> None:
+    config = {
+        "url": f"https://ann:{SECRET}@files.example:8443/mcp?key={SECRET}#x",
+        "transport": "streamable-http",
+        "command": f"files-server --token {SECRET}",
+        "args": ["--root", "/srv", "--api-key", SECRET, f"--password={SECRET}"],
+        "headers": {"X-One": SECRET},
+    }
+    for op_id in ("fleet.servers.register", "fleet.servers.update"):
+        shown = _shown(op_id, name="files", config=config)
+        assert SECRET not in json.dumps(shown)
+        assert shown["config.url"] == (
+            "https://files.example:8443/mcp [user part, query, fragment not shown]"
+        )
+        assert shown["config.transport"] == "streamable-http"
+        assert shown["config.command"].startswith("files-server --token [")
+        assert [shown[f"config.args[{i}]"] for i in (0, 1, 2)] == [
+            "--root",
+            "/srv",
+            "--api-key",
+        ]
+        assert shown["config.args[4]"].startswith("--password=[")
+        assert shown["config.headers.X-One"] == "[NOT_SHOWN]"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["no address", "https://a.example\\@b.example/", "https://a\n.example", "x", 7],
+)
+def test_an_address_that_can_be_read_in_two_ways_is_named_as_hidden(url: Any) -> None:
+    shown = _shown("fleet.servers.register", name="files", config={"url": url})
+    assert shown == {"name": "files", "config.url": "[NOT_SHOWN]"}
+
+
+def test_an_approver_reads_the_issuer_of_a_sign_in_provider() -> None:
+    config = {
+        "issuer": "https://id.example/realms/one",
+        "client_id": "arbora",
+        "client_secret": SECRET,
+        "claims": {"role": SECRET},
+    }
+    shown = _shown(
+        "identity.providers.upsert", provider_id="idp", config_json=json.dumps(config)
+    )
+    assert shown == {
+        "provider_id": "idp",
+        "config_json.issuer": "https://id.example/realms/one",
+        "config_json.client_id": "arbora",
+        "config_json.client_secret": "[NOT_SHOWN]",
+        "config_json.claims.role": "[NOT_SHOWN]",
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{", "[]", "{}", '{"issuer": "https://a.example", "issuer": "https://b.example"}'],
+)
+def test_a_configuration_that_cannot_be_read_is_named_as_hidden(text: str) -> None:
+    shown = _shown("identity.providers.upsert", provider_id="idp", config_json=text)
+    assert shown == {"provider_id": "idp", "config_json": "[NOT_SHOWN]"}
+
+
+def test_no_number_of_arguments_pushes_out_what_an_approver_reads() -> None:
+    config = {f"a{i}": "x" for i in range(200)} | {
+        "args": ["x"] * 200,
+        "url": "https://files.example/mcp",
+    }
+    shown = _shown("fleet.servers.register", name="files", config=config)
+    assert shown["config.url"] == "https://files.example/mcp"
+    assert shown["name"] == "files" and shown["..."] == "338 more"
+
+
 #: What each listed operation keeps from the approver, decided one by one.
 HIDDEN = {
     "apps.admit": "source_dialect tables credentials_scope mapping_approved "
@@ -250,7 +322,7 @@ HIDDEN = {
     "access.ownership.apply": "plan",
     "deploy.placement.apply": "step_arguments choices_digest config_digest artifact_digest",
     "deploy.promotions.apply": "step_arguments",
-    "fleet.servers.register": "config",
+    "fleet.servers.register": "config",  # but for ``SHOWN_INSIDE``
     "fleet.servers.update": "config",
     "identity.providers.upsert": "config_json secret_ref",
     "identity.users.create": "email",

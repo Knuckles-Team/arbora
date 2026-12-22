@@ -42,14 +42,14 @@ class OneShotHost(Protocol):
     the process that runs the command owns both, so this unit never imports the host.
     ``renewer`` hands back the drive that renews the process credential once (ARBORA-FLEET-R041.20.1);
     the host owns the composition the drive needs. ``action_policies`` are the command's own
-    policy gates, which file a held action in the same inbox the served host reads.
+    policy gates over that ``engine``; a held action waits in the inbox the served host reads.
     """
 
     def open(self) -> AbstractContextManager[tuple[Any, Any]]: ...
 
     def renewer(self, session: Any) -> Callable[[], Any]: ...
 
-    def action_policies(self, session: Any) -> ActionPolicies: ...
+    def action_policies(self, session: Any, engine: Any) -> ActionPolicies: ...
 
 
 class ProductionOperationError(RuntimeError):
@@ -460,7 +460,7 @@ async def _provision_semantic_content(
             session=session,
             served_url=served_url,
             # This one-shot process owns its own policy gates.
-            action_policies=host.action_policies(session),
+            action_policies=host.action_policies(session, engine),
             pack_import_authority=pack_import_authority,
         )
     return {"operation": "provision-semantic-content", "ok": True, **report}
@@ -528,7 +528,7 @@ async def _onboard_fleet(
                 # This one-shot process owns its own projection.
                 virtual_catalog=VirtualCatalog(),
                 declarations=Declarations(),
-                action_policies=host.action_policies(session),
+                action_policies=host.action_policies(session, engine),
                 allow_mass_withdrawal=allow_mass_withdrawal,
                 release_recorder=ReleaseRecorder(),
                 # The checks of the running arbora (ARBORA-FLEET-R002.10).

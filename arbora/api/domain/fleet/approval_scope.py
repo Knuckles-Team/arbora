@@ -35,6 +35,30 @@ def scope_or_plain(scope: ApprovalScope | None, approval_ref: str) -> ApprovalSc
     return scope or plain_scope(approval_ref)
 
 
+def _approved_plan(
+    context: Any, params: Mapping[str, Any], op: Any, approval_ref: str
+) -> ApprovedPlan:
+    """The plan of this call, or the outer plan that covers it (ARBORA-OPS-R918.20)."""
+    covering = getattr(context, "covered_by", None)
+    if covering is not None:
+        named = (covering.plan_ref, covering.binding, covering.action_class)
+    else:
+        named = (
+            str(context.idempotency_key).removeprefix(_PLAN_KEY),
+            bind_plan(op, params, context.caller, context.registry_digest),
+            action_class(op.id, params),
+        )
+    plan_ref, binding, judged = named
+    return ApprovedPlan(
+        plan_ref=plan_ref,
+        approval_id=approval_ref,
+        tenant=context.caller.tenant,
+        caller=context.caller.principal,
+        binding=binding,
+        action_class=judged,
+    )
+
+
 def approval_scope(
     context: Any, params: Mapping[str, Any], op: Any, approval_ref: str
 ) -> ApprovalScope:
@@ -47,14 +71,7 @@ def approval_scope(
         return plain_scope(approval_ref)
     from arbora.api.invoke.pipeline import DISPATCH_TIMEOUT_SECONDS
 
-    plan = ApprovedPlan(
-        plan_ref=str(context.idempotency_key).removeprefix(_PLAN_KEY),
-        approval_id=approval_ref,
-        tenant=context.caller.tenant,
-        caller=context.caller.principal,
-        binding=bind_plan(op, params, context.caller, context.registry_digest),
-        action_class=action_class(op.id, params),
-    )
+    plan = _approved_plan(context, params, op, approval_ref)
 
     def opened(arguments: Mapping[str, Any]) -> AbstractAsyncContextManager[str]:
         return proofs.opened(

@@ -28,6 +28,12 @@ from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.inner_calls import (
+    InnerPlan,
+    inner_effect_of,
+    inner_text,
+    shown_calls,
+)
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
 from arbora.security.operation_result import OpError
@@ -149,6 +155,8 @@ class PlanBinding:
     principal_kind: str = UNKNOWN
     #: The arguments as text for the person who approves, secret values masked.
     arguments: str = ""
+    #: The inner call that this plan covers, or empty (ARBORA-OPS-R918.20).
+    inner: str = ""
 
     def as_grant(self) -> dict[str, str]:
         return asdict(self)
@@ -194,8 +202,22 @@ def _proposer_kind(caller: RequestCaller) -> str:
     return kind if principal == caller.principal else UNKNOWN
 
 
+def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
+    """What the approver reads: the arguments, and first the call that they lead to."""
+    text = shown_plan_arguments(op.id, params, op.secret_arguments)
+    calls = shown_calls(inner)
+    if not calls:
+        return text
+    rest = {k: v for k, v in json.loads(text).items() if k not in calls}
+    return json.dumps({**calls, **rest}, ensure_ascii=False)
+
+
 def bind_plan(
-    op: Any, params: Mapping[str, Any], caller: RequestCaller, registry_digest: str
+    op: Any,
+    params: Mapping[str, Any],
+    caller: RequestCaller,
+    registry_digest: str,
+    inner: InnerPlan | None = None,
 ) -> PlanBinding:
     return PlanBinding(
         op.id,
@@ -207,7 +229,8 @@ def bind_plan(
         op.effect.value,
         op.confirm.value,
         _proposer_kind(caller),
-        shown_plan_arguments(op.id, params, op.secret_arguments),
+        _shown(op, params, inner),
+        inner_text(inner),
     )
 
 
@@ -670,7 +693,8 @@ def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
 
 def _needs_approval(binding: PlanBinding) -> bool:
     """A plan that causes irreversible loss or moves money is never ungated."""
-    return binding.effect in {"destructive", "admin"} or (
+    effects = {binding.effect, inner_effect_of(binding.inner)}
+    return not effects.isdisjoint({"destructive", "admin"}) or (
         binding.op_id in MONEY_OPERATIONS
     )
 

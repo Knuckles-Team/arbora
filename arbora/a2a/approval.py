@@ -21,8 +21,11 @@ from arbora.api.invoke.steps import VerifiedCaller, authenticate
 
 
 def _bounded(name: str, value: str) -> bool:
-    """Whether one plan binding is usable; ``arguments`` is a text with its own bound."""
-    return name == "arguments" or (bool(value.strip()) and len(value) <= 512)
+    """Whether one plan binding is usable.
+
+    ``arguments`` and ``inner`` are texts that the plan bounds and that may be empty.
+    """
+    return name in {"arguments", "inner"} or (bool(value.strip()) and len(value) <= 512)
 
 
 class PendingCallBinding(BaseModel):
