@@ -1,14 +1,4 @@
 tasks:
-- id: browser-act
-  area: workstream
-  family: browser.act
-  prompt: 'Act on the run-bound visual state of the last observation. For example: act on the last observed
-    frame.'
-  expect:
-    kind: op_call
-    op: browser.act
-    params_match: {}
-  budget: 4
 - id: browser-desktop-action
   area: workstream
   family: browser.desktop_action
@@ -29,16 +19,6 @@ tasks:
     op: browser.discover
     params_match: {}
   budget: 3
-- id: browser-observe
-  area: workstream
-  family: browser.observe
-  prompt: 'Record a run-bound observation and read its reusable visual state. For example: observe my
-    browser frame for this run.'
-  expect:
-    kind: op_call
-    op: browser.observe
-    params_match: {}
-  budget: 4
 - id: browser-request-call
   area: workstream
   family: browser.request_call

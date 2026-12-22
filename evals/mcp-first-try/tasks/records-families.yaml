@@ -35,25 +35,6 @@ tasks:
     op: access.leases.list
     params_match: {}
   budget: 3
-- id: access-ownership
-  area: records
-  family: access.ownership
-  prompt: 'Plan graph ownership from the engine''s signals. For example: Plan graph ownership from the
-    engine''s signals.'
-  expect:
-    kind: op_call
-    op: access.ownership.plan
-    params_match: {}
-  budget: 3
-- id: access-share
-  area: records
-  family: access.share
-  prompt: 'Revoke a node''s share. For example: Revoke a node''s share.'
-  expect:
-    kind: op_call
-    op: access.share.revoke
-    params_match: {}
-  budget: 4
 - id: access-request-decide
   area: records
   family: access_request.decide

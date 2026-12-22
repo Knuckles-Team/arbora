@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,10 @@ def stack() -> Iterator[dict[str, Any]]:
     def note(setup: dict[str, Any]) -> None:
         config.append(setup["config_dir"] / "config.json")
 
-    with _booted_stack(extra_token_roles=ADMIN, before_serve=note) as booted:
+    key = {"ARBORA_PLAN_SEAL_KEY_HEX": secrets.token_hex(32)}
+    with _booted_stack(
+        extra_env=key, extra_token_roles=ADMIN, before_serve=note
+    ) as booted:
         booted["config_file"] = config[0]
         yield booted
 

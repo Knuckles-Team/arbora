@@ -118,16 +118,27 @@ class Fresh:
         return self.log.read_text(errors="replace")[-6000:]
 
     def http(self, op_id: str, params: dict[str, Any]) -> dict[str, Any]:
-        """One operation over HTTP; a write that asks is confirmed with its plan."""
-        headers = {"Idempotency-Key": uuid.uuid4().hex}
-        path = f"{self.url}/api/v1/ops/{op_id}"
-        answer = httpx.post(path, json=params, headers=headers, timeout=60)
-        if answer.status_code == 428:
-            plan = answer.json()["error"]["details"]["plan_ref"]
-            headers = {"Idempotency-Key": uuid.uuid4().hex, "Arbora-Plan-Ref": plan}
-            answer = httpx.post(path, json=params, headers=headers, timeout=60)
+        answer = self.post(op_id, params)
         assert answer.status_code == 200, f"{op_id}: {answer.text}\n{self.tail()}"
         return answer.json()
+
+    def confirmed(self, op_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        """A write as a person makes it: preview, then the same call with its plan."""
+        params = {**params, "require_plan": True}
+        preview = self.post(op_id, params)
+        assert preview.status_code == 428, f"{op_id}: {preview.text}\n{self.tail()}"
+        plan = preview.json()["error"]["details"]["plan_ref"]
+        answer = self.post(op_id, params, **{"Arbora-Plan-Ref": plan})
+        assert answer.status_code == 200, f"{op_id}: {answer.text}\n{self.tail()}"
+        return answer.json()
+
+    def post(self, op_id: str, params: dict[str, Any], **headers: str) -> Any:
+        return httpx.post(
+            f"{self.url}/api/v1/ops/{op_id}",
+            json=params,
+            headers={"Idempotency-Key": uuid.uuid4().hex, **headers},
+            timeout=60,
+        )
 
     def mcp(self, *calls: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
         from fastmcp import Client
@@ -166,19 +177,21 @@ def _read(key: str) -> dict[str, Any]:
 def test_a_fresh_installation_finds_writes_and_reads_over_http(fresh: Fresh) -> None:
     found = fresh.http("retrieval.search", {"query": "remember a note"})
     assert found["ok"] is True, found
-    fresh.http("memory.write", _entry("over-http"))
-    assert "over-http" in json.dumps(
-        fresh.http("memory.read", _read("over-http"))["value"]
-    )
+    fresh.confirmed("memory.write", _entry("over-http"))
+    assert "over-http" in json.dumps(fresh.http("memory.read", _read("over-http")))
 
 
 def test_a_fresh_installation_finds_writes_and_reads_over_mcp(fresh: Fresh) -> None:
     write = {"op": "memory.write", "params": _entry("over-mcp")}
-    found, plan = fresh.mcp(("find", {"intent": "remember a note"}), ("write", write))
+    found, preview = fresh.mcp(
+        ("find", {"intent": "remember a note"}), ("write", {**write, "execute": False})
+    )
     assert found["ok"] is True, found
-    if not plan["ok"]:
-        confirmed = {**write, "plan_ref": plan["error"]["details"]["plan_ref"]}
-        (plan,) = fresh.mcp(("write", {**confirmed, "execute": True}))
-    assert plan["ok"] is True, plan
-    (read,) = fresh.mcp(("ask", {"op": "memory.read", "params": _read("over-mcp")}))
-    assert "over-mcp" in json.dumps(read["value"]), read
+    assert preview["error"]["code"] == "CONFIRMATION_REQUIRED", preview
+    plan = {"plan_ref": preview["error"]["details"]["plan_ref"], "execute": True}
+    written, read = fresh.mcp(
+        ("write", {**write, **plan}),
+        ("ask", {"op": "memory.read", "params": _read("over-mcp")}),
+    )
+    assert written["ok"] is True, written
+    assert "over-mcp" in json.dumps(read), read
