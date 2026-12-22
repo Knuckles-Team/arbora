@@ -74,13 +74,18 @@ def test_an_index_off_loopback_refuses_before_a_process_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: str
 ) -> None:
     started: list[object] = []
+
+    def launch(*call: object) -> int:
+        started.append(call)
+        return 1
+
     monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
     with pytest.raises(SandboxPrincipalRefusal, match="SANDBOX_NOT_LOOPBACK"):
         sandbox.up(
             _arguments(tmp_path / "sandbox", index),
             CompositionEngine(),
             hold=False,
-            launcher=lambda *call: started.append(call) or 1,
+            launcher=launch,
             probes=healthy_probes(),
         )
     assert started == [] and not (tmp_path / "sandbox").exists()
