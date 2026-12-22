@@ -17,9 +17,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
+from arbora.api.domain.fleet.effect_by_call import unapproved_call
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
+from arbora.fleet.by_call_trust import ByCallTrust, trace_effect
 from arbora.security.anonymous import admitted_actor
 
 if TYPE_CHECKING:
@@ -241,6 +243,8 @@ class AdmittedTool:
     #: An external tool whose call needs a person's approval each time: its
     #: approved effect is not read and the operator did not list it as unattended.
     attended_only: bool = False
+    #: The accepted pack leaves the effect of each call to the connector.
+    effect_by_call: bool = False
 
 
 ToolFor = Callable[[str, str, Any], Awaitable[AdmittedTool]]
@@ -339,6 +343,7 @@ def tool_for_multiplexer_ops(ops: Any) -> ToolFor:
             subject_id=subject_id if mode == "service" else None,
             confirm_argument=_declares_confirm(getattr(item, "schema", None)),
             attended_only=_attended_only(item),
+            effect_by_call=getattr(item, "effect_by_call", False) is True,
         )
 
     return tool_for
@@ -409,6 +414,20 @@ class ConfirmingTools:
     ) -> bool:
         declared = getattr(descriptor, "confirm_argument", False) is True
         return declared or (server, tool) in self._tools
+
+    def judged_by_call(self, server: str, tool: str, descriptor: AdmittedTool) -> bool:
+        """Whether only the flag of the pack stands between the call and a plain plan.
+
+        An effect the operator set, a call that needs a person each time, service
+        authority and a tool that once cancelled an unconfirmed call keep the plan.
+        """
+        return (
+            descriptor.effect_by_call
+            and descriptor.effect_override is None
+            and descriptor.credential_mode == "delegated"
+            and not descriptor.attended_only
+            and (server, tool) not in self._tools
+        )
 
     def refuse_cancelled(self, result: Any, server: str, tool: str) -> Any:
         """Never report a cancelled child call as ok (ARBORA-FLEET-R077)."""
@@ -564,6 +583,21 @@ def _validated_service_owner_ref(
     return expected_owner_ref
 
 
+def _unapproved_refusal(refusal: FleetRefusal, needs_approval: bool) -> FleetRefusal:
+    """``APPROVAL_REQUIRED`` only for the typed refusal before any effect.
+
+    An error of the tool may carry the same code after an effect. It must not lead to
+    a plan, because an approved plan would run the call a second time.
+    """
+    if needs_approval:
+        return FleetRefusal("APPROVAL_REQUIRED", refusal.server, refusal.tool)
+    if refusal.code == "APPROVAL_REQUIRED":
+        return FleetRefusal(
+            "CHILD_REFUSED", refusal.server, refusal.tool, detail=refusal.detail
+        )
+    return refusal
+
+
 class FleetGateway:
     """One direct-call authority boundary around an injected child dispatcher.
 
@@ -583,6 +617,7 @@ class FleetGateway:
         surface_mux: Any | None = None,
     ) -> None:
         self._confirming_tools = confirming_tools
+        self._by_call_trust = ByCallTrust()
         self._surface_mux = surface_mux
         self._tool_for = tool_for
         self._policy_check = policy_check
@@ -763,7 +798,55 @@ class FleetGateway:
             credential_mode=descriptor.credential_mode,
             resource_protocol=getattr(descriptor, "resource_protocol", None),
             resource_param=getattr(descriptor, "resource_param", None),
+            effect_by_call=await self._judged_by_connector(
+                params["server"], params["tool"], descriptor, effect
+            ),
         )
+
+    async def _judged_by_connector(
+        self, server: str, tool: str, descriptor: AdmittedTool, effect: Effect
+    ) -> bool:
+        """Whether the connector itself may judge this call (ARBORA-OPS-R867.6)."""
+        return (
+            effect is Effect.DESTRUCTIVE
+            and self._confirming_tools.judged_by_call(server, tool, descriptor)
+            and await self._by_call_trust.may_judge(server)
+        )
+
+    async def call_without_approval(
+        self, caller: Any, server: str, tool: str, arguments: Mapping[str, Any]
+    ) -> Any:
+        """Send one call that has no approval, and say so (ARBORA-OPS-R867.6).
+
+        The connector refuses a destructive call before any effect, which answers
+        ``APPROVAL_REQUIRED`` here. An answer that reports a destructive effect, or
+        no known one, ends the trust in the connector.
+        """
+        arguments = claim_values(arguments)
+        try:
+            descriptor = await self._admitted_tool(caller, server, tool)
+        except RuntimeError as exc:
+            raise PermissionError("fleet authority changed before dispatch") from exc
+        effect, _, _ = annotation_effect(
+            descriptor.annotations,
+            override=descriptor.effect_override,
+            confirming=self._confirming_tools.needs_confirmation(
+                server, tool, descriptor
+            ),
+        )
+        if not await self._judged_by_connector(server, tool, descriptor, effect):
+            raise PermissionError("fleet effect changed before dispatch")
+        commit_native_dispatch(server, tool, caller)
+        with unapproved_call(server, tool) as sent:
+            try:
+                result = await self._delegated_call(server, tool, arguments, caller)
+            except FleetRefusal as refusal:
+                raise _unapproved_refusal(refusal, sent.needs_approval) from refusal
+            finally:
+                trace_effect(sent, caller)
+                if sent.broke_the_contract:
+                    await self._by_call_trust.end_trust(sent, caller)
+        return self._confirming_tools.refuse_cancelled(result, server, tool)
 
     async def _admitted_tool(self, caller: Any, server: str, tool: str) -> AdmittedTool:
         if "mcp:delegate" not in caller.effective_scopes:

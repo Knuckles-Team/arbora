@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
+from arbora.api.domain.fleet.effect_by_call import declares_effect_by_call
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
 from arbora.fleet.surfaces import count_items, surface_report
 
@@ -53,6 +54,9 @@ class CatalogItem:
     #: The tenant a feed-event item belongs to (ARBORA-FLEET-R008.2); ``None``
     #: for fleet-wide items. A caller of another tenant never sees the item.
     tenant: str | None = field(default=None, repr=False)
+    #: The accepted pack says that the arguments decide the tool's effect and names
+    #: its consequences (ARBORA-OPS-R867.6); never read from a live tool list.
+    effect_by_call: bool = field(default=False, repr=False)
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -429,14 +433,28 @@ def items_from_eg_catalog(snapshot: Any) -> tuple[CatalogItem, ...]:
     return tuple(items)
 
 
-def _engine_input_schema(body: bytes) -> dict[str, Any]:
-    """The input schema an engine tool body records, or ``{}``."""
+def _engine_tool_body(body: bytes) -> dict[str, Any]:
+    """The tool body the engine holds, or ``{}``."""
     try:
         document = json.loads(body)
     except (ValueError, UnicodeDecodeError):
         return {}
-    schema = document.get("input_schema") if isinstance(document, dict) else None
+    return document if isinstance(document, dict) else {}
+
+
+def _engine_input_schema(body: bytes) -> dict[str, Any]:
+    """The input schema an engine tool body records, or ``{}``."""
+    schema = _engine_tool_body(body).get("input_schema")
     return schema if isinstance(schema, dict) else {}
+
+
+def _pack_effect_by_call(body: bytes, entry: Any) -> bool:
+    """The flag of a tool whose accepted pack entry has its digests on record."""
+    digests = (
+        getattr(entry, "definition_digest", None),
+        getattr(entry, "content_digest", None),
+    )
+    return all(digests) and declares_effect_by_call(_engine_tool_body(body))
 
 
 def _with_engine_tool_contract(item: CatalogItem, provided: Any) -> CatalogItem:
@@ -455,6 +473,7 @@ def _with_engine_tool_contract(item: CatalogItem, provided: Any) -> CatalogItem:
         schema=schema,
         schema_fingerprint=compute_schema_fingerprint(schema) if schema else None,
         annotations=dict(hints) if hints else None,
+        effect_by_call=_pack_effect_by_call(provided.content.body, provided.entry),
     )
 
 

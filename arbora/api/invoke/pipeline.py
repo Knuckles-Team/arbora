@@ -1289,9 +1289,52 @@ async def invoke(
     if isinstance(admitted, OpError):
         return admitted
     call = replace(call, admission_evidence=admitted)
+    answered = await _ask_connector(call)
+    if answered is not None:
+        return answered
     early = await _confirmation_gate(call)
-    if early is not None:
-        return early
+    return early if early is not None else await _run(call)
+
+
+def _unapproved(call: _Call) -> _Call | None:
+    """The same call as a plain write, when its connector may judge it.
+
+    A caller that asks for a plan, brings one or named only an intent gets the plan.
+    """
+    decision = call.decision
+    if (
+        decision is None
+        or not decision.effect_by_call
+        or call.plan_ref is not None
+        or call.require_plan
+        or call.resolved_from_intent
+    ):
+        return None
+    write = call.op.model_copy(update={"effect": Effect.WRITE, "confirm": Confirm.NONE})
+    return replace(
+        call,
+        op=write,
+        idempotency_key=call.idempotency_key
+        or _derived_fleet_key(write, call.arguments, call.caller),
+        admission_evidence={**call.admission_evidence, "approval": "absent"},
+    )
+
+
+async def _ask_connector(call: _Call) -> OpResult | OpError | None:
+    """Let the connector judge the call; ``None`` when it needs a plan (ARBORA-OPS-R867.6).
+
+    The call passes every gate of a write. A gate that holds it, and the
+    connector's own demand for an approval, lead to the ordinary plan.
+    """
+    asked = _unapproved(call)
+    if asked is None or await _confirmation_gate(asked) is not None:
+        return None
+    result = await _run(asked)
+    return None if result.code == "APPROVAL_REQUIRED" else result
+
+
+async def _run(call: _Call) -> OpResult | OpError:
+    """Bind, reserve, dispatch and record a call that passed its gates."""
     bound = await _bind_caller(call)
     if isinstance(bound, OpError):
         return bound

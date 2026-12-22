@@ -87,6 +87,7 @@ class EgAuditAdapter:
         "hooks",
         "action_class",
         "standing_authorization",
+        "approval",
     )
 
     #: The engine bound on one evidence entry: 16 keys, values of at most 256 bytes.

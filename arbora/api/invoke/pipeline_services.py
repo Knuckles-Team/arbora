@@ -60,6 +60,8 @@ class FleetCallDecision:
     #: The tool's resource declaration (``SCION-CONNECTOR-CONTROL-R911``), when it has one.
     resource_protocol: str | None = None
     resource_param: str | None = None
+    #: The connector judges the effect of each call (ARBORA-OPS-R867.6).
+    effect_by_call: bool = False
 
 
 FleetEffect = Callable[

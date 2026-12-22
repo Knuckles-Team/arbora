@@ -406,6 +406,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T826 ARBORA-OPS-R867.2 Every write can be previewed, confirmed and executed once, including the engine-replayed writes.
 - [ ] T827 [US1] ARBORA-OPS-R867.3 An automated caller holds a standing authorization for one operation, granted at provisioning. Bound to tests/api/test_standing_authorization.py. Size: S, 1 PR, 3 hours.
 - [ ] T9140 [US1] ARBORA-OPS-R867.4 A connector call is judged by the tool it calls: autonomy question, approval rule, plan and audit use its action class. Bound to tests/api/test_fleet_call_action_class.py. Size: M, 1 PR, 4 hours.
+- [ ] T9149 [US1] ARBORA-OPS-R867.6 A connector may judge one call of a tool whose arguments decide its effect. Bound to tests/api/test_effect_by_call.py and tests/fleet/test_effect_by_call.py. Size: M, 1 PR, 6 hours.
 - [ ] T825 ARBORA-OPS-R867.1 A refusal is never a bare UNAVAILABLE; it carries its typed reason and cause.
 - [ ] T339 ARBORA-OPS-R868 Carry the table-of-contents identity in space directory listings.
 - [ ] T340 ARBORA-OPS-R869 Gate generated-code materialization on a committed admission record.

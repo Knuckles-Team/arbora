@@ -53,6 +53,10 @@ __all__ = [
 REGISTRATION_LABEL = "FleetServerRegistration"
 EVENT_LABEL = "FleetServerRegistrationEvent"
 
+#: Why a hold starts without a report of the connector.
+HOLD_NEW_ENDPOINT = "endpoint changed"
+HOLD_NEW_SERVER = "registered again"
+
 Kind = Literal["connector", "external", "pending"]
 Desired = Literal["enabled", "disabled", "removed"]
 
@@ -151,6 +155,10 @@ class ServerRegistration(_Closed):
     #: Seed inputs that were not taken because they held a literal secret
     #: (``env:NAME`` or ``header:NAME``). Names only, never a value.
     refused: tuple[str, ...] = ()
+    #: Why no call of this connector is judged by the connector (ARBORA-OPS-R867.6):
+    #: the tool and the effect it reported without the approval it needed, a new
+    #: endpoint, or a new server under the name. A person releases it.
+    by_call_hold: str = Field(default="", max_length=512)
 
     @field_validator("name")
     @classmethod
@@ -203,6 +211,18 @@ class ServerRegistration(_Closed):
         )
 
 
+def _hold(current: ServerRegistration, kind: Kind, reason: str) -> str:
+    """The hold of a connector that changed; the first reason stays."""
+    return current.by_call_hold or (reason if kind == "connector" else "")
+
+
+def _after_new_endpoint(current: ServerRegistration) -> dict[str, Any]:
+    """What a changed endpoint, command, package or auth ends, by server class."""
+    if current.kind == "external":
+        return {"kind": "pending", "approved": {}, "effects": {}}
+    return {"by_call_hold": _hold(current, current.kind, HOLD_NEW_ENDPOINT)}
+
+
 def _check_endpoint(registration: ServerRegistration) -> None:
     if registration.transport == "stdio":
         if not registration.command or registration.url:
@@ -237,8 +257,16 @@ def _check_effects(registration: ServerRegistration) -> None:
         raise ValueError("effect is invalid")
 
 
+def _record_fields(registration: ServerRegistration) -> dict[str, Any]:
+    """The stored fields; the hold only while there is one."""
+    fields = registration.model_dump(mode="json")
+    if not registration.by_call_hold:
+        del fields["by_call_hold"]
+    return fields
+
+
 def registration_digest(registration: ServerRegistration) -> str:
-    return canonical_digest(registration.model_dump(mode="json"))
+    return canonical_digest(_record_fields(registration))
 
 
 def _node_id(name: str) -> str:
@@ -246,7 +274,7 @@ def _node_id(name: str) -> str:
 
 
 def _encode(registration: ServerRegistration) -> str:
-    return json.dumps(registration.model_dump(mode="json"), sort_keys=True)
+    return json.dumps(_record_fields(registration), sort_keys=True)
 
 
 def _decode(body: str) -> ServerRegistration:
@@ -359,14 +387,20 @@ class ServerRegistry:
         elif existing.desired != "removed":
             raise RegistryRefused("SERVER_EXISTS", fresh.name)
         else:
-            fresh = fresh.model_copy(update={"revision": existing.revision + 1})
+            # A name that is registered again can stand for another server.
+            fresh = fresh.model_copy(
+                update={
+                    "revision": existing.revision + 1,
+                    "by_call_hold": _hold(existing, fresh.kind, HOLD_NEW_SERVER),
+                }
+            )
             self._swap(existing, fresh, actor)
         return self._finish("register", fresh, actor)
 
     def update(
         self, name: str, changes: Mapping[str, Any], *, actor: str
     ) -> ServerRegistration:
-        """Change a registration; a change of endpoint or auth voids an external approval."""
+        """Change a registration; a new endpoint or auth voids the trust in the old one."""
         current = self._require(name)
         if "name" in changes or "kind" in changes or "revision" in changes:
             raise RegistryRefused("FIELD_NOT_UPDATABLE", "name, kind and revision")
@@ -376,12 +410,8 @@ class ServerRegistry:
             candidate = ServerRegistration.model_validate(merged)
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
-        if candidate.endpoint_fields() != current.endpoint_fields() and (
-            current.kind == "external"
-        ):
-            candidate = candidate.model_copy(
-                update={"kind": "pending", "approved": {}, "effects": {}}
-            )
+        if candidate.endpoint_fields() != current.endpoint_fields():
+            candidate = candidate.model_copy(update=_after_new_endpoint(current))
         nxt = candidate.model_copy(update={"revision": current.revision + 1})
         self._swap(current, nxt, actor)
         return self._finish("update", nxt, actor)
@@ -397,6 +427,26 @@ class ServerRegistry:
         action = {"enabled": "enable", "disabled": "disable", "removed": "remove"}[
             desired
         ]
+        return self._finish(action, nxt, actor)
+
+    def set_by_call_hold(
+        self, name: str, reason: str, *, actor: str
+    ) -> ServerRegistration:
+        """Hold a connector's judgement of its own calls, or release the hold with ``""``."""
+        current = self._require(name)
+        if bool(current.by_call_hold) == bool(reason):
+            # The first reason stays until a person releases the hold. Another
+            # process may have written it, so this process takes it over here.
+            self._view.put(current)
+            return current
+        nxt = current.model_copy(
+            update={
+                "by_call_hold": reason[:512],
+                "revision": current.revision + 1,
+            }
+        )
+        self._swap(current, nxt, actor)
+        action = "effect_hold" if reason else "effect_hold_released"
         return self._finish(action, nxt, actor)
 
     def admit_external(
@@ -464,6 +514,10 @@ class ServerRegistry:
 
     # -- internals -----------------------------------------------------
 
+    def recorded(self, name: str) -> ServerRegistration | None:
+        """The record the engine holds now, without a refresh of the view."""
+        return self._record(name)
+
     def _check_name(self, name: str) -> None:
         if name in RESERVED_SERVER_NAMES or name in self._reserved():
             raise RegistryRefused("SERVER_NAME_RESERVED", name)
@@ -512,8 +566,8 @@ class ServerRegistry:
     def _finish(
         self, action: str, registration: ServerRegistration, actor: str
     ) -> ServerRegistration:
-        self._event(action, registration, actor)
         self._view.put(registration)
+        self._event(action, registration, actor)
         return registration
 
     def _event(self, action: str, registration: ServerRegistration, actor: str) -> None:

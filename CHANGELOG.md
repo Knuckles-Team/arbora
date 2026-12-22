@@ -10,6 +10,13 @@
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
 
+### Added
+
+- A connector may judge a call of a tool whose arguments decide its effect (`effect_by_call`). Arbora sends such a call without asking first and says that no approval is present; the connector refuses a destructive call before any effect, and the ordinary plan follows.
+  - It applies only to an enabled connector whose accepted pack carries the flag and lists the consequences of the tool. External servers and every other tool ask first, as before.
+  - An answer that reports a destructive or an unknown effect without an approval puts a hold on the connector: its calls need a plan again until a person releases it with `fleet.server.release_hold` in the console. `fleet.servers` shows the hold.
+  - A caller that wants a preview of such a tool asks for a plan explicitly.
+
 ### Fixed
 
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
