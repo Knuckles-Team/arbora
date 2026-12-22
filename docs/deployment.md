@@ -188,6 +188,11 @@ On a fresh store, do these steps in order before the first serve:
 2. Run `arbora-production-ops provision-semantic-content --served-url <MCP URL>`.
 3. Run `arbora-production-ops onboard-fleet --served-url <MCP URL>`. A fleet
    connector's pack import needs an `ACTION_POLICY_PATH` rule that admits it.
+   The default cap is three connectors in an hour. For a rollout, put a second rule
+   before it with `"blast_radius": {"max_targets": 20, "window_s": 3600}` and an end,
+   for example `"until": "2027-01-15T18:00:00+00:00"`. After the end the default
+   cap decides again. A rule that lifts the cap without an end does not apply, so
+   correct such a rule before you upgrade.
 
 A fresh engine admits one principal only: the Arbora process principal. Each
 other caller needs its own engine identity registration before its requests

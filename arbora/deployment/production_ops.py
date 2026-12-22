@@ -501,6 +501,7 @@ async def _onboard_fleet(
         select_endpoints,
     )
     from arbora.fleet.declarations import Declarations
+    from arbora.fleet.host_composition import compose_definition_admission
     from arbora.fleet.onboarding import FleetOnboarding, onboard_fleet
     from arbora.fleet.onboarding_capture import (
         configured_fleet_endpoints,
@@ -524,6 +525,8 @@ async def _onboard_fleet(
                 action_policies=ActionPolicies(),
                 allow_mass_withdrawal=allow_mass_withdrawal,
                 release_recorder=ReleaseRecorder(),
+                # The checks of the running arbora (ARBORA-FLEET-R002.10).
+                definition_admission=compose_definition_admission(engine, session),
                 authority=_pass_authority(session, host),
             ),
             endpoints,

@@ -480,7 +480,28 @@ def _start_catalog_warmup(
 
         _refresh_process_authority(authority, session)
 
-    return start_catalog_warmup(slot, compose, after=onboard, reestablish=reestablish)
+    async def renew_receipt() -> None:
+        from arbora.epistemic import temporary_client_scope
+        from arbora.fleet.onboarding_service import configured_served_url
+        from arbora.mcp_server.receipt_renewal import renew_receipt_from_own_content
+
+        with use_actor(session.actor), use_session(session):
+            async with temporary_client_scope():
+                await renew_receipt_from_own_content(
+                    engine=engine,
+                    session=session,
+                    declarations=fleet_mux.fleet.declarations,
+                    action_policies=action_policies,
+                    served_url=configured_served_url(),
+                )
+
+    return start_catalog_warmup(
+        slot,
+        compose,
+        after=onboard,
+        reestablish=reestablish,
+        renew_receipt=renew_receipt,
+    )
 
 
 def _require_browser_identity_factory(

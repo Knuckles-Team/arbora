@@ -239,7 +239,9 @@ def _fixture_index_handler(
             found = re.fullmatch(r"/pypi/([^/]+)/([^/]+)/json", self.path)
             if found is not None:
                 distribution, version = found.groups()
-                if version != FIXTURE_WHEEL_VERSION or distribution not in digests:
+                if distribution not in digests or (
+                    f"-{version}-" not in wheels[distribution].name
+                ):
                     self.send_error(404)
                     return
                 body = json.dumps(
@@ -669,6 +671,12 @@ def _wait_for_model(process: subprocess.Popen[Any], port: int, log_path: Path) -
         what="the model fixture",
         logs=lambda: log_path.read_text(errors="replace")[-4000:],
     )
+
+
+def _kill(process: subprocess.Popen[Any]) -> None:
+    """End the process with SIGKILL: no shutdown code runs."""
+    process.kill()
+    process.wait(timeout=10)
 
 
 def _terminate(process: subprocess.Popen[Any]) -> None:
@@ -1204,9 +1212,9 @@ def _do_booted_stack(
                     logs=lambda: (root / "eg.log").read_text(errors="replace"),
                 )
 
-        def restart_arbora() -> None:
+        def restart_arbora(stop: Callable[[Any], None] = _terminate) -> None:
             """Stop and start the arbora process on the same engine and port."""
-            _terminate(processes[-1])
+            stop(processes[-1])
             processes[-1] = subprocess.Popen(
                 arbora_command,
                 env=gos_env,
@@ -1235,6 +1243,7 @@ def _do_booted_stack(
             "token_roles": token_roles,
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
+            "arbora_exit": lambda: processes[-1].poll(),
         }
         # A served surface refuses an access token whose lifetime exceeds the
         # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests
@@ -1880,32 +1889,18 @@ async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
         await client.close()
 
 
-@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
-def test_a_held_pack_import_queues_an_approval_lease(
+def _process_engine(
     stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A held connector-pack import waits for approval; it does not fail.
-
-    The installed engine refuses a generic ``ActionApproval`` node write
-    (native record authority), so the action policy must file the approval as
-    an ``action.approval`` control lease under the process identity, and the
-    approvals listing reads it back as pending.
-    """
+) -> tuple[Any, Any]:
+    """The verified session of the serving process and its client of the real engine."""
     from medulla import MedullaClient
 
-    from arbora.access.action_policy import (
-        DECISION_QUEUE,
-        ActionPolicy,
-        ActionRequest,
-    )
-    from arbora.access.approval_leases import pending_approvals
     from arbora.epistemic import ConnectClient, EpistemicClientPool
     from arbora.mcp_server.served_engine import ServedEngine
     from arbora.security.request_identity import (
         actor_from_bearer_token,
         mint_graph_session,
     )
-    from arbora.security.session import use_session
 
     monkeypatch.setenv("AUTH_JWT_JWKS_URI", str(stack["issuer_jwks_uri"]))
     monkeypatch.setenv("AUTH_JWT_ISSUER", str(ISSUER))
@@ -1925,6 +1920,29 @@ def test_a_held_pack_import_queues_an_approval_lease(
             auth_secret=stack["secret"],
         )
     )
+    return session, engine
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
+def test_a_held_pack_import_queues_an_approval_lease(
+    stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held connector-pack import waits for approval; it does not fail.
+
+    The installed engine refuses a generic ``ActionApproval`` node write
+    (native record authority), so the action policy must file the approval as
+    an ``action.approval`` control lease under the process identity, and the
+    approvals listing reads it back as pending.
+    """
+    from arbora.access.action_policy import (
+        DECISION_QUEUE,
+        ActionPolicy,
+        ActionRequest,
+    )
+    from arbora.access.approval_leases import pending_approvals
+    from arbora.security.session import use_session
+
+    session, engine = _process_engine(stack, monkeypatch)
     # Not in the shipped default's unattended list: the import is held.
     request = ActionRequest(
         kind="connector_pack_import",

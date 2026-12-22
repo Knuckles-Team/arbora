@@ -27,6 +27,7 @@ from arbora.api.domain.fleet.definitions import (
     DefinitionRefused,
     VersionedDefinition,
     canonical_digest,
+    needs_decision,
     parse_definition,
 )
 from arbora.api.domain.fleet.engine_admission import SkillUpgradeQuestion
@@ -67,8 +68,8 @@ def _declared_version(
 
     A tool or prompt stamps ``Version: x.y.z`` on its description
     (``SCION-CONNECTOR-CONTROL-R014.3``); a skill declares ``version`` in its front
-    matter. Nothing is invented: a definition that declares none has no version and
-    admission refuses it (``ARBORA-FLEET-R002.3``).
+    matter. Nothing is invented: a definition that declares none has no version of
+    its own (``ARBORA-FLEET-R002.3``).
     """
     if kind == "skill":
         front = _front_matter(body)
@@ -91,8 +92,29 @@ def _front_matter(body: bytes) -> Mapping[str, Any]:
     return loaded if isinstance(loaded, Mapping) else {}
 
 
-def definitions_from_pack(connector: str, pack: Any) -> dict[str, VersionedDefinition]:
-    """The versioned definitions of one captured pack, keyed ``kind:connector/name``."""
+#: The numeric part of a release version; a prerelease suffix orders no definition.
+_RELEASE = re.compile(r"\d+\.\d+\.\d+")
+
+
+def _version_fields(
+    kind: str, document: Mapping[str, Any], body: bytes, release: str
+) -> dict[str, str | None]:
+    """The entry's own version, else the version of the verified release it came in."""
+    declared = _declared_version(kind, document, body)
+    numeric = _RELEASE.match(release)
+    if declared is not None or numeric is None:
+        return {"version": declared}
+    return {"version": numeric.group(), "version_source": "release"}
+
+
+def definitions_from_pack(
+    connector: str, pack: Any, *, release: str = ""
+) -> dict[str, VersionedDefinition]:
+    """The versioned definitions of one captured pack, keyed ``kind:connector/name``.
+
+    ``release`` is the version of the connector's verified release. An entry that
+    declares no version takes it (ARBORA-FLEET-R002.10).
+    """
     found: dict[str, VersionedDefinition] = {}
     for entry in pack.archive.entries:
         kind = _kind(entry)
@@ -105,7 +127,7 @@ def definitions_from_pack(connector: str, pack: Any) -> dict[str, VersionedDefin
             {
                 "kind": kind,
                 "producer_id": f"{connector}/{entry.name}",
-                "version": _declared_version(kind, document, body),
+                **_version_fields(kind, document, body, release),
                 "input_schema": schema,
                 "output_schema": document.get("outputSchema"),
                 "schema_digest": canonical_digest(schema),
@@ -138,17 +160,16 @@ class DefinitionAdmission:
     generation: DefinitionGeneration = field(default_factory=DefinitionGeneration)
 
     async def admit(
-        self, tenant: str, connector: str, pack: Any
+        self, tenant: str, connector: str, pack: Any, *, release: str = ""
     ) -> tuple[DefinitionAdmissionReceipt, ...]:
         """Admit every definition of ``pack`` or none; a refusal runs no import."""
-        candidates = definitions_from_pack(connector, pack)
+        candidates = definitions_from_pack(connector, pack, release=release)
         decisions = {}
         assert self.generation.definitions is not None
         for key, candidate in candidates.items():
             prior = self.generation.definitions.get(key)
-            if prior is None or candidate.semver <= prior.semver:
-                continue
-            decisions[key] = await self._decide(tenant, prior, candidate)
+            if prior is not None and needs_decision(prior, candidate):
+                decisions[key] = await self._decide(tenant, prior, candidate)
         # ``publish`` raises ``DefinitionRefused`` and leaves ``self.generation``.
         published, receipts = self.generation.publish(
             candidates, decisions, tenant=tenant

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from typing import Any
 
 from arbora.observability.gateway_metrics import _gauge, _histogram
@@ -87,14 +87,29 @@ def _state(
     }
 
 
-def snapshot(windows: SubsystemWindows) -> dict[str, Any]:
-    """Each subsystem's state; also refreshes the ``arbora_subsystem_up`` gauge."""
+def _with_faults(state: dict[str, Any], faults: Collection[str]) -> dict[str, Any]:
+    """The fleet's state; a registry fault degrades it, a wedge stays a wedge."""
+    if not faults:
+        return state
+    worst = "wedged" if state["status"] == "wedged" else "degraded"
+    return {**state, "status": worst, "faults": sorted(faults)}
+
+
+def snapshot(
+    windows: SubsystemWindows, fleet_faults: Collection[str] = ()
+) -> dict[str, Any]:
+    """Each subsystem's state; also refreshes the ``arbora_subsystem_up`` gauge.
+
+    ``fleet_faults`` names what the server registry could not read. The fleet is
+    then degraded although no call failed yet (ARBORA-FLEET-R101.18).
+    """
 
     now = time.monotonic()
     states = {
         name: _state(started, recent, now)
         for name, (started, recent) in windows.view(SUBSYSTEMS).items()
     }
+    states["fleet"] = _with_faults(states["fleet"], fleet_faults)
     for name, state in states.items():
         SUBSYSTEM_UP.labels(subsystem=name).set(1 if state["status"] == "ok" else 0)
     overall = "ok" if all(s["status"] == "ok" for s in states.values()) else "degraded"

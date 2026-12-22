@@ -27,7 +27,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -151,6 +151,11 @@ class ServerRegistration(_Closed):
     #: Seed inputs that were not taken because they held a literal secret
     #: (``env:NAME`` or ``header:NAME``). Names only, never a value.
     refused: tuple[str, ...] = ()
+    #: Who last decided this record: the seed at boot, or a person. A record with no
+    #: origin is doubtful, so the seed treats it like a person's (ARBORA-FLEET-R101.17).
+    origin: Literal["", "seed", "operator"] = ""
+    #: The package a connector of the seed must serve its release evidence for.
+    package: str = ""
 
     @field_validator("name")
     @classmethod
@@ -264,6 +269,9 @@ class ServerRegistryView:
         self._lock = threading.Lock()
         self._by_name: dict[str, ServerRegistration] = {}
         self.loaded = False
+        #: What keeps the fleet from its full state, by source, for the operator
+        #: (ARBORA-FLEET-R101.18). Readiness and ``fleet.status`` report it.
+        self.faults: dict[str, str] = {}
 
     def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
         with self._lock:
@@ -347,7 +355,9 @@ class ServerRegistry:
         """Create a registration, or revive a removed one; an existing one refuses."""
         self._check_name(registration.name)
         existing = self._record(registration.name)
-        fresh = registration.model_copy(update={"revision": 1, "desired": "enabled"})
+        fresh = registration.model_copy(
+            update={"revision": 1, "desired": "enabled", "origin": "operator"}
+        )
         if existing is None:
             if not create_record(
                 self._engine,
@@ -382,7 +392,9 @@ class ServerRegistry:
             candidate = candidate.model_copy(
                 update={"kind": "pending", "approved": {}, "effects": {}}
             )
-        nxt = candidate.model_copy(update={"revision": current.revision + 1})
+        nxt = candidate.model_copy(
+            update={"revision": current.revision + 1, "origin": "operator"}
+        )
         self._swap(current, nxt, actor)
         return self._finish("update", nxt, actor)
 
@@ -391,7 +403,11 @@ class ServerRegistry:
     ) -> ServerRegistration:
         current = self._require(name)
         nxt = current.model_copy(
-            update={"desired": desired, "revision": current.revision + 1}
+            update={
+                "desired": desired,
+                "revision": current.revision + 1,
+                "origin": "operator",
+            }
         )
         self._swap(current, nxt, actor)
         action = {"enabled": "enable", "disabled": "disable", "removed": "remove"}[
@@ -423,6 +439,7 @@ class ServerRegistry:
                 "effects": dict(effects),
                 "unattended": unattended,
                 "approved_by": actor,
+                "origin": "operator",
                 "revision": current.revision + 1,
             }
         )
@@ -434,33 +451,52 @@ class ServerRegistry:
         entries: Mapping[str, Any],
         *,
         connectors: frozenset[str],
+        packages: Mapping[str, str] | None = None,
         actor: str = "seed",
     ) -> tuple[str, ...]:
         """Create a registration for each file entry the registry lacks.
 
-        Existing records, removed ones included, are never overwritten. An
-        entry is a connector only when the caller knows it as one; any other
-        entry is pending, whatever keys it carries.
+        An entry is a connector when the caller knows it as one (``connectors``), or
+        when ``packages``, the manifest's package of each server, names the same
+        package as the entry's own ``package`` key. Any other entry is pending.
+
+        An existing record is never overwritten, with one exception: a pending record
+        that only a seed wrote becomes the connector the manifest now names
+        (ARBORA-FLEET-R101.17). A person's record and a removed one stay.
         """
-        created: list[str] = []
-        for name, entry in entries.items():
-            if not isinstance(entry, Mapping) or not _NAME.fullmatch(str(name)):
-                continue
-            registration = _from_file_entry(str(name), entry, connectors)
-            if registration is None:
-                continue
-            if create_record(
-                self._engine,
-                _node_id(registration.name),
-                REGISTRATION_LABEL,
-                self._props(registration, actor),
-            ):
-                created.append(registration.name)
-                self._event("seed", registration, actor)
-                _log_refused(registration)
-        if created:
+        changed = [
+            registration.name
+            for registration in _file_registrations(entries, connectors, packages or {})
+            if self._seed_one(registration, actor)
+        ]
+        if changed:
             self.load()
-        return tuple(created)
+        return tuple(changed)
+
+    def _seed_one(self, fresh: ServerRegistration, actor: str) -> bool:
+        """Create the record, or correct what a former seed could not know.
+
+        The record is read first. The engine keeps the key of the first create, and a
+        second create of the same node with a new time is a conflict, not a no-op.
+        """
+        current = self._record(fresh.name)
+        if current is None:
+            created = create_record(
+                self._engine,
+                _node_id(fresh.name),
+                REGISTRATION_LABEL,
+                self._props(fresh, actor),
+            )
+            if created:
+                self._event("seed", fresh, actor)
+                _log_refused(fresh)
+            return created
+        if not fresh.package or (current.kind, current.origin) != ("pending", "seed"):
+            return False
+        nxt = fresh.model_copy(update={"revision": current.revision + 1})
+        self._swap(current, nxt, actor)
+        self._event("seed", nxt, actor)
+        return True
 
     # -- internals -----------------------------------------------------
 
@@ -532,6 +568,24 @@ class ServerRegistry:
         )
 
 
+def registry_faults() -> dict[str, str]:
+    """What keeps the installed registry from its full state, by source, with its cause."""
+    view = registry_view()
+    return {} if view is None else dict(view.faults)
+
+
+def fleet_readiness() -> dict[str, Any]:
+    """The readiness entry of a faulted registry, empty while it is whole.
+
+    Reported, never gating (ARBORA-FLEET-R101.18): the other operations serve. Names
+    only, because the route is unauthenticated.
+    """
+    faults = registry_faults()
+    return (
+        {"fleet": {"status": "unhealthy", "faults": sorted(faults)}} if faults else {}
+    )
+
+
 def _still_refused(
     current: ServerRegistration, changes: Mapping[str, Any]
 ) -> tuple[str, ...]:
@@ -550,8 +604,43 @@ def _log_refused(registration: ServerRegistration) -> None:
         )
 
 
+def _package_name(name: str) -> str:
+    """A package name in the normal form of the package index."""
+    return re.sub(r"[-_.]+", "-", name.strip()).lower()
+
+
+def same_package(one: str, other: str) -> bool:
+    """Whether two names are one package of the package index."""
+    return _package_name(one) == _package_name(other)
+
+
+def _agreed_package(entry: Mapping[str, Any], manifest: str) -> str:
+    """The package both the file entry and the manifest name, else an empty string.
+
+    A server name alone proves nothing: any server can carry a connector's name.
+    """
+    declared = entry.get("package")
+    if not manifest or not isinstance(declared, str):
+        return ""
+    return _package_name(manifest) if same_package(declared, manifest) else ""
+
+
+def _file_registrations(
+    entries: Mapping[str, Any], connectors: frozenset[str], packages: Mapping[str, str]
+) -> Iterator[ServerRegistration]:
+    """The registration that each valid entry of the fleet file asks for."""
+    for name, entry in entries.items():
+        if not isinstance(entry, Mapping) or not _NAME.fullmatch(str(name)):
+            continue
+        package = _agreed_package(entry, packages.get(str(name), ""))
+        known = connectors | {str(name)} if package else connectors
+        registration = _from_file_entry(str(name), entry, known, package)
+        if registration is not None:
+            yield registration
+
+
 def _from_file_entry(
-    name: str, entry: Mapping[str, Any], connectors: frozenset[str]
+    name: str, entry: Mapping[str, Any], connectors: frozenset[str], package: str = ""
 ) -> ServerRegistration | None:
     """One ``mcpServers`` entry as a registration; an unusable entry yields ``None``."""
     transport = _entry_transport(entry)
@@ -568,6 +657,8 @@ def _from_file_entry(
                 "refused": _entry_refused(entry),
                 "kind": "connector" if name in connectors else "pending",
                 "desired": "disabled" if entry.get("disabled") else "enabled",
+                "origin": "seed",
+                "package": package,
             }
         )
     except (ValueError, ValidationError):
