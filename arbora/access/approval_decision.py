@@ -414,10 +414,13 @@ class ApprovalAuthority:
         return links.get(self._provider, "") if len(links) == 1 else ""
 
     def _asked_apart(self, expected: Mapping[str, Any], gate: Gate, way: Way) -> bool:
-        """Whether an own request came through an agent and is no money operation."""
-        asked = expected.get("asked_over")
-        named = way.client in self._clients and asked not in (None, "", way.client)
-        return named and not gate.money
+        """Whether an own request came through an agent and is no money operation.
+
+        Each approval client is a page of the person, so a request over any of them is
+        their own, and one whose origin is unknown counts as such.
+        """
+        by_agent = expected.get("asked_over") not in {None, "", *self._clients}
+        return by_agent and way.client in self._clients and not gate.money
 
     async def _admit(
         self,

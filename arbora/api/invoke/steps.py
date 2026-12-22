@@ -38,6 +38,11 @@ class _CallerFacts:
     mfa_at_ms: int | None = None
     #: The client of the token of this one request; only the HTTP adapter sets it.
     client: str = ""
+    #: Whether the caller asked for exactly this operation; only the HTTP and MCP adapters
+    #: say so, never for an agent run, and an inner operation never keeps it.
+    own_request: bool = False
+    #: Whether a connector's answer goes to the caller and to nobody else.
+    direct: bool = False
     session: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:

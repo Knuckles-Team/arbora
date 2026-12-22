@@ -504,6 +504,9 @@ FRESH = {"here": True}
         ({"page"}, PAGE, "page", "second_factor_too_old"),
         ({"page"}, PAGE, "", "second_factor_too_old"),
         ({"page"}, FRESH, "page", None),
+        # Each named client is a page of the person.
+        ({"page", "phone"}, PAGE, "phone", "second_factor_too_old"),
+        ({"page", "phone"}, PAGE, "agent run", None),
         # Another client, no client and a run decide nothing.
         ({"page"}, AGENT, None, "approval_client_unknown"),
         ({"page"}, AGENT, "agent run", "second_factor_too_old"),
@@ -539,6 +542,16 @@ async def test_an_agent_request_is_decided_also_beside_a_second_approver() -> No
     case.propose_as("sub-ann", "agent run")
     await case.approve(**PAGE)
     assert (await case.verify()).person == "usr:ann"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.27")
+async def test_two_pages_do_not_approve_for_each_other() -> None:
+    case = Case(clients={"page", "phone"})
+    case.directory.members["usr:bob"] = "local"
+    case.propose_as("sub-ann", "phone")
+    with pytest.raises(ApprovalRefusal, match="SELF_APPROVAL") as refused:
+        await case.record(**{"subject": "sub-ann", **PAGE})
+    assert refused.value.reason == "another_approver_exists"
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.27")

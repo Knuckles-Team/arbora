@@ -55,6 +55,7 @@ class InnerPlan:
     arguments_digest: str
     server: str = ""
     tool: str = ""
+    built_in_rule: bool = False
 
     @classmethod
     def of(cls, op: Any, judged: str, arguments: Mapping[str, Any]) -> InnerPlan:
@@ -66,6 +67,7 @@ class InnerPlan:
             params_digest(arguments),
             str(arguments["server"]) if called else "",
             str(arguments["tool"]) if called else "",
+            op.built_in_rule,
         )
 
     def as_text(self) -> str:
@@ -105,19 +107,29 @@ class NestedCall:
 _GRAVE = frozenset({"destructive", "admin"})
 
 
+def _own_key(op: Any, judged: str) -> str:
+    """The class of a plan without an inner call; a called tool may have the built-in rule."""
+    if op.built_in_rule:
+        return JointClass("", judged, False, True, True).key()
+    return judged
+
+
 def gate_key(op: Any, judged: str, inner: str) -> str:
     """The class whose rules gate a plan of ``op``; ``inner`` is ``PlanBinding.inner``.
 
     The rule of the operation also stands for an inner write. It stands for a destructive
     or administrative inner call only when the operation itself is one or moves money. The
-    rule of the inner call never stands for such an operation.
+    rule of the inner call never stands for such an operation, and neither does the
+    built-in rule of a called tool.
     """
     if not inner:
-        return judged
+        return _own_key(op, judged)
     call = json.loads(inner)
     grave = op.effect.value in _GRAVE or op.id in MONEY_OPERATIONS
     alone = call["effect"] in _GRAVE and not grave
-    return JointClass(judged, call["action_class"], grave, alone).key()
+    # The built-in rule counts only where the inner call has to have a rule of its own.
+    built_in = min(alone, call["built_in_rule"])
+    return JointClass(judged, call["action_class"], grave, alone, built_in).key()
 
 
 def inner_effect_of(text: str) -> str:

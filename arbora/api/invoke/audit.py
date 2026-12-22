@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import params_digest
+from arbora.core.connector_calls import connector_asked
 from arbora.security.operation_result import OpError, OpResult
 
 
@@ -90,6 +92,28 @@ class EffectReservation:
     reference: str
     state: ReservationState
     outcome: OpResult | OpError | None = None
+
+
+#: What a repeated connector call reads in place of its result.
+RESULT_NOT_KEPT = MappingProxyType(
+    {
+        "already_done": True,
+        "note": "This call already ran. Its result is not kept.",
+    }
+)
+
+
+def kept_outcome(outcome: OpResult | OpError) -> OpResult | OpError:
+    """What the effect journal stores of ``outcome`` (ARBORA-OPS-R918.28).
+
+    A connector can answer with a secret and nothing declares that it did, so the journal
+    keeps of an operation that asked a connector only that it ran and how it ended.
+    """
+    if not connector_asked():
+        return outcome
+    if isinstance(outcome, OpError):
+        return replace(outcome, details={})
+    return replace(outcome, value=dict(RESULT_NOT_KEPT), details={})
 
 
 class EffectJournal(Protocol):

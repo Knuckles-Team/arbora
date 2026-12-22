@@ -649,6 +649,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9161 [US1] ARBORA-OPS-R918.19 State that arbora acts on is written only by the operation that owns it. Bound to tests/api/test_owned_namespaces.py. Size: S, 1 PR, 2 hours.
 - [ ] T9197 [US1] ARBORA-OPS-R918.20 One approval covers its operation and the one call that this operation makes. Bound to tests/api/test_inner_calls.py. Size: M, 1 PR, 6 hours.
 - [ ] T9198 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
+- [ ] T9199 [US1] ARBORA-OPS-R918.28 A connector call that needs a person can always be asked for. Bound to tests/api/test_built_in_rule.py. Size: M, 1 PR, 6 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.

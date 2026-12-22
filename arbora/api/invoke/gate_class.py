@@ -37,7 +37,10 @@ MAX_EXPIRY_MS = 24 * 60 * 60 * 1000
 
 #: ``engine``: the engine named a gate. ``none``: the engine answered that the
 #: operation needs no approval. ``default``: no usable answer, so the strict gate.
-GateSource = Literal["engine", "none", "default"]
+#: ``builtin``: the engine answered that no rule covers a called tool that needs one.
+GateSource = Literal["engine", "builtin", "none", "default"]
+#: The sources of a gate that a person can satisfy: the plan files an approval item.
+ASKING_SOURCES = frozenset({"engine", "builtin"})
 
 
 class GateUnreadable(RuntimeError):
@@ -63,6 +66,11 @@ class GateResolution:
     #: operation for a change that weakens an approval rule.
     subject: str = ""
 
+    @property
+    def asks(self) -> bool:
+        """Whether an approval item is filed under this gate."""
+        return self.source in ASKING_SOURCES
+
     def as_grant(self) -> dict[str, Any]:
         return {
             "gate_class": self.gate_class,
@@ -81,6 +89,10 @@ GateReader = Callable[[str, str], Awaitable[Mapping[str, Any] | None]]
 STRICT_DEFAULT = GateResolution(
     STRICTEST_CLASS, DEFAULT_APPROVER_ROLES, DEFAULT_EXPIRY_MS, "default"
 )
+
+#: The rule of a called tool that no stored rule covers (ARBORA-OPS-R918.28): one person,
+#: this one call, the same as the seeded rule of arbora's own destructive operations.
+BUILT_IN = GateResolution("production_qa", ("operator",), MAX_EXPIRY_MS, "builtin")
 
 #: An explicit engine ``none`` is the graph's own answer: no approval item.
 NO_APPROVAL = GateResolution("", (), DEFAULT_EXPIRY_MS, "none")
@@ -199,7 +211,7 @@ async def _read_rule(
 
 
 #: One stored rule gates a plan alone; a default is stricter than no approval.
-_STRICTEST_FIRST = ("engine", "default", "none")
+_STRICTEST_FIRST = ("engine", "builtin", "default", "none")
 
 
 def _missing_rule(
@@ -225,7 +237,11 @@ def _together(
     missing = _missing_rule(joint, outer, inner)
     if missing is not None:
         return missing
-    if outer.source == inner.source == "engine":
+    return _combined(outer, inner)
+
+
+def _combined(outer: GateResolution, inner: GateResolution) -> GateResolution:
+    if outer.asks and inner.asks:
         return _both(outer, inner)
     return min(outer, inner, key=lambda gate: _STRICTEST_FIRST.index(gate.source))
 
@@ -238,7 +254,7 @@ def _both(one: GateResolution, other: GateResolution) -> GateResolution:
         min(one.gate_class, other.gate_class, key=_strictness),
         roles,
         min(one.expires_in_ms, other.expires_in_ms),
-        "engine",
+        max(one.source, other.source, key=_STRICTEST_FIRST.index),
         two_person=one.two_person or other.two_person,
     )
 
@@ -263,6 +279,18 @@ async def _resolved(reader: GateReader, name: str, tenant: str) -> GateResolutio
     if gate is None:
         raise GateUnreadable(name)
     return gate
+
+
+async def _called_gate(
+    reader: GateReader, joint: JointClass, tenant: str
+) -> GateResolution:
+    """The stored rule of the inner call, or the built-in one where the pair allows it.
+
+    An answer that cannot be read raises and is never taken for "no rule". A stored
+    "no approval" does not lift the question for a call that has the built-in rule.
+    """
+    gate = await _resolved(reader, joint.inner, tenant)
+    return BUILT_IN if joint.inner_built_in and not gate.asks else gate
 
 
 async def resolve_gate(reader: GateReader, op_id: str, tenant: str) -> GateResolution:
@@ -297,6 +325,14 @@ async def current_gate(reader: GateReader, op_id: str, tenant: str) -> GateResol
     joint = joint_of(op_id)
     if joint is None:
         return await _resolved(reader, op_id, tenant)
+    return await _joint_gate(reader, joint, tenant)
+
+
+async def _joint_gate(
+    reader: GateReader, joint: JointClass, tenant: str
+) -> GateResolution:
+    if not joint.outer:
+        return await _called_gate(reader, joint, tenant)
     outer = await _resolved(reader, joint.outer, tenant)
-    inner = await _resolved(reader, joint.inner, tenant)
+    inner = await _called_gate(reader, joint, tenant)
     return _together(joint, outer, inner)

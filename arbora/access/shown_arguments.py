@@ -4,7 +4,8 @@ A secret value is masked before it is shown or stored; the digest of a request a
 covers the real value, so an approval says that a value is set and not which one
 (ARBORA-OPS-R918.18). The connector SDK owns the rules used here: a tool declares its
 secret arguments, and a name that is a credential's name is masked without a declaration.
-When no declaration can be read, every value is masked.
+When no declaration can be read, every value is masked but those that the tool's input
+schema fixes: an enum, a constant and a boolean (ARBORA-OPS-R918.28).
 """
 
 from __future__ import annotations
@@ -16,11 +17,13 @@ from typing import Any
 
 from scion_sdk.mcp.secret_arguments import (
     SECRET_ARGUMENTS_META_KEY,
+    mask_arguments,
     mask_values,
     secret_values,
 )
 from scion_sdk.privacy import sanitize_tool_response
 
+from arbora.access.fixed_values import FixedValues, is_fixed
 from arbora.access.shown_configuration import readable_parts
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
 
@@ -35,6 +38,11 @@ NOT_SHOWN = "[NOT_SHOWN]"
 _MAX_SHOWN = 64
 _MAX_TEXT = 500
 _FLEET_CALL = "fleet.call"
+#: Stands beside a call whose values the approver can not read.
+_UNDECLARED = (
+    "The connector does not say which values are secret, so they are masked. "
+    "The target is not shown."
+)
 _UPSTREAM = "scion/upstream"
 #: A tool that states its consequences, an empty list included, is built with a contract
 #: that has secret arguments, so without that list it has none.
@@ -68,7 +76,9 @@ def shown_arguments(
     arguments: Mapping[str, Any], secret_paths: Collection[str] = ()
 ) -> dict[str, Any]:
     """``arguments`` with every secret value masked and every name kept."""
-    masked = mask_values(arguments, secret_values(arguments, secret_paths))
+    secrets = secret_values(arguments, secret_paths)
+    # By place first: a declared yes or no has no text that could be found again.
+    masked = mask_values(mask_arguments(arguments, secret_paths, secrets), secrets)
     return dict(sanitize_tool_response(masked))
 
 
@@ -95,14 +105,31 @@ def _bounded(value: Any) -> Any:
     return f"{value[:_MAX_TEXT]} [{len(value) - _MAX_TEXT} more characters not shown]"
 
 
+def _undeclared_values(given: Mapping[str, Any], fixed: FixedValues) -> dict[str, Any]:
+    """The arguments of a tool that does not say which of its values are secret.
+
+    The values that its schema fixes can be read, and a credential's name still masks one.
+    """
+    plain = {k: v for k, v in given.items() if is_fixed(k, v, fixed)}
+    rest = {k: v for k, v in given.items() if k not in plain}
+    rows = dict(_leaves(shown_arguments(plain))) if plain else {}
+    rows |= {name: NOT_SHOWN for name, _ in (_leaves(rest) if rest else ())}
+    said = {"note": _UNDECLARED} if NOT_SHOWN in rows.values() else {}
+    return said | {f"arguments.{name}": value for name, value in rows.items()}
+
+
 def _call_values(
-    params: Mapping[str, Any], secret_paths: Collection[str] | None
+    params: Mapping[str, Any],
+    secret_paths: Collection[str] | None,
+    fixed: FixedValues,
 ) -> dict[str, Any]:
     """What an approver may read of a connector call; the rest is listed by name only."""
     plain = {name: params.get(name) for name in ("server", "tool")}
     given = params.get("arguments")
-    if secret_paths is None or not isinstance(given, Mapping):
+    if not isinstance(given, Mapping):
         return plain
+    if secret_paths is None:
+        return plain | _undeclared_values(given, fixed)
     if not given:
         return plain | {"arguments": {}}
     values = _leaves(shown_arguments(given, secret_paths))
@@ -148,20 +175,27 @@ def _place(row: tuple[str, Any]) -> tuple[bool, bool, bool, str]:
     hidden one: no number of further arguments can push it out.
     """
     name, value = row
-    return name not in ("server", "tool"), value == NOT_SHOWN, "[" in name, name
+    return name not in ("server", "tool", "note"), value == NOT_SHOWN, "[" in name, name
 
 
 def shown_plan_arguments(
-    op_id: str, params: Mapping[str, Any], secret_paths: Collection[str] | None
+    op_id: str,
+    params: Mapping[str, Any],
+    secret_paths: Collection[str] | None,
+    fixed: FixedValues = frozenset(),
 ) -> str:
     """The arguments of one plan as text: each name, and the value where it may be shown.
 
     A connector call shows its server and tool, and its other values when the tool's
-    declaration was read. An operation of arbora shows the values of the closed lists
+    declaration was read; without one only the values that the tool's schema fixes. An operation of arbora shows the values of the closed lists
     ``SHOWN_NAMES`` and ``SHOWN_INSIDE``; of everything else the approver reads the name and that it is hidden.
     """
     called = op_id == _FLEET_CALL
-    plain = _call_values(params, secret_paths) if called else _own_values(op_id, params)
+    plain = (
+        _call_values(params, secret_paths, fixed)
+        if called
+        else _own_values(op_id, params)
+    )
     rows = [(name, _bounded(value)) for name, value in plain.items()]
     shown = {_root(name) for name in plain}
     hidden = {k: v for k, v in params.items() if k not in shown}

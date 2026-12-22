@@ -1,0 +1,38 @@
+"""The servers that the operator lists in ``FLEET_ALWAYS_ASK`` (ARBORA-OPS-R918.28)."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+__all__ = ["always_ask", "require_direct"]
+
+Level = Literal["all", "changes", ""]
+
+
+def always_ask(server: str, config: Any) -> Level:
+    """How ``server`` is listed now; a setting that cannot be read counts as ``all``."""
+    listed = getattr(config, "fleet_always_ask", None)
+    if not isinstance(listed, dict):
+        return "all"
+    return listed.get(server, "")
+
+
+def require_direct(server: str, level: str, *, direct: bool) -> None:
+    """Refuse a call to a server of level ``all`` that a person does not make directly.
+
+    Its answers can hold secrets, so they go to the person who asked and never into an agent
+    run, a plan, a program or a tool task.
+    """
+    if direct or level != "all":
+        return
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    raise OperationRefused(
+        "POLICY_DENIED",
+        {
+            "reason": "direct_call_required",
+            "connector": server,
+            "next_step": "The operator lists this server as one that holds secrets. "
+            "Call the tool directly yourself, not through an agent, plan or program.",
+        },
+    )

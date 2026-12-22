@@ -83,7 +83,7 @@ AGENT_RUN = "agent run"
 
 
 @contextmanager
-def _agent_run() -> Iterator[None]:
+def agent_run() -> Iterator[None]:
     token = _agent.set(True)
     try:
         yield
@@ -137,7 +137,7 @@ class RunOriginRegistry:
             with self._lock:
                 self._runs.add(origin)
         try:
-            with _agent_run():
+            with agent_run():
                 yield
         finally:
             if origin is not None:
@@ -182,7 +182,7 @@ def native_call_origin_scope(run_id: str) -> Iterator[None]:
             origin.close()
     token = _call.set(origin)
     try:
-        with _agent_run():
+        with agent_run():
             yield
     finally:
         if origin is not None:

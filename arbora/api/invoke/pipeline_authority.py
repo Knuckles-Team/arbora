@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from arbora.api.invoke.action_class import action_class
+from arbora.api.invoke.action_class import action_class, shown_class
 from arbora.api.invoke.executor import (
     prepare_executor,
 )
@@ -190,7 +190,7 @@ def _expiry(services: InvokeServices, gate: Any) -> dict[str, int]:
 
 def _judged_class(gate: Any) -> dict[str, str]:
     """``action_class`` when another class than the plan's operation is gated."""
-    return {"action_class": gate.subject} if gate.subject else {}
+    return {"action_class": shown_class(gate.subject)} if gate.subject else {}
 
 
 async def _gate_subject(

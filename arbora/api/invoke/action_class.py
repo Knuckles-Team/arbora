@@ -19,6 +19,7 @@ __all__ = [
     "JointClass",
     "joint_of",
     "parent_class",
+    "shown_class",
 ]
 
 #: The one operation whose effect is the effect of the tool its arguments name.
@@ -58,13 +59,18 @@ def _fits(name: str) -> bool:
 
 
 class JointClass(NamedTuple):
-    """An operation and the inner call that its approval covers; both rules gate it."""
+    """An operation and the inner call that its approval covers; both rules gate it.
+
+    A connector call that a caller makes directly has no outer operation.
+    """
 
     outer: str
     inner: str
     #: Which of the two needs a rule of its own: the other one's does not stand for it.
     outer_alone: bool
     inner_alone: bool
+    #: Without a rule of its own the called tool has the built-in one.
+    inner_built_in: bool = False
 
     def key(self) -> str:
         """The pair as one JSON array: a name inside it is never read as two."""
@@ -74,6 +80,14 @@ class JointClass(NamedTuple):
 def joint_of(name: str) -> JointClass | None:
     """The pair that ``name`` is the key of; no single class begins with a bracket."""
     return JointClass(*json.loads(name)) if name.startswith("[") else None
+
+
+def shown_class(name: str) -> str:
+    """What a person reads for ``name``: the called tool, or both classes of a pair."""
+    joint = joint_of(name)
+    if joint is None:
+        return name
+    return " and ".join(part for part in joint[:2] if part)
 
 
 def parent_class(name: str) -> str | None:

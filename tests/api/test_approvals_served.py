@@ -244,6 +244,7 @@ def test_who_approves_a_rule_change_reads_the_new_rule_and_the_old_one() -> None
         effect=Effect.WRITE,
         confirm=SimpleNamespace(value="plan"),
         secret_arguments=None,
+        fixed_values=frozenset(),
     )
     new = {"action_kind": "files.remove", "required_role": "interns", "quorum": 1}
     binding = bind_plan(op, new, _agent(), "g")

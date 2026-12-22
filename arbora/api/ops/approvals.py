@@ -26,6 +26,7 @@ from arbora.access.approval_leases import (
     APPROVAL_ID_PREFIX,
     approval_lease_to_props,
 )
+from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.gate_class import GATE_CLASSES, GateClass
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
@@ -129,7 +130,7 @@ def _state(lease: Mapping[str, Any], now_ms: int) -> str:
 
 def _judged_class(props: Mapping[str, Any]) -> Any:
     """What the approval decides about: the called tool of a connector call (R867.4)."""
-    return props.get("gate_subject") or props.get("op_id")
+    return shown_class(str(props.get("gate_subject") or props.get("op_id", "")))
 
 
 def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
@@ -143,6 +144,8 @@ def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
         "proposer": props.get("proposer"),
         "asked_over": props.get("asked_over"),
         "gate_class": props.get("gate_class"),
+        # ``builtin``: no stored rule covers the called tool.
+        "gate_source": props.get("gate_source"),
         "approver_roles": list(props.get("approver_roles") or ()),
         "expires_at_ms": props.get("expires_at_ms"),
     }

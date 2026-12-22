@@ -23,7 +23,11 @@ from arbora.api.invoke.action_class import (
 )
 from arbora.api.invoke.agent_ref import bind_agent_ref
 from arbora.api.invoke.attended import attended_refusal, with_own_client
-from arbora.api.invoke.audit import EffectReservation, ReservationState
+from arbora.api.invoke.audit import (
+    EffectReservation,
+    ReservationState,
+    kept_outcome,
+)
 from arbora.api.invoke.audit_evidence import result_evidence
 from arbora.api.invoke.autonomy import require_autonomy_clearance
 from arbora.api.invoke.executor import (
@@ -82,6 +86,7 @@ from arbora.api.registry import (
     Surface,
 )
 from arbora.core.claims import claim_values, params_digest
+from arbora.core.connector_calls import connector_asked, connector_mark
 from arbora.core.settings import RuntimeConfig
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
@@ -190,6 +195,8 @@ async def _effective_op(
                 "scopes": op.scopes | resolved.required_scopes,
                 "executor_scopes": resolved.executor_scopes,
                 "secret_arguments": resolved.secret_arguments,
+                "fixed_values": resolved.fixed_values,
+                "built_in_rule": resolved.built_in_rule,
             }
         )
         return updated, resolved
@@ -440,7 +447,7 @@ async def _record(
             )
         if reservation is not None and result.code not in {"INDETERMINATE", "TIMEOUT"}:
             assert services.effects is not None
-            await services.effects.complete(reservation.reference, result)
+            await services.effects.complete(reservation.reference, kept_outcome(result))
     except Exception:
         _logger.warning(
             "operation %s outcome record failed (%s)",
@@ -746,17 +753,17 @@ async def _approval_wait(call: _Call) -> OpError | None:
     The wait is retriable: the same ``plan_ref`` runs once an approver approves it
     (ARBORA-OPS-R918.3), so the refusal must not settle the effect journal.
     """
-    pending = getattr(call.services.plans, "approval_pending", None)
-    if pending is None:
+    wait = getattr(call.services.plans, "approval_wait", None)
+    if wait is None:
         return None
     try:
-        waiting = await pending(call.plan_ref, call.caller.tenant)
+        found = await wait(call.plan_ref, call.caller.tenant, call.caller.principal)
     except Exception:
         logging.getLogger(__name__).debug(
             "an unreadable lease is not a wait", exc_info=True
         )
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
-    return OpError("APPROVAL_REQUIRED") if waiting else None
+    return None if found is None else OpError("APPROVAL_REQUIRED", found)
 
 
 def _journal_key(call: _Call) -> str | None:
@@ -1011,7 +1018,8 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
             call.op.id,
             call.caller.request_id,
             _cause_classes(exc),
-            exc_info=True,
+            # The text of a connector's failure can hold a secret (ARBORA-OPS-R918.28).
+            exc_info=not connector_asked(),
         )
         return _unsettled(call, audit_ref, "INTERNAL")
     return OpResult(value=value)
@@ -1514,4 +1522,5 @@ async def invoke(
     reserved = await _reserve(call)
     if not isinstance(reserved, tuple):
         return reserved
-    return await _execute(call, *reserved)
+    with connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION):
+        return await _execute(call, *reserved)

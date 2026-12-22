@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 
 from arbora.api.mcp.caller import caller_from_session
 from arbora.core.settings import RuntimeConfig
-from arbora.run_origin import client_of_session
+from arbora.run_origin import client_of_session, in_agent_run
 from arbora.security.key_cache import JwksCache
 
 logger = logging.getLogger(__name__)
@@ -136,12 +136,23 @@ class AmbientHTTPAuthenticator:
                 request_id=request.headers.get("x-request-id", "")[:128],
                 mfa_at_ms=mfa_at_ms,
             )
-            # The session was made from the token of exactly this request.
-            return replace(caller, client=client_of_session(session))
+            return of_this_request(caller)
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.
             logger.warning("HTTP caller refused: %s", exc)
             raise HTTPAuthenticationError("Verified identity required") from None
+
+
+def of_this_request(caller: RequestCaller) -> RequestCaller:
+    """``caller`` as the one who sent this request, with the client of its token.
+
+    The caller's session was made from the token of exactly this request.
+    """
+    return replace(
+        caller,
+        client=client_of_session(caller.session),
+        own_request=not in_agent_run(),
+    )
 
 
 async def verified_bearer_session_for_request(

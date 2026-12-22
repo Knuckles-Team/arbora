@@ -95,7 +95,11 @@ def test_the_decision_record_masks_the_value() -> None:
 def _plan(arguments: dict[str, Any], secret: frozenset[str] | None) -> PlanBinding:
     effect = SimpleNamespace(value="destructive")
     op = SimpleNamespace(
-        id="fleet.call", effect=effect, confirm=effect, secret_arguments=secret
+        id="fleet.call",
+        effect=effect,
+        confirm=effect,
+        secret_arguments=secret,
+        fixed_values=frozenset(),
     )
     params = {"server": "mail", "tool": "drop", "arguments": arguments}
     return bind_plan(op, params, CALLER, "g")  # type: ignore[arg-type]
@@ -122,6 +126,8 @@ def test_without_a_readable_declaration_no_value_of_the_call_is_shown() -> None:
     assert json.loads(plan.arguments) == {
         "server": "mail",
         "tool": "drop",
+        "note": "The connector does not say which values are secret, so they are masked."
+        " The target is not shown.",
         "arguments.pin_text": "[NOT_SHOWN]",
         "arguments.folder": "[NOT_SHOWN]",
     }
@@ -205,6 +211,7 @@ async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
         effect=SimpleNamespace(value="destructive"),
         confirm=SimpleNamespace(value="console"),
         secret_arguments=None,
+        fixed_values=frozenset(),
     )
     plan_ref = await store.issue(bind_plan(op, params, CALLER, "g"), params)  # type: ignore[arg-type]
     assert SECRET not in json.dumps(leases.rows, default=str)

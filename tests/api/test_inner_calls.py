@@ -76,6 +76,7 @@ class _Connector:
         self.sent: list[tuple[str, str, Any]] = []
         self.references: list[str] = []
         self.failure: Exception | None = None
+        self.answer: dict[str, Any] = {"created": True, "mode": "paper"}
 
     async def call(
         self, _caller: Any, server: str, tool: str, arguments: Any, **facts: Any
@@ -84,7 +85,7 @@ class _Connector:
         self.references.append(facts["approval_ref"])
         if self.failure is not None:
             raise self.failure
-        return {"created": True, "mode": "paper"}
+        return self.answer
 
 
 class _Host:
@@ -94,6 +95,9 @@ class _Host:
         self,
         rules: Mapping[str, Any],
         effects: Mapping[str, Effect] | None = None,
+        clients: frozenset[str] = frozenset(),
+        *,
+        built_in: bool = False,
         **bindings: Any,
     ) -> None:
         self.rules, self.effects = dict(rules), dict(effects or {})
@@ -112,7 +116,10 @@ class _Host:
             gated = effect is Effect.DESTRUCTIVE
             confirm = Confirm.PLAN if gated else Confirm.NONE
             return fleet_decision(
-                effect=effect, confirm=confirm, required_scopes=frozenset()
+                effect=effect,
+                confirm=confirm,
+                required_scopes=frozenset(),
+                built_in_rule=built_in & gated,
             )
 
         wanted = {"fleet.call", *INNER_CALLS}
@@ -130,9 +137,10 @@ class _Host:
         )
         check = approval_check(
             self.leases,
-            {"person:ed": ("editors",)},
+            {"person:ed": ("editors", "operator")},
             gate=reader,
             plan_lease_kind="fixture.plan",
+            clients=clients,
         )
         plans = EgPlanStore(
             SimpleNamespace(control_leases=self.leases),
@@ -145,7 +153,7 @@ class _Host:
         self.services = replace(
             services, plans=plans, approvals=check.host, runtime=self.runtime
         )
-        self.host = check.host
+        self.host, self.records = check.host, check.records
 
     def ask(self, op_id: str, params: dict[str, Any], **options: Any) -> Any:
         agent = make_verified_caller("example:write")(
@@ -160,8 +168,8 @@ class _Host:
         assert preview.code == "CONFIRMATION_REQUIRED", preview
         return str(preview.details["plan_ref"])
 
-    def approve(self, plan_ref: str) -> None:
-        who = person_context(self.leases, self.host, "person:ed", "editors")
+    def approve(self, plan_ref: str, role: str = "editors") -> None:
+        who = person_context(self.leases, self.host, "person:ed", role)
         _decide(self.leases, who, plan_ref)
 
     def confirm(self, op_id: str, params: dict[str, Any], plan_ref: str) -> Any:
@@ -351,7 +359,7 @@ def test_which_rule_stands_for_the_inner_call(
     outer: str, called: str, outer_rule: Any, inner_rule: Any, gated: bool
 ) -> None:
     effect = Effect.DESTRUCTIVE if outer == "grave.op" else Effect.WRITE
-    op = SimpleNamespace(id=outer, effect=effect)
+    op = SimpleNamespace(id=outer, effect=effect, built_in_rule=False)
     inner = InnerPlan("fleet.call", TOOL, called, "digest")
     rules = {outer: outer_rule, TOOL: inner_rule}
 
@@ -377,7 +385,9 @@ def test_a_tool_name_is_never_read_as_two_classes(tool: str) -> None:
     judged = action_class("fleet.call", {"server": "srv", "tool": tool})
     asyncio.run(current_gate(read, judged, "t1"))
     assert asked == [judged]
-    op = SimpleNamespace(id="workflows.create", effect=Effect.WRITE)
+    op = SimpleNamespace(
+        id="workflows.create", effect=Effect.WRITE, built_in_rule=False
+    )
     inner = InnerPlan("fleet.call", judged, "write", "digest")
     key = gate_key(op, op.id, inner.as_text())
     asyncio.run(current_gate(read, key, "t1"))

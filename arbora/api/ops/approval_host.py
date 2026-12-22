@@ -23,6 +23,7 @@ from arbora.access.approval_decision import (
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
+from arbora.api.invoke.attended import own_factor
 from arbora.api.invoke.gate_class import (
     MAX_EXPIRY_MS,
     GateReader,
@@ -183,7 +184,7 @@ class Approvals:
         gate = await self._gate_now(
             binding.op_id, str(stored.get("gate_subject") or ""), tenant
         )
-        if gate.source != "engine":
+        if not gate.asks:
             return None
         content = _unchanged(approval_grant(plan_ref, binding, gate), recorded)
         return Request(
@@ -323,7 +324,7 @@ class Approvals:
                 way=Way(
                     client=caller.client,
                     here=in_person,
-                    mfa_at_ms=caller.mfa_at_ms if in_person else None,
+                    mfa_at_ms=own_factor(caller),
                 ),
                 now_ms=self._clock_ms(),
             )

@@ -18,6 +18,7 @@ from .auth import (
     AmbientHTTPAuthenticator,
     BoundBrowserVerifier,
     HTTPAuthenticationError,
+    of_this_request,
 )
 
 
@@ -128,11 +129,13 @@ class BoundBrowserHTTPAuthenticator(AmbientHTTPAuthenticator):
             )
             if self._bound(request, caller) is not record:
                 raise HTTPAuthenticationError("browser caller binding changed")
-            current = caller_from_session(
-                caller.session,
-                credential_kind=caller.credential_kind,
-                request_id=caller.request_id,
-                mfa_at_ms=current_mfa,
+            current = of_this_request(
+                caller_from_session(
+                    caller.session,
+                    credential_kind=caller.credential_kind,
+                    request_id=caller.request_id,
+                    mfa_at_ms=current_mfa,
+                )
             )
             if current != caller:
                 raise HTTPAuthenticationError("browser caller authority changed")

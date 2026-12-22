@@ -11,6 +11,7 @@ from medulla import EngineResponseError
 
 from arbora.api.ops import development
 from tests.api._served_support import (
+    PAGE,
     McpAsk,
     confirmable_invocation,
     person,
@@ -125,7 +126,7 @@ def env(stack: Any, served: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noq
             "SpecQuestion": engine.question,
         },
         monkeypatch,
-        {"fixture-verified": person("one")},
+        {"fixture-verified": person("one", client=PAGE)},
     )
     return app, engine, stack["invocation"], monkeypatch
 
@@ -414,7 +415,11 @@ def runs_env(stack: Any, served: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  
             "DeliveryStatus": runs.status,
         },
         monkeypatch,
-        {"fixture-verified": person("one", extra_scopes=("lifecycle:write",))},
+        {
+            "fixture-verified": person(
+                "one", extra_scopes=("lifecycle:write",), client=PAGE
+            )
+        },
     )
     return app, engine, runs, stack["invocation"], monkeypatch
 
@@ -482,7 +487,7 @@ def test_run_status_reports_evidence_and_hides_other_tenants(runs_env: Any) -> N
 
 @pytest.mark.spec("ARBORA-OPS-R896.6")
 def test_artifact_graph_drives_a_run_over_mcp(runs_env: Any) -> None:
-    _app, engine, runs, invocation, monkeypatch = runs_env
+    app, engine, runs, invocation, monkeypatch = runs_env
     ask = McpAsk(
         invocation, monkeypatch, person("one", extra_scopes=("lifecycle:write",))
     )
@@ -490,22 +495,21 @@ def test_artifact_graph_drives_a_run_over_mcp(runs_env: Any) -> None:
         "ask", "spec.query", {"question": "next_unblocked_task", "subject": "phase-1"}
     )
     assert next_task["ok"] is True, next_task
-    moved = ask(
+    # The mode says what an agent may do alone, so a person sets it on their page.
+    mode = {"repository": "repo", "mode": "development"}
+    preview = ask("manage", "project.mode.set", mode, idempotency_key="j1")
+    refused = ask(
         "manage",
         "project.mode.set",
-        {"repository": "repo", "mode": "development"},
+        mode,
         idempotency_key="j1",
-    )
-    plan_ref = moved["meta"]["plan"]["plan_ref"]
-    done = ask(
-        "manage",
-        "project.mode.set",
-        {"repository": "repo", "mode": "development"},
-        idempotency_key="j1",
-        plan_ref=plan_ref,
+        plan_ref=preview["meta"]["plan"]["plan_ref"],
         execute=True,
     )
-    assert done["result"]["mode"] == "development", done
+    assert "approval_client_unknown" in str(refused), refused
+    assert _value(_confirmed(app, "project.mode.set", mode, "j2"))["mode"] == (
+        "development"
+    )
     started = ask(
         "act",
         "development.run.start",

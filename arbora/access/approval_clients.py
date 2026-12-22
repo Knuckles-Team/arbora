@@ -12,7 +12,12 @@ from typing import Any
 
 from arbora.access.approval_refusal import ApprovalRefusal
 
-__all__ = ["APPROVAL_CLIENTS_SETTING", "approval_clients", "way_refusal"]
+__all__ = [
+    "APPROVAL_CLIENTS_SETTING",
+    "approval_clients",
+    "check_approval_clients",
+    "way_refusal",
+]
 
 APPROVAL_CLIENTS_SETTING = "AUTH_APPROVAL_CLIENTS"
 _NEXT = (
@@ -22,19 +27,25 @@ _NEXT = (
 
 
 def approval_clients(config: Any) -> frozenset[str]:
-    """The clients through which a decision counts.
+    """The clients through which a decision counts; an empty name is none."""
+    return frozenset(name for name in config.auth_approval_clients if name.strip())
+
+
+def check_approval_clients(config: Any) -> None:
+    """Refuse the start with a name that can not be the page of a person.
 
     Raises:
         ValueError: a name is empty, or is a client that arbora itself uses.
     """
+    from arbora.security.own_process import OwnProcess
+
     names = frozenset(config.auth_approval_clients)
-    own = {config.oidc_client_id, config.identity_broker_client_id}
+    own = {config.oidc_client_id, *OwnProcess(config).clients()}
     if not all(name.strip() for name in names) or names & own:
         raise ValueError(
             f"{APPROVAL_CLIENTS_SETTING} names the client of a page where a person "
             "decides, never an empty name or a client of arbora itself"
         )
-    return names
 
 
 def way_refusal(

@@ -74,13 +74,51 @@ A proof ends with its call, and a restart of arbora voids every open proof. The 
 each connector its identity with `connectorApprovals`; see `values.yaml`. A connector
 without an identity gets only the reference of the used up approval.
 
+## Which calls ask a person
+
+One approval covers one call with exactly its arguments, and is used once.
+
+- A tool that destroys or administers, or that does not say whether it destroys, needs an
+  approval. An approval rule for the tool or for `fleet.call` says who approves. Without a
+  rule one person with the role `operator` does, within 24 hours.
+- A writing tool of an external server asks in the same way, unless its admission lists the
+  tool as unattended.
+- `FLEET_ALWAYS_ASK` names servers that administer access, secrets or hosts, for example
+  `{"secret-store": "all", "hosts": "changes"}`. `all` asks for each call, reads too.
+  `changes` asks for each call that the tool does not declare as a read. No approval rule
+  lifts the question. The names are those that `fleet.servers` shows; a name that is not
+  there protects nothing.
+- Name the servers that hold secrets in this setting, and switch off their tools that return
+  a secret. An assistant signed in with your login has your rights, also for these servers.
+- A server set to `all` answers only a call that a person makes directly. Agent runs, plans,
+  programs, tool tasks and the sources that arbora reads by itself get `POLICY_DENIED` with
+  the reason `direct_call_required`. Set a server that arbora reads as a source to `changes`.
+- A tool that moves money has no such default. It stays refused.
+
+arbora does not keep what a connector answers. The answer goes to the caller once. The same
+call with the same plan or key does not run again; it answers `already_done: true` and that
+the result is not kept. Read the present state from the system instead.
+
+The approver reads the server, the tool and the names of all arguments. When the connector
+does not declare its secret arguments, the approver reads only the values that the tool's
+schema fixes (a choice, a constant, a yes or no), and the item says that the target is not
+shown.
+
 ## Register a server on a running arbora
 
 `fleet.server.register` adds a server, and `fleet.server.update` changes one. Both need
 the scope `fleet:control`, and both are a person's own act: the request comes over a client
-that `AUTH_APPROVAL_CLIENTS` names, or in a session with a fresh second factor. An automated
-setup needs its client in that list too. Without either, the call refuses `POLICY_DENIED`
-with the reason `approval_client_unknown`.
+that `AUTH_APPROVAL_CLIENTS` names, or in a session with a fresh second factor. Without
+either, the call refuses `POLICY_DENIED` with the reason `approval_client_unknown`. Only a
+direct request counts, not one over MCP or inside another operation.
+
+Name only a client that signs in people through a browser. A client in that list approves
+for every person whose token it holds, so an automation client never belongs there. An
+automated setup registers its servers in `mcp_config.json` before the start.
+
+Without sign-in (`ARBORA_AUTH_MODE=none`) these operations are not checked this way, because
+arbora knows no person there. A single person without a second factor can not approve over
+the interface while the list is empty.
 
 - **Login.** arbora's login is sent only to addresses that the deployment declares. The
   declaration is the `url` of an entry under `mcpServers` in `mcp_config.json`. Scheme,

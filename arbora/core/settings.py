@@ -810,6 +810,11 @@ class ArboraConfig(BaseModel):
         alias="MCP_FLEET_SECRET_REFS",
         description="Neutral MCP fleet alias to runtime secret-reference mapping. Persistent child catalogs retain ``env://ALIAS`` values. At the child boundary, a directly projected alias wins; this mapping is consulted only when that alias is unavailable. Values must be ``env://``, ``vault://``, or ``secret://``...",
     )
+    fleet_always_ask: dict[str, Literal["all", "changes"]] = Field(
+        default_factory=lambda: {},
+        alias="FLEET_ALWAYS_ASK",
+        description='Servers that administer access, secrets or hosts, by registered name (ARBORA-OPS-R918.28), for example ``{"<server>": "all"}``. ``all``: a person approves each call, reads too. ``changes``: each call that the tool does not declare as a read. A stored approval rule decides who approves and never lifts the question.',
+    )
     capability_providers: dict[str, str] = Field(
         default_factory=lambda: {},
         alias="CAPABILITY_PROVIDERS",

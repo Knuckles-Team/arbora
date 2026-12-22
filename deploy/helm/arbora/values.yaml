@@ -68,6 +68,12 @@ identityBroker:
   # Only when the broker uses another token endpoint than arbora's own identity.
   tokenUrl: ""
 
+fleet:
+  # Servers that administer access, secrets or hosts, by the name that fleet.servers
+  # shows. all: a person approves each call, reads too. changes: each call that the tool
+  # does not declare as a read. For example {"<secret store>": all, "<hosts>": changes}.
+  alwaysAsk: {}
+
 policy:
   eunomia:
     # "" derives from identity.mode: none -> none, local/external -> embedded.

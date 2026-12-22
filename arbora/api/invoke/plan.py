@@ -27,8 +27,9 @@ from arbora.access.approval_decision import (
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
 from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
-from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.gate_class import ASKING_SOURCES, GateResolution
 from arbora.api.invoke.inner_calls import (
     InnerPlan,
     inner_effect_of,
@@ -213,7 +214,7 @@ def _proposer_kind(caller: RequestCaller) -> str:
 
 def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
     """What the approver reads: the arguments, and first the call that they lead to."""
-    text = shown_plan_arguments(op.id, params, op.secret_arguments)
+    text = shown_plan_arguments(op.id, params, op.secret_arguments, op.fixed_values)
     calls = shown_calls(inner)
     if not calls:
         return text
@@ -312,7 +313,7 @@ class EgPlanStore:
     def expiry_ms(self, gate: GateResolution | None = None) -> int:
         """When a plan issued now ends: the gate's own window, else the default."""
         lifetime = PLAN_TTL_MS
-        if gate is not None and gate.source == "engine":
+        if gate is not None and gate.asks:
             lifetime = gate.expires_in_ms
         return self._clock_ms() + lifetime
 
@@ -328,7 +329,7 @@ class EgPlanStore:
         lifetime_ms = PLAN_TTL_MS
         if gate is not None:
             grant.update(gate.as_grant())
-            if gate.source == "engine":
+            if gate.asks:
                 lifetime_ms = gate.expires_in_ms
         if binding.confirm == "console":
             if params is None or params_digest(params) != binding.params_digest:
@@ -346,7 +347,7 @@ class EgPlanStore:
         )
         if answer.get("outcome") != "issued":
             raise RuntimeError("EG did not issue arbora.plan lease")
-        if gate is not None and gate.source == "engine":
+        if gate is not None and gate.asks:
             await self._file_approval(plan_ref, binding, gate, now_ms)
         return plan_ref
 
@@ -473,20 +474,30 @@ class EgPlanStore:
         )
         return None if answer.get("outcome") == "applied" else OpError("PLAN_EXPIRED")
 
-    async def approval_pending(self, plan_ref: str, tenant: str) -> bool:
-        """True while an engine-gated plan waits for an approver (retriable, not journaled)."""
+    async def approval_wait(
+        self, plan_ref: str, tenant: str, principal: str
+    ) -> dict[str, Any] | None:
+        """What a plan that still waits for a person tells its caller, else ``None``.
+
+        Only the principal the plan was shown to learns the approval's id and roles.
+        """
         lease = await self._leases.get(tenant=tenant, lease_id=plan_ref)
         grant = lease.get("grant") if isinstance(lease, Mapping) else None
-        if not isinstance(grant, Mapping) or grant.get("gate_source") != "engine":
-            return False
+        if (
+            not isinstance(grant, Mapping)
+            or grant.get("gate_source") not in ASKING_SOURCES
+        ):
+            return None
         item = await self._leases.get(tenant=tenant, lease_id=approval_id_for(plan_ref))
         if not isinstance(item, Mapping) or item.get("status") != "active":
-            return False
+            return None
         deadline = min(
             int(item.get("expires_at_ms", 0) or 0),
             int(item.get("hard_expires_at_ms", 0) or 0),
         )
-        return self._clock_ms() < deadline
+        if self._clock_ms() >= deadline:
+            return None
+        return _wait_details(grant, plan_ref) if grant["principal"] == principal else {}
 
     async def _gated_refusal(
         self,
@@ -498,7 +509,7 @@ class EgPlanStore:
     ) -> OpError | None:
         """Why the gate of now does not let the plan run, or ``None``."""
         refusal = _gate_refusal(grant, binding, gate)
-        if refusal is None and gate is not None and gate.source == "engine":
+        if refusal is None and gate is not None and gate.asks:
             return await self._approval_refusal(plan_ref, binding, gate, person)
         return refusal
 
@@ -546,7 +557,7 @@ class EgPlanStore:
         Raises:
             ApprovalRefusal: nobody's approval of this plan counts.
         """
-        if self._authority is None or gate.source != "engine":
+        if self._authority is None or not gate.asks:
             raise (
                 _no_authority()
                 if self._authority is None
@@ -627,7 +638,10 @@ def _no_authority() -> ApprovalRefusal:
 
 def _judged_class(binding: PlanBinding, gate: GateResolution | None) -> str:
     """The action class whose rule is missing: the called tool, else the operation."""
-    return (gate.subject if gate else "") or binding.op_id
+    return shown_class((gate.subject if gate else "") or binding.op_id)
+
+
+_WHERE_TO_DECIDE = "approvals.decide, or the console approvals inbox"
 
 
 def _gate_refusal(
@@ -636,10 +650,10 @@ def _gate_refusal(
     """The stored gate must be the gate of now, and nothing else may be on the lease."""
     if gate is None:
         stored: dict[str, Any] = {}
-        gated = grant.get("gate_source") == "engine"
+        gated = grant.get("gate_source") in ASKING_SOURCES
     else:
         stored = gate.as_grant()
-        gated = gate.source == "engine"
+        gated = gate.asks
     if not gated and _needs_approval(binding):
         return _no_gate_refusal(binding, _judged_class(binding, gate))
     if gate is None and gated:
@@ -676,6 +690,15 @@ def _single_destructive(binding: PlanBinding, gate: GateResolution) -> bool:
     )
 
 
+def _wait_details(grant: Mapping[str, Any], plan_ref: str) -> dict[str, Any]:
+    return {
+        "reason": "approval_pending",
+        "approver_roles": list(grant.get("approver_roles") or ()),
+        "approval_id": approval_id_for(plan_ref),
+        "where": _WHERE_TO_DECIDE,
+    }
+
+
 def _with_approvers(
     refused: ApprovalRefusal, plan_ref: str, gate: GateResolution
 ) -> OpError:
@@ -688,7 +711,7 @@ def _with_approvers(
             **refused.details(),
             "approver_roles": list(gate.approver_roles),
             "approval_id": approval_id_for(plan_ref),
-            "where": "approvals.decide, or the console approvals inbox",
+            "where": _WHERE_TO_DECIDE,
         },
     )
 

@@ -120,6 +120,22 @@
       },
       "additionalProperties": false
     },
+    "fleet": {
+      "type": "object",
+      "properties": {
+        "alwaysAsk": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "all",
+              "changes"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "identityBroker": {
       "type": "object",
       "required": [

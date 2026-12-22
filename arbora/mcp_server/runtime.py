@@ -56,6 +56,7 @@ from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import HostCaches, ToolTable
 from arbora.observability.state import SubsystemWindows
+from arbora.run_origin import agent_run
 from arbora.security.anonymous import session_context
 from arbora.security.forward_credential import FORWARD_JWKS_PATH, public_jwks
 from arbora.security.process_authority import ProcessAuthority
@@ -431,7 +432,8 @@ def build_native_arbora_toolset(
 
 def _registered_dispatch(tools: ToolTable, name: str) -> Any:
     async def dispatch(**kwargs: Any) -> Any:
-        return await _execute_tool(tools, name, **kwargs)
+        with agent_run():
+            return await _execute_tool(tools, name, **kwargs)
 
     return dispatch
 
