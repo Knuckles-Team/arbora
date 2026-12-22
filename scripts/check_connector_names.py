@@ -7,12 +7,12 @@ manifest, through the one registry reader the fleet coverage gate already uses
 (``arbora/fleet/coverage.py``). There is no list of names, and no exceptions file, in
 this repository. A connector the registry gains is forbidden from the next run on.
 
-Scanned: every string literal of every ``arbora/**/*.py`` module except docstrings
-(comments are not literals). A literal names a connector when it contains a
-registered server id as a whole token, or that id with the family suffix the fleet
-adds when it has none. Product words that are not ids (a platform name such as the
-identity provider or the observability backend) are not connector names, and an id's
-shortened stem is not matched.
+Scanned: every string literal of every ``arbora/**/*.py`` module on disk, tracked or not
+(``__pycache__`` excepted), except docstrings (comments are not literals). A literal
+names a connector when it contains a registered server id as a whole token, or that id
+with the family suffix the fleet adds when it has none. Product words that are not ids
+(a platform name such as the identity provider or the observability backend) are not
+connector names, and an id's shortened stem is not matched.
 
 Not scanned: tests, skills and prompts (use-case text for a model, not behaviour).
 A finding is fixed by reading the capability or the pack data instead.
@@ -33,7 +33,6 @@ import ast
 import importlib.util
 import os
 import re
-import subprocess
 import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -140,14 +139,11 @@ def product_files(paths: list[str]) -> list[Path]:
             for p in chosen
             if p.suffix == ".py" and p.parts and "arbora" in p.parts[:1]
         ]
-    listing = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "arbora"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
-    return [Path(p) for p in listing if p.endswith(".py")]
+    return sorted(
+        path.relative_to(ROOT)
+        for path in (ROOT / "arbora").rglob("*.py")
+        if "__pycache__" not in path.parts
+    )
 
 
 def main(argv: list[str]) -> int:

@@ -1,0 +1,289 @@
+"""The approval check against a real engine: its directory, its records, its decider."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any
+
+import msgpack
+import pytest
+
+from arbora.access.approval_decision import ApprovalRefusal, Gate
+from arbora.api.ops.approval_ports import (
+    ExpectedGrants,
+    ProcessDecisionRecords,
+    ProcessKeyValues,
+    compose_approval_authority,
+)
+from arbora.identity.engine_admin import EngineIdentityAdmin
+from tests.fleet.test_run_pause_real_engine import _engine_process
+from tests.test_real_boot import (
+    AUDIENCE,
+    HEAVY_BOOT_TEST_TIMEOUT_S,
+    IDP_ID,
+    POLICY_VERSION,
+    PROCESS_SUBJECT,
+    TENANT,
+    TENANT_GRAPH,
+)
+
+pytestmark = [
+    pytest.mark.real_boot,
+    pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
+    pytest.mark.spec("ARBORA-OPS-R918.15"),
+]
+
+OWNER = "owner-subject"
+AGENT = "agent:ordinary"
+GATE = Gate(frozenset({"operator"}))
+
+
+class Runtime:
+    """Engine clients by principal and exact scopes, as the served runtime opens them."""
+
+    def __init__(self, stack: dict[str, Any]) -> None:
+        self._stack = stack
+
+    @staticmethod
+    def claims(who: str, scopes: Any) -> dict[str, Any]:
+        return {
+            "principal": who,
+            "agent_id": who,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "policy_version": POLICY_VERSION,
+            "roles": [],
+            "scopes": sorted(scopes),
+            "delegation": [],
+        }
+
+    @contextlib.asynccontextmanager
+    async def as_principal(self, who: str, *scopes: str) -> AsyncIterator[Any]:
+        from medulla import MedullaClient
+
+        client = await MedullaClient.connect(
+            socket_path=self._stack["socket_path"],
+            auth_secret=self._stack["secret"],
+            graph_name=TENANT_GRAPH,
+            verified_context=self.claims(who, scopes),
+        )
+        try:
+            yield client
+        finally:
+            await client.close()
+
+    @contextlib.asynccontextmanager
+    async def as_service(
+        self, tenant: str, *, required_scopes: frozenset[str]
+    ) -> AsyncIterator[Any]:
+        assert tenant == TENANT
+        async with self.as_principal(PROCESS_SUBJECT, *required_scopes) as client:
+            yield client
+
+    async def service_claims(self, _tenant: str, scopes: frozenset[str]) -> Any:
+        return self.claims(PROCESS_SUBJECT, scopes)
+
+
+async def _prepare(runtime: Runtime, signer_key: str) -> None:
+    """The graph, and read and write access to it for two ordinary principals."""
+    from medulla.generated import send_by_id
+
+    async with runtime.as_principal(PROCESS_SUBJECT, "kg:admin", "kg:write") as client:
+        with contextlib.suppress(Exception):  # the bootstrap may own the graph already
+            await send_by_id(
+                client,
+                "CreateGraph",
+                {"graph_name": TENANT_GRAPH, "graph_type": "Team"},
+                TENANT_GRAPH,
+                idempotency_key=uuid.uuid4().hex,
+            )
+        for access in ("Read", "Write"):
+            await client.rbac.add_grant(
+                f"tenant:{TENANT}", {"Graph": TENANT_GRAPH}, access
+            )
+    async with runtime.as_principal(PROCESS_SUBJECT, "security:admin") as client:
+        for who in (OWNER, AGENT):
+            await client.consensus.register_identity(
+                who,
+                "Agent",
+                [],
+                [f"tenant:{TENANT}"],
+                signer_id=PROCESS_SUBJECT,
+                signer_key=signer_key,
+            )
+
+
+async def _make_owner_an_approver(runtime: Runtime) -> None:
+    admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
+    claims = runtime.claims(PROCESS_SUBJECT, ["identity:admin"])
+
+    async with runtime.as_principal(PROCESS_SUBJECT, "identity:admin") as client:
+
+        async def send(family: str, op: str, request: dict[str, Any]) -> None:
+            await admin.identity(client, claims, family, op, request, expect="done")
+
+        roles = {"operator": [], "action-approvers": ["approvals:decide"]}
+        for role, scopes in roles.items():
+            request = {"role_id": role, "name": role, "graph_grants": []}
+            await send("access", "upsert_role", {**request, "scopes": scopes})
+        group = {"group_id": "action-approvers", "name": "action-approvers"}
+        await send("access", "upsert_group", {**group, "roles": sorted(roles)})
+        person = {"principal_id": "usr:bootstrap"}
+        await send("idp", "link", {**person, "idp_id": IDP_ID, "subject": OWNER})
+        member = {**person, "group_id": "action-approvers", "change": "add"}
+        await send("access", "change_membership", member)
+
+
+async def _item(runtime: Runtime) -> tuple[str, dict[str, Any]]:
+    now = int(time.time() * 1000)
+    lease_id = f"action_approval:{uuid.uuid4().hex}"
+    grant = {"op_id": "host.remove", "proposer": AGENT, "request_digest": "d"}
+    async with runtime.as_principal(PROCESS_SUBJECT, "lease:write") as client:
+        done = await client.control_leases.issue(
+            tenant=TENANT,
+            lease_id=lease_id,
+            kind="action.approval",
+            grant=grant,
+            issued_at_ms=now,
+            expires_at_ms=now + 600_000,
+            hard_expires_at_ms=now + 600_000,
+            idempotency_key=lease_id,
+        )
+    assert done["outcome"] == "issued"
+    return lease_id, grant
+
+
+async def _read(runtime: Runtime, lease_id: str) -> Any:
+    async with runtime.as_principal(PROCESS_SUBJECT, "lease:read") as client:
+        return await client.control_leases.get(tenant=TENANT, lease_id=lease_id)
+
+
+async def _close(runtime: Runtime, who: str, lease_id: str) -> None:
+    lease = await _read(runtime, lease_id)
+    async with runtime.as_principal(who, "kg:write") as client:
+        done = await client.control_leases.transition(
+            tenant=TENANT,
+            lease_id=lease_id,
+            expected_revision=int(lease["revision"]),
+            to="consumed",
+            idempotency_key=uuid.uuid4().hex,
+        )
+    assert done["outcome"] == "applied"
+
+
+async def _assumed(_self: Any, _tenant: str) -> bool:
+    """Stands in for the guard report of an engine release that does not have it yet."""
+    return True
+
+
+async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    authority = compose_approval_authority(
+        admin=EngineIdentityAdmin(graph=TENANT_GRAPH),
+        runtime=runtime,
+        service_claims=runtime.service_claims,
+        graph=TENANT_GRAPH,
+        provider=IDP_ID,
+    )
+    assert authority is not None
+
+    def now() -> int:
+        return int(time.time() * 1000)
+
+    # An engine that does not say it reserves the records supports no approval at all.
+    records = ProcessDecisionRecords(runtime, TENANT_GRAPH)
+    if not await records.guarded(TENANT):
+        lease_id, grant = await _item(runtime)
+        with pytest.raises(ApprovalRefusal, match="record_guard_absent"):
+            await authority.verify(
+                {**await _read(runtime, lease_id), "status": "consumed"}
+                | {"decided_by": "principal:sha256:x"},
+                tenant=TENANT,
+                proposer=AGENT,
+                gate=GATE,
+                expected=grant,
+                now_ms=now(),
+            )
+        monkeypatch.setattr(ProcessDecisionRecords, "guarded", _assumed)
+
+    async def record(lease_id: str, who: str, grant: dict[str, Any]) -> Any:
+        return await authority.record(
+            await _read(runtime, lease_id),
+            tenant=TENANT,
+            subject=who,
+            proposer=AGENT,
+            gate=GATE,
+            expected=grant,
+            mfa_at_ms=now(),
+            now_ms=now(),
+        )
+
+    async def verify(lease_id: str, grant: dict[str, Any]) -> Any:
+        return await authority.verify(
+            await _read(runtime, lease_id),
+            tenant=TENANT,
+            proposer=AGENT,
+            gate=GATE,
+            expected=grant,
+            now_ms=now(),
+        )
+
+    # Before the setup step nobody approves, and the refusal names the step.
+    lease_id, grant = await _item(runtime)
+    with pytest.raises(ApprovalRefusal) as early:
+        await record(lease_id, OWNER, grant)
+    assert early.value.reason == "decider_not_linked"
+    assert "add-approver" in early.value.next_step
+
+    await _make_owner_an_approver(runtime)
+    await record(lease_id, OWNER, grant)
+    await _close(runtime, OWNER, lease_id)
+    done = await verify(lease_id, grant)
+    assert (done.person, done.subject) == ("usr:bootstrap", OWNER)
+    assert done.sole_approver is False and done.name
+
+    # The proposer closed its own item: the engine names it, and it does not count.
+    lease_id, grant = await _item(runtime)
+    await _close(runtime, AGENT, lease_id)
+    with pytest.raises(ApprovalRefusal, match="decider_unknown"):
+        await verify(lease_id, grant)
+
+
+async def _keys(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
+    """What the process keeps for itself is out of reach of every other principal."""
+    from medulla.generated import send_by_id
+
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    grants = ExpectedGrants(ProcessKeyValues(runtime, TENANT_GRAPH, TENANT).send)
+    await grants.write("action_approval:x", {"op": "a"})
+    await grants.write("action_approval:x", {"op": "a"})
+    with pytest.raises(ValueError, match="already uses"):
+        await grants.write("action_approval:x", {"op": "b"})
+    where = {"namespace": "approval.expected", "key": "action_approval:x"}
+    async with runtime.as_principal(AGENT, "kv:read", "kv:write") as client:
+        seen = await send_by_id(client, "KvGet", where, TENANT_GRAPH)
+        if isinstance(seen, bytes):
+            seen = msgpack.unpackb(seen, raw=False)
+        assert not (seen or {}).get("value")
+        await send_by_id(
+            client,
+            "KvPut",
+            {**where, "value": b'{"op":"b"}'},
+            TENANT_GRAPH,
+            idempotency_key=uuid.uuid4().hex,
+        )
+    assert await grants.read("action_approval:x") == {"op": "a"}
+
+
+@pytest.mark.parametrize("scenario", [_scenario, _keys])
+def test_a_real_engine_backs_the_check(
+    scenario: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _engine_process() as stack:
+        asyncio.run(scenario(stack, monkeypatch))

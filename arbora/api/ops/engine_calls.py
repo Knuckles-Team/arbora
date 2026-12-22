@@ -65,8 +65,8 @@ async def engine_send(
         return await send_on_client(context.client, method, params, graph, key=key)
 
 
-#: The scope the process identity holds for the approval records it writes.
-PROCESS_SCOPE = "approvals:decide"
+#: The scope the engine asks of the process identity for the records it writes.
+PROCESS_SCOPE = "node:write"
 
 
 async def engine_send_as_process(

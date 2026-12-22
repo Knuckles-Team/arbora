@@ -202,6 +202,17 @@ def engine_identity_admin(graph: str) -> IdentityAdminPort:
     return EngineIdentityAdmin(graph=graph)
 
 
+def identity_read_port(
+    admin: Any, runtime: Any, service_claims: Any, tenant: str
+) -> Any:
+    """The directory of one tenant, read as the host service identity (R918.15)."""
+    from .host_services import ServiceIdentityPort
+
+    return ServiceIdentityPort(
+        admin, runtime, service_claims, lambda: tenant, frozenset({"identity:read"})
+    )
+
+
 def service_identity_port(
     admin: Any, runtime: Any, service_claims: Any, tenant: Callable[[], str]
 ) -> Any:
