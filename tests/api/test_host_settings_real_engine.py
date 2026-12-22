@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,7 +18,7 @@ pytestmark = [
 ]
 
 ADMIN = ("ops:read", "ops:admin", "admin:backup")
-CALLS = {
+CALLS: dict[str, dict[str, Any]] = {
     "ops.config.set": {"key": "FLEET_PINNED_CAP", "value": 7},
     "ops.backup": {"label": "nightly"},
     "ops.restore": {"backup_id": "backup-1", "target_shards": 1},
@@ -26,7 +27,13 @@ CALLS = {
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[dict[str, Any]]:
-    with _booted_stack(extra_token_roles=ADMIN) as booted:
+    config: list[Path] = []
+
+    def note(setup: dict[str, Any]) -> None:
+        config.append(setup["config_dir"] / "config.json")
+
+    with _booted_stack(extra_token_roles=ADMIN, before_serve=note) as booted:
+        booted["config_file"] = config[0]
         yield booted
 
 
@@ -67,10 +74,10 @@ def test_an_administrator_token_never_confirms_by_itself(
     stack: dict[str, Any], op_id: str
 ) -> None:
     """Each call asks for a person's console page; its plan serves no token."""
-    before = (stack["config_dir"] / "config.json").read_text()
+    before = stack["config_file"].read_text()
     asked = _refusal(stack, op_id, CALLS[op_id])
     assert asked["code"] == "STEP_UP_REQUIRED", asked
     plan = {"Arbora-Plan-Ref": asked["details"]["plan_ref"]}
     refused = _refusal(stack, op_id, CALLS[op_id], **plan)
     assert refused["code"] == "PRINCIPAL_NOT_ALLOWED", refused
-    assert (stack["config_dir"] / "config.json").read_text() == before
+    assert stack["config_file"].read_text() == before

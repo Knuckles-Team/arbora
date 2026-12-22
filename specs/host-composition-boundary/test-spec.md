@@ -399,6 +399,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R047.3` | ARBORA-HOST-R047.3 (another tool name is unavailable) | ARBORA-HOST-R047.3 (the served intent tools) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.3 (the caller's authority goes with the call) | ARBORA-HOST-R047.3 (a corrected setting or text and a new start) |
 | `ARBORA-HOST-R047.4` | ARBORA-HOST-R047.4 (an unknown name fails the build) | ARBORA-HOST-R047.4 (the registry is the reference) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | n/a: a text grants nothing | ARBORA-HOST-R047.4 (a corrected setting or text and a new start) |
 | `ARBORA-HOST-R047.5` | ARBORA-HOST-R047.5 (an unknown profile is refused) | ARBORA-HOST-R047.5 (n/a: the command needs no service) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.5 (a secret value is masked) | ARBORA-HOST-R047.5 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.6` | n/a: the test sends valid calls | ARBORA-HOST-R047.6 (an engine that does not start ends the start with its reason) | n/a: one host at a time | n/a: a start is whole or stops | n/a: each write has its own key | ARBORA-HOST-R047.6 (the start has the deadline of the test) | n/a: one local person | n/a: an empty home has no older data |
 
 ## Row test entries
 
@@ -426,3 +427,4 @@ Each entry names the test that proves the row Outcome.
 - `ARBORA-HOST-R047.3`: `tests/mcp_server/test_harness_host.py::test_the_record_binds_native_tools_fleet_and_keepalive` (L2).
 - `ARBORA-HOST-R047.4`: `tests/skills/test_skill_tool_names.py::test_each_operation_that_a_skill_names_is_offered` (L2).
 - `ARBORA-HOST-R047.5`: `tests/deployment/test_config_generator.py::test_the_command_line_writes_explains_and_checks_a_configuration` (L2).
+- `ARBORA-HOST-R047.6`: `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_http` and `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_mcp` (L3).

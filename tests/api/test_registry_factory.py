@@ -183,7 +183,7 @@ def _declared_operations() -> list:
 
 def _waits(op: Any) -> bool:
     """Whether the handler of ``op`` says that its operation cannot succeed yet."""
-    path = getattr(op.binding, "handler", None)
+    path = getattr(op.binding, "handler", "")
     return bool(path) and not_offered_row(resolve_name(path)) is not None
 
 

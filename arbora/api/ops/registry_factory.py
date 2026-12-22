@@ -30,6 +30,13 @@ def _offered(module: ModuleType, op: OpSpec) -> bool:
     return not_offered_row(handler) is None
 
 
+def _served_method(op: OpSpec) -> bool:
+    return (
+        not isinstance(op.binding, Composite)
+        and op.binding.op not in NOT_SERVED_METHODS
+    )
+
+
 def _offered_methods(methods: Iterable[OpSpec]) -> list[OpSpec]:
     """The engine's own methods that a caller can use through arbora.
 
@@ -37,9 +44,7 @@ def _offered_methods(methods: Iterable[OpSpec]) -> list[OpSpec]:
     refused; a curated operation with a console confirmation offers what people need.
     """
     return [
-        op
-        for op in methods
-        if op.effect is not Effect.ADMIN and op.binding.op not in NOT_SERVED_METHODS
+        op for op in methods if op.effect is not Effect.ADMIN and _served_method(op)
     ]
 
 

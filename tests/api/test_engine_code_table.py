@@ -6,6 +6,7 @@ import json
 from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -72,7 +73,9 @@ def test_a_used_up_budget_does_not_invite_a_repeat() -> None:
 
 
 def _dispatched(*, governed: bool, code: str) -> str:
-    call = SimpleNamespace(governed=governed, op=SimpleNamespace(id="usage.record"))
+    call: Any = SimpleNamespace(
+        governed=governed, op=SimpleNamespace(id="usage.record")
+    )
     refusal = OpError(code, {}, source="engine")
     return pipeline._refused_dispatch(call, "audit:1", refusal).code
 

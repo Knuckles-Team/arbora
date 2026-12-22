@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 #: The keys of an entry that ends. No caller's value may have them.
@@ -60,7 +60,7 @@ def held(stored: Mapping[str, Any]) -> tuple[dict[str, Any], int | None]:
 
 
 async def empty_ended(
-    entries: list[tuple[str, Mapping[str, Any], int]],
+    entries: Sequence[tuple[str, Mapping[str, Any], int]],
     now: int,
     encode: Callable[[Mapping[str, Any]], bytes],
     swap: Send,

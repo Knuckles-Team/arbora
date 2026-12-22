@@ -251,3 +251,4 @@
 - [ ] T214 [US1] ARBORA-HOST-R047.3 An agent run gets the intent tools, never an internal action tool.
 - [ ] T215 [US1] ARBORA-HOST-R047.4 A packaged skill, agent or use case names only what is offered.
 - [ ] T216 [US1] ARBORA-HOST-R047.5 The command line writes, explains and checks a configuration.
+- [ ] T218 [US1] ARBORA-HOST-R047.6 The published package answers in an empty folder.

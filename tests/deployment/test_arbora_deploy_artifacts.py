@@ -61,7 +61,7 @@ def test_every_shipped_auth_mode_is_one_that_arbora_accepts(
     """The settings accept each offered mode, and each default starts in a container."""
     from types import SimpleNamespace
 
-    from arbora.core.settings import ArboraConfig
+    from arbora.core.settings import ArboraConfig, RuntimeConfig
     from arbora.security import anonymous
 
     schema = json.loads((CHART / "values.schema.json").read_text(encoding="utf-8"))
@@ -83,7 +83,7 @@ def test_every_shipped_auth_mode_is_one_that_arbora_accepts(
         assert ArboraConfig().arbora_auth_mode == mode
     monkeypatch.setenv("ARBORA_AUTH_MODE", "external")
     monkeypatch.setattr(anonymous, "_ACTIVE_MODE", None)
-    anonymous.validate_startup(SimpleNamespace(host="0.0.0.0"), ArboraConfig())
+    anonymous.validate_startup(SimpleNamespace(host="0.0.0.0"), RuntimeConfig())
 
 
 def test_chart_guards_none_mode_and_engine_tls() -> None:

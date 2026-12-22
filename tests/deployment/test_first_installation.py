@@ -66,7 +66,7 @@ def _start(monkeypatch: pytest.MonkeyPatch, environment: dict[str, str]) -> Any:
     """The settings arbora reads there, after its own start-up check of the listener."""
     from types import SimpleNamespace
 
-    from arbora.core.settings import ArboraConfig
+    from arbora.core.settings import ArboraConfig, RuntimeConfig
     from arbora.security import anonymous
     from arbora.security.request_identity import _resolve_process_identity_source
 
@@ -74,7 +74,7 @@ def _start(monkeypatch: pytest.MonkeyPatch, environment: dict[str, str]) -> Any:
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(anonymous, "_ACTIVE_MODE", None)
     config = ArboraConfig()
-    validate_startup(SimpleNamespace(host="0.0.0.0"), config)
+    validate_startup(SimpleNamespace(host="0.0.0.0"), RuntimeConfig())
     assert _resolve_process_identity_source(config)[1]["client_id"] == "arbora"
     return config
 

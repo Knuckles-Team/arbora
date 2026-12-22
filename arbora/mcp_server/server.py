@@ -197,7 +197,7 @@ def _served_invocation(
     *,
     host: HostContext,
     browser_boundary_factory: BrowserBoundaryFactory | None = None,
-) -> tuple[HostedInvocation | None, Any]:
+) -> tuple[HostedInvocation, Any]:
     """Compose the operation-invoke API, the one surface of a served process.
 
     The process authority is minted first because the invoke runtime's service

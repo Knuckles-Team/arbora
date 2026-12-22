@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -142,7 +143,7 @@ async def test_the_checks_run_beside_the_event_loop(
 
 
 def test_the_start_builds_the_parts_that_the_operations_need() -> None:
-    bindings = _with_ops_admin({}, RuntimeConfig())
+    bindings: Any = _with_ops_admin({}, RuntimeConfig())
     assert isinstance(bindings["ops_admin_store"], HostOperations)
     assert isinstance(bindings["policy_reader"], served_ops_admin.HostPolicy)
 
