@@ -16,7 +16,7 @@ from typing import Any
 
 from arbora.api.domain.finance.venue_capabilities import ORDERS_SUBMIT
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.core.capability_definitions import MONEY_CAPABILITIES
+from arbora.core.capability_definitions import MONEY_CAPABILITIES, may_move_money
 
 __all__ = [
     "OrderOutletClosed",
@@ -46,31 +46,32 @@ def paper_order_scope() -> Iterator[None]:
         _in_paper_door.reset(token)
 
 
-def _declared_capabilities(declarations: Any, server: str) -> dict[str, str]:
-    """Tool name -> capability id, from the admitted connector's own declaration."""
+def _declared_capabilities(declarations: Any, server: str) -> dict[str, set[str]]:
+    """Tool name -> its capability ids, from the admitted connector's own declaration."""
     if declarations is None or declarations.deployed_pack(server) is None:
         return {}
     declared = declarations.declaration_of(server) or {}
     rows = declared.get("capabilities")
-    found: dict[str, str] = {}
+    found: dict[str, set[str]] = {}
     for row in rows if isinstance(rows, list) else ():
         if isinstance(row, Mapping) and row.get("tool") and row.get("id"):
-            found[str(row["tool"])] = str(row["id"])
+            found.setdefault(str(row["tool"]), set()).add(str(row["id"]))
     return found
 
 
 def moves_money(declarations: Any, server: str, tool: str) -> bool:
     """Whether the declared tool places or changes an order or moves funds.
 
-    A tool is money when its connector declares it under a money capability. A tool the
+    A tool is money when its connector declares it under a money capability, or under one
+    that core does not know. One such capability is enough. A tool the
     connector leaves unclassified counts as money when the same connector declares any
     money capability and the tool is not declared read-only: a connector that moves
     money cannot hide a write by leaving it out. Nothing here names a connector.
     """
     capabilities = _declared_capabilities(declarations, server)
     if tool in capabilities:
-        return capabilities[tool] in MONEY_CAPABILITIES
-    if not MONEY_CAPABILITIES.intersection(capabilities.values()):
+        return may_move_money(*capabilities[tool])
+    if MONEY_CAPABILITIES.isdisjoint(set().union(*capabilities.values())):
         return False
     return declarations.effect_class(server, tool) != "read_only"
 
@@ -86,8 +87,9 @@ def guard_child_call(declarations: Any, server: str, tool: str, arguments: Any) 
     if not moves_money(declarations, server, tool):
         return
     declared = _declared_capabilities(declarations, server).get(tool)
-    if declared == ORDERS_SUBMIT and _in_paper_door.get():
+    if declared == {ORDERS_SUBMIT} and _in_paper_door.get():
         return
     raise OrderOutletClosed(
-        "an order is staged with market.order.stage and confirmed by a human"
+        "arbora places no orders and sends no payments in this version; it prepares them, "
+        "and you carry them out at the exchange or the bank"
     )

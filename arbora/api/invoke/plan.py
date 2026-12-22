@@ -720,13 +720,21 @@ def _with_approvers(
     )
 
 
+#: What a person can do about a call without a rule, and about a money operation.
+_WHERE = (
+    "an operator adds an ApprovalRule for the operation",
+    "arbora carries out no order and no payment in this version; carry it out at the "
+    "exchange or the bank",
+)
+
+
 def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
     return OpError(
         "APPROVAL_REQUIRED",
         {
             "reason": "no approval rule covers this operation",
             "approver_roles": [OPERATOR_ROLE],
-            "where": "an operator adds an ApprovalRule for the operation",
+            "where": _WHERE[binding.op_id in MONEY_OPERATIONS],
             "op": binding.op_id,
             "action_class": action_class,
         },

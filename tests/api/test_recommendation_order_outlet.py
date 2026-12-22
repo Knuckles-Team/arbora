@@ -192,6 +192,47 @@ def test_an_undeclared_write_tool_of_a_money_connector_counts_as_money() -> None
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_a_tool_is_money_by_any_of_its_capabilities_and_by_an_unknown_one() -> None:
+    held = _venue(
+        capabilities=[
+            {"id": "payment.send", "tool": "pay"},
+            {"id": "finance", "tool": "pay"},
+            {"id": "brand.new", "tool": "new"},
+            {"id": "venue.portfolio", "tool": "positions"},
+            {"id": "finance", "tool": "positions"},
+        ]
+    )
+    for tool in ("pay", "new"):
+        with pytest.raises(OrderOutletClosed) as refused, paper_order_scope():
+            guard_child_call(held, VENUE_SERVER, tool, {})
+        assert "places no orders" in refused.value.details["reason"]
+    guard_child_call(held, VENUE_SERVER, "positions", {})
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_the_stop_for_orders_passes_while_orders_are_refused() -> None:
+    """``fleet.call`` lets the brake through; an order and the restart do not pass."""
+    held = _venue(
+        capabilities=[
+            {"id": "venue.orders.submit", "tool": ORDERS_TOOL},
+            {"id": "venue.trading.halt", "tool": "halt"},
+            {"id": "venue.trading.resume", "tool": "resume"},
+        ],
+        effects={ORDERS_TOOL: "irreversible", "halt": "irreversible"},
+    )
+    context = SimpleNamespace(services={"tool_declarations": held})
+
+    def call(tool: str) -> None:
+        params = {"server": VENUE_SERVER, "tool": tool, "arguments": {}}
+        fleet_ops._guard_money_call(context, params)
+
+    for tool in (ORDERS_TOOL, "resume"):
+        with pytest.raises(OrderOutletClosed):
+            call(tool)
+    call("halt")
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
 def test_the_paper_door_scope_admits_a_submit_on_a_renamed_server() -> None:
     held = _venue(server="venue-mcp")
     with paper_order_scope():

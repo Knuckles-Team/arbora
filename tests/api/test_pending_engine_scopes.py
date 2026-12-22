@@ -73,6 +73,19 @@ def test_listed_scope_is_served_refusing_unavailable(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R012.2")
+def test_every_operation_that_runs_declares_a_right() -> None:
+    """Only an operation that refuses, because it waits for the engine, has none."""
+    without = [
+        op.id
+        for op in get_registry()
+        if not op.scopes
+        and op.binding
+        != Composite(handler="arbora.api.ops._pending.refuse_unavailable")
+    ]
+    assert without == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R012.2")
 def test_no_listed_scope_is_in_the_pinned_catalog() -> None:
     listed = load_pending_engine_scopes()
     pinned = load_generated_scopes(load_catalog())

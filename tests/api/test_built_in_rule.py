@@ -63,6 +63,18 @@ def test_a_money_tool_stays_refused_without_a_rule() -> None:
     assert "approval_id" not in refused.details and host.connector.sent == []
 
 
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_a_money_operation_says_where_it_is_carried_out() -> None:
+    from arbora.api.invoke.plan import _no_gate_refusal
+
+    def where(op_id: str) -> str:
+        binding: Any = SimpleNamespace(op_id=op_id)
+        return str(_no_gate_refusal(binding, "money").details["where"])
+
+    assert "at the exchange or the bank" in where("orders.change")
+    assert "adds an ApprovalRule" in where("fleet.call")
+
+
 @pytest.mark.parametrize(
     ("outer", "called", "built_in", "outer_rule", "inner_rule", "source"),
     [

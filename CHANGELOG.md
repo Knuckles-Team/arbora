@@ -8,6 +8,7 @@
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - Operations that a person confirms on the console get their plan without a setting. `ARBORA_PLAN_SEAL_KEY_HEX` (64 hexadecimal digits) is needed only when several arbora processes share these reviews; without it a review ends when arbora restarts.
+- Arbora does not place orders or payments in this version. It prepares them; you carry them out at the exchange or the bank. Before, a confirmed connector call could place an order.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
 - For arbora's own operations an approver reads the values that matter, for example which person joins which group.
 - An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.

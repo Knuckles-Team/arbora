@@ -23,6 +23,7 @@ __all__ = [
     "Sensitivity",
     "class_capability",
     "is_sensitive",
+    "may_move_money",
     "sensitivity_of",
 ]
 
@@ -62,8 +63,20 @@ _DEFINED: Mapping[str, Sensitivity] = MappingProxyType(
         "venue.account.binding": _C,
         "venue.orders.submit": _M,
         "venue.orders.cancel": _W,
-        "venue.portfolio": _M,
+        # Reads the positions of the person's own account, like the binding above.
+        "venue.portfolio": _C,
+        # Puts a strategy to work, so orders follow from it.
         "venue.strategy": _M,
+        # Lets stopped orders run again.
+        "venue.trading.resume": _M,
+        # Stops orders. It is a brake and must never be refused as money.
+        "venue.trading.halt": _W,
+        "payment.send": _M,
+        # Stores a new secret, like ``secrets.set``.
+        "secrets.create": _C,
+        "wallet.transfer": _M,
+        # A signature is all that a transfer still needs.
+        "wallet.sign": _M,
         "venue.market_data": _R,
         "venue.corporate_actions": _R,
         "venue.forecast_sample": _R,
@@ -142,6 +155,15 @@ def sensitivity_of(capability: str) -> Sensitivity:
 def is_sensitive(capability: str) -> bool:
     """Whether a provider's own priority may never decide who serves ``capability``."""
     return sensitivity_of(capability) is not Sensitivity.READ
+
+
+def may_move_money(*capabilities: str) -> bool:
+    """Whether a tool declared under ``capabilities`` is refused as money; one is enough.
+
+    A capability nobody classed counts too, until this table names it.
+    """
+    refused = {Sensitivity.MONEY, Sensitivity.UNCLASSIFIED}
+    return not refused.isdisjoint(map(sensitivity_of, capabilities))
 
 
 #: Capabilities that place or change an order or move funds; the order-outlet guard
