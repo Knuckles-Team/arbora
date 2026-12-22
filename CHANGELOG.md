@@ -9,6 +9,7 @@
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - Operations that a person confirms on the console get their plan without a setting. `ARBORA_PLAN_SEAL_KEY_HEX` (64 hexadecimal digits) is needed only when several arbora processes share these reviews; without it a review ends when arbora restarts.
 - Arbora does not place orders or payments in this version. It prepares them; you carry them out at the exchange or the bank. Before, a confirmed connector call could place an order.
+- `ontology.portable.import` and `deploy.ontology.import` count only from a person on the approval page. Connector packs keep their own way.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
 - For arbora's own operations an approver reads the values that matter, for example which person joins which group.
 - An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.

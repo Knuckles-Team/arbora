@@ -42,6 +42,8 @@ PERSONAL_OPERATIONS = frozenset(
         "approvals.rules.set",
         "curation.proposals.review",
         "decide.recommendation.approve",
+        # The caller brings the text and its digest, so neither shows that a person chose it.
+        "deploy.ontology.import",
         "development.proposal.review",
         "eg.cluster.RegisterServer",
         "eg.coordination.ApproveSourceQuery",
@@ -67,6 +69,7 @@ PERSONAL_OPERATIONS = frozenset(
         "fleet.tools.toggle",
         "ingest.drift.repair_approve",
         "ingest.sources.connections.create",
+        "ontology.portable.import",
         "policy.action_rules.remove",
         "policy.bundle.bind",
         "policy.create",
