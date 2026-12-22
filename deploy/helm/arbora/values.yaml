@@ -33,13 +33,16 @@ runtimeSecret:
   # Created/synchronized outside this chart (External Secrets, a CSI driver, or
   # an operator-run `kubectl create secret`). No secret values belong in values.
   # Both arbora and the engine read it: GRAPH_SERVICE_AUTH_SECRET (the shared
-  # envelope HMAC), MEDULLA_* engine secrets, and optional
-  # ARBORA_SETUP_CODE.
+  # envelope HMAC), MEDULLA_* engine secrets, and the
+  # values that the env:// references of the configuration name.
   name: arbora-runtime
   optional: false
 
 # ARBORA_AUTH_MODE, read at every start. With `external` an identity provider signs
-# people in; set it up in arbora.config and identityBroker before the first start.
+# people in. The chart does not render until these are set (docs/identity.md):
+#   arbora.config: AUTH_JWT_ISSUER, AUTH_JWT_JWKS_URI, AUTH_JWT_AUDIENCE and
+#     KG_IDENTITY_OAUTH2 (or KG_AUTH_TOKEN_REF), arbora's own identity
+#   identityBroker: clientId and clientSecretRef
 identity:
   # none | external. A pod never binds loopback only, so `none` renders only with
   # the exact acknowledgement below.

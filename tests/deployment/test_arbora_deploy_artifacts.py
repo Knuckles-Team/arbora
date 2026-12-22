@@ -70,12 +70,12 @@ def test_every_shipped_auth_mode_is_one_that_arbora_accepts(
         values["identity"]["mode"],
         *schema["properties"]["identity"]["properties"]["mode"]["enum"],
     }
-    files = [*(ROOT / "deploy").rglob("*.y*ml"), COMPOSE / ".env.example"]
+    files = [*(ROOT / "deploy").rglob("*.y*ml")]
     named = re.compile(r"ARBORA_AUTH_MODE(?:=|: )(?:\$\{ARBORA_AUTH_MODE:-)?(\w+)")
     written = [
         mode for path in files for mode in named.findall(path.read_text("utf-8"))
     ]
-    assert len(written) >= 4
+    assert len(written) >= 3
     defaults = {values["identity"]["mode"], *written} - {"none"}
     assert defaults == {"external"}
     for mode in modes | set(written):

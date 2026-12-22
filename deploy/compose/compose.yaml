@@ -13,7 +13,7 @@
 #   docker compose logs arbora | grep 'setup code'   # local mode first boot
 #
 # Ports are published on 127.0.0.1 only. Publishing on another address is an
-# exposure decision: use identity mode local or external and put TLS in front.
+# exposure decision: put TLS in front.
 name: arbora
 
 services:
@@ -33,13 +33,20 @@ services:
     environment:
       APP_PROFILE: ${ARBORA_APP_PROFILE:-dev}
       DEPLOYMENT_PROFILE: ${ARBORA_DEPLOYMENT_PROFILE:-tiny}
-      # none | external, read at every start.
-      ARBORA_AUTH_MODE: ${ARBORA_AUTH_MODE:-external}
-      # Inside a container the bind is never loopback, so `none` also needs the
-      # exact acknowledgement (see .env.example). Keep the 127.0.0.1 port
-      # publishing below when you use it.
-      ARBORA_AUTH_NONE_EXPOSE: ${ARBORA_AUTH_NONE_EXPOSE:-}
-      # Eunomia per mode: none -> none; external -> embedded (fails closed).
+      # For one person on this computer without a sign-in use local.yaml.
+      ARBORA_AUTH_MODE: external
+      # The identity provider that signs people in (docs/identity.md). A missing value
+      # stops the deployment with its name.
+      AUTH_JWT_ISSUER: ${AUTH_JWT_ISSUER:?set AUTH_JWT_ISSUER to the issuer of your identity provider, see docs/identity.md}
+      AUTH_JWT_JWKS_URI: ${AUTH_JWT_JWKS_URI:?set AUTH_JWT_JWKS_URI to the key address of your identity provider, see docs/identity.md}
+      AUTH_JWT_AUDIENCE: ${AUTH_JWT_AUDIENCE:?set AUTH_JWT_AUDIENCE to the audience of the access tokens for arbora, see docs/identity.md}
+      # Arbora's own identity and the client of the identity broker. The secrets are
+      # references: env://ARBORA_CLIENT_SECRET and env://ARBORA_BROKER_CLIENT_SECRET.
+      KG_IDENTITY_OAUTH2: ${KG_IDENTITY_OAUTH2:?set KG_IDENTITY_OAUTH2 to the token_url, client_id and client_secret reference of arbora, see docs/identity.md}
+      IDENTITY_BROKER_CLIENT_ID: ${IDENTITY_BROKER_CLIENT_ID:?set IDENTITY_BROKER_CLIENT_ID to the client of the identity broker, see docs/identity.md}
+      IDENTITY_BROKER_CLIENT_SECRET_REF: env://ARBORA_BROKER_CLIENT_SECRET
+      KG_POLICY_VERSION: ${KG_POLICY_VERSION:-baseline-v1}
+      # Embedded fails closed.
       EUNOMIA_TYPE: ${EUNOMIA_TYPE:-embedded}
       # Tiny installs keep secrets in the engine's encrypted secrets graph.
       SECRETS_BACKEND: ${SECRETS_BACKEND:-vault}
@@ -51,11 +58,10 @@ services:
       # with deploy/swarm/stack.yml, which keeps its own literal copy since
       # Swarm does not read env_file).
       - path: ./arbora-runtime.env
-      # Secret values (GRAPH_SERVICE_AUTH_SECRET, optional ARBORA_SETUP_CODE,
-      # provider keys). Optional: without it arbora generates the engine secret
-      # per install and the doctor flags it for rotation.
+      # Secret values (the two client secrets, GRAPH_SERVICE_AUTH_SECRET,
+      # provider keys). Without GRAPH_SERVICE_AUTH_SECRET arbora generates the
+      # engine secret per install and the doctor flags it for rotation.
       - path: ./arbora.env
-        required: false
     ports:
       - "127.0.0.1:${ARBORA_API_PORT:-8000}:8000"
       - "127.0.0.1:${ARBORA_UI_PORT:-8080}:8080"

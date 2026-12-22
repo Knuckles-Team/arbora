@@ -12,6 +12,7 @@ import pytest
 from arbora.api.domain.deployment.artifacts import select_artifact, verify_digests
 
 PINNED_VALUES = Path(__file__).parent / "fixtures" / "helm-pinned-values.yaml"
+SIGN_IN = PINNED_VALUES.with_name("helm-sign-in-values.yaml")
 HELM = shutil.which("helm")
 
 pytestmark = pytest.mark.skipif(HELM is None, reason="helm is not installed")
@@ -33,7 +34,7 @@ def _render(tmp_path: Path, *value_files: Path) -> Path:
         "--kube-version",
         "1.31.0",
     ]
-    for path in value_files:
+    for path in (SIGN_IN, *value_files):
         command += ["--values", str(path)]
     result = subprocess.run(
         command, capture_output=True, text=True, timeout=60, check=False, env=env
