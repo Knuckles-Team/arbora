@@ -235,7 +235,8 @@ async def grant_share(context: Any, params: Mapping[str, Any], op: Any) -> Any:
             }
         },
     )
-    return {"value": answer if isinstance(answer, Mapping) else {}}
+    # The engine answers in words who reads the node now.
+    return {"value": answer if isinstance(answer, Mapping) else {"result": answer}}
 
 
 async def revoke_share(context: Any, params: Mapping[str, Any], op: Any) -> Any:

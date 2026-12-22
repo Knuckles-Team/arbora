@@ -114,7 +114,15 @@ class PolicyExplain(_Params):
 class ShareParams(_Params):
     node_id: str = Field(min_length=1, max_length=512)
     scope: Literal["private", "placement", "tenant"]
-    grantees: list[str] = Field(default_factory=list, max_length=64)
+    grantees: list[str] = Field(
+        default_factory=list,
+        max_length=64,
+        description=(
+            "With scope tenant: the only readers beside the owner, as agent ids or "
+            "team:<name>. Empty shares with the whole tenant; on a node shared with "
+            "names it withdraws the last one, and only the owner reads the node."
+        ),
+    )
 
 
 class ShareRevokeParams(_Params):
@@ -270,7 +278,7 @@ def operations() -> tuple[OpSpec, ...]:
         _op(
             "access.share.grant",
             Verb.MANAGE,
-            "Share a node with named grantees at one scope",
+            "Share a node with the named readers only, or with the whole tenant",
             ShareParams,
             JsonResult,
             scopes=("access:share",),
