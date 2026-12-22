@@ -169,6 +169,9 @@ class ServerRegistration(_Closed):
     configured: bool = False
     #: Whether a proven pack of this connector was imported; ``effects`` holds its tools.
     has_pack: bool = False
+    #: The scopes that pack asks of a caller. None: not recorded, so the connector is
+    #: not served until the engine catalog is read (ARBORA-FLEET-R101.27).
+    pack_scopes: tuple[str, ...] | None = None
 
     @field_validator("name")
     @classmethod

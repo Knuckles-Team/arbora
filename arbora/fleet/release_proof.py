@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 from scion_sdk.runner.errors import ReleaseVerificationError
@@ -32,6 +32,7 @@ __all__ = [
     "EFFECT_ORDER",
     "EVIDENCE",
     "PackEffects",
+    "PackScopes",
     "asks_until_proven",
     "drop_changed_proof",
     "failed_proof",
@@ -46,6 +47,7 @@ __all__ = [
     "proven_evidence",
     "read_evidence",
     "recorded_effects",
+    "recorded_scopes",
     "release_proofs",
     "fleet_faults",
     "release_fields",
@@ -178,7 +180,7 @@ def _connects(item: Any) -> bool:
 
 def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     """``proven``, ``failed``, ``was_proven`` or ``unproven``, with the last check."""
-    note = dict(view.proof_notes.get(name, {}))
+    note = dict(view.proof_notes.get(name, {})) | _waits_for_catalog(view, name)
     failed = view.failed(name)
     if view.proven_evidence(name):
         note.pop("reason", None)
@@ -189,6 +191,15 @@ def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     lost = name in view.pack_effects and "reason" in note
     state = {True: _LOST, False: UNPROVEN}[lost]
     return {"state": state, "reason": "NOT_CHECKED", **note}
+
+
+def _waits_for_catalog(view: ConfiguredView, name: str) -> dict[str, str]:
+    """Why a connector is not served although nothing is wrong with it.
+
+    Its pack is known, but not which scopes to ask for.
+    """
+    waits = name in view.pack_effects and name not in view.pack_scopes
+    return {"not_served": "ENGINE_CATALOG_NOT_READ"} if waits else {}
 
 
 def keep_proof(server: str, evidence: str) -> None:
@@ -334,6 +345,8 @@ def unproven(
 
 #: The effect of each tool in the last proven pack of each connector.
 PackEffects = Mapping[str, Mapping[str, str]]
+#: The scopes that the last proven pack of each connector asks of a caller.
+PackScopes = Mapping[str, frozenset[str]]
 
 
 def pack_effects(
@@ -355,6 +368,17 @@ def recorded_effects() -> PackEffects:
     return {r.name: r.effects for r in records if r.has_pack}
 
 
+def recorded_scopes() -> PackScopes:
+    """The scopes that the connectors' records keep; one without them is left out."""
+    view = _configured_view()
+    records = view.snapshot() if view is not None else ()
+    return {
+        r.name: frozenset(r.pack_scopes)
+        for r in records
+        if r.has_pack and r.pack_scopes is not None
+    }
+
+
 def known_effect(effects: PackEffects, server: str, tool: str) -> str:
     """The effect of a tool in the last proven pack; one it does not know asks."""
     pack = effects.get(server)
@@ -369,7 +393,11 @@ def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:
     return item if effect == own else replace(item, effect_override=effect)
 
 
-def note_catalog(effects: PackEffects, marked: Iterable[CatalogItem]) -> None:
+def note_catalog(
+    effects: PackEffects,
+    marked: Iterable[CatalogItem],
+    scopes: PackScopes = MappingProxyType({}),
+) -> None:
     """Keep what a path without a catalog has to know about the unproven connectors."""
     view = _configured_view()
     if view is None:
@@ -377,7 +405,7 @@ def note_catalog(effects: PackEffects, marked: Iterable[CatalogItem]) -> None:
     unasked: dict[str, set[str]] = {}
     for item in filter(_runs_unasked, marked):
         unasked.setdefault(item.server or "", set()).add(item.name)
-    view.pack_effects = effects
+    view.pack_effects, view.pack_scopes = effects, scopes
     view.unasked = {name: frozenset(tools) for name, tools in unasked.items()}
 
 

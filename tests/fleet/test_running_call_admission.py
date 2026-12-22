@@ -204,7 +204,10 @@ async def test_a_call_is_refused_when_its_own_admission_changed(
     [
         (READ, ["read"]),
         (replace(READ, annotations={"destructiveHint": True}), []),
+        # The caller holds the first scope and not the second; both came after the
+        # admission, so the call is refused and the person starts it again.
         (replace(READ, required_scopes=frozenset({"files:read"})), []),
+        (replace(READ, required_scopes=frozenset({"files:admin"})), []),
     ],
 )
 @pytest.mark.usefixtures("stdio_fleet_authority")

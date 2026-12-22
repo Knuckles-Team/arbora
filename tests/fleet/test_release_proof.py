@@ -31,7 +31,11 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
-from arbora.fleet.gateway_ops import annotation_effect
+from arbora.fleet.gateway_ops import (
+    FleetGateway,
+    annotation_effect,
+    tool_for_multiplexer_ops,
+)
 from arbora.fleet.release_gate import ReleaseGate, admit_connection
 from arbora.fleet.server_class import (
     INSTRUCTIONS_KEY,
@@ -432,6 +436,7 @@ async def test_a_corrected_effect_counts_before_the_catalog_is_read(
     item = items_from_child_probe("one", _info())[0]
     corrected = replace(item, effect_override="destructive")
     first.pack_effects = release_proof.pack_effects(["one", "two"], [corrected])
+    first.pack_scopes = {"one": frozenset(), "two": frozenset()}
     registry.remember_packs()
     revision = engine.nodes["fleet-server:one"]["revision"]
     registry.remember_packs()  # nothing new, so nothing is written
@@ -463,6 +468,108 @@ async def test_a_corrected_effect_counts_before_the_catalog_is_read(
     assert _effect(tools["one"])[0] == "read"
 
 
+@pytest.mark.parametrize("proven", [True, False])
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+async def test_the_scopes_of_a_pack_count_before_the_catalog_is_read(
+    tmp_path, proven: bool
+) -> None:
+    engine, first = FakeEngine(), _view(tmp_path, one=ONE, two=OTHER)
+    registry = _registry(engine, first)
+    registry.load()
+    release_proof.keep_proof("one", _evidence())
+    release_proof.keep_proof("two", _evidence())
+    first.pack_effects = {"one": {"read": "read"}, "two": {"read": "read"}}
+    first.pack_scopes = {"one": frozenset({"files:read"}), "two": frozenset()}
+    registry.remember_packs()
+    record = engine.nodes["fleet-server:two"]
+    body = json.loads(record["body_json"])
+    record["body_json"] = json.dumps({**body, "pack_scopes": None})
+
+    view = _view(tmp_path, one=ONE, two=OTHER, three="http://new-mcp:8000/mcp")
+    registry = _registry(engine, view)
+    registry.load()  # a restart
+    info = _info(_evidence())
+    if proven:
+        release_proof.keep_proof("one", _evidence())
+
+    snapshots = [catalog_composition._NOTHING_READ]
+
+    async def verified() -> Any:
+        return snapshots[-1]
+
+    async def live() -> Any:
+        return {"one": info, "two": info, "three": info}
+
+    async def sdk() -> Any:
+        return ()
+
+    source = catalog_sources.CombinedFleetSource(verified=verified, live=live, sdk=sdk)
+    items = await source()
+    asked = {item.server: item.required_scopes for item in items}
+    # "two" waits for the read, and "three" never had a pack.
+    assert asked == {"one": {"files:read"}, "three": frozenset()}
+    assert source.unadmitted_served == {"one", "three"}
+    not_served = {
+        name: row.get("not_served")
+        for name, row in release_proof.release_proofs().items()
+    }
+    assert not_served == {"one": None, "two": "ENGINE_CATALOG_NOT_READ", "three": None}
+    # No call runs with the identity of the service in this time.
+    assert {(i.credential_mode, i.executor_scopes, i.subject_id) for i in items} == {
+        ("delegated", frozenset(), None)
+    }
+
+    tool = next(i.name for i in items if (i.server, i.kind) == ("one", "tool"))
+    ops = SimpleNamespace(admitted_tool=_found(items))
+    gateway = FleetGateway(
+        tool_for=tool_for_multiplexer_ops(ops),
+        policy_check=_allows,
+        delegated_call=_allows,
+        confirming_tools=None,
+    )
+    refused = SimpleNamespace(
+        effective_scopes=frozenset({"mcp:delegate"}), session=object()
+    )
+    with pytest.raises(PermissionError, match="child scopes"):
+        await gateway._admitted_tool(refused, "one", tool)
+    allowed = SimpleNamespace(
+        effective_scopes=frozenset({"mcp:delegate", "files:read"}), session=object()
+    )
+    assert (await gateway._admitted_tool(allowed, "one", tool)).required_scopes
+
+    # What is read now counts, also when it asks for less than the record.
+    snapshots.append(SimpleNamespace(servers=[_admitted("one"), _admitted("two")]))
+    asked = {item.server: item.required_scopes for item in await source()}
+    assert asked == {"one": set(), "two": set(), "three": set()}
+    registry.remember_packs()
+    assert release_proof.recorded_scopes().get("one") == (
+        set() if proven else {"files:read"}
+    )
+
+
+def _admitted(name: str) -> Any:
+    """A connector in the engine catalog whose pack asks for no scope."""
+    return SimpleNamespace(
+        component=SimpleNamespace(server_name=name, component_id=f"mcp:{name}"),
+        registration=object(),
+        content=SimpleNamespace(body=b"{}"),
+        provides=[],
+    )
+
+
+def _found(items: Any) -> Any:
+    async def admitted_tool(_caller: Any, server: str, tool: str) -> Any:
+        return next(
+            i for i in items if (i.server, i.kind, i.name) == (server, "tool", tool)
+        )
+
+    return admitted_tool
+
+
+async def _allows(*_call: Any) -> bool:
+    return True
+
+
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
 def test_recorded_effects_keep_a_switched_off_connector_off(tmp_path) -> None:
     engine = FakeEngine()
@@ -472,6 +579,7 @@ def test_recorded_effects_keep_a_switched_off_connector_off(tmp_path) -> None:
     release_proof.keep_proof("one", _evidence())
     registry.set_desired("one", "disabled", actor="op")
     view.pack_effects = {"one": {"read": "read"}}
+    view.pack_scopes = {"one": frozenset()}
     registry.remember_packs()
     _registry(engine, _view(tmp_path, one=ONE)).load()
     assert not policy_for("one").callable
