@@ -38,6 +38,7 @@ from arbora.api.contracts.agent_control_contracts import (
     AgentExecutionRequest,
     AgentExecutionResult,
 )
+from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_registry as _registry
 from arbora.core.settings import RuntimeConfig
@@ -151,7 +152,7 @@ def native_stream_scope(
         raise RuntimeError("native stream scope cannot be nested")
     if protocol not in (None, "acp"):
         raise ValueError("unsupported native transport protocol")
-    admitted = resolve_session(session, required_scope="kg:write")
+    admitted = resolve_session(session, required_scope=OWN_WORK_SCOPE)
     scope = _NativeStreamScope(admitted, observer, on_admitted, protocol=protocol)
     token = _NATIVE_STREAM.set(scope)
     try:

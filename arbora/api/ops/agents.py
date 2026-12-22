@@ -23,6 +23,7 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED, named_run_limit
 
 
@@ -583,7 +584,7 @@ def _run_control_ops() -> tuple[OpSpec, ...]:
             params=RunControlParams,
             result=RunControlResult,
             binding=Composite(handler="arbora.api.ops.agents.handle_run_control"),
-            scopes=frozenset({"kg:write"}),
+            scopes=frozenset({OWN_WORK_SCOPE}),
             effect=Effect.WRITE,
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,
@@ -605,7 +606,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=AgentRunParams,
             result=AgentResult,
             binding=handler,
-            scopes=frozenset({"kg:write"}),
+            scopes=frozenset({OWN_WORK_SCOPE}),
             effect=Effect.WRITE,
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,
@@ -639,7 +640,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=TaskRefParams,
             result=AgentResult,
             binding=handler,
-            scopes=frozenset({"kg:write"}),
+            scopes=frozenset({OWN_WORK_SCOPE}),
             effect=Effect.WRITE,
             audit=AuditClass.EVENT,
         ),
@@ -651,7 +652,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=ChildMessageParams,
             result=AgentResult,
             binding=handler,
-            scopes=frozenset({"kg:write"}),
+            scopes=frozenset({OWN_WORK_SCOPE}),
             effect=Effect.WRITE,
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,
@@ -664,7 +665,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=ContinuationParams,
             result=AgentResult,
             binding=handler,
-            scopes=frozenset({"kg:write"}),
+            scopes=frozenset({OWN_WORK_SCOPE}),
             effect=Effect.WRITE,
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,

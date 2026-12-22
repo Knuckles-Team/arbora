@@ -18,6 +18,7 @@ from arbora.agent_runs import native_stream_scope
 from arbora.api.domain.a2a.models import A2ATask, A2ATaskState
 from arbora.api.invoke import OpError, invoke
 from arbora.api.registry import Surface
+from arbora.core.agent_names import OWN_WORK_SCOPE, with_own_work
 from arbora.security.session import use_session
 
 from .adapter import HostedACPAgent
@@ -120,7 +121,9 @@ class CentralACPFactory:
                 raise PermissionError("Connection authorization profile changed")
             if caller.session != authority or not caller.authenticated:
                 raise PermissionError("Exact verified HTTP authority required")
-            if not {"kg:read", "kg:write"} <= caller.effective_scopes:
+            if not {"kg:read", OWN_WORK_SCOPE} <= with_own_work(
+                caller.effective_scopes
+            ):
                 raise PermissionError("Task execution and readback scopes required")
             if current and replace(caller, request_id="") != replace(
                 current[0], request_id=""

@@ -265,8 +265,12 @@ def run_standing(
 
 
 def needed_scopes(session: Any) -> tuple[str, ...]:
-    """The scopes every run needs; refuse a token without one, and name it."""
-    from arbora.core.agent_names import RUN_REQUIRED_SCOPES
+    """The scopes every run needs; refuse a token without one, and name it.
+
+    A run may change shared data only when its caller may. That right contains the ones to
+    the caller's own tasks, as at the engine.
+    """
+    from arbora.core.agent_names import RUN_REQUIRED_SCOPES, SHARED_WRITE_SCOPE
     from arbora.security.session import ScopeError
 
     missing = []
@@ -277,16 +281,19 @@ def needed_scopes(session: Any) -> tuple[str, ...]:
             missing.append(scope)
     if missing:
         raise A2ADelegationUnavailable(EXCEEDS_GRANTS, missing)
+    with suppress(ScopeError):
+        session.require_scope(SHARED_WRITE_SCOPE)
+        return ("kg:read", SHARED_WRITE_SCOPE)
     return tuple(sorted(RUN_REQUIRED_SCOPES))
 
 
 def granted_scopes(session: Any) -> frozenset[str]:
     """What the token grants: its scopes, and the run's scopes that a wider one covers."""
-    from arbora.core.agent_names import RUN_REQUIRED_SCOPES
+    from arbora.core.agent_names import RUN_REQUIRED_SCOPES, SHARED_WRITE_SCOPE
     from arbora.security.session import ScopeError
 
     covered = set(session.scopes)
-    for scope in RUN_REQUIRED_SCOPES:
+    for scope in (*RUN_REQUIRED_SCOPES, SHARED_WRITE_SCOPE):
         with suppress(ScopeError):
             session.require_scope(scope)
             covered.add(scope)

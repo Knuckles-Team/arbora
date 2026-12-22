@@ -252,6 +252,7 @@ def _admit(role: set[str], token: set[str]) -> list[tuple[str, ...]]:
 
 
 NEEDED = {"kg:read", "kg:write"}
+OWN = {"kg:read", "work:write", "work:submit"}
 TOOLS = {"mcp:discover", "mcp:delegate"}
 
 
@@ -267,6 +268,8 @@ TOOLS = {"mcp:discover", "mcp:delegate"}
         (NEEDED, NEEDED | TOOLS, NEEDED),
         # An administrator's token covers the coarse graph scopes.
         (NEEDED, {"kg:admin"}, NEEDED),
+        # Somebody who may not change shared data gives the run no such right.
+        (OWN | TOOLS, OWN | TOOLS, OWN | TOOLS),
     ],
 )
 def test_a_run_delegates_what_it_needs_within_both_the_token_and_the_role(
@@ -279,7 +282,7 @@ def test_a_run_delegates_what_it_needs_within_both_the_token_and_the_role(
 @pytest.mark.parametrize(
     ("role", "token", "named"),
     [
-        (NEEDED, {"kg:read"}, ["kg:write"]),
+        (NEEDED, {"kg:read"}, ["work:submit", "work:write"]),
         # The engine does not say which scope its role lacks: the needed ones are named.
         ({"kg:read"} | TOOLS, NEEDED | TOOLS, ["kg:read", "kg:write"]),
     ],

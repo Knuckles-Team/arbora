@@ -7,6 +7,8 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from typing import Any, Protocol
 
+from arbora.core.agent_names import with_own_work
+
 from .digest import canonical_registry
 from .spec import OpSpec, PrincipalRule, Surface, Verb
 
@@ -49,7 +51,7 @@ def authorized(op: OpSpec, caller: Caller, *, policy: PolicyDecision) -> bool:
         return False
     if op.principals is PrincipalRule.HUMAN_UNDELEGATED and caller.delegated:
         return False
-    if not op.scopes.issubset(caller.effective_scopes):
+    if not op.scopes.issubset(with_own_work(caller.effective_scopes)):
         return False
     try:
         return policy(op, caller) is True

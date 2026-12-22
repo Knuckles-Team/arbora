@@ -11,6 +11,7 @@
 
 ### Changed
 
+- Everybody who may sign in can start agents, go on with their own chats and stop their own tasks. `agents.run` and the operations on one's own tasks ask for `work:write` instead of `kg:write`; whoever holds `kg:write` keeps them. An agent changes shared data only when its person may.
 - A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
 - **Action needed: `fleet.call` can no longer hold a standing authorization.** Arbora does not start while `standing_authorizations.json` has a row whose `op` is `fleet.call`; the message is `standing_authorization_invalid` and names the file and the row. Remove that row before the upgrade. If such a row is added while arbora runs, every grant in the file is revoked until the row is removed. Such a grant covered every tool of every connector. An unattended caller that needs a connector tool needs an approved plan for each call.
 - **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.

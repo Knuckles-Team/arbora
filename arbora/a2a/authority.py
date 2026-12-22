@@ -23,6 +23,7 @@ from arbora.api.domain.a2a.models import (
     A2ATextPart,
 )
 from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
+from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
@@ -426,7 +427,7 @@ class WorkItemA2AAuthority:
                     and row["metadata"].get("a2a_context_id") == context_id
                 ):
                     raise PermissionError("A2A context is unavailable")
-                if self._session("kg:write") != session:
+                if self._session(OWN_WORK_SCOPE) != session:
                     raise PermissionError("A2A caller changed during context lookup")
                 return context_id
             cursor = page.get("next_cursor")
@@ -703,7 +704,7 @@ class WorkItemA2AAuthority:
                 async with asyncio.timeout(5):
                     cancelled = await self.cancel(task_id)
                     readback = await asyncio.to_thread(
-                        self._authorized_item, task_id, "kg:write"
+                        self._authorized_item, task_id, OWN_WORK_SCOPE
                     )
                     if (
                         cancelled.status.state != A2ATaskState.CANCELED
@@ -787,7 +788,7 @@ class WorkItemA2AAuthority:
 
         if len(content.encode("utf-8")) > CHILD_INPUT_MAX_BYTES:
             raise OperationRefused("CHILD_INPUT_TOO_LARGE", {})
-        session = self._session("kg:write")
+        session = self._session(OWN_WORK_SCOPE)
         owner_ref = self._owner_ref(session)
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         key = idempotency_key.strip()
@@ -847,7 +848,7 @@ class WorkItemA2AAuthority:
         from arbora import work_items
         from arbora.api.invoke.pipeline import OperationRefused
 
-        session = self._session("kg:write")
+        session = self._session(OWN_WORK_SCOPE)
         owner_ref = self._owner_ref(session)
         _engine, work_engine = self._engine()
         await self.agents.require_worker(str(session.actor.actor_id), work_engine)
@@ -969,7 +970,7 @@ class WorkItemA2AAuthority:
         media: dict[str, Any] | None = None,
         harness: Any = None,
     ) -> A2ATask:
-        session = self._session("kg:write")
+        session = self._session(OWN_WORK_SCOPE)
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)
         await self.agents.require_worker(str(session.actor.actor_id), work_engine)
@@ -1340,8 +1341,8 @@ class WorkItemA2AAuthority:
         return task
 
     async def cancel(self, task_id: str) -> A2ATask:
-        cancellation_session = self._session("kg:write")
-        item = await asyncio.to_thread(self._authorized_item, task_id, "kg:write")
+        cancellation_session = self._session(OWN_WORK_SCOPE)
+        item = await asyncio.to_thread(self._authorized_item, task_id, OWN_WORK_SCOPE)
         if item is None:
             raise A2ATaskNotCancelable("A2A task is not cancelable")
         run_id = str(item["metadata"].get("a2a_run_id") or task_id)
