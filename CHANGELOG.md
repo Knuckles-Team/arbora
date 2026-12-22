@@ -32,6 +32,12 @@
 - A schedule of agent runs is refused, because nothing runs its queued tasks yet.
 - The check that a server configuration holds secrets only as references also covers lists.
 
+### Security
+
+- arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
+- A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
+- arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
+
 ## [0.1.12] - 2026-12-10
 
 ### Added

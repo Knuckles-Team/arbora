@@ -1,0 +1,160 @@
+"""What the deployment's fleet file declares: addresses and secret references.
+
+A served process binds :func:`declares` as its address rule before it opens the fleet
+(ARBORA-FLEET-R101.21). :func:`undeclared_inputs` names the secret references and the
+login provider of a server that the file does not give to it (ARBORA-FLEET-R101.25).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Iterable, Mapping
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from arbora.fleet.mcp_catalog import parse_mcp_servers
+from arbora.security.service_addresses import bind_address_rule
+
+__all__ = [
+    "REFERENCE_HINT",
+    "bind_launch_addresses",
+    "declares",
+    "undeclared_inputs",
+]
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_SSE = "/sse"
+_REFERENCE = re.compile(r"^(?:env|vault|secret)://.+$", re.DOTALL)
+_TEMPLATE = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
+#: The parts of a declaration that arbora expands.
+_EXPANDED = ("url", "command", "args", "headers", "env")
+
+#: What an operator changes when a server needs a secret.
+REFERENCE_HINT = (
+    "a secret reference and a login provider are taken only from the deployment: "
+    "declare them for this server under mcpServers in mcp_config.json"
+)
+
+Address = tuple[str, str, int | None, str]
+
+
+def _address(url: str) -> Address | None:
+    """Scheme, host, port and path; ``None`` for a URL that names no server."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port or _DEFAULT_PORTS.get(parts.scheme)
+    except ValueError:
+        return None
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
+        return None
+    return (parts.scheme, parts.hostname.lower(), port, parts.path.rstrip("/"))
+
+
+@lru_cache(maxsize=4)
+def _addresses(path: str, _changed_ns: int, _size: int) -> frozenset[Address]:
+    """The addresses of one version of the fleet file."""
+    urls = (
+        str(server.get("url") or "") for server in _servers(path, _changed_ns, _size)
+    )
+    return frozenset(found for found in map(_address, urls) if found is not None)
+
+
+@lru_cache(maxsize=4)
+def _servers(path: str, _changed_ns: int, _size: int) -> tuple[Mapping[str, Any], ...]:
+    """The entries of one version of the fleet file."""
+    servers = parse_mcp_servers(Path(path).read_bytes()).values()
+    return tuple(server for server in servers if isinstance(server, dict))
+
+
+def _deployment(read: Any) -> Iterable[Any]:
+    """What ``read`` takes from the current fleet file; nothing from an unreadable one."""
+    from arbora.core.settings import mcp_config_path
+
+    path = mcp_config_path()
+    try:
+        state = path.stat()
+        return read(str(path), state.st_mtime_ns, state.st_size)
+    except (OSError, ValueError):
+        logger.warning("the deployment's fleet file is unreadable", exc_info=True)
+        return ()
+
+
+def _same_stream(address: Address, named: Address) -> bool:
+    """Whether ``address`` is a message path of the event stream ``named``.
+
+    An event-stream server names its message path in the stream, on the same origin.
+    """
+    if not named[3].endswith(_SSE) or address[:3] != named[:3]:
+        return False
+    return address[3].startswith(named[3].removesuffix(_SSE) + "/")
+
+
+def declares(url: str) -> bool:
+    """Whether the fleet file names the address of ``url``."""
+    address = _address(url)
+    if address is None:
+        return False
+    named = _deployment(_addresses)
+    return address in named or any(_same_stream(address, item) for item in named)
+
+
+def bind_launch_addresses(urls: Iterable[str]) -> None:
+    """Set the rule of a one-shot process: the fleet file and the addresses it got."""
+    launched = frozenset(filter(None, map(_address, urls)))
+    bind_address_rule(lambda url: _address(url) in launched or declares(url))
+
+
+def _texts(value: Any) -> Iterable[str]:
+    """Every text in a declared value, at any depth."""
+    if isinstance(value, Mapping):
+        value = list(value.values())
+    if isinstance(value, (list, tuple)):
+        return [text for item in value for text in _texts(item)]
+    return [str(value or "")]
+
+
+def _expansions(declaration: Mapping[str, Any]) -> frozenset[str]:
+    """The secret references and environment names a declaration makes arbora read."""
+    found: set[str] = set()
+    for part in _EXPANDED:
+        for text in _texts(declaration.get(part)):
+            found.update({text} if _REFERENCE.match(text) else _TEMPLATE.findall(text))
+    return frozenset(found)
+
+
+def _target(declaration: Mapping[str, Any]) -> tuple[Any, ...]:
+    """What a declaration connects to: an address, or a command with its arguments."""
+    url = str(declaration.get("url") or "")
+    if url:
+        return ("remote", _address(url) or url)
+    args = tuple(str(item) for item in declaration.get("args") or ())
+    return ("local", str(declaration.get("command") or ""), args)
+
+
+def _provider(declaration: Mapping[str, Any]) -> str:
+    """The login provider of a declaration in one spelling; empty for none."""
+    provider = declaration.get("oauth_provider")
+    return json.dumps(provider, sort_keys=True, default=str) if provider else ""
+
+
+def undeclared_inputs(declaration: Mapping[str, Any]) -> tuple[str, ...]:
+    """The references, and a login provider, that the deployment does not give this server.
+
+    The fleet file gives them to one target: the same address, or the same command with
+    the same arguments. Another target gets none of them, whatever its name is.
+    """
+    provider = _provider(declaration)
+    asked = _expansions(declaration)
+    if not asked and not provider:
+        return ()
+    target = _target(declaration)
+    entries = [item for item in _deployment(_servers) if _target(item) == target]
+    given = frozenset().union(*map(_expansions, entries))
+    named = not provider or provider in map(_provider, entries)
+    return (*sorted(asked - given), *(() if named else ("oauth_provider",)))

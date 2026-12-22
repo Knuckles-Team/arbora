@@ -39,6 +39,7 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Any:
             identity_group_capability_map={},
             kg_policy_version="p1",
             mcp_jwt_audience="",
+            kg_identity_oauth2=None,
         ),
     )
 

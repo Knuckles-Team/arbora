@@ -55,7 +55,10 @@ class ConfiguredBrowserBroker:
                 resolve_runtime_secret_reference, self._reference
             )
             actor = await actor_from_bearer_token(
-                token, keys=self._keys, require_direct_service=True
+                token,
+                keys=self._keys,
+                require_direct_service=True,
+                own_process=True,  # read from the reference, not presented by a caller
             )
             del token
             if actor.actor_type != ActorType.AUTOMATED_SERVICE:

@@ -24,11 +24,19 @@ def declared_headers(registration: ServerRegistration, config: Any) -> dict[str,
     """The header the registration declares, its secret reference resolved now."""
     from arbora.fleet.child_transport import resolve_runtime_value
 
-    cfg = registration.child_config()
+    cfg = _admitted(registration)
     return {
         name: resolve_runtime_value(value, sensitive=True, config=config)
         for name, value in (cfg.get("headers") or {}).items()
     }
+
+
+def _admitted(registration: ServerRegistration) -> dict[str, Any]:
+    """The declaration as it may be opened now (ARBORA-FLEET-R101.25)."""
+    from arbora.fleet.child_transport import admitted_inputs
+    from arbora.fleet.server_class import ServerClass
+
+    return admitted_inputs(registration.child_config(), ServerClass(registration.kind))
 
 
 def _timeout(value: Any) -> Any:
@@ -91,7 +99,7 @@ async def external_transport(
 
         async with contextlib.AsyncExitStack() as stack:
             declared: dict[str, str] = {}
-            for key, value in registration.env.items():
+            for key, value in _admitted(registration).get("env", {}).items():
                 ChildTransport._apply_one_configured_env_var(
                     declared, key, value, set(), set(), config
                 )

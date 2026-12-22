@@ -15,11 +15,17 @@ JWT boundary.
 import json
 import logging
 import time
+from collections.abc import Mapping
 from typing import Any, cast
 from urllib.parse import urlsplit
 
 from arbora.core.settings import RuntimeConfig
 from arbora.security.key_cache import JwksCache
+from arbora.security.own_process import (
+    NO_REQUEST,
+    OwnCredentialRefused,
+    refuse_own_credential,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -260,10 +266,50 @@ def _decode_jwt(
         ) from e
 
 
+async def decode_door_token(
+    keys: JwksCache,
+    token: str,
+    *,
+    issuer: str | None,
+    audience: str | None,
+    scope: Mapping[str, Any] = NO_REQUEST,
+) -> dict[str, Any]:
+    """Verify a token that was presented at one of arbora's doors.
+
+    Every door decodes through here, so arbora's own outbound credential is refused at
+    all of them (ARBORA-IDENTITY-R017.9). ``scope`` is the ASGI scope of the request.
+
+    Raises:
+        TokenValidationError: the token is invalid, or it is arbora's own credential
+            without the proof of an own call.
+    """
+    from arbora.security.settings import security_settings
+
+    config = security_settings(keys.config)
+    jwks = await fetch_jwks(keys, str(config.auth_jwt_jwks_uri))
+    claims = _decode_jwt(
+        token,
+        jwks,
+        issuer=issuer,
+        audience=audience,
+        algorithms=config.auth_jwt_algorithms,
+    )
+    try:
+        refuse_own_credential(keys.config, claims, token, scope)
+    except OwnCredentialRefused:
+        raise TokenValidationError(
+            status_code=HTTP_401_UNAUTHORIZED,
+            detail="Token validation failed",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+    return claims
+
+
 async def authenticate_header_values(
     keys: JwksCache,
     *,
     authorization: list[bytes],
+    scope: Mapping[str, Any] = NO_REQUEST,
 ) -> dict[str, Any] | None:
     """Authenticate raw ASGI credential headers without route dependencies.
 
@@ -279,14 +325,13 @@ async def authenticate_header_values(
         return None
 
     if token is not None:
-        jwks = await fetch_jwks(keys, config.auth_jwt_jwks_uri)
         try:
-            claims = _decode_jwt(
+            claims = await decode_door_token(
+                keys,
                 token,
-                jwks,
                 issuer=config.auth_jwt_issuer,
                 audience=config.auth_jwt_audience,
-                algorithms=config.auth_jwt_algorithms,
+                scope=scope,
             )
         except TokenValidationError as exc:
             # Only a genuine credential rejection (401) collapses to

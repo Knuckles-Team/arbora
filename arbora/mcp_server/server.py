@@ -541,6 +541,10 @@ def mcp_server(
     from arbora.core.settings import load_config
 
     load_config()  # resolve settings through the one shared XDG config.json
+    from arbora.fleet.declared_addresses import declares
+    from arbora.security.service_addresses import bind_address_rule
+
+    bind_address_rule(declares)  # before any connection to a fleet server
     from arbora.core.environment_manifest import enforce_startup
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.serving_options import parse_serving_options

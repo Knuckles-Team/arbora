@@ -1217,8 +1217,14 @@ class PodChecks:
             )
 
 
+def _no_proof(_path: str) -> dict[str, str]:
+    return {}
+
+
 def _loopback_http(
-    config: Mapping[str, Any], token: str
+    config: Mapping[str, Any],
+    token: str,
+    prove: Callable[[str], dict[str, str]] = _no_proof,
 ) -> Callable[..., tuple[int, dict[str, str], bytes]]:
     def call(
         path: str,
@@ -1230,6 +1236,7 @@ def _loopback_http(
             "Host": config["host"],
             "Content-Type": "application/json",
             "Authorization": f"Bearer {token}",
+            **prove(path),
             **(extra or {}),
         }
         request = urllib.request.Request(
@@ -1252,6 +1259,17 @@ def check_in_pod(config: DeployConfig, ports: Ports, mode: str) -> int:
     return _in_pod(config, ports, ["check", mode, json.dumps(config.to_mapping())])
 
 
+def _own_call_proof(
+    runtime: RuntimeConfig, identity: Mapping[str, Any] | None, token: str
+) -> Callable[[str], dict[str, str]]:
+    """The header that proves a check inside the pod is arbora's own call."""
+    from arbora.security.own_process import PROOF_HEADER, own_process
+
+    client = str((identity or {}).get("client_id") or "")
+    process = own_process(runtime)
+    return lambda path: {PROOF_HEADER: process.proof(client, token, "POST", path)}
+
+
 def _pod_check(mode: str, config_json: str) -> int:
     from arbora.core.settings import load_config
     from arbora.security.request_identity import client_credentials_token
@@ -1259,10 +1277,11 @@ def _pod_check(mode: str, config_json: str) -> int:
 
     load_config()
     config = json.loads(config_json)
-    token = client_credentials_token(
-        security_settings(RuntimeConfig()).kg_identity_oauth2
-    )
-    checks = PodChecks(config, _loopback_http(config, token))
+    runtime = RuntimeConfig()
+    identity = security_settings(runtime).kg_identity_oauth2
+    token = client_credentials_token(identity)
+    prove = _own_call_proof(runtime, identity, token)
+    checks = PodChecks(config, _loopback_http(config, token, prove))
     {"verify": checks.verify, "ingest": checks.ingest}[mode]()
     print(
         f"inpod {mode}: {'FAIL ' + ','.join(checks.failed) if checks.failed else 'PASS'}",

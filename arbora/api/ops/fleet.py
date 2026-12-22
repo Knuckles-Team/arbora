@@ -88,7 +88,12 @@ class FleetServerAuth(_Params):
 
 
 class FleetServerRegisterParams(_Params):
-    """``fleet.server.register``: add one server to a running arbora (ARBORA-FLEET-R101.10)."""
+    """``fleet.server.register``: add one server to a running arbora (ARBORA-FLEET-R101.10).
+
+    arbora's login is sent only to addresses that the deployment declares
+    (ARBORA-FLEET-R101.21). The scope ``fleet:control`` equals administrator rights: a
+    registered command runs with the rights of arbora's own process.
+    """
 
     name: str = Field(min_length=1, max_length=128)
     transport: str = Field(
@@ -769,7 +774,8 @@ def _server_operations() -> tuple[OpSpec, ...]:
             (
                 "register",
                 FleetServerRegisterParams,
-                "Register an MCP server on the running arbora; it is pending until admitted",
+                "Register an MCP server on the running arbora; it is pending until admitted. "
+                "arbora's login is sent only to addresses that the deployment declares",
                 "register this MCP server",
             ),
             (
