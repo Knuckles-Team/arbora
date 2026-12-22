@@ -241,7 +241,7 @@ def operations() -> tuple[OpSpec, ...]:
             "List tenant control leases",
             LeaseList,
             JsonResult,
-            scopes=("lease:read",),
+            scopes=("ops:read",),
         ),
         _op(
             "access.leases.get",
@@ -249,7 +249,7 @@ def operations() -> tuple[OpSpec, ...]:
             "Get a tenant control lease",
             LeaseGet,
             JsonResult,
-            scopes=("lease:read",),
+            scopes=("ops:read",),
         ),
         _op(
             "access.check",
@@ -257,7 +257,7 @@ def operations() -> tuple[OpSpec, ...]:
             "Check current graph access",
             AccessCheck,
             AccessDecision,
-            scopes=("security:check",),
+            scopes=("identity:read", "graph:read"),
         ),
         _op(
             "access.explain_policy",

@@ -31,7 +31,7 @@ An administrator wants to watch decisions before they affect traffic.
 **Acceptance Scenarios**:
 
 1. **Given** observe mode, **When** a window breaches, **Then** a decision receipt exists and admission stays at the base limit.
-2. **Given** a caller without `capacity:admin`, **When** it sets the mode, **Then** the call is refused and the mode is unchanged.
+2. **Given** a caller without `ops:admin`, **When** it sets the mode, **Then** the call is refused and the mode is unchanged.
 
 ### Edge Cases
 

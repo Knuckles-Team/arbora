@@ -413,6 +413,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T202 [US1] ARBORA-IDENTITY-R660.5 split the computer-use rule by target class; bind `tests/access/test_computer_use_approvals.py::test_the_target_class_decides_the_tier_and_no_rule_relaxes_it` (planned).
 - [ ] T203 [US1] ARBORA-IDENTITY-R660.6 gate the session open; bind `tests/access/test_computer_use_approvals.py::test_a_session_open_needs_an_exact_approval_and_never_replaces_consent` (planned).
 - [ ] T207 [US1] ARBORA-IDENTITY-R013.7 Add the recovery option of the approver command.
+- [ ] T208 [US1] ARBORA-IDENTITY-R051 Offer no operation to people that no person can call; bind `tests/access/test_own_right_real_engine.py::test_a_question_that_only_a_service_may_ask_is_answered_for_a_person`.
   - Files: new: `arbora/identity/recover_approver.py`, new: `tests/identity/test_recover_approver.py`.
   - Outcome: The test must also prove the wait of 24 hours, the ended sessions and the notice.
   - Refusal triggers: NOT_AN_ACTIVE_PERSON, APPROVER_NOT_FOUND, NOT_CONFIRMED.

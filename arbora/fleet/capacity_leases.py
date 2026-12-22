@@ -15,7 +15,11 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.engine_calls import (
+    engine_send,
+    engine_send_as_process,
+    unavailable,
+)
 
 __all__ = ["EngineCapacityLeases"]
 
@@ -121,7 +125,7 @@ class EngineCapacityLeases:
     async def revoke(
         self, context: Any, *, tenant: str, params: Mapping[str, Any]
     ) -> dict[str, Any]:
-        answer = await engine_send(
+        answer = await engine_send_as_process(
             context,
             "RevokeCapacity",
             {
@@ -133,6 +137,7 @@ class EngineCapacityLeases:
                     "now_ms": self._now_ms(),
                 }
             },
+            scope="capacity:admin",
             idempotent=True,
         )
         return {"lease": _one_lease(answer, "the revoke"), "queue_position": None}
@@ -140,7 +145,7 @@ class EngineCapacityLeases:
     async def status(
         self, context: Any, *, tenant: str, lease_id: str
     ) -> dict[str, Any]:
-        answer = await engine_send(
+        answer = await engine_send_as_process(
             context,
             "CapacityStatus",
             {
@@ -153,6 +158,7 @@ class EngineCapacityLeases:
                     "cursor": None,
                 }
             },
+            scope="capacity:read",
         )
         leases = answer.get("leases") if isinstance(answer, Mapping) else None
         if not isinstance(leases, list) or not leases:

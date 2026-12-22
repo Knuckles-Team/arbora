@@ -376,6 +376,13 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "finance:propose-order",
     # Work of the process itself: the usage of a run.
     "usage:write",
+    # Rights that the engine gives to a service alone. Arbora uses them for a person
+    # whose own right it has just checked, and never lends them to a run
+    # (ARBORA-IDENTITY-R051).
+    "capacity:read",
+    "capacity:admin",
+    "lease:read",
+    "security:check",
 )
 
 

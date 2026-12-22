@@ -108,13 +108,14 @@ per identity mode, fails closed when on and the policy service is
 unreachable, and only narrows authority — visibility stays scope-filtered even
 with it off.
 
-**arbora's own service identity** will hold `capacity:throttle`,
-`capacity:admin`, `capacity:lease`, `capacity:read`, `node:read`, `node:write`,
-`fleet:events`, `identity:authenticate`, and `lease:read`/`lease:write`
-restricted by the engine's principal-scoped lease-kind allowlist
-(`MEDULLA_CONTROL_LEASE_KIND_POLICY_JSON`; any other kind refused).
-None of these scopes or the allowlist exist on `main` today. Never grant it
-`kg:admin` or an approver scope once they do.
+**arbora's own service identity** needs the roles in the generated admission file,
+`process_identity_roles`; their source is `PROCESS_IDENTITY_ROLES` in
+`arbora/deployment/config_generator.py`. The engine gives four of them to a
+service and to no person: `capacity:read`, `capacity:admin`, `lease:read` and
+`security:check`. arbora uses these for a person whose own right it has just
+checked, inside that one operation. Without them the operation answers
+`UNAVAILABLE` and names the missing role. Never give this identity an approver
+scope.
 
 Related symptoms once served: a setup page that cannot be completed means a
 wrong or missing setup code (read `ARBORA_SETUP_CODE` or the log line; never

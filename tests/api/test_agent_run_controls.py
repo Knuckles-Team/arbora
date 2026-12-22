@@ -31,7 +31,7 @@ def _composition(monkeypatch):
     async def no_leases(context, method, params, **_):
         return {"leases": [], "next_cursor": None}
 
-    monkeypatch.setattr("arbora.fleet.running_agents.engine_send", no_leases)
+    monkeypatch.setattr("arbora.fleet.running_agents.engine_send_as_process", no_leases)
 
 
 def _context(store: DurableStore, owner: str = "alice"):

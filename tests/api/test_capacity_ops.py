@@ -49,9 +49,9 @@ def test_capacity_ops_declare_exact_scopes_and_admin_effect() -> None:
     assert len(registry) == 5
     status_op = registry["capacity.throttle.status"]
     mode_op = registry["capacity.throttle.set_mode"]
-    assert status_op.scopes == frozenset({"capacity:read"})
+    assert status_op.scopes == frozenset({"ops:read"})
     assert status_op.effect is Effect.READ
-    assert mode_op.scopes == frozenset({"capacity:admin"})
+    assert mode_op.scopes == frozenset({"ops:admin"})
     assert mode_op.effect is Effect.ADMIN
     assert mode_op.confirm is Confirm.CONSOLE
     assert mode_op.principals is PrincipalRule.HUMAN_UNDELEGATED
@@ -142,11 +142,11 @@ def test_denied_set_mode_leaves_throttle_state_unchanged() -> None:
             "capacity.throttle.set_mode",
             {**_PARTITION_PARAMS, "mode": "enforce"},
             _caller(
-                effective_scopes=frozenset({"capacity:read"}),
+                effective_scopes=frozenset({"ops:read"}),
                 engine_claims={
                     "principal": "person:one",
                     "tenant": "tenant:one",
-                    "scopes": ["capacity:read"],
+                    "scopes": ["ops:read"],
                     "policy_version": "revision:one",
                     "delegation": False,
                 },
@@ -158,12 +158,39 @@ def test_denied_set_mode_leaves_throttle_state_unchanged() -> None:
 
     assert isinstance(result, OpError)
     assert result.code == "SCOPE_REQUIRED"
-    assert result.details["missing_scopes"] == ["capacity:admin"]
+    assert result.details["missing_scopes"] == ["ops:admin"]
     assert runtime.calls == []
     denied_partition = Partition(
         tenant="tenant:one", policy_revision="revision:one", **_PARTITION_PARAMS
     )
     assert throttle_registry.mode(denied_partition) is ThrottleMode.OBSERVE
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R001.3.4")
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"delegated": True}, id="an agent run for the administrator"),
+        pytest.param({"principal_kind": "service"}, id="a service"),
+    ],
+)
+def test_only_the_person_changes_the_throttle_mode(changes: dict) -> None:
+    services, runtime, _audit, _journal, _leases = _setup_services(
+        registry=Registry(capacity.operations()), effects=None
+    )
+    scopes = frozenset({"ops:read", "ops:admin"})
+    result = asyncio.run(
+        invoke(
+            "capacity.throttle.set_mode",
+            {**_PARTITION_PARAMS, "mode": "enforce"},
+            _caller(effective_scopes=scopes, **changes),
+            Surface.CONSOLE,
+            services=services,
+        )
+    )
+    assert isinstance(result, OpError)
+    assert result.code == "PRINCIPAL_NOT_ALLOWED"
+    assert runtime.calls == []
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R001.3.4")
@@ -177,7 +204,7 @@ async def test_receipt_reflects_readback_and_mismatch() -> None:
     registry = ThrottleRegistry()
     partition = Partition(tenant="t1", policy_revision="p1", **_PARTITION_PARAMS)
     op = Registry(capacity.operations())["capacity.throttle.receipt.get"]
-    assert op.scopes == frozenset({"capacity:read"}) and op.effect is Effect.READ
+    assert op.scopes == frozenset({"ops:read"}) and op.effect is Effect.READ
     assert {Surface.HTTP, Surface.MCP} <= op.surfaces
     context = _partition_context(throttle_registry=registry)
     none_yet = await capacity.handle_capacity_receipt_get(
@@ -242,7 +269,7 @@ def test_a_reader_gets_the_receipt_over_http_and_mcp_through_the_invoke_pipeline
             invoke(
                 "capacity.throttle.receipt.get",
                 _PARTITION_PARAMS,
-                _caller(effective_scopes=frozenset({"capacity:read"})),
+                _caller(effective_scopes=frozenset({"ops:read"})),
                 surface,
                 services=services,
             )
