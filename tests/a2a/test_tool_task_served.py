@@ -19,6 +19,7 @@ from arbora import work_items
 from arbora.a2a import tool_task_dispatch, tool_task_requests
 from arbora.a2a.tool_task import ToolTaskRequest, tool_task_work_item_id
 from arbora.a2a.tool_task_requests import EgToolTaskRequestStore
+from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.served_background import _tool_task_service
 from arbora.security.actor_context import ActorContext, ActorType, CredentialLease
 from arbora.security.operation_result import OpError, OpResult
@@ -216,7 +217,8 @@ class Host:
                 "a2a": SimpleNamespace(
                     authority=SimpleNamespace(
                         engine=lambda: engine, delegation_reader=read
-                    )
+                    ),
+                    tool_task_admitter=object(),
                 )
             }
         )
@@ -381,7 +383,11 @@ def test_a_host_without_the_engine_client_starts_none_and_reports_unavailable(
     world: Engine,
 ) -> None:
     runtime = SimpleNamespace(
-        bindings={"a2a": SimpleNamespace(authority=SimpleNamespace())}
+        bindings={
+            "a2a": SimpleNamespace(
+                authority=SimpleNamespace(), tool_task_admitter=object()
+            )
+        }
     )
     probes: dict[str, Any] = {}
     assert _tool_task_service(runtime, lambda: HOST, SimpleNamespace(), probes) == ()
@@ -395,3 +401,20 @@ def test_a_host_without_the_engine_client_starts_none_and_reports_unavailable(
         _tool_task_service(SimpleNamespace(bindings={}), lambda: HOST, None, none) == ()
     )
     assert none == {}
+
+
+@pytest.mark.spec("ARBORA-A2A-R002.2.3.2")
+def test_no_consumer_starts_where_nobody_can_order_a_tool_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real service class without an admitter; the poll setting changes nothing."""
+    from arbora.a2a.service import A2AService
+
+    monkeypatch.setenv("ARBORA_A2A_TOOL_TASK_POLL_S", "1")
+    authority: Any = SimpleNamespace(engine=object, delegation_reader=object())
+    router: Any = object()
+    a2a = A2AService(authority=authority, router=router, config=RuntimeConfig())
+    probes: dict[str, Any] = {}
+    runtime = SimpleNamespace(bindings={"a2a": a2a})
+    assert _tool_task_service(runtime, lambda: HOST, SimpleNamespace(), probes) == ()
+    assert probes == {}

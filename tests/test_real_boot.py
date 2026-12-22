@@ -1921,6 +1921,44 @@ def _post_op_keyed(
     return response.json()
 
 
+@pytest.mark.spec("ARBORA-A2A-R002.2.3.2")
+def test_a_tool_task_put_into_the_queue_directly_is_never_run(
+    stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine takes the item (``SubmitWorkItem``); no worker of arbora touches it.
+
+    The item is complete and submitted under arbora's own principal, so a worker could
+    read its request: only the missing worker keeps it as it is.
+    """
+    from arbora import work_items
+    from arbora.a2a.tool_task import ToolTaskRequest, tool_task_work_item_id
+    from arbora.a2a.tool_task_requests import EgToolTaskRequestStore
+    from arbora.security.session import use_session
+
+    session, engine = _process_engine(stack, monkeypatch)
+    request = ToolTaskRequest(
+        operation_id="query.uql",
+        parameters_json='{"text":"MATCH (:BootProbe) |> LIMIT 1"}',
+        principal=session.actor.actor_id,
+        tenant=session.tenant,
+        session_id="session-direct",
+        authority_ref="delegation:none",
+        policy_revision="p1",
+        registry_digest="a" * 64,
+    )
+    job = f"direct-{uuid.uuid4().hex[:12]}"
+    item_id = tool_task_work_item_id(job)
+    with use_session(session):
+        EgToolTaskRequestStore(engine).store(job, request)
+        before = work_items.get_work_item(engine, item_id)
+        # The worker would look every two seconds.
+        time.sleep(8)
+        after = work_items.get_work_item(engine, item_id)
+    assert before is not None
+    assert before["status"] == "ready"
+    assert after == before
+
+
 async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
     """The engine's ConnectorPack status for ``connector`` (diagnostics)."""
     from medulla import MedullaClient
