@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- An A2A message over HTTP reaches the identity broker with the host's process identity instead of failing with an internal error; while no process identity is bound the call is refused.
+- The brokered sign-in and the delegation of an A2A message are sent under the caller's verified claims; they failed as "Invalid params" before.
+- A delegation that the engine refuses answers `DELEGATION_UNAVAILABLE` with the engine's reason instead of a server error.
+- An A2A run delegates only the scopes it needs and the tool scopes that both the token and the user's engine role grant. Other scopes of the token no longer refuse the message, and a missing needed scope is named in `required_scopes`.
+
 ## [0.1.12] - 2026-12-10
 
 ### Added

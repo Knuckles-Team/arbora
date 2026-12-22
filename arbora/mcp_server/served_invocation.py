@@ -723,6 +723,17 @@ def _with_host_adapters(
     return {**{k: v for k, v in adapters.items() if k not in bindings}, **bindings}
 
 
+def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
+    """The broker the host serves its A2A door with, and the bindings without it.
+
+    The boot proves that object and not one of its own, and no operation sees it.
+    """
+    if bindings is None:
+        return None, None
+    rest = {k: v for k, v in bindings.items() if k != "identity_broker"}
+    return bindings.get("identity_broker"), rest
+
+
 def compose_served_invocation(
     *,
     keys: JwksCache,
@@ -832,12 +843,9 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
-    from arbora.identity.ports import (
-        check_identity_broker,
-        identity_broker,
-    )
+    from arbora.identity.ports import check_identity_broker
 
-    broker = identity_broker(config, keys, session)
+    broker, bindings = _take_identity_broker(bindings)
     if broker is not None or config.auth_jwt_issuer:
         # The broker is a distinct principal holding exactly identity:authenticate; with
         # an external identity provider it is required. A missing, process-equal or

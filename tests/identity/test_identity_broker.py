@@ -76,6 +76,63 @@ def test_a_broker_that_is_the_process_or_holds_more_refuses_the_boot(
         asyncio.run(check_identity_broker(_host(broker_fixture)))
 
 
+def test_the_a2a_broker_of_a_network_host_reads_the_bound_process_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A network host binds only the door slot; the request fallback stays empty."""
+    from arbora.identity import ports
+    from arbora.mcp_server.host_context import build_host_context
+
+    sessions: list[Any] = []
+
+    def build(_config: Any, _keys: Any, session: Any) -> str:
+        sessions.append(session)
+        return "broker"
+
+    monkeypatch.setattr(ports, "identity_broker", build)
+    host = build_host_context()
+    # One broker per host: the object the A2A door serves with is the one the boot checks.
+    assert host.runs.identity_broker == "broker"
+    authority = host.authority
+    authority.bind_door_session("process")
+
+    assert authority.session() is None
+    assert [session() for session in sessions] == ["process"]
+
+
+async def test_a_login_without_a_process_identity_is_refused_not_a_fault(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.a2a import run_delegation
+    from arbora.a2a.engine_principal import EnginePrincipals
+    from arbora.a2a.run_delegation import engine_broker_sender
+    from arbora.core.a2a_errors import A2ADelegationUnavailable
+
+    broker = IdentityBroker(
+        "env://FIXTURE_BROKER",
+        audience="fixture",
+        keys=JwksCache(RuntimeConfig()),
+        session=lambda: None,
+    )
+    with pytest.raises(IdentityUnavailable, match="PROCESS_IDENTITY_UNAVAILABLE"):
+        await broker()
+
+    monkeypatch.setattr(run_delegation, "_client_and_graph", lambda _p: (object(), "g"))
+    actor = SimpleNamespace(
+        actor_id="user-1",
+        roles=(),
+        groups=(),
+        session_ref="s1",
+        credential_expires_at=None,
+    )
+    session = SimpleNamespace(actor=actor, tenant="acme")
+    principals = EnginePrincipals(
+        engine_broker_sender(lambda: object(), broker), idp_id="idp"
+    )
+    with pytest.raises(A2ADelegationUnavailable):
+        await principals.resolve(session)
+
+
 async def test_a2a_external_login_goes_through_the_broker_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

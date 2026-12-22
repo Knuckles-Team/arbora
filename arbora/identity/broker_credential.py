@@ -19,6 +19,7 @@ from .engine import IdentityUnavailable
 
 __all__ = [
     "BROKER_REQUIRED",
+    "PROCESS_IDENTITY_UNAVAILABLE",
     "IdentityBroker",
     "check_identity_broker",
     "identity_broker",
@@ -41,8 +42,14 @@ class IdentityBroker:
         self._keys = keys
         self._session = session
 
-    async def __call__(self) -> dict[str, Any]:
+    def _process(self) -> Any:
         process = self._session()
+        if process is None:
+            raise IdentityUnavailable(PROCESS_IDENTITY_UNAVAILABLE)
+        return process
+
+    async def __call__(self) -> dict[str, Any]:
+        process = self._process()
         broker = ConfiguredBrowserBroker(
             self._reference,
             tenant=str(process.tenant),
@@ -66,6 +73,8 @@ def identity_broker(config: Any, keys: JwksCache, session: Callable[[], Any]) ->
 
 
 BROKER_REQUIRED = "IDENTITY_BROKER_REQUIRED"
+#: No process identity is bound (the host starts or stops), so no login is brokered.
+PROCESS_IDENTITY_UNAVAILABLE = "PROCESS_IDENTITY_UNAVAILABLE"
 
 
 async def check_identity_broker(broker: Any, *, external: bool = False) -> None:

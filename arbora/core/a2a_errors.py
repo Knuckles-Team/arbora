@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import Any
+
 __all__ = ["A2ADelegationUnavailable", "A2AIdempotencyConflict"]
 
 
@@ -10,8 +13,17 @@ class A2AIdempotencyConflict(RuntimeError):
 
 
 class A2ADelegationUnavailable(RuntimeError):
-    """The engine would not record the run's delegation; ``reason`` is a closed code."""
+    """The engine would not record the run's delegation; ``reason`` is a closed code.
 
-    def __init__(self, reason: str) -> None:
+    ``scopes`` names the registered scopes the run needs and the caller lacks, if any.
+    """
+
+    def __init__(self, reason: str, scopes: Iterable[str] = ()) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.scopes = tuple(sorted(scopes))
+
+    def details(self) -> dict[str, Any]:
+        """What the caller may read: the closed code, and the missing scopes if known."""
+        named = {"required_scopes": list(self.scopes)} if self.scopes else {}
+        return {"reason": self.reason, **named}

@@ -14,9 +14,11 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Any
 
 from arbora.core.a2a_errors import A2ADelegationUnavailable
@@ -62,6 +64,8 @@ DelegationStateReader = Callable[[str], Awaitable[Mapping[str, Any] | None]]
 _OWNER_NAMESPACE = "a2a-owner"
 
 
+#: The engine refuses a delegation of a scope that the user's own roles do not grant.
+EXCEEDS_GRANTS = "IDENTITY_DELEGATION_EXCEEDS_GRANTS"
 #: The engine refusals that mean the verified caller may not record a delegation.
 _RECORD_REFUSALS = frozenset(
     {
@@ -69,6 +73,10 @@ _RECORD_REFUSALS = frozenset(
         "IDENTITY_NOT_INITIALIZED",
         "IDENTITY_INVALID",
         "ACCESS_DENIED",
+        EXCEEDS_GRANTS,
+        "IDENTITY_DELEGATION_NOT_SELF",
+        "IDENTITY_DELEGATION_TENANT_MISMATCH",
+        "IDENTITY_DELEGATION_TOO_LONG",
     }
 )
 
@@ -173,6 +181,38 @@ async def resolve_run_delegation(
     )
 
 
+def needed_scopes(session: Any) -> tuple[str, ...]:
+    """The scopes every run needs; refuse a token without one, and name it."""
+    from arbora.core.agent_names import RUN_REQUIRED_SCOPES
+    from arbora.security.session import ScopeError
+
+    missing = []
+    for scope in sorted(RUN_REQUIRED_SCOPES):
+        try:
+            session.require_scope(scope)
+        except ScopeError:
+            missing.append(scope)
+    if missing:
+        raise A2ADelegationUnavailable(EXCEEDS_GRANTS, missing)
+    return tuple(sorted(RUN_REQUIRED_SCOPES))
+
+
+def offered_tool_scopes(session: Any, agent_name: str) -> tuple[str, ...]:
+    """The scopes of the agent's tools that the token carries; the run works without them."""
+    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES, preloaded_agent_tools
+
+    wanted: set[str] = set()
+    for tool in preloaded_agent_tools(agent_name) or ():
+        wanted |= TOOL_REQUIRED_SCOPES.get(tool, frozenset())
+    return tuple(sorted(wanted & set(session.scopes)))
+
+
+def _widest_first(optional: Sequence[str]) -> Iterator[tuple[str, ...]]:
+    """Every subset of ``optional``, the largest first and the empty one last."""
+    for size in range(len(optional), -1, -1):
+        yield from combinations(optional, size)
+
+
 def run_delegation_id(task_id: str) -> str:
     """The delegation id of a run: one per task, so a retried admission finds it."""
     return f"a2a-run:{task_id}"
@@ -218,9 +258,15 @@ class EngineRunDelegations:
         task_id: str,
         run_id: str,
         operations: Sequence[str],
+        optional: Sequence[str] = (),
         acting_as: Mapping[str, Any] | None = None,
     ) -> str:
         """Record the run's delegation and answer its id; refuse on the pinned release.
+
+        The delegation holds every scope of ``operations`` and as many of ``optional`` as
+        the user's engine roles grant. Only the engine knows those roles and it stores
+        nothing it refuses, so the widest set is asked first. When the needed scopes
+        alone exceed the roles, the refusal names them.
 
         ``acting_as`` is the verified context of the delegating engine user: the engine
         accepts the record only from that user (it delegates the scopes it holds).
@@ -230,15 +276,35 @@ class EngineRunDelegations:
         delegation_id = run_delegation_id(task_id)
         token = ACTING_USER.set(acting_as)
         try:
-            await self._record(delegation_id, tenant, principal, run_id, operations)
+            await self._record_widest(
+                (delegation_id, tenant, principal, run_id), operations, optional
+            )
+        finally:
+            ACTING_USER.reset(token)
+        return delegation_id
+
+    async def _record_widest(
+        self, run: tuple[str, ...], operations: Sequence[str], optional: Sequence[str]
+    ) -> None:
+        """Record the widest set of scopes the engine grants, never less than ``operations``."""
+        for extra in _widest_first(optional):
+            code = await self._attempt(*run, (*operations, *extra))
+            if code is None:
+                return
+            if code != EXCEEDS_GRANTS:
+                raise A2ADelegationUnavailable(code)
+        raise A2ADelegationUnavailable(EXCEEDS_GRANTS, operations)
+
+    async def _attempt(self, *record: Any) -> str | None:
+        """Record once: ``None`` when stored, else the engine's closed refusal code."""
+        try:
+            await self._record(*record)
         except Exception as error:
             code = _refusal_reason(error)
             if code is None:
                 raise
-            raise A2ADelegationUnavailable(code) from None
-        finally:
-            ACTING_USER.reset(token)
-        return delegation_id
+            return code
+        return None
 
     async def _record(
         self,
@@ -287,6 +353,23 @@ def _client_and_graph(engine_provider: Callable[[], Any]) -> tuple[Any, str]:
     return client, graph
 
 
+@contextmanager
+def _client_as(client: Any, claims: Mapping[str, Any]) -> Iterator[Any]:
+    """``client`` for requests under ``claims`` instead of the session's own.
+
+    A routed view is no transport: it resolves its claims when it sends, so it answers a
+    view under ``claims``. A raw client is bound through its own carrier.
+    """
+    from arbora.security.anonymous import client_scope
+    from arbora.security.session import SessionRouted
+
+    if isinstance(client, SessionRouted):
+        yield client.under(claims)
+        return
+    with client_scope(client, claims):
+        yield client
+
+
 def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender:
     """Send one ``Identity`` op through the engine client of the verified session."""
 
@@ -298,8 +381,8 @@ def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender
         if acting is None:
             answer = await send_identity(client, {"op": dict(op)}, graph)
         else:
-            with client.use_verified_context(dict(acting)):
-                answer = await send_identity(client, {"op": dict(op)}, graph)
+            with _client_as(client, dict(acting)) as user:
+                answer = await send_identity(user, {"op": dict(op)}, graph)
         return decode_identity(answer)
 
     return send
@@ -320,12 +403,10 @@ def engine_broker_sender(
     async def send(op: Mapping[str, Any]) -> Any:
         from medulla.generated.security import decode_identity, send_identity
 
-        from arbora.security.anonymous import client_scope
-
         client, graph = _client_and_graph(engine_provider)
         claims = await broker()
-        with client_scope(client, claims):
-            answer = await send_identity(client, {"op": dict(op)}, graph)
+        with _client_as(client, claims) as service:
+            answer = await send_identity(service, {"op": dict(op)}, graph)
         decode_identity(answer)
         payload = answer.payload
         return payload.get("value") if isinstance(payload, Mapping) else None

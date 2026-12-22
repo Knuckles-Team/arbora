@@ -8,7 +8,9 @@ starts.
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -88,6 +90,10 @@ class _Refusal(Exception):
         "IDENTITY_NOT_INITIALIZED",
         "IDENTITY_INVALID",
         "ACCESS_DENIED",
+        "IDENTITY_DELEGATION_EXCEEDS_GRANTS",
+        "IDENTITY_DELEGATION_NOT_SELF",
+        "IDENTITY_DELEGATION_TENANT_MISMATCH",
+        "IDENTITY_DELEGATION_TOO_LONG",
     ],
 )
 def test_an_engine_refusal_to_record_is_a_coded_refusal_not_a_server_error(
@@ -183,7 +189,8 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
     )
     session = SimpleNamespace(
         tenant="acme",
-        scopes={"kg:read"},
+        scopes={"kg:read", "kg:write"},
+        require_scope=lambda _scope: None,
         actor=SimpleNamespace(actor_id="subject-from-the-idp"),
         engine_verified_context=lambda: {
             "principal": "subject-from-the-idp",
@@ -209,6 +216,87 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
     assert acting["principal"] == "usr:engine-1" == acting["agent_id"]
     assert acting["scopes"] == ["identity:self"] and acting["delegation"] == []
     assert metadata["a2a_principal_ref"] == owner_ref_of("acme", "usr:engine-1")
+
+
+def _admit(
+    role: set[str], token: set[str], agent: str = "arbora"
+) -> list[tuple[str, ...]]:
+    """Admit one run for a user of engine role ``role``; the scope sets the engine saw."""
+    asked: list[tuple[str, ...]] = []
+
+    async def engine(op: Any) -> object:
+        asked.append(tuple(op["request"]["record"]["operations"]))
+        if not set(asked[-1]) <= role:
+            raise _Refusal("IDENTITY_DELEGATION_EXCEEDS_GRANTS")
+        return {"changed": True}
+
+    authority = WorkItemA2AAuthority(
+        lambda: None,
+        origins=RunOriginRegistry(),
+        delegations=EngineRunDelegations(
+            engine, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+        ),
+        principals=LinkedPrincipals(),
+        config=RuntimeConfig(),
+    )
+    who = session(frozenset(token))
+    with use_session(who):
+        asyncio.run(
+            authority._with_delegation(
+                {}, FakeEngine(), session=who, task_id=TASK, agent_name=agent
+            )
+        )
+    return asked
+
+
+NEEDED = {"kg:read", "kg:write"}
+TOOLS = {"mcp:discover", "mcp:delegate"}
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+@pytest.mark.parametrize(
+    ("role", "token", "delegated"),
+    [
+        # A scope of the token that the run does not need is neither asked nor refused.
+        (NEEDED | TOOLS, NEEDED | TOOLS | {"security:admin"}, NEEDED | TOOLS),
+        # The engine role bounds the tools, and the token does.
+        (NEEDED | {"mcp:discover"}, NEEDED | TOOLS, NEEDED | {"mcp:discover"}),
+        (NEEDED | TOOLS, NEEDED | {"mcp:delegate"}, NEEDED | {"mcp:delegate"}),
+        (NEEDED, NEEDED | TOOLS, NEEDED),
+        # An administrator's token covers the coarse graph scopes.
+        (NEEDED, {"kg:admin"}, NEEDED),
+    ],
+)
+def test_a_run_delegates_what_it_needs_within_both_the_token_and_the_role(
+    role: set[str], token: set[str], delegated: set[str]
+) -> None:
+    assert set(_admit(role, token)[-1]) == delegated
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+@pytest.mark.parametrize(
+    ("role", "token", "named"),
+    [
+        (NEEDED, {"kg:read"}, ["kg:write"]),
+        # The engine does not say which scope its role lacks: the needed ones are named.
+        ({"kg:read"} | TOOLS, NEEDED | TOOLS, ["kg:read", "kg:write"]),
+    ],
+)
+def test_a_missing_needed_scope_refuses_and_is_named(
+    role: set[str], token: set[str], named: list[str]
+) -> None:
+    from arbora.a2a.application import _application_error
+    from arbora.core.a2a_errors import A2ADelegationUnavailable
+
+    with pytest.raises(A2ADelegationUnavailable) as refused:
+        _admit(role, token)
+
+    response = _application_error("1", refused.value)
+    assert response is not None and response.status_code == 403
+    assert json.loads(bytes(response.body))["error"]["data"] == {
+        "reason": "IDENTITY_DELEGATION_EXCEEDS_GRANTS",
+        "required_scopes": named,
+    }
 
 
 def _unconfigured_authority(store: DelegationStore) -> WorkItemA2AAuthority:
@@ -286,6 +374,71 @@ def test_the_no_auth_sandbox_skips_delegation_even_with_an_idp_configured(
     )
 
     assert metadata == {} and store.sent == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.9")
+async def test_the_served_client_sends_a_brokered_login_under_the_broker_claims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The host's routed client is no transport: the claims reach the pooled one."""
+    from contextlib import contextmanager
+
+    import medulla.generated.security as security
+
+    from arbora.a2a import run_delegation
+    from arbora.mcp_server.served_engine import SessionRoutedClient
+
+    claims: dict[str, object] = {
+        "principal": "svc:broker",
+        "tenant": "t",
+        "audience": "a",
+        "agent_id": "svc:broker",
+        "roles": (),
+        "scopes": ("identity:authenticate",),
+        "policy_version": "p",
+        "delegation": (),
+    }
+    bound: list[dict[str, object]] = []
+    sent: list[object] = []
+
+    class _Transport:
+        @contextmanager
+        def use_verified_context(self, context: dict[str, object]):
+            bound.append(context)
+            yield self
+            bound.pop()
+
+        async def _send(self, method: str, *_: object, **__: object) -> object:
+            sent.append((method, bound[-1]["principal"], bound[-1]["scopes"]))
+            return SimpleNamespace(payload={"value": "ok"})
+
+    class _Pool:
+        async def connected_client(self, context: object, graph: str) -> object:
+            return _Transport()
+
+    async def broker() -> dict[str, object]:
+        return claims
+
+    async def send_identity(client: Any, body: object, graph: str) -> object:
+        return await client._send("Identity", body, graph)
+
+    monkeypatch.setattr(security, "send_identity", send_identity)
+    monkeypatch.setattr(security, "decode_identity", lambda answer: answer.payload)
+    routed = SessionRoutedClient(_Pool(), "g")
+    monkeypatch.setattr(run_delegation, "_client_and_graph", lambda _p: (routed, "g"))
+
+    login = run_delegation.engine_broker_sender(lambda: object(), broker)
+    assert await login({"op": "external_login"}) == "ok"
+    token = run_delegation.ACTING_USER.set(
+        {**claims, "principal": "u", "agent_id": "u"}
+    )
+    try:
+        await run_delegation.engine_identity_sender(lambda: object())({"op": "record"})
+    finally:
+        run_delegation.ACTING_USER.reset(token)
+
+    scopes = ["identity:authenticate"]
+    assert sent == [("Identity", "svc:broker", scopes), ("Identity", "u", scopes)]
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R026.9")
