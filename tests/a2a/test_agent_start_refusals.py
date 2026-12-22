@@ -132,7 +132,9 @@ def test_the_failed_task_of_a_refused_run_names_the_reason(
     assert '"errorCode": "agent_removed"' in json.dumps(task)
 
 
-def _authority_with_process(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[str]]:
+def _authority_with_process(
+    monkeypatch: pytest.MonkeyPatch, process: str = "arbora-process"
+) -> tuple[Any, list[str]]:
     """An authority whose engine and library record every call that reaches them."""
     reached: list[str] = []
 
@@ -150,18 +152,25 @@ def _authority_with_process(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[
     authority = WorkItemA2AAuthority(
         lambda: object(), origins=RunOriginRegistry(), config=RuntimeConfig()
     )
-    authority.agents = AgentStarts(send, lambda: "arbora-process")
+    authority.agents = AgentStarts(send, lambda: process)
     return authority, reached
 
 
+@pytest.mark.parametrize(
+    ("process", "reason", "said"),
+    [
+        ("arbora-process", "person_runs_not_available", "Nothing was started"),
+        ("", "agent_check_unavailable", "was not started"),
+    ],
+)
 @pytest.mark.parametrize("door", ["start", "continue"])
 async def test_a_person_is_refused_before_anything_is_written(
-    monkeypatch: pytest.MonkeyPatch, door: str
+    monkeypatch: pytest.MonkeyPatch, door: str, process: str, reason: str, said: str
 ) -> None:
     from arbora.api.domain.a2a.models import A2AMessage
     from arbora.security.session import use_session
 
-    authority, reached = _authority_with_process(monkeypatch)
+    authority, reached = _authority_with_process(monkeypatch, process)
     message = A2AMessage(
         role="user", parts=[{"kind": "text", "text": "hello"}], message_id="m"
     )
@@ -180,10 +189,13 @@ async def test_a_person_is_refused_before_anything_is_written(
                     content="hello",
                     idempotency_key="k",
                 )
-    assert refused.value.reason == "person_runs_not_available"
-    assert "Nothing was started" in refused.value.text
+    assert refused.value.reason == reason
+    assert said in refused.value.text
     assert reached == []
 
 
 def test_the_process_works_on_its_own_runs() -> None:
-    AgentStarts(None, lambda: "arbora-process").require_worker("arbora-process")
+    async def send(*_args: Any) -> None:
+        raise AssertionError("no question to the engine")
+
+    AgentStarts(send, lambda: "arbora-process").require_worker("arbora-process")

@@ -9,6 +9,7 @@ second time the entry must still be the one the run was admitted with.
 
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -17,10 +18,12 @@ from typing import Any
 
 from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.api.domain.agent_host.shipped_library import (
+    entry_pins,
     matching_digests,
     part_draft,
     published_by,
     same_component,
+    unapplied_setting,
 )
 from arbora.builtin_agents.content import (
     Part,
@@ -81,7 +84,9 @@ class AgentStarts:
         comes before the first write, so no accepted run waits for a worker.
         """
         process = self._principal()
-        if process and caller != process:
+        if not process:
+            raise AgentStartRefused("agent_check_unavailable")
+        if caller != process:
             raise AgentStartRefused("person_runs_not_available")
 
     async def check(
@@ -106,6 +111,7 @@ class AgentStarts:
         digest = str(entry.get("definition_digest") or "")
         if admitted is not None and digest != admitted:
             raise AgentStartRefused("agent_moved")
+        await self._require_parts_in_use(entry, tenant)
         if shipped is not None:
             await self._require_shipped(shipped, entry, tenant)
             return CheckedAgent(
@@ -139,6 +145,24 @@ class AgentStarts:
         if entry.get("lifecycle") != "published":
             raise AgentStartRefused("agent_removed")
         return entry
+
+    async def _require_parts_in_use(
+        self, entry: Mapping[str, Any], tenant: str
+    ) -> None:
+        """Every part the entry names is still published; asked anew at every check."""
+
+        async def head(component_id: str) -> Any:
+            op = {"op": "current", "component_id": component_id, "tenant_id": tenant}
+            return await self._ask("AgentComponent", op, tenant)
+
+        names = sorted({str(pin["component_id"]) for pin in entry_pins(entry)})
+        for name, part in zip(
+            names, await asyncio.gather(*map(head, names)), strict=True
+        ):
+            if not isinstance(part, Mapping) or part.get("component_id") != name:
+                raise AgentStartRefused("agent_check_unavailable")
+            if part.get("lifecycle") != "published":
+                raise AgentStartRefused("agent_part_removed")
 
     async def _pinned(self, pin: Mapping[str, Any], tenant: str) -> Mapping[str, Any]:
         """The component revision a pin names, by its digest and not by its head."""
@@ -192,25 +216,50 @@ class AgentStarts:
     async def _saved(
         self, name: str, digest: str, entry: Mapping[str, Any], tenant: str
     ) -> CheckedAgent:
-        """An agent a person saved: its own prompt, shipped skills and offered tools."""
-        tools = []
-        for pin in entry.get("tools") or ():
-            part = await self._shipped_part("tool", pin, tenant)
-            if part is None:
-                raise AgentStartRefused("agent_tool_not_offered")
-            tools.append(part.name)
-        skills = []
-        for pin in entry.get("skills") or ():
-            part = await self._shipped_part("skill", pin, tenant)
-            if part is None:
-                raise AgentStartRefused("agent_skill_not_allowed")
-            skills.append(part.content.decode())
+        """An agent a person saved: its own prompt, shipped skills and offered tools.
+
+        A run applies nothing else of the entry, so an entry that asks for more is refused
+        instead of running without it.
+        """
+        await self._require_applied(entry, tenant)
+        tools = await self._only_shipped(
+            "tool", entry.get("tools"), tenant, "agent_tool_not_offered"
+        )
+        skills = await self._only_shipped(
+            "skill", entry.get("skills"), tenant, "agent_skill_not_allowed"
+        )
         if not skills:
             raise AgentStartRefused("agent_without_skill")
         text = await self._prompt(entry["system_prompt"], tenant)
         for skill in skills:
-            text = with_skill(text, skill)
-        return CheckedAgent(name, digest, text, tuple(tools), _skills(entry))
+            text = with_skill(text, skill.content.decode())
+        names = tuple(tool.name for tool in tools)
+        return CheckedAgent(name, digest, text, names, _skills(entry))
+
+    async def _require_applied(self, entry: Mapping[str, Any], tenant: str) -> None:
+        """Refuse an entry with a setting, model or ontology that a run leaves out."""
+        if unapplied_setting(entry.get("runtime")):
+            raise AgentStartRefused("agent_runtime_not_applied")
+        model = await self._shipped_part(
+            "model_profile", entry["model_profile"], tenant
+        )
+        if model is None or entry.get("model_identity") != model.name:
+            raise AgentStartRefused("agent_model_not_applied")
+        await self._only_shipped(
+            "ontology", entry.get("ontologies"), tenant, "agent_ontology_not_applied"
+        )
+
+    async def _only_shipped(
+        self, kind: str, pins: Any, tenant: str, reason: str
+    ) -> list[Part]:
+        """The shipped parts that ``pins`` name; any other pin refuses with ``reason``."""
+        parts = []
+        for pin in pins or ():
+            part = await self._shipped_part(kind, pin, tenant)
+            if part is None:
+                raise AgentStartRefused(reason)
+            parts.append(part)
+        return parts
 
     async def _prompt(self, pin: Mapping[str, Any], tenant: str) -> str:
         """The prompt text of a saved agent, compared with the digest of its record."""

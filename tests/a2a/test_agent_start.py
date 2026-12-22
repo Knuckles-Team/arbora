@@ -348,6 +348,76 @@ async def test_a_saved_agent_with_a_part_that_can_not_be_trusted_is_refused(
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
+@pytest.mark.parametrize(
+    ("group", "setting"),
+    [
+        ("usage_limits", {"tool_calls_limit": 3}),
+        ("usage_limits", {"request_limit": 0}),
+        ("model_settings", {"temperature_milli": 0}),
+        ("model_settings", {"parallel_tool_calls": False}),
+        ("model_settings", {"stop_sequences": ["END"]}),
+        ("retry_policy", {"model_retries": 2}),
+        ("toolset_refs", [{"component_id": "x"}]),
+        ("output_mode", "tool"),
+    ],
+)
+async def test_a_saved_agent_with_a_setting_no_run_applies_is_refused(
+    library: Library, group: str, setting: Any
+) -> None:
+    starts = AgentStarts(library.send, process)
+    entry = save_own(library)
+    runtime = dict(entry["runtime"])
+    held = runtime[group]
+    runtime[group] = {**held, **setting} if isinstance(held, dict) else setting
+    library.change("AgentLibrary", "mine", runtime=runtime)
+    assert await refused(starts, "mine") == "agent_runtime_not_applied"
+    library.change("AgentLibrary", "mine", runtime=None)
+    assert (await starts.check("mine", TENANT)).name == "mine"
+
+
+@pytest.mark.spec("ARBORA-OPS-R872")
+async def test_a_saved_agent_with_a_model_or_ontology_no_run_uses_is_refused(
+    library: Library,
+) -> None:
+    starts = AgentStarts(library.send, process)
+    entry = save_own(library)
+    foreign = library.put(
+        "AgentComponent", "x", {"component_id": "x", "content_digest": "sha256:0"}
+    )
+    pin = {"component_id": "x", "definition_digest": foreign["definition_digest"]}
+    library.change("AgentLibrary", "mine", model_profile=pin)
+    assert await refused(starts, "mine") == "agent_model_not_applied"
+    library.change(
+        "AgentLibrary",
+        "mine",
+        model_profile=entry["model_profile"],
+        model_identity="another-model",
+    )
+    assert await refused(starts, "mine") == "agent_model_not_applied"
+    library.change(
+        "AgentLibrary",
+        "mine",
+        model_identity=entry["model_identity"],
+        ontologies=[pin],
+    )
+    assert await refused(starts, "mine") == "agent_ontology_not_applied"
+
+
+@pytest.mark.spec("ARBORA-OPS-R872")
+@pytest.mark.parametrize("name", [AGENT, "mine"])
+@pytest.mark.parametrize("index", range(len(shipped_agents()[AGENT].parts)))
+async def test_a_part_that_was_removed_stops_every_agent_that_names_it(
+    library: Library, name: str, index: int
+) -> None:
+    starts = AgentStarts(library.send, process)
+    entry = save_own(library)
+    await starts.check(name, TENANT)  # a remembered agent is asked for its parts again
+    held = library.head("AgentLibrary", name) or entry
+    library.retire("AgentComponent", pins(held)[index]["component_id"])
+    assert await refused(starts, name) == "agent_part_removed"
+
+
+@pytest.mark.spec("ARBORA-OPS-R872")
 def test_a_changed_skill_file_is_not_the_shipped_skill(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

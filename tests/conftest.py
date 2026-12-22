@@ -92,6 +92,14 @@ def _checked_agents(
         return checked_agent(name, ("find", "act") if fleet else ())
 
     monkeypatch.setattr(AgentStarts, "check", check)
+    admit = AgentStarts.require_worker
+
+    def require_worker(self, caller):
+        # A double without a library has no process either; a bound one is asked.
+        if self._send is not None:
+            admit(self, caller)
+
+    monkeypatch.setattr(AgentStarts, "require_worker", require_worker)
 
 
 def _rebound_globals(module: object) -> tuple[str, ...]:

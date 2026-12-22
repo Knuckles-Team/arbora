@@ -174,15 +174,36 @@ def _differences(
     return sorted(name for name in shipped if shipped[name] != held[name])
 
 
-def _pinned_digests(entry: Mapping[str, Any]) -> dict[str, str]:
-    pins = (
+def entry_pins(entry: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    """Every part a library entry names, each with the digest it is pinned to."""
+    return (
         entry["system_prompt"],
         entry["model_profile"],
         *entry["tools"],
         *entry["skills"],
         *entry["ontologies"],
     )
-    return {pin["component_id"]: str(pin["definition_digest"]) for pin in pins}
+
+
+def unapplied_setting(runtime: Any) -> bool:
+    """Whether ``runtime`` of an entry sets anything; the engine's empty one sets nothing.
+
+    A limit of 0 is a limit. A contract that does not read as one counts as a setting.
+    """
+    from medulla.generated.decision import AgentRuntimeContract as Contract
+
+    if runtime is None:
+        return False
+    try:
+        return _normal(Contract, runtime) != _normal(Contract, RUNTIME)
+    except (AttributeError, ValueError):
+        return True
+
+
+def _pinned_digests(entry: Mapping[str, Any]) -> dict[str, str]:
+    return {
+        pin["component_id"]: str(pin["definition_digest"]) for pin in entry_pins(entry)
+    }
 
 
 def _normal(model: Any, record: Mapping[str, Any]) -> dict[str, Any]:
