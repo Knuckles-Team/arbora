@@ -530,6 +530,16 @@
           "minimum": 1,
           "maximum": 65535
         },
+        "startLimitSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 7200
+        },
+        "stopLimitSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 1800
+        },
         "tcp": {
           "type": "object",
           "required": [

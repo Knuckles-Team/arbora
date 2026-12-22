@@ -60,6 +60,8 @@ data:
   KG_DAEMON_ROLE: "host"
   {{- else }}
   # child placement: arbora starts and supervises the engine itself.
+  ENGINE_START_TIMEOUT_S: {{ .Values.engine.startLimitSeconds | toString | quote }}
+  ENGINE_STOP_GRACE_S: {{ .Values.engine.stopLimitSeconds | toString | quote }}
   GRAPH_SERVICE_ENDPOINTS: ""
   GRAPH_SERVICE_PERSIST_DIR: "/var/lib/arbora/engine"
   ENGINE_LIFECYCLE: "persistent"

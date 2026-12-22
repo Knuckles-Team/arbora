@@ -255,6 +255,7 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T018 ARBORA-DEPLOY-R014 Split packages are consumed by published version range.
 - [x] T019 ARBORA-DEPLOY-R015 AVX2 guard test runs on any hosted runner.
 - [ ] T020 ARBORA-DEPLOY-R016 The serving container is the one in-pod host process.
+- [ ] T9116 [US1] ARBORA-DEPLOY-R016.1 Give the engine 90 minutes to start and 15 minutes to stop in every deployment.
 - [ ] T021 ARBORA-DEPLOY-R017.1 Placement Decide mapping.
 - [ ] T022 ARBORA-DEPLOY-R017.2 Request assembly for a deployment task.
 - [ ] T023 ARBORA-DEPLOY-R017.3 Present the assembled graph read-only.

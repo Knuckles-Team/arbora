@@ -295,10 +295,10 @@ class LocalEngineConfig:
 _RANGES: Mapping[str, tuple[float, float]] = MappingProxyType(
     {
         "ENGINE_LOCAL_PORT": (1024, 65535),
-        "ENGINE_START_TIMEOUT_S": (5, 600),
+        "ENGINE_START_TIMEOUT_S": (5, 7200),
         "ENGINE_PROBE_TIMEOUT_S": (0.1, 30),
         "ENGINE_IDLE_SHUTDOWN_S": (30, 86400),
-        "ENGINE_STOP_GRACE_S": (1, 120),
+        "ENGINE_STOP_GRACE_S": (1, 1800),
     }
 )
 
