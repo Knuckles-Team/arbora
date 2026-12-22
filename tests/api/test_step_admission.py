@@ -17,7 +17,7 @@ from arbora.api.ops.registry_factory import get_registry
 from tests.api._lane_double import EngineDouble, context
 from tests.api.test_generic_approval_receipt import Graph
 
-APPROVAL = {
+APPROVAL: dict[str, Any] = {
     "tenant_id": "t1",
     "tested": True,
     "human_approved": True,

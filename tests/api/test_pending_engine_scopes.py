@@ -119,6 +119,7 @@ async def test_a_share_process_or_ownership_op_refuses_naming_its_medulla_row() 
     for op_id, row in expected.items():
         op = registry.get(op_id)
         assert op is not None
+        assert isinstance(op.binding, Composite)
         assert op.binding.handler.endswith("refuse_unavailable")
         with pytest.raises(OperationRefused) as refused:
             await refuse_unavailable(object(), {}, op)

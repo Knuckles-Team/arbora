@@ -161,7 +161,7 @@ class _Door:
     async def _invoke(
         self, op: str, params: dict[str, Any], caller: Any, *_a: Any, **_k: Any
     ) -> Any:
-        method = {
+        method: Any = {
             "fleet.prompts.get": self.gateway.prompts_get,
             "fleet.resources.read": self.gateway.resources_read,
         }[op]

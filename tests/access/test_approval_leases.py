@@ -257,6 +257,7 @@ def test_an_approval_is_spent_once_even_when_two_callers_race(
     engine = _Engine(leases)
     policy = _policy(engine, monkeypatch)
     approval_id = policy.decide(_held()).approval_id
+    assert approval_id is not None
     approval_leases.decide_approval(
         engine, approval_id, "approved", approver="person:a"
     )
@@ -283,6 +284,7 @@ def test_the_proposer_and_a_non_human_cannot_decide_an_approval(
         kind="restart_service", target="svc-a", source="t", actor_id="owner"
     )
     approval_id = _policy(engine, monkeypatch).decide(proposed).approval_id
+    assert approval_id is not None
     with pytest.raises(approval_leases.SelfApproval):
         approval_leases.decide_approval(
             engine, approval_id, "approved", approver="owner"
@@ -348,4 +350,5 @@ async def test_the_grant_route_refuses_a_proposer_deciding_its_own_approval(
                 json={"job_id": pending_id, "decision": "approve"},
             )
     assert refused.status_code == 403
+    assert pending_id is not None
     assert leases.rows[pending_id]["status"] == "active"

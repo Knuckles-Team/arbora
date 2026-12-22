@@ -12,6 +12,7 @@ from arbora.api.ops.ports import OperationPorts
 from arbora.api.registry import Registry
 from arbora.fleet.running_agents import EngineRunningAgents
 from arbora.mcp_server.operation_ports import build_operation_ports
+from tests.api._knowledge_support import NO_OP
 
 SCHEMA = "a2a-schema"
 
@@ -115,7 +116,7 @@ def _noop_session(session):
 
 
 async def _read(context: Any) -> dict[str, Any]:
-    out = await capacity.handle_running_agents(context, {}, None)
+    out = await capacity.handle_running_agents(context, {}, NO_OP)
     return out["value"]
 
 
@@ -300,7 +301,8 @@ async def test_the_read_names_each_endpoint_limit_and_its_source(
         async def limit_for(self, endpoint):
             return ModelCapacity(12, "closed", 16, "engine")
 
-    slots = ModelSlots(Gate(), ModelObservations())
+    gate: Any = Gate()
+    slots = ModelSlots(gate, ModelObservations())
     async with slots.slot("local"):
         pass
     context, _ = _context(

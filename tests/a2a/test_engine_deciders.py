@@ -20,13 +20,6 @@ from arbora.api.domain.a2a.tool_action_admission import (
     ToolActionAdmitter,
     ToolActionRefusal,
 )
-from arbora.pin_lag import medulla as guard
-
-
-def _pinned_has_answers() -> bool:
-    from medulla.generated import models
-
-    return all(hasattr(models, name) for name in guard.ADMISSION_MODELS)
 
 
 class _Parsed:

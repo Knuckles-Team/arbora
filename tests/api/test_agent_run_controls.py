@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,7 @@ from arbora.api.ops import agents
 from arbora.api.ops.ports import OperationPorts
 from arbora.api.registry import Effect, Idempotency
 from arbora.fleet.running_agents import EngineRunningAgents
+from tests.api._knowledge_support import NO_OP
 from tests.fleet.test_run_pauses import TENANT, DurableStore
 from tests.fleet.test_running_agents_read import Identity, _item, _noop_session
 
@@ -34,9 +36,8 @@ def _composition(monkeypatch):
 
 def _context(store: DurableStore, owner: str = "alice"):
     session = SimpleNamespace(tenant=TENANT, owner=owner)
-    ports = OperationPorts(
-        running_agents=EngineRunningAgents(), run_identity=Identity()
-    )
+    identity: Any = Identity()
+    ports = OperationPorts(running_agents=EngineRunningAgents(), run_identity=identity)
     return SimpleNamespace(
         caller=SimpleNamespace(tenant=TENANT, session=session),
         services={
@@ -47,16 +48,15 @@ def _context(store: DurableStore, owner: str = "alice"):
 
 
 async def _call(context, op_id: str, run_id: str):
-    out = await agents.handle_run_control(
-        context, {"run_id": run_id}, SimpleNamespace(id=op_id)
-    )
+    op: Any = SimpleNamespace(id=op_id)
+    out = await agents.handle_run_control(context, {"run_id": run_id}, op)
     return out["value"]
 
 
 async def _states(context) -> dict[str, str]:
     from arbora.api.ops import capacity
 
-    out = await capacity.handle_running_agents(context, {}, None)
+    out = await capacity.handle_running_agents(context, {}, NO_OP)
     return {a["run_id"]: a["state"] for a in out["value"]["agents"]}
 
 

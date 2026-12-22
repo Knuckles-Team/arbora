@@ -105,7 +105,7 @@ async def test_positions_quote_and_cancel_fit_the_served_tools(
 
     sent = _fleet(monkeypatch)
     context = venue.context()
-    op = SimpleNamespace()
+    op: Any = SimpleNamespace()
     await finance.handle_positions_list(context, {"account_id": "a"}, op)
     await finance.venue_call(context, MARKET_DATA, {"symbol": "VTI"})
     await finance.venue_call(context, ORDERS_CANCEL, {"order_id": "o1"})

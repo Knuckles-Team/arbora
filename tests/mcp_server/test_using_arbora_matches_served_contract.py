@@ -22,14 +22,16 @@ CALL = re.compile(r"\b(find|ask|why|write|act|manage)\(((?:[^()]|\([^()]*\))*)\)
 
 def _calls(name: str = "using-arbora") -> list[tuple[str, dict[str, Any]]]:
     text = (ROOT / name / "SKILL.md").read_text(encoding="utf-8").split("---", 2)[2]
-    found = []
+    found: list[tuple[str, dict[str, Any]]] = []
     for tool, body in CALL.findall(text):
         flat = " ".join(body.split()).replace("=true", "=True")
         if "<" in flat or "..." in flat:
             continue
         call = ast.parse(f"f({flat})", mode="eval").body
         assert isinstance(call, ast.Call)
-        found.append((tool, {k.arg: ast.literal_eval(k.value) for k in call.keywords}))
+        found.append(
+            (tool, {str(k.arg): ast.literal_eval(k.value) for k in call.keywords})
+        )
     return found
 
 

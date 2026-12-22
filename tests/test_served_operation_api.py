@@ -116,9 +116,9 @@ class FakeClient(FakeEngine):
         self.admin = FakeAudit(self)
 
     @contextlib.contextmanager
-    def use_verified_context(self, claims: Any) -> Iterator[None]:
+    def use_verified_context(self, context: Any, **_kwargs: Any) -> Iterator[None]:
         previous = self.verified_claims
-        self.verified_claims = claims
+        self.verified_claims = context
         try:
             yield
         finally:

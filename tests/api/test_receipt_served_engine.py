@@ -73,9 +73,11 @@ async def _engine(path: str) -> Any:
         GRAPH,
         idempotency_key=None,
     )
-    client.control_leases = fake.Leases()
-    client.control_leases.put("t1")
-    return client
+    leases = fake.Leases()
+    leases.put("t1")
+    served: Any = client
+    served.control_leases = leases
+    return served
 
 
 def _anonymous_transport(monkeypatch: pytest.MonkeyPatch) -> None:
