@@ -107,3 +107,6 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The test must admit and remove each of the two providers and read the list each time.
   - Refusal triggers: n/a: the row states no refusal.
   - Accept: `pytest tests/builtin_agents/test_network_designer.py::test_it_is_offered_only_with_both_providers -q`.
+- [ ] T9122 [US5] ARBORA-BUILTIN-R082 Build and prove: The catalog holds an `alert-triage` agent for alerts and warnings.
+- [ ] T9123 [US5] ARBORA-BUILTIN-R083 Build and prove: The `alert-triage` agent owns a served prompt document.
+- [ ] T9124 [US5] ARBORA-BUILTIN-R084 Build and prove: The `alert-triage` agent hands deep work to two other built-in agents.

@@ -82,6 +82,15 @@ served by the host like every other prompt.
 2. **Given** a catalog entry, **When** its prompt document is checked, **Then** the
    directive names the intent tools the agent may use.
 
+### User Story 5 - An alert is triaged by a named built-in agent (Priority: P1)
+
+An operator wants an agent that reads alerts and warnings, gathers evidence and proposes a fix, so a person reviews findings.
+
+**Acceptance Scenarios**:
+
+1. **Given** the catalog, **When** a client lists the agents, **Then** `alert-triage` is a tier-1 agent.
+2. **Given** a deep code question, **When** the agent needs it, **Then** it hands the question to `incident-investigator` and writes nothing itself.
+
 ### Edge Cases
 
 - A run naming an agent id outside the catalog behaves exactly as before: the
@@ -104,6 +113,10 @@ served by the host like every other prompt.
 - **FR-004**: Each catalog agent owns a prompt document served as a native MCP prompt under topic `builtin-agent`. Rows: `ARBORA-BUILTIN-R004`.
 - **FR-005**: The served read `builtin.agents.list` returns the catalog and the forge templates, with an optional tier filter, under scope `agent:library-read`. Rows: `ARBORA-BUILTIN-R005`.
 - **FR-006**: The home, diet and outreach agents answer from engine rules and write only on receipts. Rows: `ARBORA-BUILTIN-R090`.
+
+- **FR-009**: The catalog holds the tier-1 agent `alert-triage` with its triggers and guardrails. Rows: `ARBORA-BUILTIN-R082`.
+- **FR-007**: The agent owns a served prompt document. Rows: `ARBORA-BUILTIN-R083`.
+- **FR-008**: The agent hands deep work to two other built-in agents and holds no write tool. Rows: `ARBORA-BUILTIN-R084`.
 
 ## Success Criteria
 
@@ -159,3 +172,6 @@ served writes.
 | FR-003 | `ARBORA-BUILTIN-R003` | Phase 1 | T-006, T-007 | |
 | FR-004 | `ARBORA-BUILTIN-R004` | Phase 1 | T-008 | |
 | FR-005 | `ARBORA-BUILTIN-R005` | Phase 1 | T-009, T-010 | |
+| FR-009 | `ARBORA-BUILTIN-R082` | Phase 1 | T-012, T-013 | |
+| FR-007 | `ARBORA-BUILTIN-R083` | Phase 1 | T-014, T-015 | |
+| FR-008 | `ARBORA-BUILTIN-R084` | Phase 1 | T-015, T-016, T-017 | |

@@ -34,6 +34,7 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
 
 - Closed class set: `arbora/builtin_agents/catalog.py:27` (`ALLOWED_REQUIRES`) holds no food, fitness, inventory or campaign class.
 - Existing agents: `ARBORA-BUILTIN-R008` (`fitness-coach`) writes training plans; `ARBORA-BUILTIN-R018` (`household-planner`) plans the calendar of a week; neither reads stock, offers or nutrition targets.
+- `ARBORA-BUILTIN-R082` to `ARBORA-BUILTIN-R084` — the `alert-triage` agent extends the catalog for `ARBORA-MONITORING`; `incident-investigator` and `home-infra` are the handoff targets in the catalog data.
 
 ## Assumptions
 
