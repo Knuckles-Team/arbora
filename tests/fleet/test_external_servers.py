@@ -495,6 +495,7 @@ class _Mux:
 
     def __init__(self) -> None:
         self.applied: list[tuple[str, Any]] = []
+        self.fleet = SimpleNamespace(config=_config())
         self.transport = SimpleNamespace(release_refusals={})
         self.info: dict[str, Any] = {}
         self._probe_cache: dict[str, Any] = {}
@@ -821,6 +822,7 @@ def test_a_repeated_bind_mounts_only_what_changed(boot, monkeypatch) -> None:
 
     class Mux:
         _skip_servers: frozenset[str] = frozenset()
+        fleet = SimpleNamespace(config=_config())
 
         def admitted_connectors(self) -> frozenset[str]:
             return frozenset()

@@ -328,11 +328,13 @@ class ServerRegistry:
         engine: Any,
         view: ServerRegistryView,
         *,
+        config: RuntimeConfig,
         reserved: Callable[[], frozenset[str]] = lambda: frozenset(),
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._engine = engine
         self._view = view
+        self._config = config
         self._reserved = reserved
         self._clock = clock
 
@@ -366,7 +368,7 @@ class ServerRegistry:
     ) -> ServerRegistration:
         """Create a registration, or revive a removed one; an existing one refuses."""
         self._check_name(registration.name)
-        _check_references(registration)
+        _check_references(registration, self._config)
         existing = self._record(registration.name)
         fresh = registration.model_copy(
             update={"revision": 1, "desired": "enabled", "origin": "operator"}
@@ -399,7 +401,7 @@ class ServerRegistry:
             candidate = ServerRegistration.model_validate(merged)
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
-        _check_references(candidate)
+        _check_references(candidate, self._config)
         if candidate.endpoint_fields() != current.endpoint_fields() and (
             current.kind == "external"
         ):
@@ -600,12 +602,11 @@ def fleet_readiness() -> dict[str, Any]:
     )
 
 
-def _check_references(registration: ServerRegistration) -> None:
+def _check_references(registration: ServerRegistration, config: RuntimeConfig) -> None:
     """Refuse a secret that the deployment does not give this server, or arbora's own."""
     declaration = registration.child_config()
     if undeclared_inputs(declaration):
         raise RegistryRefused("REGISTRATION_INVALID", REFERENCE_HINT)
-    config = RuntimeConfig()
     values = (registration.auth.secret_ref, *registration.env.values())
     if any(names_own_secret(value, config) for value in values if value):
         raise RegistryRefused("REGISTRATION_INVALID", "a secret of arbora itself")
