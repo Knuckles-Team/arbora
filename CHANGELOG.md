@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- An unexpected fault of an A2A request answers with the code `INTERNAL` and a reference (`data.request_id`) that the log holds too. It was a bare HTTP 500 before. A stream ends with the same error in its last frame.
 - `a2a.federation.forward` sends a message at most once to a peer that may have received it. After a time-out it was sent up to three times, and each time could start a run on the peer. A lost answer is now `INDETERMINATE` with the message id; only a send that never reached the peer is repeated. A second call with the same idempotency key forwards nothing. When the peer answered but the reply could not be written to the topic, the error says so.
 - An A2A task no longer has `null` fields, for example `artifacts` before the run has ended. The field is absent now. The A2A client of scion-sdk refused such a task and never read the reply. The metadata is unchanged, and the last page of a history or a list still says `null` for its cursor.
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
