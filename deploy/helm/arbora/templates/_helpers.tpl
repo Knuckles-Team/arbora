@@ -104,9 +104,15 @@ embedded
 {{- with get . "KG_IDENTITY_OAUTH2" -}}
 {{- $oauth2 := . -}}
 {{- if kindIs "string" . -}}{{- $oauth2 = fromJson . -}}{{- end -}}
-{{- $secret := default (get $oauth2 "client_secret") (get $oauth2 "client_secret_ref") -}}
-{{- if not (regexMatch $reference (toString $secret)) -}}
+{{- $given := values (pick $oauth2 "client_secret" "client_secret_ref") | compact -}}
+{{- $clear := false -}}
+{{- range $given -}}{{- if not (regexMatch $reference (toString .)) -}}{{- $clear = true -}}{{- end -}}{{- end -}}
+{{- if or $clear (not $given) -}}
 {{- fail "arbora.config.KG_IDENTITY_OAUTH2 must be a JSON object whose client_secret is a reference, for example env://ARBORA_CLIENT_SECRET" -}}
+{{- end -}}
+{{- /* This address receives the secret. */ -}}
+{{- if not (regexMatch "^(https://.+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])([:/].*)?)$" (toString (get $oauth2 "token_url"))) -}}
+{{- fail "arbora.config.KG_IDENTITY_OAUTH2 must have an https token_url; http is taken for this host only" -}}
 {{- end -}}
 {{- end -}}
 {{- end }}

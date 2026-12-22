@@ -16,7 +16,9 @@
 #   docker secret create arbora_broker_client_secret <file>  # from your provider
 #
 # Deploy, with the settings of docs/identity.md exported (AUTH_JWT_ISSUER,
-# AUTH_JWT_JWKS_URI, AUTH_JWT_AUDIENCE, KG_IDENTITY_OAUTH2, IDENTITY_BROKER_CLIENT_ID):
+# AUTH_JWT_JWKS_URI, AUTH_JWT_AUDIENCE, KG_IDENTITY_OAUTH2, IDENTITY_BROKER_CLIENT_ID).
+# Use https addresses, and in KG_IDENTITY_OAUTH2 a reference to the secret, never the
+# secret: Swarm checks neither.
 #   docker node update --label-add arbora.data=true <node>
 #   ARBORA_IMAGE=<registry>/<arbora-image>@sha256:<digest> \
 #     docker stack config -c deploy/swarm/stack.yml     # validate
