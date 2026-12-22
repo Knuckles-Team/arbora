@@ -29,9 +29,9 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.approvals import caller_roles, read_approval
 from arbora.api.ops.engine_calls import (
-    engine_send,
+    PROCESS_SCOPE,
     engine_send_as_process,
-    node_rows,
+    governance_record,
 )
 from arbora.api.ops.finance_orders import confirmation_digest
 from arbora.api.registry import (
@@ -92,17 +92,14 @@ def _receipt(node: Mapping[str, Any]) -> dict[str, Any]:
 
 
 async def _read_node(context: Any, node_id: str) -> dict[str, Any] | None:
-    answer = await engine_send(
-        context, "GetNodePropertiesBatch", {"node_ids": [node_id]}
-    )
-    for found, props in node_rows(answer):
-        # A foreign tenant's node answers exactly like an absent one.
-        if (
-            found == node_id
-            and props.get("type") == _NODE_TYPE
-            and props.get("tenant_id") == str(context.caller.tenant)
-        ):
-            return props
+    props = await governance_record(context, node_id)
+    # A foreign tenant's node answers exactly like an absent one.
+    if (
+        props is not None
+        and props.get("type") == _NODE_TYPE
+        and props.get("tenant_id") == str(context.caller.tenant)
+    ):
+        return props
     return None
 
 
@@ -234,7 +231,7 @@ def operations() -> tuple[OpSpec, ...]:
             ReceiptIssueParams,
             "handle_receipt_issue",
             scopes=frozenset({SCOPE}),
-            executor_scopes=frozenset({SCOPE}),
+            executor_scopes=frozenset({PROCESS_SCOPE}),
             principals=PrincipalRule.HUMAN_UNDELEGATED,
             confirm=Confirm.PLAN,
         ),
@@ -244,7 +241,7 @@ def operations() -> tuple[OpSpec, ...]:
             ReceiptSpendParams,
             "handle_receipt_spend",
             scopes=frozenset({SPEND_SCOPE}),
-            executor_scopes=frozenset({SPEND_SCOPE}),
+            executor_scopes=frozenset({PROCESS_SCOPE}),
             principals=PrincipalRule.SERVICE_ONLY,
             confirm=Confirm.NONE,
         ),
