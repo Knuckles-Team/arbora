@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -549,6 +550,64 @@ def test_a_second_try_runs_under_the_delegation_of_the_first(token: set[str]) ->
     engine = _Engine(RECORDED)
     assert _second_try(engine, token)["delegation_id"] == run_delegation_id(TASK)
     assert engine.reads == [run_delegation_id(TASK)]
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+def test_a_second_try_reads_the_record_as_the_process_of_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """From the admission to the transport: the host's own session reads the record."""
+    from contextlib import contextmanager
+
+    import medulla.generated.security as security
+
+    from arbora.a2a import run_delegation
+    from arbora.identity.broker_credential import IdentityBroker
+    from arbora.mcp_server.served_engine import SessionRoutedClient
+    from arbora.security.key_cache import JwksCache
+
+    bound: list[str] = []
+    reads: list[tuple[str, str]] = []
+
+    class _Transport:
+        @contextmanager
+        def use_verified_context(self, context: dict[str, Any]):
+            bound.append(context["principal"])
+            yield self
+            bound.pop()
+
+        async def _send(self, _method: str, body: Any, *_: Any, **__: Any) -> object:
+            reads.append((bound[-1], body["work_item_id"]))
+            return {"record": RECORDED, "standing": "active"}
+
+    class _Pool:
+        async def connected_client(self, context: object, graph: str) -> object:
+            return _Transport()
+
+    async def send_read(client: Any, body: dict[str, str], graph: str) -> object:
+        return await client._send("GetDelegationRecord", body, graph)
+
+    monkeypatch.setattr(security, "send_get_delegation_record", send_read)
+    monkeypatch.setattr(security, "decode_get_delegation_record", lambda answer: answer)
+    routed = SessionRoutedClient(_Pool(), "g")
+    monkeypatch.setattr(run_delegation, "_client_and_graph", lambda _p: (routed, "g"))
+    process = session(frozenset({"identity:delegate"}))
+    host = replace(process, actor=replace(process.actor, actor_id="svc:host"))
+
+    async def unused_token() -> str:
+        raise AssertionError("the read needs no sign-in token")
+
+    broker = IdentityBroker(
+        unused_token,
+        audience="arbora",
+        keys=JwksCache(RuntimeConfig()),
+        session=lambda: host,
+    )
+    engine: Any = _Engine(RECORDED)
+    engine.read = run_delegation.engine_process_reader(lambda: object(), broker)
+    answer = _second_try(engine, NEEDED)
+    assert answer["delegation_id"] == run_delegation_id(TASK)
+    assert reads == [("svc:host", run_delegation_id(TASK))]
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.2.2")

@@ -231,6 +231,44 @@ async def test_no_door_of_arbora_accepts_the_brokers_token(
         )
 
 
+async def test_the_brokers_secret_proves_no_own_call(issuer: TokenIssuer) -> None:
+    from arbora.security.client_credentials import unverified_claims
+    from arbora.security.own_process import (
+        PROOF_HEADER,
+        OwnCredentialRefused,
+        OwnProcess,
+        refuse_own_credential,
+    )
+
+    issuer.claims = {"azp": CLIENT}
+    broker = _broker()
+    await broker()
+    token, config = broker._token._held, RuntimeConfig()
+    holder: Any = OwnProcess(config)
+    holder._secrets = lambda: {CLIENT: lambda: SECRET}
+    proof = holder.proof(CLIENT, token, "POST", "/mcp")
+    headers = [(PROOF_HEADER.encode(), proof.encode())]
+    scope = {"method": "POST", "path": "/mcp", "headers": headers}
+    claims = unverified_claims(token)
+    assert holder.proves(claims, (token, "POST", "/mcp"), proof)
+    with pytest.raises(OwnCredentialRefused):
+        refuse_own_credential(config, claims, token, scope)
+
+
+async def test_a_blocked_connection_pauses_like_a_failed_one(
+    issuer: TokenIssuer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broker = _broker()
+
+    def blocked() -> str:
+        raise RuntimeError("no outbound connection is allowed")
+
+    monkeypatch.setattr(broker._token, "_fetch", blocked)
+    await check_identity_broker(broker, external=True)
+    assert await sign_in_readiness(broker) == UNAVAILABLE
+    assert not broker._token.retry_due
+
+
 @pytest.mark.parametrize("setting", ["KG_IDENTITY_OAUTH2", "OIDC_CLIENT_ID"])
 def test_a_client_that_arbora_uses_elsewhere_is_no_broker(
     issuer: TokenIssuer, monkeypatch: pytest.MonkeyPatch, setting: str
