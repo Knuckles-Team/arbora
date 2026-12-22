@@ -218,7 +218,7 @@ jobs:
 
       - name: Commit- and push-stage hooks (.pre-commit-config.yaml)
         env:
-          PROHIBITED_IDENTITY_CATALOG: ${{ vars.PROHIBITED_IDENTITY_CATALOG }}
+          PROHIBITED_IDENTITY_CATALOG: ${{ secrets.PROHIBITED_IDENTITY_CATALOG }}
           SCOPE_SKIP: ${{ needs.changes.outputs.skip-hooks }}
         run: |
           set -euo pipefail
@@ -439,6 +439,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/checks.yml
+    secrets:
+      PROHIBITED_IDENTITY_CATALOG: ${{ secrets.PROHIBITED_IDENTITY_CATALOG }}
 
   ci-required:
     name: CI required
