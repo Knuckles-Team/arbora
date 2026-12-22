@@ -7,6 +7,7 @@
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
+- Operations that a person confirms on the console get their plan without a setting. `ARBORA_PLAN_SEAL_KEY_HEX` (64 hexadecimal digits) is needed only when several arbora processes share these reviews; without it a review ends when arbora restarts.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
 - For arbora's own operations an approver reads the values that matter, for example which person joins which group.
 - An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.

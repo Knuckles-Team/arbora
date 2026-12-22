@@ -20,6 +20,7 @@ at call time, so a renewed process credential applies without a rebuild.
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Callable, Coroutine, Mapping
 from functools import partial
 from typing import Any
@@ -1219,6 +1220,17 @@ class _LeaseClient:
         return factory(self, **kwargs)
 
 
+def _plan_seal_key() -> bytes:
+    """The key that seals the arguments of a plan that a person confirms.
+
+    Without the setting the process makes its own. The review of such a plan then ends
+    with the process, and the person starts it again; several processes that share the
+    reviews need the setting.
+    """
+    raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()
+    return bytes.fromhex(raw_key) if raw_key else secrets.token_bytes(32)
+
+
 def served_invocation_from_settings(
     *,
     keys: JwksCache,
@@ -1244,7 +1256,6 @@ def served_invocation_from_settings(
         return None
     # The host's one pool: startup composition reads EG through it too.
     pool = engine_pool()
-    raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()
     return compose_served_invocation(
         keys=keys,
         pool=pool,
@@ -1255,7 +1266,7 @@ def served_invocation_from_settings(
         process_session=process_session,
         action_policies=action_policies,
         policy_mode=str(read_env("EUNOMIA_MODE") or "none"),
-        plan_seal_key=bytes.fromhex(raw_key) if raw_key else None,
+        plan_seal_key=_plan_seal_key(),
         bindings=bindings,
         fleet_effect=fleet_effect,
         task_plan_config=task_plan_config,

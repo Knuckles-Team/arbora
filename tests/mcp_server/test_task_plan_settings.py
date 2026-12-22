@@ -54,6 +54,21 @@ def test_config_json_setting_reaches_trusted_composition(monkeypatch):
     assert trusted.feature_schema == {}
 
 
+@pytest.mark.spec("ARBORA-OPS-R901")
+def test_a_plan_can_be_sealed_without_a_setting(monkeypatch):
+    """Else no operation that a person confirms gets a plan on a plain installation."""
+    from arbora.mcp_server.served_invocation import _plan_seal_key
+
+    monkeypatch.delenv("ARBORA_PLAN_SEAL_KEY_HEX", raising=False)
+    made = _plan_seal_key()
+    assert len(made) == 32 and made != _plan_seal_key()
+    monkeypatch.setenv("ARBORA_PLAN_SEAL_KEY_HEX", "ab" * 32)
+    assert _plan_seal_key() == b"\xab" * 32
+    monkeypatch.setenv("ARBORA_PLAN_SEAL_KEY_HEX", "no key")
+    with pytest.raises(ValueError):
+        _plan_seal_key()
+
+
 @pytest.mark.parametrize(
     "change",
     [
