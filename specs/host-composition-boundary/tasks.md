@@ -151,6 +151,7 @@
 - [x] T151 ARBORA-HOST-R008.1005 Evidence.
 - [x] T152 ARBORA-HOST-R008.1007 Behaviour of correlation and probes.
 - [ ] T153 ARBORA-HOST-R008.1008 Refusals of trace export and asset reading.
+- [ ] T900 ARBORA-HOST-R008.1009 The trace export signs in from the settings of Arbora, and a refusal is reported once.
 - [x] T154 ARBORA-HOST-R010.7.2.3 Attest runtime ownership.
 - [x] T155 ARBORA-HOST-R010.7.2.4 Revalidate borrowed runtime at ASGI startup.
 - [ ] T156 ARBORA-HOST-R001.2.1.1 Shared TaskPlan evaluation admission.
