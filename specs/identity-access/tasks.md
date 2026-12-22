@@ -360,7 +360,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T194 [US1] ARBORA-IDENTITY-R654 Rewrite the ownership operations against the engine's recorded ownership fact. Size: S, 1 PR, 4 hours.
 - [ ] T195 [US1] ARBORA-IDENTITY-R005.2 Run the account ceremonies against the engine. Size: S, 1 PR, 4 hours.
 - [ ] T196 [US1] ARBORA-IDENTITY-R652 Serve the graph ownership plan and apply operations. Size: S, 1 PR, 4 hours.
-- [ ] T194 [US1] ARBORA-IDENTITY-R654.1 A held target action files one control lease of the target session, the tool and the digest. Size: S, 1 PR, 2 hours.
-- [ ] T195 [US1] ARBORA-IDENTITY-R654.2 Dispatch proceeds only under a consumed, unexpired lease of the same request digest. Size: S, 1 PR, 2 hours.
-- [ ] T196 [US1] ARBORA-IDENTITY-R654.3 The approval gate attaches at the one fleet call handler for every door. Size: S, 1 PR, 2 hours.
-- [ ] T197 [US1] ARBORA-IDENTITY-R654.4 The hot-path proof counts one lease probe per dispatch. Size: S, 1 PR, 1 hour.
+- [ ] T194 [US1] ARBORA-IDENTITY-R660.1 A held target action files one control lease of the target session, the tool and the digest. Size: S, 1 PR, 2 hours.
+- [ ] T195 [US1] ARBORA-IDENTITY-R660.2 Dispatch proceeds only under a consumed, unexpired lease of the same request digest. Size: S, 1 PR, 2 hours.
+- [ ] T196 [US1] ARBORA-IDENTITY-R660.3 The approval gate attaches at the one fleet call handler for every door. Size: S, 1 PR, 2 hours.
+- [ ] T197 [US1] ARBORA-IDENTITY-R660.4 The hot-path proof counts one lease probe per dispatch. Size: S, 1 PR, 1 hour.
