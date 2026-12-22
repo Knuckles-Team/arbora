@@ -238,3 +238,14 @@ async def test_work_that_outlives_its_run_is_refused() -> None:
 
 async def test_a_call_outside_a_run_is_not_asked_about() -> None:
     await agent_runs.require_run_effect()
+
+
+@pytest.mark.parametrize("own", ["mcp_url", "mcp_config", "mcp_toolsets"])
+def test_a_run_brings_no_tool_server_of_its_own(own: str) -> None:
+    """Such a server would be called with arbora's service credential."""
+    from pydantic import ValidationError
+
+    from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
+
+    with pytest.raises(ValidationError, match=own):
+        AgentExecutionRequest(agent_name="a", task="t", **{own: "http://127.0.0.1:9"})  # type: ignore[arg-type]

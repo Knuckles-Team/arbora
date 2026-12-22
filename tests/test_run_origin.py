@@ -153,11 +153,11 @@ async def test_a2a_durable_cancel_revokes_real_pending_native_call(
     monkeypatch.setattr(work_items, "get_work_item", lambda *_: {**item, **durable})
     monkeypatch.setattr(authority.projection, "_project", lambda value, **_: value)
 
-    def cancel(*args: object) -> bool:
+    def cancel(*args: object) -> str:
         durable["status"] = "cancelled"
-        return True
+        return "cancelled"
 
-    monkeypatch.setattr(work_items, "cancel_work_item", cancel)
+    monkeypatch.setattr(work_items, "request_cancel", cancel)
 
     async def verb(**kwargs: object) -> None:
         origin = run_origin.require_native_call_origin()
@@ -246,7 +246,8 @@ async def test_refused_a2a_cancel_does_not_revoke_origin(
         },
     }
     monkeypatch.setattr(work_items, "get_work_item", lambda *_: item)
-    monkeypatch.setattr(work_items, "cancel_work_item", lambda *_: committed)
+    answer = {True: "cancelled", False: "not_cancellable"}[committed]
+    monkeypatch.setattr(work_items, "request_cancel", lambda *_: answer)
     with (
         use_session(admitted),
         registry.agent_run_origin_scope(admitted, "web", task_id),

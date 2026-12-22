@@ -80,7 +80,7 @@ def test_an_engine_without_the_submitter_opens_no_run_to_a_person() -> None:
     with use_session(PERSON):
         assert door.works_for_caller() is False
         with pytest.raises(RunWorkerRefused, match=CLAIM_REFUSED):
-            door.run_worker(lambda: None)
+            door.run_worker(lambda _who: None)
         door.work_items.get(tenant=WHO[1], work_item_id="i")
     assert reads.asked == [{"tenant": WHO[1], "work_item_id": "i"}]
     with use_session(PROCESS):
@@ -90,11 +90,11 @@ def test_an_engine_without_the_submitter_opens_no_run_to_a_person() -> None:
 def test_the_worker_names_the_caller_of_the_session_and_the_process_gets_none() -> None:
     door, _ = _door([])
     with use_session(PERSON):
-        worker = door.run_worker(lambda: None)
+        worker = door.run_worker(lambda _who: None)
     assert isinstance(worker, RunWorker)
     assert worker._submitter == {"principal": WHO[0], "tenant": WHO[1]}
     with use_session(PROCESS):
-        assert door.run_worker(lambda: None) is None
+        assert door.run_worker(lambda _who: None) is None
 
 
 @pytest.mark.parametrize("known", [True, False])
@@ -108,5 +108,5 @@ def test_the_local_person_without_sign_in_runs_agents(
     door, _ = _door([_row(None)], known=known)
     with use_session(anonymous.session()):
         assert door.works_for_caller() is True
-        assert door.run_worker(lambda: None) is None
+        assert door.run_worker(lambda _who: None) is None
         assert door.work_items.get(tenant="local", work_item_id="i") is not None

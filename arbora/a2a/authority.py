@@ -61,6 +61,8 @@ _A2A_METADATA_SCHEMA = "arbora-a2a-unary-v1"
 #: The most content one child message carries (ARBORA-RELEASE-R003.4.12).
 CHILD_INPUT_MAX_BYTES = 16_384
 _MAX_OUTPUTS = 1024
+#: How long a cancel waits for the end of a run that this process works on.
+_STOP_WAIT_SECONDS = 5.0
 
 
 class TaskOutputs:
@@ -1309,6 +1311,34 @@ class WorkItemA2AAuthority:
         )
         return tasks, next_cursor
 
+    @staticmethod
+    async def _request_cancel(work_engine: Any, item_id: str) -> str:
+        """``cancelled``, or ``in_flight`` while a worker holds the item; else a refusal."""
+        from arbora import work_items
+
+        outcome = await asyncio.to_thread(
+            work_items.request_cancel, work_engine, item_id
+        )
+        if outcome not in {"cancelled", "in_flight"}:
+            raise A2ATaskNotCancelable("A2A task is not cancelable")
+        return outcome
+
+    async def _stop_working(self, item_id: str, task_id: str) -> A2ATask:
+        """Stop a run that a worker holds; the answer says when it has not ended yet.
+
+        The engine noted the request. The run of this process is told at once, and the
+        answer waits a short time for its end. A worker in another process stops with its
+        next renewal, so the task then reads ``stopRequested`` and still ``working``.
+        """
+        await self.runs.stops.stop(item_id, wait_s=_STOP_WAIT_SECONDS)
+        item = await asyncio.to_thread(self._authorized_item, task_id, "kg:write")
+        if item is None:
+            raise A2ATaskNotCancelable("A2A task is not cancelable")
+        task = self.project_held(item, task_id=task_id)
+        if item.get("status") not in _TERMINAL:
+            task.metadata["arbora"]["stopRequested"] = True
+        return task
+
     async def cancel(self, task_id: str) -> A2ATask:
         cancellation_session = self._session("kg:write")
         item = await asyncio.to_thread(self._authorized_item, task_id, "kg:write")
@@ -1324,11 +1354,10 @@ class WorkItemA2AAuthority:
 
         _engine, work_engine = self._engine()
         item_id = self._work_item_id(task_id)
-        if not await asyncio.to_thread(
-            work_items.cancel_work_item, work_engine, item_id
-        ):
-            raise A2ATaskNotCancelable("A2A task is not cancelable")
+        outcome = await self._request_cancel(work_engine, item_id)
         self._origins.revoke(cancellation_session, run_id)
+        if outcome == "in_flight":
+            return await self._stop_working(item_id, task_id)
         await self.runs._publish(
             item_id,
             None,

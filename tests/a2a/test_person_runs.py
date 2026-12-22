@@ -12,7 +12,11 @@ from arbora import agent_runs
 from arbora.a2a import run_lifecycle
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.event_log import FAILURE_KEY
-from arbora.a2a.run_delegation import delegation_reason, run_delegation_id
+from arbora.a2a.run_delegation import (
+    delegation_reason,
+    run_delegation_id,
+    run_standing,
+)
 from arbora.a2a.run_worker import RunWorker, RunWorkerRefused
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
@@ -26,6 +30,7 @@ TASK = "a2a-1"
 ITEM = f"workitem:orchestrator:{TASK}"
 ACTIVE = {
     "record": {
+        "principal": "bea",
         "tenant": TENANT,
         "run_id": TASK,
         "kind": "agent_run",
@@ -66,12 +71,16 @@ class Door:
         door = SimpleNamespace(
             get=self.get,
             claim=self._claim,
-            renew=lambda **_f: {"renewed": True},
+            renew=self._renew,
             cas_metadata=self._cas("process"),
             commit_result=self._commit,
         )
         return RunWorker(
-            door, graph="g", tenant=TENANT, submitter="bea", standing=standing
+            door,
+            graph="g",
+            tenant=TENANT,
+            submitter="bea",
+            standing=lambda: standing("bea"),
         )
 
     def get(self, **_asked: Any) -> dict[str, Any]:
@@ -101,6 +110,9 @@ class Door:
             return {"outcome": "applied"}
 
         return cas
+
+    def _renew(self, **_fields: Any) -> dict[str, Any]:
+        return {"renewed": True}
 
     def _cancel(self, **_fields: Any) -> dict[str, Any]:
         self.row["status"] = "cancelled"
@@ -149,10 +161,10 @@ class Agent:
         return SimpleNamespace(run_id=request.run_id, output="hello", usage=None)
 
 
-async def _run(
-    door: Door, agent: Agent, state: Any
-) -> tuple[Events, dict[str, Any] | None]:
-    """One run of ``bea``; ``state`` answers the engine's delegation record."""
+def authority_of(
+    door: Door, agent: Any, state: Any, events: Events
+) -> WorkItemA2AAuthority:
+    """The task authority over ``door``; ``state`` answers the delegation record."""
 
     async def read(delegation_id: str) -> Any:
         assert delegation_id == run_delegation_id(TASK)
@@ -161,8 +173,7 @@ async def _run(
             raise answer
         return answer
 
-    events = Events()
-    authority = WorkItemA2AAuthority(
+    return WorkItemA2AAuthority(
         lambda: door,
         origins=RunOriginRegistry(),
         config=RuntimeConfig(),
@@ -170,8 +181,20 @@ async def _run(
         events=events,
         standing_reader=read,
     )
+
+
+async def _run(
+    door: Door, agent: Any, state: Any
+) -> tuple[Events, dict[str, Any] | None]:
+    """One run of ``bea``."""
+    events = Events()
+    return events, await work(authority_of(door, agent, state, events), door)
+
+
+async def work(authority: WorkItemA2AAuthority, door: Door) -> dict[str, Any] | None:
+    """Let ``authority`` run the one item of ``door``."""
     with use_session(CALLER):
-        done = await authority.runs._run(
+        return await authority.runs._run(
             door,
             item_id=ITEM,
             session=CALLER,
@@ -181,7 +204,6 @@ async def _run(
             context_id="c",
             run_id=TASK,
         )
-    return events, done
 
 
 async def test_a_run_whose_submitter_the_engine_names_starts_and_answers() -> None:
@@ -281,9 +303,34 @@ async def test_a_run_that_was_taken_over_writes_nothing_more(
 
 
 @pytest.mark.parametrize(
-    "record", [{"tenant": "other"}, {"run_id": "other"}, {"kind": "tool_task"}]
+    "record",
+    [
+        {"principal": "carl"},
+        {"tenant": "other"},
+        {"run_id": "other"},
+        {"kind": "tool_task"},
+    ],
 )
 def test_a_delegation_of_another_run_counts_as_none(record: dict[str, str]) -> None:
     state = {**ACTIVE, "record": {**ACTIVE["record"], **record}}  # type: ignore[dict-item]
-    assert delegation_reason(state, tenant=TENANT, run_id=TASK) == "DELEGATION_REVOKED"
-    assert delegation_reason(ACTIVE, tenant=TENANT, run_id=TASK) is None
+    mine = {"tenant": TENANT, "run_id": TASK, "principal": "bea"}
+    assert delegation_reason(state, **mine) == "DELEGATION_REVOKED"
+    assert delegation_reason(ACTIVE, **mine) is None
+
+
+@pytest.mark.parametrize(("lost", "reason"), [(1, None), (2, "STANDING_UNAVAILABLE")])
+def test_one_lost_answer_about_the_person_is_asked_again(
+    lost: int, reason: str | None
+) -> None:
+    waits: list[float] = []
+    answers: list[Any] = [ConnectionError()] * lost + [ACTIVE]
+
+    async def read(_delegation_id: str) -> Any:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    ask = run_standing(read, tenant=TENANT, run_id=TASK, sleep=waits.append)
+    assert ask("bea") == reason
+    assert len(waits) == 1

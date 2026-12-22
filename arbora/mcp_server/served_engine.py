@@ -459,11 +459,12 @@ class _TaskWorkItemEngine:
         own = _is_process(_ambient_session(), self._engine.door_session())
         return own or self.records_submitters()
 
-    def run_worker(self, standing: Callable[[], str | None]) -> Any:
+    def run_worker(self, standing: Callable[[str], str | None]) -> Any:
         """The process as the worker of one run of the current caller, or ``None``.
 
         The submitter is the caller of the verified session. The process works on its own
-        runs under its own session, so it gets ``None``. The process identity reaches the
+        runs under its own session, so it gets ``None``. ``standing`` answers for the
+        submitter it is given. The process identity reaches the
         engine's write verbs only inside the returned worker.
         """
         from arbora.a2a.run_worker import CLAIM_REFUSED, RunWorker, RunWorkerRefused
@@ -480,7 +481,7 @@ class _TaskWorkItemEngine:
             graph=graph,
             tenant=tenant,
             submitter=principal,
-            standing=standing,
+            standing=lambda: standing(principal),
         )
 
 

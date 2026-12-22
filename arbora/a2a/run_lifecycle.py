@@ -7,6 +7,7 @@ import dataclasses
 import logging
 from collections.abc import Callable as _Callable
 from contextlib import ExitStack
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from scion_sdk.privacy import persistence_reference
@@ -18,6 +19,8 @@ _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
 from arbora.work_items import RUN_LEASE_SECONDS as _RUN_LEASE_SECONDS
+
+from .run_stop import RunStops
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
@@ -101,6 +104,10 @@ def _failure_note(reason: str | None) -> dict[str, str] | None:
     return None if reason is None else {FAILURE_KEY: reason}
 
 
+#: The A2A state of a run's last event by the outcome of its attempt; the rest failed.
+_END_STATE = MappingProxyType({"succeeded": "completed", "cancelled": "canceled"})
+
+
 class _Attempt(NamedTuple):
     """What one agent attempt produced: its outcome, refs, usage and reply."""
 
@@ -117,6 +124,15 @@ def _refused_attempt(reason: str, usage: Any = None) -> _Attempt:
     """The failed attempt of a run whose person may not go on."""
     error = persistence_reference("error", reason, namespace="arbora-a2a")
     return _Attempt("failed", None, error, usage, None, reason)
+
+
+def _ended_attempt(reason: str, usage: Any = None) -> _Attempt:
+    """The attempt of a run that had to stop: ``cancelled`` when its person asked for it."""
+    from .run_worker import CANCELLED
+
+    if reason == CANCELLED:
+        return _Attempt("cancelled", None, None, usage, None)
+    return _refused_attempt(reason, usage)
 
 
 class RunLifecycle:
@@ -154,6 +170,7 @@ class RunLifecycle:
         self._get_held_output_source = held_output_source
         self._get_hosted_invocation = hosted_invocation
         self.outputs = outputs
+        self.stops = RunStops()
         self._get_push = push
         self._get_task_plan_config = task_plan_config
         #: The one check of an agent before its model is called.
@@ -524,6 +541,41 @@ class RunLifecycle:
         acting_session: Any = None,
     ) -> dict[str, int] | None:
         """Run the agent under a lease already held and commit its outcome."""
+        from .run_worker import worker_of
+
+        with self.stops.working(item_id, worker_of(claim)) as stop:
+            return await self._work(
+                work_engine,
+                claim,
+                stop,
+                item_id=item_id,
+                session=session,
+                agent_name=agent_name,
+                task=task,
+                task_id=task_id,
+                context_id=context_id,
+                run_id=run_id,
+                media=media,
+                resumed=resumed,
+                delegated_operations=delegated_operations,
+                acting_session=acting_session,
+            )
+
+    async def _work(
+        self,
+        work_engine: Any,
+        claim: dict[str, Any],
+        stop: Any,
+        *,
+        item_id: str,
+        session: Any,
+        task_id: str,
+        context_id: str,
+        run_id: str | None,
+        resumed: bool,
+        **run: Any,
+    ) -> dict[str, int] | None:
+        """One attempt at a claimed run, from its first event to its commit."""
         from .run_worker import TAKEN_OVER, worker_of
 
         worker = worker_of(claim)
@@ -534,21 +586,18 @@ class RunLifecycle:
         observer = self._run_observer(
             item_id, claim, task_id=task_id, context_id=context_id
         )
-        attempt = await self._kept_attempt(
+        attempt = await self._stoppable_attempt(
+            stop,
             worker,
             work_engine,
             claim,
             observer,
             item_id=item_id,
             session=session,
-            agent_name=agent_name,
-            task=task,
             task_id=task_id,
             context_id=context_id,
             run_id=run_id,
-            media=media,
-            delegated_operations=delegated_operations,
-            acting_session=acting_session,
+            **run,
         )
         if attempt.failure == TAKEN_OVER:
             # The run belongs to whoever claims it next; this worker writes nothing more.
@@ -628,10 +677,31 @@ class RunLifecycle:
             task_id=task_id,
             context_id=context_id,
             kind="status-update",
-            state="completed" if attempt.outcome == "succeeded" else "failed",
+            state=_END_STATE.get(attempt.outcome, "failed"),
             final=True,
             failure=attempt.failure,
         )
+
+    async def _stoppable_attempt(
+        self,
+        stop: Any,
+        worker: Any,
+        work_engine: Any,
+        claim: Any,
+        observer: Any,
+        **run: Any,
+    ) -> _Attempt:
+        """:meth:`_kept_attempt`, ended when its person asks for it."""
+        from .run_worker import RunWorkerRefused
+
+        try:
+            async with stop.stoppable():
+                return await self._kept_attempt(
+                    worker, work_engine, claim, observer, **run
+                )
+        except RunWorkerRefused as refused:
+            self.outputs.forget(run["task_id"])
+            return _ended_attempt(refused.reason)
 
     async def _kept_attempt(
         self,
@@ -649,7 +719,7 @@ class RunLifecycle:
         if worker is None:
             return await self._attempt(work_engine, claim, observer, **run)
         if worker.refused is not None:
-            return _refused_attempt(worker.refused)
+            return _ended_attempt(worker.refused)
 
         def renew() -> None:
             work_items.heartbeat(
@@ -665,7 +735,7 @@ class RunLifecycle:
         except RunWorkerRefused as refused:
             self.outputs.forget(run["task_id"])
             usage = None if attempt is None else attempt.usage
-            return _refused_attempt(refused.reason, usage)
+            return _ended_attempt(refused.reason, usage)
         return attempt
 
     def _completion_kwargs(self, usage: Any, run_id: str) -> dict[str, Any]:

@@ -180,13 +180,13 @@ async def central(http_server, chain, monkeypatch):
 
     def cancel(engine, item_id, **kwargs):
         rows[item_id]["status"] = "cancelled"
-        return True
+        return "cancelled"
 
     monkeypatch.setattr(work_items, "submit_work_item_atomic", submit)
     monkeypatch.setattr(work_items, "get_work_item", lambda engine, key: rows.get(key))
     monkeypatch.setattr(work_items, "claim_specific", claim)
     monkeypatch.setattr(work_items, "commit_result", commit)
-    monkeypatch.setattr(work_items, "cancel_work_item", cancel)
+    monkeypatch.setattr(work_items, "request_cancel", cancel)
     _, eg = task_plan_runtime._contracts()
 
     async def publish(client, params, graph, idempotency_key=None):
@@ -405,7 +405,7 @@ async def test_central_claim_for_another_work_item_never_executes(central, monke
 async def test_central_cancel_refusal_is_unknown_not_cancelled(central, monkeypatch):
     http, root, rows, _, _, _, started, block, _ = central
     block[0] = True
-    monkeypatch.setattr(work_items, "cancel_work_item", lambda *args, **kwargs: False)
+    monkeypatch.setattr(work_items, "request_cancel", lambda *args, **kwargs: "missing")
     async with connected(http, root) as (conn, client, path):
         session = await conn.new_session(cwd=str(root))
         pending = asyncio.create_task(

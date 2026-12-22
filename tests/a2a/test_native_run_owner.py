@@ -43,7 +43,7 @@ async def test_submit_retry_get_list_cancel_use_returned_engine_id(
 
     def cancel(engine, key):
         rows[key]["status"] = "cancelled"
-        return True
+        return "cancelled"
 
     receipt_client = SimpleNamespace(
         work_items=SimpleNamespace(get_run=AsyncMock(return_value=None))
@@ -57,7 +57,7 @@ async def test_submit_retry_get_list_cancel_use_returned_engine_id(
     )
     monkeypatch.setattr(work_items, "submit_work_item_atomic", submit)
     monkeypatch.setattr(work_items, "get_work_item", lambda engine, key: rows.get(key))
-    monkeypatch.setattr(work_items, "cancel_work_item", cancel)
+    monkeypatch.setattr(work_items, "request_cancel", cancel)
     authority = WorkItemA2AAuthority(
         lambda: engine,
         task_plan_config=TaskPlanConfig({}, {}, 1, 2),

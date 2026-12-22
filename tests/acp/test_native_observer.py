@@ -319,9 +319,9 @@ async def test_admission_callback_receives_owner_id_before_execution(
 
         def cancel(engine, key):
             rows[key]["status"] = "cancelled"
-            return True
+            return "cancelled"
 
-        monkeypatch.setattr(work_items, "cancel_work_item", cancel)
+        monkeypatch.setattr(work_items, "request_cancel", cancel)
     if callback_fails in {"readback", "missing_readback"}:
         original = authority._authorized_item
         reads = []

@@ -15,6 +15,7 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
@@ -197,18 +198,19 @@ async def resolve_run_delegation(
 
 
 def delegation_reason(
-    state: Mapping[str, Any] | None, *, tenant: str, run_id: str
+    state: Mapping[str, Any] | None, *, tenant: str, run_id: str, principal: str
 ) -> str | None:
     """Why a run may not go on under its delegation, or ``None`` (ARBORA-IDENTITY-R029.6).
 
     The person comes before the right, because the engine answers no right for a disabled
-    person. A record of another run or tenant counts as none.
+    person. A record of another run, tenant or person counts as none.
     """
     record = (state or {}).get("record")
     if state is None or not isinstance(record, Mapping):
         return "DELEGATION_REVOKED"
-    own = (tenant, run_id, AGENT_RUN_KIND)
+    own = (principal, tenant, run_id, AGENT_RUN_KIND)
     if (
+        record.get("principal"),
         record.get("tenant"),
         record.get("run_id"),
         _text(record.get("kind")),
@@ -221,24 +223,43 @@ def delegation_reason(
     return None if state.get("holds_tool_scope") is True else "RIGHT_LOST"
 
 
+#: The wait before a failed question about the person of a run is asked again.
+_ASK_AGAIN_SECONDS = 1.0
+
+
 def run_standing(
-    read: DelegationStateReader | None, *, tenant: str, run_id: str
-) -> Callable[[], str | None]:
+    read: DelegationStateReader | None,
+    *,
+    tenant: str,
+    run_id: str,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Callable[[str], str | None]:
     """Ask the engine now whether the person of a run may go on; no answer means no.
 
-    The caller runs it on a worker thread.
+    A read that fails is repeated once after a short wait, so one lost answer does not
+    end a long run. The caller runs it on a worker thread.
     """
     from arbora.epistemic import run_blocking
 
-    def ask() -> str | None:
+    def state_of(reader: DelegationStateReader) -> Mapping[str, Any] | None:
+        try:
+            return run_blocking(lambda: reader(run_delegation_id(run_id)))
+        except Exception:
+            logger.info("the person of a run is asked for once more", exc_info=True)
+            sleep(_ASK_AGAIN_SECONDS)
+            return run_blocking(lambda: reader(run_delegation_id(run_id)))
+
+    def ask(principal: str) -> str | None:
         if read is None:
             return "STANDING_UNAVAILABLE"
         try:
-            state = run_blocking(lambda: read(run_delegation_id(run_id)))
+            state = state_of(read)
         except Exception:
             logger.warning("the person of a run could not be checked", exc_info=True)
             return "STANDING_UNAVAILABLE"
-        return delegation_reason(state, tenant=tenant, run_id=run_id)
+        return delegation_reason(
+            state, tenant=tenant, run_id=run_id, principal=principal
+        )
 
     return ask
 

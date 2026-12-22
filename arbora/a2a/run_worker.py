@@ -20,6 +20,7 @@ from typing import Any, NoReturn
 from .event_log import EVENT_SEQ_KEY, FAILURE_KEY
 
 __all__ = [
+    "CANCELLED",
     "CLAIM_REFUSED",
     "HeldClaim",
     "RunWorker",
@@ -42,6 +43,8 @@ _MISMATCH = "WORK_ITEM_SUBMITTER_MISMATCH"
 CLAIM_REFUSED = "RUN_CLAIM_REFUSED"
 #: Another worker holds the run now, or its lease has passed.
 TAKEN_OVER = "RUN_TAKEN_OVER"
+#: The person who started the run asked to stop it.
+CANCELLED = "CANCELLED_BY_PERSON"
 _NOT_FOUND = "RUN_NOT_FOUND"
 _PROTECTED = "RUN_RECORD_PROTECTED"
 #: Every reason that a run's record and its last event may name, with its plain text.
@@ -52,6 +55,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "DELEGATION_REVOKED": "The permission of this run was taken back or has ended.",
         "STANDING_UNAVAILABLE": "Arbora could not check the rights of the account that started this run.",
         CLAIM_REFUSED: "The engine did not give this run to arbora.",
+        CANCELLED: "The account that started this run stopped it.",
         TAKEN_OVER: "Another process of arbora took this run over.",
         _NOT_FOUND: "This run does not belong to the account that started it.",
         _PROTECTED: "The run tried to change a protected part of its record.",
@@ -182,7 +186,13 @@ class RunWorker:
             self._refuse(TAKEN_OVER)
         self._until = asked_at + int(fields["lease_ms"]) / 1000
         self.lease_expires_at_ms = answer.get("lease_expires_at_ms")
+        self._heed_cancel(answer)
         return answer
+
+    def _heed_cancel(self, answer: Mapping[str, Any]) -> None:
+        """Stop when the engine noted, with the lease, that the person cancelled."""
+        if answer.get("cancel_requested"):
+            self._refuse(CANCELLED)
 
     def mark_effect_started(self, **fields: Any) -> Any:
         self._require_claim(fields)
@@ -215,7 +225,7 @@ class RunWorker:
         run_completion: Mapping[str, Any] | None = None,
         **fence: Any,
     ) -> Any:
-        """End the run. A failure can always be recorded, also without the right."""
+        """End the run. Any end but a success can be recorded without the right."""
         self._require_claim(fence)
         if set(fence) != {
             "tenant",
@@ -267,6 +277,10 @@ class RunWorker:
             set_metadata={**before, FAILURE_KEY: reason},
         )
         return bool(answer.get("outcome") == "applied")
+
+    def stop(self, reason: str) -> None:
+        """Let no later effect and no success through; the claim stays, to end the run."""
+        self.refused = self.refused or reason
 
     def lose(self) -> None:
         """The claim is gone: no effect and no write of this worker follows."""
