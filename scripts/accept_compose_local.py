@@ -54,9 +54,17 @@ def call(
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as reply:
-            return reply.status, json.loads(reply.read() or b"{}")
+            return reply.status, document(reply.read())
     except urllib.error.HTTPError as refused:
-        return refused.code, json.loads(refused.read() or b"{}")
+        return refused.code, document(refused.read())
+
+
+def document(body: bytes) -> dict:
+    """The answer as JSON; anything else is kept as text for the failure report."""
+    try:
+        return json.loads(body or b"{}")
+    except ValueError:
+        return {"text": body.decode(errors="replace")[:2000]}
 
 
 def find(document: object, name: str) -> object:
@@ -163,6 +171,13 @@ def main() -> int:
             accept(folder)
         except Failed as failure:
             print(f"FAILED: {failure}", file=sys.stderr)
+            subprocess.run(
+                ["docker", "compose", "-p", PROJECT, "-f", "local.yaml"]
+                + ["logs", "--no-color", "--tail", "400"],
+                cwd=folder,
+                check=False,
+                timeout=120,
+            )
             return 1
         finally:
             subprocess.run(
