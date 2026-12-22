@@ -142,6 +142,10 @@ def approval_ref_of(idempotency_key: str | None) -> str:
 MAX_SEALED_PLAN_BYTES = 16_384
 #: What a plan lease holds beside its binding and its gate.
 _SEALED = "sealed_params"
+#: Why a stored plan can not be shown: the key that sealed it is gone with its process.
+SEALED_BY_ANOTHER = (
+    "arbora has started again since this preview; preview the call again"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,8 +409,8 @@ class EgPlanStore:
             return None, OpError("PLAN_MISMATCH")
         try:
             params = self._open(plan_ref, sealed)
-        except (ValueError, TypeError, InvalidTag, Base64Error):
-            return None, OpError("PLAN_MISMATCH")
+        except (ValueError, TypeError, InvalidTag, Base64Error) as exc:
+            return None, _unopened(exc)
         if params_digest(params) != grant.get("params_digest"):
             return None, OpError("PLAN_MISMATCH")
         return {
@@ -735,6 +739,13 @@ def _needs_approval(binding: PlanBinding) -> bool:
     return not effects.isdisjoint({"destructive", "admin"}) or (
         binding.op_id in MONEY_OPERATIONS
     )
+
+
+def _unopened(cause: Exception) -> OpError:
+    """Why sealed arguments stay closed: another key sealed them, or they are damaged."""
+    if isinstance(cause, InvalidTag):
+        return OpError("PLAN_STALE", {"reason": SEALED_BY_ANOTHER})
+    return OpError("PLAN_MISMATCH")
 
 
 def _live_lease_refusal(lease: Any, lease_kind: str, now_ms: int) -> OpError | None:

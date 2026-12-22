@@ -220,6 +220,26 @@ async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
     assert shown["params"] == {"password": "[NOT_SHOWN]"}
 
 
+async def test_a_plan_sealed_before_the_last_start_says_what_to_do() -> None:
+    from tests.api.test_invoke_contract import FixtureLeases
+
+    leases = SimpleNamespace(control_leases=FixtureLeases())
+    before = EgPlanStore(leases, lease_kind="fixture.plan", seal_key=b"x" * 32)
+    after = EgPlanStore(leases, lease_kind="fixture.plan", seal_key=b"y" * 32)
+    op = SimpleNamespace(
+        id="op",
+        effect=SimpleNamespace(value="destructive"),
+        confirm=SimpleNamespace(value="console"),
+        secret_arguments=None,
+        fixed_values=frozenset(),
+    )
+    plan_ref = await before.issue(bind_plan(op, {"a": 1}, CALLER, "g"), {"a": 1})  # type: ignore[arg-type]
+    shown, refusal = await after.get_console_plan(plan_ref, CALLER, "g")  # type: ignore[arg-type]
+    assert shown is None and refusal is not None
+    assert refusal.code == "PLAN_STALE"
+    assert "preview the call again" in refusal.details["reason"]
+
+
 def _shown(op_id: str, **params: Any) -> dict[str, Any]:
     return json.loads(shown_plan_arguments(op_id, params, None))
 
