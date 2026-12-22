@@ -91,6 +91,7 @@ class TaskRecord(Params):
     step: int = Field(ge=0, strict=True)
     updated_at_ms: int | None = Field(default=None, ge=0, strict=True)
     error_code: str | None = Field(default=None, min_length=1, max_length=128)
+    run_id: str | None = Field(default=None, min_length=1, max_length=512)
 
 
 def task_record(task: Any) -> dict[str, Any]:
@@ -106,6 +107,7 @@ def task_record(task: Any) -> dict[str, Any]:
         step=arbora.get("step", 0),
         updated_at_ms=arbora.get("updatedAtMs"),
         error_code=(arbora.get("errorCode") or "FAILED") if state == "failed" else None,
+        run_id=arbora.get("runId"),
     )
     return record.model_dump(mode="json")
 
