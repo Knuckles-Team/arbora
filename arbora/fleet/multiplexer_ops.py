@@ -88,6 +88,20 @@ def _default_coverage_endpoints() -> tuple[Any, ...]:
     return configured_fleet_endpoints(exclude=self_served_connectors())
 
 
+def _nothing_compared(ok: bool | None, state: str, detail: str) -> dict[str, Any]:
+    """The coverage block without a registry; ``ok`` is ``None`` where that is normal."""
+    key = "state" if ok is None else "error"
+    return {
+        "ok": ok,
+        key: state,
+        "detail": detail,
+        "registered": [],
+        "covered": [],
+        "missing": [],
+        "zero_tools": [],
+    }
+
+
 async def _no_prime(_servers: Iterable[str]) -> None:
     return None
 
@@ -710,31 +724,30 @@ class MultiplexerOps(PinOperations):
         require_delegate_scope(caller)
         return await self.unload_tools(caller, self._session_key(caller), **params)
 
+    def _without_registry(self, fault: Exception) -> dict[str, Any]:
+        """The block names the cause; an unreadable file is logged once per cause."""
+        from arbora.fleet.coverage import FleetRegistryAbsent
+
+        detail = str(fault)
+        if isinstance(fault, FleetRegistryAbsent):
+            return _nothing_compared(None, "registry_absent", detail)
+        if detail != self._registry_warned:
+            self._registry_warned = detail
+            logger.warning("fleet coverage registry is unreadable: %s", detail)
+        return _nothing_compared(False, "registry_unreadable", detail)
+
     async def _coverage_block(self) -> dict[str, Any]:
         """Every registered connector against the endpoints and catalog.
 
         A missing or unparsable registry fails closed only in strict mode;
-        the non-strict block names the unreadable state and no offenders."""
+        the non-strict block names the unreadable state and no offenders.
+        Without the file nothing is compared, which is no fault."""
         from arbora.fleet.coverage import FleetCoverageError, check_fleet_coverage
 
         try:
             registered = tuple(self._coverage_registry())
         except FleetCoverageError as exc:
-            # ARBORA-FLEET-R060.6: the cause is named in the block and logged
-            # once per distinct cause, never only the bare state.
-            detail = str(exc)
-            if detail != self._registry_warned:
-                self._registry_warned = detail
-                logger.warning("fleet coverage registry is unreadable: %s", detail)
-            return {
-                "ok": False,
-                "error": "registry_unreadable",
-                "detail": detail,
-                "registered": [],
-                "covered": [],
-                "missing": [],
-                "zero_tools": [],
-            }
+            return self._without_registry(exc)
         endpoints = tuple(self._coverage_endpoints())
         unadmitted = tuple(self._unadmitted_servers())
         tool_counts = await self.catalog.tool_counts()

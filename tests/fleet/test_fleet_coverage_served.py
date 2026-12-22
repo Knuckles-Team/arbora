@@ -26,6 +26,7 @@ from arbora.fleet.gateway_ops import (
     tool_for_multiplexer_ops,
 )
 from arbora.fleet.multiplexer_ops import MultiplexerOps
+from arbora.fleet.release_proof import fleet_faults
 from arbora.fleet.session_loads import SessionLoads
 
 
@@ -285,3 +286,27 @@ async def test_an_unreadable_registry_names_its_cause_once(tmp_path, caplog) -> 
         await _status(state, require_full_coverage=True)
     assert refused.value.details["error"] == "registry_unreadable"
     assert refused.value.details["detail"] == "workspace.yml has no connectors group"
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-FLEET-R060.6")
+async def test_an_installation_without_a_registry_has_no_fault(
+    tmp_path, caplog
+) -> None:
+    """The package alone brings no ``workspace.yml``, and nobody has to know it."""
+    state = await _harness(
+        tmp_path,
+        connectors=CONNECTORS,
+        endpoints=[_endpoint("alpha")],
+        tools_per_server={"alpha": 1},
+    )
+    (tmp_path / "workspace.yml").unlink()
+    caplog.set_level("WARNING")
+    result = (await _status(state))["value"]
+    assert result["coverage"]["ok"] is None
+    assert result["coverage"]["state"] == "registry_absent"
+    assert "error" not in result["coverage"]
+    assert "workspace.yml" not in caplog.text
+    assert fleet_faults() == {}
+    with pytest.raises(OperationRefused):  # the gate does not pass on nothing
+        await _status(state, require_full_coverage=True)
