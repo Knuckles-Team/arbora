@@ -130,27 +130,14 @@ def test_statusline_prints_one_line_quickly(
     assert out.count("\n") == 1 and out.startswith("arbora absent")
 
 
+# spec: ARBORA-HARNESS-PLUGINS-R005.1
 @pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R005.1")
-def test_the_agent_file_calls_agents_run_with_its_own_fields(
-    skill_root: Path, tmp_path: Path
+@pytest.mark.parametrize("harness", ["claude-code", "codex", "grok", "opencode"])
+def test_no_bundle_writes_an_agent_file(
+    harness: str, skill_root: Path, tmp_path: Path
 ) -> None:
-    """The call in the generated text passes the parameter models of the operation."""
-    from arbora.api.domain.a2a.models import A2AMessage
-    from arbora.api.ops.agents import AgentRunParams
-    from arbora.harness_plugins.compose import AgentDef
-
-    render(
-        compose_bundle(
-            profile("claude-code"),
-            base_url=ENDPOINT,
-            skill_roots=[skill_root],
-            agents=[AgentDef("notes", "Writes notes", "release-notes")],
-        ),
-        tree := tmp_path / "tree",
-    )
-    text = (tree / "agents/notes.md").read_text()
-    call = json.loads(text.split("```json\n")[1].split("```")[0])
-    assert call["op"] == "agents.run"
-    params = AgentRunParams.model_validate(call["params"])
-    assert params.assistant_profile_ref == "release-notes"
-    assert A2AMessage.model_validate(params.message).task_text() == "<the task>"
+    spec = compose_bundle(profile(harness), base_url=ENDPOINT, skill_roots=[skill_root])
+    render(spec, tree := tmp_path / "tree")
+    files = [path.relative_to(tree) for path in tree.rglob("*") if path.is_file()]
+    assert any(path.name == "SKILL.md" for path in files)
+    assert not [path for path in files if path.parts[0] in {"agent", "agents"}]

@@ -21,11 +21,11 @@ Two harnesses on one workspace share one workstream. A session in one harness le
 
 ### User Story 1 - Install the platform into a coding harness (Priority: P1)
 
-A developer runs one command and gets the door, the door skills and the agents in the harness.
+A developer runs one command and gets the door and the door skills in the harness.
 
 **Acceptance Scenarios**:
 
-1. **Given** a configured arbora endpoint, **When** the developer runs `arbora plugin install --harness claude-code`, **Then** the harness lists the arbora MCP server, the door skills and the registered agents.
+1. **Given** a configured arbora endpoint, **When** the developer runs `arbora plugin install --harness claude-code`, **Then** the harness lists the arbora MCP server and the door skills, and no agent files.
 2. **Given** the same endpoint, **When** the developer runs `arbora plugin install --harness opencode`, **Then** the harness loads the generated plugin with the same server, skills and commands.
 3. **Given** a hand-written arbora MCP entry already in the harness config, **When** install runs, **Then** install refuses with `DUPLICATE_DOOR` and prints the removal steps.
 

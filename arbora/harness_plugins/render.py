@@ -192,36 +192,9 @@ def _frontmatter(fields: Mapping[str, str], body: str) -> str:
     return f"---\n{head}---\n\n{body.strip()}\n"
 
 
-def _agent_body(name: str, profile_id: str) -> str:
-    params = {
-        "message": {
-            "role": "user",
-            "messageId": "<a new id>",
-            "parts": [{"kind": "text", "text": "<the task>"}],
-        },
-        "assistant_profile_ref": profile_id,
-    }
-    return (
-        f"You delegate to the registered arbora agent `{profile_id}`. Call the arbora "
-        "`act` tool with a new `idempotency_key` and these arguments:\n\n"
-        f"```json\n{json.dumps({'op': 'agents.run', 'params': params}, indent=2)}\n```\n\n"
-        "Preview first, then resubmit with the returned `plan_ref` and `execute=true`. "
-        "Report the run result as it is."
-    )
-
-
 def _shared_parts(spec: BundleSpec, root: Path, prof: HarnessProfile) -> None:
-    """Skills, agents, commands and ``.mcp.json`` in the shared plugin layout."""
+    """Skills, commands and ``.mcp.json`` in the shared plugin layout; no agent files."""
     _copy_skills(spec, root, "skills")
-    for agent in spec.agents:
-        _write(
-            root,
-            f"agents/{agent.name}.md",
-            _frontmatter(
-                {"name": agent.name, "description": agent.description},
-                _agent_body(agent.name, agent.profile_id),
-            ),
-        )
     for command in spec.commands:
         _write(
             root,
