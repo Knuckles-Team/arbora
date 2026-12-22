@@ -7,6 +7,7 @@ import stat
 import sys
 import textwrap
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,7 @@ from arbora.mcp_server.served_engine import EngineAttachments
 _FAKE_ENGINE = textwrap.dedent(
     """\
     #!{python}
-    import os, socket, sys, time
+    import os, signal, socket, sys, time
     if "--help" in sys.argv:
         print("--idle-shutdown-secs <SECS>")
         sys.exit(0)
@@ -35,6 +36,11 @@ _FAKE_ENGINE = textwrap.dedent(
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((host, int(port)))
     server.listen()
+    def stop(*_):
+        server.close()
+        time.sleep(float(os.environ.get("FAKE_ENGINE_STOP_S", "0")))
+        os._exit(int(os.environ.get("FAKE_ENGINE_STATUS", "0")))
+    signal.signal(signal.SIGTERM, stop)
     while True:
         time.sleep(1)
     """
@@ -141,3 +147,110 @@ def test_missing_binary_and_old_launch_contract_are_typed_refusals(
     with pytest.raises(EngineRefusal) as contract:
         ensure_local_engine(_config(str(old), tmp_path, free_port()), attachments)
     assert contract.value.code == "ENGINE_LAUNCH_CONTRACT_INVALID"
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.5")
+@pytest.mark.parametrize(("status", "reported"), [("0", False), ("3", True)])
+def test_an_engine_that_did_not_close_its_store_is_reported(
+    fake_engine: tuple[str, Path],
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    status: str,
+    reported: bool,
+) -> None:
+    monkeypatch.setenv("FAKE_ENGINE_STATUS", status)
+    endpoint = ensure_local_engine(
+        _config(fake_engine[0], tmp_path, free_port()), attachments
+    )
+    assert stand_down_engine(endpoint, attachments) is True
+    assert not engine_lock.engine_marker_path(endpoint.address).exists()
+    assert (f"ended with status {status}" in caplog.text) is reported
+    assert (tmp_path / "store.open").exists() is reported
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.5")
+def test_an_engine_that_needs_longer_is_never_killed_and_keeps_its_marker(
+    fake_engine: tuple[str, Path],
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("FAKE_ENGINE_STOP_S", "4")
+    config = replace(_config(fake_engine[0], tmp_path, free_port()), stop_grace_s=1)
+    endpoint = ensure_local_engine(config, attachments)
+    process = attachments.attached[endpoint.address].process
+    assert process is not None
+    assert stand_down_engine(endpoint, attachments) is False
+    assert process.poll() is None, "the engine is still closing its store"
+    assert engine_lock.engine_marker_path(endpoint.address).exists()
+    assert "still closing its store" in caplog.text
+    assert process.wait(timeout=20) == 0
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.5")
+def test_the_start_after_a_killed_engine_names_the_open_store(
+    fake_engine: tuple[str, Path],
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The host's grace period ends first: the engine is killed while it closes."""
+    said = "was not seen to close it cleanly"
+    monkeypatch.setenv("FAKE_ENGINE_STOP_S", "30")
+    config = replace(_config(fake_engine[0], tmp_path, free_port()), stop_grace_s=1)
+    endpoint = ensure_local_engine(config, attachments)
+    process = attachments.attached[endpoint.address].process
+    assert process is not None
+    assert said not in caplog.text, "a new store is not an unclean one"
+    assert stand_down_engine(endpoint, attachments) is False
+    process.kill()
+    process.wait(timeout=10)
+
+    monkeypatch.setenv("FAKE_ENGINE_STOP_S", "0")
+    assert ensure_local_engine(config, attachments) == endpoint
+    assert said in caplog.text
+    # The new engine is owned again, and its clean stop clears the mark.
+    assert stand_down_engine(endpoint, attachments) is True
+    caplog.clear()
+    ensure_local_engine(config, attachments)
+    assert said not in caplog.text
+    assert stand_down_engine(endpoint, attachments) is True
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.5")
+def test_a_start_waits_for_the_engine_that_still_closes_its_store(
+    fake_engine: tuple[str, Path],
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAKE_ENGINE_STOP_S", "6")
+    config = replace(_config(fake_engine[0], tmp_path, free_port()), stop_grace_s=1)
+    endpoint = ensure_local_engine(config, attachments)
+    old = attachments.attached[endpoint.address].process
+    assert old is not None
+    assert stand_down_engine(endpoint, attachments) is False
+
+    with pytest.raises(EngineRefusal, match="still closing its store") as refused:
+        ensure_local_engine(replace(config, start_timeout_s=1), attachments)
+    assert refused.value.code == "ENGINE_START_TIMEOUT"
+    assert len(fake_engine[1].read_text().splitlines()) == 1
+
+    monkeypatch.setenv("FAKE_ENGINE_STOP_S", "0")
+    assert ensure_local_engine(config, attachments) == endpoint
+    assert old.wait(timeout=5) == 0
+    assert len(fake_engine[1].read_text().splitlines()) == 2
+    assert attachments.attached[endpoint.address].process is not old
+    assert stand_down_engine(endpoint, attachments) is True

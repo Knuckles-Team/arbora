@@ -27,7 +27,7 @@ from tests.fleet.external_support import free_port
 pytestmark = pytest.mark.spec("ARBORA-DEPLOY-R016.1")
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
-START_S, STOP_S, DRAIN_S = 5400, 900, 90
+START_S, STOP_S, DRAIN_S = 5400, 1800, 90
 IMAGE = {"image": {"digest": "sha256:" + "d" * 64}}
 
 
