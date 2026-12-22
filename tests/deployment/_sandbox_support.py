@@ -34,6 +34,7 @@ def healthy_probes(**overrides: Any) -> StackProbes:
     fields: dict[str, Any] = {
         "listening": lambda port: True,
         "fetch": lambda url: (200, '<div id="root"></div>'),
+        "browse": lambda url, origin, body: (200, ""),
         "run": lambda command, environment: 0,
         "manifest": lambda: manifest,
         "catalog_tools": lambda url: {

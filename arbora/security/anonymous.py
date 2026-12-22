@@ -143,16 +143,57 @@ def validate_request(scope: Any) -> None:
     if not peer or not loopback(str(peer[0])):
         raise PermissionError("Anonymous requests require a loopback peer")
     headers = tuple(scope.get("headers", ()))
-    if any(k.lower() in {b"authorization", b"cookie", b"origin"} for k, _ in headers):
-        raise PermissionError(
-            "Anonymous requests must not contain credentials or Origin"
-        )
+    if any(k.lower() in {b"authorization", b"cookie"} for k, _ in headers):
+        raise PermissionError("Anonymous requests must not contain credentials")
     hosts = [
         v.decode("ascii", errors="strict") for k, v in headers if k.lower() == b"host"
     ]
     if len(hosts) != 1:
         raise PermissionError("One loopback Host is required")
     _validate_host(hosts[0])
+    _validate_page(scope, headers, hosts[0])
+
+
+#: The names a browser may use for the page this process serves.
+_PAGE_HOSTS = frozenset({"127.0.0.1", "[::1]", "localhost"})
+_HTTP_SCHEME = {"http": "http", "ws": "http", "https": "https", "wss": "https"}
+
+
+def _header(headers: tuple[Any, ...], name: bytes) -> list[bytes]:
+    """Every value of one header."""
+    return [value for key, value in headers if key.lower() == name]
+
+
+def _validate_page(scope: Any, headers: tuple[Any, ...], authority: str) -> None:
+    """Admit a browser request only from the page this listener serves.
+
+    ARBORA-IDENTITY-R004.3.3: a request without ``Origin`` and
+    ``Sec-Fetch-Site`` comes from no browser page and is not checked here. The
+    Host is proved first, so a foreign name that resolves to loopback never
+    reaches the comparison with ``Origin``.
+    """
+    origins = _header(headers, b"origin")
+    sites = _header(headers, b"sec-fetch-site")
+    if not origins and not sites:
+        return
+    scheme = _HTTP_SCHEME.get(str(scope.get("scheme", "")), "")
+    if not _names_this_listener(scope.get("server"), authority, scheme):
+        raise PermissionError("Browser Origin refused: Host is not this listener")
+    if sites not in ([], [b"same-origin"], [b"none"]):
+        raise PermissionError("Browser Origin refused: the request is cross-site")
+    if origins not in ([], [f"{scheme}://{authority}".encode("ascii")]):
+        raise PermissionError("Browser Origin refused: not the page of this listener")
+
+
+def _names_this_listener(server: Any, authority: str, scheme: str) -> bool:
+    """Whether ``authority`` is a loopback name with the port of the open socket."""
+    if not server or not loopback(str(server[0])):
+        return False
+    port = str(server[1])
+    if port == {"http": "80", "https": "443"}.get(scheme):
+        return authority in _PAGE_HOSTS
+    name, _, named_port = authority.rpartition(":")
+    return name in _PAGE_HOSTS and named_port == port
 
 
 def _validate_host(authority: str) -> None:

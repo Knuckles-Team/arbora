@@ -181,6 +181,15 @@ def _listen_addresses(inodes: set[str]) -> list[str]:
     return found
 
 
+def _browse_without_content(
+    url: str, origin: str, body: str | None
+) -> tuple[int | None, str]:
+    """Load the real scripts and styles; the city's read needs the onboarded fleet."""
+    if body is not None:
+        return 200, ""
+    return sandbox.DEFAULT_PROBES.browse(url, origin, body)
+
+
 @pytest.mark.real_boot
 @pytest.mark.spec("ARBORA-DEPLOY-R019.5")
 @pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S)
@@ -191,8 +200,8 @@ def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None
     pinned engine release carries ``seed_part``; it is in the real-boot suite
     for that reason and has no skip.
 
-    Only the two one-shot operator commands and the served census are faked,
-    and only because ARBORA-HOST-R037.1 refuses a connector release whose
+    Only the two one-shot operator commands and the two reads of what they
+    provide (the served census and the city's own read) are faked, and only because ARBORA-HOST-R037.1 refuses a connector release whose
     wheel names no source commit: the fixture fleet serves the installed
     scion-sdk wheel's release, no published scion-sdk wheel names one, so a
     real ``onboard-fleet`` refuses every fixture connector and exits nonzero.
@@ -216,6 +225,7 @@ def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None
         catalog_tools=lambda url: {
             f"fixture-{role['key']}": 1 for role in manifest["roles"]
         },
+        browse=_browse_without_content,
     )
     args = argparse.Namespace(
         root=str(tmp_path / "sandbox"),

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import urllib.error
+import urllib.request
 from collections.abc import Mapping, Sequence
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -112,3 +115,77 @@ def test_the_demo_flag_never_reaches_a_process_the_sandbox_starts(
     assert (
         os.environ["VITE_CITY_SANDBOX"] == "1"
     )  # the caller's own environment is untouched
+
+
+SHELL = (
+    '<!doctype html><link rel="stylesheet" href="/assets/index-1.css">'
+    '<script type="module" src="/assets/index-1.js"></script>'
+    '<link rel="icon" href="/icon.svg"><script src="//elsewhere.example/x.js"></script>'
+    '<div id="root"></div>'
+)
+ORIGIN = "http://127.0.0.1:19502"
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.7")
+def test_up_loads_the_page_as_a_browser_does() -> None:
+    asked: list[tuple[str, str, str | None]] = []
+
+    def browse(url: str, origin: str, body: str | None) -> tuple[int | None, str]:
+        asked.append((url, origin, body))
+        return 200, ""
+
+    probes = healthy_probes(fetch=lambda url: (200, SHELL), browse=browse)
+    assert sandbox.start_web_ui(19502, probes) == f"{ORIGIN}/apps/city"
+    assert [(url, origin) for url, origin, _ in asked] == [
+        (f"{ORIGIN}/assets/index-1.css", ORIGIN),
+        (f"{ORIGIN}/assets/index-1.js", ORIGIN),
+        (f"{ORIGIN}/api/apps/city/invoke", ORIGIN),
+    ]
+    assert [body is None for _, _, body in asked] == [True, True, False]
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.7")
+@pytest.mark.parametrize("path", ["/assets/index-1.js", "/api/apps/city/invoke"])
+@pytest.mark.parametrize("status", [403, 503, None])
+def test_a_page_that_a_browser_cannot_load_refuses_naming_the_request(
+    path: str, status: int | None
+) -> None:
+    probes = healthy_probes(
+        fetch=lambda url: (200, SHELL),
+        browse=lambda url, origin, body: (status if url.endswith(path) else 200, ""),
+    )
+    with pytest.raises(SandboxPrincipalRefusal) as refused:
+        sandbox.start_web_ui(19502, probes)
+    assert refused.value.code == "SANDBOX_CITY_ROUTE_UNAVAILABLE"
+    assert path in str(refused.value) and str(status or "no status") in str(
+        refused.value
+    )
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.7")
+def test_the_page_proof_waits_for_a_city_that_is_still_starting() -> None:
+    answers = [None, 503, 200]
+    probes = healthy_probes(
+        fetch=lambda url: (200, '<div id="root"></div>'),
+        browse=lambda url, origin, body: (answers.pop(0), ""),
+        timeout_s=30.0,
+    )
+    assert sandbox.start_web_ui(19502, probes) == f"{ORIGIN}/apps/city"
+    assert answers == []
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.7")
+def test_the_page_proof_sends_the_headers_of_a_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[urllib.request.Request] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> None:
+        sent.append(request)
+        raise urllib.error.HTTPError(request.full_url, 403, "refused", Message(), None)
+
+    monkeypatch.setattr(sandbox.urllib.request, "urlopen", urlopen)
+    assert sandbox._browser_request(f"{ORIGIN}/x", ORIGIN, "{}") == (403, "")
+    assert sent[0].get_method() == "POST"
+    assert sent[0].get_header("Origin") == ORIGIN
+    assert sent[0].get_header("Sec-fetch-site") == "same-origin"

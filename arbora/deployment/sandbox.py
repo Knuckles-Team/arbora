@@ -15,6 +15,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import socket
@@ -285,6 +286,7 @@ def resolve_engine(pinned: str | None = None, installed: str | None = None) -> s
 FIXTURE_FLEET_MODULE = "scion_sdk.fixtures.fleet"
 #: The city route of the web UI and a marker of its page shell (``OVERSTORY-CITYHOST-R001``).
 CITY_ROUTE = "/apps/city"
+CITY_INVOKE_ROUTE = "/api/apps/city/invoke"
 CITY_SHELL_MARKER = '<div id="root"'
 #: How long ``up`` waits for a listener or the city route before it refuses.
 READY_TIMEOUT_S = 300.0
@@ -300,6 +302,25 @@ def _http_get(url: str) -> tuple[int | None, str]:
     """``(status, body)`` of one GET, or ``(None, "")`` when nothing answers."""
     try:
         with urllib.request.urlopen(url, timeout=10) as reply:  # nosec B310 - loopback http URL built here
+            return int(reply.status), reply.read(1_000_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as refused:
+        return int(refused.code), ""
+    except (urllib.error.URLError, OSError):
+        return None, ""
+
+
+def _browser_request(
+    url: str, origin: str, body: str | None = None
+) -> tuple[int | None, str]:
+    """One request with the headers a browser sends for a page of ``origin``."""
+    headers = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(  # noqa: S310 - loopback http URL built here
+        url, data=body.encode() if body is not None else None, headers=headers
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:  # nosec B310 - loopback http URL built here
             return int(reply.status), reply.read(1_000_000).decode("utf-8", "replace")
     except urllib.error.HTTPError as refused:
         return int(refused.code), ""
@@ -445,6 +466,7 @@ class StackProbes:
 
     listening: Callable[[int], bool] = _listening
     fetch: Callable[[str], tuple[int | None, str]] = _http_get
+    browse: Callable[[str, str, str | None], tuple[int | None, str]] = _browser_request
     run: Callable[[Sequence[str], Mapping[str, str]], int] = _run_one_shot
     manifest: Callable[[], Mapping[str, Any]] = _city_manifest
     catalog_tools: Callable[[str], Mapping[str, int]] = _catalog_tools
@@ -635,8 +657,9 @@ def start_web_ui(webui_port: int, probes: StackProbes) -> str:
     ARBORA-DEPLOY-R019.7: the web UI co-service (overstory) starts with the serving process in
     explicit no-auth mode on loopback, and the demo flag of the city route is scrubbed from
     its environment, so the city reads live data. ``up`` fetches ``/apps/city`` and requires a
-    success status and the city page shell; anything else refuses
-    ``SANDBOX_CITY_ROUTE_UNAVAILABLE`` naming the status of the fetch.
+    success status and the city page shell. It then loads the page's scripts and styles and
+    reads the fleet through the city gateway, each with the headers a browser sends; anything
+    else refuses ``SANDBOX_CITY_ROUTE_UNAVAILABLE`` naming the request and its status.
     """
     url = f"http://{LOOPBACK}:{webui_port}{CITY_ROUTE}"
     outcome: list[tuple[int | None, str]] = [(None, "")]
@@ -652,7 +675,44 @@ def start_web_ui(webui_port: int, probes: StackProbes) -> str:
             "SANDBOX_CITY_ROUTE_UNAVAILABLE",
             f"{CITY_ROUTE} answered {status if status is not None else 'no status'}",
         )
+    _prove_page(f"http://{LOOPBACK}:{webui_port}", outcome[0][1], probes)
     return url
+
+
+#: The scripts and styles a page names, as root-relative addresses.
+_PAGE_ASSET = re.compile(r"""(?:src|href)=["'](/[^"'/][^"']*\.(?:js|css))["']""")
+_CITY_READ = json.dumps(
+    {"op": "fleet.catalog.list", "params": {"summary": True, "limit": 1}}
+)
+
+
+def _settled_status(
+    url: str, origin: str, body: str | None, probes: StackProbes
+) -> int | None:
+    """The status of one browser request, once it is not a start-up answer (none or 5xx)."""
+    status: list[int | None] = [None]
+
+    def settled() -> bool:
+        status[0], _ = probes.browse(url, origin, body)
+        return status[0] is not None and status[0] < 500
+
+    _await(settled, probes)
+    return status[0]
+
+
+def _prove_page(origin: str, shell: str, probes: StackProbes) -> None:
+    """Refuse unless the page's own code and one city read answer a browser."""
+    requests: list[tuple[str, str | None]] = [
+        (path, None) for path in dict.fromkeys(_PAGE_ASSET.findall(shell))
+    ]
+    requests.append((CITY_INVOKE_ROUTE, _CITY_READ))
+    for path, body in requests:
+        status = _settled_status(f"{origin}{path}", origin, body, probes)
+        if status != 200:
+            raise SandboxPrincipalRefusal(
+                "SANDBOX_CITY_ROUTE_UNAVAILABLE",
+                f"{path} answered {status or 'no status'} to a browser",
+            )
 
 
 DEFAULT_PROBES = StackProbes()
