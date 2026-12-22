@@ -158,6 +158,10 @@ class ServerAdmin:
         """Record that a connector broke the contract of ``effect_by_call``."""
         await self._write(self._registry.set_by_call_hold, name, reason, actor="arbora")
 
+    async def recorded(self, name: str) -> ServerRegistration | None:
+        """The record the engine holds now; every process sees the same one."""
+        return await self._write(self._registry.recorded, name)
+
     async def release_hold(
         self, caller: Any, params: Mapping[str, Any]
     ) -> dict[str, Any]:

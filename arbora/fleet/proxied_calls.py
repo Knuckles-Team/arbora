@@ -1023,5 +1023,10 @@ class ProxiedCalls:
         # to accept the connector's confirmation, as the pooled path does.
         async with self._fleet.confirmations.armed(session, original_name):
             return await send_tool_call(
-                session.call_tool, server_name, original_name, arguments, approval_ref
+                session.call_tool,
+                server_name,
+                original_name,
+                arguments,
+                approval_ref,
+                getattr(descriptor, "meta", None),
             )

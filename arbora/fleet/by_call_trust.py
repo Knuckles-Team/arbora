@@ -11,22 +11,43 @@ import logging
 from typing import Any
 
 from arbora.api.domain.fleet.effect_by_call import UnapprovedCall
-from arbora.fleet.server_registry import registry_view
+from arbora.fleet.server_registry import ServerRegistration, registry_view
 
 __all__ = ["ByCallTrust"]
 
 logger = logging.getLogger(__name__)
 
 
-def _registered_without_hold(server: str) -> bool:
-    view = registry_view()
-    registration = view.get(server) if view is not None and view.loaded else None
+def _trusted(registration: ServerRegistration | None) -> bool:
     return (
         registration is not None
         and registration.kind == "connector"
         and registration.desired == "enabled"
         and not registration.by_call_hold
     )
+
+
+def _trusted_here(server: str) -> bool:
+    view = registry_view()
+    return view is not None and view.loaded and _trusted(view.get(server))
+
+
+async def _trusted_everywhere(server: str) -> bool:
+    """Whether this process and the engine both hold the connector as trusted.
+
+    Another process can set the hold, so the engine's record decides. An engine
+    that does not answer ends the question: the call needs a plan.
+    """
+    from arbora.fleet.server_admin import server_admin
+
+    admin = server_admin()
+    if admin is None or not _trusted_here(server):
+        return False
+    try:
+        return _trusted(await admin.recorded(server))
+    except Exception:
+        logger.exception("the effect hold of %s cannot be read", server)
+        return False
 
 
 class ByCallTrust:
@@ -44,7 +65,7 @@ class ByCallTrust:
         if server in self._unrecorded:
             await self._record(server)
             return False
-        return _registered_without_hold(server)
+        return await _trusted_everywhere(server)
 
     async def end_trust(self, call: UnapprovedCall, caller: Any) -> None:
         """End the trust in a connector that reported an effect without an approval."""

@@ -16,6 +16,7 @@ from arbora.api.domain.fleet.effect_by_call import (
     APPROVAL_STATE_META_KEY,
     CONSEQUENCES,
     EFFECT_META_KEY,
+    UnapprovedCall,
     declares_effect_by_call,
     send_tool_call,
     unapproved_call,
@@ -28,6 +29,8 @@ from arbora.fleet.gateway_ops import AdmittedTool, ConfirmingTools, FleetGateway
 from arbora.fleet.server_admin import ServerAdmin, install_server_admin
 from arbora.fleet.server_registry import (
     ServerRegistration,
+    ServerRegistry,
+    ServerRegistryView,
     install_registry_view,
     registration_digest,
     registry_view,
@@ -43,8 +46,10 @@ FLAGGED = {"effect_by_call": True, "consequences": ["outsiders"]}
 NEEDS_APPROVAL = {
     "reason": "approval_required",
     "effect": "destructive",
+    "stage": "before_effect",
     "because": "declared",
 }
+GATED = {"scion/effect_by_call": True}
 
 
 def _reg(kind: str = "connector", name: str = SERVER) -> ServerRegistration:
@@ -86,7 +91,9 @@ def _result(
     return SimpleNamespace(meta=meta, is_error=error, code=code)
 
 
-def _gateway(answer: Any = None, tool: AdmittedTool | None = None) -> Any:
+def _gateway(
+    answer: Any = None, tool: AdmittedTool | None = None, live: Any = GATED
+) -> Any:
     """A gateway whose child answers ``answer`` over the real send; ``sent`` holds the metadata."""
     sent: list[Any] = []
 
@@ -104,7 +111,7 @@ def _gateway(answer: Any = None, tool: AdmittedTool | None = None) -> Any:
 
     async def delegated(server: str, name: str, arguments: Any, _caller: Any) -> Any:
         try:
-            result = await send_tool_call(call_tool, server, name, arguments, "")
+            result = await send_tool_call(call_tool, server, name, arguments, "", live)
         except MCPError as exc:
             raise FleetRefusal("CHILD_REFUSED", server, name) from exc
         if result.is_error:
@@ -149,6 +156,7 @@ def _gateway(answer: Any = None, tool: AdmittedTool | None = None) -> Any:
         ({"effect_by_call": True, "consequences": None}, False),
         ({"effect_by_call": True, "consequences": "outsiders"}, False),
         ({"effect_by_call": True, "consequences": ["outsiders", "teleport"]}, False),
+        ({"effect_by_call": True, "consequences": ["money", "money"]}, False),
         ({"effect_by_call": True, "consequences": [["money"]]}, False),
         ({"effect_by_call": "true", "consequences": []}, False),
         ({"effect_by_call": 1, "consequences": []}, False),
@@ -269,12 +277,24 @@ async def test_both_child_sessions_carry_the_statement_for_this_call_only(
     tmp_path: Any, monkeypatch: Any, oauth: bool
 ) -> None:
     mux, session = _mux(tmp_path, monkeypatch, oauth=oauth)
+    session.descriptor.meta.update(GATED)
     with unapproved_call("markets", "drop"):
         await mux.call_admitted_child_once("markets", "drop", {})
     with unapproved_call("markets", "another"):
         await mux.call_admitted_child_once("markets", "drop", {})
     await mux.call_admitted_child_once("markets", "drop", {})
     assert session.metas == [{APPROVAL_STATE_META_KEY: "absent"}, None, None]
+
+
+@pytest.mark.usefixtures("stdio_fleet_authority")
+@pytest.mark.parametrize("oauth", [False, True], ids=["service", "oauth"])
+async def test_a_child_session_without_the_live_flag_carries_no_such_call(
+    tmp_path: Any, monkeypatch: Any, oauth: bool
+) -> None:
+    mux, session = _mux(tmp_path, monkeypatch, oauth=oauth)
+    with unapproved_call("markets", "drop") as sent:
+        await mux.call_admitted_child_once("markets", "drop", {})
+    assert (session.metas, sent.needs_approval) == ([], True)
 
 
 async def test_a_refusal_before_any_effect_asks_for_an_approval(admin: Any) -> None:
@@ -285,11 +305,31 @@ async def test_a_refusal_before_any_effect_asks_for_an_approval(admin: Any) -> N
     assert await served.judged()
 
 
-async def test_a_refusal_of_an_inner_call_is_no_request_for_an_approval(
-    admin: Any,
+@pytest.mark.parametrize("live", [None, {}, {"scion/effect_by_call": "true"}])
+async def test_a_running_server_without_the_gate_gets_no_call(
+    admin: Any, live: Any
 ) -> None:
-    # It can follow an earlier effect, so the call must not be offered again.
-    inner = MCPError(-32000, "approval_required", {"reason": "approval_required"})
+    served = _gateway(_result("write"), live=live)
+    with pytest.raises(FleetRefusal) as refused:
+        await served.call()
+    assert refused.value.code == "APPROVAL_REQUIRED"
+    assert served.sent == []
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"reason": "approval_required"},
+        {"reason": "approval_required", "effect": "destructive", "because": "step"},
+        {**NEEDS_APPROVAL, "stage": "after_effect"},
+        {"stage": "before_effect"},
+    ],
+)
+async def test_only_the_gate_of_the_connector_asks_for_an_approval(
+    admin: Any, data: Any
+) -> None:
+    # Any other refusal can follow a step of the call, so it is not offered again.
+    inner = MCPError(-32000, "approval_required", data)
     with pytest.raises(FleetRefusal) as refused:
         await _gateway(inner).call()
     assert refused.value.code == "CHILD_REFUSED"
@@ -358,15 +398,106 @@ async def test_an_effect_without_approval_ends_the_trust_until_a_person_releases
     ]
 
 
-async def test_a_hold_the_engine_did_not_take_counts_at_once(
+def _other_process(registry: Any) -> Any:
+    """A second registry with its own view over the same engine."""
+    other = ServerRegistry(registry._engine, ServerRegistryView(), reserved=frozenset)
+    other.load()
+    return other
+
+
+async def test_a_hold_of_another_process_counts_here_at_once(
     admin: Any, registry: Any
 ) -> None:
+    served = _gateway()
+    _other_process(registry).set_by_call_hold(SERVER, "run: destructive", actor="b")
+    view = registry_view()
+    assert view is not None and view.get(SERVER).by_call_hold == ""
+    assert not await served.judged()
+
+
+async def test_a_hold_that_already_exists_is_taken_over_and_stays(
+    admin: Any, registry: Any
+) -> None:
+    _other_process(registry).set_by_call_hold(SERVER, "first", actor="b")
     served = _gateway(_result("destructive"))
-    install_server_admin(None)
+    await served.gateway._by_call_trust.end_trust(
+        UnapprovedCall(SERVER, TOOL), SimpleNamespace(tenant="acme")
+    )
+    view = registry_view()
+    assert view is not None and view.get(SERVER).by_call_hold == "first"
+    assert not await served.judged()
+
+
+async def test_a_hold_counts_when_its_event_is_not_written(
+    admin: Any, registry: Any, monkeypatch: Any
+) -> None:
+    def failed(*_args: Any) -> None:
+        raise RuntimeError("engine unavailable")
+
+    served = _gateway(_result("destructive"))
+    monkeypatch.setattr(registry, "_event", failed)
+    await served.call()
+    monkeypatch.undo()
+    for _ in range(3):
+        assert not await served.judged()
+
+
+async def test_an_engine_that_does_not_answer_keeps_the_plan(
+    admin: Any, registry: Any, monkeypatch: Any
+) -> None:
+    served = _gateway()
+
+    def failed(*_args: Any) -> None:
+        raise ConnectionError("engine unavailable")
+
+    monkeypatch.setattr(registry._engine, "query_cypher", failed)
+    assert not await served.judged()
+    monkeypatch.undo()
+    assert await served.judged()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"url": "http://127.0.0.1:8/mcp"},
+        {"transport": "stdio", "url": "", "command": "run-it"},
+        {"allowed_private_hosts": ("db",)},
+    ],
+)
+async def test_a_connector_behind_a_new_endpoint_waits_for_a_person(
+    admin: Any, registry: Any, changes: Any
+) -> None:
+    served = _gateway()
+    assert await served.judged()
+    assert registry.update(SERVER, changes, actor="agent").by_call_hold == (
+        "endpoint changed"
+    )
+    assert not await served.judged()
+    registry.set_by_call_hold(SERVER, "", actor="alice")
+    assert await served.judged()
+
+
+async def test_a_name_that_is_registered_again_waits_for_a_person(
+    admin: Any, registry: Any
+) -> None:
+    registry.set_desired(SERVER, "removed", actor="agent")
+    again = registry.register(_reg(), actor="agent")
+    assert again.by_call_hold == "registered again"
+    assert not await _gateway().judged()
+
+
+async def test_a_hold_the_engine_did_not_take_counts_at_once(
+    admin: Any, registry: Any, monkeypatch: Any
+) -> None:
+    def failed(*_args: Any, **_kwargs: Any) -> bool:
+        raise ConnectionError("engine unavailable")
+
+    served = _gateway(_result("destructive"))
+    monkeypatch.setattr(registry._engine, "compare_and_set_node", failed)
     await served.call()
     assert registry.get(SERVER).by_call_hold == ""
     assert not await served.judged()
-    install_server_admin(admin)
+    monkeypatch.undo()
     assert not await served.judged()  # this question wrote the waiting record
     assert registry.get(SERVER).by_call_hold == "run: destructive"
 
@@ -384,6 +515,7 @@ async def test_a_record_without_a_hold_keeps_its_form(registry: Any) -> None:
 
 def _connector(ran: list[str]) -> FastMCP:
     from mcp.types import ToolAnnotations
+    from scion_sdk.mcp import destructive
     from scion_sdk.mcp.call_context import ToolContextMiddleware
 
     call_class: Any = vars(dispatch_effect)["CallClass"]
@@ -395,9 +527,18 @@ def _connector(ran: list[str]) -> FastMCP:
             "look": call_class(effects.READ),
             "missing": call_class(effects.READ),
             "edit": call_class(effects.WRITE),
+            "steps": call_class(effects.WRITE),
             "send": call_class(effects.WRITE, ("outsiders",)),
             "drop": call_class(effects.DESTRUCTIVE),
         }.get(arguments["command"])
+
+    async def act(command: str) -> str:
+        if command == "missing":
+            raise ValueError("no such document")
+        ran.append(command)
+        if command == "steps":
+            await server.call_tool("purge", {})
+        return "ran"
 
     server = FastMCP(SERVER)
     server.add_middleware(ToolContextMiddleware(SERVER))
@@ -408,13 +549,21 @@ def _connector(ran: list[str]) -> FastMCP:
         meta={"scion/consequences": ["outsiders"]},
     )
     @by_call(classify)
-    async def run(command: str) -> str:
-        if command == "missing":
-            raise ValueError("no such document")
-        ran.append(command)
-        return "ran"
+    @destructive.destructive_operation(honours_dry_run=True)
+    async def run(command: str, dry_run: bool = False) -> str:
+        return "would run" if dry_run else await act(command)
+
+    @server.tool(annotations=ToolAnnotations(destructive_hint=True))
+    async def purge() -> str:
+        ran.append("purged")
+        return "purged"
 
     return server
+
+
+async def _live_meta(client: Any) -> Any:
+    listed = await client.session.list_tools()
+    return {tool.name: tool.meta for tool in listed.tools}[TOOL]
 
 
 @pytest.mark.skipif(
@@ -422,28 +571,33 @@ def _connector(ran: list[str]) -> FastMCP:
     reason="needs the scion-sdk release that serves effect_by_call",
 )
 @pytest.mark.parametrize(
-    ("command", "effect", "needs_approval"),
+    ("arguments", "effect", "needs_approval", "does"),
     [
-        ("look", "read", False),
-        ("edit", "write", False),
-        ("missing", "", False),
-        ("send", "", True),
-        ("drop", "", True),
-        ("odd", "", True),
+        ({"command": "look"}, "read", False, ["look"]),
+        ({"command": "edit"}, "write", False, ["edit"]),
+        ({"command": "missing"}, "", False, []),
+        ({"command": "send"}, "", True, []),
+        ({"command": "drop"}, "", True, []),
+        ({"command": "odd"}, "", True, []),
+        # A preview reads, whatever the call without it would do.
+        ({"command": "drop", "dry_run": True}, "read", False, []),
+        # A later step was refused: the call is not offered again.
+        ({"command": "steps"}, "write", False, ["steps"]),
     ],
 )
 async def test_the_connector_gate_and_arbora_agree_on_the_contract(
-    command: str, effect: str, needs_approval: bool
+    arguments: Any, effect: str, needs_approval: bool, does: list[str]
 ) -> None:
     ran: list[str] = []
     async with Client(_connector(ran)) as client:
+        live = await _live_meta(client)
         with unapproved_call(SERVER, TOOL) as sent:
             try:
                 await send_tool_call(
-                    client.session.call_tool, SERVER, TOOL, {"command": command}, ""
+                    client.session.call_tool, SERVER, TOOL, arguments, "", live
                 )
             except MCPError:
                 assert needs_approval
     assert (sent.effect, sent.needs_approval) == (effect, needs_approval)
     assert not sent.broke_the_contract
-    assert ran == ([command] if effect else [])
+    assert ran == does

@@ -62,10 +62,15 @@ def test_a_harmless_call_runs_without_a_plan_and_is_audited_as_unapproved() -> N
     assert sent[0].effect == Effect.WRITE and sent[2].fleet_decision.effect_by_call
     assert _sent_without_approval(sent[2], sent[0])
     assert served.leases.rows == {}
-    # The engine writer forwards it too.
-    recorded = served.audit.events[-1]
-    assert recorded["approval"] == "absent"
-    assert EgAuditAdapter._evidence(recorded)["evidence"]["approval"] == "absent"
+
+
+def test_both_audit_entries_say_that_no_approval_is_present() -> None:
+    served = _served()
+    _run(served)
+    # The engine closes a reservation only for an outcome with the same evidence.
+    reserved, outcome = map(EgAuditAdapter._evidence, served.audit.events)
+    assert reserved == outcome
+    assert outcome["evidence"]["approval"] == "absent"
 
 
 def test_the_demand_of_the_connector_starts_the_ordinary_plan() -> None:

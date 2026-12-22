@@ -16,6 +16,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from mcp.shared.exceptions import MCPError
+
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
 
 __all__ = [
@@ -32,6 +34,10 @@ __all__ = [
 APPROVAL_STATE_META_KEY = "scion/approval"
 #: Result metadata: the effect the call had.
 EFFECT_META_KEY = "scion/effect"
+#: Metadata of a live tool: its connector gates every call before the tool runs.
+EFFECT_BY_CALL_META_KEY = "scion/effect_by_call"
+#: The refusal of a connector's gate, before the tool ran.
+_BEFORE_EFFECT = {"reason": "approval_required", "stage": "before_effect"}
 #: What a call can lead to. The set is closed for a contract version: a name that
 #: is not in it makes the whole declaration unknown, never empty.
 CONSEQUENCES = frozenset(
@@ -53,8 +59,9 @@ _UNAPPROVED_EFFECTS = frozenset({"read", "write"})
 
 
 def _declares_consequences(names: Any) -> bool:
-    return isinstance(names, list) and all(
-        isinstance(name, str) and name in CONSEQUENCES for name in names
+    """Every name is one of the closed set, and none is given twice."""
+    return isinstance(names, list) and len(names) == sum(
+        names.count(name) == 1 for name in CONSEQUENCES
     )
 
 
@@ -66,17 +73,13 @@ def declares_effect_by_call(body: Mapping[str, Any]) -> bool:
 
 
 def _is_approval_refusal(exc: BaseException) -> bool:
-    """The connector's refusal before any effect.
+    """The connector's refusal before any effect, which alone may lead to a plan.
 
-    Only the refusal of the call itself names its effect. A refusal of a call the
-    tool made inside its connector does not, and can follow an earlier effect.
+    Only the connector's gate marks its refusal with that stage. A refusal from
+    inside the tool carries no mark, because a step of the call may have run.
     """
     data = getattr(getattr(exc, "error", None), "data", None)
-    return (
-        isinstance(data, Mapping)
-        and data.get("reason") == "approval_required"
-        and data.get("effect") == "destructive"
-    )
+    return isinstance(data, Mapping) and _BEFORE_EFFECT.items() <= data.items()
 
 
 def _stated_effect(result: Any) -> str:
@@ -112,9 +115,13 @@ class UnapprovedCall:
         return bool(self.effect) and self.effect not in _UNAPPROVED_EFFECTS
 
     async def send(
-        self, call: Callable[..., Awaitable[Any]], arguments: Mapping[str, Any]
+        self,
+        call: Callable[..., Awaitable[Any]],
+        arguments: Mapping[str, Any],
+        live_meta: Any,
     ) -> Any:
         try:
+            _require_live_gate(live_meta)
             result = await call(
                 self.tool, arguments, meta={APPROVAL_STATE_META_KEY: "absent"}
             )
@@ -123,6 +130,19 @@ class UnapprovedCall:
             raise
         self.effect = _stated_effect(result)
         return result
+
+
+def _require_live_gate(live_meta: Any) -> None:
+    """Send nothing to a running server that does not say it gates its own calls.
+
+    The accepted pack grants the trust. The live flag can only take it away: a
+    server that runs an older version than its pack has no gate.
+    """
+    if (
+        not isinstance(live_meta, Mapping)
+        or live_meta.get(EFFECT_BY_CALL_META_KEY) is not True
+    ):
+        raise MCPError(-32000, "approval_required", dict(_BEFORE_EFFECT))
 
 
 _CURRENT: ContextVar[UnapprovedCall | None] = ContextVar(
@@ -147,9 +167,13 @@ async def send_tool_call(
     tool: str,
     arguments: Mapping[str, Any],
     approval_ref: str,
+    live_meta: Any = None,
 ) -> Any:
-    """Send one ``tools/call`` with its approval, or with the statement that none exists."""
+    """Send one ``tools/call`` with its approval, or with the statement that none exists.
+
+    ``live_meta`` is the tool's metadata in the session that carries the call.
+    """
     current = _CURRENT.get()
     if current is None or (current.server, current.tool) != (server, tool):
         return await call(tool, arguments, **approval_call_kwargs(approval_ref))
-    return await current.send(call, arguments)
+    return await current.send(call, arguments, live_meta)
