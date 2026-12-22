@@ -21,7 +21,7 @@ from arbora.api.domain.fleet.effect_by_call import unapproved_call
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
-from arbora.fleet.by_call_trust import ByCallTrust
+from arbora.fleet.by_call_trust import ByCallTrust, trace_effect
 from arbora.security.anonymous import admitted_actor
 
 if TYPE_CHECKING:
@@ -843,6 +843,7 @@ class FleetGateway:
             except FleetRefusal as refusal:
                 raise _unapproved_refusal(refusal, sent.needs_approval) from refusal
             finally:
+                trace_effect(sent, caller)
                 if sent.broke_the_contract:
                     await self._by_call_trust.end_trust(sent, caller)
         return self._confirming_tools.refuse_cancelled(result, server, tool)

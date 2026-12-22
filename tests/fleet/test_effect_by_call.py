@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -36,6 +37,7 @@ from arbora.fleet.server_registry import (
     registry_view,
 )
 from arbora.fleet.server_report import class_row
+from arbora.observability.correlation import bind_carrier
 from tests.api.test_connector_approval_forward import _mux
 from tests.fleet.conftest import stdio_fleet_authority  # noqa: F401
 
@@ -129,6 +131,7 @@ def _gateway(
         session=object(),
         principal="alice",
         tenant="acme",
+        request_id="request:1",
     )
 
     async def judged(server: str = SERVER) -> bool:
@@ -352,6 +355,64 @@ async def test_an_ordinary_failure_ends_no_trust(admin: Any, answer: Any) -> Non
     with pytest.raises(FleetRefusal):
         await served.call()
     assert await served.judged()
+
+
+# -- the trace ---------------------------------------------------------------
+
+
+@pytest.fixture
+def traced(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The arguments of each observer event that states an effect."""
+    from arbora.observer import emit as observer
+
+    seen: list[Any] = []
+
+    def keep(kind: Any, subject: str, state: str, **rest: Any) -> bool:
+        observer.validate(str(kind), subject, state, "", rest["attrs"], rest["tenant"])
+        if state == "stated_effect":
+            seen.append((str(kind), subject, rest["attrs"], rest["tenant"]))
+        return True
+
+    monkeypatch.setattr(observer, "emit", keep)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("answer", "stated", "differs"),
+    [
+        (_result("write"), "write", "false"),
+        (_result("read"), "read", "true"),
+        (_result("destructive"), "destructive", "true"),
+        (_result(), "unstated", "true"),
+        (_result(error=True), "unstated", "true"),
+        (MCPError(-32602, "bad", None), "unstated", "true"),
+    ],
+)
+async def test_the_trace_shows_the_stated_effect_beside_the_decided_class(
+    admin: Any, traced: list[Any], answer: Any, stated: str, differs: str
+) -> None:
+    with bind_carrier({"x-correlation-id": "run-1"}) as run_id:
+        with contextlib.suppress(FleetRefusal):
+            await _gateway(answer).call()
+    ((kind, subject, attrs, tenant),) = traced
+    assert (kind, subject) == ("decision", f"urn:arbora:fleet-server:{SERVER}")
+    assert tenant == "acme"
+    assert attrs == {
+        "tool": TOOL,
+        "stated_effect": stated,
+        "decided_effect": "write",
+        "differs": differs,
+        "request_id": "request:1",
+        "run_id": run_id,
+    }
+
+
+async def test_a_refusal_that_leads_to_a_plan_states_no_effect(
+    admin: Any, traced: list[Any]
+) -> None:
+    with pytest.raises(FleetRefusal):
+        await _gateway(MCPError(-32000, "approval_required", NEEDS_APPROVAL)).call()
+    assert traced == []
 
 
 # -- the hold ----------------------------------------------------------------

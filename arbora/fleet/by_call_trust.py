@@ -13,7 +13,7 @@ from typing import Any
 from arbora.api.domain.fleet.effect_by_call import UnapprovedCall
 from arbora.fleet.server_registry import ServerRegistration, registry_view
 
-__all__ = ["ByCallTrust"]
+__all__ = ["ByCallTrust", "trace_effect"]
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,35 @@ async def _trusted_everywhere(server: str) -> bool:
     except Exception:
         logger.exception("the effect hold of %s cannot be read", server)
         return False
+
+
+def trace_effect(call: UnapprovedCall, caller: Any) -> None:
+    """Put the stated effect in the trace of the run, beside the class arbora decided.
+
+    The audit outcome has no field for it. A plain write is the class of every
+    such call, so ``differs`` marks each answer that states anything else. A
+    refusal that leads to a plan had no effect and leaves no entry here.
+    """
+    if call.needs_approval:
+        return
+    from arbora.observability.correlation import get_correlation_id
+    from arbora.observer.emit import ObserverKind, emit
+
+    stated = call.effect or "unstated"
+    emit(
+        ObserverKind.DECISION,
+        f"urn:arbora:fleet-server:{call.server}",
+        "stated_effect",
+        attrs={
+            "tool": call.tool,
+            "stated_effect": stated,
+            "decided_effect": "write",
+            "differs": "true" if stated != "write" else "false",
+            "request_id": str(caller.request_id),
+            "run_id": str(get_correlation_id() or ""),
+        },
+        tenant=str(caller.tenant),
+    )
 
 
 class ByCallTrust:

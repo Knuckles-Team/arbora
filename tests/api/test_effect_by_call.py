@@ -73,6 +73,33 @@ def test_both_audit_entries_say_that_no_approval_is_present() -> None:
     assert outcome["evidence"]["approval"] == "absent"
 
 
+#: The keys an audit outcome may carry beyond its reservation; the engine refuses others.
+OUTCOME_KEYS = {
+    "finding_classes",
+    "hooks",
+    "redaction_count",
+    "rule_ids",
+    "screen_verdict",
+}
+
+
+@pytest.mark.parametrize("answer", [None, FleetRefusal("CHILD_REFUSED", "c", "run")])
+def test_the_audit_outcome_adds_only_the_keys_the_engine_accepts(answer: Any) -> None:
+    served = _served(answer=answer)
+    _run(served)
+    reserved, outcome = (
+        EgAuditAdapter._evidence(event)["evidence"] for event in served.audit.events
+    )
+    assert set(outcome) - set(reserved) <= OUTCOME_KEYS
+    assert {key: outcome[key] for key in reserved} == reserved
+    # No reservation knows the stated effect, so no key for it is ever sent.
+    assert set(EgAuditAdapter.EVIDENCE_KEYS) == OUTCOME_KEYS | {
+        "action_class",
+        "approval",
+        "standing_authorization",
+    }
+
+
 def test_the_demand_of_the_connector_starts_the_ordinary_plan() -> None:
     served = _served(answer=FleetRefusal("APPROVAL_REQUIRED", "commands", "run"))
     first = _run(served)
