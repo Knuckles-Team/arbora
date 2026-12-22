@@ -331,7 +331,9 @@ def test_checks_never_run_on_pull_requests():
     assert "if" not in jobs["install-smoke"]
     # Nothing in the read-only checks can publish or write.
     text = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
-    assert "uv publish" not in text and "secrets." not in text
+    assert "uv publish" not in text
+    # The one secret is the list of names that the privacy hook reads.
+    assert set(re.findall(r"secrets\.(\w+)", text)) == {"PROHIBITED_IDENTITY_CATALOG"}
     assert "write" not in yaml.safe_dump(
         [workflow["permissions"], *(job.get("permissions") for job in jobs.values())]
     )

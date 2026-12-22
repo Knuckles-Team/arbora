@@ -190,8 +190,6 @@ jobs:
             -o "$RUNNER_TEMP/connector-registry.yml"
           echo "ARBORA_CONNECTOR_REGISTRY=$RUNNER_TEMP/connector-registry.yml" >> "$GITHUB_ENV"
 
-      # The prohibited-identity catalog is operator-owned and never committed;
-      # a missing catalog makes the tracked-privacy hook fail closed.
       - name: Report gates not applicable to this change
         if: needs.changes.outputs.scope == 'spec'
         env:
@@ -218,14 +216,15 @@ jobs:
 
       - name: Commit- and push-stage hooks (.pre-commit-config.yaml)
         env:
-          PROHIBITED_IDENTITY_CATALOG: ${{ secrets.PROHIBITED_IDENTITY_CATALOG }}
           SCOPE_SKIP: ${{ needs.changes.outputs.skip-hooks }}
         run: |
           set -euo pipefail
-          if [ -n "${PROHIBITED_IDENTITY_CATALOG:-}" ]; then
-            mkdir -p "$HOME/.config/arbora/governance"
-            printf '%s' "$PROHIBITED_IDENTITY_CATALOG" > "$HOME/.config/arbora/governance/prohibited-identities.json"
-          fi
+          # This job runs code of the pull request, so it gets no secret. The privacy
+          # hook needs a list to start; it gets one random word here. The `privacy`
+          # job checks the same tree against the real list.
+          mkdir -p "$HOME/.config/arbora/governance"
+          word="$(python3 -c 'import random, string; print("".join(random.choices(string.ascii_lowercase, k=40)))')"
+          printf '{"version": "stand-in", "identities": ["%s"]}' "$word" > "$HOME/.config/arbora/governance/prohibited-identities.json"
           # ste-staged (prose lint) is advisory: the report-only step below runs it.
           SKIP="${SKIP:+$SKIP,}ste-staged${SCOPE_SKIP:+,$SCOPE_SKIP}"
           export SKIP
@@ -238,6 +237,46 @@ jobs:
         run: |
           set -euo pipefail
           uvx --from "git+https://github.com/Knuckles-Team/pipelines@${PIPELINES_REF}" pipelines-hook ste-staged --base-ref "$PRE_COMMIT_FROM_REF"
+
+  privacy:
+    # The only pull-request job that gets a secret, and it runs no code of the
+    # pull request: the check comes from the shared gate source frozen for this
+    # run, and the tree of the pull request is read as data. Its working folder is
+    # outside that tree, so no configuration file of the pull request is loaded.
+    name: privacy
+    needs: [freeze-gate-source]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PIPELINES_REF: ${{ needs.freeze-gate-source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: '0.13.1'
+          python-version: '3.14'
+          enable-cache: false
+          working-directory: ${{ runner.temp }}
+      - name: Check the tree against the list of names that must not be public
+        working-directory: ${{ runner.temp }}
+        env:
+          PROHIBITED_IDENTITY_CATALOG: ${{ secrets.PROHIBITED_IDENTITY_CATALOG }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PROHIBITED_IDENTITY_CATALOG" ]; then
+            echo "::error::The list is not available to this pull request (a fork gets no secret). A maintainer must run the check from a branch of this repository."
+            exit 1
+          fi
+          printf '%s' "$PROHIBITED_IDENTITY_CATALOG" > catalog.json
+          unset PROHIBITED_IDENTITY_CATALOG
+          # The check is called directly. The hook command would first read the
+          # checked tree's own .config/check-inputs.toml, which can name commands to run.
+          uvx --no-config --from "git+https://github.com/Knuckles-Team/pipelines@${PIPELINES_REF}" \
+            python -I -c 'import sys; from pipelines_hooks.privacy.gate import main; sys.exit(main(sys.argv[1:]))' \
+            --root "$GITHUB_WORKSPACE/candidate" --identity-catalog catalog.json
 
   tests:
     # The locked type check, the released-native journeys and the affected-test
@@ -445,7 +484,7 @@ jobs:
   ci-required:
     name: CI required
     if: always()
-    needs: [changes, freeze-gate-source, gates, tests, build, a2a-admission-clean-clone, main-checks]
+    needs: [changes, freeze-gate-source, gates, privacy, tests, build, a2a-admission-clean-clone, main-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
