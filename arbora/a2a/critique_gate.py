@@ -18,22 +18,38 @@ from pydantic import ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
 from arbora.api.domain.a2a.held_item_admission import HeldItemRefusal, HeldItemSubject
-from arbora.api.domain.a2a.models import A2ATask, WireModel
+from arbora.api.domain.a2a.models import A2AMessage, A2ATask, WireModel
 from arbora.api.domain.a2a.tool_action_admission import SHA256_HEX
 
 from .confirm import ApprovalChain
 from .held_output import artifacts_bytes
+from .tool_task_card import tool_task_calls
 
 __all__ = [
     "HELD_OUTPUT_KEY",
     "ChecklistItem",
     "HeldOutput",
+    "OutputReviewUnavailable",
     "output_digest",
+    "refuse_unreviewed_send",
     "release_output",
+    "send_is_answered",
 ]
 
 #: The task metadata key that carries the held output reference.
 HELD_OUTPUT_KEY = "heldOutput"
+
+
+class OutputReviewUnavailable(RuntimeError):
+    """A waiting ``message/send`` on a host that has nothing to check its reply."""
+
+    reason = "OUTPUT_REVIEW_UNAVAILABLE"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "message/send cannot return the reply: this server has no reviewer for "
+            "agent replies. Send the message with message/stream."
+        )
 
 
 class ChecklistItem(WireModel):
@@ -76,6 +92,31 @@ def _preflight(task: A2ATask) -> HeldOutput:
     if held.content_digest != output_digest(task):
         raise HeldItemRefusal("DIGEST_MISMATCH")
     return held
+
+
+def send_is_answered(authority: Any, chain: ApprovalChain | None) -> bool:
+    """Whether a waiting ``message/send`` can return a reply (ARBORA-A2A-R022.3).
+
+    A composed approval chain holds every reply until it is checked. An authority that
+    does not say whether its replies are checked is left to :func:`release_output`.
+    """
+    return chain is None or getattr(authority, "reviews_output", True)
+
+
+def refuse_unreviewed_send(
+    authority: Any, chain: ApprovalChain | None, message: A2AMessage, *, waits: bool
+) -> None:
+    """Refuse, before a run starts, a send whose reply would stay held for certain.
+
+    A tool task runs no agent and a send that does not wait returns no reply, so
+    neither has an output to hold.
+    """
+    if (
+        waits
+        and not send_is_answered(authority, chain)
+        and not tool_task_calls(message)
+    ):
+        raise OutputReviewUnavailable
 
 
 async def release_output(

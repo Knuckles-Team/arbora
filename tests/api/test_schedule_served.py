@@ -78,8 +78,9 @@ async def test_scheduled_agent_run_fires_pauses_and_reports_over_mcp(
 ) -> None:
     """A schedule fires one linked task, skips paused windows and judges later ones.
 
-    A window after the resume fires, or skips as ``overlap`` while the first task is
-    still open.
+    A window that begins after the pause returned is skipped. One that began earlier may
+    be recorded later, by a tick pass that was already running. A window after the resume
+    fires, or skips as ``overlap`` while the first task is still open.
     """
     name = f"served-{int(time.time())}"
     _post_op_keyed(
@@ -100,9 +101,9 @@ async def test_scheduled_agent_run_fires_pauses_and_reports_over_mcp(
         ticks = await _until(client, name, 0, {FIRED})
         assert all(_work_items(ticks))
         _post_op_keyed(stack, "schedules.pause", {"name": name})
-        last = (await _ticks(client, name))[-1]["window_start_ms"]
-        ticks = await _until(client, name, last, {PAUSED})
-        assert _outcomes(ticks) == {PAUSED}
+        paused_ms = int(time.time() * 1000)
+        ticks = await _until(client, name, paused_ms, {PAUSED})
+        assert _outcomes(ticks) == {PAUSED}, f"paused at {paused_ms}: {ticks}"
         _post_op_keyed(stack, "schedules.resume", {"name": name})
         last = ticks[-1]["window_start_ms"]
         ticks = await _until(client, name, last, {FIRED, OVERLAP})

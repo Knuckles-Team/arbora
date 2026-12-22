@@ -278,6 +278,12 @@ class WorkItemA2AAuthority:
             outputs=self.outputs,
         )
 
+    @property
+    def reviews_output(self) -> bool:
+        """Whether a finished reply is checked, so that it can leave the held state."""
+        source = self.held_output_source
+        return source is not None and source.reviews
+
     def provision_capacity(self, request: Any) -> Any:
         """Provision instances for a run before its dispatch (ARBORA-FLEET-R024.6)."""
         if self.provisioning is None:

@@ -87,6 +87,11 @@ The served confirm fixture rejects missing, unknown and mixed confirmation_kind 
 - `tests/a2a/test_held_output_source.py::test_a_send_with_an_artifact_is_admitted_end_to_end` and `::test_a_critique_deny_keeps_the_output_held`: a send over the real `/a2a` route is admitted, and a rejected critique sends nothing.
 - `tests/a2a/test_held_output_source.py::test_without_a_checklist_or_an_answer_no_refs_exist_and_the_output_stays_held`: no checklist or no answer yields no block.
 
+### A waiting send without a critic (ARBORA-A2A-R022.3)
+
+- `tests/test_real_boot.py::test_a_waiting_message_send_is_refused_before_a_run_starts`: over the served door the refusal names `message/stream`, no task is created, the card names the same method, and that method answers.
+- `tests/a2a/test_send_refused.py`: the send is refused before admission; a send that does not wait and a tool task are not; a host with a critic admits the send.
+
 ## Non-blocking `message/send` (ARBORA-A2A-R001.6)
 
 - `tests/a2a/test_nonblocking_send.py::test_non_blocking_send_outlives_the_client_read_timeout`: a 31 s turn over the served HTTP route answers in under 5 s and `tasks/get` follows it to `completed`.

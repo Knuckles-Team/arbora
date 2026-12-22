@@ -54,7 +54,7 @@ graph, and an agent can reach the same backend over MCP.
       agent's tools the role also holds `mcp:discover` and `mcp:delegate`; a
       run without one is not offered that tool when it is resumed. No other
       scope of the token is needed, so do not widen the role for it.
-- [ ] An A2A `message/send` by a provisioned person answers a task, not
+- [ ] An A2A `message/stream` by a provisioned person answers, not
       `DELEGATION_UNAVAILABLE`.
 - [ ] Each automated caller that no person watches, such as a monitoring
       webhook, has one row in `standing_authorizations.json` naming its one
