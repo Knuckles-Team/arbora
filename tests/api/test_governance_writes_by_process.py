@@ -19,12 +19,13 @@ import pytest
 from arbora.access import approval_leases
 from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
 from arbora.api.invoke.approval_rules import rule_node_id
+from arbora.api.invoke.executor import OWN_TENANT_OPERATIONS, prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_rule_admin as admin
 from arbora.api.ops.engine_calls import PROCESS_READ_SCOPE, PROCESS_SCOPE
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry import Executor
+from arbora.api.registry import Executor, SubjectSource
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.knowledge import curator_scheduler
 from arbora.mcp_server.served_engine import ServedEngine
@@ -377,7 +378,11 @@ class _Pool:
             self.sent.append((context.principal, context.tenant, params["node_id"]))
             return answer
 
-        return SimpleNamespace(_send=send, graph_name=graph)
+        return SimpleNamespace(
+            _send=send,
+            graph_name=graph,
+            use_verified_context=lambda _claims: contextlib.nullcontext(),
+        )
 
 
 def _session(actor_id: str) -> GraphSession:
@@ -400,3 +405,59 @@ def test_the_process_writes_the_spent_mark_of_a_persons_action_once() -> None:
         spent = [approval_leases._spend(engine, "l1", "d", 1) for _ in range(2)]
     assert spent == [True, False]
     assert {(who, tenant) for who, tenant, _ in pool.sent} == {("arbora", "t1")}
+
+
+@pytest.mark.parametrize(
+    ("op_id", "caller_tenant", "asked", "refused"),
+    [
+        ("approvals.rules.set", "acme", [], None),
+        ("approvals.rules.remove", "acme", [], None),
+        ("approvals.receipt.issue", "acme", ["acme"], "SUBJECT_ACCESS_DENIED"),
+        ("positions.list", "acme", ["acme"], "SUBJECT_ACCESS_DENIED"),
+        ("approvals.rules.set", "", [""], "SUBJECT_ACCESS_DENIED"),
+    ],
+)
+@pytest.mark.spec("ARBORA-OPS-R918.16")
+async def test_a_subject_needs_an_authority_except_the_own_tenant_of_a_rule_change(
+    op_id: str, caller_tenant: str, asked: list[str], refused: str | None
+) -> None:
+    """A rule change acts on the caller's verified tenant; every other subject is asked for."""
+    seen: list[str] = []
+
+    async def deny(_caller: Any, subject: str) -> bool:
+        seen.append(subject)
+        return False
+
+    op = get_registry().get(op_id)
+    assert op is not None
+    runtime = SimpleNamespace(
+        service_scopes=frozenset(op.executor_scopes), check_subject_access=deny
+    )
+    caller = SimpleNamespace(tenant=caller_tenant, principal="ann")
+    answer = await prepare_executor(op, {"account_id": "acme"}, caller, runtime)
+    assert (answer.code if answer else None) == refused
+    assert seen == asked
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.16")
+def test_each_operation_on_the_own_tenant_is_open_or_closed_on_purpose() -> None:
+    """A new operation of this kind has to be put on one of the two lists here."""
+    found = {
+        op.id
+        for op in get_registry()
+        if op.executor is Executor.SERVICE
+        and op.subject is not None
+        and op.subject.source is SubjectSource.CALLER_TENANT
+    }
+    closed = {
+        "approvals.receipt.issue",
+        "approvals.receipt.spend",
+        "approvals.step.admit",
+        "approvals.step.report",
+        "decide.commit",
+        "harness.evolution.adopt",
+        "maintenance.paper_shortfall.run",
+        "order.proposal.confirm",
+    }
+    assert found == closed | OWN_TENANT_OPERATIONS
+    assert not closed & OWN_TENANT_OPERATIONS

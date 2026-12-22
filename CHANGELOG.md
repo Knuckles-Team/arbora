@@ -13,6 +13,7 @@
 ### Fixed
 
 - Records that arbora writes as its process identity are sent with the scope the engine asks for.
+- An operator can change and remove an approval rule on a served arbora. Before, each change answered `SUBJECT_ACCESS_DENIED`.
 
 ## [0.1.12] - 2026-12-10
 
