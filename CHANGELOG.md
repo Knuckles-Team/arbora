@@ -42,6 +42,7 @@
 - A schedule of agent runs is refused, because nothing runs its queued tasks yet.
 - The check that a server configuration holds secrets only as references also covers lists.
 - An unexpected fault of an A2A request answers with the code `INTERNAL` and a reference (`data.request_id`) that the log holds too. It was a bare HTTP 500 before. A stream ends with the same error in its last frame.
+- The engine tools for a shortest path and for community detection answer with fields again. With medulla 3.3.6 the answer was one line of text.
 
 ### Security
 

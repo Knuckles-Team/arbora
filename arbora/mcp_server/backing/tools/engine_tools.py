@@ -61,6 +61,9 @@ from pydantic import Field
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.errors import not_served
 from arbora.core.engine_domains import discover_domains
+from arbora.mcp_server.backing.tools.query_execution import (
+    _json_default as _row_json_default,
+)
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.security.error_surface import public_error_json
 
@@ -140,7 +143,7 @@ def _resolve_graph_name(graph: str) -> str:
 def _json_default(obj: Any) -> Any:
     if isinstance(obj, bytes | bytearray):
         return {"__bytes_b64__": base64.b64encode(bytes(obj)).decode("ascii")}
-    return str(obj)
+    return _row_json_default(obj)
 
 
 # ── Per-action scope/policy (MERISTEM-P0-6) ─────────────────────────────────────────
