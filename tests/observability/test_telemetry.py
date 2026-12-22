@@ -139,7 +139,7 @@ def _send(provider) -> None:
 
 
 @pytest.mark.spec("ARBORA-HOST-R008.1009")
-def test_the_configured_langfuse_pair_signs_the_export_in(monkeypatch, collector):
+def test_the_configured_key_pair_signs_the_export_in(monkeypatch, collector):
     collector.expected = PAIR
     pair = {"LANGFUSE_PUBLIC_KEY": "pk-test", "LANGFUSE_SECRET_KEY": "sk-test"}
     provider = _provider(monkeypatch, collector, **pair)
