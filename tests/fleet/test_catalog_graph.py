@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote
@@ -13,12 +14,14 @@ import pytest
 
 from arbora.fleet import catalog_graph
 from arbora.fleet import onboarding_capture as _onboarding_capture
+from arbora.fleet.catalog_composition import rejection_codes
 from arbora.fleet.catalog_graph import (
     CAT,
     CP,
     KG,
     RDF_TYPE,
     asset_iri,
+    catalog_gaps,
     catalog_triples,
     connector_iri,
     task_iri,
@@ -256,8 +259,8 @@ async def _write(graph: _Graph, pack: Any, monkeypatch: pytest.MonkeyPatch) -> N
     await onboarding.FleetOnboarding.write_catalog(_fleet(), endpoint, pack)  # type: ignore[arg-type]
 
 
-@pytest.mark.spec("ARBORA-FLEET-R041.17")
-async def test_onboarding_writes_the_catalog_and_never_fails_on_a_refusal(
+@pytest.mark.spec("ARBORA-FLEET-R041.17.2")
+async def test_a_refused_catalog_write_fails_the_connector_with_its_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from arbora.fleet import onboarding
@@ -275,12 +278,24 @@ async def test_onboarding_writes_the_catalog_and_never_fails_on_a_refusal(
     assert f"<{KG}systemPromptFor>" in "\n".join(graph.lines)
     assert fleet.surfaces["servicenow-mcp"]["catalog_triples"] > 10
 
+    class EngineRefusal(RuntimeError):
+        code = "SHACL_VIOLATION"
+
     async def refused(*_args: Any, **_kwargs: Any) -> None:
-        raise RuntimeError("ACCESS_DENIED")
+        raise EngineRefusal("a data resource serves no class")
 
     monkeypatch.setattr(catalog_graph, "write_catalog", refused)
-    await onboarding.FleetOnboarding.write_catalog(fleet, endpoint, _pack())  # type: ignore[arg-type]
-    assert "ACCESS_DENIED" in fleet.surfaces["servicenow-mcp"]["catalog_error"]
+    with pytest.raises(onboarding.OnboardingStepRefused) as refusal:
+        await onboarding.FleetOnboarding.write_catalog(fleet, endpoint, _pack())  # type: ignore[arg-type]
+    report = fleet.surfaces["servicenow-mcp"]
+    assert "SHACL_VIOLATION" in report["catalog_error"]
+    # The state, and the code that the status, the metric and the page read.
+    assert onboarding._failure_state(report, refusal.value) == (
+        "catalog_refused",
+        "SHACL_VIOLATION",
+    )
+    failed = {"servicenow-mcp": onboarding._failure(refusal.value)}
+    assert rejection_codes(failed) == {"servicenow-mcp": "SHACL_VIOLATION"}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.1")
@@ -316,7 +331,11 @@ async def test_onboarding_writes_owner_version_hops_and_schema_nodes(
     assert has(asset_iri("c", "schema", "incidents"), RDF_TYPE, f"<{CAT}SchemaAsset>")
     assert has(asset_iri("c", "key", "incidents.number"), f"{CAT}keyKind", '"primary"')
     assert has(field, f"{CP}servesProperty", "<urn:p#number>")
-    assert has(resource, f"{CAT}flag", '"field_unmapped:note"')
+    # The shape allows the bare flag; the onboarding result names the field.
+    assert has(resource, f"{CAT}flag", '"field_unmapped"')
+    assert catalog_gaps(_rich_pack(owner=None)) == {
+        "unmapped_fields": {"incidents": ["note"]}
+    }
     assert not any(s == asset_iri("c", "field", "incidents.note") for s, _, _ in flat)
 
     owned = _Graph(monkeypatch)
@@ -327,6 +346,107 @@ async def test_onboarding_writes_owner_version_hops_and_schema_nodes(
 
 def has_flag(graph: _Graph, flag: str) -> bool:
     return any(f'"{flag}"' in line for line in graph.lines)
+
+
+OWN = "https://example.test/ontology/connector/notes#"
+
+
+def _own_class_pack() -> SimpleNamespace:
+    """A connector that declares its own class, and one source without a single class."""
+    pack = _pack()
+    declaration = {
+        "sources": [
+            {"source_id": "notes", "record_type": "note", "tools": []},
+            {"source_id": "changes", "record_type": "raw_change_row", "tools": []},
+            {"source_id": "incidents", "record_type": "Incident", "tools": []},
+        ],
+        "schema_mappings": {
+            "note": {"ontology_class": "Note", "fields": {"color": {}}}
+        },
+    }
+    turtle = (
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+        f"<{OWN}Note> a owl:Class .\n<{OWN}Incident_Note> a owl:Class .\n"
+    )
+    pack.archive.entries[-1:] = [
+        _entry("resource", "resources", "connector://resources", declaration),
+        _entry("ontology", "notes", "ontology://notes", turtle.encode()),
+    ]
+    return pack
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.3")
+def test_a_resource_serves_the_class_its_own_ontology_declares() -> None:
+    pack = _own_class_pack()
+    base = catalog_triples("notes", pack)
+    served = {s: o for s, p, o in base if p == f"{CP}servesClass" and ":resource:" in s}
+    assert served == {
+        asset_iri("notes", "resource", "notes"): f"{OWN}Note",
+        asset_iri("notes", "resource", "incidents"): f"{KG}Incident",
+    }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.3")
+def test_a_source_without_a_class_is_no_data_resource_and_is_named() -> None:
+    pack = _own_class_pack()
+    base = catalog_triples("notes", pack)
+    extra = catalog_graph.enrichment_triples(
+        "notes", pack, base, importer="svc", version="1"
+    )
+    assert not any("changes" in str(term) for t in (*base, *extra) for term in t)
+    assert catalog_gaps(pack) == {
+        "unmapped_fields": {"notes": ["color"]},
+        "sources_without_class": ["changes"],
+    }
+
+
+REAL_PACKS = Path(__file__).parents[1] / "fixtures" / "catalog_packs"
+
+
+def _real_pack(connector: str) -> SimpleNamespace:
+    """The declaration and the ontology that one published connector serves."""
+    declaration = (REAL_PACKS / f"{connector}.resources.json").read_bytes()
+    turtle = (REAL_PACKS / f"{connector}.ttl").read_bytes()
+    entries = [
+        _entry("resource", "resources", "connector://resources", declaration),
+        _entry("ontology", connector, f"ontology://{connector}", turtle),
+    ]
+    return SimpleNamespace(archive=SimpleNamespace(entries=entries, data=b""))
+
+
+def _served_classes(triples: Any) -> set[Any]:
+    """The class of every data resource; each resource names exactly one."""
+    nodes = {s for s, _p, o in triples if o == f"{CAT}DataResource"}
+    served = [(s, o) for s, p, o in triples if p == f"{CP}servesClass" and s in nodes]
+    assert sorted(s for s, _o in served) == sorted(nodes)
+    return {o for _s, o in served}
+
+
+@pytest.mark.parametrize(
+    ("connector", "resources", "gap"),
+    [
+        ("nextcloud-agent", 7, "unmapped_fields"),
+        ("dockerhub-api", 1, "unmapped_fields"),
+        ("vaultwarden-mcp", 0, "sources_without_class"),
+    ],
+)
+@pytest.mark.spec("ARBORA-FLEET-R041.17.3")
+def test_the_catalog_of_a_published_connector_names_only_known_terms(
+    connector: str, resources: int, gap: str
+) -> None:
+    pack = _real_pack(connector)
+    base = catalog_triples(connector, pack)
+    extra = catalog_graph.enrichment_triples(
+        connector, pack, base, importer="svc", version="1"
+    )
+    served = _served_classes(base)
+    assert len(served) == resources
+    # A class of the connector's own ontology is never written as a core class.
+    own = catalog_graph.pack_classes(pack).values()
+    assert served.isdisjoint(KG + iri.rsplit("#", 1)[-1] for iri in own)
+    flags = {o for _, p, o in extra if p == f"{CAT}flag"}
+    assert flags <= {("field_unmapped",), ("owner_missing",)}
+    assert gap in catalog_gaps(pack)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.1")

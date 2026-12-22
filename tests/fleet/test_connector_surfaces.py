@@ -210,6 +210,9 @@ async def test_onboarding_record_carries_surfaces_for_changed_and_unchanged(
         def register_contracts(self, *_args: Any) -> None:
             return None
 
+        async def write_catalog(self, *_args: Any, **_kw: Any) -> None:
+            return None
+
     onboarding = Onboarding(
         engine=None,
         session=None,

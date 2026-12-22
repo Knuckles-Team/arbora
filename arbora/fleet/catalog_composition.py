@@ -49,7 +49,8 @@ class CachedProbe(Protocol):
     def status_snapshot(self) -> Mapping[str, Any]: ...
 
 
-_REJECTED = re.compile(r"was rejected: ([A-Z][A-Z0-9_]+)")
+#: The engine's code in the text of a rejected import or a refused step.
+_REJECTED = re.compile(r"(?:was rejected:|\brefused) ([A-Z][A-Z0-9_]+)\b")
 _EXCEPTION = re.compile(
     r"^([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Refused|Failed))\b"
 )

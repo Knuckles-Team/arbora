@@ -26,6 +26,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -503,7 +504,8 @@ def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
     Built from the shipped default policy with one addition: an auto-notify
     ``connector_pack_import`` rule per declared fixture connector, each carrying
     the declared fleet size as its rule-level blast-radius target cap so the
-    closed set fits one window. The start-up publications of Arbora's own
+    closed set fits one window, and an end after 24 hours, because a wider cap
+    without an end does not apply (ARBORA-IDENTITY-R019.10). The start-up publications of Arbora's own
     schemas and library need no rule: the shipped policy runs them at the
     digests Arbora ships. Every shipped rule, the shipped rate limit, the
     shipped blast-radius caps of every other kind and the approval-required
@@ -517,6 +519,7 @@ def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
     )
 
     fleet_size = len(profile.entries)
+    until = datetime.now(UTC) + timedelta(hours=24)
     return {
         **DEFAULT_POLICY,
         "rules": [
@@ -526,6 +529,7 @@ def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
                     "target": entry.server,
                     "tier": TIER_AUTO_NOTIFY,
                     "blast_radius": {"max_targets": fleet_size, "window_s": 3600},
+                    "until": until.isoformat(timespec="seconds"),
                 }
                 for entry in profile.entries
             ),

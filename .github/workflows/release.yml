@@ -31,10 +31,62 @@ jobs:
     secrets:
       PROHIBITED_IDENTITY_CATALOG: ${{ secrets.PROHIBITED_IDENTITY_CATALOG }}
 
+  # Release-blocking proof with real connectors (ARBORA-RELEASE-R003.11): the built
+  # wheel and the locked engine, four published connectors from the package index and
+  # one external server. Every connector stays served, and one real read succeeds,
+  # after each kind of restart. A skip fails the gate.
+  connector-restarts:
+    name: connectors stay served
+    needs: [checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: '0.13.1'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arbora-wheel
+          path: dist
+      - name: Install the built wheel and its locked dependencies
+        run: |
+          set -euo pipefail
+          uv export --frozen --no-emit-project --no-dev --extra overstory --extra test --extra acp \
+            --format requirements.txt --output-file "$RUNNER_TEMP/locked.txt"
+          uv venv --python 3.14 "$RUNNER_TEMP/gate"
+          uv pip install --no-config --python "$RUNNER_TEMP/gate" --require-hashes --no-deps \
+            --index-url https://pypi.org/simple -r "$RUNNER_TEMP/locked.txt"
+          uv pip install --no-config --python "$RUNNER_TEMP/gate" --no-deps dist/arbora-*.whl
+      - name: Restart Arbora with real connectors
+        run: |
+          set -euo pipefail
+          boot="$RUNNER_TEMP/connector-restarts"
+          mkdir -p "$boot/tests/fleet"
+          cp tests/conftest.py "$boot/"
+          cp tests/__init__.py tests/_boot_*.py tests/test_real_boot.py \
+            tests/test_real_boot_external.py tests/test_real_boot_connectors.py "$boot/tests/"
+          cp tests/fleet/__init__.py tests/fleet/external_support.py "$boot/tests/fleet/"
+          printf '%s\n' '[pytest]' 'asyncio_mode = auto' 'markers =' \
+            '    spec: binds a test to a spec requirement ID' \
+            '    real_boot: boots a real arbora process against a real EG server' \
+            > "$boot/pytest.ini"
+          cd "$boot"
+          "$RUNNER_TEMP/gate/bin/python" -I -m pytest -p no:cacheprovider -rA \
+            --junitxml=gate.xml tests/test_real_boot_connectors.py
+          "$RUNNER_TEMP/gate/bin/python" -I -c '
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("gate.xml").getroot().find("testsuite")
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          assert tests > 0 and skipped == 0, (tests, skipped)
+          '
+
   publish-pypi:
     timeout-minutes: 60
     name: publish
-    needs: [checks]
+    needs: [checks, connector-restarts]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     # D-ORC-10-style gate (see meristem release.yml): publishing is

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, cast
 
 from scion_sdk.mcp.content import ConnectorContent
@@ -14,6 +16,8 @@ from scion_sdk.runner.provisioning import (
 )
 
 from arbora.content import content_providers
+
+logger = logging.getLogger(__name__)
 
 ContentProvider = Callable[[], ConnectorContent]
 type AttachPack[T] = Callable[[str], Awaitable[T]]
@@ -51,6 +55,31 @@ def required_content_connectors() -> tuple[str, ...]:
     return connectors
 
 
+#: The engine's code for a stored pack row that an older engine wrote.
+_UNDECODABLE = "PACK_RECORD_UNDECODABLE"
+
+
+async def read_pack_status(client: Any, request: Any, graph: str) -> Any:
+    """One connector's pack status; a record this engine cannot decode is no head.
+
+    An engine upgrade can change the stored form of a pack. The engine then refuses the
+    read and asks for a new import, which replaces the old rows. So the caller must see
+    "never imported" and import, not a failure (ARBORA-FLEET-R041.16.1).
+    """
+    from medulla.generated.storage import send_connector_pack_status
+
+    try:
+        return await send_connector_pack_status(client, request, graph)
+    except RuntimeError as exc:
+        if getattr(exc, "code", None) != _UNDECODABLE:
+            raise
+        logger.warning(
+            "%s: the stored pack is of an older form and is imported again",
+            request.connector,
+        )
+        return SimpleNamespace(head=None, projection=None)
+
+
 def _semantic_readers(
     status_reader: Callable[..., Awaitable[Any]] | None,
     schema_reader: Callable[..., Awaitable[Any]] | None,
@@ -60,9 +89,7 @@ def _semantic_readers(
 
         schema_reader = cast(Any, reasoning).send_graph_schema_list
     if status_reader is None:
-        from medulla.generated.storage import send_connector_pack_status
-
-        status_reader = send_connector_pack_status
+        status_reader = read_pack_status
     return status_reader, schema_reader
 
 

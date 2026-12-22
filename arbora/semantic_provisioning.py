@@ -32,6 +32,7 @@ from arbora.security.anonymous import session_context
 from arbora.semantic_content import (
     ContentProvider,
     default_content_providers,
+    read_pack_status,
     verify_semantic_content,
 )
 
@@ -560,9 +561,8 @@ async def _projection_state(
     client: Any, *, tenant_id: str, graph: str, connector: str
 ) -> str:
     from medulla.generated.connector_pack import ConnectorPackStatusRequest
-    from medulla.generated.storage import send_connector_pack_status
 
-    status = await send_connector_pack_status(
+    status = await read_pack_status(
         client,
         ConnectorPackStatusRequest(connector=connector, tenant_id=tenant_id),
         graph,

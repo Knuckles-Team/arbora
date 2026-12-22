@@ -1,0 +1,136 @@
+{
+  "schema_mappings": {
+    "VaultwardenCardItem": {
+      "fields": {
+        "vaultwardenAttachmentCount": "xsd:integer",
+        "vaultwardenCreationDate": "xsd:dateTime",
+        "vaultwardenDeletedDate": "xsd:dateTime",
+        "vaultwardenItemType": "xsd:integer",
+        "vaultwardenReprompt": "xsd:boolean",
+        "vaultwardenRevisionDate": "xsd:dateTime"
+      },
+      "ontology_class": "VaultwardenItem"
+    },
+    "VaultwardenCollection": {
+      "fields": {},
+      "ontology_class": "VaultwardenCollection"
+    },
+    "VaultwardenFolder": {
+      "fields": {},
+      "ontology_class": "VaultwardenFolder"
+    },
+    "VaultwardenIdentityItem": {
+      "fields": {
+        "vaultwardenAttachmentCount": "xsd:integer",
+        "vaultwardenCreationDate": "xsd:dateTime",
+        "vaultwardenDeletedDate": "xsd:dateTime",
+        "vaultwardenItemType": "xsd:integer",
+        "vaultwardenReprompt": "xsd:boolean",
+        "vaultwardenRevisionDate": "xsd:dateTime"
+      },
+      "ontology_class": "VaultwardenItem"
+    },
+    "VaultwardenItem": {
+      "fields": {
+        "vaultwardenAttachmentCount": "xsd:integer",
+        "vaultwardenCreationDate": "xsd:dateTime",
+        "vaultwardenDeletedDate": "xsd:dateTime",
+        "vaultwardenItemType": "xsd:integer",
+        "vaultwardenReprompt": "xsd:boolean",
+        "vaultwardenRevisionDate": "xsd:dateTime"
+      },
+      "ontology_class": "VaultwardenItem"
+    },
+    "VaultwardenLoginItem": {
+      "fields": {
+        "vaultwardenAttachmentCount": "xsd:integer",
+        "vaultwardenCreationDate": "xsd:dateTime",
+        "vaultwardenDeletedDate": "xsd:dateTime",
+        "vaultwardenHasPasskey": "xsd:boolean",
+        "vaultwardenItemType": "xsd:integer",
+        "vaultwardenReprompt": "xsd:boolean",
+        "vaultwardenRevisionDate": "xsd:dateTime"
+      },
+      "ontology_class": "VaultwardenItem"
+    },
+    "VaultwardenOrganization": {
+      "fields": {},
+      "ontology_class": "VaultwardenOrganization"
+    },
+    "VaultwardenSecureNoteItem": {
+      "fields": {
+        "vaultwardenAttachmentCount": "xsd:integer",
+        "vaultwardenCreationDate": "xsd:dateTime",
+        "vaultwardenDeletedDate": "xsd:dateTime",
+        "vaultwardenItemType": "xsd:integer",
+        "vaultwardenReprompt": "xsd:boolean",
+        "vaultwardenRevisionDate": "xsd:dateTime"
+      },
+      "ontology_class": "VaultwardenItem"
+    },
+    "VaultwardenServer": {
+      "fields": {
+        "vaultwardenServerVersion": "xsd:string",
+        "vaultwardenWebVaultVersion": "xsd:string"
+      },
+      "ontology_class": "VaultwardenServer"
+    },
+    "VaultwardenSshKeyItem": {
+      "fields": {
+        "vaultwardenAttachmentCount": "xsd:integer",
+        "vaultwardenCreationDate": "xsd:dateTime",
+        "vaultwardenDeletedDate": "xsd:dateTime",
+        "vaultwardenItemType": "xsd:integer",
+        "vaultwardenReprompt": "xsd:boolean",
+        "vaultwardenRevisionDate": "xsd:dateTime"
+      },
+      "ontology_class": "VaultwardenItem"
+    }
+  },
+  "sources": [
+    {
+      "cursor_field": "vaultwardenRevisionDate",
+      "id_field": "id",
+      "preset": {
+        "authoritative_path": "reconcile.authoritative",
+        "backfeed_supported": false,
+        "checkpoint_path": "checkpoint",
+        "content_fields": [],
+        "doc_type": "vaultwarden_metadata",
+        "metadata_fields": [
+          "id",
+          "node_type",
+          "externalToolId",
+          "vaultwardenItemType",
+          "vaultwardenRevisionDate",
+          "vaultwardenCreationDate",
+          "vaultwardenDeletedDate",
+          "vaultwardenAttachmentCount",
+          "vaultwardenReprompt",
+          "vaultwardenHasPasskey",
+          "vaultwardenWebVaultVersion",
+          "vaultwardenServerVersion"
+        ],
+        "node_type_field": "node_type",
+        "params": {
+          "mode": "delta"
+        },
+        "params_style": "json",
+        "read_only": true,
+        "reconcile_path": "reconcile.live_ids",
+        "record_mode": "typed_entities",
+        "relationships_path": "relationships",
+        "strict_schema": true,
+        "updated_since_param": "checkpoint"
+      },
+      "record_type": "vaultwarden_metadata",
+      "records_path": "entities",
+      "server": "vaultwarden-mcp",
+      "source_id": "vaultwarden-metadata",
+      "text_field": "__metadata_entity_has_no_document_text__",
+      "tools": [
+        "vaultwarden_metadata_snapshot"
+      ]
+    }
+  ]
+}

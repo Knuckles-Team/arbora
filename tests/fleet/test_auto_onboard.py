@@ -346,8 +346,12 @@ def test_onboard_fleet_wires_the_session_lease_as_the_renew_authority(
 
     now = time.time()
     lease = CredentialLease(int(now) + 200, issued_at=now - 200)
-    session = SimpleNamespace(actor=SimpleNamespace(credential_lease=lease))
-    bare = SimpleNamespace(actor=SimpleNamespace(credential_lease=None))
+    session = SimpleNamespace(
+        actor=SimpleNamespace(credential_lease=lease), graph="g", tenant="t"
+    )
+    bare = SimpleNamespace(
+        actor=SimpleNamespace(credential_lease=None), graph="g", tenant="t"
+    )
     renewed: list[Any] = []
     captured: list[FleetOnboarding] = []
 
@@ -357,7 +361,9 @@ def test_onboard_fleet_wires_the_session_lease_as_the_renew_authority(
 
         @contextmanager
         def open(self):
-            yield self.held, SimpleNamespace()
+            client = SimpleNamespace(async_client=None)
+            compute = SimpleNamespace(for_graph=lambda _graph: client)
+            yield self.held, SimpleNamespace(graph_compute=compute)
 
         def renewer(self, held: Any):
             return lambda: renewed.append(held)

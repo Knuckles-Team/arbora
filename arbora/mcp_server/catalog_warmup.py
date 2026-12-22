@@ -46,6 +46,18 @@ def _failure_label(exc: BaseException) -> str:
     return name
 
 
+def _needs_fresh_receipt(exc: BaseException) -> bool:
+    """Whether the publication gate refused only the age or absence of the receipt."""
+    from arbora.api.domain.fleet.mcp_resource_reconciliation import (
+        PublicationRefusedError,
+    )
+
+    return isinstance(exc, PublicationRefusedError) and exc.result.reason in {
+        "stale",
+        "missing",
+    }
+
+
 class CatalogWarmup:
     """The background composition and its typed, observable state."""
 
@@ -55,6 +67,7 @@ class CatalogWarmup:
         *,
         after: Callable[[], None] | None = None,
         reestablish: Callable[[], None] | None = None,
+        renew_receipt: Callable[[], Coroutine[Any, Any, Any]] | None = None,
         retry_base_s: float = RETRY_BASE_S,
         retry_cap_s: float = RETRY_CAP_S,
         clock: Callable[[], float] = time.time,
@@ -62,6 +75,7 @@ class CatalogWarmup:
         self._compose = compose
         self._after = after
         self._reestablish = reestablish
+        self._renew_receipt = renew_receipt
         self._retry_base_s = retry_base_s
         self._retry_cap_s = retry_cap_s
         self._clock = clock
@@ -115,12 +129,27 @@ class CatalogWarmup:
         from arbora.security.session import SessionExpiredError
 
         try:
-            asyncio.run(self._compose())
+            self._compose_with_receipt()
         except SessionExpiredError:
             if self._reestablish is None:
                 raise
             logger.info("catalog warm-up: engine session expired; re-establishing")
             self._reestablish()
+            self._compose_with_receipt()
+
+    def _compose_with_receipt(self) -> None:
+        """Compose; when only the receipt has aged out, renew it and compose again.
+
+        The onboarding renews a receipt too, but it starts after this warm-up. A
+        restart past the age bound would then wait for itself (ARBORA-FLEET-R027.11).
+        """
+        try:
+            asyncio.run(self._compose())
+        except Exception as refusal:
+            if self._renew_receipt is None or not _needs_fresh_receipt(refusal):
+                raise
+            logger.info("catalog warm-up: the receipt has aged out; renewing it")
+            asyncio.run(self._renew_receipt())
             asyncio.run(self._compose())
 
     def _run_after(self) -> None:
@@ -160,9 +189,12 @@ def start_catalog_warmup(
     *,
     after: Callable[[], None] | None = None,
     reestablish: Callable[[], None] | None = None,
+    renew_receipt: Callable[[], Coroutine[Any, Any, Any]] | None = None,
 ) -> CatalogWarmup:
     """Start the host's warm-up and make it the state ``slot`` reports."""
-    warmup = CatalogWarmup(compose, after=after, reestablish=reestablish)
+    warmup = CatalogWarmup(
+        compose, after=after, reestablish=reestablish, renew_receipt=renew_receipt
+    )
     slot.bind(warmup)
     warmup.start()
     return warmup

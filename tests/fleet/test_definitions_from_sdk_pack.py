@@ -62,3 +62,24 @@ def test_an_sdk_tool_that_declares_no_version_is_refused() -> None:
     with pytest.raises(DefinitionRefused) as raised:
         definitions_from_pack("probe", _pack(server))
     assert raised.value.code == "DEFINITION_VERSION_REQUIRED"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R002.10")
+def test_an_entry_without_a_version_takes_the_version_of_its_release() -> None:
+    server: FastMCP[Any] = FastMCP("probe")
+
+    @server.tool()
+    async def echo(text: str) -> str:
+        """Return the text."""
+        return text
+
+    @server.tool()
+    @tool_version("1.2.3")
+    async def stamped(text: str) -> str:
+        """Return the text."""
+        return text
+
+    found = definitions_from_pack("probe", _pack(server), release="0.4.2rc1")
+    own, taken = found["tool:probe/stamped"], found["tool:probe/echo"]
+    assert (own.version, own.version_source) == ("1.2.3", "declared")
+    assert (taken.version, taken.version_source) == ("0.4.2", "release")

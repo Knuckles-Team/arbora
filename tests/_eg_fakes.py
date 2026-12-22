@@ -40,6 +40,14 @@ class FakeEgEngine:
             raise AssertionError(f"unexpected EG call {name}")
         return handler(params, idempotency_key)
 
+    # Every onboarding pass ends with the catalog write: one read of the prior
+    # state and one write. A test of a refused write overrides these.
+    def _on_Sparql(self, _params: Any, _key: Any) -> dict[str, Any]:
+        return {"rows": []}
+
+    def _on_AddTriples(self, _params: Any, _key: Any) -> dict[str, Any]:
+        return {}
+
 
 class AllowPolicy:
     """An action policy that approves every request."""

@@ -11,6 +11,7 @@ import asyncio
 import json
 import threading
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -192,7 +193,10 @@ async def _served_pack(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
 
     @server.tool
     def lookup(query: str) -> str:
-        """Look one record up."""
+        """Look one record up.
+
+        Version: 1.0.0
+        """
         return query
 
     async with McpTransport().session(TransportEndpoint(in_process=server)) as session:
@@ -495,6 +499,29 @@ def test_onboard_renews_the_servers_lease_when_the_pack_is_unchanged(
     assert registered["alpha-mcp"] == ALPHA.url
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.16.1")
+def test_a_pack_of_an_older_engine_is_imported_again(
+    eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from medulla.client import EngineResponseError
+
+    status, refused = eg._on_status, []
+
+    def older_form(params: Any, key: Any) -> Any:
+        if _RecordingSink.imported:  # the import replaced the old rows
+            return status(params, key)
+        refused.append(params)
+        raise EngineResponseError(
+            "PACK_RECORD_UNDECODABLE", "schema version 2, current 3: re-import the pack"
+        )
+
+    monkeypatch.setattr(eg, "_on_status", older_form)
+    report = _run_in_session(onboard_fleet(_onboarding(eg), (ALPHA,)))
+    assert refused
+    assert report.failed == {}
+    assert report.onboarded == ["alpha-mcp"]
+
+
 def test_other_engine_error_checking_status_stays_failed(eg: _Registry) -> None:
     """ARBORA-FLEET-R027: a non-conflict engine error is never treated as
     success; the server stays failed, not onboarded or renewed.
@@ -554,6 +581,7 @@ class _Mux:
 
     def __init__(self, catalog: dict[str, Any], error: Exception | None = None):
         self.catalog = catalog
+        self.admitted: Callable[[], frozenset[str]] = lambda: frozenset(self.catalog)
         self.error = error
         self.refreshes = 0
         self._skip_servers = {"mcp-multiplexer", "arbora"}
@@ -561,6 +589,9 @@ class _Mux:
 
     def load_catalog(self) -> dict[str, Any]:
         return self.catalog
+
+    def admitted_connectors(self) -> frozenset[str]:
+        return self.admitted()
 
     async def refresh_engine_catalog(self) -> dict[str, Any]:
         self.refreshes += 1
@@ -604,6 +635,23 @@ def test_service_pass_publishes_its_report_to_multiplexer_status(
     assert report.onboarded == ["alpha-mcp"]
     assert mux.refreshes == 1
     assert mux._fleet_onboarding == report.as_dict()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.23")
+def test_a_registered_connector_is_onboarded_until_the_engine_holds_it(
+    eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        _onboarding_service, "configured_fleet_endpoints", lambda **_kwargs: (ALPHA,)
+    )
+    mux = _Mux({"alpha-mcp": {}})  # the registry mounted it
+    mux.admitted = lambda: frozenset()  # the engine does not hold it
+    service = FleetOnboardingService(onboarding=_onboarding(eg), multiplexer=mux)
+    assert _run_in_session(service.run_pass()).onboarded == ["alpha-mcp"]
+    assert mux.refreshes == 1
+    mux.admitted = lambda: frozenset({"alpha-mcp"})
+    assert _run_in_session(service.run_pass()).onboarded == []
+    assert mux.refreshes == 1
 
 
 @pytest.mark.spec("ARBORA-FLEET-R028")

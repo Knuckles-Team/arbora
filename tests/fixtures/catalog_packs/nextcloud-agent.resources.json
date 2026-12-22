@@ -1,0 +1,171 @@
+{
+  "schema_mappings": {
+    "AddressBook": {
+      "fields": {},
+      "ontology_class": "AddressBook"
+    },
+    "CalendarEvent": {
+      "fields": {
+        "mimeType": "xsd:string",
+        "modifiedAt": "xsd:string",
+        "path": "xsd:string",
+        "sizeBytes": "xsd:integer"
+      },
+      "ontology_class": "CalendarEvent"
+    },
+    "DeckBoard": {
+      "fields": {},
+      "ontology_class": "DeckBoard"
+    },
+    "File": {
+      "fields": {
+        "mimeType": "xsd:string",
+        "modifiedAt": "xsd:string",
+        "path": "xsd:string",
+        "sizeBytes": "xsd:integer"
+      },
+      "ontology_class": "File"
+    },
+    "Folder": {
+      "fields": {
+        "mimeType": "xsd:string",
+        "modifiedAt": "xsd:string",
+        "path": "xsd:string",
+        "sizeBytes": "xsd:integer"
+      },
+      "ontology_class": "Folder"
+    },
+    "NextcloudCalendar": {
+      "fields": {},
+      "ontology_class": "NextcloudCalendar"
+    },
+    "NextcloudNote": {
+      "fields": {},
+      "ontology_class": "NextcloudNote"
+    },
+    "Share": {
+      "fields": {},
+      "ontology_class": "Share"
+    },
+    "TalkConversation": {
+      "fields": {},
+      "ontology_class": "TalkConversation"
+    }
+  },
+  "sources": [
+    {
+      "cursor_field": "last_modified",
+      "id_field": "file_id",
+      "preset": {
+        "doc_type": "file",
+        "params_style": "args"
+      },
+      "record_type": "File",
+      "records_path": "",
+      "server": "nextcloud-mcp",
+      "source_id": "nextcloud-files",
+      "text_field": "name",
+      "title_field": "name",
+      "tools": [
+        "nextcloud_list_files"
+      ]
+    },
+    {
+      "id_field": "id",
+      "preset": {
+        "doc_type": "share",
+        "params_style": "args"
+      },
+      "record_type": "Share",
+      "records_path": "",
+      "server": "nextcloud-mcp",
+      "source_id": "nextcloud-shares",
+      "text_field": "path",
+      "title_field": "path",
+      "tools": [
+        "nextcloud_list_shares"
+      ]
+    },
+    {
+      "cursor_field": "modified",
+      "id_field": "id",
+      "preset": {
+        "doc_type": "note",
+        "params_style": "args"
+      },
+      "record_type": "NextcloudNote",
+      "records_path": "",
+      "server": "nextcloud-mcp",
+      "source_id": "nextcloud-notes",
+      "text_field": "content",
+      "title_field": "title",
+      "tools": [
+        "nextcloud_list_notes"
+      ]
+    },
+    {
+      "id_field": "id",
+      "preset": {
+        "doc_type": "deck_board",
+        "params_style": "args"
+      },
+      "record_type": "DeckBoard",
+      "records_path": "",
+      "server": "nextcloud-mcp",
+      "source_id": "nextcloud-deck-boards",
+      "text_field": "title",
+      "title_field": "title",
+      "tools": [
+        "nextcloud_list_boards"
+      ]
+    },
+    {
+      "id_field": "token",
+      "preset": {
+        "doc_type": "talk_conversation",
+        "params_style": "args"
+      },
+      "record_type": "TalkConversation",
+      "records_path": "",
+      "server": "nextcloud-mcp",
+      "source_id": "nextcloud-talk-conversations",
+      "text_field": "displayName",
+      "title_field": "displayName",
+      "tools": [
+        "nextcloud_list_conversations"
+      ]
+    },
+    {
+      "id_field": "href",
+      "preset": {
+        "doc_type": "calendar",
+        "params_style": "args"
+      },
+      "record_type": "NextcloudCalendar",
+      "records_path": "",
+      "server": "nextcloud-mcp",
+      "source_id": "nextcloud-calendars",
+      "text_field": "displayname",
+      "title_field": "displayname",
+      "tools": [
+        "nextcloud_list_calendars"
+      ]
+    },
+    {
+      "id_field": "href",
+      "preset": {
+        "doc_type": "address_book",
+        "params_style": "args"
+      },
+      "record_type": "AddressBook",
+      "records_path": "",
+      "server": "nextcloud-mcp",
+      "source_id": "nextcloud-address-books",
+      "text_field": "displayname",
+      "title_field": "displayname",
+      "tools": [
+        "nextcloud_list_address_books"
+      ]
+    }
+  ]
+}

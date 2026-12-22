@@ -86,3 +86,56 @@ def test_no_receipt_is_attested(monkeypatch: pytest.MonkeyPatch) -> None:
     onboarding, attests = _onboarding(monkeypatch, None)
     assert _run(onboarding) is True
     assert attests[0]["renews_receipt_issued_at_ms"] == 0
+
+
+@pytest.mark.parametrize("unchanged", [True, False])
+@pytest.mark.spec("ARBORA-FLEET-R027.11")
+def test_only_unchanged_own_content_renews_the_receipt_at_start(
+    monkeypatch: pytest.MonkeyPatch, unchanged: bool
+) -> None:
+    from arbora.mcp_server import receipt_renewal
+
+    _, attests = _onboarding(monkeypatch, None)
+
+    async def build(content: Any) -> Any:
+        return SimpleNamespace(connector=content)
+
+    async def is_unchanged(_self: Any, endpoint: Any, _pack: Any) -> bool:
+        return unchanged and endpoint.name == "own-b"
+
+    async def endpoints(_self: Any, names: Any, url: str) -> dict[str, str]:
+        return dict.fromkeys(names, url)
+
+    leases: list[dict[str, str]] = []
+
+    async def renew(_self: Any, targets: dict[str, str]) -> tuple[str, ...]:
+        leases.append(targets)
+        return tuple(targets)
+
+    monkeypatch.setattr("scion_sdk.artifacts.pack.build_connector_content_pack", build)
+    monkeypatch.setattr(
+        receipt_renewal,
+        "default_content_providers",
+        lambda: (lambda: "own-a", lambda: "own-b"),
+    )
+    monkeypatch.setattr(FleetOnboarding, "pack_unchanged", is_unchanged)
+    monkeypatch.setattr(FleetOnboarding, "self_endpoints", endpoints)
+    monkeypatch.setattr(FleetOnboarding, "renew", renew)
+    view = SimpleNamespace(async_client=object())
+    engine = SimpleNamespace(
+        graph_compute=SimpleNamespace(for_graph=lambda _graph: view)
+    )
+
+    async def go() -> bool:
+        with use_session(SESSION):
+            return await receipt_renewal.renew_receipt_from_own_content(
+                engine=engine,
+                session=SESSION,
+                declarations=None,
+                action_policies=None,
+                served_url="http://127.0.0.1:9/mcp",
+            )
+
+    assert asyncio.run(go()) is unchanged
+    assert leases == ([{"own-b": "http://127.0.0.1:9/mcp"}] if unchanged else [])
+    assert [a["pack"].connector for a in attests] == (["own-b"] if unchanged else [])
