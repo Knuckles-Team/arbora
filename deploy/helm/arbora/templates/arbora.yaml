@@ -134,6 +134,9 @@ spec:
             - {name: connector-identities, mountPath: /etc/arbora/connector-identities, readOnly: true}
             - {name: issuer-access, mountPath: /var/run/arbora-issuer, readOnly: true}
             {{- end }}
+            {{- if .Values.arbora.mcpConfig.secretName }}
+            - {name: mcp-config, mountPath: /etc/arbora/mcp, readOnly: true}
+            {{- end }}
             {{- with .Values.arbora.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -166,6 +169,15 @@ spec:
               - configMap:
                   name: kube-root-ca.crt
                   items: [{key: ca.crt, path: ca.crt}]
+        {{- end }}
+        {{- with .Values.arbora.mcpConfig }}
+        {{- if .secretName }}
+        - name: mcp-config
+          secret:
+            secretName: {{ .secretName }}
+            defaultMode: 0440
+            items: [{key: {{ .secretKey }}, path: mcp_config.json}]
+        {{- end }}
         {{- end }}
         {{- with .Values.arbora.extraVolumes }}
         {{- toYaml . | nindent 8 }}

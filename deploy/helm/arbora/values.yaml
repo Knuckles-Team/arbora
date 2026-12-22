@@ -121,6 +121,14 @@ arbora:
   planSeal:
     secretName: ""
     secretKey: ARBORA_PLAN_SEAL_KEY_HEX
+  # Your mcp_config.json, with the MCP servers that arbora uses, in a Secret:
+  #   kubectl create secret generic arbora-mcp-config --from-file=mcp_config.json
+  # The chart mounts it read-only, so no tool that runs beside arbora can change which
+  # commands arbora starts. Without a name, arbora starts without this mount.
+  # After a change of the Secret, restart arbora.
+  mcpConfig:
+    secretName: ""
+    secretKey: mcp_config.json
   port: 8000
   # arbora serves the web UI in-process on this port when webUi is true.
   webUi: true

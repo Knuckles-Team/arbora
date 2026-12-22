@@ -57,6 +57,9 @@ data:
   {{- with .Values.capacity.prometheusUrl }}
   SCALING_PROMETHEUS_URL: {{ . | quote }}
   {{- end }}
+  {{- if .Values.arbora.mcpConfig.secretName }}
+  ARBORA_MCP_CONFIG_FILE: /etc/arbora/mcp/mcp_config.json
+  {{- end }}
   {{- if .Values.connectorApprovals.enabled }}
   ARBORA_CONNECTOR_IDENTITIES_FILE: /etc/arbora/connector-identities/identities.json
   {{- end }}

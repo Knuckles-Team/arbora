@@ -80,6 +80,22 @@ through both the development (Compose) and production (Kubernetes/Helm)
 profiles end to end, including the forced first administrator, default
 authorization policy, secrets backend selection, and first-boot verification.
 
+### Your MCP servers in a container
+
+Arbora reads the MCP servers that you name from `mcp_config.json`. A command in this file
+starts with the rights of Arbora, so mount the file read-only:
+
+- **Kubernetes:** `kubectl create secret generic arbora-mcp-config
+  --from-file=mcp_config.json`, then set `arbora.mcpConfig.secretName`.
+- **Docker Swarm:** create the config `arbora_mcp_config` and deploy with
+  `deploy/swarm/stack.mcp.yml` beside `stack.yml`.
+- **Docker Compose:** add `-f compose.mcp.yaml` to the command.
+
+Each of them sets `ARBORA_MCP_CONFIG_FILE`. Arbora does not start when this setting names a
+file that it can not read. Without the setting it starts also without such a file. If a
+file already lies in the configuration folder on the data volume, copy its entries into
+the new one first: Arbora then reads only the new one.
+
 ## Local sandbox
 
 `arbora-sandbox up` starts a throwaway engine on a loopback port (`--port`, a
