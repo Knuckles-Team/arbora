@@ -41,6 +41,9 @@ class _CallerFacts:
     #: Whether the caller asked for exactly this operation; only the HTTP and MCP adapters
     #: say so, never for an agent run, and an inner operation never keeps it.
     own_request: bool = False
+    #: How a request without sign-in proved itself (``page`` or ``secret``); only the HTTP
+    #: adapter sets it, from the check of that one request.
+    admission: str = ""
     #: Whether a connector's answer goes to the caller and to nobody else.
     direct: bool = False
     session: Any = field(default=None, compare=False, repr=False)

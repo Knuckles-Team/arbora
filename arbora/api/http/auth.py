@@ -136,14 +136,19 @@ class AmbientHTTPAuthenticator:
                 request_id=request.headers.get("x-request-id", "")[:128],
                 mfa_at_ms=mfa_at_ms,
             )
-            return of_this_request(caller)
+            return of_this_request(caller, _admission(request))
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.
             logger.warning("HTTP caller refused: %s", exc)
             raise HTTPAuthenticationError("Verified identity required") from None
 
 
-def of_this_request(caller: RequestCaller) -> RequestCaller:
+def _admission(request: Request) -> str:
+    """How the check of this request without sign-in was passed; empty if it says nothing."""
+    return str(request.scope.get("arbora.admission") or "")
+
+
+def of_this_request(caller: RequestCaller, admission: str = "") -> RequestCaller:
     """``caller`` as the one who sent this request, with the client of its token.
 
     The caller's session was made from the token of exactly this request.
@@ -152,6 +157,7 @@ def of_this_request(caller: RequestCaller) -> RequestCaller:
         caller,
         client=client_of_session(caller.session),
         own_request=not in_agent_run(),
+        admission=admission,
     )
 
 

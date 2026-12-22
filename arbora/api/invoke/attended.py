@@ -2,7 +2,8 @@
 
 With these somebody approves something, or changes which servers and tools arbora trusts. A
 call counts only as the outermost operation of an HTTP request whose own token names an
-approval client, or with a fresh second factor. An agent that works under the person's login
+approval client, or with a fresh second factor. Without sign-in the request has to come from
+arbora's own page on the same computer. An agent that works under the person's login
 can not make one, neither directly nor through another operation.
 """
 
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 
 from arbora.access.approval_clients import approval_clients, way_refusal
@@ -27,6 +29,16 @@ _DECISION = "approvals.decide"
 #: Operations whose caller gets a connector's answer directly, or no value of it at all:
 #: ``secrets.sync`` copies between stores and answers with names only.
 _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
+
+
+#: What the check of a request without sign-in records for arbora's own page.
+LOCAL_PAGE = "page"
+_LOCAL_PAGE = MappingProxyType(
+    {
+        "reason": "local_page_required",
+        "next_step": "do this on arbora's own page on this computer",
+    }
+)
 
 
 def _is_personal(op_id: str, params: Any) -> bool:
@@ -48,11 +60,10 @@ def with_own_client(op_id: str, params: Any, caller: Any, *, nested: bool) -> An
     if caller is None:
         return caller
     asked = caller.own_request and not nested and not in_agent_run()
-    personal = asked and _is_personal(op_id, params)
+    if not (asked and _is_personal(op_id, params)):
+        caller = replace(caller, own_request=False, client="", admission="")
     return replace(
         caller,
-        own_request=personal,
-        client=caller.client if personal else "",
         direct=asked and _is_direct(op_id, caller),
     )
 
@@ -64,13 +75,24 @@ def own_factor(caller: Any) -> int | None:
     return None
 
 
+def _local_refusal(caller: AnonymousCaller) -> OpError | None:
+    """Without sign-in the person asks on arbora's own page; the secret is not enough.
+
+    Every program that the person starts can read the secret, an agent as well.
+    """
+    if caller.own_request and caller.admission == LOCAL_PAGE:
+        return None
+    return OpError("POLICY_DENIED", _LOCAL_PAGE)
+
+
 def attended_refusal(
     op_id: str, params: Any, caller: Any, config: Any
 ) -> OpError | None:
     """Why ``caller`` may not carry out a personal act, or ``None``."""
-    if isinstance(caller, AnonymousCaller) or not is_personal(op_id, params):
-        # Without sign-in the operator's own policy entry admits each effect.
+    if not is_personal(op_id, params):
         return None
+    if isinstance(caller, AnonymousCaller):
+        return _local_refusal(caller)
     fresh = Way(mfa_at_ms=own_factor(caller)).fresh(int(time.time() * 1000))
     refusal = way_refusal(approval_clients(config), caller.client, fresh=fresh)
     return None if refusal is None else OpError("POLICY_DENIED", refusal.details())

@@ -19,14 +19,19 @@ from test_invoke_contract import operation, run, setup_services
 from arbora.access.approval_clients import check_approval_clients
 from arbora.api.errors import ArboraErrorCode, _projected_details
 from arbora.api.http.auth import AmbientHTTPAuthenticator
-from arbora.api.invoke.attended import with_own_client
+from arbora.api.invoke.attended import attended_refusal, with_own_client
 from arbora.api.invoke.personal_acts import (
+    CARRIERS,
     FREE_INNER_ACTIONS,
+    FREE_VALUES,
     PERSONAL_OPERATIONS,
+    STATES_AN_APPROVAL,
+    content_refusal,
     inner_action,
     is_personal,
 )
 from arbora.api.invoke.plan import approval_id_for
+from arbora.api.invoke.steps import AnonymousCaller
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
 from arbora.core.settings import RuntimeConfig
@@ -209,7 +214,6 @@ NOT_ATTENDED = {
     "approvals.step.report": RUN_STEP,
     "bus.register": "a session names itself and gets no right",
     "capacity.adjust.apply": DEPLOY,
-    "catalog.trust_flag.set": "a mark for readers that opens nothing",
     "dashboard.share": OWN_THING,
     "decide.commit": JUDGEMENT,
     "deploy.ontology.import": DEPLOY,
@@ -254,7 +258,7 @@ def test_no_operation_that_changes_trust_is_forgotten() -> None:
     """An operation that destroys or administers waits for an approval or for a second
     factor already. Every other one is on the list, or is named here with the reason."""
     served = list(get_registry())
-    known = PERSONAL_OPERATIONS | set(FREE_INNER_ACTIONS)
+    known = PERSONAL_OPERATIONS | set(FREE_INNER_ACTIONS) | set(FREE_VALUES)
     assert {op.id for op in served} >= known
     assert not PERSONAL_OPERATIONS & set(FREE_INNER_ACTIONS)
     found = {
@@ -319,9 +323,9 @@ PERSONAL_INSIDE = {
     " writeback.approve",
     "eg.ingestion.ClassificationClaim": "promote reject",
     "eg.ingestion.Glossary": "review_description transition",
-    "eg.ingestion.SourceConnectionControl": "delete",
+    "eg.ingestion.SourceConnectionControl": "delete put",
     "eg.ingestion.SourceMappingControl": "approve",
-    "eg.ingestion.Stewardship": "apply assign certify review revoke",
+    "eg.ingestion.Stewardship": "apply assign certify review revoke set_trust_flag",
     "eg.security.GovernedChange": "approve",
     "eg.security.RbacElevation": "approve",
     "eg.storage.ConnectorPack": "approve_source attest_self_served_catalog bind",
@@ -445,6 +449,16 @@ SIDE_DOORS = [
         {"op": {"op": "learn", "write": {"write": "record_policy_review"}}},
     ),
     ("eg.security.GovernedChange", {"op": {"op": "approve"}}),
+    ("eg.ingestion.SourceConnectionControl", {"op": {"operation": "put"}}),
+    ("eg.ingestion.Stewardship", {"op": {"op": "set_trust_flag"}}),
+    (
+        "catalog.trust_flag.set",
+        {"asset": "urn:table", "flag": "endorsement", "reason": "reviewed"},
+    ),
+    (
+        "ingest.sources.connections.create",
+        {"provider": "files", "label": "Files", "credential_ref": "env://FILES_KEY"},
+    ),
     ("eg.ingestion.ProposalDecide", {"request": {"decision": "approve"}}),
 ]
 
@@ -577,3 +591,227 @@ def test_a_waiting_caller_reads_who_approves_and_where() -> None:
     code = ArboraErrorCode.APPROVAL_REQUIRED
     assert _projected_details(code, {**shown, "arguments": {"id": 7}}) == shown
     assert _projected_details(code, {"next_step": "see https://a.example/?k=1"}) == {}
+
+
+APPROVAL = {"record_id": "r1", "reviewer_principal": "person:ann"}
+STATED = [
+    ("eg.coordination.DecisionLog", {"op": {"op": "commit", "approval": APPROVAL}}),
+    ("eg.coordination.DecisionLog", {"op": {"op": "commit", "approval": {}}}),
+    ("eg.storage.DecisionCommit", {"request": {"approval": APPROVAL}}),
+    ("eg.storage.DecisionCommit", {"request": "unreadable"}),
+]
+
+
+@pytest.mark.parametrize(("op_id", "params"), STATED)
+@pytest.mark.parametrize("client", ["page", ""])
+def test_nobody_states_who_approved_a_decision(
+    monkeypatch: pytest.MonkeyPatch, op_id: str, params: dict[str, Any], client: str
+) -> None:
+    """Also not the person on their own page: the approver is the verified caller."""
+    answer, asked = _asked(monkeypatch, op_id, params, client)
+    assert not asked
+    assert answer.code == "POLICY_DENIED"
+    assert answer.details["reason"] == "stated_approval"
+
+
+def test_a_service_does_not_state_an_approval_either() -> None:
+    stated = {"request": {"approval": APPROVAL}}
+    refusal = content_refusal("decide.commit", stated, ())
+    assert refusal is not None and refusal.details["reason"] == "stated_approval"
+    assert content_refusal("decide.commit", {"request": {"record": {}}}, ()) is None
+
+
+@pytest.mark.parametrize(
+    ("flag", "personal"),
+    [("warning", False), ("deprecation", False), ("endorsement", True), ("new", True)],
+)
+def test_only_a_person_endorses_an_asset(flag: str, personal: bool) -> None:
+    assert is_personal("catalog.trust_flag.set", {"flag": flag}) is personal
+
+
+def test_every_place_for_a_stated_approval_is_known() -> None:
+    """From the engine's contract: a new field of that kind fails here first."""
+    holders = {
+        name
+        for name, model in vars(contract).items()
+        if isinstance(model, type) and issubclass(model, BaseModel)
+        for field in model.model_fields.values()
+        if "RecommendationApproval" in str(field.annotation)
+    }
+    # The log entry is what the engine answers; the other two are requests.
+    assert holders == {
+        "DecisionLogEntry",
+        "DecisionCommitRequest",
+        "DecisionLogOpCommit",
+    }
+    assert set(STATES_AN_APPROVAL) == {"decide.commit", *(op_id for op_id, _ in STATED)}
+
+
+def _inside(op_id: str, method: Any) -> dict[str, Any]:
+    if op_id == "eg.cluster.BranchWrite":
+        return {"mutation": method}
+    envelope = {"mutation": {"operations": [ADD_NODE_STEP, {"method": method}]}}
+    field = CARRIERS[op_id]
+    return {field: [envelope] if field.endswith("s") else envelope}
+
+
+ADD_NODE = {"method": "AddNode", "params": {"node_id": "n1", "method": "a plain value"}}
+ADD_NODE_STEP = {"ordinal": 0, "method": ADD_NODE}
+EVERY = tuple(get_registry())
+NOT_CARRIED: dict[str, Any] = {
+    "an approval": {"method": "GovernedChange", "params": {"op": {"op": "approve"}}},
+    "a server": {"method": "RegisterServer", "params": {}},
+    "a stated approval": {
+        "method": "DecisionLog",
+        "params": {"op": {"op": "commit", "approval": APPROVAL}},
+    },
+    "an administrator's call": {"method": "Backup", "params": {}},
+    "a service's call": {"method": "RebalancePlan", "params": {}},
+    "another carrier": {"method": "BranchWrite", "params": {"mutation": ADD_NODE}},
+    "a method that is not served": {"method": "NoSuchMethod", "params": {}},
+    "no name": {"params": {}},
+    "text": "AddNode",
+    "nothing": None,
+}
+
+
+@pytest.mark.parametrize("op_id", sorted(CARRIERS))
+@pytest.mark.parametrize("method", NOT_CARRIED.values(), ids=NOT_CARRIED)
+def test_an_engine_method_carries_only_ordinary_calls(op_id: str, method: Any) -> None:
+    """Whoever asks: such a method is called itself."""
+    refusal = content_refusal(op_id, _inside(op_id, method), EVERY)
+    assert refusal is not None and refusal.code == "POLICY_DENIED"
+    assert refusal.details["reason"] == "direct_call_required"
+
+
+@pytest.mark.parametrize("op_id", sorted(CARRIERS))
+def test_an_engine_method_carries_an_ordinary_call(op_id: str) -> None:
+    assert content_refusal(op_id, _inside(op_id, ADD_NODE), EVERY) is None
+    assert content_refusal(op_id, {}, EVERY) is not None
+
+
+@pytest.mark.parametrize("op_id", sorted(CARRIERS))
+def test_a_refused_carrier_never_reaches_the_engine(
+    monkeypatch: pytest.MonkeyPatch, op_id: str
+) -> None:
+    inside = _inside(op_id, NOT_CARRIED["an approval"])
+    answer, asked = _asked(monkeypatch, op_id, inside, "page")
+    assert not asked
+    assert answer.details["reason"] == "direct_call_required"
+
+
+def _words() -> dict[str, set[str]]:
+    """Each model of the contract with the names that its fields use."""
+    models = {
+        name: model
+        for name, model in vars(contract).items()
+        if isinstance(model, type) and issubclass(model, BaseModel) and name != "Method"
+    }
+    return {
+        name: set(re.findall(r"\w+", str([f.annotation for f in _fields(model)])))
+        for name, model in models.items()
+    }
+
+
+def _fields(model: type[BaseModel]) -> list[Any]:
+    return list(model.model_fields.values())
+
+
+def test_every_method_that_carries_others_is_known() -> None:
+    """From the engine's contract: each parameter that can hold a whole method."""
+    words = _words()
+    holders = {name for name, used in words.items() if "MethodGovernedChange" in used}
+    while more := {name for name, used in words.items() if used & holders} - holders:
+        holders |= more
+    methods = {name[6:-6] for name in holders if re.fullmatch("Method.+Params", name)}
+    assert methods == {op_id.rpartition(".")[2] for op_id in CARRIERS}
+
+
+def _local(**facts: Any) -> AnonymousCaller:
+    whole = {
+        "principal": "anonymous",
+        "tenant": "local",
+        "effective_scopes": frozenset({"fleet:control"}),
+        "engine_claims": {},
+        "principal_kind": "anonymous",
+        "authenticated": False,
+        "delegated": False,
+        "credential_kind": "none",
+        "policy_revision": "no-auth",
+        "own_request": True,
+        "admission": "page",
+    }
+    return AnonymousCaller(**{**whole, **facts})
+
+
+#: What only the person does, each through another door.
+PERSONAL = [
+    (TOGGLE, {}),
+    ("eg.coordination.DecisionLog", {"op": {"op": "writeback"}}),
+    ("eg.ingestion.SourceConnectionControl", {"op": {"operation": "put"}}),
+]
+
+
+@pytest.mark.parametrize(("op_id", "params"), PERSONAL)
+@pytest.mark.parametrize(
+    ("facts", "nested", "allowed"),
+    [
+        ({}, False, True),
+        ({"admission": "secret"}, False, False),
+        ({"admission": "open"}, False, False),
+        ({"admission": ""}, False, False),
+        ({"own_request": False}, False, False),
+        ({}, True, False),
+    ],
+)
+def test_without_sign_in_only_the_local_page_carries_out_a_personal_act(
+    op_id: str, params: Any, facts: dict[str, Any], nested: bool, allowed: bool
+) -> None:
+    asked = with_own_client(op_id, params, _local(**facts), nested=nested)
+    refusal = attended_refusal(op_id, params, asked, RuntimeConfig())
+    assert (refusal is None) is allowed
+    if refusal is not None:
+        assert refusal.code == "POLICY_DENIED"
+        assert refusal.details["reason"] == "local_page_required"
+
+
+def test_without_sign_in_an_agent_run_never_counts_as_the_person() -> None:
+    """The run holds the admission of the page that started it, and it does not help."""
+    local = session()
+    with (
+        use_session(local),
+        RunOriginRegistry().agent_run_origin_scope(local, "web", "run"),
+    ):
+        asked = with_own_client(TOGGLE, {}, _local(), nested=False)
+        refusal = attended_refusal(TOGGLE, {}, asked, RuntimeConfig())
+        assert refusal.details["reason"] == "local_page_required"
+        assert attended_refusal("runs.list", {}, asked, RuntimeConfig()) is None
+
+
+@pytest.mark.parametrize("admission", ["page", "secret", None])
+async def test_the_request_itself_says_how_it_was_admitted(
+    monkeypatch: pytest.MonkeyPatch, admission: str | None
+) -> None:
+    from arbora.security import anonymous
+
+    def checked(scope: dict[str, Any]) -> None:
+        scope.pop("arbora.admission", None)
+        if admission:
+            scope["arbora.admission"] = admission
+
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    monkeypatch.setattr(anonymous, "validate_request", checked)
+
+    async def local(_request: Any) -> GraphSession:
+        return anonymous.session()
+
+    request: Any = SimpleNamespace(
+        # What the client side puts there does not count.
+        scope={"arbora.admission": "page"},
+        cookies={},
+        headers=SimpleNamespace(get=lambda *_: "", getlist=lambda _: []),
+    )
+    authority = AmbientHTTPAuthenticator(session_for_request=local)
+    found = await authority.authenticate(request)
+    assert isinstance(found, AnonymousCaller)
+    assert found.admission == (admission or "")

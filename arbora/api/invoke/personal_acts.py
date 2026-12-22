@@ -3,16 +3,31 @@
 An act is personal when somebody approves something with it, or changes which servers, tools,
 rights and policies arbora trusts. The engine methods are served as operations too, and some
 of them carry the real action inside. This module judges both, and it is the only place that
-does. An inner action that is not named as free counts as personal.
+does. An inner action that is not named as free counts as personal. Two things are refused
+for everybody by :func:`content_refusal`: a commit that states who approved it, because the
+approver is always the verified caller of the operation that approves; and an engine method
+that carries another one which is no ordinary call.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["FREE_INNER_ACTIONS", "PERSONAL_OPERATIONS", "inner_action", "is_personal"]
+from arbora.api.registry import Confirm, OpSpec, PrincipalRule
+from arbora.security.operation_result import OpError
+
+__all__ = [
+    "CARRIERS",
+    "FREE_INNER_ACTIONS",
+    "FREE_VALUES",
+    "PERSONAL_OPERATIONS",
+    "STATES_AN_APPROVAL",
+    "content_refusal",
+    "inner_action",
+    "is_personal",
+]
 
 #: A test goes through every served operation: one that changes trust, rights, admission or
 #: an approval is here or in the table below, or it is named there with the reason why not.
@@ -51,6 +66,7 @@ PERSONAL_OPERATIONS = frozenset(
         "fleet.skills.toggle",
         "fleet.tools.toggle",
         "ingest.drift.repair_approve",
+        "ingest.sources.connections.create",
         "policy.action_rules.remove",
         "policy.bundle.bind",
         "policy.create",
@@ -89,11 +105,9 @@ FREE_INNER_ACTIONS: Mapping[str, frozenset[str]] = MappingProxyType(
         ),
         "eg.ingestion.ClassificationClaim": _free("propose"),
         "eg.ingestion.Glossary": _free("put_scheme put_term bind propose_description"),
-        "eg.ingestion.SourceConnectionControl": _free("put"),
+        "eg.ingestion.SourceConnectionControl": _free(""),
         "eg.ingestion.SourceMappingControl": _free("propose"),
-        "eg.ingestion.Stewardship": _free(
-            "open_change_request mark_critical set_trust_flag"
-        ),
+        "eg.ingestion.Stewardship": _free("open_change_request mark_critical"),
         "eg.security.GovernedChange": _free("propose revoke get list"),
         "eg.security.RbacElevation": _free("request revoke list"),
         "eg.storage.ConnectorPack": _free(
@@ -102,6 +116,29 @@ FREE_INNER_ACTIONS: Mapping[str, frozenset[str]] = MappingProxyType(
             " catalog_request_owner_principal catalog_reconciliation_receipt"
             " conformance_evidence revoke_conformance_evidence"
         ),
+    }
+)
+#: The operations that are personal except for the named values of one parameter.
+FREE_VALUES: Mapping[str, tuple[str, frozenset[str]]] = MappingProxyType(
+    {"catalog.trust_flag.set": ("flag", _free("warning deprecation"))}
+)
+#: The operations whose body can state the approval of a person, and the field of that body.
+#: ``decide.recommendation.approve`` fills it from the verified caller; nobody else states it.
+STATES_AN_APPROVAL: Mapping[str, str] = MappingProxyType(
+    {
+        "eg.coordination.DecisionLog": "op",
+        "eg.storage.DecisionCommit": "request",
+        "decide.commit": "request",
+    }
+)
+#: The methods whose parameters hold other engine methods, and the field that leads to them.
+CARRIERS: Mapping[str, str] = MappingProxyType(
+    {
+        "eg.cluster.BranchWrite": "mutation",
+        "eg.transactions.ApplyChangeEnvelope": "envelope",
+        "eg.transactions.ApplyChangeEnvelopeDraft": "draft",
+        "eg.transactions.ApplyChangeEnvelopeDrafts": "drafts",
+        "eg.transactions.ApplyChangeEnvelopes": "envelopes",
     }
 )
 #: The fields that name an inner action, and where two of them hold one more action.
@@ -129,9 +166,81 @@ def inner_action(params: Any) -> str:
     return f"{action}.{_tag(body.get(field), (name,))}"
 
 
+def _is_personal_operation(op_id: str, params: Any) -> bool:
+    if op_id not in FREE_VALUES:
+        return op_id in PERSONAL_OPERATIONS
+    name, values = FREE_VALUES[op_id]
+    return _part(params, name) not in tuple(values)
+
+
 def is_personal(op_id: str, params: Any) -> bool:
     """Whether only a person on their own page may carry out ``op_id`` with ``params``."""
     free = FREE_INNER_ACTIONS.get(op_id)
     if free is None:
-        return op_id in PERSONAL_OPERATIONS
+        return _is_personal_operation(op_id, params)
     return inner_action(params) not in free
+
+
+def _states_an_approval(op_id: str, params: Any) -> bool:
+    """Whether a commit states who approved it, or can not be read."""
+    field = STATES_AN_APPROVAL.get(op_id)
+    if field is None:
+        return False
+    body = params.get(field) if isinstance(params, Mapping) else None
+    return not isinstance(body, Mapping) or body.get("approval") is not None
+
+
+def _part(value: Any, name: str) -> Any:
+    return value.get(name) if isinstance(value, Mapping) else None
+
+
+def _carried(op_id: str, params: Any) -> list[Any]:
+    """Each engine method that ``op_id`` would carry out; ``None`` for an unreadable place."""
+    held = _part(params, CARRIERS[op_id])
+    if op_id == "eg.cluster.BranchWrite":
+        return [held]
+    found: list[Any] = []
+    for envelope in held if isinstance(held, list | tuple) else [held]:
+        operations = _part(_part(envelope, "mutation"), "operations")
+        if not isinstance(operations, list | tuple):
+            return [None]
+        found += [_part(operation, "method") for operation in operations]
+    return found
+
+
+def _is_ordinary(op: OpSpec | None, params: Any) -> bool:
+    return (
+        op is not None
+        and op.confirm is Confirm.NONE
+        and op.principals is PrincipalRule.ANY
+        and op.id not in CARRIERS
+        and not is_personal(op.id, params)
+        and not _states_an_approval(op.id, params)
+    )
+
+
+def content_refusal(
+    op_id: str, params: Any, registry: Iterable[OpSpec]
+) -> OpError | None:
+    """Why nobody may send ``params`` to ``op_id``, or ``None``.
+
+    A method that needs a confirmation, a service or a person runs only when it is called
+    itself, never inside another one. One that no operation serves is not carried either.
+    """
+    if _states_an_approval(op_id, params):
+        details = {
+            "reason": "stated_approval",
+            "next_step": "approve with decide.recommendation.approve",
+        }
+        return OpError("POLICY_DENIED", details)
+    if op_id not in CARRIERS:
+        return None
+    served = {
+        op.id.rpartition(".")[2]: op for op in registry if op.id.startswith("eg.")
+    }
+    for inside in _carried(op_id, params):
+        method = str(_part(inside, "method") or "")
+        if not _is_ordinary(served.get(method), _part(inside, "params")):
+            details = {"reason": "direct_call_required", "method": method[:128]}
+            return OpError("POLICY_DENIED", details)
+    return None

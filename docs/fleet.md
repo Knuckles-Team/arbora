@@ -138,9 +138,17 @@ Name only a client that signs in people through a browser. A client in that list
 for every person whose token it holds, so an automation client never belongs there. An
 automated setup registers its servers in `mcp_config.json` before the start.
 
-Without sign-in (`ARBORA_AUTH_MODE=none`) these operations are not checked this way, because
-arbora knows no person there. A single person without a second factor can not approve over
-the interface while the list is empty.
+Without sign-in (`ARBORA_AUTH_MODE=none`) the person at this computer carries out these
+operations on arbora's own page. A call over MCP, from a program with the local secret or
+from inside an agent run is refused with the reason `local_page_required`. This tells the
+page from an assistant that uses arbora. It does not stop a program that runs under your
+account on this computer, because such a program can open the page as you can. With sign-in,
+a single person without a second factor can not approve over the interface while the list is
+empty.
+
+Nobody states in a decision record who approved it: arbora refuses a commit that carries an
+approval, and `decide.recommendation.approve` names the person who calls it. An engine method
+that carries other engine methods inside takes ordinary calls only.
 
 - **Login.** arbora's login is sent only to addresses that the deployment declares. The
   declaration is the `url` of an entry under `mcpServers` in `mcp_config.json`. Scheme,

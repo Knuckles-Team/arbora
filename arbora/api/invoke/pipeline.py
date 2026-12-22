@@ -44,6 +44,7 @@ from arbora.api.invoke.inner_calls import (
     gate_key,
     nested_key,
 )
+from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
     _console_ready,
@@ -672,9 +673,17 @@ def identity_gate(
 
 def _person_gate(call: _Call) -> OpError | None:
     config = call.services.config
-    return identity_gate(
-        call.op, call.caller, call.surface, config
-    ) or attended_refusal(call.op.id, call.arguments, call.caller, config)
+    return identity_gate(call.op, call.caller, call.surface, config) or _act_refusal(
+        call.op.id, call.arguments, call
+    )
+
+
+def _act_refusal(op_id: str, given: Mapping[str, Any], call: _Call) -> OpError | None:
+    """What nobody sends, then what only the person does on their own page."""
+    services = call.services
+    return content_refusal(op_id, given, services.registry) or attended_refusal(
+        op_id, given, call.caller, services.config
+    )
 
 
 def _execution_refusal(call: _Call) -> OpError | None:
