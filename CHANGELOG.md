@@ -7,6 +7,7 @@
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.
+- For arbora's own operations an approver reads the values that matter, for example which person joins which group. A change of an approval rule shows the present rule beside the new one.
 - The sign-in answer says when an installation has no administrator yet.
 - The start names each role that the process identity needs for approvals and lacks, and says when nobody can approve yet.
 

@@ -211,6 +211,16 @@ def bind_plan(
     )
 
 
+def _recorded_arguments(grant: Mapping[str, Any]) -> Any:
+    return json.loads(str(grant.get("arguments") or "{}"))
+
+
+class ExpectedContent(Protocol):
+    """The process's own record of what each approval item asks for."""
+
+    async def write(self, lease_id: str, grant: Mapping[str, Any]) -> None: ...
+
+
 class EgPlanStore:
     """Use EG's allowlisted control leases; caller supplies a service-authorized client."""
 
@@ -222,7 +232,11 @@ class EgPlanStore:
         seal_key: bytes | None = None,
         clock_ms: Callable[[], int] | None = None,
         authority: ApprovalAuthority | None = None,
+        expected: Callable[[str], ExpectedContent] | None = None,
     ) -> None:
+        #: Where the process keeps what each item asks for; an item that is not in it is
+        #: never approvable.
+        self._expected = expected
         #: Says whether an approval counts; without one no gated plan runs.
         self._authority = authority
         self._clock_ms = clock_ms or (lambda: int(time.time() * 1000))
@@ -306,14 +320,20 @@ class EgPlanStore:
     async def _file_approval(
         self, plan_ref: str, binding: PlanBinding, gate: GateResolution, now_ms: int
     ) -> None:
-        """File the inbox item of a gated plan as an engine approval lease."""
+        """File the inbox item of a gated plan as an engine approval lease.
+
+        The process records the content first, from the verified caller. Who else can
+        issue a lease can not write that record, so their item asks for nothing.
+        """
         approval_id = approval_id_for(plan_ref)
+        content = approval_grant(plan_ref, binding, gate)
+        await self._record_content(binding.tenant, approval_id, content)
         expires = now_ms + gate.expires_in_ms
         answer = await self._leases.issue(
             tenant=binding.tenant,
             lease_id=approval_id,
             kind=ACTION_APPROVAL_KIND,
-            grant=approval_grant(plan_ref, binding, gate),
+            grant=content,
             issued_at_ms=now_ms,
             expires_at_ms=expires,
             hard_expires_at_ms=expires,
@@ -321,6 +341,12 @@ class EgPlanStore:
         )
         if answer.get("outcome") != "issued":
             raise RuntimeError("EG did not issue the approval lease")
+
+    async def _record_content(
+        self, tenant: str, approval_id: str, content: Mapping[str, Any]
+    ) -> None:
+        if self._expected is not None:
+            await self._expected(tenant).write(approval_id, content)
 
     async def get_console_plan(
         self, plan_ref: str, caller: RequestCaller, registry_digest: str
@@ -352,9 +378,8 @@ class EgPlanStore:
         return {
             "plan_ref": plan_ref,
             "op": grant.get("op_id"),
-            "params": json.loads(
-                shown_plan_arguments(str(grant["op_id"]), params, None)
-            ),
+            # What the plan recorded for its approver; the sealed values stay sealed.
+            "params": _recorded_arguments(grant),
         }, None
 
     async def validate(
@@ -492,9 +517,7 @@ class EgPlanStore:
                 else ApprovalRefusal("APPROVAL_REQUIRED", "approval_absent")
             )
         plan = await self._leases.get(tenant=binding.tenant, lease_id=plan_ref)
-        ended = (
-            isinstance(plan, Mapping) and plan_state(plan, 0) is not PlanState.ISSUED
-        )
+        used_at_ms = _used_at(plan)
         return await self._authority.verify(
             await self._item(plan_ref, binding),
             tenant=binding.tenant,
@@ -502,7 +525,7 @@ class EgPlanStore:
             gate=deciding_gate(binding.op_id, gate),
             expected=approval_grant(plan_ref, binding, gate),
             now_ms=self._clock_ms(),
-            consumed_at_ms=int(plan["updated_at_ms"]) if ended else None,
+            consumed_at_ms=used_at_ms,
         )
 
     async def _item(self, plan_ref: str, binding: PlanBinding) -> Any:
@@ -546,6 +569,14 @@ class EgPlanStore:
             idempotency_key=f"own-confirmation:{plan_ref}",
         )
         return await self._item(plan_ref, binding)
+
+
+def _used_at(plan: Any) -> int:
+    """When the engine consumed ``plan``; one that was never used supports no call."""
+    state = plan_state(plan, 0) if isinstance(plan, Mapping) else PlanState.EXPIRED
+    if state in {PlanState.ISSUED, PlanState.EXPIRED}:
+        raise ApprovalRefusal("PLAN_EXPIRED", "plan_not_used")
+    return int(plan["updated_at_ms"])
 
 
 def _no_authority() -> ApprovalRefusal:

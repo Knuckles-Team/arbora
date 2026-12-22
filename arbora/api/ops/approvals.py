@@ -12,6 +12,7 @@ decision returns the recorded outcome and changes nothing.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -158,6 +159,26 @@ async def _read(context: Any, approval_id: str) -> Mapping[str, Any]:
     return lease
 
 
+#: The operations that change an approval rule; the approver reads the old one beside it.
+_RULE_CHANGES = frozenset({"approvals.rules.set", "approvals.rules.remove"})
+
+
+async def _rule_beside(
+    approvals: Approvals,
+    tenant: str,
+    item: Mapping[str, Any],
+    request: Mapping[str, Any],
+) -> dict[str, Any]:
+    """For an open change of an approval rule: the rule that it replaces."""
+    if item["op"] not in _RULE_CHANGES or item["state"] != "pending":
+        return {}
+    try:
+        changed = json.loads(request["arguments"])["action_kind"]
+        return {"rule_now": await approvals.rule_now(str(changed), tenant)}
+    except ApprovalRefusal as refusal:
+        return {"rule_now": refusal.details()}
+
+
 async def _checked(
     approvals: Approvals, tenant: str, lease: Mapping[str, Any], item: dict[str, Any]
 ) -> dict[str, Any]:
@@ -179,9 +200,11 @@ async def _checked(
             await approvals.check_open(tenant, lease)
     except ApprovalRefusal as refusal:
         return {**item, "state": "not_verifiable", **refusal.details()}
-    if item["state"] in {"approved", "pending"}:
-        return {**item, "request": dict(lease["grant"])}
-    return item
+    if item["state"] not in {"approved", "pending"}:
+        return item
+    request = dict(lease["grant"])
+    beside = await _rule_beside(approvals, tenant, item, request)
+    return {**item, "request": request, **beside}
 
 
 def caller_roles(caller: Any) -> frozenset[str]:

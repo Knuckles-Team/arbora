@@ -450,9 +450,17 @@ async def _resolve(
     return effective_op, refreshed, decision
 
 
+def _usable_key(key: Any) -> bool:
+    """A caller's key, if any, is well formed and is not one of a confirmed plan.
+
+    Only the pipeline makes a ``plan:`` key, when it dispatches such a plan.
+    """
+    return key is None or (_valid_key(key) and not key.startswith("plan:"))
+
+
 def _reference_refusal(call: _Call) -> OpError | None:
     """A malformed idempotency key, or a plan reference this call cannot use."""
-    if call.idempotency_key is not None and not _valid_key(call.idempotency_key):
+    if not _usable_key(call.idempotency_key):
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
     plan_ref = call.plan_ref
     if plan_ref is not None and (

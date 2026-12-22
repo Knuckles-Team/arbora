@@ -91,3 +91,13 @@ def test_the_session_answer_of_a_visitor_holds_exactly_one_more_field(
     usual = {"authenticated": False, "mode": "local", "roles": [], "webui_role": None}
     assert asyncio.run(ask()) == (200, {**usual, "setup_required": True})
     assert asyncio.run(ask()) == (200, usual)
+
+
+def test_a_long_outage_writes_one_line_and_not_one_for_each_visitor(
+    engine: list[Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    engine[:] = [ConnectionError("down")] * 5
+    state = SetupState(object(), "g")
+    for _ in range(5):
+        assert asyncio.run(state.answer()) == {}
+    assert [r.levelname for r in caplog.records].count("WARNING") == 1

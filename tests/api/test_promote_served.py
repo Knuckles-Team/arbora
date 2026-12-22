@@ -123,6 +123,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Any:
             seal_key=b"x" * 32,
             clock_ms=clock,
             authority=check.authority,
+            expected=lambda _tenant: check.expected,
         )
         return type(services)(**fields), runtime
 

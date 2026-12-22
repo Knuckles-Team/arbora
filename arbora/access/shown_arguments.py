@@ -10,6 +10,7 @@ When no declaration can be read, every value is masked.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
@@ -19,6 +20,8 @@ from scion_sdk.mcp.secret_arguments import (
     secret_values,
 )
 from scion_sdk.privacy import sanitize_tool_response
+
+from arbora.access.shown_names import SHOWN_NAMES
 
 __all__ = [
     "declared_secret_arguments",
@@ -105,17 +108,31 @@ def _call_values(
     return plain | {f"arguments.{name}": value for name, value in values}
 
 
+def _own_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """What an approver may read of one of arbora's own operations."""
+    names = SHOWN_NAMES.get(op_id, frozenset())
+    given = {name: params[name] for name in names if name in params}
+    return dict(_leaves(shown_arguments(given))) if given else {}
+
+
+def _root(path: str) -> str:
+    """The argument a shown path belongs to."""
+    return re.split(r"[.\[]", path, maxsplit=1)[0]
+
+
 def shown_plan_arguments(
     op_id: str, params: Mapping[str, Any], secret_paths: Collection[str] | None
 ) -> str:
     """The arguments of one plan as text: each name, and the value where it may be shown.
 
     A connector call shows its server and tool, and its other values when the tool's
-    declaration was read. Everything else shows names only.
+    declaration was read. An operation of arbora shows the values of the closed list
+    ``SHOWN_NAMES``; of everything else the approver reads the name and that it is hidden.
     """
-    plain = _call_values(params, secret_paths) if op_id == _FLEET_CALL else {}
+    called = op_id == _FLEET_CALL
+    plain = _call_values(params, secret_paths) if called else _own_values(op_id, params)
     rows = [(name, _bounded(value)) for name, value in plain.items()]
-    shown = {name.split(".", 1)[0] for name in plain}
+    shown = {_root(name) for name in plain}
     hidden = {k: v for k, v in params.items() if k not in shown}
     rows += [(name, NOT_SHOWN) for name, _ in (_leaves(hidden) if hidden else ())]
     # By name: the text is part of the plan, and the order of the arguments is not.

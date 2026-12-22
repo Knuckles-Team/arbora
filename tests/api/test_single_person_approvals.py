@@ -287,6 +287,7 @@ class Door:
             lease_kind="arbora.plan",
             clock_ms=lambda: NOW,
             authority=self.check.authority,
+            expected=lambda _tenant: self.check.expected,
         )
 
     async def propose(self) -> Door:

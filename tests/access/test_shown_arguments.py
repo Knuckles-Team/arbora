@@ -16,8 +16,19 @@ from arbora.access.action_policy import (
     ActionRequest,
     action_decision_record,
 )
-from arbora.access.shown_arguments import declared_secret_arguments, shown_arguments
-from arbora.api.invoke.plan import EgPlanStore, PlanBinding, bind_plan
+from arbora.access.shown_arguments import (
+    declared_secret_arguments,
+    shown_arguments,
+    shown_plan_arguments,
+)
+from arbora.access.shown_names import SHOWN_NAMES
+from arbora.api.invoke.plan import (
+    MONEY_OPERATIONS,
+    EgPlanStore,
+    PlanBinding,
+    bind_plan,
+)
+from arbora.api.ops.registry_factory import get_registry
 from arbora.fleet.catalog_items import items_from_child_probe
 from arbora.fleet.catalog_sources import _merge_probed_item
 from tests._eg_fakes import HeldActions
@@ -200,3 +211,87 @@ async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
     shown, refusal = await store.get_console_plan(plan_ref, CALLER, "g")  # type: ignore[arg-type]
     assert refusal is None and shown is not None
     assert shown["params"] == {"password": "[NOT_SHOWN]"}
+
+
+def _shown(op_id: str, **params: Any) -> dict[str, Any]:
+    return json.loads(shown_plan_arguments(op_id, params, None))
+
+
+def test_an_approver_reads_who_and_what_an_operation_of_arbora_changes() -> None:
+    change = {"group_id": "action-approvers", "add": ["usr:ann"], "remove": []}
+    assert _shown("identity.groups.set_members", **change) == {
+        "group_id": "action-approvers",
+        "add[0]": "usr:ann",
+        "remove": [],
+    }
+    order = {"order_id": "o1", "action": "cancel", "quantity": 3}
+    assert _shown("orders.change", **order) == order
+
+
+def test_a_value_outside_the_closed_list_is_named_as_hidden() -> None:
+    hidden = "[NOT_SHOWN]"
+    assert _shown("ops.config.set", key="LOG_LEVEL", value=SECRET) == {
+        "key": "LOG_LEVEL",
+        "value": hidden,
+    }
+    server = {"name": "files", "config": {"env": {"PLAIN": SECRET}}}
+    assert _shown("fleet.servers.register", **server) == {
+        "name": "files",
+        "config.env.PLAIN": hidden,
+    }
+    # An operation that nobody decided about shows names only.
+    assert _shown("unknown.op", name="x") == {"name": hidden}
+
+
+#: What each listed operation keeps from the approver, decided one by one.
+HIDDEN = {
+    "apps.admit": "source_dialect tables credentials_scope mapping_approved "
+    "conformance_checked rollback_proven connector_overlap",
+    "access.ownership.apply": "plan",
+    "deploy.placement.apply": "step_arguments choices_digest config_digest artifact_digest",
+    "deploy.promotions.apply": "step_arguments",
+    "fleet.servers.register": "config",
+    "fleet.servers.update": "config",
+    "identity.providers.upsert": "config_json secret_ref",
+    "identity.users.create": "email",
+    "maintenance.paper_shortfall.run": "admission_verdict_ref",
+    "market.order.confirm": "required_gate_manifest_digest manifest_gate_ids gate_receipts",
+    "ops.config.set": "value",
+    "ops.process.terminate": "evidence",
+    "policy.retire": "constitution",
+    "policy.review.approve": "candidate_set_digest invariant_generation expected_policy_revision",
+    "secrets.sync": "values",
+    "source.commit": "run_trace_id trailers admission_record_digest",
+    "source.edit_symbol": "ops run_trace_id admission_record_digest",
+    "wallet.operate": "confirmation proof",
+}
+#: Operations that need a person and show names only; the engine's generic methods too.
+NAMES_ONLY = {"browser.revoke_lease", "federation.sources.register"}
+
+
+def _fields(op: Any) -> frozenset[str]:
+    return frozenset(getattr(op.params, "model_fields", None) or ())
+
+
+def _needs_a_person(op: Any) -> bool:
+    return op.effect.value in {"destructive", "admin"} or op.id in MONEY_OPERATIONS
+
+
+def _kept_back(ops: dict[str, Any]) -> dict[str, str]:
+    """Each listed operation with the arguments its approver does not read."""
+    kept = {i: _fields(ops[i]) - shown for i, shown in SHOWN_NAMES.items()}
+    return {op_id: " ".join(sorted(names)) for op_id, names in kept.items() if names}
+
+
+def test_every_argument_a_person_approves_is_shown_or_hidden_on_purpose() -> None:
+    ops = {op.id: op for op in get_registry()}
+    unknown = [i for i, shown in SHOWN_NAMES.items() if not shown <= _fields(ops[i])]
+    assert unknown == []
+    decided = {i: " ".join(sorted(names.split())) for i, names in HIDDEN.items()}
+    assert _kept_back(ops) == decided
+
+
+def test_an_operation_that_needs_a_person_is_on_the_list() -> None:
+    needed = {op.id for op in get_registry() if _needs_a_person(op)}
+    unlisted = needed - SHOWN_NAMES.keys()
+    assert {one for one in unlisted if not one.startswith("eg.")} == NAMES_ONLY

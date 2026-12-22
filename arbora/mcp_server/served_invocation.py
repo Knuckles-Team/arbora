@@ -1052,6 +1052,8 @@ def compose_served_invocation(
             gate_send, feature_schema=tenant_pin, principal=confirm_principal
         )
     )
+    from arbora.api.ops.approval_ports import ExpectedGrants
+
     leases = _LeaseClient(PoolLeases(service_client))
     authority = _approval_authority(
         config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
@@ -1065,6 +1067,7 @@ def compose_served_invocation(
             lease_kind=PLAN_LEASE_KIND,
             seal_key=plan_seal_key,
             authority=authority,
+            expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
         ),
         policy_gate=PolicyGate(policy_mode),
         audit_client_factory=audit_client,

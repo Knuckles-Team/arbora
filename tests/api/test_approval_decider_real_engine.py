@@ -108,6 +108,7 @@ async def _host(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
             SimpleNamespace(control_leases=leases),
             lease_kind="arbora.plan",
             authority=authority,
+            expected=lambda tenant: ExpectedGrants.of(runtime, TENANT_GRAPH, tenant),
         ),
         items=Approvals(
             authority,

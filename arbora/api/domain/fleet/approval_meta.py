@@ -66,6 +66,6 @@ async def checked_approval_ref(
     if lease is None and not await _plan_needs_approval(leases, tenant, plan_ref):
         return ""
     _done, request = await approvals().approved(tenant, approval_id)
-    if request.grant["op_id"] != op_id:
+    if request.grant.get("op_id") != op_id:
         raise ApprovalRefusal("PLAN_MISMATCH", "approval_content_changed")
     return approval_id

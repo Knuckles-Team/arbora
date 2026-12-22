@@ -115,6 +115,13 @@ def _binding_of(stored: Mapping[str, Any]) -> PlanBinding | None:
     return PlanBinding(**{name: str(stored[name]) for name in names})
 
 
+def _unchanged(content: dict[str, Any], recorded: Mapping[str, Any]) -> dict[str, Any]:
+    """``content``, when the process recorded exactly it; a changed gate shows here."""
+    if content != dict(recorded):
+        raise ApprovalRefusal("PLAN_MISMATCH", "approval_content_changed")
+    return content
+
+
 def _ended_at(plan: Mapping[str, Any]) -> int | None:
     """When the engine consumed ``plan``; ``None`` while it is open or was revoked."""
     if plan.get("status") in {"active", "revoked"}:
@@ -143,25 +150,27 @@ class Approvals:
         self._clock_ms = clock_ms
 
     async def request_of(self, tenant: str, lease: Mapping[str, Any]) -> Request | None:
-        """What ``lease`` has to ask for; ``None`` when nothing states it."""
+        """What ``lease`` has to ask for; ``None`` when the process never recorded it."""
         lease_id = str(lease.get("lease_id") or "")
         recorded = await self._expected(tenant).read(lease_id)
-        if recorded is not None:
-            return Request(
-                str(recorded.get("proposer") or ""),
-                Gate(
-                    frozenset(recorded.get("approver_roles") or ()),
-                    two_person=recorded.get("gate_two_person") is True,
-                ),
-                recorded,
-            )
-        grant = lease.get("grant")
-        plan_ref = grant.get("plan_ref") if isinstance(grant, Mapping) else None
-        if not isinstance(plan_ref, str) or approval_id_for(plan_ref) != lease_id:
+        if recorded is None:
             return None
-        return await self._request_of_plan(tenant, plan_ref)
+        plan_ref = recorded.get("plan_ref")
+        if isinstance(plan_ref, str):
+            return await self._request_of_plan(tenant, plan_ref, recorded)
+        return Request(
+            str(recorded.get("proposer") or ""),
+            Gate(
+                frozenset(recorded.get("approver_roles") or ()),
+                two_person=recorded.get("gate_two_person") is True,
+            ),
+            recorded,
+        )
 
-    async def _request_of_plan(self, tenant: str, plan_ref: str) -> Request | None:
+    async def _request_of_plan(
+        self, tenant: str, plan_ref: str, recorded: Mapping[str, Any]
+    ) -> Request | None:
+        """The request of a plan under the gate of now, as the process recorded it."""
         plan = await self._leases.get(tenant=tenant, lease_id=plan_ref)
         if not isinstance(plan, Mapping) or plan.get("kind") != self._plan_lease_kind:
             return None
@@ -174,12 +183,25 @@ class Approvals:
         )
         if gate.source != "engine":
             return None
+        content = _unchanged(approval_grant(plan_ref, binding, gate), recorded)
         return Request(
-            binding.principal,
+            str(recorded["proposer"]),
             deciding_gate(binding.op_id, gate),
-            approval_grant(plan_ref, binding, gate),
+            content,
             _ended_at(plan),
         )
+
+    async def rule_now(self, op_id: str, tenant: str) -> dict[str, Any]:
+        """The approval rule of ``op_id`` as it stands, for a person who changes it."""
+        gate = await self._gate_now(op_id, "", tenant)
+        if gate.source != "engine":
+            return {"rule": "none"}
+        return {
+            "required_role": sorted(gate.approver_roles),
+            "quorum": 2 if gate.two_person else 1,
+            "gate_class": gate.gate_class,
+            "expiry_ms": gate.expires_in_ms,
+        }
 
     async def _gate_now(self, op_id: str, subject: str, tenant: str) -> GateResolution:
         try:

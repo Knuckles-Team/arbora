@@ -125,7 +125,7 @@ async def _approved_item(context: Any, params: Mapping[str, Any]) -> None:
     if done.subject != str(caller.principal):
         # The receipt names the approver, so only that person takes it.
         raise _refuse("APPROVAL_REQUIRED", reason="not_the_approver")
-    if (request.grant["op_id"], request.grant["request_digest"]) != (
+    if (request.grant.get("op_id"), request.grant.get("request_digest")) != (
         params["operation"],
         params["proposal_digest"],
     ):
