@@ -12,3 +12,5 @@ Run the focused proofs from a clean checkout after `uv sync --extra test`.
 Scenario for the served surface: install the built wheel in a new environment, run `arbora-release-canary --json`, then `setup-config environments validate dev`. The tests above cover each step in process.
 
 Sandbox path (planned): `uv run arbora-sandbox up`, then `uv run arbora-sandbox drive outage`, then `uv run arbora-sandbox down`. The served proofs are `uv run pytest tests/deployment/test_sandbox_driver.py tests/deployment/test_sandbox_teardown.py`.
+
+Fleet, host and expansion runs (planned): `uv run pytest tests/api/test_fleet_rollout_served.py tests/api/test_host_add_served.py tests/api/test_host_rebuild_served.py tests/api/test_expansion_served.py`.

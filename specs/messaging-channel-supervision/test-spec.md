@@ -64,3 +64,13 @@ Implementation acceptance covers uv run pytest tests/messaging and authenticated
 | `ARBORA-MESSAGING-R800.1003` | `tests/messaging/test_lease.py::test_legal_edge` (planned, one id per edge) ; `tests/messaging/test_lease.py::test_every_illegal_pair_is_refused` (planned) ; `tests/messaging/test_lease.py::test_the_table_is_exactly_the_designed_edges` ; `tests/messaging/test_lease.py::test_initial_state_terminals_and_reachability` ; `tests/messaging/test_lease.py::test_the_wire_values_are_unchanged` |
 | `ARBORA-MESSAGING-R800.1004` | `tests/messaging/test_lease.py::test_one_heartbeat_error_keeps_polling_and_a_lost_lease_reacquires` (planned) ; `tests/messaging/test_lease.py::test_only_transition_writes_lease_state` (planned) |
 | `ARBORA-MESSAGING-R800.1005` | `tests/ontology/test_intake_lease_description.py::test_classes_roll_up_to_the_core_classes` (planned) |
+
+## Row test entries
+
+- `ARBORA-MESSAGING-R010`: planned L4 `tests/integration/test_channel_message.py::test_one_approved_message_reaches_the_chosen_channel`.
+
+## Failure modes
+
+| Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
+|---|---|---|---|---|---|---|---|---|
+| `ARBORA-MESSAGING-R010` | ARBORA-MESSAGING-R010 (a text that is empty or too long is refused) | ARBORA-MESSAGING-R010 (a channel that does not answer gives an unknown result) | ARBORA-MESSAGING-R010 (two sends with one key are one message) | ARBORA-MESSAGING-R010 (an unknown result is not sent again by itself) | ARBORA-MESSAGING-R010 (the same key sends nothing twice) | ARBORA-MESSAGING-R010 (the number of messages in a time is limited) | ARBORA-MESSAGING-R010 (a caller sees only the own last channel) | ARBORA-MESSAGING-R010 (without the setting only the default channel is configured) |

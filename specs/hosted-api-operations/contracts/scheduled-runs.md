@@ -1,0 +1,31 @@
+# Schedules that run agents and source syncs
+
+Seam between `ARBORA` and the engine. The engine owns the schedule, its timer, the delegation and the task queue. Arbora owns the run. This file holds no second definition of the engine behaviour.
+
+Provider: medulla MEDULLA-DURABLE-KERNEL-R887.1
+Provider: medulla MEDULLA-DURABLE-KERNEL-R914
+Provider: medulla MEDULLA-IDENTITY-R744.1
+Provider: medulla MEDULLA-PLACEMENT-R002.601
+Provider: medulla MEDULLA-PLACEMENT-R751.763
+Consumer: arbora ARBORA-OPS-R020.6.9
+Consumer: arbora ARBORA-OPS-R022.2.16
+Consumer: arbora ARBORA-OPS-R022.2.17
+Consumer: arbora ARBORA-OPS-R022.2.18
+
+## Wire shape
+
+- A claimed `agent_run` task holds the agent, the task text and the delegation. A claimed `source_sync` task holds the source, the mode, the graph and the person.
+- The answers of the schedule reads hold the end and the state of the delegation: `active`, `expiring` or `invalid`.
+
+## Refusal codes
+
+- `DELEGATION_INVALID`: the delegation ended, was withdrawn or does not belong to the run.
+- `SCHEDULE_NOT_FOUND`: the caller owns no schedule of that name.
+
+## Authoritative types
+
+The schedule record, the delegation record and the task of the engine contract.
+
+## Test vectors
+
+- `tests/api/test_scheduled_agent_run_served.py` (planned) and `tests/ingest/test_scheduled_source_sync_served.py` (planned).

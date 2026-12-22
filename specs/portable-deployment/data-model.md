@@ -40,3 +40,39 @@ An endpoint entry is one item of a host `services` list in the host inventory (`
 | `endpoint` | URL, optional | Required while `serving`; absent once `retired` |
 
 The ontology class is `arbora:ServiceEndpointMachine` in `arbora/ontology/state_machines.ttl` (`ARBORA-DEPLOY-R604.2`). A model profile refers to a role as `inventory://<kind>/<role>` (`ARBORA-DEPLOY-R604.5`).
+
+## Rollout, host and expansion runs
+
+A rollout, a host and a rebuild are a `ProvisionRun` (`ARBORA-DEPLOY-R605.3`) with the `kind` value `fleet`, `host` or `rebuild`. They add no machine. The run holds step ids, digests and receipts, and no credential, address or setting value.
+
+| Type | Fields | Rule |
+|---|---|---|
+| `FleetRolloutPlan` | `selection`, `manifest_digest`, `entries[]`, `waves[]` | an entry is `create`, `update`, `unchanged` or `blocked` with a reason |
+| `HostStep` | `id`, `kind`, `part`, `inverse`, `restart_needed` | the inverse is stored before the step runs |
+| `DataSetReport` | `service`, `backup_digest`, `backup_age_s`, `outcome` | the outcome is `restored`, `empty_confirmed` or `no_backup` |
+| `ExpansionRun` | `id`, `state`, `brief_digest`, `repository`, `version`, `image_digest`, `rollout_run` | written only by the machine below |
+
+## State machine: expansion-run
+
+`ARBORA-DEPLOY-R611.1` owns this machine in `arbora/api/domain/deployment/expansion.py` (new).
+
+| From | Event | To |
+|---|---|---|
+| requested | overlap_found | covered |
+| requested | brief_ready | awaiting_brief |
+| awaiting_brief | brief_confirmed | building |
+| awaiting_brief | cancel | cancelled |
+| building | gates_passed | awaiting_release |
+| building | gates_failed | awaiting_brief |
+| building | cancel | cancelled |
+| awaiting_release | release_seen | deploying |
+| awaiting_release | cancel | cancelled |
+| awaiting_release | expire | cancelled |
+| awaiting_brief | expire | cancelled |
+| deploying | onboarded | serving |
+| deploying | rolled_back | failed |
+
+Initial: requested.
+Terminal: covered, serving, failed, cancelled.
+Refusal: `EXPANSION_TRANSITION_ILLEGAL`; the event is not declared for the state, and the state does not change.
+Illegal pairs: every pair that the table does not hold, for example requested with release_seen, building with onboarded, awaiting_release with gates_passed, deploying with cancel, and any event in covered, serving, failed or cancelled.

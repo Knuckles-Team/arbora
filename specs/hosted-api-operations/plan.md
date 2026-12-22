@@ -1168,7 +1168,7 @@ Pre-untangled design for these rows, one line per answer.
 - Cohesion. Operations that change together share a module: documents, settings and models, ontology objects, chats, workspace files, Atlas, agent library and prompts, fleet administration, ecosystem widgets.
 - Dependency direction. Handlers call ports declared in `arbora/api/ops/ports.py` (`ARBORA-HOST-R038.1`); they import no subsystem.
 - Interface depth. Each operation is one id with a closed request and result shape. A handler under 60 lines delegates to an engine binding, UQL or a connector call.
-- Special cases. None. A route family takes a mapped operation or a new one; no route keeps a host-local answer except the allowed browser-local set (`info`, `agent-icon`, `download`, `editor-context`, `sessions`, `mcp tools and apps`).
+- Special cases. None. A route family takes a mapped operation or a new one. No route keeps a host-local answer except the allowed browser-local set (`info`, `agent-icon`, `download`, `sessions`, `mcp tools and apps`).
 - State. Connection, mapping, change, goal and workflow states belong to the machines of their owners. No handler holds a status flag.
 - Environment. The workspace root and the specification repository are settings of the features that read them.
 
@@ -1216,6 +1216,19 @@ Format of the description (golden file `tests/fixtures/inventory/golden/describe
 | Architecture | x86_64 |
 | Memory | 64.0 GiB |
 
+### Workspace served operations and channels (ARBORA-OPS-R946)
+
+Pre-untangled design for the rollup `ARBORA-OPS-R946`.
+
+- Owner. Arbora owns the door: names, scopes, admission, relay and refusals. The workspace host owns files, processes and trust. The engine owns changesets.
+- Cohesion. One module `arbora/api/ops/workspace.py` holds every `workspace.*` entry. One route module holds the channel endpoint and one holds the preview proxy.
+- Dependency direction. Handlers call the fleet call path and the engine ports. They import no host code and no process code.
+- Interface depth. Each operation is one id with a closed request and result. A handler under 60 lines validates, resolves the workspace in the caller's tenant and delegates.
+- Special cases. None. Anonymous mode and a foreign workspace use the existing admission and the existing elevation operations.
+- State. Arbora stores one context snapshot per principal (60 s). The host holds the workspace lifecycle and trust machines.
+- Environment. The preview origin and the channel caps are settings of the rows that read them.
+- The editor-context route family is served by `workspace.context.set` and `workspace.context.get` (`ARBORA-OPS-R946.5`). It is no longer a browser-local answer.
+
 ## Processors
 
 | Socket | Model | Cores | Threads |
@@ -1249,6 +1262,10 @@ Each row names its test. The repository pre-commit and pre-push hooks and the pu
 Each row names its entry point and caller chain in its own text. The development rows enter at the MCP intent tools, pass `invoke`, and reach `arbora/api/ops/development.py`. That module calls the engine and holds no decision.
 
 The delivery rows add two entry points. Code-host webhooks enter at `POST /api/v1/development/scm-events/{connector}` and reach `arbora/development/scm_intake.py::handle_scm_event`. Pending assignments reach `arbora/development/assignments.py::start_assignment`. Both call the engine and hold no decision. Arming calls a connector tool only after the engine verdict and an owner receipt on the head commit.
+
+### Comparison re-runs, the weekly report and release sign-off (R022.2.14, R022.2.15, R853.8)
+
+Both schedule targets are loop bodies of the one worker, so they share its lease, admission and retry. The engine decides what changed, what evolved and what is missing. Arbora starts the run, delivers the message and carries the approval. The release questions join the question list of `spec.query`, and no new read operation exists.
 
 ## Cross-repo seams
 
@@ -1295,7 +1312,7 @@ Machine contracts. Plan lease (`R901`): states `Issued`, `Consumed`, `Executing`
 
 ### Knowledge factory operations
 
-The operations `knowledge.flag.*` (R950), `knowledge.curation.*` (R951), `skills.friction.*` (R952), `skills.telemetry.ingest` (R953), the discovery reads (R954), `skills.eval.*` (R955), `skills.ablation.run` and `skills.canary.decide` (R956) and `skills.tier.promote` with the persona reads (R957) are thin wrappers over the engine methods that `MEDULLA-DECISION-ENGINE-R708` to `R715` own. Arbora checks the grant, binds the tenant and the principal, and forwards. It holds no flag state, no ranking, no tier list and no cadence. `CuratorScheduler` (R958) only ticks, asks the engine whether a cycle is due, claims the lease and starts the curator agent.
+The operations `knowledge.flag.*` (R950), `knowledge.curation.*` (R951), `skills.friction.*` (R952), `skills.telemetry.ingest` (R953), the discovery reads (R954), `skills.eval.*` (R955), `skills.ablation.run` and `skills.canary.decide` (R956), `skills.canary.start` (R956.1) and `skills.tier.promote` with the persona reads (R957) are thin wrappers over the engine methods that `MEDULLA-DECISION-ENGINE-R708` to `R715` own. Arbora checks the grant, binds the tenant and the principal, and forwards. It holds no flag state, no ranking, no tier list and no cadence. `CuratorScheduler` (R958) only ticks, asks the engine whether a cycle is due, claims the lease and starts the curator agent.
 ### Graph store media types, bundle operations and guided Discover (R857.3 to R857.5, R923, R924)
 
 Call paths.
@@ -1317,7 +1334,11 @@ Decisions. Arbora forwards RDF bodies as text with their media type, because a p
 - `ARBORA-OPS-R916` and `ARBORA-OPS-R916.1` read the statement of `MEDULLA-ORCH-VOCAB-R818`. Contract: `contracts/tool-call-page.md`.
 - `ARBORA-OPS-R959.13` writes the observations of `MEDULLA-MACHINE-R010`. Contract: `contracts/machine-observations.md`.
 - `ARBORA-OPS-R915.1` and `ARBORA-OPS-R915.2` read and write the city state of `MEDULLA-WORLD-VIEW-R004`. Contract: `contracts/city-state.md`.
-- `ARBORA-OPS-R962` records a review receipt through the revision review write of `MEDULLA-DECISION-ENGINE-R805.15`. Contract: `contracts/evolution-proposal-decide.md`.
+- `ARBORA-OPS-R956.1` starts and ends a skill split through `MEDULLA-DECISION-ENGINE-R712.2` and `MEDULLA-DECISION-ENGINE-R712.3`. Contract: `contracts/skill-canary-start.md`.
+- `ARBORA-OPS-R962` records a review receipt through the revision review write of `MEDULLA-DECISION-ENGINE-R805.15`, and decides an ontology proposal through `MEDULLA-INGEST-WORKER-R002.18`. Contract: `contracts/evolution-proposal-decide.md`.
 - The engine methods and the SDK codec are served and proved by `ARBORA-OPS-R988.1` to `R988.4` and `R988.6`. Contract: `contracts/document-intelligence-ops.md`.
 - `ARBORA-OPS-R989` to `ARBORA-OPS-R989.3` provide the typed task operations that the phone client calls; scion-sdk generates the client types from the published schemas. Contract: `contracts/agent-task-types.md`.
 - `ARBORA-OPS-R990` to `ARBORA-OPS-R990.3` provide the activity feed and push registration that the phone client reads. Contract: `contracts/activity-feed-and-push.md`.
+- `ARBORA-OPS-R022.2.14`, `ARBORA-OPS-R022.2.15` and `ARBORA-OPS-R853.8` consume `MEDULLA-DECISION-ENGINE-R707.7.2`, `MEDULLA-DECISION-ENGINE-R817.12` and `MEDULLA-SDLC-R018.13`. Contract: `contracts/comparison-evolution-and-release-answers.md`.
+- `ARBORA-OPS-R890.7` commits the verdict of `MEDULLA-DECISION-ENGINE-R121.101.3` as the record of `MEDULLA-DECISION-ENGINE-R121.101.5`. Contract: `contracts/completion-verdict-commit.md`.
+- `ARBORA-OPS-R020.6.9`, `ARBORA-OPS-R022.2.16`, `ARBORA-OPS-R022.2.17` and `ARBORA-OPS-R022.2.18` run what the schedules of the engine queue. They consume `MEDULLA-DURABLE-KERNEL-R887.1`, `MEDULLA-DURABLE-KERNEL-R914`, `MEDULLA-IDENTITY-R744.1`, `MEDULLA-PLACEMENT-R002.601` and `MEDULLA-PLACEMENT-R751.763`. Contract: `contracts/scheduled-runs.md`.

@@ -37,7 +37,7 @@ the registry `invoke` path.
 - **Constraints**: no engine schema change; fail closed on malformed data; never
   rewrite an operator entry; no new scope beyond `agent:library-read`; sentence
   length per the organization wording standard.
-- **Scale/Scope**: 17 agents (5 tier-1, 12 tier-2) and 20 templates per tenant;
+- **Scale/Scope**: 21 agents (5 tier-1, 16 tier-2) and 20 templates per tenant;
   registration is once per tenant per agent.
 
 ## Constitution Check
@@ -70,7 +70,7 @@ arbora/builtin_agents/                         (new)
   catalog.py                                  (new)
 arbora/api/domain/agent_host/builtin_agent.py (new)
 arbora/api/ops/builtin_agents.py              (new)
-arbora/prompts/builtin-<agent_id>.json         (new, 17 files)
+arbora/prompts/builtin-<agent_id>.json         (new, 21 files)
 arbora/api/ops/registry_factory.py             (edit: one import)
 arbora/mcp_server/server.py                    (edit: one binding)
 arbora/api/domain/agent_host/default_agent.py (edit: additive branch)
@@ -172,4 +172,4 @@ Discovery: MCP `find` lists the operation → registry `invoke` →
 
 ## Cross-repo seams
 
-none
+- The optimisation job that trains a built-in agent (`MEDULLA-DECISION-ENGINE-R810`): [contracts/builtin-training-optimisation.md](contracts/builtin-training-optimisation.md).
