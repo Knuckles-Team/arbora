@@ -1243,7 +1243,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R945.6` | ARBORA-OPS-R945.6 | n/a: covered by the dependency rows | ARBORA-OPS-R945.6 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R945.6 | n/a: bounded by the limits of the row | ARBORA-OPS-R945.6 | n/a: no stored format of arbora changes |
 | `ARBORA-OPS-R998.1` | ARBORA-OPS-R998.1 | n/a: covered by the dependency rows | ARBORA-OPS-R998.1 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R998.1 | n/a: bounded by the limits of the row | ARBORA-OPS-R998.1 | n/a: no stored format of arbora changes |
 | `ARBORA-OPS-R998.2` | ARBORA-OPS-R998.2 | n/a: covered by the dependency rows | ARBORA-OPS-R998.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-OPS-R998.2 | n/a: bounded by the limits of the row | ARBORA-OPS-R998.2 | n/a: no stored format of arbora changes |
-| `ARBORA-OPS-R999` | ARBORA-OPS-R999 (an empty or overlong goal is refused before the agent run) | ARBORA-OPS-R999 (no model or no `TaskPlan` refuses UNAVAILABLE) | n/a: calls share no state | ARBORA-OPS-R999 (an invalid plan is refused whole, never repaired) | ARBORA-OPS-R999 (the idempotency key replays the first proposal) | ARBORA-OPS-R999 (`max_tasks` bounds the plan) | ARBORA-OPS-R999 (a caller without the scope is refused and the agent run has no fleet tool) | n/a: no stored format of arbora changes |
+| `ARBORA-OPS-R947` | ARBORA-OPS-R947 (an empty or overlong goal is refused before the agent run) | ARBORA-OPS-R947 (no model or no `TaskPlan` refuses UNAVAILABLE) | n/a: calls share no state | ARBORA-OPS-R947 (an invalid plan is refused whole, never repaired) | ARBORA-OPS-R947 (the idempotency key replays the first proposal) | ARBORA-OPS-R947 (`max_tasks` bounds the plan) | ARBORA-OPS-R947 (a caller without the scope is refused and the agent run has no fleet tool) | n/a: no stored format of arbora changes |
 
 
 ## Row test entries
@@ -1410,7 +1410,7 @@ Each entry names the test that proves the row Outcome.
   - Fixture: `explain_engine_double` with one retained answer of two rows and a `virtual_row` source.
   - Asserts: row 0 returns rules with the allowed prefixes and a source of kind `virtual_row`; the body equals the engine body.
   - Negative: an expired or foreign reference refuses ANSWER_REF_EXPIRED; a changed graph refuses ANSWER_REF_STALE; row 2 of a 2-row answer refuses INVALID_ARGUMENT.
-- `ARBORA-OPS-R999`: `tests/api/test_plan_propose.py::test_a_goal_returns_a_plan_the_engine_accepts_and_starts_nothing` and `tests/api/test_plan_propose.py::test_the_proposed_plan_runs_unchanged_through_plan_run` (new: `tests/api/test_plan_propose.py`) (L2, planned) prove the Outcome.
+- `ARBORA-OPS-R947`: `tests/api/test_plan_propose.py::test_a_goal_returns_a_plan_the_engine_accepts_and_starts_nothing` and `tests/api/test_plan_propose.py::test_the_proposed_plan_runs_unchanged_through_plan_run` (new: `tests/api/test_plan_propose.py`) (L2, planned) prove the Outcome.
   - Tests: `tests/api/test_plan_propose.py::test_a_goal_returns_a_plan_the_engine_accepts_and_starts_nothing`, `tests/api/test_plan_propose.py::test_the_proposed_plan_runs_unchanged_through_plan_run`
   - Fixture: `plan_agent_double` returning a plan of two dependent tasks and `task_plan_engine_double` of the plan-run tests.
   - Asserts: the answer's plan equals the agent's plan and validates as `PlanRunParams.plan`; no task has started; `agents.plan_run` accepts it unchanged.
