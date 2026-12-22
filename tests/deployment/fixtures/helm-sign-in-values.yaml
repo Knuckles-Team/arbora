@@ -2,7 +2,10 @@
 engine:
   dataKey:
     secretName: arbora-data-key
+# Needed by the shared engine, which runs several arbora replicas.
 arbora:
+  planSeal:
+    secretName: arbora-plan-seal
   config:
     AUTH_JWT_ISSUER: https://idp.example.invalid/realms/arbora
     AUTH_JWT_JWKS_URI: https://idp.example.invalid/realms/arbora/keys

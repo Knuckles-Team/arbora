@@ -72,8 +72,21 @@ spec:
             - secretRef:
                 name: {{ .Values.runtimeSecret.name }}
                 optional: {{ .Values.runtimeSecret.optional }}
-          {{- if and $unified (not $sidecar) .Values.engine.dataKey.secretName }}
-          {{- include "arbora.dataKeyEnv" . | nindent 10 }}
+          {{- $dataKey := and $unified (not $sidecar) .Values.engine.dataKey.secretName }}
+          {{- if or $dataKey .Values.arbora.planSeal.secretName }}
+          env:
+            {{- if $dataKey }}
+            {{- include "arbora.dataKeyVar" . | nindent 12 }}
+            {{- end }}
+            {{- with .Values.arbora.planSeal }}
+            {{- if .secretName }}
+            - name: ARBORA_PLAN_SEAL_KEY_HEX
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secretName }}
+                  key: {{ .secretKey }}
+            {{- end }}
+            {{- end }}
           {{- end }}
           ports:
             - name: http

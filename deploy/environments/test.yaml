@@ -93,6 +93,7 @@ secrets:
       keys:
         - OIDC_CLIENT_SECRET
         - ENGINE_HMAC_KEY
+        - ARBORA_PLAN_SEAL_KEY_HEX
     - name: langfuse-otel
       ref: vault://apps/arbora-test/langfuse-otel
       keys:

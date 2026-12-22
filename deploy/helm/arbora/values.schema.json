@@ -533,6 +533,15 @@
         "persistence"
       ],
       "properties": {
+        "planSeal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["secretName", "secretKey"],
+          "properties": {
+            "secretName": {"type": "string"},
+            "secretKey": {"type": "string", "minLength": 1}
+          }
+        },
         "image": {
           "$ref": "#/$defs/image"
         },

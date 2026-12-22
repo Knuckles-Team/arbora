@@ -114,6 +114,13 @@ arbora:
     pullPolicy: IfNotPresent
   # Only out-of-process-shared honours values above 1.
   replicas: 1
+  # The key that seals reviewed calls (ARBORA_PLAN_SEAL_KEY_HEX, 64 hexadecimal
+  # digits), in a Secret. Required with more than one replica, the same for all:
+  #   kubectl create secret generic arbora-plan-seal \
+  #     --from-literal=ARBORA_PLAN_SEAL_KEY_HEX="$(openssl rand -hex 32)"
+  planSeal:
+    secretName: ""
+    secretKey: ARBORA_PLAN_SEAL_KEY_HEX
   port: 8000
   # arbora serves the web UI in-process on this port when webUi is true.
   webUi: true

@@ -32,6 +32,15 @@ MINIMUM = {
 _VARIABLE = re.compile(r"(?<!\$)\$\{(\w+)(?::([-?])([^}]*))?\}")
 
 
+#: Two arbora replicas beside a shared engine.
+SHARED = (
+    "--set=topology=out-of-process-shared",
+    "--set=engine.image.repository=registry.example.invalid/engine",
+    "--set-string=engine.image.tag=1",
+    "--set=engine.tls.secretName=engine-tls",
+)
+
+
 def _chart(tmp_path: Path, *options: str) -> subprocess.CompletedProcess[str]:
     helm = shutil.which("helm")
     assert helm is not None, "Helm must be provisioned to run chart rendering tests"
@@ -121,12 +130,7 @@ def test_the_chart_needs_the_data_key_before_the_first_start(tmp_path: Path) -> 
     [
         (),
         ("--set=engine.placement=child",),
-        (
-            "--set=topology=out-of-process-shared",
-            "--set=engine.image.repository=registry.example.invalid/engine",
-            "--set-string=engine.image.tag=1",
-            "--set=engine.tls.secretName=engine-tls",
-        ),
+        (*SHARED, "--set=autoscaling.enabled=false"),
     ],
 )
 def test_the_engine_gets_the_data_key_by_reference(
@@ -134,7 +138,7 @@ def test_the_engine_gets_the_data_key_by_reference(
 ) -> None:
     rendered = _chart(tmp_path, f"--values={SIGN_IN}", *options)
     assert rendered.returncode == 0, rendered.stderr
-    assert _data_key_sources(rendered.stdout) == [
+    assert _key_sources(rendered.stdout) == [
         {"name": "arbora-data-key", "key": "MEDULLA_ENCRYPTION_KEY"}
     ]
 
@@ -149,6 +153,23 @@ def test_the_chart_refuses_a_key_for_a_store_filled_without_one(tmp_path: Path) 
     assert "set only one" in refused.stderr
 
 
+def test_several_replicas_need_the_shared_seal_key(tmp_path: Path) -> None:
+    unnamed = "--set=arbora.planSeal.secretName="
+    refused = _chart(tmp_path, f"--values={SIGN_IN}", unnamed, *SHARED)
+    assert refused.returncode != 0
+    assert "arbora.planSeal.secretName is required" in refused.stderr
+
+
+def test_the_replicas_are_counted_and_share_the_seal_key(tmp_path: Path) -> None:
+    named = "--set=arbora.planSeal.secretName=seal"
+    rendered = _chart(tmp_path, f"--values={SIGN_IN}", named, *SHARED)
+    assert rendered.returncode == 0, rendered.stderr
+    assert 'ARBORA_REPLICAS: "10"' in rendered.stdout
+    assert _key_sources(rendered.stdout, "ARBORA_PLAN_SEAL_KEY_HEX") == [
+        {"name": "seal", "key": "ARBORA_PLAN_SEAL_KEY_HEX"}
+    ]
+
+
 def _containers(rendered: str) -> list[dict[str, Any]]:
     """Every container of the workloads that the chart renders."""
     pods = [
@@ -159,13 +180,15 @@ def _containers(rendered: str) -> list[dict[str, Any]]:
     return [c for p in pods for c in [*p.get("initContainers", []), *p["containers"]]]
 
 
-def _data_key_sources(rendered: str) -> list[dict[str, str]]:
-    """Where the containers take the data key from."""
+def _key_sources(
+    rendered: str, name: str = "MEDULLA_ENCRYPTION_KEY"
+) -> list[dict[str, str]]:
+    """Where the containers take a key from."""
     return [
         entry["valueFrom"]["secretKeyRef"]
         for container in _containers(rendered)
         for entry in container.get("env", [])
-        if entry["name"] == "MEDULLA_ENCRYPTION_KEY"
+        if entry["name"] == name
     ]
 
 
