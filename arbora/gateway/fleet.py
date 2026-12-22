@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from starlette.requests import Request
@@ -377,86 +379,93 @@ async def fleet_kill(request: Request) -> JSONResponse:
     return await _set_fleet_status(request, "cancelled")
 
 
+#: The HTTP status of a refused approval call; any other refusal answers 403.
+_APPROVAL_STATUS: Mapping[str, int] = MappingProxyType(
+    {
+        "INVALID_ARGUMENT": 400,
+        "NOT_FOUND": 409,
+        "ALREADY_DECIDED": 409,
+        "PLAN_EXPIRED": 409,
+        "PLAN_MISMATCH": 409,
+        "REVISION_CONFLICT": 409,
+        "UNAVAILABLE": 503,
+    }
+)
+
+
+async def _approval_call(
+    request: Request, op_id: str, params: Mapping[str, Any], key: str | None = None
+) -> Any:
+    """One ``approvals.*`` operation as the verified caller of ``request``."""
+    application = gateway_of(request).application()
+    return await application.invoke_operation(
+        op_id, params, request=request, idempotency_key=key
+    )
+
+
 async def fleet_approvals(request: Request) -> JSONResponse:
-    """List pending action approvals.
+    """List the pending approval items the caller may see (``approvals.list``)."""
 
-    An approval is an engine ``action.approval`` control lease filed by the
-    operational ActionPolicy gate (ARBORA-IDENTITY-R019.8/.9,
-    CONCEPT:MERISTEM-OS.deployment.fleet-lifecycle-control). A WorkItem is
-    created or released only after authorization; unclaimed operational work
-    is never misrepresented as a pending human decision.
-    """
-
-    pending: list = []
-    note = None
+    payload: dict[str, Any] = {"status": "success", "pending": []}
     try:
-        from arbora.access.approval_leases import pending_approvals
-        from arbora.gateway.state import gateway_of
-
-        pending = pending_approvals(gateway_of(request).application().engine())
+        page = await _approval_call(request, "approvals.list", {"state": "pending"})
+        payload["pending"] = [
+            {**item, "id": item["approval_id"]} for item in page["items"]
+        ]
     except Exception as exc:
         logger.warning("Fleet approval source unavailable: %s", exc, exc_info=True)
-        note = "approval_source_unavailable"
-    payload = {"status": "success", "pending": pending}
-    if note:
-        payload["note"] = note
+        payload["note"] = "approval_source_unavailable"
     return JSONResponse(payload)
 
 
-def _decision_status(exc: Exception) -> int:
-    """409 for a missing or decided approval, 403 for a refused approver, else 400."""
-    if isinstance(exc, LookupError):
-        return 409
-    return 403 if isinstance(exc, PermissionError) else 400
+def _refused_decision(exc: Any) -> JSONResponse:
+    """The answer to a refused decision, with its code and next step."""
+    status = getattr(exc, "status_code", None) or _APPROVAL_STATUS.get(exc.code, 403)
+    details = dict(getattr(exc, "details", None) or {})
+    return JSONResponse(
+        {"status": "error", "message": exc.code, "details": details}, status_code=status
+    )
+
+
+async def _decide_item(request: Request, body: dict[str, Any]) -> Any:
+    """Send one decision; the digest is the caller's, or that of the item as it is now."""
+    approval_id = str(body.get("job_id") or body.get("approval_id"))
+    decision = str(body.get("decision") or "approved")
+    found = await _approval_call(request, "approvals.get", {"approval_id": approval_id})
+    return await _approval_call(
+        request,
+        "approvals.decide",
+        {
+            "approval_id": approval_id,
+            "decision": decision,
+            "plan_digest": body.get("plan_digest") or found["item"]["plan_digest"],
+            "reason": body.get("reason") or f"{decision} in the fleet view",
+        },
+        f"fleet-approval:{approval_id}:{decision}",
+    )
 
 
 async def fleet_grant_approval(request: Request) -> JSONResponse:
-    """Atomically grant or deny one pending ``action.approval`` lease by id."""
+    """Approve or deny one item through ``approvals.decide`` as the signed-in person."""
+    from arbora.api.http.auth import HTTPAuthenticationError
+    from arbora.api.invoke.pipeline import OperationRefused
 
     try:
         body = await request.json()
     except ValueError:
         body = {}
-    job_id = body.get("job_id")
-    decision = body.get("decision", "approved")
-    if not job_id:
+    if not (body.get("job_id") or body.get("approval_id")):
         return JSONResponse(
             {"status": "error", "message": "job_id is required"}, status_code=400
         )
-    from arbora.access.approval_leases import APPROVAL_ID_PREFIX
-
-    if str(job_id).startswith(APPROVAL_ID_PREFIX):
-        try:
-            from arbora.gateway.state import gateway_of
-
-            result = (
-                gateway_of(request)
-                .application()
-                .decide_approval(str(job_id), str(decision))
-            )
-            return JSONResponse(
-                {
-                    "status": "success",
-                    "result": result,
-                }
-            )
-        except (LookupError, PermissionError, ValueError) as exc:
-            return JSONResponse(
-                {"status": "error", "message": type(exc).__name__},
-                status_code=_decision_status(exc),
-            )
-        except Exception as exc:
-            logger.warning("gateway boundary failed", exc_info=True)
-            return JSONResponse(
-                public_error_payload(exc, logger=logger), status_code=500
-            )
-    return JSONResponse(
-        {
-            "status": "error",
-            "message": "approval_id must identify an action approval",
-        },
-        status_code=400,
-    )
+    try:
+        result = await _decide_item(request, body)
+    except (HTTPAuthenticationError, OperationRefused) as exc:
+        return _refused_decision(exc)
+    except Exception as exc:
+        logger.warning("gateway boundary failed", exc_info=True)
+        return JSONResponse(public_error_payload(exc, logger=logger), status_code=500)
+    return JSONResponse({"status": "success", "result": result})
 
 
 async def fleet_verify_action(request: Request) -> JSONResponse:

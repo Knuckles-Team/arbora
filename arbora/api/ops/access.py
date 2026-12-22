@@ -188,12 +188,7 @@ def _op(
 
 def operations() -> tuple[OpSpec, ...]:
     """Supported access operations; native EG deny is tracked as a gap.
-
-    ``approvals.list``/``get``/``grant``/``deny`` are implemented in
-    :mod:`arbora.api.ops.access_service` but intentionally not registered here:
-    the installed EG contract does not yet publish the ``approvals:read``/
-    ``approvals:decide`` scopes they require (ARBORA-IDENTITY-R019 follow-up,
-    tracked in ``specs/identity-access/tasks.md``).
+    The ``approvals.*`` operations live in :mod:`arbora.api.ops.approvals`.
     """
     return (
         _op(

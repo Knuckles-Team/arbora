@@ -27,8 +27,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.access.approval_decision import ApprovalRefusal
 from arbora.api.domain.finance.order_outlet import guard_child_call
-from arbora.api.domain.fleet.approval_meta import ApprovalRefused, checked_approval_ref
+from arbora.api.domain.fleet.approval_meta import checked_approval_ref
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
 from arbora.api.registry import (
@@ -716,7 +717,7 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
     The plan lease already bound the arguments, so the check compares the
     approval's operation only (ARBORA-OPS-R009.5).
     """
-    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.api.ops.approval_host import approvals_of, refused
 
     key = getattr(context, "idempotency_key", None)
     if not (key or "").startswith("plan:"):
@@ -724,12 +725,13 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
     try:
         return await checked_approval_ref(
             context.client.control_leases,
+            lambda: approvals_of(context),
             tenant=context.caller.tenant,
             idempotency_key=key,
             op_id=op.id,
         )
-    except ApprovalRefused as refusal:
-        raise OperationRefused(refusal.code) from refusal
+    except ApprovalRefusal as refusal:
+        raise refused(refusal) from refusal
 
 
 def _server_operations() -> tuple[OpSpec, ...]:

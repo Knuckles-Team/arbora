@@ -95,7 +95,8 @@ advancing a Loop cycle (`graph_loops`, see `graph-orchestration-and-automation`)
   placement_scan_limit=200, placement_canary_tolerance=0.10)`. **Nothing runs this on
   a schedule automatically** — wire it into `graph_schedules`
   (`graph-orchestration-and-automation`) for a continuous cadence. A stuck proposal
-  awaiting approval is granted via `graph_orchestrate(action="grant_approval", ...)`.
+  awaiting approval is an item of `approvals.list`, and a person decides it with
+  `approvals.decide`.
 
 ## Workflow
 

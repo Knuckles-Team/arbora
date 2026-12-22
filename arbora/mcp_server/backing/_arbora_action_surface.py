@@ -468,11 +468,6 @@ SURFACE_ACTIONS: tuple[ArboraAction, ...] = (
     {"tool": "graph_gis", "action": None, "name": "graph_gis"},
     {
         "tool": "graph_governance",
-        "action": "grant_approval",
-        "name": "graph_governance_grant_approval",
-    },
-    {
-        "tool": "graph_governance",
         "action": "policy_status",
         "name": "graph_governance_policy_status",
     },

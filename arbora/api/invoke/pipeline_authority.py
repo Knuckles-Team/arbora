@@ -10,13 +10,13 @@ from typing import Any
 from arbora.api.invoke.executor import (
     prepare_executor,
 )
-from arbora.api.invoke.gate_class import resolve_gate
+from arbora.api.invoke.gate_class import GateResolution, current_gate, resolve_gate
 from arbora.api.invoke.pipeline_services import (
     _PLAN_GATED_CONFIRMS,
     FleetCallDecision,
     InvokeServices,
 )
-from arbora.api.invoke.plan import PlanBinding, bind_plan
+from arbora.api.invoke.plan import ConfirmingPerson, PlanBinding, bind_plan
 from arbora.api.invoke.steps import (
     AnonymousCaller,
     RequestCaller,
@@ -141,6 +141,15 @@ async def _effect_plan(
     )
 
 
+async def _gate_now(
+    op: Any, params: Mapping[str, Any], services: InvokeServices, tenant: str
+) -> GateResolution:
+    """The gate the engine answers now, with the operation whose rule it is."""
+    subject = await _gate_subject(op, params, services, tenant)
+    gate = await current_gate(services.gate_reader, subject, tenant)
+    return gate if subject == op.id else replace(gate, subject=subject)
+
+
 async def _consume_plan(
     op: Any,
     binding: PlanBinding,
@@ -158,8 +167,8 @@ async def _consume_plan(
         return await services.plans.consume(
             plan_ref,
             binding,
-            own_confirmation=_console_ready(caller, surface),
-            confirmer_roles=_roles_of(caller),
+            gate=await _gate_now(op, params, services, binding.tenant),
+            person=_confirming_person(caller, surface, services),
         )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -282,6 +291,21 @@ def _roles_of(caller: RequestCaller) -> frozenset[str]:
     roles = set(getattr(caller, "roles", None) or ())
     roles.update(caller.engine_claims.get("roles") or ())
     return frozenset(str(role) for role in roles)
+
+
+def _confirming_person(
+    caller: RequestCaller, surface: Surface, services: InvokeServices
+) -> ConfirmingPerson | None:
+    """The caller as the person confirming on the console, or ``None``."""
+    if not _console_ready(caller, surface):
+        return None
+
+    async def transition(**request: Any) -> Any:
+        async with services.runtime.as_caller(caller) as client:
+            return await client.control_leases.transition(**request)
+
+    assert caller.mfa_at_ms is not None
+    return ConfirmingPerson(_roles_of(caller), caller.mfa_at_ms, transition)
 
 
 def _console_ready(caller: RequestCaller, surface: Surface) -> bool:

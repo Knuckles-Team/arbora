@@ -5,3 +5,9 @@ exclusions:
   # ARBORA-OPS-R904: no Cypher passthrough; browser and agent reads send UQL.
   - method: CypherQuery
     reason: superseded-by:query.uql
+  # ARBORA-OPS-R918.19: a control lease is an approval, a plan or a held grant, and
+  # arbora files and decides each through the operation that owns it.
+  - method: IssueControlLease
+    reason: service-only
+  - method: TransitionControlLease
+    reason: service-only

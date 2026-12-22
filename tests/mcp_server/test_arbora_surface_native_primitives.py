@@ -8,7 +8,6 @@ import pytest
 from fastmcp import Client, FastMCP
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.backing.arbora_surface import register_arbora_surface
 from arbora.mcp_server.host_caches import build_host_caches
@@ -22,7 +21,6 @@ async def test_backing_surface_exposes_prompts_resources_and_templates() -> None
     backing = register_arbora_surface(
         mcp,
         action_policies=ActionPolicies(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
         intent_tools=False,

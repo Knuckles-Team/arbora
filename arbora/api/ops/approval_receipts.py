@@ -25,9 +25,10 @@ from typing import Any
 import msgpack
 from pydantic import Field
 
+from arbora.access.approval_decision import ApprovalRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
-from arbora.api.ops.approvals import caller_roles, read_approval
+from arbora.api.ops.approval_host import approvals_of, refused
 from arbora.api.ops.engine_calls import (
     engine_send,
     engine_send_as_process,
@@ -110,33 +111,25 @@ def _refuse(code: str, **details: Any) -> OperationRefused:
     return OperationRefused(code, dict(details))
 
 
-async def _approved_item(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
-    """The approved item for this operation and digest, or the refusal that names why."""
-    try:
-        _lease, item = await read_approval(context, params["approval_id"])
-    except OperationRefused as absent:
-        if absent.code in {"NOT_FOUND", "INVALID_ARGUMENT"}:
-            raise _refuse("APPROVAL_REQUIRED") from None
-        raise
+async def _approved_item(context: Any, params: Mapping[str, Any]) -> None:
+    """The caller approved this operation and digest, or the refusal that names why."""
     caller = context.caller
-    if not set(item["approver_roles"]) & caller_roles(caller):
-        # An item the caller may not approve answers like an absent one.
-        raise _refuse("APPROVAL_REQUIRED")
-    if item["proposer"] == caller.principal:
+    try:
+        done, request = await approvals_of(context).approved(
+            str(caller.tenant), params["approval_id"]
+        )
+    except ApprovalRefusal as refusal:
+        raise refused(refusal) from refusal
+    if done.sole_approver:
         raise _refuse("SELF_APPROVAL")
-    state = item["state"]
-    if state == "denied":
-        raise _refuse("APPROVAL_DENIED")
-    if state == "expired":
-        raise _refuse("PLAN_EXPIRED")
-    if state != "approved":
-        raise _refuse("APPROVAL_REQUIRED")
-    if (
-        item["op"] != params["operation"]
-        or item["plan_digest"] != params["proposal_digest"]
+    if done.subject != str(caller.principal):
+        # The receipt names the approver, so only that person takes it.
+        raise _refuse("APPROVAL_REQUIRED", reason="not_the_approver")
+    if (request.grant["op_id"], request.grant["request_digest"]) != (
+        params["operation"],
+        params["proposal_digest"],
     ):
         raise _refuse("PLAN_STALE", reason="proposal_changed")
-    return item
 
 
 async def handle_receipt_issue(

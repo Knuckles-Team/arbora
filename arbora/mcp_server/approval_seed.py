@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from arbora.api.invoke.approval_rules import seed_default_rules
@@ -10,7 +11,9 @@ from arbora.api.ops.engine_calls import send_on_client
 from arbora.security.anonymous import session_context
 from arbora.semantic_provisioning import bind_session_graph
 
-__all__ = ["approval_seed_probe", "seed_approval_rules"]
+__all__ = ["approval_seed_probe", "report_missing_approver", "seed_approval_rules"]
+
+logger = logging.getLogger(__name__)
 
 
 async def _seed(engine: Any, session: Any, operations: Any) -> dict[str, Any]:
@@ -34,6 +37,24 @@ def seed_approval_rules(engine: Any, session: Any, invocation: Any) -> dict[str,
     services = getattr(invocation, "services", None)
     operations = getattr(services, "registry", None) or ()
     return asyncio.run(_seed(engine, session, operations))
+
+
+def report_missing_approver(session: Any, invocation: Any) -> None:
+    """Say at the start that no approval can count yet, and what to do (R918.15).
+
+    It is a warning and no refusal: reads and unapproved work go on without an approver.
+    """
+    approvals = getattr(getattr(invocation, "services", None), "approvals", None)
+    if approvals is None:
+        return
+    tenant = str(session_context(session)["tenant"])
+    missing = asyncio.run(approvals.missing_step(tenant))
+    if missing is not None:
+        logger.warning(
+            "Nobody can approve an operation yet: %s. Next step: %s",
+            missing["reason"],
+            missing["next_step"],
+        )
 
 
 def approval_seed_probe(seeded: dict[str, Any]) -> Any:

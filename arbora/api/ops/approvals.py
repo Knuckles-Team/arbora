@@ -11,6 +11,7 @@ decision returns the recorded outcome and changes nothing.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -18,6 +19,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from arbora.access.approval_decision import ApprovalRefusal
 from arbora.access.approval_leases import (
     ACTION_APPROVAL_KIND,
     APPROVAL_ID_PREFIX,
@@ -26,10 +28,12 @@ from arbora.access.approval_leases import (
 from arbora.api.invoke.gate_class import GATE_CLASSES, GateClass
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.ops.single_operator import single_operator_reauth
+from arbora.api.ops.approval_host import Approvals, approvals_of, refused
 from arbora.api.registry import OpSpec, PrincipalRule
 
 State = Literal["pending", "approved", "denied", "expired"]
+#: How many items of one page are checked at once.
+_CHECKS = 8
 _STATUS_OF: Mapping[str, str] = MappingProxyType(
     {
         "pending": "active",
@@ -154,17 +158,49 @@ async def _read(context: Any, approval_id: str) -> Mapping[str, Any]:
     return lease
 
 
-async def read_approval(
-    context: Any, approval_id: str
-) -> tuple[Mapping[str, Any], dict[str, Any]]:
-    """One approval lease of the caller's tenant and its projected item."""
-    lease = await _read(context, approval_id)
-    return lease, _item(lease, _now_ms(context))
+async def _checked(
+    approvals: Approvals, tenant: str, lease: Mapping[str, Any], item: dict[str, Any]
+) -> dict[str, Any]:
+    """``item`` with a state that says what the approval check says (R918.15).
+
+    An open item is ``pending`` only while it holds the request it stands for, and a closed
+    one is ``approved`` only while the approval counts. Any other is ``not_verifiable``
+    and says how to go on. Nobody can approve it; an approver may still deny it.
+    """
+    try:
+        if item["state"] == "approved":
+            done, _ = await approvals.approved(tenant, str(lease["lease_id"]))
+            item = {
+                **item,
+                "decided_by": done.person,
+                "decided_at_ms": done.decided_at_ms,
+            }
+        elif item["state"] == "pending":
+            await approvals.check_open(tenant, lease)
+    except ApprovalRefusal as refusal:
+        return {**item, "state": "not_verifiable", **refusal.details()}
+    if item["state"] in {"approved", "pending"}:
+        return {**item, "request": dict(lease["grant"])}
+    return item
 
 
 def caller_roles(caller: Any) -> frozenset[str]:
     """The roles a verified caller holds, from its roles and engine claims."""
     return _caller_roles(caller)
+
+
+async def _all_checked(
+    context: Any, found: list[tuple[Mapping[str, Any], dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """Every found item with the answer of the approval check, a few at a time."""
+    approvals, tenant = approvals_of(context), str(context.caller.tenant)
+    slots = asyncio.Semaphore(_CHECKS)
+
+    async def check(lease: Mapping[str, Any], item: dict[str, Any]) -> dict[str, Any]:
+        async with slots:
+            return await _checked(approvals, tenant, lease, item)
+
+    return list(await asyncio.gather(*(check(*row) for row in found)))
 
 
 async def handle_approvals_list(
@@ -175,7 +211,7 @@ async def handle_approvals_list(
     roles = _caller_roles(context.caller)
     wanted = params.get("state")
     statuses = [_STATUS_OF[wanted]] if wanted else ["active", "consumed", "revoked"]
-    items: list[dict[str, Any]] = []
+    found: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
     cursor = params.get("cursor")
     for status in statuses:
         page = await _leases(context).list(
@@ -196,8 +232,9 @@ async def handle_approvals_list(
             if role and role not in item["approver_roles"]:
                 continue
             if _visible(item, context.caller, roles):
-                items.append(item)
-    return {"items": items[: params["limit"]], "next_cursor": cursor}
+                found.append((lease, item))
+    items = await _all_checked(context, found[: params["limit"]])
+    return {"items": items, "next_cursor": cursor}
 
 
 async def handle_approvals_get(
@@ -208,7 +245,8 @@ async def handle_approvals_get(
     item = _item(lease, _now_ms(context))
     if not _visible(item, context.caller, _caller_roles(context.caller)):
         raise OperationRefused("NOT_FOUND", {"approval_id": params["approval_id"]})
-    return {"item": item}
+    tenant = str(context.caller.tenant)
+    return {"item": await _checked(approvals_of(context), tenant, lease, item)}
 
 
 async def _digest_counts(
@@ -271,6 +309,15 @@ async def handle_approvals_digest_send(
     }
 
 
+async def _recorded_own(context: Any, lease: Mapping[str, Any]) -> bool:
+    """Record the caller's approval before the engine takes it; whether it is their own."""
+    try:
+        done = await approvals_of(context).record(lease, context.caller)
+    except ApprovalRefusal as refusal:
+        raise refused(refusal, approval_id=lease.get("lease_id")) from refusal
+    return done.sole_approver
+
+
 async def handle_approvals_decide(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -282,10 +329,6 @@ async def handle_approvals_decide(
     if not set(item["approver_roles"]) & _caller_roles(caller):
         # A foreign or unauthorised item answers exactly like an absent one.
         raise OperationRefused("NOT_FOUND", {"approval_id": params["approval_id"]})
-    reauthenticated = False
-    if item["proposer"] == caller.principal:
-        await single_operator_reauth(context, item)
-        reauthenticated = True
     if item["plan_digest"] != params["plan_digest"]:
         raise OperationRefused("PLAN_MISMATCH", {"approval_id": params["approval_id"]})
     target = _DECISION_STATUS[params["decision"]]
@@ -295,6 +338,7 @@ async def handle_approvals_decide(
         raise OperationRefused("PLAN_EXPIRED", {"approval_id": params["approval_id"]})
     if item["state"] != "pending":
         raise OperationRefused("ALREADY_DECIDED", {"state": item["state"]})
+    own = params["decision"] == "approved" and await _recorded_own(context, lease)
     answer = await _leases(context).transition(
         tenant=caller.tenant,
         lease_id=params["approval_id"],
@@ -309,7 +353,7 @@ async def handle_approvals_decide(
     return {
         "item": {**item, "state": _STATE_OF_STATUS[target]},
         "changed": True,
-        "single_operator_reauth": reauthenticated,
+        "single_operator_reauth": own,
     }
 
 
@@ -383,6 +427,5 @@ __all__ = [
     "handle_approvals_list",
     "caller_roles",
     "operations",
-    "read_approval",
     "specs",
 ]

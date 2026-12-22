@@ -2,24 +2,16 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from arbora.api.invoke.plan import EgPlanStore, PlanBinding
+from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.plan import PlanBinding, _gate_refusal
 
 
 def _binding(op_id: str, effect: str) -> PlanBinding:
     return PlanBinding(op_id, "d", "p", "t", "r", "g", effect, "plan")
 
 
-def _store() -> EgPlanStore:
-    return EgPlanStore(
-        SimpleNamespace(control_leases=SimpleNamespace()), lease_kind="arbora.plan"
-    )
-
-
-@pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R070.1")
 @pytest.mark.parametrize(
     ("op_id", "effect", "code"),
@@ -33,11 +25,11 @@ def _store() -> EgPlanStore:
         ("inventory.build", "read", None),
     ],
 )
-async def test_no_gate_refuses_irreversible_loss_and_money_only(
+def test_no_gate_refuses_irreversible_loss_and_money_only(
     op_id: str, effect: str, code: str | None
 ) -> None:
-    lease = {"grant": {"gate_source": "none"}}
-    refusal = await _store()._approval_refusal(
-        "plan-1", lease, _binding(op_id, effect), 1
-    )
+    binding = _binding(op_id, effect)
+    gate = GateResolution("production_qa", ("operator",), 600_000, "none")
+    grant = {**binding.as_grant(), **gate.as_grant()}
+    refusal = _gate_refusal(grant, binding, gate)
     assert (refusal.code if refusal else None) == code

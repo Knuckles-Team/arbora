@@ -53,26 +53,6 @@ tasks:
     op: loops.status
     params_match: {}
   budget: 3
-- id: process-approval
-  area: workflows
-  family: process.approval
-  prompt: 'Approve or reject one pending approval step of a process run. For example: approve this process
-    step.'
-  expect:
-    kind: op_call
-    op: process.approval.decide
-    params_match: {}
-  budget: 4
-- id: process-approvals
-  area: workflows
-  family: process.approvals
-  prompt: 'List the pending and decided approvals of one process run. For example: which approvals are
-    pending for this run.'
-  expect:
-    kind: op_call
-    op: process.approvals.list
-    params_match: {}
-  budget: 3
 - id: process-plan
   area: workflows
   family: process.plan

@@ -175,6 +175,7 @@ async def _effective_op(
                 "executor": resolved.executor,
                 "scopes": op.scopes | resolved.required_scopes,
                 "executor_scopes": resolved.executor_scopes,
+                "secret_arguments": resolved.secret_arguments,
             }
         )
         return updated, resolved

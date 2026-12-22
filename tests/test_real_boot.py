@@ -1893,6 +1893,31 @@ async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
         await client.close()
 
 
+async def _held_lease(stack: dict[str, Any], session: Any, lease_id: str) -> Any:
+    """The item as the engine holds it, read with the process identity."""
+    from medulla import MedullaClient
+
+    client = await MedullaClient.connect(
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
+        graph_name=TENANT_GRAPH,
+        verified_context={
+            "principal": PROCESS_SUBJECT,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "agent_id": PROCESS_SUBJECT,
+            "roles": list(ROLES),
+            "scopes": list(ROLES),
+            "policy_version": POLICY_VERSION,
+            "delegation": [],
+        },
+    )
+    try:
+        return await client.control_leases.get(tenant=session.tenant, lease_id=lease_id)
+    finally:
+        await client.close()
+
+
 @pytest.mark.spec("ARBORA-IDENTITY-R019.8")
 def test_a_held_pack_import_queues_an_approval_lease(
     stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
@@ -1901,18 +1926,16 @@ def test_a_held_pack_import_queues_an_approval_lease(
 
     The installed engine refuses a generic ``ActionApproval`` node write
     (native record authority), so the action policy must file the approval as
-    an ``action.approval`` control lease under the process identity, and the
-    approvals listing reads it back as pending.
+    an ``action.approval`` control lease under the process identity.
     """
     from medulla import MedullaClient
 
     from arbora.access.action_policy import (
         DECISION_QUEUE,
-        ActionPolicy,
         ActionRequest,
     )
-    from arbora.access.approval_leases import pending_approvals
     from arbora.epistemic import ConnectClient, EpistemicClientPool
+    from arbora.mcp_server.action_approval_binding import one_shot_action_policies
     from arbora.mcp_server.served_engine import ServedEngine
     from arbora.security.request_identity import (
         actor_from_bearer_token,
@@ -1931,13 +1954,12 @@ def test_a_held_pack_import_queues_an_approval_lease(
         ),
         RuntimeConfig(),
     )
-    engine = ServedEngine(
-        EpistemicClientPool(
-            cast(ConnectClient, MedullaClient.connect),
-            socket_path=stack["socket_path"],
-            auth_secret=stack["secret"],
-        )
+    pool = EpistemicClientPool(
+        cast(ConnectClient, MedullaClient.connect),
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
     )
+    engine = ServedEngine(pool)
     # Not in the shipped default's unattended list: the import is held.
     request = ActionRequest(
         kind="connector_pack_import",
@@ -1948,14 +1970,11 @@ def test_a_held_pack_import_queues_an_approval_lease(
         actor_id=PROCESS_SUBJECT,
     )
     with use_session(session):
-        policy = ActionPolicy(engine=engine)
+        policies = one_shot_action_policies(session, pool, RuntimeConfig())
+        policy = policies.for_engine(engine)
         held = policy.decide(request)
         again = policy.decide(request)
-        lease = engine.control_leases.get(
-            tenant=session.tenant, lease_id=str(held.approval_id)
-        )
-        # The listing every approval door reads (R019.9) shows it pending.
-        pending = {entry["id"]: entry for entry in pending_approvals(engine)}
+        lease = asyncio.run(_held_lease(stack, session, str(held.approval_id)))
 
     assert held.decision == DECISION_QUEUE, (held.reason, stack["logs"]())
     assert str(held.approval_id).startswith("action_approval:"), held
@@ -1964,8 +1983,7 @@ def test_a_held_pack_import_queues_an_approval_lease(
     assert (lease["kind"], lease["status"]) == ("action.approval", "active")
     assert lease["grant"]["request_digest"] == request.digest()
     assert lease["grant"]["target"] == request.target
-    assert pending[held.approval_id]["kind"] == "connector_pack_import"
-    assert pending[held.approval_id]["target"] == request.target
+    assert lease["grant"]["kind"] == "connector_pack_import"
 
 
 @pytest.mark.spec("ARBORA-OPS-R020.6.6")

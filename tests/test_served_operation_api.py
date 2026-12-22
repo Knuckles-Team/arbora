@@ -29,7 +29,6 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.agent_runs import AgentRunPort
 from arbora.api.domain.agent_host.host_port_adapters import (
     HostPortsSlot,
@@ -294,7 +293,6 @@ def _served(
         invocation,
         gateway=host.gateway,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: client,
         caches=build_host_caches(config),
     )
@@ -306,7 +304,6 @@ def _served(
     install_gateway_application(
         gateway=host.gateway,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(config),
     )

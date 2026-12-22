@@ -6,13 +6,19 @@
 
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
+- An approval item shows its request. Secret values are masked, and an item says when a value is masked.
 - The sign-in answer says when an installation has no administrator yet.
+- The start names each role that the process identity needs for approvals and lacks, and says when nobody can approve yet.
 
 ### Changed
 
 - After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
+- Approvals that were asked for or given before the upgrade do not count. Ask for them again.
+- An approval step of a process run is an item of the approval inbox. `approvals.list` and `approvals.decide` replace `process.approvals.list`, `process.approval.decide` and the `grant_approval` action of `graph_governance`.
+- A person's own confirmation on the console counts as an approval only while this person is the only one who can approve, and only within five minutes after a second factor.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 - `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
+- State that arbora acts on can not be written through the generic key-value and lease operations of the engine.
 
 ### Removed
 

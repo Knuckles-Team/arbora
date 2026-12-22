@@ -7,7 +7,7 @@ import secrets
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from binascii import Error as Base64Error
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -16,13 +16,22 @@ from typing import Any, Protocol
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from arbora.access.approval_decision import (
+    ApprovalAuthority,
+    ApprovalRefusal,
+    Approved,
+    Gate,
+    lease_refusal,
+)
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
+from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
 from arbora.security.operation_result import OpError
+from arbora.security.proposer import UNKNOWN, proposer_of
 
 PLAN_TTL_MS = 600_000
 
@@ -122,6 +131,8 @@ def approval_ref_of(idempotency_key: str | None) -> str:
 
 
 MAX_SEALED_PLAN_BYTES = 16_384
+#: What a plan lease holds beside its binding and its gate.
+_SEALED = "sealed_params"
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,9 +145,53 @@ class PlanBinding:
     registry_digest: str
     effect: str
     confirm: str
+    #: ``human``, ``service`` or ``unknown``, from the verified session.
+    principal_kind: str = UNKNOWN
+    #: The arguments as text for the person who approves, secret values masked.
+    arguments: str = ""
 
     def as_grant(self) -> dict[str, str]:
         return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmingPerson:
+    """The person who confirms their own plan on the console, and their own session."""
+
+    roles: frozenset[str]
+    mfa_at_ms: int
+    #: Moves a control lease AS THIS PERSON, so the engine records them as the decider.
+    transition: Callable[..., Awaitable[Any]]
+
+
+def approval_grant(
+    plan_ref: str, binding: PlanBinding, gate: GateResolution
+) -> dict[str, Any]:
+    """The whole content of the approval item of one gated plan."""
+    return {
+        "request_digest": binding.params_digest,
+        "plan_ref": plan_ref,
+        "op_id": binding.op_id,
+        "proposer": binding.principal,
+        "proposer_kind": binding.principal_kind,
+        "arguments": binding.arguments,
+        **gate.as_grant(),
+    }
+
+
+def deciding_gate(op_id: str, gate: GateResolution) -> Gate:
+    """Who may approve ``op_id`` under ``gate``."""
+    return Gate(
+        frozenset(gate.approver_roles),
+        two_person=gate.two_person,
+        money=op_id in MONEY_OPERATIONS,
+    )
+
+
+def _proposer_kind(caller: RequestCaller) -> str:
+    """The kind of the proposer; a caller that is not its session's principal is unknown."""
+    principal, kind = proposer_of(caller.session)
+    return kind if principal == caller.principal else UNKNOWN
 
 
 def bind_plan(
@@ -151,6 +206,8 @@ def bind_plan(
         registry_digest,
         op.effect.value,
         op.confirm.value,
+        _proposer_kind(caller),
+        shown_plan_arguments(op.id, params, op.secret_arguments),
     )
 
 
@@ -164,7 +221,10 @@ class EgPlanStore:
         lease_kind: str,
         seal_key: bytes | None = None,
         clock_ms: Callable[[], int] | None = None,
+        authority: ApprovalAuthority | None = None,
     ) -> None:
+        #: Says whether an approval counts; without one no gated plan runs.
+        self._authority = authority
         self._clock_ms = clock_ms or (lambda: int(time.time() * 1000))
         if not isinstance(lease_kind, str) or not lease_kind:
             raise ValueError("configured plan lease kind is required")
@@ -226,7 +286,7 @@ class EgPlanStore:
         if binding.confirm == "console":
             if params is None or params_digest(params) != binding.params_digest:
                 raise ValueError("console plan arguments do not match binding")
-            grant["sealed_params"] = self._seal(plan_ref, params)
+            grant[_SEALED] = self._seal(plan_ref, params)
         answer = await self._leases.issue(
             tenant=binding.tenant,
             lease_id=plan_ref,
@@ -253,13 +313,7 @@ class EgPlanStore:
             tenant=binding.tenant,
             lease_id=approval_id,
             kind=ACTION_APPROVAL_KIND,
-            grant={
-                "request_digest": binding.params_digest,
-                "plan_ref": plan_ref,
-                "op_id": binding.op_id,
-                "proposer": binding.principal,
-                **gate.as_grant(),
-            },
+            grant=approval_grant(plan_ref, binding, gate),
             issued_at_ms=now_ms,
             expires_at_ms=expires,
             hard_expires_at_ms=expires,
@@ -295,7 +349,13 @@ class EgPlanStore:
             return None, OpError("PLAN_MISMATCH")
         if params_digest(params) != grant.get("params_digest"):
             return None, OpError("PLAN_MISMATCH")
-        return {"plan_ref": plan_ref, "op": grant.get("op_id"), "params": params}, None
+        return {
+            "plan_ref": plan_ref,
+            "op": grant.get("op_id"),
+            "params": json.loads(
+                shown_plan_arguments(str(grant["op_id"]), params, None)
+            ),
+        }, None
 
     async def validate(
         self, plan_ref: str, binding: PlanBinding, now_ms: int | None = None
@@ -322,23 +382,24 @@ class EgPlanStore:
         plan_ref: str,
         binding: PlanBinding,
         *,
-        own_confirmation: bool = False,
-        confirmer_roles: Collection[str] = (),
+        gate: GateResolution | None = None,
+        person: ConfirmingPerson | None = None,
     ) -> OpError | None:
         """Consume a confirmed plan.
 
-        ``own_confirmation`` says the confirming caller is the person themselves: a
-        human, undelegated, on the console with a fresh second factor. It stands for
-        the approval of a single-approver destructive plan that is not a money plan,
-        and never for anything else.
+        ``gate`` is the operation's gate as the engine answers it now; the one stored on
+        the lease is only compared with it. ``person`` is set when the confirming caller is
+        the person themselves: a human, undelegated, on the console with a fresh second
+        factor. They may stand for the approval of their own plan only as the sole
+        approver (R918.12), and never for a money plan.
         """
         now_ms = self._clock_ms()  # one clock read per consume (R918.4)
         lease, refusal = await self.validate(plan_ref, binding, now_ms)
         if refusal is not None:
             return refusal
         assert lease is not None
-        refusal = await self._approval_refusal(
-            plan_ref, lease, binding, now_ms, (own_confirmation, confirmer_roles)
+        refusal = await self._gated_refusal(
+            lease["grant"], plan_ref, binding, gate, person
         )
         if refusal is not None:
             return refusal
@@ -366,109 +427,196 @@ class EgPlanStore:
         )
         return self._clock_ms() < deadline
 
+    async def _gated_refusal(
+        self,
+        grant: Mapping[str, Any],
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution | None,
+        person: ConfirmingPerson | None,
+    ) -> OpError | None:
+        """Why the gate of now does not let the plan run, or ``None``."""
+        refusal = _gate_refusal(grant, binding, gate)
+        if refusal is None and gate is not None and gate.source == "engine":
+            return await self._approval_refusal(plan_ref, binding, gate, person)
+        return refusal
+
     async def _approval_refusal(
         self,
         plan_ref: str,
-        lease: Mapping[str, Any],
         binding: PlanBinding,
-        now_ms: int,
-        own: tuple[bool, Collection[str]] = (False, ()),
+        gate: GateResolution,
+        person: ConfirmingPerson | None,
     ) -> OpError | None:
-        """A plan the engine gated runs only after an approver approved its item."""
-        grant = lease.get("grant")
-        if not isinstance(grant, Mapping) or grant.get("gate_source") != "engine":
-            return _ungated_refusal(binding)
-        item = await self._leases.get(
-            tenant=binding.tenant, lease_id=approval_id_for(plan_ref)
-        )
-        return await self._item_outcome(item, plan_ref, binding, grant, now_ms, own)
+        """A plan the engine gated runs only when a person's approval of it counts."""
+        try:
+            await self._verify_approval(plan_ref, binding, gate, person)
+        except ApprovalRefusal as refused:
+            return _with_approvers(refused, plan_ref, gate)
+        return None
 
-    async def _item_outcome(
+    async def _verify_approval(
         self,
-        item: Any,
         plan_ref: str,
         binding: PlanBinding,
-        grant: Mapping[str, Any],
-        now_ms: int,
-        own: tuple[bool, Collection[str]],
-    ) -> OpError | None:
-        """The item's refusal, unless the person's own confirmation stands for it."""
-        refusal = _item_refusal(item, now_ms)
-        if own[0] and _own_may_approve(binding, grant, refusal, own[1]):
-            return await self._record_own_confirmation(plan_ref, binding, item)
-        return _with_approvers(refusal, plan_ref, grant)
+        gate: GateResolution,
+        person: ConfirmingPerson | None,
+    ) -> None:
+        """Raise :class:`ApprovalRefusal` unless a person's approval counts now."""
+        if self._authority is None:
+            raise _no_authority()
+        item = await self._item(plan_ref, binding)
+        if person is not None and _own_may_approve(binding, gate, item, person):
+            item = await self._confirm_own(plan_ref, binding, gate, item, person)
+        await self._authority.verify(
+            item,
+            tenant=binding.tenant,
+            proposer=binding.principal,
+            gate=deciding_gate(binding.op_id, gate),
+            expected=approval_grant(plan_ref, binding, gate),
+            now_ms=self._clock_ms(),
+        )
 
-    async def _record_own_confirmation(
-        self, plan_ref: str, binding: PlanBinding, item: Mapping[str, Any]
-    ) -> OpError | None:
-        """Close the open approval item as the person's own confirmation.
+    async def approval_of(
+        self, plan_ref: str, binding: PlanBinding, gate: GateResolution
+    ) -> Approved:
+        """The person who approved a consumed plan, judged now (R918.15).
 
-        The item moves pending to approved by compare-and-set on its revision, so it does
-        not stay in the inbox and a concurrent decision on it wins or loses cleanly.
+        Raises:
+            ApprovalRefusal: nobody's approval of this plan counts.
         """
-        answer = await self._leases.transition(
+        if self._authority is None or gate.source != "engine":
+            raise (
+                _no_authority()
+                if self._authority is None
+                else ApprovalRefusal("APPROVAL_REQUIRED", "approval_absent")
+            )
+        plan = await self._leases.get(tenant=binding.tenant, lease_id=plan_ref)
+        ended = (
+            isinstance(plan, Mapping) and plan_state(plan, 0) is not PlanState.ISSUED
+        )
+        return await self._authority.verify(
+            await self._item(plan_ref, binding),
+            tenant=binding.tenant,
+            proposer=binding.principal,
+            gate=deciding_gate(binding.op_id, gate),
+            expected=approval_grant(plan_ref, binding, gate),
+            now_ms=self._clock_ms(),
+            consumed_at_ms=int(plan["updated_at_ms"]) if ended else None,
+        )
+
+    async def _item(self, plan_ref: str, binding: PlanBinding) -> Any:
+        return await self._leases.get(
+            tenant=binding.tenant, lease_id=approval_id_for(plan_ref)
+        )
+
+    async def _confirm_own(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        item: Mapping[str, Any],
+        person: ConfirmingPerson,
+    ) -> Any:
+        """Close the open item as the person themselves, and read it back.
+
+        The process records the decision first; the person's own session then moves the
+        item by compare-and-set, so the engine names them as the decider and a concurrent
+        decision wins or loses cleanly.
+        """
+        refusal = lease_refusal(item, self._clock_ms())
+        if refusal is not None and refusal.reason != "approval_pending":
+            raise refusal
+        assert self._authority is not None
+        await self._authority.record(
+            item,
+            tenant=binding.tenant,
+            subject=binding.principal,
+            proposer=binding.principal,
+            gate=deciding_gate(binding.op_id, gate),
+            expected=approval_grant(plan_ref, binding, gate),
+            mfa_at_ms=person.mfa_at_ms,
+            now_ms=self._clock_ms(),
+        )
+        await person.transition(
             tenant=binding.tenant,
             lease_id=approval_id_for(plan_ref),
             expected_revision=int(item["revision"]),
             to="consumed",
             idempotency_key=f"own-confirmation:{plan_ref}",
         )
-        if isinstance(answer, Mapping) and answer.get("outcome") == "applied":
-            return None
-        return OpError("APPROVAL_REQUIRED", {"reason": "the approval item changed"})
+        return await self._item(plan_ref, binding)
 
 
-def _ungated_refusal(binding: PlanBinding) -> OpError | None:
-    """No gate came back: only a plan that cannot lose anything or move money continues."""
-    return _no_gate_refusal(binding) if _needs_approval(binding) else None
-
-
-def _own_may_approve(
-    binding: PlanBinding,
-    grant: Mapping[str, Any],
-    refusal: OpError | None,
-    roles: Collection[str],
-) -> bool:
-    """The person's own console confirmation approves a plan still waiting for approval.
-
-    Only a destructive plan that is not a money plan, under a single-approver gate.
-    A denied or expired item is never lifted, and the person must hold one of the gate's
-    approver roles: a rule that names a role is not bypassed by every console user.
-    """
-    named = set(_approvers("", grant)["approver_roles"])
-    held = bool(set(roles) & named)
-    return _pending(refusal) and held and _single_destructive(binding, grant)
-
-
-def _pending(refusal: OpError | None) -> bool:
-    return getattr(refusal, "code", None) == "APPROVAL_REQUIRED"
-
-
-def _single_destructive(binding: PlanBinding, grant: Mapping[str, Any]) -> bool:
-    """A destructive or admin plan, not money, under a single-approver gate."""
-    return (
-        binding.op_id not in MONEY_OPERATIONS
-        and binding.effect in {"destructive", "admin"}
-        and grant.get("gate_two_person") is not True
+def _no_authority() -> ApprovalRefusal:
+    return ApprovalRefusal(
+        "APPROVAL_REQUIRED",
+        "approval_authority_unavailable",
+        "an operator binds the engine's identity directory",
     )
 
 
-def _approvers(plan_ref: str, grant: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Who can approve a plan and where, for a refusal that stops it."""
-    roles = (grant or {}).get("approver_roles") or [OPERATOR_ROLE]
-    return {
-        "approver_roles": list(roles),
-        "approval_id": approval_id_for(plan_ref),
-        "where": "approvals.decide, or the console approvals inbox",
-    }
+def _gate_refusal(
+    grant: Mapping[str, Any], binding: PlanBinding, gate: GateResolution | None
+) -> OpError | None:
+    """The stored gate must be the gate of now, and nothing else may be on the lease."""
+    if gate is None:
+        stored: dict[str, Any] = {}
+        gated = grant.get("gate_source") == "engine"
+    else:
+        stored = gate.as_grant()
+        gated = gate.source == "engine"
+    if not gated and _needs_approval(binding):
+        return _no_gate_refusal(binding)
+    if gate is None and gated:
+        return OpError("PLAN_STALE", {"reason": "the approval gate is unreadable"})
+    rest = {k: v for k, v in grant.items() if k not in binding.as_grant()}
+    rest.pop(_SEALED, None)
+    if gate is not None and rest != stored:
+        return OpError("PLAN_STALE", {"reason": "the approval gate changed"})
+    return None
+
+
+def _own_may_approve(
+    binding: PlanBinding, gate: GateResolution, item: Any, person: ConfirmingPerson
+) -> bool:
+    """Whether the person's own console confirmation may stand for the approval at all.
+
+    Only for a plan still waiting, destructive or admin, not money, under a one-approver
+    gate whose role the person's token carries. The directory decides after this.
+    """
+    held = bool(person.roles & set(gate.approver_roles))
+    return held and _waiting(item) and _single_destructive(binding, gate)
+
+
+def _waiting(item: Any) -> bool:
+    return isinstance(item, Mapping) and item.get("status") == "active"
+
+
+def _single_destructive(binding: PlanBinding, gate: GateResolution) -> bool:
+    """A destructive or admin plan, not money, under a one-approver gate."""
+    return (
+        binding.effect in {"destructive", "admin"}
+        and binding.op_id not in MONEY_OPERATIONS
+        and not gate.two_person
+    )
 
 
 def _with_approvers(
-    refusal: OpError | None, plan_ref: str, grant: Mapping[str, Any]
-) -> OpError | None:
-    if refusal is None or refusal.code != "APPROVAL_REQUIRED":
-        return refusal
-    return OpError(refusal.code, _approvers(plan_ref, grant))
+    refused: ApprovalRefusal, plan_ref: str, gate: GateResolution
+) -> OpError:
+    """The refusal of a plan, with who can approve it and where."""
+    if refused.code not in {"APPROVAL_REQUIRED", "SELF_APPROVAL"}:
+        return OpError(refused.code, refused.details())
+    return OpError(
+        "APPROVAL_REQUIRED",
+        {
+            **refused.details(),
+            "approver_roles": list(gate.approver_roles),
+            "approval_id": approval_id_for(plan_ref),
+            "where": "approvals.decide, or the console approvals inbox",
+        },
+    )
 
 
 def _no_gate_refusal(binding: PlanBinding) -> OpError:
@@ -481,22 +629,6 @@ def _no_gate_refusal(binding: PlanBinding) -> OpError:
             "op": binding.op_id,
         },
     )
-
-
-def _item_refusal(item: Any, now_ms: int) -> OpError | None:
-    """The refusal an approval item states: absent, pending, denied or expired."""
-    if not isinstance(item, Mapping) or item.get("kind") != ACTION_APPROVAL_KIND:
-        return OpError("APPROVAL_REQUIRED")
-    status = item.get("status")
-    if status == "consumed":
-        return None
-    if status == "revoked":
-        return OpError("APPROVAL_DENIED")
-    deadline = min(
-        int(item.get("expires_at_ms", 0) or 0),
-        int(item.get("hard_expires_at_ms", 0) or 0),
-    )
-    return OpError("PLAN_EXPIRED" if now_ms >= deadline else "APPROVAL_REQUIRED")
 
 
 def _needs_approval(binding: PlanBinding) -> bool:
@@ -557,6 +689,6 @@ class PlanStore(Protocol):
         plan_ref: str,
         binding: PlanBinding,
         *,
-        own_confirmation: bool = False,
-        confirmer_roles: Collection[str] = (),
+        gate: GateResolution | None = None,
+        person: ConfirmingPerson | None = None,
     ) -> OpError | None: ...

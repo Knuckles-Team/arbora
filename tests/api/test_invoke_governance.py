@@ -14,6 +14,7 @@ from test_invoke_contract import caller, operation, run, setup_services
 from arbora.api.invoke import FleetCallDecision, invoke
 from arbora.api.invoke.eg_audit import EgAuditAdapter
 from arbora.api.invoke.executor import BoundOperationRuntime
+from arbora.api.invoke.gate_class import resolve_gate
 from arbora.api.invoke.plan import bind_plan
 from arbora.api.policy.eunomia import PolicyGate
 from arbora.api.registry import (
@@ -702,7 +703,10 @@ def test_external_effect_coordinator_has_exact_per_operation_coverage():
         caller(),
         services.registry.digest,
     )
-    reference = asyncio.run(services.plans.issue(binding, params))
+    gate = asyncio.run(
+        resolve_gate(services.gate_reader, binding.op_id, binding.tenant)
+    )
+    reference = asyncio.run(services.plans.issue(binding, params, gate=gate))
     assert run(services, resolved_from_intent=True, plan_ref=reference).code == "OK"
     assert len(runtime.calls) == 1 and journal.rows
     assert run(services, op_id="example.other", idempotency_key="same").code == "OK"

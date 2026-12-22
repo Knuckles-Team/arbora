@@ -287,8 +287,8 @@ async def _planted(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     runtime = Runtime(stack)
     await _prepare(runtime, stack["signer_key"])
     records = ProcessDecisionRecords(runtime, TENANT_GRAPH)
-    if not await records.guarded(TENANT):
-        pytest.skip("this engine does not reserve decision records yet")
+    # The required engine reserves these records; an engine that does not is a failure.
+    assert await records.guarded(TENANT)
     row = {"type": "ApprovalReauth", "node_type": "ApprovalReauth", "tenant": TENANT}
     await records.create(TENANT, "approval-reauth:own", {**row, "subject": OWNER})
     async with runtime.as_principal(AGENT, "node:write", "kg:write") as client:

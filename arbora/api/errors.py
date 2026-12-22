@@ -153,8 +153,6 @@ class ArboraErrorCode(StrEnum):
     STATE_UNKNOWN = "STATE_UNKNOWN"
     FEEDBACK_EVENT_INVALID = "FEEDBACK_EVENT_INVALID"
     EFFECT_UNCERTAIN = "EFFECT_UNCERTAIN"
-    APPROVAL_NOT_PENDING = "APPROVAL_NOT_PENDING"
-    APPROVER_NOT_IN_ROLE = "APPROVER_NOT_IN_ROLE"
     PROCESS_PROMPT_UNRESOLVED = "PROCESS_PROMPT_UNRESOLVED"
     # Refusals the served operations raise through ``OperationRefused``; each has a
     # closed wire status so none reaches a caller as an untyped 500.
@@ -390,8 +388,6 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.STATE_UNKNOWN: 409,
         ArboraErrorCode.FEEDBACK_EVENT_INVALID: 400,
         ArboraErrorCode.EFFECT_UNCERTAIN: 409,
-        ArboraErrorCode.APPROVAL_NOT_PENDING: 409,
-        ArboraErrorCode.APPROVER_NOT_IN_ROLE: 403,
         ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED: 422,
         ArboraErrorCode.GRAPH_IRI_INVALID: 400,
         ArboraErrorCode.DESKTOP_GRANT_MISSING: 404,
@@ -1195,8 +1191,6 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.STATE_UNKNOWN: -32602,
         ArboraErrorCode.FEEDBACK_EVENT_INVALID: -32602,
         ArboraErrorCode.EFFECT_UNCERTAIN: -32009,
-        ArboraErrorCode.APPROVAL_NOT_PENDING: -32009,
-        ArboraErrorCode.APPROVER_NOT_IN_ROLE: -32003,
         ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED: -32602,
         ArboraErrorCode.HISTORY_REVISION_CONFLICT: -32009,
         ArboraErrorCode.AUTHORITY_UNAVAILABLE: -32050,

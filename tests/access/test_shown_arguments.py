@@ -1,0 +1,202 @@
+"""Secret arguments are masked wherever an approval is shown or stored (ARBORA-OPS-R918.18)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from arbora.access.action_policy import (
+    ActionDecision,
+    ActionPolicy,
+    ActionPolicyPorts,
+    ActionRequest,
+    action_decision_record,
+)
+from arbora.access.shown_arguments import declared_secret_arguments, shown_arguments
+from arbora.api.invoke.plan import EgPlanStore, PlanBinding, bind_plan
+from arbora.fleet.catalog_items import items_from_child_probe
+from arbora.fleet.catalog_sources import _merge_probed_item
+from tests._eg_fakes import HeldActions
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.18")
+
+SECRET = "hunter2-correct-horse"  # sanitizer:ignore - synthetic
+MASK = "[REDACTED_SECRET]"
+CALLER = SimpleNamespace(
+    principal="p",
+    tenant="t",
+    policy_revision="r",
+    principal_kind="human",
+    session=SimpleNamespace(
+        actor=SimpleNamespace(actor_id="p", actor_type="human", authenticated=True)
+    ),
+)
+
+
+def _request(secret: str = SECRET) -> ActionRequest:
+    return ActionRequest(
+        kind="restart_service",
+        target="svc-a",
+        params={"apiToken": secret, "nested": [{"password": secret}], "replicas": 2},
+        source="test",
+        reason=f"password={secret}",
+    )
+
+
+def test_a_declared_argument_is_masked_wherever_its_value_appears() -> None:
+    arguments = {"body": {"pin_text": SECRET, "note": f"use {SECRET}"}, "keep": "x"}
+    assert shown_arguments(arguments, ["body.pin_text"]) == {
+        "body": {"pin_text": MASK, "note": f"use {MASK}"},
+        "keep": "x",
+    }
+
+
+def test_the_filed_action_and_the_notice_name_the_argument_and_not_the_value() -> None:
+    held, notices = HeldActions(), []
+    ports = ActionPolicyPorts(approvals=held, notifier=notices.append)
+    engine = SimpleNamespace(create_node=lambda *_a: True, query_cypher=lambda *_a: [])
+    ActionPolicy(engine=engine, ports=ports).queue_approval(_request())
+    ((filed,), (notice,)) = held.filed, notices
+    assert json.loads(filed["params_json"]) == {
+        "apiToken": MASK,
+        "nested": [{"password": MASK}],
+        "replicas": 2,
+    }
+    assert SECRET not in json.dumps(filed) + notice
+    # The digest covers the real value.
+    assert filed["request_digest"] == _request().digest() != _request("other").digest()
+
+
+def test_the_decision_record_masks_the_value() -> None:
+    record = action_decision_record(
+        ActionDecision(
+            decision="deny", tier="forbidden", request=_request(), reason="r"
+        )
+    )
+    assert SECRET not in json.dumps(record)
+    assert "apiToken" in record["params_json"]
+
+
+def _plan(arguments: dict[str, Any], secret: frozenset[str] | None) -> PlanBinding:
+    effect = SimpleNamespace(value="destructive")
+    op = SimpleNamespace(
+        id="fleet.call", effect=effect, confirm=effect, secret_arguments=secret
+    )
+    params = {"server": "mail", "tool": "drop", "arguments": arguments}
+    return bind_plan(op, params, CALLER, "g")  # type: ignore[arg-type]
+
+
+def test_a_plan_item_masks_what_the_tool_declares_and_what_the_name_says() -> None:
+    arguments = {"pin_text": SECRET, "password": SECRET, "folders": ["in", "out"]}
+    plan = _plan(arguments, frozenset({"pin_text"}))
+    assert json.loads(plan.arguments) == {
+        "server": "mail",
+        "tool": "drop",
+        "arguments.pin_text": MASK,
+        "arguments.password": MASK,
+        "arguments.folders[0]": "in",
+        "arguments.folders[1]": "out",
+    }
+    changed = _plan({**arguments, "pin_text": "other"}, frozenset({"pin_text"}))
+    assert changed.arguments == plan.arguments
+    assert changed.params_digest != plan.params_digest
+
+
+def test_without_a_readable_declaration_no_value_of_the_call_is_shown() -> None:
+    plan = _plan({"pin_text": SECRET, "folder": "in"}, None)
+    assert json.loads(plan.arguments) == {
+        "server": "mail",
+        "tool": "drop",
+        "arguments.pin_text": "[NOT_SHOWN]",
+        "arguments.folder": "[NOT_SHOWN]",
+    }
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.18")
+def test_the_order_of_the_arguments_does_not_change_the_plan() -> None:
+    given = {"title": "a", "body": {"text": "b", "tags": ["x", "y"]}}
+    turned = {"body": {"tags": ["x", "y"], "text": "b"}, "title": "a"}
+    for secret in (frozenset[str](), None):
+        assert _plan(given, secret) == _plan(turned, secret)
+
+
+def test_a_plan_item_is_bounded_and_says_what_it_leaves_out() -> None:
+    many = json.loads(_plan({f"a{i:03}": i for i in range(70)}, frozenset()).arguments)
+    assert len(many) == 65 and many["..."] == "8 more"
+    long = json.loads(_plan({"text": "x" * 600}, frozenset()).arguments)
+    assert long["arguments.text"].endswith("[100 more characters not shown]")
+
+
+@pytest.mark.parametrize(
+    ("source", "body", "declared"),
+    [
+        ({"secret_arguments": ["a.b"]}, True, frozenset({"a.b"})),
+        ({"scion/secretArguments": ["a.b"]}, False, frozenset({"a.b"})),
+        ({"consequences": []}, True, frozenset()),
+        ({"scion/consequences": []}, False, frozenset()),
+        ({}, True, None),
+        (None, False, None),
+        ({"scion/secretArguments": "a", "scion/consequences": []}, False, None),
+        ({"scion/secretArguments": [1]}, False, None),
+        ({"scion/upstream": {}, "scion/consequences": []}, False, None),
+    ],
+)
+def test_a_declaration_is_read_or_unknown(
+    source: Any, body: bool, declared: frozenset[str] | None
+) -> None:
+    assert declared_secret_arguments(source, body=body) == declared
+
+
+def _tool(meta: dict[str, Any] | None) -> Any:
+    row = {"name": "drop", "inputSchema": {"type": "object"}, "meta": meta}
+    (item,) = items_from_child_probe("mail", {"tools": [row]})
+    return item
+
+
+def test_the_pack_and_the_live_tool_are_read_together() -> None:
+    policy = SimpleNamespace(
+        required_scopes=frozenset(),
+        credential_mode="delegated",
+        executor_scopes=frozenset(),
+        fleet_effects={},
+    )
+
+    def merged(pack: frozenset[str] | None, meta: dict[str, Any] | None) -> Any:
+        items = {"fleet:tool:mail/drop": replace(_tool(None), secret_arguments=pack)}
+        _merge_probed_item(items, _tool(meta), policy=policy, subject_id=None)  # type: ignore[arg-type]
+        return items["fleet:tool:mail/drop"].secret_arguments
+
+    live = {"scion/secretArguments": ["b"]}
+    assert merged(frozenset({"a"}), live) == {"a", "b"}
+    assert merged(None, live) == {"b"}
+    assert merged(frozenset({"a"}), None) == {"a"}
+    assert merged(None, None) is None
+    # A tool that the connector only passes on has no declaration of the connector.
+    assert merged(frozenset(), {**live, "scion/upstream": {"namespace": "x1"}}) is None
+
+
+async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
+    from tests.api.test_invoke_contract import FixtureLeases
+
+    leases = FixtureLeases()
+    store = EgPlanStore(
+        SimpleNamespace(control_leases=leases),
+        lease_kind="fixture.plan",
+        seal_key=b"x" * 32,
+    )
+    params = {"password": SECRET}
+    op = SimpleNamespace(
+        id="op",
+        effect=SimpleNamespace(value="destructive"),
+        confirm=SimpleNamespace(value="console"),
+        secret_arguments=None,
+    )
+    plan_ref = await store.issue(bind_plan(op, params, CALLER, "g"), params)  # type: ignore[arg-type]
+    assert SECRET not in json.dumps(leases.rows, default=str)
+    shown, refusal = await store.get_console_plan(plan_ref, CALLER, "g")  # type: ignore[arg-type]
+    assert refusal is None and shown is not None
+    assert shown["params"] == {"password": "[NOT_SHOWN]"}

@@ -554,7 +554,6 @@ def mcp_server(
         invocation,
         gateway=host_context.gateway,
         fleet=host_context.fleet,
-        approvals=host_context.policy.approvals,
         engine_provider=host_context.engine.served,
         caches=host_context.caches,
     )
@@ -750,6 +749,7 @@ def mcp_server(
             # money plan would refuse for ever: seed the defaults once (R918.8).
             from arbora.mcp_server.approval_seed import (
                 approval_seed_probe,
+                report_missing_approver,
                 seed_approval_rules,
             )
 
@@ -760,6 +760,7 @@ def mcp_server(
             host_context.observability.health.probes.bind(
                 "approval_seed", approval_seed_probe(seeded)
             )
+            report_missing_approver(bootstrap_session, invocation)
             boot_mark("approval_rules_seeded")
 
             # Versioned data migrations of persisted records, under the process

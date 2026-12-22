@@ -234,6 +234,8 @@ class AdmittedTool:
     #: An external tool whose call needs a person's approval each time: its
     #: approved effect is not read and the operator did not list it as unattended.
     attended_only: bool = False
+    #: The argument paths the tool declares as secret; ``None`` when none could be read.
+    secret_arguments: frozenset[str] | None = None
 
 
 ToolFor = Callable[[str, str, Any], Awaitable[AdmittedTool]]
@@ -332,6 +334,7 @@ def tool_for_multiplexer_ops(ops: Any) -> ToolFor:
             subject_id=subject_id if mode == "service" else None,
             confirm_argument=_declares_confirm(getattr(item, "schema", None)),
             attended_only=_attended_only(item),
+            secret_arguments=getattr(item, "secret_arguments", None),
         )
 
     return tool_for
@@ -756,6 +759,7 @@ class FleetGateway:
             credential_mode=descriptor.credential_mode,
             resource_protocol=getattr(descriptor, "resource_protocol", None),
             resource_param=getattr(descriptor, "resource_param", None),
+            secret_arguments=descriptor.secret_arguments,
         )
 
     async def _admitted_tool(self, caller: Any, server: str, tool: str) -> AdmittedTool:

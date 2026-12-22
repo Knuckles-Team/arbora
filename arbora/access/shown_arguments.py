@@ -1,0 +1,126 @@
+"""What an approver, a record or a message shows of the arguments of a request.
+
+A secret value is masked before it is shown or stored; the digest of a request always
+covers the real value, so an approval says that a value is set and not which one
+(ARBORA-OPS-R918.18). The connector SDK owns the rules used here: a tool declares its
+secret arguments, and a name that is a credential's name is masked without a declaration.
+When no declaration can be read, every value is masked.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Collection, Iterator, Mapping
+from typing import Any
+
+from scion_sdk.mcp.secret_arguments import (
+    SECRET_ARGUMENTS_META_KEY,
+    mask_values,
+    secret_values,
+)
+from scion_sdk.privacy import sanitize_tool_response
+
+__all__ = [
+    "declared_secret_arguments",
+    "shown_arguments",
+    "shown_plan_arguments",
+]
+
+NOT_SHOWN = "[NOT_SHOWN]"
+#: Most arguments one approval item lists, and the longest text it shows of one.
+_MAX_SHOWN = 64
+_MAX_TEXT = 500
+_FLEET_CALL = "fleet.call"
+_UPSTREAM = "scion/upstream"
+#: A tool that states its consequences, an empty list included, is built with a contract
+#: that has secret arguments, so without that list it has none.
+_CONSEQUENCES = "scion/consequences"
+
+
+def _declaration(secret: Any, consequences: Any) -> frozenset[str] | None:
+    if secret is None and isinstance(consequences, list):
+        return frozenset()
+    if isinstance(secret, list) and all(isinstance(p, str) and p for p in secret):
+        return frozenset(secret)
+    return None
+
+
+def declared_secret_arguments(source: Any, *, body: bool) -> frozenset[str] | None:
+    """The secret argument paths a tool declares, or ``None`` when it says nothing usable.
+
+    ``source`` is the ``body`` of the tool in the accepted pack, or the ``meta`` of the
+    live tool. A tool that a connector only passes on declares nothing here.
+    """
+    if not isinstance(source, Mapping) or _UPSTREAM in source:
+        return None
+    if body:
+        return _declaration(source.get("secret_arguments"), source.get("consequences"))
+    return _declaration(
+        source.get(SECRET_ARGUMENTS_META_KEY), source.get(_CONSEQUENCES)
+    )
+
+
+def shown_arguments(
+    arguments: Mapping[str, Any], secret_paths: Collection[str] = ()
+) -> dict[str, Any]:
+    """``arguments`` with every secret value masked and every name kept."""
+    masked = mask_values(arguments, secret_values(arguments, secret_paths))
+    return dict(sanitize_tool_response(masked))
+
+
+def _part(name: str) -> str:
+    """One name of a path; quoted when it could be read as another path, or as none."""
+    return name if name and not set(name) & set('."[]') else json.dumps(name)
+
+
+def _leaves(value: Any, path: str = "") -> Iterator[tuple[str, Any]]:
+    if isinstance(value, Mapping) and value:
+        for name, item in value.items():
+            part = _part(str(name))
+            yield from _leaves(item, f"{path}.{part}" if path else part)
+    elif isinstance(value, list | tuple) and value:
+        for index, item in enumerate(value):
+            yield from _leaves(item, f"{path}[{index}]")
+    else:
+        yield path, value
+
+
+def _bounded(value: Any) -> Any:
+    if not isinstance(value, str) or len(value) <= _MAX_TEXT:
+        return value
+    return f"{value[:_MAX_TEXT]} [{len(value) - _MAX_TEXT} more characters not shown]"
+
+
+def _call_values(
+    params: Mapping[str, Any], secret_paths: Collection[str] | None
+) -> dict[str, Any]:
+    """What an approver may read of a connector call; the rest is listed by name only."""
+    plain = {name: params.get(name) for name in ("server", "tool")}
+    given = params.get("arguments")
+    if secret_paths is None or not isinstance(given, Mapping):
+        return plain
+    if not given:
+        return plain | {"arguments": {}}
+    values = _leaves(shown_arguments(given, secret_paths))
+    return plain | {f"arguments.{name}": value for name, value in values}
+
+
+def shown_plan_arguments(
+    op_id: str, params: Mapping[str, Any], secret_paths: Collection[str] | None
+) -> str:
+    """The arguments of one plan as text: each name, and the value where it may be shown.
+
+    A connector call shows its server and tool, and its other values when the tool's
+    declaration was read. Everything else shows names only.
+    """
+    plain = _call_values(params, secret_paths) if op_id == _FLEET_CALL else {}
+    rows = [(name, _bounded(value)) for name, value in plain.items()]
+    shown = {name.split(".", 1)[0] for name in plain}
+    hidden = {k: v for k, v in params.items() if k not in shown}
+    rows += [(name, NOT_SHOWN) for name, _ in (_leaves(hidden) if hidden else ())]
+    # By name: the text is part of the plan, and the order of the arguments is not.
+    rows.sort(key=lambda row: (row[0] not in ("server", "tool"), row[0]))
+    listed = dict(rows[:_MAX_SHOWN])
+    if len(rows) > _MAX_SHOWN:
+        listed["..."] = f"{len(rows) - _MAX_SHOWN} more"
+    return json.dumps(listed, ensure_ascii=False, default=str)

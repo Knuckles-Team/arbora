@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.access.approval_decision import ApprovalRefusal, Approved
 from arbora.api.invoke import (
     InvokeServices,
     OpResult,
@@ -140,6 +141,15 @@ class FixtureLeases:
         return {"outcome": "applied"}
 
 
+class FixtureAuthority:
+    """The approval check for a test that is not about it: a closed item counts."""
+
+    async def verify(self, lease, **_facts):
+        if not lease or lease["status"] != "consumed":
+            raise ApprovalRefusal("APPROVAL_REQUIRED", "approval_pending")
+        return Approved("person:ed", "Ed", "person:ed", 1, False)
+
+
 class FixtureRuntime:
     service_scopes = frozenset({"example:execute"})
     bindings: dict[str, Any] = {}
@@ -225,6 +235,7 @@ def setup_services(op=None, **changes):
             SimpleNamespace(control_leases=leases),
             lease_kind="fixture.plan",
             seal_key=b"x" * 32,
+            authority=FixtureAuthority(),
         ),
         policy_gate=PolicyGate("none"),
         audit_preflight=audit.reserve,

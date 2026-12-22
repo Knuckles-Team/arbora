@@ -108,6 +108,17 @@ def context(
         tenant=tenant,
         effective_scopes=scopes,
         principal="principal:one",
+        principal_kind="human",
+        delegated=False,
+        session=SimpleNamespace(
+            actor=SimpleNamespace(
+                actor_id="principal:one",
+                actor_type="human",
+                authenticated=True,
+                delegated=False,
+                verified_service=False,
+            )
+        ),
         engine_claims={
             "agent_id": "agent:one",
             "principal": "principal:one",

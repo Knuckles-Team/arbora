@@ -37,6 +37,10 @@ MAX_EXPIRY_MS = 24 * 60 * 60 * 1000
 GateSource = Literal["engine", "none", "default"]
 
 
+class GateUnreadable(RuntimeError):
+    """The gate could not be read, or its answer is malformed."""
+
+
 @dataclass(frozen=True, slots=True)
 class GateResolution:
     """Where one plan sits in the approval flow, stored on its plan lease."""
@@ -97,6 +101,24 @@ async def _seed_quietly(
         )
 
 
+def _gate_answer(op_id: str, answer: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The engine's answer as a gate mapping; ``None`` when it gives no answer."""
+    gate = answer.get("gate")
+    if gate == "none":
+        return {"gate": "none"}
+    if gate == "unresolved":
+        return None
+    if gate not in {"single", "two_person"}:
+        raise GateUnreadable(op_id)
+    expiry = answer.get("expires_after_ms")
+    return {
+        "gate_class": answer.get("gate_class"),
+        "approver_roles": answer.get("approver_roles"),
+        "expires_in_ms": DEFAULT_EXPIRY_MS if expiry is None else expiry,
+        "two_person": gate == "two_person",
+    }
+
+
 def engine_gate_reader(
     send: GateSend, seed: Callable[[str], Awaitable[None]] | None = None
 ) -> GateReader:
@@ -114,20 +136,7 @@ def engine_gate_reader(
         answer = await send(
             "ApprovalGateResolve", {"request": {"operation": op_id}}, tenant
         )
-        if isinstance(answer, Mapping) and answer.get("gate") == "none":
-            return {"gate": "none"}
-        if not isinstance(answer, Mapping) or answer.get("gate") not in {
-            "single",
-            "two_person",
-        }:
-            return None
-        expiry = answer.get("expires_after_ms")
-        return {
-            "gate_class": answer.get("gate_class"),
-            "approver_roles": answer.get("approver_roles"),
-            "expires_in_ms": DEFAULT_EXPIRY_MS if expiry is None else expiry,
-            "two_person": answer.get("gate") == "two_person",
-        }
+        return _gate_answer(op_id, answer if isinstance(answer, Mapping) else {})
 
     return read
 
@@ -173,3 +182,25 @@ async def resolve_gate(reader: GateReader, op_id: str, tenant: str) -> GateResol
     if not isinstance(answer, Mapping):
         return STRICT_DEFAULT
     return _parse(answer) or STRICT_DEFAULT
+
+
+async def current_gate(reader: GateReader, op_id: str, tenant: str) -> GateResolution:
+    """The gate a confirmation is judged by; unlike :func:`resolve_gate` it can fail.
+
+    A plan may be issued under the strict default when the engine does not answer. It may
+    not be consumed that way: the default asks for no approval item, so an outage would
+    lift the gate of a plan.
+
+    Raises:
+        GateUnreadable: the read failed or answered something no gate looks like.
+    """
+    try:
+        answer = await reader(op_id, tenant)
+    except Exception as error:
+        raise GateUnreadable(op_id) from error
+    if answer is None:
+        return STRICT_DEFAULT
+    gate = _parse(answer) if isinstance(answer, Mapping) else None
+    if gate is None:
+        raise GateUnreadable(op_id)
+    return gate

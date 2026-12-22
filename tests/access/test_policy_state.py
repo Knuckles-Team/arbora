@@ -5,10 +5,9 @@ from __future__ import annotations
 import pytest
 
 import arbora.access.action_policy as ap
-import arbora.access.approval as approval
 from arbora.access.policy_state import PolicyState
-from arbora.mcp_server.host_context import build_host_context, compose_host_context
-from tests._eg_fakes import SyncControlLeases
+from arbora.mcp_server.host_context import build_host_context
+from tests._eg_fakes import HeldActions
 
 pytestmark = pytest.mark.spec("ARBORA-HOST-R039.3")
 
@@ -65,101 +64,15 @@ def test_no_module_policy_global_remains() -> None:
         "reset_action_policy_cache_for_tests",
     ):
         assert not hasattr(ap, name), name
-    for name in ("_session_scope", "bind_approval_session", "decide_action_approval"):
-        assert not hasattr(approval, name), name
 
 
-class _ApprovalEngine:
-    """An engine whose only approval record is one pending control lease."""
+def test_the_bound_approval_check_reaches_every_gate_of_its_state() -> None:
+    engine, held = object(), HeldActions()
+    first, second = PolicyState(), PolicyState()
+    before = first.action_policies.for_engine(engine)
 
-    def __init__(self) -> None:
-        self.control_leases = SyncControlLeases(tenant="test")
-        self.control_leases.rows["action_approval:7"] = {
-            "lease_id": "action_approval:7",
-            "kind": "action.approval",
-            "status": "active",
-            "grant": {"kind": "restart_service", "target": "svc"},
-            "issued_at_ms": 1,
-            "expires_at_ms": 2**62,
-            "hard_expires_at_ms": 2**62,
-            "revision": 1,
-        }
+    first.action_policies.bind_approvals(held)
 
-    @property
-    def calls(self) -> list[tuple[str, dict]]:
-        return [call for call in self.control_leases.calls if call[0] == "transition"]
-
-
-def _verified_session():
-    from arbora.security.actor_context import ActorContext, ActorType
-    from arbora.security.session import GraphSession
-
-    return GraphSession(
-        actor=ActorContext(
-            actor_id="owner",
-            actor_type=ActorType.HUMAN,
-            tenant_id="test",
-            authenticated=True,
-            roles=("kg:read", "kg:write"),
-        ),
-        tenant="test",
-        scopes=frozenset({"kg:read", "kg:write"}),
-    )
-
-
-@pytest.mark.spec("ARBORA-IDENTITY-R019.9")
-@pytest.mark.asyncio
-async def test_served_approval_decides_only_under_a_verified_session(
-    monkeypatch,
-) -> None:
-    import httpx
-    from starlette.applications import Starlette
-    from starlette.routing import Route
-
-    from arbora.gateway.fleet import fleet_grant_approval
-    from arbora.mcp_server.composition import install_gateway_application
-    from arbora.security.session import use_session
-    from tests._support import FixedEngineHandles
-
-    engine = _ApprovalEngine()
-    host = compose_host_context(FixedEngineHandles(engine))
-    install_gateway_application(
-        gateway=host.gateway,
-        fleet=host.fleet,
-        approvals=host.policy.approvals,
-        engine_provider=host.engine.served,
-        caches=host.caches,
-    )
-    app = Starlette(
-        routes=[Route("/fleet/approvals/grant", fleet_grant_approval, methods=["POST"])]
-    )
-    app.state.host = host
-    body = {"job_id": "action_approval:7", "decision": "approve"}
-
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://host"
-    ) as client:
-        refused = await client.post("/fleet/approvals/grant", json=body)
-        assert refused.json()["status"] != "success"
-        assert engine.calls == []
-
-        with use_session(_verified_session()):
-            decided = await client.post("/fleet/approvals/grant", json=body)
-
-    assert decided.json() == {
-        "status": "success",
-        "result": {"approval_id": "action_approval:7", "decision": "approved"},
-    }
-    ((_verb, transition),) = engine.calls
-    assert (transition["lease_id"], transition["to"]) == (
-        "action_approval:7",
-        "consumed",
-    )
-    assert transition["expected_revision"] == 1
-    assert transition["idempotency_key"] == "decide:action_approval:7"
-    assert engine.control_leases.rows["action_approval:7"]["status"] == "consumed"
-
-
-def test_a_policy_state_without_a_session_scope_refuses_approvals() -> None:
-    with pytest.raises(PermissionError):
-        PolicyState().approvals.decide(object(), "action_approval:1", "approve")
+    assert first.action_policies.for_engine(engine) is not before
+    assert first.action_policies.for_engine(engine)._ports.approvals is held
+    assert second.action_policies.for_engine(engine)._ports.approvals is None

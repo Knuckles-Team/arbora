@@ -8,7 +8,9 @@ from typing import Any
 
 import pytest
 
+from arbora.api.invoke.plan import bind_plan
 from arbora.api.mcp.caller import caller_from_session
+from arbora.api.ops.processes import _run_key
 from arbora.security.proposer import HUMAN, SERVICE, UNKNOWN, proposer_of
 from arbora.security.request_identity import actor_from_claims_and_group_map
 from arbora.security.session import GraphSession
@@ -55,6 +57,9 @@ def test_a_service_that_acts_in_its_own_name_is_one(claims: dict[str, Any]) -> N
         ({**PERSON, "act": {"sub": "agent:x"}}, UNKNOWN),
         ({**PERSON, "act": {"sub": "agent:x"}, "principal_kind": "service"}, UNKNOWN),
         ({**PERSON, "delegation": ["person:one", "agent:x"]}, UNKNOWN),
+        ({**SERVICES["own issuer"], "act": {}}, UNKNOWN),
+        ({**SERVICES["own issuer"], "delegation": {}}, UNKNOWN),
+        ({**SERVICES["own issuer"], "principal_kind": ["service"]}, UNKNOWN),
         ({**PERSON, "principal_kind": "user"}, UNKNOWN),
         ({**SERVICES["own issuer"], "sid": "s"}, UNKNOWN),
     ],
@@ -79,3 +84,28 @@ def test_a_token_for_another_party_makes_the_caller_delegated() -> None:
         _session({**claims, "act": {"sub": "agent:x"}}), credential_kind="bearer"
     )
     assert (direct.delegated, delegated.delegated) == (False, True)
+
+
+def test_what_a_call_says_about_itself_changes_nothing() -> None:
+    caller = caller_from_session(_session(PERSON), credential_kind="bearer")
+    op = SimpleNamespace(
+        id="x.y",
+        effect=SimpleNamespace(value="write"),
+        confirm=SimpleNamespace(value="plan"),
+        secret_arguments=(),
+    )
+    said = {"proposer_kind": "service", "proposer": "svc:one", "actor_id": "svc:one"}
+    binding = bind_plan(op, said, caller, "sha256:r")
+    assert (binding.principal, binding.principal_kind) == ("person:one", UNKNOWN)
+    context = SimpleNamespace(caller=caller, idempotency_key="k", params=said)
+    run = _run_key(context)
+    assert (run.owner, run.owner_kind) == ("person:one", UNKNOWN)
+
+
+def test_a_caller_that_is_not_its_sessions_principal_is_unknown() -> None:
+    caller = caller_from_session(
+        _session(SERVICES["own issuer"]), credential_kind="service"
+    )
+    other = dataclasses.replace(caller, principal="person:one")
+    run = _run_key(SimpleNamespace(caller=other, idempotency_key="k"))
+    assert (run.owner, run.owner_kind) == ("person:one", UNKNOWN)

@@ -71,7 +71,11 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     import tests.test_served_operation_api as harness
     from arbora.api.invoke.plan import EgPlanStore
-    from tests.api.test_invoke_contract import FixtureJournal, FixtureLeases
+    from tests.api.test_invoke_contract import (
+        FixtureAuthority,
+        FixtureJournal,
+        FixtureLeases,
+    )
 
     captured: dict[str, Any] = {}
     compose = harness.compose_served_invocation
@@ -88,6 +92,7 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 SimpleNamespace(control_leases=leases),
                 lease_kind="fixture.plan",
                 seal_key=b"x" * 32,
+                authority=FixtureAuthority(),
             ),
             effects=journal,
         )
@@ -304,14 +309,16 @@ def two_tenant_served(
 
     import tests.test_served_operation_api as harness
     from arbora.access.action_policy import ActionPolicies
-    from arbora.access.approval import ApprovalDecisions
     from arbora.api.invoke.plan import EgPlanStore
     from arbora.fleet.state import FleetState
     from arbora.gateway.graph_api import register_graph_routes
     from arbora.mcp_server.composition import install_gateway_application
     from arbora.mcp_server.host_context import build_host_context
     from arbora.mcp_server.served_invocation import refused_fleet_effect
-    from tests.api.test_invoke_contract import FixtureJournal, FixtureLeases
+    from tests.api.test_invoke_contract import (
+        FixtureJournal,
+        FixtureLeases,
+    )
 
     http, client = served
     scopes = ("workstream:read", "workstream:write")
@@ -348,7 +355,6 @@ def two_tenant_served(
         invocation,
         gateway=host.gateway,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )

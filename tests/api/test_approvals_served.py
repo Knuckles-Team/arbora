@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from test_invoke_contract import (
-    FixtureLeases,
     operation,
     run,
     setup_services,
 )
 
-from arbora.api.invoke.plan import EgPlanStore, approval_id_for
+from arbora.access.approval_decision import principal_fingerprint
+from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.plan import EgPlanStore, PlanBinding, approval_id_for
 from arbora.api.ops import approvals
 from arbora.api.registry import Effect, Registry
-from tests.api._support import make_verified_caller
+from tests.api._support import make_verified_caller, service_session
+from tests.api.approval_support import EngineLeases, approval_check, person_context
 
 NOW = 5_000_000
 PUBLISHING = {
@@ -25,19 +28,6 @@ PUBLISHING = {
     "approver_roles": ["editors"],
     "expires_in_ms": 60_000,
 }
-
-
-class Leases(FixtureLeases):
-    """The fixture lease view plus the listing the inbox reads."""
-
-    async def list(self, *, status: str, kind: str, **_kw: Any) -> dict[str, Any]:
-        return {
-            "leases": [
-                r
-                for r in self.rows.values()
-                if r["status"] == status and r["kind"] == kind
-            ]
-        }
 
 
 class Clock:
@@ -48,8 +38,9 @@ class Clock:
         return self.now
 
 
-def _stack() -> tuple[Any, Any, Any, Leases, Clock]:
-    leases, clock = Leases(), Clock()
+def _stack() -> tuple[Any, Any, Any, EngineLeases, Clock]:
+    clock = Clock()
+    leases = EngineLeases(clock)
 
     async def reader(_op: str, _tenant: str) -> dict[str, Any]:
         return PUBLISHING
@@ -59,6 +50,12 @@ def _stack() -> tuple[Any, Any, Any, Leases, Clock]:
         gate_reader=reader,
         external_effect_operations=frozenset(),
     )
+    check = approval_check(
+        leases,
+        {"person:ed": ("editors",)},
+        gate=reader,
+        plan_lease_kind="fixture.plan",
+    )
     services = type(services)(
         **{
             **{f: getattr(services, f) for f in services.__dataclass_fields__},
@@ -67,23 +64,18 @@ def _stack() -> tuple[Any, Any, Any, Leases, Clock]:
                 lease_kind="fixture.plan",
                 seal_key=b"x" * 32,
                 clock_ms=clock,
+                authority=check.authority,
             ),
+            "approvals": check.host,
         }
     )
     return services, runtime, journal, leases, clock
 
 
-def _inbox(leases: Leases, principal: str, *roles: str) -> Any:
-    caller = SimpleNamespace(principal=principal, tenant="tenant:one", roles=roles)
-    return SimpleNamespace(
-        caller=caller,
-        client=SimpleNamespace(control_leases=leases),
-        services={"now_ms": lambda: NOW},
-    )
-
-
 def _agent() -> Any:
-    return make_verified_caller("example:write")(principal="agent:one")
+    return make_verified_caller("example:write")(
+        principal="agent:one", session=service_session("agent:one")
+    )
 
 
 def _propose(services: Any) -> str:
@@ -92,7 +84,9 @@ def _propose(services: Any) -> str:
     return preview.details["plan_ref"]
 
 
-def _decide(leases: Leases, who: Any, ref: str, decision: str = "approved") -> Any:
+def _decide(
+    leases: EngineLeases, who: Any, ref: str, decision: str = "approved"
+) -> Any:
     item = leases.rows[approval_id_for(ref)]
     return asyncio.run(
         approvals.handle_approvals_decide(
@@ -111,7 +105,7 @@ def _decide(leases: Leases, who: Any, ref: str, decision: str = "approved") -> A
 # spec: ARBORA-OPS-R918.7
 def test_proposal_to_decision_runs_once_and_refusals_run_nothing() -> None:
     services, runtime, journal, leases, clock = _stack()
-    editor = _inbox(leases, "person:ed", "editors")
+    editor = person_context(leases, services.approvals, "person:ed", "editors")
 
     # An unapproved plan runs no effect, whatever the proposer does.
     ref = _propose(services)
@@ -123,7 +117,7 @@ def test_proposal_to_decision_runs_once_and_refusals_run_nothing() -> None:
     assert unapproved.code == "APPROVAL_REQUIRED" and not runtime.calls
 
     # The proposer cannot approve its own item.
-    own = _inbox(leases, "agent:one", "editors")
+    own = person_context(leases, services.approvals, "agent:one", "editors")
     with pytest.raises(Exception) as self_approval:
         _decide(leases, own, ref)
     assert getattr(self_approval.value, "code", "") == "SELF_APPROVAL"
@@ -150,3 +144,34 @@ def test_proposal_to_decision_runs_once_and_refusals_run_nothing() -> None:
     assert len(runtime.calls) == 1
     done = [r for _, r in journal.rows.values() if r.outcome.code == "OK"]
     assert len(done) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+def test_a_closed_item_without_a_recorded_decision_changes_no_rule() -> None:
+    services, _runtime, _journal, leases, clock = _stack()
+    gate = GateResolution(
+        "publishing", ("editors",), 60_000, "engine", subject="example.write"
+    )
+    binding = PlanBinding(
+        "approvals.rules.set", "d", "agent:one", "tenant:one", "r", "g", "write", "plan"
+    )
+    binding = replace(binding, principal_kind="service")
+
+    def consume(ref: str) -> Any:
+        return asyncio.run(services.plans.consume(ref, binding, gate=gate))
+
+    ref = asyncio.run(services.plans.issue(binding, {}, gate=gate))
+    item = leases.rows[approval_id_for(ref)]
+    item.update(
+        status="consumed",
+        revision=item["revision"] + 1,
+        decided_by=principal_fingerprint("person:ed"),
+        updated_at_ms=clock(),
+    )
+    refused = consume(ref)
+    assert refused is not None and refused.code == "APPROVAL_REQUIRED"
+    # The same rule change after a decision through the inbox is admitted.
+    ref = asyncio.run(services.plans.issue(binding, {}, gate=gate))
+    editor = person_context(leases, services.approvals, "person:ed", "editors")
+    _decide(leases, editor, ref)
+    assert consume(ref) is None

@@ -11,6 +11,7 @@ the whole factory per module just lets the fixture drift from the real
 from __future__ import annotations
 
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 from pydantic import BaseModel
@@ -50,6 +51,18 @@ def identity_disable_op_values(
     }
     values.update(overrides)
     return values
+
+
+def service_session(principal: str) -> Any:
+    """The verified session of a service that acts in its own name."""
+    actor = SimpleNamespace(
+        actor_id=principal,
+        actor_type="service",
+        authenticated=True,
+        verified_service=True,
+        delegated=False,
+    )
+    return SimpleNamespace(actor=actor)
 
 
 def make_verified_caller(default_scope: str) -> Callable[..., VerifiedCaller]:

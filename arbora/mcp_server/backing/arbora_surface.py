@@ -31,7 +31,6 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.backing._arbora_action_manifest import ARBORA_ACTIONS
 from arbora.mcp_server.backing.intent_contract import operation_id
@@ -227,7 +226,6 @@ def host_operations(mcp: Any) -> Mapping[str, tuple[str, str | None]]:
 
 def arbora_registrars(
     action_policies: ActionPolicies,
-    approvals: ApprovalDecisions,
     caches: HostCaches,
     engine_provider: Callable[[], Any],
     health: HealthState,
@@ -236,7 +234,7 @@ def arbora_registrars(
     """The action-routed registrars that populate the dispatch core.
 
     The governed families (secret, config) gate through the host's
-    ``action_policies``; approval decisions go through the host's ``approvals``.
+    ``action_policies``.
     Every registrar records its tool functions in the host's ``tools`` table, and
     every family that reads the engine receives the host's ``engine_provider``.
     """
@@ -279,7 +277,7 @@ def arbora_registrars(
             include_unserved_mining=False,
         ),
         bound(au_tools.register_domain_ops_tools, engine_provider),
-        bound(au_tools.register_governance_tools, approvals, engine_provider, config),
+        bound(au_tools.register_governance_tools, engine_provider, config),
         bound(au_tools.register_audit_tools, engine_provider),
         bound(au_tools.register_epistemic_tools),
         bound(au_tools.register_compliance_tools, engine_provider),
@@ -314,7 +312,6 @@ def register_arbora_surface(
     mcp: Any,
     *,
     action_policies: ActionPolicies,
-    approvals: ApprovalDecisions,
     caches: HostCaches,
     engine_provider: Callable[[], Any],
     health: HealthState,
@@ -341,7 +338,7 @@ def register_arbora_surface(
     register_backing_tools(
         backing,
         registrars=arbora_registrars(
-            action_policies, approvals, caches, engine_provider, health, config
+            action_policies, caches, engine_provider, health, config
         ),
         force_registration=canonical,
     )
