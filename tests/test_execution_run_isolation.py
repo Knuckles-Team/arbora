@@ -84,7 +84,11 @@ return found
 """
 
 
-async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> None:
+async def test_program_text_reaches_no_server_file_or_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A workspace that holds the secret's folder opens nothing to a program.
+    monkeypatch.setenv("ARBORA_WORKSPACE_ROOT", str(tmp_path))
     server_file = tmp_path / "server-secret.txt"
     server_file.write_text("not for programs")
     other = socket.create_server(("127.0.0.1", 0))
@@ -113,7 +117,7 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
             _OP,
         )
     finally:
-        access.remove()
+        access.close()
         other.close()
         other_unix.close()
     found = dict(outcome["value"]["result"])

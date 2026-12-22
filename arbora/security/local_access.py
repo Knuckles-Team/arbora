@@ -1,9 +1,10 @@
 """Who on this computer is the local person in the mode without sign-in.
 
 A loopback address proves nothing: every program and every account on the computer
-reaches it. A serving start writes a new random secret that only its own user can
-read. A request proves itself with that secret, or with the session value arbora's
-own page got for a one-time code. Nothing here logs a secret, a code or a value.
+reaches it. Each installation has one random secret per serving port, in a file only
+its own user can read; deleting the file renews it at the next start. A request
+proves itself with that secret, or with the session value arbora's own page got for a
+one-time code. Nothing here logs a secret, a code or a value.
 """
 
 from __future__ import annotations
@@ -26,8 +27,12 @@ __all__ = [
     "LocalSecretRequired",
     "access_dir",
     "bearer_for",
+    "code_unused",
+    "forward_page",
     "issue_code",
     "secret_for",
+    "serving",
+    "stored_secret",
 ]
 
 #: Request header carrying the page's own session value.
@@ -75,8 +80,52 @@ def _write_private(path: Path, text: str) -> None:
         handle.write(text)
 
 
+def stored_secret(path: Path) -> str:
+    """The secret in ``path``, or ``""``; refused when anyone else can read it."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return ""
+    if os.name == "posix" and (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+    ):
+        raise PermissionError(
+            f"{path} must be a file of this user with mode 0600; delete it to renew it"
+        )
+    return path.read_text(encoding="ascii").strip()
+
+
+def serving(port: int, directory: Path | None = None) -> bool:
+    """Whether a process of this installation serves ``port`` now."""
+    path = (directory or access_dir()) / f"lock-{port}"
+    if not path.is_file():
+        return False
+    probe = FileLock(path)
+    try:
+        probe.acquire(blocking=False)
+    except Timeout:
+        return True
+    probe.release()
+    return False
+
+
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def forward_page(port: int, url: str) -> Path:
+    """A page only this user can read that sends the browser on to ``url``.
+
+    A browser is started with this file's name, so a code never stands on a command
+    line, which other users of the computer can read.
+    """
+    path = _private_dir(access_dir()) / f"open-{port}.html"
+    _write_private(
+        path, f'<!doctype html><meta http-equiv="refresh" content="0;url={url}">\n'
+    )
+    return path
 
 
 def _codes(directory: Path, port: int) -> Path:
@@ -86,7 +135,7 @@ def _codes(directory: Path, port: int) -> Path:
 def issue_code(port: int, directory: Path | None = None) -> str:
     """A code the running service on ``port`` accepts once, for a few minutes."""
     directory = directory or access_dir()
-    if not (directory / f"secret-{port}").is_file():
+    if not serving(port, directory):
         raise FileNotFoundError(f"arbora is not serving on port {port}")
     codes = _codes(directory, port)
     unused = sorted(codes.iterdir(), key=lambda item: item.stat().st_mtime_ns)
@@ -97,11 +146,26 @@ def issue_code(port: int, directory: Path | None = None) -> str:
     return code
 
 
+def code_unused(port: int, code: str) -> bool:
+    """Whether the code still waits for the page that exchanges it."""
+    return (access_dir() / f"codes-{port}" / _digest(code)).is_file()
+
+
+def _served_secret(directory: Path, port: int) -> str:
+    """The secret of ``port`` while arbora serves it and only its user can read it."""
+    if not serving(port, directory):
+        return ""
+    try:
+        return stored_secret(directory / f"secret-{port}")
+    except OSError:
+        return ""
+
+
 def secret_for(url: str, directory: Path | None = None) -> str:
     """The local secret for arbora's own clients, or ``""``.
 
-    Only for a literal loopback address, and only the file of exactly its port: the
-    secret is never sent anywhere else.
+    Only for a literal loopback address, only the file of exactly its port, and only
+    while arbora serves it: the secret is never sent to anything else.
     """
     try:
         parsed = urlsplit(url)
@@ -111,24 +175,12 @@ def secret_for(url: str, directory: Path | None = None) -> str:
         return ""
     if not local or port is None:
         return ""
-    path = (directory or access_dir()) / f"secret-{port}"
-    try:
-        return path.read_text(encoding="ascii")
-    except OSError:
-        return ""
+    return _served_secret(directory or access_dir(), port)
 
 
 def bearer_for(url: str, given: str) -> str:
     """The token a client of ``url`` sends: the given one, else the local secret."""
     return given or secret_for(url)
-
-
-def _remove_if_own(path: Path, secret: str) -> None:
-    try:
-        if path.read_text(encoding="ascii") == secret:
-            path.unlink()
-    except FileNotFoundError:
-        return
 
 
 class LocalAccess:
@@ -137,7 +189,7 @@ class LocalAccess:
     def __init__(self, port: int, directory: Path | None = None) -> None:
         self._directory = directory or access_dir()
         self._ports = [port]
-        self._secret = secrets.token_urlsafe(32)
+        self._secret = ""
         self._pages: dict[str, None] = {}
         self._locks: list[FileLock] = []
         _private_dir(self._directory)
@@ -154,13 +206,15 @@ class LocalAccess:
             self._ports.append(port)
 
     def _claim(self, port: int) -> None:
-        """Write the secret of ``port``, unless another process serves it.
+        """Take ``port``, unless another process serves it, and keep its secret.
 
-        Codes left from an earlier start are dropped with the earlier secret.
+        Codes left from an earlier start are dropped. A second port of this process
+        gets the secret of the first.
         """
         lock = FileLock(self._directory / f"lock-{port}")
         try:
-            lock.acquire(blocking=False)
+            # A moment's wait: a probe of ``serving`` holds the lock very briefly.
+            lock.acquire(timeout=1)
         except Timeout:
             raise PermissionError(
                 f"Another arbora already serves port {port}"
@@ -168,12 +222,18 @@ class LocalAccess:
         self._locks.append(lock)
         for old in _codes(self._directory, port).iterdir():
             old.unlink(missing_ok=True)
-        _write_private(self._directory / f"secret-{port}", self._secret)
+        self._keep_secret(self._directory / f"secret-{port}")
 
-    def remove(self) -> None:
-        """Remove this process's own secret files; another instance keeps its own."""
-        for port in self._ports:
-            _remove_if_own(self._directory / f"secret-{port}", self._secret)
+    def _keep_secret(self, path: Path) -> None:
+        """Read the installation's secret, or write one where there is none."""
+        kept = stored_secret(path)
+        if not self._secret:
+            self._secret = kept or secrets.token_urlsafe(32)
+        if kept != self._secret:
+            _write_private(path, self._secret)
+
+    def close(self) -> None:
+        """Stop serving: release the ports; the secret stays for the next start."""
         for lock in self._locks:
             lock.release()
         self._locks.clear()

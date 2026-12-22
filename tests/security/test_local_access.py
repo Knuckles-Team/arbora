@@ -155,8 +155,8 @@ def test_the_secret_is_private_and_each_instance_keeps_its_own(tmp_path):
     second = LocalAccess(PORT + 1, tmp_path / "access")
 
     assert stat.S_IMODE(first.secret_path.stat().st_mode) == 0o600
-    first.remove()
-    assert second.secret_path.is_file() and not first.secret_path.exists()
+    first.close()
+    assert second.secret_path.is_file() and first.secret_path.is_file()
 
     wide = tmp_path / "wide"
     wide.mkdir(mode=0o755)
@@ -271,8 +271,8 @@ def test_the_page_listener_takes_the_same_codes(access, tmp_path):
     session = access.redeem(issue_code(8080, tmp_path / "access"))
 
     assert access.admit({"x-arbora-page-session": session}) == "page"
-    access.remove()
-    assert not list((tmp_path / "access").glob("secret-*"))
+    access.close()
+    assert not secret_for("http://127.0.0.1:8000", tmp_path / "access")
 
 
 @pytest.mark.parametrize(
@@ -352,6 +352,95 @@ def test_open_takes_the_page_port_while_a_page_serves(
         holder.also_serve(other)
 
     assert local_open.main([]) == 0
-    holder.remove()
+    holder.close()
 
     assert capsys.readouterr().out.startswith(f"http://127.0.0.1:{port}/#code=")
+
+
+def test_the_secret_stays_over_a_restart_and_deleting_it_renews_it(tmp_path):
+    directory = tmp_path / "installation"
+    first = LocalAccess(8000, directory)
+    kept = first.secret_path.read_text()
+    first.close()
+    second = LocalAccess(8000, directory)
+    assert second.secret_path.read_text() == kept
+    second.close()
+    second.secret_path.unlink()
+    third = LocalAccess(8000, directory)
+    assert third.secret_path.read_text() not in ("", kept)
+    third.close()
+
+
+@pytest.mark.parametrize("mode", [0o640, 0o604])
+def test_a_secret_others_can_read_is_refused(tmp_path, mode):
+    directory = tmp_path / "installation"
+    holder = LocalAccess(8000, directory)
+    holder.close()
+    holder.secret_path.chmod(mode)
+    with pytest.raises(PermissionError, match="0600"):
+        LocalAccess(8000, directory)
+
+
+def test_the_client_lines_are_stdio_first_then_http(tmp_path, monkeypatch, capsys):
+    from arbora.security import local_open
+
+    directory = tmp_path / "installation"
+    holder = LocalAccess(8000, directory)
+    monkeypatch.setattr(local_open, "access_dir", lambda: directory)
+    assert local_open.main(["--client"]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[0] == "{"]
+    stdio, http = (json.loads(line)["mcpServers"]["arbora"] for line in lines)
+    secret = holder.secret_path.read_text()
+    assert stdio["args"] == ["--transport", "stdio"] and secret not in lines[0]
+    assert http["headers"]["Authorization"] == f"Bearer {secret}"
+    assert http["url"] == "http://127.0.0.1:8000/mcp"
+    holder.close()
+
+
+def test_without_sign_in_the_listener_takes_its_own_origin_only(access):
+    from arbora.mcp_server.backing import server_factory
+    from arbora.security.http_boundary import normalize_origins
+
+    args = Namespace(allowed_origins="", tls_certfile="")
+    origins = server_factory._listener_origins(args, ["127.0.0.1:8000"])
+    assert normalize_origins(origins) == normalize_origins(["http://127.0.0.1:8000"])
+    with pytest.raises(PermissionError, match="another origin"):
+        anonymous.check_ingress(_scope(origin="http://127.0.0.1:9000"))
+    assert anonymous.check_ingress(_scope(origin=ORIGIN))["origin"] == ORIGIN
+
+
+def test_with_sign_in_only_the_listed_origins_count(monkeypatch):
+    from arbora.mcp_server.backing import server_factory
+
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "local")
+    args = Namespace(allowed_origins="https://app.example.test")
+    assert server_factory._listener_origins(args, ["127.0.0.1:8000"]) == [
+        "https://app.example.test"
+    ]
+
+
+def test_the_browser_is_never_given_the_code_as_an_argument(
+    tmp_path, monkeypatch, capsys
+):
+    from arbora.security import local_access
+
+    directory = tmp_path / "installation"
+    holder = LocalAccess(8000, directory)
+    for module in (local_open, local_access):
+        monkeypatch.setattr(module, "access_dir", lambda: directory)
+    monkeypatch.setattr(local_open.sys.stdout, "isatty", lambda: True)
+    seen = []
+
+    def browser(address):
+        page = directory / "open-8000.html"
+        seen.append((address, page.read_text(), stat.S_IMODE(page.stat().st_mode)))
+        return False
+
+    monkeypatch.setattr(local_open.webbrowser, "open", browser)
+    assert local_open.main(["--port", "8000"]) == 0
+    code = capsys.readouterr().out.split("#code=")[1].split()[0]
+    ((address, page, mode),) = seen
+    assert code not in address and address.startswith("file://")
+    assert code in page and mode == 0o600
+    assert not (directory / "open-8000.html").exists()
+    holder.close()

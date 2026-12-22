@@ -216,6 +216,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "MEDULLA_BACKUP_ROOT",
+        "string",
+        None,
+        "ARBORA-IDENTITY-R004.1",
+        ("arbora.api.ops.workspace_files",),
+        False,
+    ),
+    (
         "MEDULLA_BIN",
         "string",
         None,

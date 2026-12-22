@@ -78,11 +78,27 @@ def resolve_under_root(root: Path, path: str) -> Path:
 
 
 def _reachable(root: Path, target: Path) -> bool:
-    """Under the root, and never the local secret or its page codes."""
+    """Under the root, and not in a folder that belongs to arbora alone."""
+    within = target == root or root in target.parents
+    return within and not any(map(target.is_relative_to, _sealed(root)))
+
+
+def _sealed(root: Path) -> list[Path]:
+    """The sign-in secrets, always; arbora's data, its store and its backups.
+
+    A workspace that itself lies inside one of the latter is served.
+    """
+    from arbora.core.environment import read_env
+    from arbora.core.settings import data_dir
     from arbora.security.local_access import access_dir
 
-    within = target == root or root in target.parents
-    return within and not target.is_relative_to(access_dir().resolve())
+    secret = (access_dir(), data_dir() / "identity")
+    named = (read_env("GRAPH_SERVICE_PERSIST_DIR"), read_env("MEDULLA_BACKUP_ROOT"))
+    held = [data_dir(), data_dir() / "engine", *(Path(name) for name in named if name)]
+    outside = (path.resolve() for path in held)
+    return [path.resolve() for path in secret] + [
+        path for path in outside if not root.is_relative_to(path)
+    ]
 
 
 def _writable(root: Path, path: str) -> Path:

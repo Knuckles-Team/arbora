@@ -116,7 +116,7 @@ def _serve_local_access(args: Any) -> None:
     if _ACCESS is not None or getattr(args, "transport", "stdio") == "stdio":
         return
     _ACCESS = LocalAccess(int(getattr(args, "port", 8000)))
-    atexit.register(_ACCESS.remove)
+    atexit.register(_ACCESS.close)
 
 
 def serve_page(port: int) -> None:
