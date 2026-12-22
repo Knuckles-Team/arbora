@@ -6,6 +6,7 @@ import argparse
 import logging
 import os
 import sys
+from collections.abc import Mapping
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -64,6 +65,7 @@ def _is_returned_credential(
         refuse_own_credential,
     )
 
+    scope: Mapping[str, Any]
     try:
         scope = get_http_request().scope
     except RuntimeError:  # outside a request nothing can prove an own call
