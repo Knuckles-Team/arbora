@@ -3,10 +3,10 @@
 The service credential is for outbound calls. Every door refuses a token of arbora's own
 client or subject, whatever its audience.
 
-arbora calls its own door too. Such a call carries a second header, a short-lived MAC
-over the token, the method and the path under the client's secret, which no connector
-holds. The header goes only
-to arbora's advertised hosts or, in a pod check, to the loopback listener.
+One call of arbora comes through its own door: the check inside the pod. It carries a
+second header, a short-lived MAC over the token, the method, the path and the query under
+the client's secret, which no connector holds. The header goes only to the loopback
+listener of the pod; no call over the network carries it.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ __all__ = [
     "OwnCredentialRefused",
     "OwnProcess",
     "PROOF_HEADER",
+    "is_person",
     "own_process",
     "refuse_own_credential",
 ]
@@ -55,7 +56,7 @@ def _client_of(claims: Mapping[str, Any]) -> str:
     return _text(claims, "client_id") or _text(claims, "azp")
 
 
-def _is_person(claims: Mapping[str, Any]) -> bool:
+def is_person(claims: Mapping[str, Any]) -> bool:
     """A person's token names an address and carries no mark of a service account."""
     service = (
         _text(claims, "principal_kind") == "service"
@@ -74,7 +75,7 @@ class OwnProcess:
         self._subjects: set[tuple[str, str]] = set()
 
     def note(self, claims: Mapping[str, Any]) -> None:
-        """Remember the subject of a token this process obtained for itself."""
+        """Remember the subject of a token this process sends as itself."""
         subject = _text(claims, "sub")
         if subject:
             with self._lock:
@@ -82,11 +83,27 @@ class OwnProcess:
 
     def holds(self, claims: Mapping[str, Any]) -> bool:
         """Whether ``claims`` are those of this process's own credential."""
+        subject = (_text(claims, "iss"), _text(claims, "sub"))
         with self._lock:
-            noted = (_text(claims, "iss"), _text(claims, "sub")) in self._subjects
-        return noted or (
-            _client_of(claims) in self._secrets() and not _is_person(claims)
-        )
+            noted = subject in self._subjects
+        return noted or self._is_own_service(claims, subject)
+
+    def _is_own_service(
+        self, claims: Mapping[str, Any], subject: tuple[str, str]
+    ) -> bool:
+        """A service token of an own client, or of the subject in the bearer file.
+
+        The file is read here too, so the first request after a restart is covered.
+        """
+        if is_person(claims):
+            return False
+        return _client_of(claims) in self._secrets() or self._in_file(subject)
+
+    def _in_file(self, subject: tuple[str, str]) -> bool:
+        from arbora.security.client_credentials import rotating_file_claims
+
+        held = rotating_file_claims()
+        return bool(subject[1]) and subject == (_text(held, "iss"), _text(held, "sub"))
 
     def proof(self, client: str, token: str, method: str, path: str) -> str:
         """The header value that marks one own call of ``method`` and ``path``."""
@@ -96,7 +113,7 @@ class OwnProcess:
     def proves(
         self, claims: Mapping[str, Any], call: tuple[str, str, str], proof: str
     ) -> bool:
-        """Whether ``proof`` is current and made for ``call``: token, method, path."""
+        """Whether ``proof`` is current and made for ``call``: token, method, target."""
         client = _client_of(claims)
         expires, _, mac = proof.partition(".")
         if client not in self._secrets() or not _is_current(expires):
@@ -142,6 +159,12 @@ def _resolved(reference: str) -> str:
     return resolve_runtime_secret_reference(reference) if reference else ""
 
 
+def _target(scope: Mapping[str, Any]) -> str:
+    """The path of a request with its query."""
+    query = bytes(scope.get("query_string") or b"").decode("latin-1")
+    return str(scope.get("path", "")) + (f"?{query}" if query else "")
+
+
 def _is_current(expires: str) -> bool:
     if not (expires.isascii() and expires.isdigit() and len(expires) <= 12):
         return False
@@ -172,7 +195,7 @@ def refuse_own_credential(
     name = PROOF_HEADER.encode()
     headers = scope.get("headers", ())
     proofs = [value for key, value in headers if key.lower() == name]
-    call = (token, str(scope.get("method", "")), str(scope.get("path", "")))
+    call = (token, str(scope.get("method", "")), _target(scope))
     if len(proofs) == 1 and process.proves(
         claims, call, proofs[0].decode("latin-1", "replace")
     ):

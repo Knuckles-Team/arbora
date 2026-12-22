@@ -1,6 +1,6 @@
 """arbora's own outbound credential is refused at every door (ARBORA-IDENTITY-R017.9).
 
-arbora uses that credential toward connectors only. Its calls to its own door carry a
+arbora uses that credential toward connectors only. The check inside the pod carries a
 proof beside it.
 """
 
@@ -127,7 +127,23 @@ async def _mcp_door(keys: JwksCache, headers: Headers) -> bool:
     return status == 200
 
 
+async def _a2a_door(keys: JwksCache, headers: Headers) -> bool:
+    from starlette.requests import Request
+
+    from arbora.a2a.application import AmbientA2AAuthenticator
+
+    request = Request({"type": "http", "query_string": b"", **_scope(headers)})
+    try:
+        await AmbientA2AAuthenticator(keys).authenticate(request, scope="a2a:none")
+    except HTTPAuthenticationError:
+        return False
+    except PermissionError:  # the caller is known and lacks this scope
+        return True
+    return True
+
+
 DOORS: dict[str, Door] = {
+    "a2a": _a2a_door,
     "operations": _operations_door,
     "session": _session_door,
     "gateway": _gateway_door,
@@ -273,8 +289,17 @@ def test_a_person_who_signs_in_through_the_same_client_is_served(
     assert not asyncio.run(_operations_door(keys, _bearer(service)))
 
 
-def test_the_proof_goes_only_to_the_own_door(
-    keys: JwksCache, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://{DOOR}/mcp",
+        f"https://{DOOR}:9001/mcp",
+        f"http://{DOOR}/mcp",
+        "https://connector.example.test/mcp",
+    ],
+)
+def test_no_call_over_the_network_carries_the_proof(
+    keys: JwksCache, monkeypatch: pytest.MonkeyPatch, url: str
 ) -> None:
     from arbora.security.client_credentials import child_auth, get_provider
 
@@ -284,19 +309,125 @@ def test_the_proof_goes_only_to_the_own_door(
     auth = child_auth(None, keys.config)
     assert auth is not None
 
-    async def sent(url: str) -> httpx.Request:
+    async def sent() -> httpx.Request:
         flow = auth.async_auth_flow(httpx.Request("POST", url))
-        request = await flow.__anext__()
+        request = await anext(flow)
         await flow.aclose()
         return request
 
-    own = asyncio.run(sent(f"https://{DOOR}/mcp"))
-    assert asyncio.run(
-        _operations_door(keys, _bearer(token, own.headers[PROOF_HEADER]))
+    for request in (
+        asyncio.run(sent()),
+        next(auth.sync_auth_flow(httpx.Request("POST", url))),
+    ):
+        assert request.headers["authorization"] == f"Bearer {token}"
+        assert PROOF_HEADER not in request.headers
+
+
+def test_the_url_of_the_own_door_gets_no_service_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.fleet.server_class import policy_for_url
+    from arbora.fleet.server_registry import ServerRegistryView, install_registry_view
+
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", DOOR)
+    view = ServerRegistryView()
+    view.replace(())
+    install_registry_view(view)
+    try:
+        assert not policy_for_url(f"https://{DOOR}/mcp").sends_arbora_credentials
+    finally:
+        install_registry_view(None)
+
+
+@pytest.fixture
+def bearer_file(
+    keys: JwksCache, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Path:
+    """The mode in which another process renews arbora's token in a file."""
+    path = tmp_path / "bearer"
+    monkeypatch.setenv("MCP_CLIENT_AUTH", "rotating-file-bearer")
+    monkeypatch.setenv("MCP_BEARER_TOKEN_FILE", str(path))
+    for name in ("OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET_REF"):
+        monkeypatch.delenv(name)
+    _write(path, _own_token(sub="file-subject", azp="the-refresh-client"))
+    return path
+
+
+def _write(path: Path, token: str) -> None:
+    path.touch(mode=0o600)
+    path.write_text(token, encoding="utf-8")
+
+
+@pytest.mark.parametrize("door", DOORS)
+def test_a_token_from_the_bearer_file_opens_no_door(
+    keys: JwksCache, bearer_file: Path, door: str
+) -> None:
+    # Nothing was sent yet: this is the first request after a restart.
+    token = bearer_file.read_text(encoding="utf-8")
+    assert not asyncio.run(DOORS[door](keys, _bearer(token)))
+    assert asyncio.run(DOORS[door](keys, _bearer(_token())))
+
+
+def test_a_token_sent_before_the_file_changed_opens_no_door(
+    keys: JwksCache, bearer_file: Path
+) -> None:
+    from arbora.security.client_credentials import child_auth
+
+    sent = bearer_file.read_text(encoding="utf-8")
+    auth = child_auth(None, keys.config)
+    assert auth is not None
+    next(auth.sync_auth_flow(httpx.Request("POST", "https://connector.example.test/")))
+    _write(bearer_file, _own_token(sub="next-subject", azp="the-refresh-client"))
+    assert not asyncio.run(_operations_door(keys, _bearer(sent)))
+
+
+def test_a_person_whose_token_is_in_the_bearer_file_is_served(
+    keys: JwksCache, bearer_file: Path
+) -> None:
+    from arbora.security.client_credentials import child_auth
+
+    person = _token(sub="usr:ada", email="ada@example.test")
+    _write(bearer_file, person)
+    auth = child_auth(None, keys.config)
+    assert auth is not None
+    next(auth.sync_auth_flow(httpx.Request("POST", "https://connector.example.test/")))
+    assert asyncio.run(_operations_door(keys, _bearer(person)))
+
+
+def test_a_process_credential_with_an_address_opens_no_door(keys: JwksCache) -> None:
+    from arbora.security.request_identity import mint_actor_from_token_sync
+
+    token = _token(
+        sub="process-with-address",
+        client_id="another-process-client",
+        email="service@example.test",
+        principal_kind="service",
     )
-    connector = asyncio.run(sent("https://connector.example.test/mcp"))
-    assert connector.headers["authorization"] == f"Bearer {token}"
-    assert PROOF_HEADER not in connector.headers
+    mint_actor_from_token_sync(token, keys)
+    assert not asyncio.run(_operations_door(keys, _bearer(token)))
+
+
+def test_the_proof_covers_the_query(keys: JwksCache) -> None:
+    token = _own_token()
+    proof = own_process(keys.config).proof(CLIENT, token, "POST", f"{PATH}?dry_run=1")
+    for query, served in ((b"dry_run=1", True), (b"dry_run=0", False), (b"", False)):
+        request = SimpleNamespace(
+            scope={**_scope(_bearer(token, proof)), "query_string": query}
+        )
+        call = verify_local_bearer_request(keys, request)
+        if served:
+            asyncio.run(call)
+            continue
+        with pytest.raises(HTTPAuthenticationError):
+            asyncio.run(call)
+
+
+def test_the_proof_header_is_redacted_like_the_authorization() -> None:
+    from arbora.deployment.config_generator import _SENSITIVE_MAPPING_KEYS
+    from arbora.fleet.feeds import _SENSITIVE_KEYS
+
+    assert PROOF_HEADER in _SENSITIVE_MAPPING_KEYS
+    assert PROOF_HEADER in _SENSITIVE_KEYS
 
 
 #: Every place that verifies a signed token, and why it is allowed to.

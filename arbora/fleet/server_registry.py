@@ -34,6 +34,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.fleet.declared_addresses import declares
+from arbora.security.service_addresses import bind_address_rule
 from arbora.unique_records import create_record
 
 logger = logging.getLogger("arbora.fleet.server_registry")
@@ -290,8 +292,12 @@ _installed: ServerRegistryView | None = None
 
 
 def install_registry_view(view: ServerRegistryView | None) -> None:
-    """Install the process's registry view; ``None`` removes it."""
+    """Install the process's registry view; ``None`` removes it.
+
+    The rule of ARBORA-FLEET-R101.21 comes with it: operations can now name addresses.
+    """
     global _installed
+    bind_address_rule({True: declares, False: None}[view is not None])
     _installed = view
 
 

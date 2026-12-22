@@ -615,6 +615,10 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T343 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
 - [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
+- [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.
+- [ ] T9181 [US1] ARBORA-FLEET-R101.22 Planned: a start of a local command by a person who is no administrator needs an approval.
+- [ ] T9182 [US1] ARBORA-FLEET-R101.23 Planned: each connector gets a login token of its own.
+- [ ] T9183 [US1] ARBORA-FLEET-R101.24 Planned: connections to connectors inside a cluster are encrypted.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
 - [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.

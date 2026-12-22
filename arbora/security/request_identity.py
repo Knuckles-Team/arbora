@@ -779,11 +779,10 @@ async def _decode_own_token(keys: JwksCache, token: str) -> dict[str, Any]:
     Its subject is noted, so no door accepts it (ARBORA-IDENTITY-R017.9). A person's
     token is not noted: a local harness runs as the person who signed in.
     """
-    from arbora.security.own_process import own_process
+    from arbora.security.own_process import is_person, own_process
     from arbora.security.settings import security_settings
 
     from .auth import _decode_jwt, fetch_jwks
-    from .identity import normalize_identity
 
     config = security_settings(keys.config)
     claims = _decode_jwt(
@@ -793,7 +792,7 @@ async def _decode_own_token(keys: JwksCache, token: str) -> dict[str, Any]:
         audience=config.auth_jwt_audience,
         algorithms=config.auth_jwt_algorithms,
     )
-    if not normalize_identity(claims).email:
+    if not is_person(claims):
         own_process(keys.config).note(claims)
     return claims
 

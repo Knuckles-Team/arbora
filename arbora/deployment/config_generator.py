@@ -284,7 +284,7 @@ _SECRET_REFERENCE_RE = re.compile(
     r")$"
 )
 _SENSITIVE_MAPPING_KEYS = frozenset(
-    {"authorization", "cookie", "set-cookie", "x-api-key"}
+    {"authorization", "cookie", "set-cookie", "x-api-key", "x-arbora-own-call"}
 )
 _NORMALIZED_SENSITIVE_MAPPING_KEYS = frozenset(
     item.replace("-", "_") for item in _SENSITIVE_MAPPING_KEYS

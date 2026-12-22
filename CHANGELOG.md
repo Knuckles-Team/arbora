@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Security
+
+- arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
+- arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
+
 ## [0.1.12] - 2026-12-10
 
 ### Added

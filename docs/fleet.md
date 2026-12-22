@@ -57,3 +57,17 @@ The Medulla-backed catalog reader and durable resource/template reconciliation a
 explicit capability gates. Without their generated engine contracts, the
 affected refresh path returns a typed failure and does not fall back to a
 static catalog or process-local durability. See [Capability status](status.md).
+
+## Register a server on a running arbora
+
+`fleet.server.register` adds a server, and `fleet.server.update` changes one. Both need
+the scope `fleet:control`.
+
+- **Login.** arbora's login is sent only to addresses that the deployment declares. The
+  declaration is the `url` of an entry under `mcpServers` in `mcp_config.json`. Scheme,
+  host, port and path must be the same. A server at any other address is called without
+  arbora's login. If it asks for one, the call fails with
+  `SERVICE_ADDRESS_UNDECLARED`, and `fleet.servers` shows `service_credential: not_sent`.
+- **Rights.** The scope `fleet:control` equals administrator rights. A server that is
+  registered with a command starts that command with the rights of arbora's own process.
+  Give the scope only to administrators.

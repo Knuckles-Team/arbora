@@ -109,14 +109,10 @@ def policy_for(server: str) -> ConnectionPolicy:
 def policy_for_url(url: str) -> ConnectionPolicy:
     """The class of the server a bare URL names, before any connection.
 
-    arbora's own advertised hosts are the door itself and keep the service
-    credential. Any other URL carries it only when the registry holds that URL
-    as a connector; a URL the registry does not hold is pending.
+    A URL carries the service credential only when the registry holds that URL
+    as a connector; a URL the registry does not hold is pending. arbora's own
+    door is no exception: a run calls it as itself, never as the service.
     """
-    from arbora.core.transport import is_self_url
-
-    if is_self_url(url):
-        return ConnectionPolicy(ServerClass.CONNECTOR)
     view = registry_view()
     if view is None:
         return ConnectionPolicy(ServerClass.CONNECTOR)
