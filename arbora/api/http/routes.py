@@ -227,6 +227,7 @@ def make_endpoint(
                 plans,
                 lambda: request_name(caller, op.id, params, key),
                 lambda: run(True),
+                plan_ref,
             )
         return response(outcome, op, caller.request_id)
 

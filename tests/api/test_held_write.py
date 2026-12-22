@@ -205,8 +205,68 @@ def test_a_plan_is_not_handed_out_after_its_time() -> None:
     assert [ref(), ref()] == ["p1", "p1"]
     now[0] = PLAN_TTL_MS / 1000 - 60
     assert ref() == "p2"
-    open_plans.forget(("t", "p"), "r")
+    open_plans.came_back(("t", "p"), "r", "another")
+    assert ref() == "p2"
+    open_plans.came_back(("t", "p"), "r", "p2")
     assert ref() == "p3"
+
+
+@pytest.mark.parametrize(
+    ("requests", "plans"),
+    [([f"r{number}" for number in range(40)], MAX_OPEN_PLANS), (["r"] * 10, 1)],
+)
+def test_requests_that_arrive_together_keep_the_limit(
+    requests: list[str], plans: int
+) -> None:
+    open_plans, made = OpenPlans(), 0
+
+    async def preview() -> Any:
+        nonlocal made
+        made += 1
+        details = {"plan_ref": f"p{made}"}
+        await asyncio.sleep(0.01)
+        return OpResult(code="CONFIRMATION_REQUIRED", details=details)
+
+    async def together() -> list[Any]:
+        asked = [open_plans.plan_for(("t", "p"), name, preview) for name in requests]
+        half = len(asked) // 2
+        other = open_plans.plan_for(("t", "q"), "r", preview)
+        await asyncio.gather(*asked[:half], other, *asked[half:])
+        # What was made together is remembered afterwards too.
+        again = [open_plans.plan_for(("t", "p"), name, preview) for name in requests]
+        return list(await asyncio.gather(*again))
+
+    answers = asyncio.run(together())
+    refs = {answer.details["plan_ref"] for answer in answers if answer is not None}
+    assert len(refs) == plans and made == plans + 1
+
+
+def test_a_plan_that_can_not_be_made_gives_its_place_back() -> None:
+    open_plans, made = OpenPlans(), 0
+
+    async def fails() -> Any:
+        nonlocal made
+        made += 1
+        await asyncio.sleep(0)
+        raise ConnectionError("away")
+
+    async def tries() -> None:
+        for _ in range(MAX_OPEN_PLANS + 1):
+            with pytest.raises(ConnectionError):
+                await open_plans.plan_for(("t", "p"), f"r{made}", fails)
+
+    asyncio.run(tries())
+    assert made == MAX_OPEN_PLANS + 1
+
+
+def test_a_reference_that_arbora_never_gave_frees_no_place() -> None:
+    send, runtime, _ = _door(WRITES)
+    plan = _plan(send())
+    for _ in range(3):
+        unknown = send(**{"Arbora-Plan-Ref": "arbora_plan:" + "0" * 48})
+        assert unknown.status_code >= 400, unknown.text
+        assert _plan(send()) == plan
+    assert _open(runtime) == 1
 
 
 def test_the_answer_with_the_plan_repeats_no_argument() -> None:

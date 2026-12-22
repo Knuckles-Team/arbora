@@ -7,8 +7,10 @@ how to send it back. Nothing has run then.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import math
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
@@ -48,7 +50,8 @@ Preview = Callable[[], Awaitable[Any]]
 
 
 class _Open(NamedTuple):
-    plan: Any
+    #: The plan, or that one is being made.
+    plan: asyncio.Future[Any]
     ends: float
 
 
@@ -62,6 +65,11 @@ def _details(outcome: Any, code: str) -> dict[str, Any] | None:
 def planned_call(asked: bool, plan_ref: str | None) -> bool:
     """Whether a request is a planned one: a plan that comes back is the wish to confirm it."""
     return asked or plan_ref is not None
+
+
+def _drop_ended(rows: dict[_Request, _Open], now: float) -> None:
+    for request in [name for name, held in rows.items() if held.ends <= now]:
+        del rows[request]
 
 
 class OpenPlans:
@@ -83,33 +91,62 @@ class OpenPlans:
         return given or cls()
 
     def _of(self, caller: _Caller) -> dict[_Request, _Open]:
-        """The live plans of one caller; every ended one of all callers is dropped."""
+        """The live plans of one caller; every ended one of all callers is dropped.
+
+        The rows stay the same objects: a request that waits for its plan writes into them.
+        """
         now = self._clock()
-        live = {
-            who: {what: held for what, held in rows.items() if held.ends > now}
-            for who, rows in self._held.items()
-        }
-        self._held = {who: rows for who, rows in live.items() if rows}
+        for rows in self._held.values():
+            _drop_ended(rows, now)
+        for who in [name for name, rows in self._held.items() if not rows]:
+            del self._held[who]
         return self._held.setdefault(caller, {})
 
     async def plan_for(
         self, caller: _Caller, request: _Request, preview: Preview
     ) -> Any | None:
-        """The open plan of ``request``, else a new one; ``None`` when none can be made."""
+        """The open plan of ``request``, else a new one; ``None`` when none can be made.
+
+        The place is taken before the plan is made, so requests that arrive together
+        share one plan and never pass the limit.
+        """
         rows = self._of(caller)
         if request in rows:
-            return rows[request].plan
+            return await asyncio.shield(rows[request].plan)
         if len(rows) >= MAX_OPEN_PLANS:
             return None
-        planned = await preview()
-        if "plan_ref" not in (_details(planned, _HELD) or {}):
-            return None
-        rows[request] = _Open(planned, self._clock() + PLAN_TTL_MS / 1000 - _MARGIN_S)
+        return await self._make(rows, request, preview)
+
+    async def _make(
+        self, rows: dict[_Request, _Open], request: _Request, preview: Preview
+    ) -> Any | None:
+        """Take a place, make the plan, and give the place back when there is none."""
+        waiting = asyncio.get_running_loop().create_future()
+        rows[request] = _Open(waiting, math.inf)
+        planned = None
+        try:
+            answer = await preview()
+            if "plan_ref" in (_details(answer, _HELD) or {}):
+                planned = answer
+        finally:
+            if planned is None:
+                del rows[request]
+            else:
+                ends = self._clock() + PLAN_TTL_MS / 1000 - _MARGIN_S
+                rows[request] = _Open(waiting, ends)
+            waiting.set_result(planned)
         return planned
 
-    def forget(self, caller: _Caller, request: _Request) -> None:
-        """Drop a plan that came back and can no longer be confirmed."""
-        self._held.get(caller, {}).pop(request, None)
+    def came_back(
+        self, caller: _Caller, request: _Request, plan_ref: str | None
+    ) -> None:
+        """``plan_ref`` has ended: when it is the plan of ``request``, its place is free."""
+        rows = self._held.get(caller, {})
+        held = rows.get(request)
+        if held is None or not held.plan.done():
+            return
+        if held.plan.result().details["plan_ref"] == plan_ref:
+            del rows[request]
 
 
 async def with_plan(
@@ -117,13 +154,14 @@ async def with_plan(
     open_plans: OpenPlans,
     named: Callable[[], tuple[_Caller, _Request]],
     preview: Preview,
+    plan_ref: str | None = None,
 ) -> Any:
     """``outcome``, with the plan of the call when the engine only holds it.
 
-    Without a plan the refusal stays as it is: it says how to ask for one.
+    ``plan_ref`` is the plan that the request sent back. Without a plan the refusal stays as it is: it says how to ask for one.
     """
     if getattr(outcome, "code", None) in _ENDED:
-        open_plans.forget(*named())
+        open_plans.came_back(*named(), plan_ref)
     held = _details(outcome, _HELD)
     if held is None or held.get("hint") != HINT_PREVIEW:
         return outcome
