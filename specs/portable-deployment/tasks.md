@@ -534,3 +534,8 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [ ] T9221 [US8] ARBORA-DEPLOY-R613.2 restore the role; bind `tests/api/test_host_rebuild_served.py::test_data_is_restored_from_a_named_backup_or_named_as_lost` (planned).
 - [ ] T9222 [US8] ARBORA-DEPLOY-R613.3 prove the rebuild; bind `tests/integration/test_host_rebuild_hot_path.py::test_a_wiped_host_returns_with_its_role` (planned).
 - [ ] T9223 [US9] ARBORA-DEPLOY-R614 package the help plan and prove it; bind `tests/integration/test_remote_help_hot_path.py::test_help_ends_with_a_closed_session_and_a_content_free_report` (planned).
+- [ ] T9225 [US1] ARBORA-DEPLOY-R615 Make the backup command fit the engine.
+  - Files: `arbora/deployment/production_ops.py`, new: `tests/integration/test_production_backup.py`.
+  - Outcome: The test must run the command against the real engine of the pinned version, restore the bundle and compare the counts.
+  - Refusal triggers: BACKUP_INCOMPLETE.
+  - Accept: `pytest tests/integration/test_production_backup.py::test_the_backup_command_ends_with_a_complete_bundle -q`.

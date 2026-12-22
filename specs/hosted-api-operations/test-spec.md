@@ -1288,6 +1288,7 @@ ARBORA-OPS-R021.4.8.3 is proven by `tests/api/test_execution_step_machine.py::te
 | `ARBORA-OPS-R022.2.17` | ARBORA-OPS-R022.2.17 (a task without an agent is refused) | ARBORA-OPS-R022.2.17 (a model that does not answer fails the run with its cause) | ARBORA-OPS-R022.2.17 (two deliveries give one run) | ARBORA-OPS-R022.2.17 (a killed worker leaves a run that another worker finishes once) | ARBORA-OPS-R022.2.17 (the run id of the task is the idempotency key) | ARBORA-OPS-R022.2.17 (the limits of `agents.run` hold) | ARBORA-OPS-R022.2.17 (a withdrawn delegation refuses the next window) | n/a: a schedule without a delegation is refused by the engine |
 | `ARBORA-OPS-R022.2.18` | n/a: the call takes no input | ARBORA-OPS-R022.2.18 (a channel that does not answer is tried again) | ARBORA-OPS-R022.2.18 (two passes at once send one notice) | ARBORA-OPS-R022.2.18 (a stop before the send leaves the notice owed) | ARBORA-OPS-R022.2.18 (a restart sends no second notice) | ARBORA-OPS-R022.2.18 (one notice for each delegation) | ARBORA-OPS-R022.2.18 (only the owner gets the notice) | n/a: no stored format changes |
 | `ARBORA-OPS-R918.18` | ARBORA-OPS-R918.18 (an unknown person is refused by the command) | ARBORA-OPS-R918.18 (an unreadable mode counts as off) | ARBORA-OPS-R918.18 (a switch-off counts for the next request) | ARBORA-OPS-R918.18 (a request that fails after the approval is recorded with its result) | ARBORA-OPS-R918.18 (a repeated switch changes nothing) | n/a: one mode for each person | ARBORA-OPS-R918.18 (a request without the right is still refused) | ARBORA-OPS-R918.18 (a host without a stored mode asks as usual) |
+| `ARBORA-OPS-R958.1` | ARBORA-OPS-R958.1 (a field that the engine does not know fails the test and never reaches a tick) | ARBORA-OPS-R958.1 (an engine that does not answer ends the tick with its code) | ARBORA-OPS-R958.1 (two hosts that tick at once are kept apart by the lease) | ARBORA-OPS-R958.1 (a run that was not started gives the lease back) | ARBORA-OPS-R958.1 (a claim that is sent again has the same key) | n/a: one request per tenant and tick | ARBORA-OPS-R958.1 (a refused claim is recorded with its code) | ARBORA-OPS-R958.1 (the decoder of the served engine version decides) |
 
 
 ## Row test entries
@@ -1376,6 +1377,7 @@ Each row and the test that proves it, as its Verification cell states.
 - `ARBORA-OPS-R022.2.17`: planned L4 `tests/api/test_scheduled_agent_run_served.py::test_three_ticks_give_three_runs_as_the_person`.
 - `ARBORA-OPS-R022.2.18`: planned L2 `tests/api/test_schedule_delegation_notice.py::test_one_notice_fourteen_days_before_the_end`.
 - `ARBORA-OPS-R918.18`: planned L3 `tests/api/test_approval_bypass.py::test_the_mode_approves_only_for_its_person`.
+- `ARBORA-OPS-R958.1`: planned L3 `tests/integration/test_curation_requests.py::test_the_engine_accepts_each_request_of_a_tick`.
 
 ## State machine rows (2026-12)
 

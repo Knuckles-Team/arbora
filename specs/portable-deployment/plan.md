@@ -321,5 +321,6 @@ Publish the reviewed unique-record correction as a new patch version using the c
 
 - The city sandbox consumes the fixture fleet, route and scenario format that `SCION-CONNECTOR-CONTROL-R931`, `SCION-CONNECTOR-CONTROL-R932` and `CITY-SOURCE-R011.1` provide. Contract: [contracts/city-sandbox.md](contracts/city-sandbox.md).
 - `ARBORA-DEPLOY-R611.2`, `ARBORA-DEPLOY-R612.1`, `ARBORA-DEPLOY-R612.2`, `ARBORA-DEPLOY-R612.3`, `ARBORA-DEPLOY-R612.4`, `ARBORA-DEPLOY-R613.1` and `ARBORA-DEPLOY-R614` consume the builder, the host connectors and the machine record. Contract: [contracts/fleet-and-hosts.md](contracts/fleet-and-hosts.md).
+- `ARBORA-DEPLOY-R615` consumes the backup job of the engine, `MEDULLA-DURABLE-KERNEL-R903` and `MEDULLA-DURABLE-KERNEL-R904`. Contract: [contracts/engine-backup.md](contracts/engine-backup.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository. The host inventory entry shape of `ARBORA-DEPLOY-R604.1` is read by the SDK infrastructure extractor; the contract lives with that consumer row.

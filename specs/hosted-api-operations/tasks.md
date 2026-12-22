@@ -1336,3 +1336,8 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Refusal triggers: ACCESS_DENIED.
   - Release: the release after the current one, or earlier.
   - Accept: `pytest tests/api/test_approval_bypass.py::test_the_mode_approves_only_for_its_person -q`.
+- [ ] T9179 [US1] ARBORA-OPS-R958.1 Send only the fields that the engine takes.
+  - Files: `arbora/knowledge/curator_scheduler.py`, new: `tests/integration/test_curation_requests.py`.
+  - Outcome: The test must send each request to a real engine and use no double for the decoder.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/integration/test_curation_requests.py::test_the_engine_accepts_each_request_of_a_tick -q`.
