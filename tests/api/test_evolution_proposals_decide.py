@@ -115,7 +115,7 @@ def test_decide_previews_checks_digest_and_records_the_review(
     )
     assert own.json()["error"]["code"] == "SELF_APPROVAL"
 
-    # MCP: the same preview, then the confirmed execution.
+    # A person decides on their page: the same decision over MCP changes nothing.
     reviews.author = "person:other"
     reviews.stages["rev-4"] = "evaluated"
     mcp = McpAsk(
@@ -126,11 +126,12 @@ def test_decide_previews_checks_digest_and_records_the_review(
     params = {**PARAMS, "proposal_id": "rev-4"}
     shown = mcp("act", "evolution.proposals.decide", params)
     plan_ref = shown["meta"]["plan"]["plan_ref"]
-    ran = mcp(
+    refused = mcp(
         "act",
         "evolution.proposals.decide",
         params,
         plan_ref=plan_ref,
         idempotency_key="m-1",
     )
-    assert "published" in str(ran) and reviews.stages["rev-4"] == "published"
+    assert refused["error"]["details"]["reason"] == "approval_client_unknown"
+    assert reviews.stages["rev-4"] == "evaluated"

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from arbora.api.invoke.action_class import DIRECT_CALL_REQUIRED
+
 __all__ = ["always_ask", "require_direct"]
 
 Level = Literal["all", "changes", ""]
@@ -30,7 +32,7 @@ def require_direct(server: str, level: str, *, direct: bool) -> None:
     raise OperationRefused(
         "POLICY_DENIED",
         {
-            "reason": "direct_call_required",
+            "reason": DIRECT_CALL_REQUIRED,
             "connector": server,
             "next_step": "The operator lists this server as one that holds secrets. "
             "Call the tool directly yourself, not through an agent, plan or program.",

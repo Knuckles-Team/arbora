@@ -6,10 +6,12 @@ import asyncio
 import re
 import time
 from dataclasses import replace
-from types import SimpleNamespace
-from typing import Any
+from types import SimpleNamespace, UnionType
+from typing import Annotated, Any, TypeAliasType, Union, get_args, get_origin
 
+import medulla.generated.models as contract
 import pytest
+from pydantic import BaseModel
 from test_inner_calls import CREATE, RULE, _Host, service_session
 from test_invoke_contract import caller as made_caller
 from test_invoke_contract import operation, run, setup_services
@@ -17,7 +19,13 @@ from test_invoke_contract import operation, run, setup_services
 from arbora.access.approval_clients import check_approval_clients
 from arbora.api.errors import ArboraErrorCode, _projected_details
 from arbora.api.http.auth import AmbientHTTPAuthenticator
-from arbora.api.invoke.attended import ATTENDED_OPERATIONS, with_own_client
+from arbora.api.invoke.attended import with_own_client
+from arbora.api.invoke.personal_acts import (
+    FREE_INNER_ACTIONS,
+    PERSONAL_OPERATIONS,
+    inner_action,
+    is_personal,
+)
 from arbora.api.invoke.plan import approval_id_for
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
@@ -107,7 +115,7 @@ def test_what_an_agent_run_asks_for_never_carries_the_client_of_the_page() -> No
     ):
         assert asked_over(page) == AGENT_RUN
         inside = with_own_client(
-            "approvals.decide", caller(client="page"), nested=False
+            "approvals.decide", {}, caller(client="page"), nested=False
         )
         assert inside.client == ""
 
@@ -126,7 +134,8 @@ def test_what_an_agent_run_asks_for_never_carries_the_client_of_the_page() -> No
 def test_only_the_asked_operation_sees_the_client(
     op_id: str, nested: bool, client: str
 ) -> None:
-    assert with_own_client(op_id, caller(client="page"), nested=nested).client == client
+    asked = caller(client="page")
+    assert with_own_client(op_id, {}, asked, nested=nested).client == client
 
 
 #: A second factor entered just now; the test fills in the time when it runs.
@@ -178,13 +187,11 @@ TRUST_SCOPES = frozenset(
     | {"ops:admin", "rbac:approve-elevation", "rbac:elevation", "registry:write"}
     | {"security:admin"}
 )
-JUDGEMENT = (
-    "records a judgement and calls nobody a person; the next version asks for one"
-)
+JUDGEMENT = "records a judgement and calls nobody a person; a known limit"
 OWN_THING = "the owner decides about a thing of their own"
 RUN_STEP = "the process checks an approval that a person gave before"
 STORED = "stores a description that opens nothing"
-DEPLOY = "runs what was approved, or changes capacity, and trusts nothing new"
+DEPLOY = "a confirmed plan whose steps are governed calls of their own"
 MONEY = "waits for the approval of a money operation"
 OWN_FACTOR = (
     "the person's own factor, which counts in a session of arbora's sign-in only"
@@ -203,14 +210,11 @@ NOT_ATTENDED = {
     "bus.register": "a session names itself and gets no right",
     "capacity.adjust.apply": DEPLOY,
     "catalog.trust_flag.set": "a mark for readers that opens nothing",
-    "curation.proposals.review": JUDGEMENT,
     "dashboard.share": OWN_THING,
     "decide.commit": JUDGEMENT,
     "deploy.ontology.import": DEPLOY,
     "deploy.placement.apply": DEPLOY,
     "deploy.promotions.apply": DEPLOY,
-    "development.proposal.review": JUDGEMENT,
-    "eg.cluster.FleetCatalog": STORED,
     "eg.coordination.ActionRegister": STORED,
     "eg.coordination.IssueHostStartGrant": "a host process proves its own start",
     "eg.coordination.ProcessModelDeploy": NAME_ONLY,
@@ -219,29 +223,24 @@ NOT_ATTENDED = {
     "eg.graph.ArchitectureModelImport": NAME_ONLY,
     "eg.graph.BusRegister": "a session names itself and gets no right",
     "eg.graph.PolicyEvolution": JUDGEMENT,
-    "eg.ingestion.ProposalDecide": JUDGEMENT,
     "eg.ingestion.QualityRulePut": STORED,
     "eg.messaging.BindQueue": NAME_ONLY,
     "eg.messaging.PublishConfirmed": NAME_ONLY,
     "eg.messaging.UnbindQueue": NAME_ONLY,
-    "eg.query.ApproveEntityLink": JUDGEMENT,
     "eg.reasoning.RunTemporalRules": NAME_ONLY,
     "eg.storage.DataProductRegister": STORED,
-    "evolution.proposals.decide": JUDGEMENT,
     "federation.sources.unshare": "takes a right away",
     "fleet.catalog.refresh": DEPLOY,
     "fleet.city.edit_layer.put": NAME_ONLY,
-    "harness.evolution.adopt": JUDGEMENT,
+    "harness.evolution.adopt": "only a service may call it, never a person's login",
     "identity.self.mfa.totp.confirm": OWN_FACTOR,
     "identity.self.mfa.webauthn.register_begin": OWN_FACTOR,
     "identity.self.mfa.webauthn.register_finish": OWN_FACTOR,
-    "ingest.drift.repair_approve": JUDGEMENT,
     "ingest.embedding.admit": NAME_ONLY,
     "inventory.endpoints.transition": DEPLOY,
     "market.order.confirm": MONEY,
     "ontology.portable.import": STORED,
     "order.proposal.confirm": MONEY,
-    "policy.review.approve": "a receipt that only an attended policy operation uses",
     "quality.rule.put": STORED,
     "roles.instances.create": "binds a template and grants no scope of its own",
     "roles.instances.update": "only narrows a binding",
@@ -255,7 +254,9 @@ def test_no_operation_that_changes_trust_is_forgotten() -> None:
     """An operation that destroys or administers waits for an approval or for a second
     factor already. Every other one is on the list, or is named here with the reason."""
     served = list(get_registry())
-    assert {op.id for op in served} >= ATTENDED_OPERATIONS
+    known = PERSONAL_OPERATIONS | set(FREE_INNER_ACTIONS)
+    assert {op.id for op in served} >= known
+    assert not PERSONAL_OPERATIONS & set(FREE_INNER_ACTIONS)
     found = {
         op.id
         for op in served
@@ -263,7 +264,226 @@ def test_no_operation_that_changes_trust_is_forgotten() -> None:
         and op.confirm is not Confirm.CONSOLE
         and (CHANGES_TRUST.search(op.id) or TRUST_SCOPES & op.scopes)
     }
-    assert found - ATTENDED_OPERATIONS == set(NOT_ATTENDED)
+    assert found - known == set(NOT_ATTENDED)
+
+
+def _members(annotation: Any) -> list[Any]:
+    if isinstance(annotation, TypeAliasType):
+        return _members(annotation.__value__)
+    if get_origin(annotation) is Annotated:
+        return _members(get_args(annotation)[0])
+    if get_origin(annotation) in (Union, UnionType):
+        return [part for each in get_args(annotation) for part in _members(each)]
+    return [annotation]
+
+
+def _models(model: Any, name: str) -> list[Any]:
+    """The models that the field ``name`` of ``model`` can hold."""
+    model.model_rebuild(_types_namespace=vars(contract))
+    held = model.model_fields.get(name)
+    parts = _members(held.annotation) if held is not None else []
+    return [
+        part for part in parts if isinstance(part, type) and issubclass(part, BaseModel)
+    ]
+
+
+def _name_of(model: Any, tags: tuple[str, ...]) -> str:
+    model.model_rebuild(_types_namespace=vars(contract))
+    tag = next((name for name in tags if name in model.model_fields), "")
+    named = get_args(model.model_fields[tag].annotation) if tag else ()
+    return named[0] if len(named) == 1 else ""
+
+
+def _inner_actions(method: str) -> set[str]:
+    """Every action that the contract of ``method`` can hold inside."""
+    actions = set()
+    params = _models(getattr(contract, f"Method{method}"), "params")
+    choices = [choice for each in params for choice in _models(each, "op")]
+    for choice in choices if len(choices) > 1 else []:
+        action = _name_of(choice, ("op", "operation"))
+        field, tag = {
+            "learn": ("write", "write"),
+            "writeback": ("computation", "kind"),
+        }.get(action, ("", ""))
+        deeper = _models(choice, field) if field else []
+        named = {f"{action}.{_name_of(each, (tag,))}" for each in deeper}
+        actions |= named or {action}
+    return actions
+
+
+#: The personal inner actions of each method with one.
+PERSONAL_INSIDE = {
+    "eg.cluster.FleetCatalog": "set_override clear_override",
+    "eg.coordination.DecisionLog": "approve_rule harness_adoption learn.move_pointer"
+    " learn.record_policy_review policy_activation promote_rule review revoke_rule"
+    " writeback.approve",
+    "eg.ingestion.ClassificationClaim": "promote reject",
+    "eg.ingestion.Glossary": "review_description transition",
+    "eg.ingestion.SourceConnectionControl": "delete",
+    "eg.ingestion.SourceMappingControl": "approve",
+    "eg.ingestion.Stewardship": "apply assign certify review revoke",
+    "eg.security.GovernedChange": "approve",
+    "eg.security.RbacElevation": "approve",
+    "eg.storage.ConnectorPack": "approve_source attest_self_served_catalog bind",
+}
+#: The other methods with actions inside: none of these changes trust, rights, admission
+#: or an approval. A new action in one of them needs a decision here.
+NOTHING_PERSONAL_INSIDE = {
+    "eg.coordination.AssistantProfile": "get_document_set get_profile list_document_sets list_profiles"
+    " put_document_set put_profile",
+    "eg.coordination.Claims": "advance compile_artifact get propose proven_claims record_evidence",
+    "eg.coordination.CorrectionRecord": "get nearest outcomes record",
+    "eg.coordination.FailureIngest": "get ingest mark_addressed",
+    "eg.coordination.FeatureLedger": "close get open plan",
+    "eg.coordination.FrictionReport": "get group report transition",
+    "eg.coordination.HarnessEdit": "create get transition",
+    "eg.coordination.KnowledgeCuration": "inputs metrics propose status",
+    "eg.coordination.KnowledgeFlag": "get list raise resolve",
+    "eg.coordination.Loops": "beacon claim file_gap get mine offer ratchet record_sample release"
+    " settle",
+    "eg.coordination.ObservationState": "get put",
+    "eg.coordination.Participant": "add_member complete_derivation put put_scope set_observation",
+    "eg.coordination.SkillTelemetry": "ingest measures peers rank traces_by_eval",
+    "eg.coordination.Usage": "append put_price read",
+    "eg.coordination.WorkflowRegistry": "read register",
+    "eg.graph.DomainPack": "preview run",
+    "eg.graph.PolicyEvolution": "commit_capture commit_policy_evaluation commit_training_run get"
+    " put_capability register_model_policy_version",
+    "eg.graph.SchemaProjections": "list put",
+    "eg.ingestion.DashboardAsset": "delete get grant restore revoke save share",
+    "eg.ingestion.GoalControl": "cancel create finish run",
+    "eg.ingestion.SemanticEnrich": "card classify fit_topics project rank_proposals",
+    "eg.ingestion.SemanticIndex": "admit_binding admit_source_page admit_source_reconcile"
+    " admit_source_record admit_source_replacement binding"
+    " claim_stage_leases complete_generation_stage complete_sql_source_stage"
+    " complete_stage drop_binding get_binding_request install_model_config"
+    " list_bindings live_generation record_probe_measurement refresh_binding"
+    " release_stage_lease replay_completed_sql_source_stage"
+    " sql_source_manifest stage_status subscribe_stage_consumer"
+    " transition_binding validate_stage_lease",
+    "eg.query.EdgeIndex": "create drop refresh status",
+    "eg.storage.AgentComponent": "admit_skill_upgrade content current edit_skill_source export_blueprint"
+    " history import_blueprint publish record_source_effect render retire"
+    " search status store_proposal verify_render",
+    "eg.storage.AgentGraph": "current history publish retire status",
+    "eg.storage.AgentLibrary": "current get history list publish retire status",
+    "eg.storage.AgentTemplate": "current history instantiate list publish retire status",
+    "eg.storage.ConceptLineage": "add_edge claim read",
+    "eg.storage.WriteBack": "create get receipts record_attempt record_reconciliation",
+}
+
+
+def test_every_inner_action_of_an_engine_method_is_judged() -> None:
+    """The list comes from the engine's contract, so a new action fails here first."""
+    inside = {
+        op.id: _inner_actions(op.id.rsplit(".", 1)[1])
+        for op in get_registry()
+        if op.id.startswith("eg.") and op.effect is Effect.WRITE
+    }
+    inside = {op_id: actions for op_id, actions in inside.items() if actions}
+    judged = {
+        op_id: free | set(PERSONAL_INSIDE[op_id].split())
+        for op_id, free in FREE_INNER_ACTIONS.items()
+    }
+    judged |= {
+        op_id: set(names.split()) for op_id, names in NOTHING_PERSONAL_INSIDE.items()
+    }
+    assert inside == judged
+    assert not any(
+        free & set(PERSONAL_INSIDE[op_id].split())
+        for op_id, free in FREE_INNER_ACTIONS.items()
+    )
+
+
+@pytest.mark.parametrize(
+    ("params", "action"),
+    [
+        ({"op": {"op": "commit"}}, "commit"),
+        ({"op": {"operation": "approve"}}, "approve"),
+        (
+            {"op": {"op": "learn", "write": {"write": "run_outcome"}}},
+            "learn.run_outcome",
+        ),
+        (
+            {"op": {"op": "writeback", "computation": {"kind": "list"}}},
+            "writeback.list",
+        ),
+        ({"op": {"op": "writeback"}}, "writeback."),
+        ({"op": {"op": "commit", "operation": "list"}}, ""),
+        ({"op": {"op": ["commit"]}}, ""),
+        ({"op": "commit"}, ""),
+        ({}, ""),
+        (None, ""),
+    ],
+)
+def test_an_inner_action_that_cannot_be_read_is_personal(
+    params: Any, action: str
+) -> None:
+    assert inner_action(params) == action
+    free = action in FREE_INNER_ACTIONS["eg.coordination.DecisionLog"]
+    assert is_personal("eg.coordination.DecisionLog", params) is not free
+
+
+OVERRIDE = {
+    "op": "set_override",
+    "request": {
+        "component_id": "mcp:shop/tool/erase",
+        "value": {"field": "enabled", "enabled": True},
+    },
+}
+#: What an operation of arbora does, as the engine method it sends to.
+SIDE_DOORS = [
+    ("eg.cluster.FleetCatalog", {"op": OVERRIDE}),
+    ("eg.coordination.DecisionLog", {"op": {"op": "policy_activation"}}),
+    ("eg.coordination.DecisionLog", {"op": {"op": "a_new_action"}}),
+    (
+        "eg.coordination.DecisionLog",
+        {"op": {"op": "writeback", "computation": {"kind": "approve"}}},
+    ),
+    (
+        "eg.coordination.DecisionLog",
+        {"op": {"op": "learn", "write": {"write": "record_policy_review"}}},
+    ),
+    ("eg.security.GovernedChange", {"op": {"op": "approve"}}),
+    ("eg.ingestion.ProposalDecide", {"request": {"decision": "approve"}}),
+]
+
+
+def _asked(
+    monkeypatch: pytest.MonkeyPatch, op_id: str, params: dict[str, Any], client: str
+) -> tuple[Any, bool]:
+    """The answer to one engine method, and whether the engine was asked."""
+    served = next(op for op in get_registry() if op.id == op_id)
+    services, runtime, *_ = setup_services(
+        served, schema_validate=lambda _ref, given: given
+    )
+    monkeypatch.setattr(services.config, "auth_approval_clients", ["page"])
+    answer = run(
+        services,
+        supplied=caller(client=client, effective_scopes=served.scopes),
+        op_id=op_id,
+        params=params,
+        idempotency_key="one",
+    )
+    return answer, bool(runtime.calls)
+
+
+@pytest.mark.parametrize(("op_id", "params"), SIDE_DOORS)
+@pytest.mark.parametrize("client", ["page", "agent-app", ""])
+def test_the_engine_method_of_a_personal_act_is_one_too(
+    monkeypatch: pytest.MonkeyPatch, op_id: str, params: dict[str, Any], client: str
+) -> None:
+    answer, asked = _asked(monkeypatch, op_id, params, client)
+    assert asked is (client == "page"), answer
+    if not asked:
+        assert answer.details["reason"] == "approval_client_unknown"
+
+
+def test_a_free_inner_action_needs_no_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run commits its decisions through the same method."""
+    commit = {"op": {"op": "commit"}}
+    answer, asked = _asked(monkeypatch, "eg.coordination.DecisionLog", commit, "")
+    assert asked, answer
 
 
 @pytest.mark.parametrize("way", ["client", "factor"])

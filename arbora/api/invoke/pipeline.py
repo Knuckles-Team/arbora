@@ -19,6 +19,7 @@ from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
     CALLED_TOOL_OPERATION,
+    DIRECT_CALL_REQUIRED,
     action_class,
 )
 from arbora.api.invoke.agent_ref import bind_agent_ref
@@ -149,6 +150,15 @@ def _local_effective_op(op: Any, params: Mapping[str, Any]) -> Any:
     return plan_gated_op(op, params)
 
 
+def _refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpError:
+    if exc.code == "UNAVAILABLE":
+        return OpError("UNAVAILABLE", {**not_ready, **exc.details})
+    if exc.details.get("reason") == DIRECT_CALL_REQUIRED:
+        return OpError(exc.code, exc.details)
+    _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
+    return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+
+
 async def _effective_op(
     op: Any,
     params: Mapping[str, Any],
@@ -172,10 +182,7 @@ async def _effective_op(
         # A fleet still coming up answers fast and typed (ARBORA-FLEET-R062).
         return OpError("UNAVAILABLE", not_ready_detail())
     except OperationRefused as exc:
-        if exc.code == "UNAVAILABLE":
-            return OpError("UNAVAILABLE", {**not_ready_detail(), **exc.details})
-        _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
-        return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+        return _refused_effect(exc, not_ready_detail())
     except Exception as exc:  # refused closed; the cause is logged
         _logger.warning(
             "fleet effect authority refused fleet.call: %s",
@@ -667,7 +674,7 @@ def _person_gate(call: _Call) -> OpError | None:
     config = call.services.config
     return identity_gate(
         call.op, call.caller, call.surface, config
-    ) or attended_refusal(call.op.id, call.caller, config)
+    ) or attended_refusal(call.op.id, call.arguments, call.caller, config)
 
 
 def _execution_refusal(call: _Call) -> OpError | None:
@@ -1360,8 +1367,8 @@ async def _prepared(
     refused = _static_refusal(op, surface)
     if refused is not None:
         return refused
-    caller = with_own_client(op.id, caller, nested=nested is not None)
     params, envelope = split_envelope(op, params)
+    caller = with_own_client(op.id, params, caller, nested=nested is not None)
     arguments = _arguments(op, params, services)
     if isinstance(arguments, OpError):
         return arguments

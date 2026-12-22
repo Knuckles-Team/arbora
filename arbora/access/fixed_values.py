@@ -19,6 +19,8 @@ type FixedValues = frozenset[tuple[str, str]]
 _MAX_VALUES = 2048
 _MAX_TEXT = 200
 _MAX_DEPTH = 4
+#: The parts of one schema that are read. A schema that needs more fixes nothing.
+_MAX_VISITS = 4096
 _DEFINITIONS = "#/$defs/"
 
 
@@ -26,7 +28,19 @@ def _resolved(spec: Any, schema: Mapping[str, Any]) -> Any:
     ref = spec.get("$ref") if isinstance(spec, Mapping) else None
     if not isinstance(ref, str) or not ref.startswith(_DEFINITIONS):
         return spec
-    return (schema.get("$defs") or {}).get(ref.removeprefix(_DEFINITIONS))
+    known = schema.get("$defs")
+    if not isinstance(known, Mapping):
+        return None
+    return known.get(ref.removeprefix(_DEFINITIONS))
+
+
+class _TooLarge(Exception):
+    """The schema has more parts than arbora reads."""
+
+
+def _branches(spec: Mapping[str, Any]) -> list[Any]:
+    lists = (spec.get("anyOf"), spec.get("oneOf"))
+    return [branch for named in lists if isinstance(named, list) for branch in named]
 
 
 def _choices(spec: Mapping[str, Any]) -> list[Any]:
@@ -39,14 +53,17 @@ def _choices(spec: Mapping[str, Any]) -> list[Any]:
     return named if isinstance(named, list) else []
 
 
-def _allowed(spec: Any, schema: Mapping[str, Any], depth: int = 0) -> Iterator[Any]:
+def _allowed(
+    spec: Any, schema: Mapping[str, Any], visits: Iterator[int], depth: int = 0
+) -> Iterator[Any]:
+    if next(visits, None) is None:
+        raise _TooLarge
     spec = _resolved(spec, schema)
     if not isinstance(spec, Mapping) or depth > _MAX_DEPTH:
         return
     yield from _choices(spec)
-    for key in ("anyOf", "oneOf"):
-        for branch in spec.get(key) or ():
-            yield from _allowed(branch, schema, depth + 1)
+    for branch in _branches(spec):
+        yield from _allowed(branch, schema, visits, depth + 1)
 
 
 def _text(value: Any) -> str:
@@ -57,18 +74,26 @@ def _text(value: Any) -> str:
     return text if len(text) <= _MAX_TEXT else ""
 
 
+def _read(found: Iterator[tuple[str, str]]) -> FixedValues:
+    try:
+        return frozenset(islice(found, _MAX_VALUES))
+    except _TooLarge:
+        return frozenset()
+
+
 def fixed_values(schema: Any) -> FixedValues:
     """Each value that the schema of a tool fixes for one of its arguments."""
     declared = schema.get("properties") if isinstance(schema, Mapping) else None
     if not isinstance(declared, Mapping):
         return frozenset()
+    visits = iter(range(_MAX_VISITS))
     found = (
         (str(name), text)
         for name, spec in declared.items()
-        for text in map(_text, _allowed(spec, schema))
+        for text in map(_text, _allowed(spec, schema, visits))
         if text
     )
-    return frozenset(islice(found, _MAX_VALUES))
+    return _read(found)
 
 
 def is_fixed(name: str, value: Any, fixed: FixedValues) -> bool:

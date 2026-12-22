@@ -274,7 +274,7 @@ def test_evidence_carries_the_sealed_gate_verdict_or_null(env: Any) -> None:
 
 @pytest.mark.spec("ARBORA-OPS-R896.1", "ARBORA-OPS-R896.5")
 def test_artifact_graph_drives_proposals_over_mcp(env: Any) -> None:
-    _app, engine, invocation, monkeypatch = env
+    app, engine, invocation, monkeypatch = env
     ask = McpAsk(invocation, monkeypatch)
     plan = ask(
         "ask", "spec.query", {"question": "next_unblocked_task", "subject": "phase-1"}
@@ -284,13 +284,13 @@ def test_artifact_graph_drives_proposals_over_mcp(env: Any) -> None:
     assert mode["result"]["mode"] == "reference"
     proposals = ask("find", "development.proposal.list", {"repository": "repo"})
     assert proposals["result"]["items"][0]["id"] == "proposal:1"
-    decided = ask(
-        "act",
-        "development.proposal.review",
-        {"proposal_id": "proposal:1", "decision": "reject", "reason": "no"},
-        idempotency_key="m1",
-    )
-    assert decided["result"]["state"] == "rejected"
+    # An agent reads the proposals; a person decides on their page.
+    review = {"proposal_id": "proposal:1", "decision": "reject", "reason": "no"}
+    refused = ask("act", "development.proposal.review", review, idempotency_key="m1")
+    assert refused["error"]["details"]["reason"] == "approval_client_unknown"
+    assert "ProposalDecide" not in str(engine.calls)
+    decided = _call(app, "development.proposal.review", review, **{KEY: "m2"})
+    assert _value(decided)["state"] == "rejected"
 
 
 @pytest.mark.spec("ARBORA-OPS-R896.1")
@@ -521,18 +521,16 @@ def test_artifact_graph_drives_a_run_over_mcp(runs_env: Any) -> None:
     assert status["result"]["scope_rows"] == ["T001", "T002"]
     proposals = ask("find", "development.proposal.list", {"repository": "repo"})
     assert proposals["result"]["items"][0]["id"] == "proposal:1"
-    accepted = ask(
-        "act",
-        "development.proposal.review",
-        {
-            "proposal_id": "proposal:1",
-            "decision": "accept",
-            "reason": "evidence holds",
-            "pull_request": {"head": "change/x", "base": "main"},
-        },
-        idempotency_key="j3",
-    )
-    assert accepted["result"]["state"] == "approved"
+    review = {
+        "proposal_id": "proposal:1",
+        "decision": "accept",
+        "reason": "evidence holds",
+        "pull_request": {"head": "change/x", "base": "main"},
+    }
+    refused = ask("act", "development.proposal.review", review, idempotency_key="j3")
+    assert "approval_client_unknown" in str(refused), refused
+    accepted = _call(app, "development.proposal.review", review, **{KEY: "j4"})
+    assert _value(accepted)["state"] == "approved"
     reviews = [p for n, p in engine.calls if n == "ProposalDecide"]
     assert len(reviews) == 1 and "specs/" not in str(reviews[0])
     assert {n for n, _ in engine.calls} <= {

@@ -24,6 +24,7 @@ from arbora.access.action_policy import (
     ActionRequest,
 )
 from arbora.access.approval_leases import APPROVAL_LIFETIME_MS
+from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.action_approvals import ActionApprovals
 from arbora.api.ops.approvals import handle_approvals_decide, handle_approvals_get
@@ -170,6 +171,35 @@ async def test_an_approval_is_spent_once_even_when_callers_race() -> None:
     action = dict(host.leases.rows[held]["grant"])
     wins = [host.port.granted(action, spend=True) for _ in range(3)]
     assert wins == [held, None, None]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
+@pytest.mark.parametrize("other", ["somebody else's mark", None])
+async def test_a_refused_mark_counts_as_used_only_when_another_mark_stands(
+    other: str | None,
+) -> None:
+    """The engine may refuse a write because of another caller, or for its own reason."""
+    host = _Host("ann")
+    held = str(host.policy.decide(_held()).approval_id)
+    await host.decide(held, "ann", "approved")
+    action = dict(host.leases.rows[held]["grant"])
+    sound = host.keys.send
+
+    async def refused(method: str, params: dict[str, Any], key: str = "") -> Any:
+        if method == "KvGet":
+            return await sound(method, params, key)
+        if other is not None:
+            await sound(method, {**params, "new": other}, key)
+        raise EngineRefusal("INTERNAL")
+
+    host.keys.send = refused  # type: ignore[method-assign]
+    if other is not None:
+        assert host.port.granted(action, spend=True) is None
+        return
+    with pytest.raises(EngineRefusal):
+        host.port.granted(action, spend=True)
+    host.keys.send = sound  # type: ignore[method-assign]
+    assert host.port.granted(action, spend=True) == held
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.15")

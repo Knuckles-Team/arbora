@@ -15,61 +15,30 @@ from typing import Any
 from arbora.access.approval_clients import approval_clients, way_refusal
 from arbora.access.approval_decision import Way
 from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION
+from arbora.api.invoke.personal_acts import is_personal
 from arbora.api.invoke.steps import AnonymousCaller
 from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError
 
-__all__ = ["ATTENDED_OPERATIONS", "attended_refusal", "own_factor", "with_own_client"]
+__all__ = ["attended_refusal", "own_factor", "with_own_client"]
 
-#: A test goes through every served operation: one that changes trust, rights, admission or
-#: an approval is here, or it is named there with the reason why not.
-ATTENDED_OPERATIONS = frozenset(
-    {
-        "a2a.peer.register",
-        "access.elevation.approve",
-        "access_request.decide",
-        "apps.admit",
-        "approvals.receipt.issue",
-        "approvals.rules.remove",
-        "approvals.rules.set",
-        "decide.recommendation.approve",
-        "eg.cluster.RegisterServer",
-        "eg.coordination.ApproveSourceQuery",
-        "eg.graph.FinanceOrderPromote",
-        "eg.ingestion.LandingPolicyPut",
-        "eg.ingestion.ProjectModeSet",
-        "eg.security.RbacElevation",
-        "eg.storage.AccessRequestDecide",
-        "federation.sources.share",
-        "finance.delegation.grant",
-        "fleet.server.admit",
-        "fleet.server.disable",
-        "fleet.server.enable",
-        "fleet.server.register",
-        "fleet.server.remove",
-        "fleet.server.update",
-        "fleet.servers.register",
-        "fleet.servers.remove",
-        "fleet.servers.update",
-        "fleet.skills.toggle",
-        "fleet.tools.toggle",
-        "policy.bundle.bind",
-        "policy.create",
-        "policy.source.bind",
-        "policy.update",
-        "project.mode.set",
-        "secrets.sync",
-        "write_back.proposal.approve",
-    }
-)
 #: The approval check judges the client of a decision itself; a denial needs none.
-_PERSONAL = ATTENDED_OPERATIONS | {"approvals.decide"}
+_DECISION = "approvals.decide"
 #: Operations whose caller gets a connector's answer directly, or no value of it at all:
 #: ``secrets.sync`` copies between stores and answers with names only.
 _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
 
 
-def with_own_client(op_id: str, caller: Any, *, nested: bool) -> Any:
+def _is_personal(op_id: str, params: Any) -> bool:
+    return op_id == _DECISION or is_personal(op_id, params)
+
+
+def _is_direct(op_id: str, caller: Any) -> bool:
+    """A delegated caller is an agent, also when it runs in another process."""
+    return op_id in _DIRECT and not caller.delegated
+
+
+def with_own_client(op_id: str, params: Any, caller: Any, *, nested: bool) -> Any:
     """``caller`` as this operation may see it.
 
     Only the operation that the caller asked for keeps the client and the word that it is
@@ -79,12 +48,12 @@ def with_own_client(op_id: str, caller: Any, *, nested: bool) -> Any:
     if caller is None:
         return caller
     asked = caller.own_request and not nested and not in_agent_run()
-    personal = asked and op_id in _PERSONAL
+    personal = asked and _is_personal(op_id, params)
     return replace(
         caller,
         own_request=personal,
         client=caller.client if personal else "",
-        direct=asked and op_id in _DIRECT,
+        direct=asked and _is_direct(op_id, caller),
     )
 
 
@@ -95,9 +64,11 @@ def own_factor(caller: Any) -> int | None:
     return None
 
 
-def attended_refusal(op_id: str, caller: Any, config: Any) -> OpError | None:
-    """Why ``caller`` may not carry out an attended operation, or ``None``."""
-    if op_id not in ATTENDED_OPERATIONS or isinstance(caller, AnonymousCaller):
+def attended_refusal(
+    op_id: str, params: Any, caller: Any, config: Any
+) -> OpError | None:
+    """Why ``caller`` may not carry out a personal act, or ``None``."""
+    if isinstance(caller, AnonymousCaller) or not is_personal(op_id, params):
         # Without sign-in the operator's own policy entry admits each effect.
         return None
     fresh = Way(mfa_at_ms=own_factor(caller)).fresh(int(time.time() * 1000))

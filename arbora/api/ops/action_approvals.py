@@ -20,6 +20,7 @@ from arbora.access.approval_leases import (
     APPROVAL_ID_PREFIX,
     APPROVAL_LIFETIME_MS,
 )
+from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.ops.approval_host import Approvals
 from arbora.epistemic import run_blocking
@@ -142,14 +143,25 @@ class ActionApprovals:
         keys = self._spent(tenant)
         address = {"namespace": SPENT_NAMESPACE, "key": approval_id}
         claim = json.dumps({"claim": uuid.uuid4().hex, "at_ms": self._clock_ms()})
-        await keys.send(
-            "KvCas",
-            {**address, "expected_version": 0, "new": claim},
-            f"approval-spent:{approval_id}:{uuid.uuid4().hex}",
-        )
-        answer = await keys.send("KvGet", address)
-        found = answer.get("value") if isinstance(answer, Mapping) else None
-        return found in (claim, claim.encode(), json.loads(claim))
+        key = f"approval-spent:{approval_id}:{uuid.uuid4().hex}"
+        await _leave_mark(keys, address, claim, key)
+        return await _mark(keys, address) in (claim, claim.encode(), json.loads(claim))
+
+
+async def _leave_mark(keys: Any, address: dict[str, str], claim: str, key: str) -> None:
+    write = {**address, "expected_version": 0, "new": claim}
+    try:
+        await keys.send("KvCas", write, key)
+    except EngineRefusal:
+        # Another caller may have left a mark at the same time. Only a mark that
+        # stands says so; without one the refusal had another cause.
+        if await _mark(keys, address) is None:
+            raise
+
+
+async def _mark(keys: Any, address: dict[str, str]) -> Any:
+    answer = await keys.send("KvGet", address)
+    return answer.get("value") if isinstance(answer, Mapping) else None
 
 
 def _same(grant: Mapping[str, Any], action: Mapping[str, Any]) -> bool:

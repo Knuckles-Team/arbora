@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -215,6 +216,23 @@ def test_an_undeclared_tool_shows_what_its_schema_fixes_and_no_free_text() -> No
     assert "note" not in _read({"method": "get"}, None)
 
 
+@pytest.mark.parametrize(
+    "schema",
+    [
+        # The definition names itself a thousand times and fixes nothing.
+        {"$defs": {"a": {"anyOf": [{"$ref": "#/$defs/a"}] * 1000}}},
+        {"$defs": ["a"]},
+        {"$defs": {"a": {"anyOf": 7, "oneOf": {"const": 1}}}},
+        {"$defs": {"a": {"enum": 7}}},
+    ],
+)
+def test_a_schema_that_arbora_cannot_read_fixes_nothing(schema: dict[str, Any]) -> None:
+    started = time.monotonic()
+    named = {"x": {"$ref": "#/$defs/a"}, "y": {"anyOf": "text"}}
+    assert fixed_values({"properties": named, **schema}) == frozenset()
+    assert time.monotonic() - started < 1
+
+
 def test_a_choice_that_the_connector_declares_as_secret_stays_masked() -> None:
     shown = _read(GIVEN, frozenset({"method", "force"}))
     assert "delete" not in str(shown["arguments.method"])
@@ -304,7 +322,7 @@ def _seen(op_id: str, *, nested: bool = False, run: bool = False) -> bool:
     """Whether the operation may still say that its answer goes to the caller only."""
     asked = replace(make_verified_caller("example:write")(), own_request=True)
     with agent_run() if run else nullcontext():
-        return bool(with_own_client(op_id, asked, nested=nested).direct)
+        return bool(with_own_client(op_id, {}, asked, nested=nested).direct)
 
 
 @pytest.mark.parametrize(
@@ -323,6 +341,10 @@ def test_which_calls_count_as_direct(
     op_id: str, nested: bool, run: bool, direct: bool
 ) -> None:
     assert _seen(op_id, nested=nested, run=run) is direct
+    delegated = replace(
+        make_verified_caller("example:write")(), own_request=True, delegated=True
+    )
+    assert not with_own_client(op_id, {}, delegated, nested=nested).direct
     # A plan step, a program and a tool task start from a caller that never says so.
     assert make_verified_caller("example:write")().own_request is False
 

@@ -112,6 +112,13 @@ that `AUTH_APPROVAL_CLIENTS` names, or in a session with a fresh second factor. 
 either, the call refuses `POLICY_DENIED` with the reason `approval_client_unknown`. Only a
 direct request counts, not one over MCP or inside another operation.
 
+The same holds for policies and their review, for accepting a proposal of the evolution, of
+the development or of the curation, and for applying a drift repair, also when somebody
+calls the engine method (`eg.*`) for it. Two acts are not guarded this way: an agent that
+works under a person's login and holds the scope can promote a skill tier
+(`skills:review`) and ship a harness edit (`harness:edit`). Give these scopes only to
+people whose agents may do that.
+
 Name only a client that signs in people through a browser. A client in that list approves
 for every person whose token it holds, so an automation client never belongs there. An
 automated setup registers its servers in `mcp_config.json` before the start.

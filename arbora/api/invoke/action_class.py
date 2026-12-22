@@ -15,6 +15,7 @@ from typing import Any, NamedTuple
 
 __all__ = [
     "CALLED_TOOL_OPERATION",
+    "DIRECT_CALL_REQUIRED",
     "action_class",
     "JointClass",
     "joint_of",
@@ -24,6 +25,8 @@ __all__ = [
 
 #: The one operation whose effect is the effect of the tool its arguments name.
 CALLED_TOOL_OPERATION = "fleet.call"
+#: Why a call to a server that holds secrets is refused; the pipeline passes it on.
+DIRECT_CALL_REQUIRED = "direct_call_required"
 _PREFIX = f"{CALLED_TOOL_OPERATION}:"
 #: The engine bound on one operation name and on one audit evidence value.
 _MAX_BYTES = 256
