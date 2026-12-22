@@ -54,7 +54,7 @@ def status(tenant: str = "tenant-a", state: str = "converged") -> GenerationStat
 async def test_convergence_read_over_mcp() -> None:
     op = {o.id: o for o in operations()}["fleet.catalog.convergence"]
     assert op.verb.value == "ask" and op.effect.value == "read"
-    assert op.scopes == frozenset({"agent:pack-control"})
+    assert op.scopes == frozenset({"agent:pack-read"})
     assert Surface.MCP in op.surfaces
     assert op.result is ConvergenceResult
 
