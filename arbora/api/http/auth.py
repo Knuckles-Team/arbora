@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
@@ -157,7 +157,7 @@ async def verified_bearer_session_for_request(
     scope = request.scope
     headers = tuple(scope.get("headers", ()))
     try:
-        actor = await _verify_bearer_headers(keys, headers)
+        actor = await _verify_bearer_headers(keys, headers, scope)
         _require_request_snapshot(request, scope, headers)
         return _mint_verified_session(actor, keys.config)
     except PermissionError as exc:
@@ -167,7 +167,7 @@ async def verified_bearer_session_for_request(
 
 
 async def _verify_bearer_headers(
-    keys: JwksCache, headers: tuple[tuple[bytes, bytes], ...]
+    keys: JwksCache, headers: tuple[tuple[bytes, bytes], ...], scope: Mapping[str, Any]
 ) -> Any:
     """Verify one presented credential while preserving infrastructure faults."""
     from arbora.security.auth import (
@@ -183,7 +183,7 @@ async def _verify_bearer_headers(
     if token is None:
         raise HTTPAuthenticationError("Presented bearer required")
     try:
-        return await actor_from_bearer_token(token, keys=keys)
+        return await actor_from_bearer_token(token, keys=keys, scope=scope)
     except HTTPException as error:
         if error.status_code != 401:
             raise
@@ -242,7 +242,7 @@ async def verify_local_bearer_request(
 
         # The token's own checks first (ARBORA-IDENTITY-R017.5), then engine authority.
         await precheck_bearer(token, key_cache=keys)
-        return await verify_local_bearer_token(token, keys=keys)
+        return await verify_local_bearer_token(token, keys=keys, scope=request.scope)
     except BearerRefused as refused:
         error = HTTPAuthenticationError("Verified local bearer required")
         #: 401 for every credential refusal, 503 while the authority is unreadable.

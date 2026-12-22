@@ -249,6 +249,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T088 ARBORA-IDENTITY-R017.6 Bearer refusals.
 - [ ] T089 ARBORA-IDENTITY-R017.7 Bearer evidence.
 - [ ] T090 ARBORA-IDENTITY-R017.8 Bearer hot-path proof.
+- [ ] T9143 [US1] ARBORA-IDENTITY-R017.9 The service credential of arbora opens no door of arbora.
 - [ ] T091 ARBORA-IDENTITY-R018 Identity administration operations (rollup).
 - [ ] T092 ARBORA-IDENTITY-R019 Access operations for elevation and approval decisions (rollup).
 - [ ] T093 ARBORA-IDENTITY-R019.1 Resource access model.

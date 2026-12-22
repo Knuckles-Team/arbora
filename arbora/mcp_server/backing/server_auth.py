@@ -52,6 +52,39 @@ def _nbf_iat_claims_invalid(claims: dict, now: float) -> bool:
     return False
 
 
+def _is_returned_credential(
+    config: RuntimeConfig, claims: dict[str, Any], token: str
+) -> bool:
+    """Whether arbora's own credential came back at the MCP door (ARBORA-IDENTITY-R017.9)."""
+    from fastmcp.server.dependencies import get_http_request
+
+    from arbora.security.own_process import (
+        NO_REQUEST,
+        OwnCredentialRefused,
+        refuse_own_credential,
+    )
+
+    try:
+        scope = get_http_request().scope
+    except RuntimeError:  # outside a request nothing can prove an own call
+        scope = NO_REQUEST
+    try:
+        refuse_own_credential(config, claims, token, scope)
+    except OwnCredentialRefused:
+        return True
+    return False
+
+
+def _claims_refused(config: RuntimeConfig, claims: dict[str, Any], token: str) -> bool:
+    """Whether verified ``claims`` are out of time or name arbora's own credential."""
+    import time
+
+    now = time.time()
+    if _exp_claim_invalid(claims, now) or _nbf_iat_claims_invalid(claims, now):
+        return True
+    return _is_returned_credential(config, claims, token)
+
+
 def _hardened_jwt_verifier(config: RuntimeConfig, **kwargs: Any) -> Any:
     """Build FastMCP's verifier with pinned JWKS I/O and privacy-safe logging."""
     from fastmcp.server.auth.providers.jwt import JWTVerifier
@@ -77,12 +110,7 @@ def _hardened_jwt_verifier(config: RuntimeConfig, **kwargs: Any) -> Any:
             claims = getattr(result, "claims", None)
             if not isinstance(claims, dict):
                 return None
-            import time
-
-            now = time.time()
-            if _exp_claim_invalid(claims, now) or _nbf_iat_claims_invalid(claims, now):
-                return None
-            return result
+            return None if _claims_refused(config, claims, token) else result
 
     class _PrivacyLogger:
         def debug(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002

@@ -544,8 +544,32 @@ class ClientCredentialsTokenProvider:
             self._token = token
             self._ttl_seconds = ttl
             self._expires_at = now + self._ttl_seconds
+            _note_own_token(self.config, token)
             logger.info("Minted multiplexer service token")
             return self._token
+
+
+def _note_own_token(config: RuntimeConfig, token: str) -> None:
+    """Tell the doors whose token this is: it must not come back (ARBORA-IDENTITY-R017.9)."""
+    from arbora.security.own_process import own_process
+
+    try:
+        payload = token.split(".")[1]
+        claims = json.loads(
+            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+        )
+    except (IndexError, ValueError):  # an opaque token is no JWT; no door accepts it
+        return
+    if isinstance(claims, dict):
+        own_process(config).note(claims)
+
+
+def outbound_client() -> tuple[str, Callable[[], str]]:
+    """The configured outbound client id and how to read its secret."""
+    return (
+        _configured_text("OIDC_CLIENT_ID"),
+        lambda: _resolve_runtime_secret("OIDC_CLIENT_SECRET_REF") or "",
+    )
 
 
 def get_provider(config: RuntimeConfig) -> ClientCredentialsTokenProvider | None:
@@ -677,8 +701,21 @@ class ClientCredentialsAuth(httpx.Auth):
     def __init__(self, provider: ClientCredentialsTokenProvider) -> None:
         self._provider = provider
 
-    def _flow(self, request: httpx.Request, token: str):
+    def _authorize(self, request: httpx.Request, token: str) -> None:
+        """Set the bearer; a call to arbora's own door also carries its proof."""
+        from arbora.core.transport import is_self_url
+        from arbora.security.own_process import PROOF_HEADER, own_process
+
         request.headers["Authorization"] = f"Bearer {token}"
+        request.headers.pop(PROOF_HEADER, None)
+        if is_self_url(str(request.url)):
+            process = own_process(self._provider.config)
+            request.headers[PROOF_HEADER] = process.proof(
+                self._provider.client_id, token, request.method, request.url.path
+            )
+
+    def _flow(self, request: httpx.Request, token: str):
+        self._authorize(request, token)
         response = yield request
         if response.status_code == 401:
             try:
@@ -686,7 +723,7 @@ class ClientCredentialsAuth(httpx.Auth):
             except Exception:
                 logger.warning("_flow failed", exc_info=True)
                 return
-            request.headers["Authorization"] = f"Bearer {fresh}"
+            self._authorize(request, fresh)
             yield request
 
     def auth_flow(self, request: httpx.Request):
@@ -713,7 +750,7 @@ class ClientCredentialsAuth(httpx.Auth):
                 exc_info=True,
             )
             raise RuntimeError("Could not mint outbound MCP credential") from None
-        request.headers["Authorization"] = f"Bearer {token}"
+        self._authorize(request, token)
         response = yield request
         if response.status_code == 401:
             try:
@@ -723,7 +760,7 @@ class ClientCredentialsAuth(httpx.Auth):
             except Exception:
                 logger.warning("async_auth_flow failed", exc_info=True)
                 return
-            request.headers["Authorization"] = f"Bearer {fresh}"
+            self._authorize(request, fresh)
             yield request
 
 
