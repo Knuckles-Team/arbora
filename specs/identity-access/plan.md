@@ -715,6 +715,7 @@ Each row names its entry point and caller chain in its own text. This plan adds 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
 
 - `ARBORA-IDENTITY-R030.3.1` provides the operation API's protected-resource metadata that the phone client reads to find the issuer. Contract: `contracts/protected-resource-metadata.md`.
+- `MEDULLA-IDENTITY-R774` provides the question to the first owner and `ARBORA-IDENTITY-R034` serves it; `MEDULLA-IDENTITY-R775` provides the approved change of an approver group and `ARBORA-IDENTITY-R035` serves it; `MEDULLA-IDENTITY-R776` provides the notice of a recovery and `ARBORA-IDENTITY-R036` sends it. Contract: `contracts/owner-approver-choice.md`.
 - `ARBORA-IDENTITY-R660.2`, `ARBORA-IDENTITY-R660.5` and `ARBORA-IDENTITY-R660.6` provide the approval that the screen provider and the run loop read. Contract: `contracts/computer-use-approval.md`.
 
 ### Amendments

@@ -670,8 +670,9 @@ Ontology: the pack file `arbora/ontology/state_machines.ttl` declares the classe
 - **Hide, then purge.** A reset or a restore adds a cut to the world record. That is one atomic step for any size of world, and it can be undone while the history lasts.
 - **Special cases.** A small edit and a large brush use one append. The large one carries an approval.
 - **Release order.** The rows need the engine release with the three stream rows. Until the pin has it, the operations refuse `UNAVAILABLE`.
-- `ARBORA-FLEET-R160.1` to `ARBORA-FLEET-R160.7` provide the planet operations that a row of arbora-city that lands next, a row of arbora-city that lands next, a row of arbora-city that lands next and a row of understory that lands next consume. Contract: [contracts/city-planet-operations.md](contracts/city-planet-operations.md).
-- `ARBORA-FLEET-R160.2` and `ARBORA-FLEET-R160.3` consume the ordered append, the paged read and the named trim of a row of medulla that lands next, a row of medulla that lands next and a row of medulla that lands next, and the key-value records of `MEDULLA-DURABLE-KERNEL-R102.3`. Contract: [contracts/medulla-ordered-append-log.md](contracts/medulla-ordered-append-log.md).
+- `ARBORA-FLEET-R160.1` to `ARBORA-FLEET-R160.7` provide the planet operations that `CITY-SOURCE-R014.2`, `CITY-SOURCE-R014.3`, `CITY-SOURCE-R014.7` and `UNDERSTORY-SURFACES-R030.4` consume. Contract: [contracts/city-planet-operations.md](contracts/city-planet-operations.md).
+- `ARBORA-FLEET-R160.2` and `ARBORA-FLEET-R160.3` consume the ordered append, the paged read and the named trim of `MEDULLA-DURABLE-KERNEL-R899`, `MEDULLA-DURABLE-KERNEL-R900` and `MEDULLA-DURABLE-KERNEL-R898`, and the key-value records of `MEDULLA-DURABLE-KERNEL-R102.3`. Contract: [contracts/medulla-ordered-append-log.md](contracts/medulla-ordered-append-log.md).
+- `ARBORA-FLEET-R161` provides the core projects that `CITY-WORLD-R139` draws as buildings. The answer is `{projects: [{project_id, title, role}], catalog_digest}`. Contract: [contracts/city-core-projects.md](contracts/city-core-projects.md).
 
 The class of a server comes from the engine registry before any connection opens. A connector keeps the release gate unchanged. An external server is an operator-admitted registration with the credential it declared and no other.
 
@@ -692,6 +693,7 @@ The connector owns the answer and states it as facts in its pack. Importing the 
 - `ARBORA-FLEET-R085.2` consumes the fixture profiles of `SCION-CONNECTOR-CONTROL-R932`. Contract: [contracts/city-fixture-profiles.md](contracts/city-fixture-profiles.md).
 - `ARBORA-FLEET-R094.4` provides the first-try report that `PIPE-GATES-R107` reads. Contract: [contracts/first-try-report.md](contracts/first-try-report.md).
 - `ARBORA-FLEET-R089` provides the connection state that `OVERSTORY-APPS-R005.3` shows. Contract: [contracts/connection-state-read.md](contracts/connection-state-read.md).
+- `ARBORA-FLEET-R137.1` and `R137.2` read the agent facts of `SCION-CONNECTOR-CONTROL-R961.9`. Contract: [contracts/agent-coverage.md](contracts/agent-coverage.md).
 - `ARBORA-FLEET-R140.2`, `ARBORA-FLEET-R140.4`, `ARBORA-FLEET-R140.8`, `ARBORA-FLEET-R140.9` and `ARBORA-FLEET-R140.10` consume the screen provider, the shared session contract and the evidence store. Contract: [contracts/computer-use-door.md](contracts/computer-use-door.md).
 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.

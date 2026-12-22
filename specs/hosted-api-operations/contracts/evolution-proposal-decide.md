@@ -4,6 +4,7 @@ Seam between the engine revision review write and the arbora proposal decision.
 
 Provider: medulla MEDULLA-DECISION-ENGINE-R805.15
 Provider: medulla MEDULLA-DECISION-ENGINE-R805.7
+Provider: medulla MEDULLA-INGEST-WORKER-R002.18
 Consumer: arbora ARBORA-OPS-R962
 Consumer: arbora ARBORA-OPS-R960.9
 

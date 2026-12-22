@@ -1,7 +1,12 @@
 # Seam: comparison re-runs, the weekly report and the release questions
 
 Governing spec: [spec.md](../spec.md).
+Provider: medulla MEDULLA-DECISION-ENGINE-R707.7.2
+Provider: medulla MEDULLA-DECISION-ENGINE-R707.7.10
+Provider: medulla MEDULLA-DECISION-ENGINE-R817.12
 Provider: medulla MEDULLA-SDLC-R014.6
+Provider: medulla MEDULLA-SDLC-R018.12
+Provider: medulla MEDULLA-SDLC-R018.13
 Consumer: arbora ARBORA-OPS-R022.2.14
 Consumer: arbora ARBORA-OPS-R022.2.15
 Consumer: arbora ARBORA-OPS-R853.8

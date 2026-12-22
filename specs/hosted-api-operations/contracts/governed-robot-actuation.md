@@ -4,6 +4,7 @@ Seam between `ARBORA` and the repositories named below. The medulla side of the 
 
 Provider: arbora ARBORA-OPS-R942
 Consumer: medulla MEDULLA-ROBOTICS-MODALITIES-R022
+Consumer: scion-sdk SCION-GOVERNED-WRITEBACK-R009
 
 ## Wire shape
 

@@ -9,6 +9,10 @@ Provider: medulla MEDULLA-MACHINE-R012.2
 Provider: medulla MEDULLA-MACHINE-R006.1
 Provider: medulla MEDULLA-PLACEMENT-R700.7
 Provider: medulla MEDULLA-PLACEMENT-R700.8
+Provider: repository-manager RM-GOVERNANCE-R038
+Provider: repository-manager RM-GOVERNANCE-R039
+Provider: connector CONN-CONTAINER-MANAGER-MCP-R037
+Provider: connector CONN-SYSTEMS-MANAGER-CONNECTOR-CONTENT-R019
 Consumer: arbora ARBORA-DEPLOY-R605
 Consumer: arbora ARBORA-DEPLOY-R605.1
 Consumer: arbora ARBORA-DEPLOY-R605.2

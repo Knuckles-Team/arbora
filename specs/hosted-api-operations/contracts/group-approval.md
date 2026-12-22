@@ -1,6 +1,10 @@
 # Seam: group approval of connector calls
 
+Provider: medulla MEDULLA-ORCH-VOCAB-R821.15
+Provider: medulla MEDULLA-ORCH-VOCAB-R821.16
 Provider: medulla MEDULLA-ORCH-VOCAB-R821.7
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R943.1
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R943.2
 Consumer: arbora ARBORA-OPS-R867.5
 Consumer: arbora ARBORA-OPS-R945.8
 Consumer: arbora ARBORA-OPS-R945.8.1

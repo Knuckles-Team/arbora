@@ -1,5 +1,6 @@
 # Seam: catalogue agent coverage of the built-in prompts
 
+Provider: root-site ORG-CATALOGUE-R023
 Consumer: arbora ARBORA-FLEET-R099.4
 Provider: root-site ORG-CATALOGUE-R015
 Consumer: arbora ARBORA-FLEET-R099.5

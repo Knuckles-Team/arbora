@@ -671,6 +671,7 @@ Each row names its entry point and caller chain in its own text. The rows `ARBOR
 ## Cross-repo seams
 
 - `ARBORA-A2A-R001.2.2.1` consumes `MEDULLA-IDENTITY-R744`, the delegation claim of a reclaimed run. Contract: `contracts/delegated-run-identity.md`.
+- `ARBORA-A2A-R001.2.2` consumes `MEDULLA-IDENTITY-R742.1.1`, the refusal that names the missing scopes. Contract: `contracts/delegation-refusal.md`.
 - `ARBORA-A2A-R028` consumes `MEDULLA-DURABLE-KERNEL-R028.1.4`, the list and read of retained checkpoint revisions. Contract: `contracts/run-checkpoint-revisions.md`.
 - `ARBORA-A2A-R028` consumes `MEDULLA-DURABLE-KERNEL-R820.7` and `MERISTEM-RUN-R027`, the effect receipts and the harness journal port. Contract: `contracts/run-effect-journal.md`.
 - `ARBORA-A2A-R029` consumes `MEDULLA-DURABLE-KERNEL-R028.1.5` and `MERISTEM-RUN-R025`, the engine fork and the harness restore. Contract: `contracts/run-fork.md`.

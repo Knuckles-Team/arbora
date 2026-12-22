@@ -4,8 +4,11 @@ Provider: systems-manager CONN-SYSTEMS-MANAGER-COMPUTER-USE-R002
 Consumer: arbora ARBORA-FLEET-R140.4
 Provider: systems-manager CONN-SYSTEMS-MANAGER-COMPUTER-USE-R005
 Consumer: arbora ARBORA-FLEET-R140.2
+Provider: systems-manager CONN-SYSTEMS-MANAGER-COMPUTER-USE-R016
 Consumer: arbora ARBORA-FLEET-R140.9
+Provider: systems-manager CONN-SYSTEMS-MANAGER-COMPUTER-USE-R019
 Consumer: arbora ARBORA-FLEET-R140.10
+Provider: scion-sdk SCION-COMPUTER-USE-R001.1
 Consumer: arbora ARBORA-FLEET-R140.10
 Provider: medulla MEDULLA-COMPUTER-USE-R001.5
 Consumer: arbora ARBORA-FLEET-R140.8
@@ -13,6 +16,7 @@ Provider: medulla MEDULLA-COMPUTER-USE-R001.6
 Consumer: arbora ARBORA-FLEET-R140.8
 Provider: medulla MEDULLA-COMPUTER-USE-R001.7
 Consumer: arbora ARBORA-FLEET-R140.8
+Provider: medulla MEDULLA-COMPUTER-USE-R001.10
 Consumer: arbora ARBORA-FLEET-R140.8
 
 ## Wire shape

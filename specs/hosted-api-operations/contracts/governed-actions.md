@@ -14,6 +14,9 @@ Provider: medulla MEDULLA-DECISION-ENGINE-R704.16
 Provider: medulla MEDULLA-UNIFIED-DATA-PLANE-R766.3
 Provider: medulla MEDULLA-ORCH-VOCAB-R821.10
 Provider: medulla MEDULLA-UNIFIED-DATA-PLANE-R766.2
+Provider: medulla MEDULLA-IDENTITY-R773
+Provider: medulla MEDULLA-ORCH-VOCAB-R821.17
+Provider: medulla MEDULLA-ORCH-VOCAB-R821.18
 Provider: medulla MEDULLA-BUSINESS-OPS-R004
 Consumer: arbora ARBORA-OPS-R940
 Consumer: arbora ARBORA-OPS-R941
@@ -28,6 +31,14 @@ Consumer: arbora ARBORA-OPS-R945.6
 Consumer: arbora ARBORA-OPS-R945.7
 Consumer: arbora ARBORA-OPS-R945.10
 Provider: arbora ARBORA-OPS-R945.10
+Consumer: overstory OVERSTORY-IDENTITY-R012
+Consumer: axil AXIL-CLIENT-R028
+Consumer: tuig TUIG-RUNTIME-R024
+Consumer: understory UNDERSTORY-SURFACES-R042
+Consumer: overstory OVERSTORY-APPS-R060
+Consumer: axil AXIL-CLIENT-R026
+Consumer: tuig TUIG-RUNTIME-R022
+Consumer: understory UNDERSTORY-SURFACES-R040
 
 ## Wire shape
 

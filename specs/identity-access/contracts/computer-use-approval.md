@@ -3,9 +3,12 @@
 Provider: arbora ARBORA-IDENTITY-R660.2
 Consumer: systems-manager CONN-SYSTEMS-MANAGER-COMPUTER-USE-R003
 Provider: arbora ARBORA-IDENTITY-R660.6
+Consumer: systems-manager CONN-SYSTEMS-MANAGER-COMPUTER-USE-R013
 Provider: arbora ARBORA-IDENTITY-R660.5
 Consumer: meristem MERISTEM-RUN-R022.4
+Provider: scion-sdk SCION-COMPUTER-USE-R001.1
 Consumer: arbora ARBORA-IDENTITY-R660.5
+Provider: scion-sdk SCION-COMPUTER-USE-R001.3
 Consumer: arbora ARBORA-IDENTITY-R660.6
 
 ## Wire shape

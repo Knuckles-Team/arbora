@@ -1322,9 +1322,10 @@ Decisions. Arbora forwards RDF bodies as text with their media type, because a p
 - `ARBORA-OPS-R959.13` writes the observations of `MEDULLA-MACHINE-R010`. Contract: `contracts/machine-observations.md`.
 - `ARBORA-OPS-R915.1` and `ARBORA-OPS-R915.2` read and write the city state of `MEDULLA-WORLD-VIEW-R004`. Contract: `contracts/city-state.md`.
 - `ARBORA-OPS-R956.1` starts and ends a skill split through `MEDULLA-DECISION-ENGINE-R712.2` and `MEDULLA-DECISION-ENGINE-R712.3`. Contract: `contracts/skill-canary-start.md`.
-- `ARBORA-OPS-R962` records a review receipt through the revision review write of `MEDULLA-DECISION-ENGINE-R805.15`, and decides an ontology proposal through a row of medulla that lands next. Contract: `contracts/evolution-proposal-decide.md`.
+- `ARBORA-OPS-R962` records a review receipt through the revision review write of `MEDULLA-DECISION-ENGINE-R805.15`, and decides an ontology proposal through `MEDULLA-INGEST-WORKER-R002.18`. Contract: `contracts/evolution-proposal-decide.md`.
 - The engine methods and the SDK codec are served and proved by `ARBORA-OPS-R988.1` to `R988.4` and `R988.6`. Contract: `contracts/document-intelligence-ops.md`.
 - `ARBORA-OPS-R989` to `ARBORA-OPS-R989.3` provide the typed task operations that the phone client calls; scion-sdk generates the client types from the published schemas. Contract: `contracts/agent-task-types.md`.
 - `ARBORA-OPS-R990` to `ARBORA-OPS-R990.3` provide the activity feed and push registration that the phone client reads. Contract: `contracts/activity-feed-and-push.md`.
+- `ARBORA-OPS-R022.2.14`, `ARBORA-OPS-R022.2.15` and `ARBORA-OPS-R853.8` consume `MEDULLA-DECISION-ENGINE-R707.7.2`, `MEDULLA-DECISION-ENGINE-R817.12` and `MEDULLA-SDLC-R018.13`. Contract: `contracts/comparison-evolution-and-release-answers.md`.
 - `ARBORA-OPS-R890.7` commits the verdict of `MEDULLA-DECISION-ENGINE-R121.101.3` as the record of `MEDULLA-DECISION-ENGINE-R121.101.5`. Contract: `contracts/completion-verdict-commit.md`.
 - `ARBORA-OPS-R020.6.9`, `ARBORA-OPS-R022.2.16`, `ARBORA-OPS-R022.2.17` and `ARBORA-OPS-R022.2.18` run what the schedules of the engine queue. They consume `MEDULLA-DURABLE-KERNEL-R887.1`, `MEDULLA-DURABLE-KERNEL-R914`, `MEDULLA-IDENTITY-R744.1`, `MEDULLA-PLACEMENT-R002.601` and `MEDULLA-PLACEMENT-R751.763`. Contract: `contracts/scheduled-runs.md`.

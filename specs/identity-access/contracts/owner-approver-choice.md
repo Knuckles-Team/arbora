@@ -2,11 +2,22 @@
 
 The engine holds the question and the groups; this file is the arbora side.
 
+Provider: medulla MEDULLA-IDENTITY-R774
+Provider: medulla MEDULLA-IDENTITY-R775
+Provider: medulla MEDULLA-IDENTITY-R776
 Consumer: arbora ARBORA-IDENTITY-R036
 Provider: arbora ARBORA-IDENTITY-R036
+Consumer: overstory OVERSTORY-IDENTITY-R012
+Consumer: axil AXIL-CLIENT-R028
+Consumer: tuig TUIG-RUNTIME-R024
+Consumer: understory UNDERSTORY-SURFACES-R042
 Consumer: arbora ARBORA-IDENTITY-R035
 Consumer: arbora ARBORA-IDENTITY-R034
 Provider: arbora ARBORA-IDENTITY-R034
+Consumer: overstory OVERSTORY-IDENTITY-R011
+Consumer: axil AXIL-CLIENT-R027
+Consumer: tuig TUIG-RUNTIME-R023
+Consumer: understory UNDERSTORY-SURFACES-R041
 
 ## Wire shape
 

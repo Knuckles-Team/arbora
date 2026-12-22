@@ -6,6 +6,8 @@ Provider: medulla MEDULLA-DURABLE-KERNEL-R867.1
 Provider: medulla MEDULLA-DURABLE-KERNEL-R867.1.2
 Provider: medulla MEDULLA-DURABLE-KERNEL-R867.1.3
 Provider: medulla MEDULLA-DURABLE-KERNEL-R867.1.4
+Provider: meristem MERISTEM-HARNESS-CYCLE-R105.1
+Provider: meristem MERISTEM-HARNESS-CYCLE-R105.2
 Consumer: arbora ARBORA-HOST-R031.2
 Consumer: arbora ARBORA-HOST-R031.4
 

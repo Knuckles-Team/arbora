@@ -1,5 +1,8 @@
 # Contract — ordered append on the engine stream log
 
+Provider: medulla MEDULLA-DURABLE-KERNEL-R899
+Provider: medulla MEDULLA-DURABLE-KERNEL-R900
+Provider: medulla MEDULLA-DURABLE-KERNEL-R898
 Provider: medulla MEDULLA-DURABLE-KERNEL-R102.3
 Consumer: arbora ARBORA-FLEET-R160.1
 Consumer: arbora ARBORA-FLEET-R160.2

@@ -1,8 +1,12 @@
 # Seam: agent facts of fleet tools
 
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R961.9
 Consumer: arbora ARBORA-FLEET-R137.1
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R961.9
 Consumer: arbora ARBORA-FLEET-R137.2
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R961.6
 Consumer: arbora ARBORA-FLEET-R137.1
+Provider: scion-sdk SCION-CONNECTOR-CONTROL-R961.3
 Consumer: arbora ARBORA-FLEET-R137.5
 Provider: scion-sdk SCION-CONNECTOR-CONTROL-R960.1
 Consumer: arbora ARBORA-FLEET-R137.5
