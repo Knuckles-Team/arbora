@@ -570,6 +570,10 @@ _INDETERMINATE_MESSAGE = (
     "Outcome unknown: the request may or may not have taken effect; "
     "verify the target before retrying, using the audit reference"
 )
+_EFFECT_APPLIED_MESSAGE = (
+    "The request took effect, but its outcome could not be recorded: do not repeat it; "
+    "verify the target, using the audit reference"
+)
 
 
 def _public_message(default: str) -> str:
@@ -917,7 +921,29 @@ def _indeterminate_details(details: Mapping[str, Any]) -> dict[str, Any]:
     reference = _audit_reference(details.get("audit_ref"))
     if reference is not None:
         projected["audit_ref"] = reference
+    projected.update(_applied_marker(details))
     return projected
+
+
+def _applied_marker(details: Mapping[str, Any]) -> dict[str, bool]:
+    """The marker of an effect that took place, and nothing else."""
+    applied = details.get("effect_applied") is True
+    return {"effect_applied": True} if applied else {}
+
+
+def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
+    """The fixed public text of a refusal."""
+    if code == "INDETERMINATE":
+        return (
+            _EFFECT_APPLIED_MESSAGE
+            if _applied_marker(details)
+            else _INDETERMINATE_MESSAGE
+        )
+    return {
+        "arbora": "Request refused",
+        "fleet": "Fleet call refused",
+        "engine": "Engine request refused",
+    }[source]
 
 
 _DETAIL_PROJECTORS: Mapping[
@@ -1362,14 +1388,7 @@ def to_envelope(
             exc_info=isinstance(error, Exception)
             and not isinstance(error, (ArboraRefusal, FleetRefusal)),
         )
-    defaults: dict[str, str] = {
-        "arbora": "Request refused",
-        "fleet": "Fleet call refused",
-        "engine": "Engine request refused",
-    }
-    message = _public_message(
-        _INDETERMINATE_MESSAGE if code == "INDETERMINATE" else defaults[source]
-    )
+    message = _public_message(_default_message(code, source, details))
     envelope = {
         "ok": False,
         "error": {

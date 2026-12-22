@@ -335,13 +335,23 @@ class _Call:
         )
 
 
+#: What a failed record adds to its error: the marker only when the effect took place.
+_APPLIED_DETAIL: Mapping[bool, Mapping[str, bool]] = MappingProxyType(
+    {True: {"effect_applied": True}, False: {}}
+)
+
+
 async def _record(
     call: _Call,
     audit_ref: str,
     reservation: EffectReservation | None,
     result: OpResult | OpError,
     evidence: Mapping[str, str] | None = None,
+    *,
+    applied: bool = False,
 ) -> OpResult | OpError:
+    """Record the outcome. ``applied`` says that the operation's effect took place, so a
+    failed record tells the caller that and does not invite a repeat."""
     services = call.services
     try:
         if audit_ref:
@@ -376,8 +386,15 @@ async def _record(
             call.caller.request_id,
             exc_info=True,
         )
-        return OpError("INDETERMINATE", {"audit_ref": audit_ref})
+        return OpError(
+            "INDETERMINATE", {"audit_ref": audit_ref, **_APPLIED_DETAIL[applied]}
+        )
     return _with_audit_ref(result, audit_ref)
+
+
+def _took_effect(call: _Call, outcome: OpResult | OpError) -> bool:
+    """Whether a dispatched operation succeeded and was no read."""
+    return isinstance(outcome, OpResult) and call.op.effect != Effect.READ
 
 
 def _with_audit_ref(result: OpResult | OpError, audit_ref: str) -> OpResult | OpError:
@@ -760,7 +777,9 @@ async def _record_authorized_replay(
     refused = _browser_replay_refusal(call)
     if refused is not None:
         return refused
-    recorded = await _record(call, audit_ref, None, outcome)
+    recorded = await _record(
+        call, audit_ref, None, outcome, applied=_took_effect(call, outcome)
+    )
     # Audit writes may await I/O while the originating call is revoked.
     return _browser_replay_refusal(call) or recorded
 
@@ -1037,13 +1056,16 @@ async def _execute(
         indeterminate = OpError("INDETERMINATE", {"audit_ref": audit_ref})
         await _record(call, audit_ref, reservation, indeterminate)
         raise
+    applied = _took_effect(call, result)
     result = gate_result(call.op.id, result)
     result = _require_source_block(call.op, result)
     result, evidence = _screen_outcome(call, result)
     result, hook_records = await _output_hooks(call, result)
     if hook_records:
         call = replace(call, hook_records=(*call.hook_records, *hook_records))
-    return await _record(call, audit_ref, reservation, result, evidence)
+    return await _record(
+        call, audit_ref, reservation, result, evidence, applied=applied
+    )
 
 
 def _require_source_block(op: Any, result: OpResult | OpError) -> OpResult | OpError:

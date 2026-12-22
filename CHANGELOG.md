@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- When an effect took place but its outcome could not be recorded, the `INDETERMINATE` error says so (`effect_applied`) and tells the caller not to repeat the request.
+
 ## [0.1.12] - 2026-12-10
 
 ### Added
