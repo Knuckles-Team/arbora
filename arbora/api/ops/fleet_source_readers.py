@@ -1,8 +1,8 @@
 """Who reads the records of a connected server's sources (ARBORA-OPS-R020.6.11).
 
 ``fleet.server.set_readers`` changes it for the records sent from then on. A server that
-belongs to a person is that person's alone to open. An administrator can disable or remove it,
-also when that person has left, but never read what that person's credential fetches. Every
+belongs to a person is that person's alone to open, also when an administrator connected it for
+others. An administrator can disable or remove it, also when that person has left, but never read what that person's credential fetches. Every
 other server is the administrators'.
 ``fleet.status`` shows an administrator the readers of each server, and names the ones that
 no longer exist.
@@ -52,9 +52,9 @@ class FleetSetReadersParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=128)
-    readers: tuple[str, ...] = Field(min_length=1, max_length=256)
+    readers: tuple[str, ...] = Field(min_length=1, max_length=255)
     #: The readers as they are now. The plan shows both, and a change in between voids it.
-    replaces: tuple[str, ...] = Field(min_length=1, max_length=256)
+    replaces: tuple[str, ...] = Field(min_length=1, max_length=255)
 
     @field_validator("readers", "replaces")
     @classmethod
@@ -73,7 +73,7 @@ def _require_owner(context: Any, owner: str) -> None:
     if CONTROL not in context.caller.effective_scopes:
         raise OperationRefused("SCOPE_REQUIRED", {"missing": [CONTROL]})
     if owner:
-        reason = "only its owner sets the readers; you can disable or remove the server"
+        reason = "only the person who connected it sets the readers; you can disable or remove the server"
         raise OperationRefused("POLICY_DENIED", {"reason": reason})
 
 
@@ -90,6 +90,14 @@ async def _send_again(context: Any, server: str) -> list[dict[str, Any]]:
     ]
 
 
+async def _record(service: Any, name: str) -> Any:
+    """The engine's record; another process may have changed it since the last read."""
+    record = await service.registration(name)
+    if record is None:
+        raise OperationRefused("NOT_FOUND", {"reason": "SERVER_UNKNOWN"})
+    return record
+
+
 async def handle_fleet_server_set_readers(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -102,10 +110,13 @@ async def handle_fleet_server_set_readers(
     )
     if service is None or readers_of is None:
         raise OperationRefused("UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"})
-    _require_owner(context, readers_of.owner(name))
-    if tuple(readers_of(name)) != tuple(params["replaces"]):
+    record = await _record(service, name)
+    _require_owner(context, readers_of.owner_under(name, record))
+    if tuple(readers_of.of(name, record)) != tuple(params["replaces"]):
         raise OperationRefused("CONFLICT", {"reason": "the readers changed"})
-    readers = await service.set_readers(context.caller, name, tuple(params["readers"]))
+    readers = await service.set_readers(
+        context.caller, name, tuple(params["readers"]), revision=record.revision
+    )
     return {
         "value": {
             "name": name,

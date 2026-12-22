@@ -11,7 +11,7 @@ from arbora.api.domain.ingest.source_readers import SourceReaders, default_reade
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import fleet_source_readers as ops
 from arbora.api.registry import Confirm, PrincipalRule
-from arbora.fleet.server_registry import ServerRegistration
+from arbora.fleet.server_registry import RegistryRefused, ServerRegistration
 from tests.fleet.test_external_servers import _admin, _reg
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R020.6.11")
@@ -138,6 +138,35 @@ async def test_the_owner_may_set_them_and_nobody_else_without_the_right(
         await _set(borrowed, "usr:one")
 
 
+@pytest.mark.asyncio
+async def test_a_record_changed_by_another_process_is_not_overwritten(
+    registry: Any,
+) -> None:
+    """The view in memory still shows the old readers; the engine's record decides."""
+    old = registry.register(_reg(), actor="agent:start")
+    context = _context(registry, "usr:admin", ADMINISTRATOR)
+    context.services["source_readers"].bind(lambda _name: None, lambda _name: old)
+    registry.set_readers("ext", ("usr:two",), revision=old.revision, actor="usr:two")
+    with pytest.raises(OperationRefused) as refused:
+        await _set(context, "everybody")
+    assert refused.value.code == "CONFLICT"
+    with pytest.raises(RegistryRefused):
+        registry.set_readers("ext", ("everybody",), revision=old.revision, actor="x")
+    assert registry.get("ext").readers == ("usr:two",)
+
+
+def test_a_server_registered_again_belongs_to_the_new_person(registry: Any) -> None:
+    """It brings its own credential, so the old readers do not carry over."""
+    first = registry.register(_reg(), actor="usr:one")
+    registry.set_readers(
+        "ext", ("everybody",), revision=first.revision, actor="usr:one"
+    )
+    registry.set_desired("ext", "removed", actor="usr:one")
+    again = registry.register(_reg(), actor="usr:two")
+    assert (again.connected_by, again.readers) == ("usr:two", ())
+    assert default_readers(None, again) == ("usr:two",)
+
+
 def test_a_new_server_belongs_to_the_person_who_connected_it(registry: Any) -> None:
     registry.register(_reg(), actor="usr:one")
     assert default_readers(None, registry.get("ext")) == ("usr:one",)
@@ -159,7 +188,10 @@ async def test_the_status_names_readers_without_an_account_to_administrators_onl
 ) -> None:
     registry.register(_reg(), actor="usr:one")
     registry.set_readers(
-        "ext", ("usr:one", "usr:off", "usr:gone", "idm:editor"), actor="usr:admin"
+        "ext",
+        ("usr:one", "usr:off", "usr:gone", "idm:editor"),
+        revision=registry.get("ext").revision,
+        actor="usr:admin",
     )
     status = {"children": {"ext": {"state": "connected"}}}
     context = _context(registry, "usr:admin", ADMINISTRATOR)

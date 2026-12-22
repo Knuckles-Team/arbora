@@ -78,8 +78,9 @@ without an identity gets only the reference of the used up approval.
 
 Records that a connector sends without an access list get the readers of the server: the
 person whose credential it uses or who connected it, otherwise the administrators.
-`fleet.server.set_readers` changes that for the records sent from then on. The owner sets
-the readers of a personal server; for the others the caller needs `fleet:control`. A reader
+`fleet.server.set_readers` changes that for the records sent from then on. A server
+that a person connected, or that uses a person's credential, is opened by that person alone,
+also when that person is an administrator and another administrator asks; for a server from the fleet file the caller needs `fleet:control`. A reader
 is `idm:<role>`, `group:<id>` or `usr:<id>`; `everybody` alone opens the server to everybody
 who signs in. The answer gives the calls that send the older records again.
 

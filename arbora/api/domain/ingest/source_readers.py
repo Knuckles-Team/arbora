@@ -43,12 +43,12 @@ PERSON_ID = "usr:"
 #: The role that every signed-in person holds in the engine.
 _PERSON = "idm:person"
 _MEMBER = "_governance"
-#: The engine refuses a longer list.
-_MAX_READERS = 256
+#: The engine takes 256 entries; one is kept for the local user.
+_MAX_READERS = 255
 #: What a source calls a record that it does not leave open.
 _CLOSED = frozenset({"confidential", "restricted"})
-#: The engine's marking for a record whose readers are not known. Only somebody who was
-#: given this marking reads it.
+#: A record whose readers are not known. The marking is arbora's; the engine closes a record
+#: for everybody who does not hold each of its markings, and nobody is given this one.
 _QUARANTINED: Mapping[str, Any] = {
     "classification": "restricted",
     "access_public": False,
@@ -140,7 +140,11 @@ class SourceReaders:
         self._registration_of = registration_of
 
     def __call__(self, server: str) -> tuple[str, ...]:
-        config, registration = self._config_of(server), self._registration_of(server)
+        return self.of(server, self._registration_of(server))
+
+    def of(self, server: str, registration: Any) -> tuple[str, ...]:
+        """The readers under ``registration``, a record that was just read."""
+        config = self._config_of(server)
         if (config, registration) == (None, None):
             # It may be somebody's own mailbox, so nobody is assumed.
             raise OperationRefused(
@@ -150,7 +154,11 @@ class SourceReaders:
 
     def owner(self, server: str) -> str:
         """The person this server belongs to, or an empty text."""
-        return owner_of(self._config_of(server), self._registration_of(server))
+        return self.owner_under(server, self._registration_of(server))
+
+    def owner_under(self, server: str, registration: Any) -> str:
+        """The owner under ``registration``, a record that was just read."""
+        return owner_of(self._config_of(server), registration)
 
 
 def _local_reader() -> list[str]:

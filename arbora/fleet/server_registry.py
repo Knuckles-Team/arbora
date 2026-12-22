@@ -449,10 +449,13 @@ class ServerRegistry:
         return self._finish(action, nxt, actor)
 
     def set_readers(
-        self, name: str, readers: tuple[str, ...], *, actor: str
+        self, name: str, readers: tuple[str, ...], *, revision: int, actor: str
     ) -> ServerRegistration:
-        """Change only who reads the records that the sources send from now on."""
-        current = self._require(name)
+        """Change only who reads the records that the sources send from now on.
+
+        ``revision`` is the record whose owner and readers the caller checked.
+        """
+        current = self._at(name, revision)
         # Validated again: ``model_copy`` checks nothing.
         nxt = ServerRegistration.model_validate(
             {
@@ -568,6 +571,13 @@ class ServerRegistry:
         found = self._record(name)
         if found is None or found.desired == "removed":
             raise RegistryRefused("SERVER_UNKNOWN", name)
+        return found
+
+    def _at(self, name: str, revision: int) -> ServerRegistration:
+        """The record of ``name``, only if it is still the one the caller checked."""
+        found = self._require(name)
+        if found.revision != revision:
+            raise RegistryRefused("REGISTRATION_CONFLICT", name)
         return found
 
     def _props(self, registration: ServerRegistration, actor: str) -> dict[str, Any]:
