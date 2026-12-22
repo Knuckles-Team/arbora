@@ -82,35 +82,22 @@ def test_claim_and_link_claim_typed_results(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    fresh = {
-        ("config", "get"): Refused("IDENTITY_NOT_INITIALIZED"),
-        ("user", "list"): Refused("IDENTITY_NOT_INITIALIZED"),
-    }
     code, out, admin, _, audits = _run(
         tmp_path,
         capsys,
         ["claim", "--username", "root"],
-        {**fresh, ("config", "initialize"): {"principal_id": cli.BOOTSTRAP_PRINCIPAL}},
+        {("config", "initialize"): {"principal_id": cli.BOOTSTRAP_PRINCIPAL}},
     )
     assert code == 0 and out["ok"] is True and out["command"] == "claim"
-    initialize = _body([r for f, o, r in admin.sent if o == "initialize"][0])
+    ((_, _, request),) = admin.sent  # nothing is read first
+    initialize = _body(request)
     assert initialize["admin_password"] == "typed-at-the-prompt"
     assert "typed-at-the-prompt" not in json.dumps(out)
     assert audits == [("claim", True, "")]
 
-    # The wire: ``config.get`` answers the IdentityConfig record; ``user.list``
-    # answers the bare list of views and takes ``{limit}`` (``after`` optional).
-    done = {("config", "get"): {"epoch": 1, "mode": "local"}}
+    done = {("config", "initialize"): Refused("IDENTITY_ALREADY_INITIALIZED")}
     code, out, *_ = _run(tmp_path, capsys, ["claim", "--username", "root"], done)
     assert code == 2 and out["detail"]["code"] == "CLAIM_ALREADY_DONE"
-
-    used = {
-        ("config", "get"): Refused("IDENTITY_NOT_INITIALIZED"),
-        ("user", "list"): [{"principal_id": "usr:u"}],
-    }
-    code, out, admin, *_ = _run(tmp_path, capsys, ["claim", "--username", "root"], used)
-    assert code == 2 and out["detail"]["code"] == "STORE_NOT_FRESH"
-    assert [r for f, o, r in admin.sent if o == "list"] == [{"limit": 1}]
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R013.1")

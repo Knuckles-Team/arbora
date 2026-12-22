@@ -101,6 +101,7 @@ class BrowserAuthApplication:
     ):
         from .account_ceremonies import AccountCeremonies
         from .mfa_ceremonies import MfaCeremonies, log_audit
+        from .setup_state import SetupState
 
         sink = audit or log_audit
         self.ceremonies = MfaCeremonies(client, graph, origin, sink)
@@ -111,6 +112,7 @@ class BrowserAuthApplication:
         self.federation = federation
         self.client, self.authority = client, authority
         self.graph, self.origin = graph, origin
+        self.setup = SetupState(client, graph)
         self.issuer, self.caller = issuer, caller
         self._in_flight = 0
         self._capacity_lock = threading.Lock()
@@ -584,13 +586,15 @@ class BrowserAuthApplication:
             credential = session_from_scope(scope)
             if credential is None:
                 # Presentation only, necessary to render the existing password
-                # form. No principal, tenant, CSRF proof or grant is exposed.
+                # form. No principal, tenant, CSRF proof or grant is exposed; that
+                # nobody can sign in yet is the one fact about the store.
                 return JSONResponse(
                     {
                         "authenticated": False,
                         "mode": "local",
                         "roles": [],
                         "webui_role": None,
+                        **await self.setup.answer(),
                     }
                 )
             require_mutation_proof(scope, trusted_origin=self.origin)

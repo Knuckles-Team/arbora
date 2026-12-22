@@ -494,8 +494,14 @@ class _Issuer:
         self._server.server_close()
 
 
+async def _claim_unless_fresh(socket_path: Path, secret: str, claim: bool) -> None:
+    """Claim the store, unless the test wants the one a fresh installation has."""
+    if claim:
+        await _initialize_tenant_identity(socket_path, secret)
+
+
 async def _admit_process_identity(
-    socket_path: Path, secret: str, signer_key: str
+    socket_path: Path, secret: str, signer_key: str, *, claim_store: bool = True
 ) -> None:
     from medulla import MedullaClient
 
@@ -520,7 +526,7 @@ async def _admit_process_identity(
         )
     finally:
         await client.close()
-    await _initialize_tenant_identity(socket_path, secret)
+    await _claim_unless_fresh(socket_path, secret, claim_store)
 
 
 async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
@@ -764,6 +770,7 @@ def _booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    claim_store: bool = True,
 ) -> Iterator[dict[str, Any]]:
     """Boot a native stack while holding the single heavy-engine slot."""
     with _heavy_engine_slot():
@@ -776,6 +783,7 @@ def _booted_stack(
             private_root=private_root,
             before_serve=before_serve,
             boot_stage=boot_stage,
+            claim_store=claim_store,
         )
 
 
@@ -788,6 +796,7 @@ def _do_booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    claim_store: bool = True,
 ) -> Iterator[dict[str, Any]]:
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
     issuer = _Issuer()
@@ -875,7 +884,11 @@ def _do_booted_stack(
         # arbora process principal as the system identity, signing as itself.
         if boot_stage is not None:
             boot_stage("native_system_bootstrap")
-        asyncio.run(_admit_process_identity(socket_path, secret, signer_key))
+        asyncio.run(
+            _admit_process_identity(
+                socket_path, secret, signer_key, claim_store=claim_store
+            )
+        )
 
         model_port = _free_port()
         processes.append(

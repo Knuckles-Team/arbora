@@ -33,8 +33,7 @@ runtimeSecret:
   # Created/synchronized outside this chart (External Secrets, a CSI driver, or
   # an operator-run `kubectl create secret`). No secret values belong in values.
   # Both arbora and the engine read it: GRAPH_SERVICE_AUTH_SECRET (the shared
-  # envelope HMAC), MEDULLA_* engine secrets, and optional
-  # ARBORA_SETUP_CODE.
+  # envelope HMAC) and the MEDULLA_* engine secrets.
   name: arbora-runtime
   optional: false
 

@@ -10,7 +10,7 @@
 #   cp .env.example .env                     # image + mode (compose interpolation)
 #   cp arbora.env.example arbora.env     # secret values; never commit either copy
 #   docker compose config --quiet && docker compose up -d
-#   docker compose logs arbora | grep 'setup code'   # local mode first boot
+#   docker compose exec arbora arbora-identity claim --username <name>   # first administrator
 #
 # Ports are published on 127.0.0.1 only. Publishing on another address is an
 # exposure decision: use identity mode local or external and put TLS in front.
@@ -50,8 +50,7 @@ services:
       # with deploy/swarm/stack.yml, which keeps its own literal copy since
       # Swarm does not read env_file).
       - path: ./arbora-runtime.env
-      # Secret values (GRAPH_SERVICE_AUTH_SECRET, optional ARBORA_SETUP_CODE,
-      # provider keys). Optional: without it arbora generates the engine secret
+      # Secret values (GRAPH_SERVICE_AUTH_SECRET, provider keys). Optional: without it arbora generates the engine secret
       # per install and the doctor flags it for rotation.
       - path: ./arbora.env
         required: false

@@ -18,7 +18,7 @@
 #   ARBORA_IMAGE=<registry>/<arbora-image>@sha256:<digest> \
 #     docker stack config -c deploy/swarm/stack.yml     # validate
 #   ARBORA_IMAGE=... docker stack deploy -c deploy/swarm/stack.yml arbora
-#   docker service logs arbora_arbora | grep 'setup code'   # local mode first boot
+#   docker exec -it <arbora container> arbora-identity claim --username <name>   # first administrator
 #
 # Limits versus Kubernetes: no NetworkPolicy (isolation is the overlay network
 # plus host firewalling), no External Secrets (rotate by creating a new secret

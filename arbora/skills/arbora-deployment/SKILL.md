@@ -171,8 +171,8 @@ These capabilities are described elsewhere in this skill and its references
 for forward planning, but are not served by `main` today — verify against the
 installed release before relying on any of them:
 
-- identity modes `none`/`local`/`external` with a local issuer, a first-run
-  setup code, the `arbora-identity` CLI, break-glass fallback and the admin
+- identity modes `none`/`local`/`external` with a local issuer, the
+  `arbora-identity` CLI, break-glass fallback and the admin
   UI (see identity-and-access.md);
 - request-time Eunomia policy filtering of MCP/API discovery, load and call
   (the policy-gate code exists but is not yet mounted into the served
@@ -187,7 +187,7 @@ installed release before relying on any of them:
 
 ## Guardrails
 
-- Never store or print credentials, tokens, private keys, setup codes or
+- Never store or print credentials, tokens, private keys or
   recovery material.
 - Never weaken authentication, policy or the `none`-mode guard rails to pass a
   health check; never switch Eunomia off to make discovery "work".

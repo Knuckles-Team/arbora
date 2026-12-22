@@ -5,10 +5,18 @@
 ### Added
 
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
+- `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
+- The sign-in answer says when an installation has no administrator yet.
 
 ### Changed
 
+- After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
+- `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
+
+### Removed
+
+- The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 
 ### Fixed
 

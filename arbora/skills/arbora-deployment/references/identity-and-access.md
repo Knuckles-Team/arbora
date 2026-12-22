@@ -74,9 +74,10 @@ authenticator (per mode) → identity store → ONE stable principal id + scopes
   and `enterprise` refuse `none` without the same acknowledgement; every
   request's Host must be `localhost`/`127.0.0.1`/`[::1]`; a red banner, a
   `[DEMO]` title and a startup warning mark the install unsecured.
-- `local` — built-in users: every fresh instance forces creation of the first
-  administrator through `/auth/setup` with a one-time setup code
-  (`ARBORA_SETUP_CODE`, or written to the arbora log). Passwords follow
+- `local` — built-in users: on a fresh instance nobody can sign in until a
+  person with a terminal on the host creates the first administrator with
+  `arbora-identity claim --username <name>`, which asks for the password. No
+  web page does this. Passwords follow
   NIST 800-63B; MFA (TOTP, WebAuthn, recovery codes) is optional per user and
   can be required per group.
 - `external` — an identity provider for people: one or more OIDC providers,
@@ -86,7 +87,8 @@ authenticator (per mode) → identity store → ONE stable principal id + scopes
   operator out.
 
 Transitions (`arbora-identity` CLI): `none → local` (`claim`), `none/local →
-external` (`link-claim` then `transition --to external`), `external → local`
+external` (`link-claim` then `transition --to external`, then `add-approver` for
+the first person who may approve), `external → local`
 (`transition --to local`), any `→ none` (`transition --to none --ack <text>`,
 needs loopback + the exact acknowledgement + an identity-admin session). Every
 transition rotates the issuer signing key, revokes all sessions, and needs
@@ -100,17 +102,19 @@ per identity mode, fails closed when on and the policy service is
 unreachable, and only narrows authority — visibility stays scope-filtered even
 with it off.
 
-**arbora's own service identity** will hold `capacity:throttle`,
-`capacity:admin`, `capacity:lease`, `capacity:read`, `node:read`, `node:write`,
-`fleet:events`, `identity:authenticate`, and `lease:read`/`lease:write`
-restricted by the engine's principal-scoped lease-kind allowlist
-(`MEDULLA_CONTROL_LEASE_KIND_POLICY_JSON`; any other kind refused).
-None of these scopes or the allowlist exist on `main` today. Never grant it
-`kg:admin` or an approver scope once they do.
+**arbora's own service identity** holds the roles that `docs/deployment.md`
+lists. Six of them record and check approvals: `node:read`, `node:write`,
+`kv:read`, `kv:write`, `identity:read` and `observe:read`. Arbora refuses to
+start without one of them and names it. Never grant this identity
+`identity:admin`, `identity:authenticate`, `approvals:decide` or a place in an approver group: it records
+a person's decision and never makes one. The `arbora-identity` commands need no
+such grant: each run makes itself a credential of at most five minutes with
+only the right that its calls need (`identity:admin`; `link-claim` and
+`transition` also `identity:authenticate`), signed with the engine secret that
+only a person on the host can read.
 
-Related symptoms once served: a setup page that cannot be completed means a
-wrong or missing setup code (read `ARBORA_SETUP_CODE` or the log line; never
-bypass the gate); startup refused for a non-loopback bind in `none` means a
+Related symptoms once served: nobody can sign in to a fresh instance means that
+the first administrator is missing (run `arbora-identity claim`); startup refused for a non-loopback bind in `none` means a
 missing acknowledgement; discovery empty with `POLICY_UNAVAILABLE` means
 Eunomia is on and the policy service is unreachable — restore it, never turn
 Eunomia off to compensate.
@@ -141,7 +145,7 @@ principal and **server-resolved** role for ordinary and administrator test
 users. Never infer admin authority from a UI label or a service token.
 
 Capture only statuses and synthetic principal identifiers as evidence. Never
-log session cookies, bearer tokens, passwords, TOTP seeds, setup codes or reset
+log session cookies, bearer tokens, passwords, TOTP seeds or reset
 tokens. A Keycloak discovery success, health response, and test-namespace pass
 are preparatory checks; repeat the browser path on the production URL after
 rollout. See the public `docs/identity.md` for the full operator sequence.
