@@ -12,13 +12,15 @@
 # the process environment by the entrypoint (the runtime reads secret values
 # from its environment or its secrets backend, never from files):
 #   openssl rand -hex 32 | docker secret create arbora_service_auth_secret -
+#   docker secret create arbora_client_secret <file>         # from your provider
+#   docker secret create arbora_broker_client_secret <file>  # from your provider
 #
-# Deploy:
+# Deploy, with the settings of docs/identity.md exported (AUTH_JWT_ISSUER,
+# AUTH_JWT_JWKS_URI, AUTH_JWT_AUDIENCE, KG_IDENTITY_OAUTH2, IDENTITY_BROKER_CLIENT_ID):
 #   docker node update --label-add arbora.data=true <node>
 #   ARBORA_IMAGE=<registry>/<arbora-image>@sha256:<digest> \
 #     docker stack config -c deploy/swarm/stack.yml     # validate
 #   ARBORA_IMAGE=... docker stack deploy -c deploy/swarm/stack.yml arbora
-#   docker service logs arbora_arbora | grep 'setup code'   # local mode first boot
 #
 # Limits versus Kubernetes: no NetworkPolicy (isolation is the overlay network
 # plus host firewalling), no External Secrets (rotate by creating a new secret
@@ -33,15 +35,25 @@ services:
     command:
       - >-
         export GRAPH_SERVICE_AUTH_SECRET="$$(cat /run/secrets/arbora_service_auth_secret)" &&
+        export ARBORA_CLIENT_SECRET="$$(cat /run/secrets/arbora_client_secret)" &&
+        export ARBORA_BROKER_CLIENT_SECRET="$$(cat /run/secrets/arbora_broker_client_secret)" &&
         exec arbora --transport streamable-http --host 0.0.0.0 --port 8000
     environment:
       APP_PROFILE: ${ARBORA_APP_PROFILE:-production}
       DEPLOYMENT_PROFILE: ${ARBORA_DEPLOYMENT_PROFILE:-single-node-prod}
-      # none | local | external — seeds the durable mode on FIRST boot only.
-      # A Swarm task never binds loopback: `none` also needs the exact
-      # ARBORA_AUTH_NONE_EXPOSE acknowledgement; prefer local or external.
-      ARBORA_AUTH_MODE: ${ARBORA_AUTH_MODE:-local}
-      ARBORA_AUTH_NONE_EXPOSE: ${ARBORA_AUTH_NONE_EXPOSE:-}
+      # A stack serves more than one person, so an identity provider signs them in.
+      ARBORA_AUTH_MODE: external
+      # The identity provider that signs people in (docs/identity.md). A missing value
+      # stops the deployment with its name.
+      AUTH_JWT_ISSUER: ${AUTH_JWT_ISSUER:?set AUTH_JWT_ISSUER to the issuer of your identity provider, see docs/identity.md}
+      AUTH_JWT_JWKS_URI: ${AUTH_JWT_JWKS_URI:?set AUTH_JWT_JWKS_URI to the key address of your identity provider, see docs/identity.md}
+      AUTH_JWT_AUDIENCE: ${AUTH_JWT_AUDIENCE:?set AUTH_JWT_AUDIENCE to the audience of the access tokens for arbora, see docs/identity.md}
+      # Arbora's own identity and the client of the identity broker. The secrets are
+      # references: env://ARBORA_CLIENT_SECRET and env://ARBORA_BROKER_CLIENT_SECRET.
+      KG_IDENTITY_OAUTH2: ${KG_IDENTITY_OAUTH2:?set KG_IDENTITY_OAUTH2 to the token_url, client_id and client_secret reference of arbora, see docs/identity.md}
+      IDENTITY_BROKER_CLIENT_ID: ${IDENTITY_BROKER_CLIENT_ID:?set IDENTITY_BROKER_CLIENT_ID to the client of the identity broker, see docs/identity.md}
+      IDENTITY_BROKER_CLIENT_SECRET_REF: env://ARBORA_BROKER_CLIENT_SECRET
+      KG_POLICY_VERSION: ${KG_POLICY_VERSION:-baseline-v1}
       EUNOMIA_TYPE: ${EUNOMIA_TYPE:-embedded}
       SECRETS_BACKEND: ${SECRETS_BACKEND:-vault}
       SECRETS_VAULT_URL: ${SECRETS_VAULT_URL:-}
@@ -67,6 +79,8 @@ services:
       RUM_OTLP_METRICS_ENDPOINT: ${RUM_OTLP_METRICS_ENDPOINT:-}
     secrets:
       - arbora_service_auth_secret
+      - arbora_client_secret
+      - arbora_broker_client_secret
     networks:
       - arbora
     ports:
@@ -133,4 +147,8 @@ volumes:
 
 secrets:
   arbora_service_auth_secret:
+    external: true
+  arbora_client_secret:
+    external: true
+  arbora_broker_client_secret:
     external: true

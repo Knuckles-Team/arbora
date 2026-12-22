@@ -55,7 +55,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 {{- if or (not (include "arbora.unified" .)) .Values.engine.tcp.enabled }}true{{ end -}}
 {{- end }}
 
-{{/* Eunomia default per identity mode: none -> none, local/external -> embedded. */}}
+{{/* Eunomia default per identity mode: none -> none, external -> embedded. */}}
 {{- define "arbora.eunomiaType" -}}
 {{- if .Values.policy.eunomia.type -}}
 {{- .Values.policy.eunomia.type -}}
@@ -66,12 +66,33 @@ embedded
 {{- end -}}
 {{- end }}
 
+{{/* Arbora does not start in external mode without these; one sentence names them all. */}}
+{{- define "arbora.validateSignIn" -}}
+{{- if eq .Values.identity.mode "external" -}}
+{{- $config := .Values.arbora.config -}}
+{{- $missing := list -}}
+{{- range list "AUTH_JWT_ISSUER" "AUTH_JWT_JWKS_URI" "AUTH_JWT_AUDIENCE" -}}
+{{- if not (get $config .) -}}{{- $missing = append $missing (printf "arbora.config.%s" .) -}}{{- end -}}
+{{- end -}}
+{{- if not (or (get $config "KG_IDENTITY_OAUTH2") (get $config "KG_AUTH_TOKEN_REF")) -}}
+{{- $missing = append $missing "arbora.config.KG_IDENTITY_OAUTH2 (or KG_AUTH_TOKEN_REF)" -}}
+{{- end -}}
+{{- range list "clientId" "clientSecretRef" -}}
+{{- if not (get $.Values.identityBroker .) -}}{{- $missing = append $missing (printf "identityBroker.%s" .) -}}{{- end -}}
+{{- end -}}
+{{- if $missing -}}
+{{- fail (printf "identity.mode=external signs people in with your identity provider, so set %s (see docs/identity.md)" (join ", " $missing)) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{/* Render-time guard rails. Each failure names the value to change. */}}
 {{- define "arbora.validate" -}}
 {{- $ack := "I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN" -}}
 {{- if and (eq .Values.identity.mode "none") (ne .Values.identity.noneExposeAck $ack) -}}
-{{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use local or external instead." $ack) -}}
+{{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use external instead." $ack) -}}
 {{- end -}}
+{{- include "arbora.validateSignIn" . -}}
 {{- if and (include "arbora.engineTcp" .) (not .Values.engine.tls.secretName) -}}
 {{- fail "engine.tls.secretName is required: the engine refuses a non-loopback TCP listener without TLS (out-of-process-shared, or engine.tcp.enabled)" -}}
 {{- end -}}

@@ -39,7 +39,7 @@ services:
     environment:
       APP_PROFILE: dev
       DEPLOYMENT_PROFILE: tiny
-      ARBORA_AUTH_MODE: local
+      ARBORA_AUTH_MODE: external
       EUNOMIA_TYPE: embedded
       SECRETS_BACKEND: vault
       ALLOWED_HOSTS: localhost,127.0.0.1

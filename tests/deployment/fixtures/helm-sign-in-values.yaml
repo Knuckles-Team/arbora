@@ -1,0 +1,10 @@
+# The documented minimum of a chart installation besides the image (docs/identity.md).
+arbora:
+  config:
+    AUTH_JWT_ISSUER: https://idp.example.invalid/realms/arbora
+    AUTH_JWT_JWKS_URI: https://idp.example.invalid/realms/arbora/keys
+    AUTH_JWT_AUDIENCE: arbora
+    KG_IDENTITY_OAUTH2: '{"token_url": "https://idp.example.invalid/token", "client_id": "arbora", "client_secret": "env://ARBORA_CLIENT_SECRET"}'
+identityBroker:
+  clientId: arbora-broker
+  clientSecretRef: env://ARBORA_BROKER_CLIENT_SECRET

@@ -30,7 +30,6 @@ def test_chart_is_namespace_safe_and_schema_backed() -> None:
     assert props["topology"]["enum"] == ["unified-in-process", "out-of-process-shared"]
     assert props["identity"]["properties"]["mode"]["enum"] == [
         "none",
-        "local",
         "external",
     ]
     assert props["secrets"]["properties"]["backend"]["enum"] == ["engine", "vault"]
@@ -50,9 +49,41 @@ def test_chart_defaults_fail_safe() -> None:
     assert values["runtimeSecret"]["optional"] is False
     assert values["topology"] == "unified-in-process"
     assert values["engine"]["placement"] == "sidecar"
-    assert values["identity"]["mode"] == "local"
+    assert values["identity"]["mode"] == "external"
     assert values["identity"]["noneExposeAck"] == ""
     assert values["enableServiceLinks"] is False
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R010.2")
+def test_every_shipped_auth_mode_is_one_that_arbora_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The settings accept each offered mode, and each default starts in a container."""
+    from types import SimpleNamespace
+
+    from arbora.core.settings import ArboraConfig
+    from arbora.security import anonymous
+
+    schema = json.loads((CHART / "values.schema.json").read_text(encoding="utf-8"))
+    values = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    modes = {
+        values["identity"]["mode"],
+        *schema["properties"]["identity"]["properties"]["mode"]["enum"],
+    }
+    files = [*(ROOT / "deploy").rglob("*.y*ml")]
+    named = re.compile(r"ARBORA_AUTH_MODE(?:=|: )(?:\$\{ARBORA_AUTH_MODE:-)?(\w+)")
+    written = [
+        mode for path in files for mode in named.findall(path.read_text("utf-8"))
+    ]
+    assert len(written) >= 3
+    defaults = {values["identity"]["mode"], *written} - {"none"}
+    assert defaults == {"external"}
+    for mode in modes | set(written):
+        monkeypatch.setenv("ARBORA_AUTH_MODE", mode)
+        assert ArboraConfig().arbora_auth_mode == mode
+    monkeypatch.setenv("ARBORA_AUTH_MODE", "external")
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", None)
+    anonymous.validate_startup(SimpleNamespace(host="0.0.0.0"), ArboraConfig())
 
 
 def test_chart_guards_none_mode_and_engine_tls() -> None:

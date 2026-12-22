@@ -38,8 +38,10 @@ def test_the_chart_passes_the_client_and_the_reference(tmp_path: Any) -> None:
     }
 
 
-def test_the_chart_sets_nothing_without_a_client(tmp_path: Any) -> None:
-    assert _settings(_render(tmp_path, {"arbora": IMAGE})) == {}
+def test_the_chart_asks_for_a_missing_client(tmp_path: Any) -> None:
+    broker = {"clientId": "", "clientSecretRef": ""}
+    with pytest.raises(AssertionError, match="identityBroker.clientId"):
+        _render(tmp_path, {"arbora": IMAGE, "identityBroker": broker})
 
 
 def test_the_chart_refuses_a_secret_in_place_of_a_reference(tmp_path: Any) -> None:
