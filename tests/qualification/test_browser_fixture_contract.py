@@ -198,6 +198,8 @@ def test_prepare_failure_stage_reaches_public_receipt(
 
     @contextmanager
     def boot(**kwargs):
+        # The engine takes one first administrator, and ``prepare`` creates it.
+        assert kwargs["claim_tenant"] is False
         config_dir = tmp_path / "config"
         config_dir.mkdir()
         (config_dir / "config.json").write_text("{}")
@@ -1207,3 +1209,26 @@ console.log(JSON.stringify({fetchCalls,output}));
     probe = (module.parent / "browser.mjs").read_text()
     assert 'requireCondition(refused.value.error?.op === "api.browser")' in probe
     assert "requireCondition([401, 403].includes(refused.status))" in probe
+
+
+@pytest.mark.parametrize(
+    ("version", "refusal"),
+    [
+        ("0.18.0", None),
+        ("0.18.4", None),
+        ("0.15.1", "version mismatch"),
+        ("1.0.0", "version mismatch"),
+    ],
+)
+def test_the_installed_arbora_decides_the_versions(controller, version, refusal):
+    declared = ["scion_sdk[mcp]>=0.18.0,<1.0", "scion-sdk==9; extra == 'dev'"]
+    if refusal is None:
+        controller.native.require_declared("scion-sdk", version, declared)
+        return
+    with pytest.raises(RuntimeError, match=refusal):
+        controller.native.require_declared("scion-sdk", version, declared)
+
+
+def test_a_dependency_that_arbora_does_not_declare_is_refused(controller):
+    with pytest.raises(RuntimeError, match="not declared"):
+        controller.native.require_declared("medulla", "3.3.6", ["meristem>=6"])

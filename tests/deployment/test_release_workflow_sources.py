@@ -262,7 +262,7 @@ def test_install_smoke_covers_exactly_the_engine_wheel_platforms() -> None:
     assert not any("optional" in leg for leg in legs)
     assert smoke["strategy"]["fail-fast"] is False
     assert smoke["needs"] == ["build"]
-    assert _release()["jobs"]["publish-pypi"]["needs"] == ["checks"]
+    assert "checks" in _release()["jobs"]["publish-pypi"]["needs"]
 
     commands = "\n".join(step.get("run", "") for step in smoke["steps"])
     assert "uv export --frozen" in commands
@@ -354,6 +354,18 @@ def test_only_a_v_tag_or_manual_dispatch_publishes() -> None:
     assert jobs["github-release"]["permissions"] == {"contents": "write"}
     # Only the release job holds write; publish-pypi does not.
     assert "permissions" not in jobs["publish-pypi"]
+
+
+# spec: ARBORA-RELEASE-R003.11
+def test_nothing_is_published_before_the_connectors_survive_their_restarts() -> None:
+    jobs = _release()["jobs"]
+    assert set(jobs["publish-pypi"]["needs"]) == {"checks", "connector-restarts"}
+    gate = jobs["connector-restarts"]
+    assert "if" not in gate and "continue-on-error" not in gate
+    runs = "\n".join(step.get("run", "") for step in gate["steps"])
+    assert "dist/arbora-*.whl" in runs
+    assert "tests/test_real_boot_connectors.py" in runs
+    assert "skipped == 0" in runs
 
 
 # spec: ARBORA-RELEASE-R001.1

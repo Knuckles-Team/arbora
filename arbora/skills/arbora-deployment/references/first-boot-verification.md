@@ -47,12 +47,21 @@ graph, and an agent can reach the same backend over MCP.
       Never assume it equals the subject: a run's delegation names that id,
       and a subject the engine does not know (just-in-time policy Deny) is
       refused `PRINCIPAL_UNKNOWN`.
-- [ ] An A2A `message/send` by a provisioned person answers a task, not
+- [ ] The engine role of such a user (the `role:<id>` of `--map`) holds
+      `identity:self`, `kg:read` and `kg:write`. Without them a message answers
+      `DELEGATION_UNAVAILABLE` with the reason
+      `IDENTITY_DELEGATION_EXCEEDS_GRANTS` and the needed scopes. For the
+      agent's tools the role also holds `mcp:discover` and `mcp:delegate`; a
+      run without one is not offered that tool when it is resumed. No other
+      scope of the token is needed, so do not widen the role for it.
+- [ ] An A2A `message/stream` by a provisioned person answers, not
       `DELEGATION_UNAVAILABLE`.
 - [ ] Each automated caller that no person watches, such as a monitoring
       webhook, has one row in `standing_authorizations.json` naming its one
       operation and its exact principal. No row grants a destructive, admin or
-      money operation or a wildcard.
+      money operation, `fleet.call` or a wildcard: any of them stops the start.
+- [ ] An approval rule for `fleet.call` exists, so a destructive connector tool
+      can be approved. A rule for `fleet.call:<server>:<tool>` gates one tool.
 
 ## 2b. The first approver
 

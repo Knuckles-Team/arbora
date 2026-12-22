@@ -25,7 +25,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Effect, OpSpec
-from arbora.core.claims import claim_values
 
 READ_SCOPE = "loops:read"
 CONTROL_SCOPE = "loops:control"
@@ -47,49 +46,74 @@ class ScheduleRefParams(Params):
     name: str = _NAME
 
 
-#: The engine's externally tagged schedule forms: each field is required unless listed
-#: as optional, and an unknown field is refused (``INVALID_SCHEDULE``).
-_SPEC_FORMS: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingProxyType(
+#: The engine's externally tagged schedule forms. Every field is required, and an
+#: unknown field is refused (``INVALID_SCHEDULE``).
+_SPEC_FORMS: Mapping[str, Mapping[str, type]] = MappingProxyType(
     {
-        "interval": (frozenset({"every_ms"}), frozenset({"start_ms"})),
-        "cron": (frozenset(), frozenset({"minute", "hour"})),
-        "one_shot": (frozenset({"at_ms"}), frozenset()),
+        "interval": MappingProxyType({"every_ms": int, "start_ms": int}),
+        "cron": MappingProxyType({"minute": str, "hour": str}),
+        "one_shot": MappingProxyType({"at_ms": int}),
     }
+)
+#: The lowest value of a numeric field; zero where none is named.
+_LOWEST = MappingProxyType({"every_ms": 1})
+_SPEC_SHAPE = (
+    "The timing in one of three forms, every field required: "
+    '{"interval": {"every_ms": 60000, "start_ms": 0}}, '
+    '{"cron": {"minute": "*/5", "hour": "*"}} (UTC) or {"one_shot": {"at_ms": 0}}. '
+    "Times are epoch milliseconds. The target roles.run takes "
+    '{"role_instance_id": "..."} instead.'
 )
 
 
-def _form_refusal(kind: str, body: Any) -> str | None:
-    required, optional = _SPEC_FORMS[kind]
-    if not isinstance(body, dict) or not required <= body.keys():
-        return f"schedule {kind} needs {sorted(required)}"
-    if not body.keys() <= required | optional:
-        return f"schedule {kind} names an unknown field"
-    if kind == "interval" and not (
-        isinstance(body["every_ms"], int) and body["every_ms"] > 0
-    ):
-        return "every_ms is a positive integer"
-    return None
+def _refusal(field: str, reason: str) -> OperationRefused:
+    return OperationRefused("INVALID_ARGUMENT", {"field": field, "reason": reason})
 
 
-def schedule_spec(spec: Any) -> dict[str, Any] | str:
-    """The schedule timing in exactly the engine's form, or a refusal naming the fault."""
+def _check_field(field: str, name: str, kind: type, body: Mapping[str, Any]) -> None:
+    if name not in body:
+        raise _refusal(field, "required")
+    value = body[name]
+    if kind is str:
+        if not isinstance(value, str) or not value:
+            raise _refusal(field, "a cron field text")
+        return
+    lowest = _LOWEST.get(name, 0)
+    if not isinstance(value, int) or isinstance(value, bool) or value < lowest:
+        raise _refusal(field, f"an integer of at least {lowest}")
+
+
+def _named_form(spec: Any) -> tuple[str, Any]:
+    """The one form a spec names, with its body."""
+    if isinstance(spec, Mapping) and len(spec) == 1:
+        kind, body = next(iter(spec.items()))
+        if kind in _SPEC_FORMS:
+            return kind, body
+    raise _refusal("spec", "one of interval, cron or one_shot")
+
+
+def _check_form(path: str, form: Mapping[str, type], body: Any) -> None:
+    if not isinstance(body, Mapping):
+        raise _refusal(path, f"an object with {', '.join(form)}")
+    for name, expected in form.items():
+        _check_field(f"{path}.{name}", name, expected, body)
+    for unknown in sorted(body.keys() - form.keys()):
+        raise _refusal(f"{path}.{unknown}", "unknown field")
+
+
+def schedule_spec(spec: Any) -> Any:
+    """The schedule timing in exactly the engine's form, or a refusal naming the field."""
     if isinstance(spec, str):
         return spec
-    if not isinstance(spec, dict) or len(spec) != 1:
-        raise ValueError("a schedule spec names one of interval, cron or one_shot")
-    kind, body = next(iter(spec.items()))
-    if kind not in _SPEC_FORMS:
-        raise ValueError("a schedule spec names one of interval, cron or one_shot")
-    fault = _form_refusal(kind, body)
-    if fault is not None:
-        raise ValueError(fault)
+    kind, body = _named_form(spec)
+    _check_form(f"spec.{kind}", _SPEC_FORMS[kind], body)
     return spec
 
 
 class ScheduleWriteParams(Params):
     name: str = _NAME
     task_kind: str = Field(min_length=1, max_length=128)
-    spec: dict[str, Any] | str
+    spec: dict[str, Any] | str = Field(description=_SPEC_SHAPE)
 
     period_s: int | None = Field(default=None, ge=0)
     max_run_s: int | None = Field(default=None, ge=0)
@@ -108,9 +132,7 @@ class ScheduleResult(Params):
 
 def _body(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     if op_id in ("schedules.create", "schedules.update"):
-        # The pipeline hands over frozen mappings; the wire takes plain data.
-        plain = claim_values(params)
-        return {key: value for key, value in plain.items() if value is not None}
+        return {key: value for key, value in params.items() if value is not None}
     body: dict[str, Any] = {"name": params["name"]}
     if op_id == "schedules.runs":
         body["limit"] = params["limit"]
@@ -118,6 +140,20 @@ def _body(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
 
 
 ROLE_TARGET = "roles.run"
+#: The task kind the engine only queues; no consumer runs it.
+AGENT_RUN_TARGET = "agent_run"
+
+
+def _refuse_agent_run(params: Mapping[str, Any]) -> None:
+    """Refuse a schedule whose runs would stay queued and never start."""
+    if params.get("task_kind") == AGENT_RUN_TARGET:
+        raise OperationRefused(
+            "UNAVAILABLE",
+            {
+                "field": "task_kind",
+                "reason": "scheduled agent runs come with the next version",
+            },
+        )
 
 
 def _instance_budget(entry: Mapping[str, Any]) -> int | None:
@@ -170,11 +206,9 @@ async def handle_schedule(
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") != ROLE_TARGET
     ):
-        try:
-            schedule_spec(params.get("spec"))
-        except ValueError:
-            # The engine takes only its tagged timing forms; refuse before it is asked.
-            raise OperationRefused("INVALID_ARGUMENT") from None
+        _refuse_agent_run(params)
+        # The engine takes only its tagged timing forms; refuse before it is asked.
+        schedule_spec(params.get("spec"))
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") == ROLE_TARGET
     ):
@@ -202,14 +236,14 @@ def operations() -> tuple[OpSpec, ...]:
     return (
         build_write_op(
             op_id="schedules.create",
-            summary="Create one owned schedule",
+            summary="Create one owned schedule from an interval, cron or one-shot timing",
             examples=("schedule this task",),
             params=ScheduleWriteParams,
             **common,
         ),
         build_write_op(
             op_id="schedules.update",
-            summary="Change one owned schedule",
+            summary="Change one owned schedule and its interval, cron or one-shot timing",
             examples=("change this schedule",),
             params=ScheduleWriteParams,
             **common,

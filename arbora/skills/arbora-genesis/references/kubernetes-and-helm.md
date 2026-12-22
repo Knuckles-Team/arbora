@@ -67,11 +67,31 @@ Use `--create-namespace` only when the contract grants namespace creation.
 | `arbora.probeHostHeader` | Host header for kubelet probes; it must be an allowed host, or probes get `400 host rejected` |
 | `arbora.extraVolumes`, `arbora.extraVolumeMounts` | Eunomia policy file, trust bundles |
 | `connectors` | fleet MCP connector Deployments/Services |
+| `connectorApprovals.*`, `connectors[].package` | give each connector an identity of its own, so that it can check the approval of a destructive call at arbora |
 
 The chart accepts only references to an existing Secret. Create or synchronize
 it through the selected secret provider before installation. Production values
 pin image digests. Every pod sets `enableServiceLinks: false`, because
 Kubernetes service-link variables collide with runtime configuration names.
+
+### Approvals that a connector checks
+
+A connector runs a destructive tool only after arbora confirms the approval of that call.
+For this the connector proves who it is with a token of its own service account.
+
+1. Set `connectorApprovals.enabled: true`, and give `url` the https address of arbora as
+   the connectors reach it.
+2. Set `issuer` and `jwksUri` to the service account issuer of the cluster. Read them from
+   the cluster's `/.well-known/openid-configuration`; do not guess them.
+3. Set `dispatcher`, `dispatcherIssuer` and `dispatcherTenant` to the subject, issuer and
+   tenant claim of arbora's own token.
+4. Name the `package` of each connector under `connectors`.
+5. Allow arbora egress to `jwksUri`. A key that arbora cannot read means refusal.
+6. Prove it: a destructive call with an approval runs once, and the same call without one
+   is refused.
+
+A connector without a `package` has no identity, and it refuses its destructive tools.
+Never give two connectors one service account.
 
 ### Rules
 

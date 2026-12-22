@@ -249,6 +249,8 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T088 ARBORA-IDENTITY-R017.6 Bearer refusals.
 - [ ] T089 ARBORA-IDENTITY-R017.7 Bearer evidence.
 - [ ] T090 ARBORA-IDENTITY-R017.8 Bearer hot-path proof.
+- [ ] T9190 [US1] ARBORA-IDENTITY-R017.10 A connector proves who it is with a short token of its own workload.
+- [ ] T9143 [US1] ARBORA-IDENTITY-R017.9 The service credential of arbora opens no door of arbora.
 - [ ] T091 ARBORA-IDENTITY-R018 Identity administration operations (rollup).
 - [ ] T092 ARBORA-IDENTITY-R019 Access operations for elevation and approval decisions (rollup).
 - [ ] T093 ARBORA-IDENTITY-R019.1 Resource access model.
@@ -339,6 +341,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T171 ARBORA-IDENTITY-R004.10.1 The sandbox may mint a second principal in a second tenant for cross-tenant tests. Size: M, 1 PR, 4 hours.
 - [ ] T171 ARBORA-IDENTITY-R001.1 Elevation operations carry typed params, results and refusals in the generated schema. Size: S, 1 PR, 2 hours.
 - [ ] T172 ARBORA-IDENTITY-R006.3 A signed-in person enrolls and manages second factors through served operations. Size: M, 1 PR, 4 hours.
+- [ ] T9142 [US1] ARBORA-IDENTITY-R019.10 A policy rule can end by itself.
 - [ ] T173 ARBORA-IDENTITY-R006.4 The WebAuthn sign-in challenge is issued by a begin route. Size: S, 1 PR, 2 hours.
 - [ ] T174 ARBORA-IDENTITY-R018.8 Identity operation names are the registry names, and the admin console gaps are served. Size: M, 1 PR, 4 hours.
 - [ ] T175 ARBORA-IDENTITY-R006.2.1 TOTP routes pass through to the engine, which holds the secret. Size: S, 1 PR, 2 hours.

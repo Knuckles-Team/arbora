@@ -147,7 +147,7 @@ def test_first_administrator_and_first_approver_of_a_fresh_installation() -> Non
     with _booted_stack(
         process_token_roles=PROCESS_IDENTITY_ROLES,
         process_token_email=False,
-        claim_store=False,
+        claim_tenant=False,
         before_serve=seen.update,
     ) as stack:
         env = seen["env"]

@@ -587,6 +587,11 @@ def _no_authority() -> ApprovalRefusal:
     )
 
 
+def _judged_class(binding: PlanBinding, gate: GateResolution | None) -> str:
+    """The action class whose rule is missing: the called tool, else the operation."""
+    return (gate.subject if gate else "") or binding.op_id
+
+
 def _gate_refusal(
     grant: Mapping[str, Any], binding: PlanBinding, gate: GateResolution | None
 ) -> OpError | None:
@@ -598,7 +603,7 @@ def _gate_refusal(
         stored = gate.as_grant()
         gated = gate.source == "engine"
     if not gated and _needs_approval(binding):
-        return _no_gate_refusal(binding)
+        return _no_gate_refusal(binding, _judged_class(binding, gate))
     if gate is None and gated:
         return OpError("PLAN_STALE", {"reason": "the approval gate is unreadable"})
     rest = {k: v for k, v in grant.items() if k not in binding.as_grant()}
@@ -650,7 +655,7 @@ def _with_approvers(
     )
 
 
-def _no_gate_refusal(binding: PlanBinding) -> OpError:
+def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
     return OpError(
         "APPROVAL_REQUIRED",
         {
@@ -658,6 +663,7 @@ def _no_gate_refusal(binding: PlanBinding) -> OpError:
             "approver_roles": [OPERATOR_ROLE],
             "where": "an operator adds an ApprovalRule for the operation",
             "op": binding.op_id,
+            "action_class": action_class,
         },
     )
 
@@ -723,3 +729,7 @@ class PlanStore(Protocol):
         gate: GateResolution | None = None,
         person: ConfirmingPerson | None = None,
     ) -> OpError | None: ...
+
+    async def approval_of(
+        self, plan_ref: str, binding: PlanBinding, gate: GateResolution
+    ) -> Approved: ...

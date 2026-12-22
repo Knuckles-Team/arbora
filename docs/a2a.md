@@ -9,8 +9,8 @@ create an A2A-specific task database, broker, worker, or orchestration loop.
 The authenticated Agent Card is served at
 `/.well-known/agent-card.json`. The card advertises JSON-RPC at `/a2a`,
 `text/plain` messages, bearer
-security, and truthfully disables streaming, push notifications, and state
-transition history.
+security. It lists streaming, push notifications, and state transition history
+only while the host serves them.
 
 The same service is projected as the `graph_a2a` MCP tool and its exact
 action-routed REST twin, `POST /graph/a2a`. Supported operations are:
@@ -22,6 +22,14 @@ action-routed REST twin, `POST /graph/a2a`. Supported operations are:
 | `tasks/list` | `list` | `kg:read` |
 | `tasks/cancel` | `cancel` | `kg:write` |
 | Agent Card | `card` | `kg:read` |
+
+A `message/send` on `/a2a` that waits for its reply is refused with
+`OUTPUT_REVIEW_UNAVAILABLE` while the host has no reviewer for agent replies. No
+agent runs. Use `message/stream` instead; the Agent Card says so too.
+
+This version does not review agent replies. A reply over `message/stream`, and a task
+that is read after `blocking: false`, is returned without a review. Over A2A, only
+the caller that started a run can read its reply.
 
 `message/send` requires an `Idempotency-Key` header on the native A2A route and
 an `idempotency_key` argument on MCP/REST. Reusing a key with the same normalized
@@ -75,5 +83,4 @@ The current medulla `AgentAssemble` operation returns unavailable, and
 the signed AU `AgentTurnEnvelope` has no allowed-tool-subset field.
 Therefore a request containing `contextBudgetTokens`, or any route decision with
 a non-empty selected-tool set, fails closed before durable admission. Ordinary
-routing to an existing authorized agent remains live. Streaming and push are
-not part of the advertised Agent Card.
+routing to an existing authorized agent remains live.

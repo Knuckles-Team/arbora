@@ -51,6 +51,7 @@ from arbora.security.session import (
 )
 from tests._support import FakeSecretsBackend
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
+from tests.fleet.external_support import declare
 
 RESOURCE_URL = "https://protected-mcp.example.com/mcp"
 REBOUND_URL = "https://attacker-controlled.example.com/mcp"
@@ -358,9 +359,15 @@ def remote_transport(monkeypatch):
     return recorded_clients
 
 
+@pytest.fixture
+def declared_provider() -> None:
+    """The deployment gives this server its login provider."""
+    declare({"acme": {"url": RESOURCE_URL, "oauth_provider": _provider_cfg()}})
+
+
 @pytest.mark.asyncio
 async def test_probe_server_fails_closed_without_grant_and_never_opens_a_transport(
-    remote_transport, tmp_path
+    declared_provider, remote_transport, tmp_path
 ):
     mux = multiplexer_from_fixture(tmp_path / "c.json")
     cfg = {"url": RESOURCE_URL, "oauth_provider": _provider_cfg()}
@@ -376,7 +383,7 @@ async def test_probe_server_fails_closed_without_grant_and_never_opens_a_transpo
 
 @pytest.mark.asyncio
 async def test_probe_server_with_grant_forwards_bearer_bound_to_the_endpoint(
-    remote_transport, tmp_path
+    declared_provider, remote_transport, tmp_path
 ):
     actor = verified_actor()
     broker = _broker_with_stored_token(actor=actor)
@@ -427,7 +434,7 @@ def test_private_binding_sidechannel_rejects_public_catalog_spoof(tmp_path):
 
 @pytest.mark.asyncio
 async def test_local_probe_mints_tenant_visibility_without_public_metadata(
-    remote_transport, tmp_path
+    declared_provider, remote_transport, tmp_path
 ):
     actor = verified_actor(tenant_id="tenant-local")
     mux = multiplexer_from_fixture(tmp_path / "c.json")
@@ -505,7 +512,7 @@ def test_local_cache_binding_can_be_minted_on_verified_sync_thread(tmp_path):
 
 @pytest.mark.asyncio
 async def test_probe_server_result_never_cached_across_principals(
-    remote_transport, tmp_path
+    declared_provider, remote_transport, tmp_path
 ):
     """The exact property the lane calls out: discovery legitimately varies
     per principal, so a snapshot from one caller is never served to another."""
@@ -536,7 +543,7 @@ async def test_probe_server_result_never_cached_across_principals(
 
 @pytest.mark.asyncio
 async def test_probe_catalog_returns_plain_oauth_snapshot_and_private_binding(
-    remote_transport, tmp_path
+    declared_provider, remote_transport, tmp_path
 ):
     actor = verified_actor()
     broker = _broker_with_stored_token(actor=actor)

@@ -240,6 +240,7 @@ def _served_invocation(
         action_policies=host.policy.action_policies,
         bindings={
             "a2a": host.runs.a2a,
+            "identity_broker": host.runs.identity_broker,
             "builtin_agents": BuiltinAgentRegistrar(),
             "default_agent": DefaultAgentRegistrar(
                 DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME)
@@ -480,7 +481,28 @@ def _start_catalog_warmup(
 
         _refresh_process_authority(authority, session)
 
-    return start_catalog_warmup(slot, compose, after=onboard, reestablish=reestablish)
+    async def renew_receipt() -> None:
+        from arbora.epistemic import temporary_client_scope
+        from arbora.fleet.onboarding_service import configured_served_url
+        from arbora.mcp_server.receipt_renewal import renew_receipt_from_own_content
+
+        with use_actor(session.actor), use_session(session):
+            async with temporary_client_scope():
+                await renew_receipt_from_own_content(
+                    engine=engine,
+                    session=session,
+                    declarations=fleet_mux.fleet.declarations,
+                    action_policies=action_policies,
+                    served_url=configured_served_url(),
+                )
+
+    return start_catalog_warmup(
+        slot,
+        compose,
+        after=onboard,
+        reestablish=reestablish,
+        renew_receipt=renew_receipt,
+    )
 
 
 def _require_browser_identity_factory(
@@ -519,6 +541,10 @@ def mcp_server(
     from arbora.core.settings import load_config
 
     load_config()  # resolve settings through the one shared XDG config.json
+    from arbora.fleet.declared_addresses import declares
+    from arbora.security.service_addresses import bind_address_rule
+
+    bind_address_rule(declares)  # before any connection to a fleet server
     from arbora.core.environment_manifest import enforce_startup
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.serving_options import parse_serving_options

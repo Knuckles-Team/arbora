@@ -31,6 +31,7 @@ def broker_fixture(monkeypatch, synthetic_signing_key):
         kg_policy_version="fixture-policy",
         auth_jwt_algorithms=["RS256"],
         identity_group_capability_map={},
+        kg_identity_oauth2={"client_id": "arbora-host"},
     )
     monkeypatch.setattr(settings, "security_settings", lambda _config: config)
     key = RSAKey.import_key(synthetic_signing_key)
@@ -81,6 +82,12 @@ def broker_fixture(monkeypatch, synthetic_signing_key):
     return Fixture(
         issue=issue, broker=broker, reads=reads, tokens=tokens, process=process
     )
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R017.9")
+def test_the_broker_may_be_a_credential_of_arboras_own_client(broker_fixture):
+    broker_fixture.issue(azp="arbora-host")
+    assert asyncio.run(broker_fixture.broker())["principal"] == "svc:broker"
 
 
 def test_each_call_verifies_rotated_existing_secret(broker_fixture):

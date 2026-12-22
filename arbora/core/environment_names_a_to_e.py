@@ -216,6 +216,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_CONNECTOR_IDENTITIES_FILE",
+        "string",
+        "",
+        "ARBORA-IDENTITY-R017.10",
+        ("arbora.security.connector_identity",),
+        False,
+    ),
+    (
         "ARBORA_CURATOR_TICK_S",
         "string",
         "300",

@@ -793,6 +793,10 @@ class MultiplexerOps(PinOperations):
         if key:
             snapshot["suspended"] = await self._suspended_pins(caller, key)
         snapshot["coverage"] = await self._coverage_block()
+        # The registry imports the multiplexer catalog, so the import is local.
+        from arbora.fleet.server_registry import registry_faults
+
+        snapshot["registry_faults"] = registry_faults()
         return snapshot
 
     #: ``async (caller, query, role, context_budget_tokens) -> ordered item ids``: the

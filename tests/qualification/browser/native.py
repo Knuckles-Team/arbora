@@ -15,9 +15,15 @@ import secrets
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+#: The packages whose version the installed Arbora decides.
+_DECLARED = frozenset({"medulla", "meristem", "scion-sdk"})
 
 
 def verify_server_record(binary: Path, distribution: Any) -> str:
@@ -40,24 +46,43 @@ def verify_server_record(binary: Path, distribution: Any) -> str:
     return digest.hex()
 
 
+def require_declared(package: str, version: str, declared: Iterable[str]) -> None:
+    """Refuse ``version`` unless the installed Arbora declares and admits it.
+
+    ``declared`` is the requirement list of the installed distribution, so a release
+    that raises a floor needs no change here.
+    """
+    ranges = [
+        requirement.specifier
+        for requirement in map(Requirement, declared)
+        if canonicalize_name(requirement.name) == package
+        and (requirement.marker is None or requirement.marker.evaluate({"extra": ""}))
+    ]
+    if not ranges:
+        raise RuntimeError("Qualification dependency is not declared")
+    if not all(item.contains(version, prereleases=True) for item in ranges):
+        raise RuntimeError("Qualification dependency version mismatch")
+
+
 def require_installed() -> dict[str, str]:
     """Fail rather than skip if the exact installed native stack is missing."""
     prefix = Path(sys.prefix).resolve()
     versions = {}
-    for package, module, expected in (
-        ("arbora", "arbora", None),
-        ("medulla", "medulla", "3.3.6"),
-        ("meristem", "meristem", "6.1.2"),
-        ("scion-sdk", "scion_sdk", "0.15.1"),
-        ("overstory", "overstory", None),
+    declared = importlib.metadata.requires("arbora") or ()
+    for package, module in (
+        ("arbora", "arbora"),
+        ("medulla", "medulla"),
+        ("meristem", "meristem"),
+        ("scion-sdk", "scion_sdk"),
+        ("overstory", "overstory"),
     ):
         loaded = importlib.import_module(module)
         location = loaded.__file__
         if location is None or prefix not in Path(location).resolve().parents:
             raise RuntimeError("Qualification requires installed package imports")
         version = importlib.metadata.version(package)
-        if expected is not None and version != expected:
-            raise RuntimeError("Qualification dependency version mismatch")
+        if package in _DECLARED:
+            require_declared(package, version, declared)
         versions[package] = version
     import overstory
 
@@ -81,7 +106,7 @@ async def require_native_version(client: Any, expected: str | None = None) -> st
     """Attest the running executable before creating fixture identities.
 
     The running server must report exactly the installed ``medulla`` version,
-    the wheel ``require_installed`` already pinned and whose binary was verified.
+    the wheel ``require_installed`` already checked and whose binary was verified.
     """
     if expected is None:
         expected = importlib.metadata.version("medulla")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -59,6 +60,8 @@ def test_the_sandbox_policy_authorizes_its_closed_fleet_and_nothing_else(
 
     fleet_size = len(profile.entries)
     for entry, rule in zip(profile.entries, additions[:fleet_size], strict=True):
+        end = datetime.fromisoformat(rule.pop("until"))
+        assert timedelta(hours=23) < end - datetime.now(UTC) <= timedelta(hours=24)
         assert rule == {
             "kind": PACK_IMPORT_KIND,
             "target": entry.server,

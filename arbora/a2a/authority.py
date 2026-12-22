@@ -35,6 +35,7 @@ from .run_lifecycle import (
     _WORK_ITEM_PREFIX,
     RunLifecycle,
 )
+from .run_limit import RunLimit
 from .task_projection import (
     _STATE_MAP,
     TaskProjection,
@@ -212,6 +213,8 @@ class WorkItemA2AAuthority:
         self.outputs = TaskOutputs()
         #: The host settings the default agent executor reads.
         self._config = config
+        #: How many new runs one caller may start per day (ARBORA-A2A-R001.2.2.3).
+        self.run_limit = RunLimit.of(config)
         #: The host's ``HostPortsSlot`` the default agent executor runs on.
         self._ports = ports
         #: ``(task_id, session) -> HeldOutputRefs | None``: the refs of the held
@@ -274,6 +277,12 @@ class WorkItemA2AAuthority:
             held_output_source=lambda: self.held_output_source,
             outputs=self.outputs,
         )
+
+    @property
+    def reviews_output(self) -> bool:
+        """Whether a finished reply is checked, so that it can leave the held state."""
+        source = self.held_output_source
+        return source is not None and source.reviews
 
     def provision_capacity(self, request: Any) -> Any:
         """Provision instances for a run before its dispatch (ARBORA-FLEET-R024.6)."""
@@ -532,6 +541,30 @@ class WorkItemA2AAuthority:
                 ) from exc
             raise
 
+    def _admitted_item(
+        self, work_engine: Any, session: Any, task_id: str
+    ) -> dict[str, Any] | None:
+        """The item an earlier try of this admission created, or ``None``.
+
+        A native run gets its item id from the engine, so the item is found by its run
+        id. Any other item has the id that arbora gave it.
+        """
+        from arbora import work_items
+
+        if self.task_plan_config is None:
+            return work_items.get_work_item(work_engine, self._work_item_id(task_id))
+        page = work_engine.work_items.list(
+            tenant=session.tenant,
+            kind="orchestrator_task",
+            metadata_match={
+                "a2a_schema": _A2A_METADATA_SCHEMA,
+                "a2a_run_id": task_id,
+            },
+            cursor=None,
+            limit=1,
+        )
+        return next(iter(page["items"]), None)
+
     async def _with_delegation(
         self,
         metadata: dict[str, Any],
@@ -557,23 +590,31 @@ class WorkItemA2AAuthority:
             # No IdP is configured, so the verified subject maps to no engine principal.
             raise A2ADelegationUnavailable(PRINCIPAL_UNKNOWN)
 
-        from arbora import work_items
-
-        from .run_delegation import DELEGATION_KEY, owner_ref_of, run_delegation_id
+        from .run_delegation import (
+            DELEGATION_KEY,
+            granted_scopes,
+            needed_scopes,
+            offered_tool_scopes,
+            owner_ref_of,
+            run_delegation_id,
+        )
 
         existing = await asyncio.to_thread(
-            work_items.get_work_item, work_engine, self._work_item_id(task_id)
+            self._admitted_item, work_engine, session, task_id
         )
         principal = await self.principals.resolve(session)
         if existing is None:
+            self.run_limit.admit(session, principal)
             await self.delegations.record(
                 tenant=session.tenant,
                 principal=principal,
                 task_id=task_id,
                 run_id=task_id,
-                # The engine compares a delegation's operations with the scopes the
-                # delegator holds, so they are those scopes, never operation ids.
-                operations=tuple(sorted(session.scopes)),
+                # Scopes, never operation ids: what a run needs and the scopes of its
+                # tools that the token carries. The engine bounds them by the user's role.
+                operations=needed_scopes(session),
+                optional=offered_tool_scopes(session, agent_name),
+                within=granted_scopes(session),
                 acting_as=acting_context(session, principal),
             )
         return {

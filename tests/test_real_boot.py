@@ -239,7 +239,9 @@ def _fixture_index_handler(
             found = re.fullmatch(r"/pypi/([^/]+)/([^/]+)/json", self.path)
             if found is not None:
                 distribution, version = found.groups()
-                if version != FIXTURE_WHEEL_VERSION or distribution not in digests:
+                if distribution not in digests or (
+                    f"-{version}-" not in wheels[distribution].name
+                ):
                     self.send_error(404)
                     return
                 body = json.dumps(
@@ -494,15 +496,7 @@ class _Issuer:
         self._server.server_close()
 
 
-async def _claim_unless_fresh(socket_path: Path, secret: str, claim: bool) -> None:
-    """Claim the store, unless the test wants the one a fresh installation has."""
-    if claim:
-        await _initialize_tenant_identity(socket_path, secret)
-
-
-async def _admit_process_identity(
-    socket_path: Path, secret: str, signer_key: str, *, claim_store: bool = True
-) -> None:
+async def _admit_process_only(socket_path: Path, secret: str, signer_key: str) -> None:
     from medulla import MedullaClient
 
     client = await MedullaClient.connect(
@@ -526,7 +520,14 @@ async def _admit_process_identity(
         )
     finally:
         await client.close()
-    await _claim_unless_fresh(socket_path, secret, claim_store)
+
+
+async def _admit_process_identity(
+    socket_path: Path, secret: str, signer_key: str
+) -> None:
+    """Admit the process and claim the tenant's identity store for it."""
+    await _admit_process_only(socket_path, secret, signer_key)
+    await _initialize_tenant_identity(socket_path, secret)
 
 
 async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
@@ -536,7 +537,8 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed. The store is
     external, as in production: the deployment's OIDC provider is registered under
     ``IDP_ID`` with the create policy, so the first sign-in provisions the delegating
-    user, whose role holds ``identity:self``.
+    user. Its role holds what a run needs and its tools' scopes, and not the other scopes
+    of the caller's token: those must not stop a message.
     """
     from medulla import MedullaClient
 
@@ -584,7 +586,13 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
             {
                 "role_id": "caller",
                 "name": "caller",
-                "scopes": ["identity:self"],
+                "scopes": [
+                    "identity:self",
+                    "kg:read",
+                    "kg:write",
+                    "mcp:delegate",
+                    "mcp:discover",
+                ],
                 "graph_grants": [],
             },
             "done",
@@ -650,6 +658,10 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
         await client.close()
 
 
+#: By ``claim_tenant``: how a booted stack admits its process.
+_ADMIT = {True: _admit_process_identity, False: _admit_process_only}
+
+
 def _wait(predicate: Any, *, timeout: float, what: str, logs: Any = None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -675,6 +687,12 @@ def _wait_for_model(process: subprocess.Popen[Any], port: int, log_path: Path) -
         what="the model fixture",
         logs=lambda: log_path.read_text(errors="replace")[-4000:],
     )
+
+
+def _kill(process: subprocess.Popen[Any]) -> None:
+    """End the process with SIGKILL: no shutdown code runs."""
+    process.kill()
+    process.wait(timeout=10)
 
 
 def _terminate(process: subprocess.Popen[Any]) -> None:
@@ -770,9 +788,14 @@ def _booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
-    claim_store: bool = True,
+    claim_tenant: bool = True,
+    signer_grants: tuple[str, ...] = (),
 ) -> Iterator[dict[str, Any]]:
-    """Boot a native stack while holding the single heavy-engine slot."""
+    """Boot a native stack while holding the single heavy-engine slot.
+
+    ``claim_tenant=False`` leaves the tenant's identity store unclaimed, for a caller
+    that claims it itself with local accounts: the engine takes one first administrator.
+    """
     with _heavy_engine_slot():
         yield from _do_booted_stack(
             extra_config=extra_config,
@@ -783,7 +806,8 @@ def _booted_stack(
             private_root=private_root,
             before_serve=before_serve,
             boot_stage=boot_stage,
-            claim_store=claim_store,
+            claim_tenant=claim_tenant,
+            signer_grants=signer_grants,
         )
 
 
@@ -796,7 +820,8 @@ def _do_booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
-    claim_store: bool = True,
+    claim_tenant: bool = True,
+    signer_grants: tuple[str, ...] = (),
 ) -> Iterator[dict[str, Any]]:
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
     issuer = _Issuer()
@@ -843,9 +868,9 @@ def _do_booted_stack(
                 {
                     PROCESS_SUBJECT: {
                         "key": signer_key,
-                        "allowed_roles": [],
+                        "allowed_roles": list(signer_grants),
                         "may_grant_system": True,
-                    }
+                    },
                 }
             ),
         }
@@ -884,11 +909,7 @@ def _do_booted_stack(
         # arbora process principal as the system identity, signing as itself.
         if boot_stage is not None:
             boot_stage("native_system_bootstrap")
-        asyncio.run(
-            _admit_process_identity(
-                socket_path, secret, signer_key, claim_store=claim_store
-            )
-        )
+        asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key))
 
         model_port = _free_port()
         processes.append(
@@ -1116,6 +1137,7 @@ def _do_booted_stack(
                 {
                     "socket_path": str(socket_path),
                     "secret": secret,
+                    "signer_key": signer_key,
                     "issuer": issuer,
                     "process_token": process_token,
                     "root": root,
@@ -1217,9 +1239,9 @@ def _do_booted_stack(
                     logs=lambda: (root / "eg.log").read_text(errors="replace"),
                 )
 
-        def restart_arbora() -> None:
+        def restart_arbora(stop: Callable[[Any], None] = _terminate) -> None:
             """Stop and start the arbora process on the same engine and port."""
-            _terminate(processes[-1])
+            stop(processes[-1])
             processes[-1] = subprocess.Popen(
                 arbora_command,
                 env=gos_env,
@@ -1248,6 +1270,7 @@ def _do_booted_stack(
             "token_roles": token_roles,
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
+            "arbora_exit": lambda: processes[-1].poll(),
         }
         # A served surface refuses an access token whose lifetime exceeds the
         # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests
@@ -1918,30 +1941,18 @@ async def _held_lease(stack: dict[str, Any], session: Any, lease_id: str) -> Any
         await client.close()
 
 
-@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
-def test_a_held_pack_import_queues_an_approval_lease(
+def _process_engine(
     stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A held connector-pack import waits for approval; it does not fail.
-
-    The installed engine refuses a generic ``ActionApproval`` node write
-    (native record authority), so the action policy must file the approval as
-    an ``action.approval`` control lease under the process identity.
-    """
+) -> tuple[Any, Any]:
+    """The verified session of the serving process and its client of the real engine."""
     from medulla import MedullaClient
 
-    from arbora.access.action_policy import (
-        DECISION_QUEUE,
-        ActionRequest,
-    )
     from arbora.epistemic import ConnectClient, EpistemicClientPool
-    from arbora.mcp_server.action_approval_binding import one_shot_action_policies
     from arbora.mcp_server.served_engine import ServedEngine
     from arbora.security.request_identity import (
         actor_from_bearer_token,
         mint_graph_session,
     )
-    from arbora.security.session import use_session
 
     monkeypatch.setenv("AUTH_JWT_JWKS_URI", str(stack["issuer_jwks_uri"]))
     monkeypatch.setenv("AUTH_JWT_ISSUER", str(ISSUER))
@@ -1954,12 +1965,31 @@ def test_a_held_pack_import_queues_an_approval_lease(
         ),
         RuntimeConfig(),
     )
-    pool = EpistemicClientPool(
-        cast(ConnectClient, MedullaClient.connect),
-        socket_path=stack["socket_path"],
-        auth_secret=stack["secret"],
+    engine = ServedEngine(
+        EpistemicClientPool(
+            cast(ConnectClient, MedullaClient.connect),
+            socket_path=stack["socket_path"],
+            auth_secret=stack["secret"],
+        )
     )
-    engine = ServedEngine(pool)
+    return session, engine
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R019.8")
+def test_a_held_pack_import_queues_an_approval_lease(
+    stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held connector-pack import waits for approval; it does not fail.
+
+    The installed engine refuses a generic ``ActionApproval`` node write
+    (native record authority), so the action policy must file the approval as
+    an ``action.approval`` control lease under the process identity.
+    """
+    from arbora.access.action_policy import DECISION_QUEUE, ActionRequest
+    from arbora.mcp_server.action_approval_binding import one_shot_action_policies
+    from arbora.security.session import use_session
+
+    session, engine = _process_engine(stack, monkeypatch)
     # Not in the shipped default's unattended list: the import is held.
     request = ActionRequest(
         kind="connector_pack_import",
@@ -1970,7 +2000,7 @@ def test_a_held_pack_import_queues_an_approval_lease(
         actor_id=PROCESS_SUBJECT,
     )
     with use_session(session):
-        policies = one_shot_action_policies(session, pool, RuntimeConfig())
+        policies = one_shot_action_policies(session, engine._pool, RuntimeConfig())
         policy = policies.for_engine(engine)
         held = policy.decide(request)
         again = policy.decide(request)
@@ -2095,27 +2125,35 @@ def test_message_stream_serves_the_run_as_an_event_stream(
     assert all("error" not in event for event in events), response.text
 
 
-@pytest.mark.spec("ARBORA-OPS-R001")
-def test_a2a_message_send_completes_through_the_model(stack: dict[str, Any]) -> None:
-    """A message completes through the model.
+@pytest.mark.spec("ARBORA-A2A-R022.3")
+def test_a_waiting_message_send_is_refused_before_a_run_starts(
+    stack: dict[str, Any],
+) -> None:
+    """The refusal names the method that works, and no task was created."""
+    token = stack["token"]
+    known = _a2a(stack, "tasks/list", {}, token).json()["result"]
+    prompt = f"refused-{uuid.uuid4().hex}"
+    response = _a2a(stack, "message/send", {"message": _boot_message(prompt)}, token)
+    assert response.status_code == 501, f"{response.text}\n{stack['logs']()}"
+    error = response.json()["error"]
+    assert error["code"] == -32004
+    assert error["data"]["reason"] == "OUTPUT_REVIEW_UNAVAILABLE"
+    assert "message/stream" in error["message"]
+    assert _a2a(stack, "tasks/list", {}, token).json()["result"] == known
 
-    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
-    """
-    response = _a2a(
-        stack, "message/send", {"message": _boot_message("hello")}, stack["token"]
-    )
-    assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
-    task = response.json()["result"]
-    for _ in range(60):
-        if task["status"]["state"] in {"completed", "failed"}:
-            break
-        time.sleep(1)
-        task = _a2a(stack, "tasks/get", {"id": task["id"]}, stack["token"]).json()[
-            "result"
-        ]
-    assert task["status"]["state"] == "completed", f"{task}\n{stack['logs']()}"
-    assert "example.org/arbora-boot" in json.dumps(task.get("artifacts"))
-    assert "not persisted" not in stack["logs"](), stack["logs"]()
+    import httpx
+
+    card = httpx.get(
+        f"{stack['base_url']}/.well-known/agent-card.json",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=60,
+    ).json()
+    [skill] = card["skills"]
+    assert "message/stream" in skill["description"] and "unary" not in skill["tags"]
+
+    # The method that the refusal names answers the same message.
+    streamed = _a2a(stack, "message/stream", {"message": _boot_message(prompt)}, token)
+    assert "example.org/arbora-boot" in streamed.text, stack["logs"]()
 
 
 @pytest.mark.spec("ARBORA-OPS-R001")

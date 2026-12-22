@@ -101,6 +101,45 @@ def test_only_an_ordinary_write_may_be_granted(tmp_path: Path) -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.3")
+def test_a_connector_call_cannot_be_granted(tmp_path: Path) -> None:
+    path = tmp_path / "standing.json"
+    _write(path, [ROW, {**ROW, "id": "every-tool", "op": "fleet.call"}])
+    with pytest.raises(StandingAuthorizationError) as refused:
+        load_standing_authorizations(get_registry(), path=path)
+    assert str(path) in refused.value.detail
+    assert "row 2 (every-tool): fleet.call" in refused.value.detail
+    assert "remove the row" in refused.value.detail
+    # A row added while the host runs revokes every grant of the file.
+    _write(path, [ROW])
+    standing = load_standing_authorizations(get_registry(), path=path)
+    assert standing.grant_for("messaging.alert", "svc-monitor") is not None
+    _write(path, [ROW, {**ROW, "id": "every-tool", "op": "fleet.call"}])
+    assert standing.grant_for("fleet.call", "svc-monitor") is None
+    assert standing.grant_for("messaging.alert", "svc-monitor") is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.3")
+def test_a_refusal_names_the_file_and_the_row_at_the_start_and_at_run_time(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "standing.json"
+    _write(path, [ROW, {"op": "messaging.alert"}])
+    with pytest.raises(StandingAuthorizationError, match=r"row 2: ") as refused:
+        load_standing_authorizations(get_registry(), path=path)
+    assert str(path) in refused.value.detail
+    path.write_text("not json", encoding="utf-8")
+    with pytest.raises(StandingAuthorizationError) as unreadable:
+        load_standing_authorizations(get_registry(), path=path)
+    assert str(path) in unreadable.value.detail
+    _write(path, [ROW])
+    standing = load_standing_authorizations(get_registry(), path=path)
+    _write(path, [{**ROW, "id": "every-tool", "op": "fleet.call"}])
+    assert standing.grant_for("messaging.alert", "svc-monitor") is None
+    assert str(path) in caplog.text
+    assert "row 1 (every-tool)" in caplog.text
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.3")
 def test_removing_a_row_or_breaking_the_file_revokes_at_the_next_call(
     tmp_path: Path,
 ) -> None:

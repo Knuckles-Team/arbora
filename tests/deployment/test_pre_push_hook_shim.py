@@ -12,11 +12,14 @@ fails loudly rather than silently passing when its configuration is gone.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.conftest import drop_git_variables
 
 pytestmark = pytest.mark.skipif(
     shutil.which("uv") is None, reason="uv is required to install the real hook"
@@ -92,6 +95,15 @@ def hook_repo(tmp_path: Path, pre_commit_bin: Path) -> Path:
     )
     assert installed.returncode == 0, installed.stderr
     return repo
+
+
+def test_no_git_variable_of_a_hook_reaches_a_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert not [name for name in os.environ if name.startswith("GIT_")]
+    monkeypatch.setenv("GIT_DIR", "elsewhere/.git")
+    drop_git_variables()
+    assert "GIT_DIR" not in os.environ
 
 
 def test_generated_shim_matches_the_known_template(hook_repo: Path) -> None:

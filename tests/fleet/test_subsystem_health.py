@@ -62,3 +62,12 @@ def test_load_summary_verdict() -> None:
     hung = good + [("act", "hang", 60.0)]
     report = module.summarize(hung, 10.0)
     assert report["ok"] is False and report["hangs"] == 1
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.18")
+def test_a_registry_fault_degrades_the_fleet_only(windows: SubsystemWindows) -> None:
+    snap = health.snapshot(windows, {"manifest": "workspace.yml is missing"})
+    assert snap["status"] == "degraded"
+    assert snap["subsystems"]["fleet"]["status"] == "degraded"
+    assert snap["subsystems"]["fleet"]["faults"] == ["manifest"]  # no cause in public
+    assert snap["subsystems"]["engine"]["status"] == "ok"

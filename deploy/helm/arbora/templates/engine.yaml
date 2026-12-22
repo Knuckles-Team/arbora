@@ -21,6 +21,7 @@ spec:
         app.kubernetes.io/component: engine
     spec:
       {{- include "arbora.podSpecHeader" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ .Values.engine.stopLimitSeconds }}
       containers:
         - name: engine
           image: {{ include "arbora.engineImage" . }}
@@ -32,7 +33,7 @@ spec:
             - {name: engine, containerPort: {{ .Values.engine.port }}}
           startupProbe:
             tcpSocket: {port: engine}
-            failureThreshold: 360
+            failureThreshold: {{ include "arbora.engineStartTries" . }}
             periodSeconds: 5
           readinessProbe:
             tcpSocket: {port: engine}

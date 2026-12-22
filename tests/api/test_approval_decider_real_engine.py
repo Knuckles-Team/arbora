@@ -41,7 +41,7 @@ from tests.access.test_approval_decision_real_engine import (
     Runtime,
     _assumed,
     _close,
-    _make_owner_an_approver,
+    _make_an_approver,
     _prepare,
     _read,
 )
@@ -85,7 +85,7 @@ async def _host(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
     """One tenant with one approver, its plan store and its approval check."""
     runtime = Runtime(stack)
     await _prepare(runtime, stack["signer_key"])
-    await _make_owner_an_approver(runtime)
+    await _make_an_approver(runtime)
     if not await ProcessDecisionRecords(runtime, TENANT_GRAPH).guarded(TENANT):
         monkeypatch.setattr(ProcessDecisionRecords, "guarded", _assumed)
     authority = compose_approval_authority(

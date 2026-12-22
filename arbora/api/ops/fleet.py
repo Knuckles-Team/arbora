@@ -21,7 +21,8 @@ scope.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from types import MappingProxyType
 from typing import Any
 
@@ -30,6 +31,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.access.approval_decision import ApprovalRefusal
 from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import checked_approval_ref
+from arbora.api.domain.fleet.approval_proof_models import ProofRefused
+from arbora.api.domain.fleet.approval_scope import approval_scope
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
 from arbora.api.registry import (
@@ -86,7 +89,12 @@ class FleetServerAuth(_Params):
 
 
 class FleetServerRegisterParams(_Params):
-    """``fleet.server.register``: add one server to a running arbora (ARBORA-FLEET-R101.10)."""
+    """``fleet.server.register``: add one server to a running arbora (ARBORA-FLEET-R101.10).
+
+    arbora's login is sent only to addresses that the deployment declares
+    (ARBORA-FLEET-R101.21). The scope ``fleet:control`` equals administrator rights: a
+    registered command runs with the rights of arbora's own process.
+    """
 
     name: str = Field(min_length=1, max_length=128)
     transport: str = Field(
@@ -691,23 +699,36 @@ def _capacity_partition(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
     )
 
 
+@contextmanager
+def _proof_refusals() -> Iterator[None]:
+    """A refused approval proof answers with its own closed code."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    try:
+        yield
+    except ProofRefused as refusal:
+        raise OperationRefused(refusal.code) from refusal
+
+
 async def _forward(
     gateway: Any, context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     approval_ref = await _approval_ref(context, params, op)
-    result = await gateway.call(
-        context.caller,
-        params["server"],
-        params["tool"],
-        params["arguments"],
-        expected_effect=op.effect,
-        service_identity=context.service_identity,
-        owner=context.owner,
-        owner_ref=getattr(context, "owner_ref", None),
-        fleet_decision=context.fleet_decision,
-        registry_digest=context.registry_digest,
-        approval_ref=approval_ref,
-    )
+    with _proof_refusals():
+        result = await gateway.call(
+            context.caller,
+            params["server"],
+            params["tool"],
+            params["arguments"],
+            expected_effect=op.effect,
+            service_identity=context.service_identity,
+            owner=context.owner,
+            owner_ref=getattr(context, "owner_ref", None),
+            fleet_decision=context.fleet_decision,
+            registry_digest=context.registry_digest,
+            approval_ref=approval_ref,
+            approval_scope=approval_scope(context, params, op, approval_ref),
+        )
     return {"value": result}
 
 
@@ -755,7 +776,8 @@ def _server_operations() -> tuple[OpSpec, ...]:
             (
                 "register",
                 FleetServerRegisterParams,
-                "Register an MCP server on the running arbora; it is pending until admitted",
+                "Register an MCP server on the running arbora; it is pending until admitted. "
+                "arbora's login is sent only to addresses that the deployment declares",
                 "register this MCP server",
             ),
             (

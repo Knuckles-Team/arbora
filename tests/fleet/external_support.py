@@ -21,13 +21,29 @@ SECRET = "sentinel-upstream-secret"  # sanitizer:ignore - synthetic sentinel the
 CALLER_TOKEN = "sentinel-caller-token"  # sanitizer:ignore - synthetic sentinel the tests prove never leaks
 
 
+class EngineConflict(RuntimeError):
+    """The engine's refusal of a create key that another body already used."""
+
+    code = "IDEMPOTENCY_CONFLICT"
+
+
 class FakeEngine:
-    """The three served-engine calls the registry uses, over a dict (CAS on ``revision``)."""
+    """The three served-engine calls the registry uses, over a dict (CAS on ``revision``).
+
+    Like the engine, it keeps the body of each create: the same create again is a no-op,
+    and a create of the same node with another body is a conflict.
+    """
 
     def __init__(self) -> None:
         self.nodes: dict[str, dict[str, Any]] = {}
+        self.created: dict[str, dict[str, Any]] = {}
+
+    def _same_create(self, node_id: str, body: dict[str, Any]) -> None:
+        if self.created.setdefault(node_id, body) != body:
+            raise EngineConflict(node_id)
 
     def create_node(self, node_id: str, label: str, props: Mapping[str, Any]) -> bool:
+        self._same_create(node_id, dict(props))
         if node_id in self.nodes:
             return False
         self.nodes[node_id] = {**props, "node_type": label}
@@ -121,3 +137,12 @@ def redirect_app(target: str) -> SpyApp:
             routes=[Route("/mcp", go, methods=["GET", "POST"]), Route("/{p:path}", ok)]
         )
     )
+
+
+def declare(servers: Mapping[str, Any]) -> None:
+    """Write the deployment's fleet file of this test."""
+    from arbora.core.settings import mcp_config_path
+
+    path = mcp_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"mcpServers": dict(servers)}), encoding="utf-8")

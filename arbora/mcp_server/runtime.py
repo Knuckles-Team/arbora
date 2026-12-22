@@ -779,9 +779,10 @@ def _build_server(
     @mcp.custom_route("/health/subsystems", methods=["GET"])
     async def subsystems_check(request: Request) -> JSONResponse:  # noqa: ARG001
         # Engine, discovery and fleet each reported on its own (ARBORA-FLEET-R065).
+        from arbora.fleet.server_registry import registry_faults
         from arbora.observability.subsystem_health import snapshot
 
-        body = snapshot(host.observability.health.windows)
+        body = snapshot(host.observability.health.windows, registry_faults())
         return JSONResponse(
             body,
             status_code=200 if body["status"] == "ok" else 503,
@@ -791,6 +792,7 @@ def _build_server(
     @mcp.custom_route("/health/ready", methods=["GET"])
     async def readiness_check(request: Request) -> JSONResponse:  # noqa: ARG001
         health = host.observability.health
+        from arbora.fleet.server_registry import fleet_readiness
         from arbora.observability.runtime_health import (
             approval_seed_state,
             collect_health_async,
@@ -834,6 +836,7 @@ def _build_server(
                 for key in ("status", "attempts", "last_error")
                 if key in catalog
             }
+        body.update(fleet_readiness())
         return JSONResponse(
             body,
             status_code=200 if ready else 503,

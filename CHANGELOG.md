@@ -17,6 +17,12 @@
 - Approvals that were asked for or given before the upgrade do not count. Ask for them again.
 - An approval step of a process run is an item of the approval inbox. `approvals.list` and `approvals.decide` replace `process.approvals.list`, `process.approval.decide` and the `grant_approval` action of `graph_governance`.
 - A person's own confirmation on the console counts as an approval only while this person is the only one who can approve, and only within five minutes after a second factor.
+- **Action needed: `fleet.call` can no longer hold a standing authorization.** Arbora does not start while `standing_authorizations.json` has a row whose `op` is `fleet.call`; the message is `standing_authorization_invalid` and names the file and the row. Remove that row before the upgrade. If such a row is added while arbora runs, every grant in the file is revoked until the row is removed. Such a grant covered every tool of every connector. An unattended caller that needs a connector tool needs an approved plan for each call.
+- **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.
+  - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
+  - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
+  - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
+- **A2A `message/send` that waits for the reply is refused before the agent runs.** It ran the agent and then refused the reply, because arbora has no reviewer for replies yet. The error is `-32004` with reason `OUTPUT_REVIEW_UNAVAILABLE`. Use `message/stream`. A send with `blocking: false` works as before. This version does not review agent replies. A reply over `message/stream`, and a task that is read after `blocking: false`, is returned without a review.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 - `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
 - State that arbora acts on can not be written through the generic key-value and lease operations of the engine.
@@ -27,7 +33,27 @@
 
 ### Fixed
 
+- The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
+- When an effect took place but its outcome could not be recorded, the `INDETERMINATE` error says so (`effect_applied`) and tells the caller not to repeat the request.
 - Records that arbora writes as its process identity are sent with the scope the engine asks for.
+- An A2A message over HTTP reaches the identity broker with the host's process identity instead of failing with an internal error; while no process identity is bound the call is refused.
+- The brokered sign-in and the delegation of an A2A message are sent under the caller's verified claims; they failed as "Invalid params" before.
+- A delegation that the engine refuses answers `DELEGATION_UNAVAILABLE` with the engine's reason instead of a server error.
+- An A2A run delegates only the scopes it needs and the tool scopes that both the token and the user's engine role grant. Other scopes of the token no longer refuse the message, and a refusal names the scopes that the run needed in `required_scopes`.
+- A repeated A2A message whose first try stopped after its delegation was recorded is admitted under that delegation, if it still fits the caller. It failed as "Invalid params" before.
+- One caller may start 1,000 new agent runs per day over A2A. `A2A_RUNS_PER_PERSON_PER_DAY` and `A2A_RUNS_PER_SERVICE_PER_DAY` change it; a run over it answers 429 with the time to wait.
+- The log line of a refused A2A message names the kind of the error and the fields, never the text of the message.
+- Operations that take nested parameters work over every door. Schedule timings, preference and memory values, chat messages and server configurations were refused or failed before they reached the engine.
+- A schedule timing needs every field of its form, and a refusal names the field that is missing or wrong.
+- A schedule of agent runs is refused, because nothing runs its queued tasks yet.
+- The agent files of a harness plugin call `agents.run` with the fields that it has. They named `profile` and `input`, which it refuses.
+- The check that a server configuration holds secrets only as references also covers lists.
+
+### Security
+
+- arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
+- A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
+- arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
 
 ## [0.1.12] - 2026-12-10
 

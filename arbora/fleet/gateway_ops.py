@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
+from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
@@ -183,13 +184,20 @@ def _hint(annotations: Any, snake: str, camel: str) -> bool | None:
     return value
 
 
+def _undeclared_or_write(annotations: Any) -> Effect:
+    """A write only when the tool says that it destroys nothing."""
+    declared = _hint(annotations, "destructive_hint", "destructiveHint")
+    return Effect.WRITE if declared is False else Effect.DESTRUCTIVE
+
+
 def annotation_effect(
     annotations: Any, *, override: str | None = None, confirming: bool = False
 ) -> tuple[Effect, Confirm, PrincipalRule]:
     """Classify a child call conservatively, before invoke's effect gate.
 
     Manifest overrides are only admitted from the trusted child catalog, not
-    from request parameters. Unknown or unannotated tools are writes.
+    from request parameters. A tool that does not say whether it is destructive counts
+    as destructive (ARBORA-OPS-R867.4), which is also the protocol's default for the hint.
     """
     if override is not None:
         if override not in {"read", "write", "destructive", "admin"}:
@@ -203,7 +211,7 @@ def annotation_effect(
     elif _hint(annotations, "read_only_hint", "readOnlyHint") is True:
         effect = Effect.READ
     else:
-        effect = Effect.WRITE
+        effect = _undeclared_or_write(annotations)
     confirm = {
         Effect.READ: Confirm.NONE,
         Effect.WRITE: Confirm.NONE,
@@ -789,6 +797,7 @@ class FleetGateway:
         fleet_decision: Any = None,
         registry_digest: str = "",
         approval_ref: str = "",
+        approval_scope: ApprovalScope | None = None,
     ) -> Any:
         # The pipeline freezes arguments (nested objects are read-only
         # mappings, arrays are tuples). Children take plain JSON, so thaw once
@@ -808,6 +817,8 @@ class FleetGateway:
         if current_effect is not expected_effect:
             raise RuntimeError("fleet effect changed before dispatch")
         arguments = _confirmed_arguments(tool, descriptor, arguments)
+        # The proof binds the arguments exactly as they leave arbora.
+        scope = scope_or_plain(approval_scope, approval_ref)
         if descriptor.credential_mode == "service":
             if self._service_call is None:
                 raise PermissionError("service child authority changed before dispatch")
@@ -821,29 +832,25 @@ class FleetGateway:
                 registry_digest=registry_digest,
             )
             commit_native_dispatch(server, tool, caller)
-            return self._confirming_tools.refuse_cancelled(
-                await self._service_call(
+            async with scope(arguments) as reference:
+                result = await self._service_call(
                     server,
                     tool,
                     arguments,
                     caller,
                     validated_owner_ref,
                     registry_digest,
-                    **approval_kwargs(approval_ref),
-                ),
-                server,
-                tool,
-            )
+                    **approval_kwargs(reference),
+                )
+            return self._confirming_tools.refuse_cancelled(result, server, tool)
         if service_identity is True:
             raise PermissionError("delegated child cannot use service identity")
         commit_native_dispatch(server, tool, caller)
-        return self._confirming_tools.refuse_cancelled(
-            await self._delegated_call(
-                server, tool, arguments, caller, **approval_kwargs(approval_ref)
-            ),
-            server,
-            tool,
-        )
+        async with scope(arguments) as reference:
+            result = await self._delegated_call(
+                server, tool, arguments, caller, **approval_kwargs(reference)
+            )
+        return self._confirming_tools.refuse_cancelled(result, server, tool)
 
 
 def compose_fleet_gateway(

@@ -16,11 +16,18 @@ from typing import Any
 import msgpack
 import pytest
 
+from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
 from arbora.api.invoke.approval_rules import rule_node_id
+from arbora.api.invoke.bootstrap import deny_subject_access
+from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_rule_admin as admin
+from arbora.api.ops.engine_calls import PROCESS_READ_SCOPE, PROCESS_SCOPE
 from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import Executor, SubjectSource
+from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
+from arbora.knowledge import curator_scheduler
 from tests.api._lane_double import EngineDouble, context
 
 
@@ -313,3 +320,87 @@ def test_the_rule_operations_are_registered_human_undelegated() -> None:
         op = registry.get(op_id)
         assert op is not None
         assert op.principals.name == "HUMAN_UNDELEGATED"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.16")
+def test_a_deployment_covers_each_operation_that_writes_a_record() -> None:
+    """The service identity holds the scope that each of these operations runs with."""
+    writers = {
+        "approvals.receipt.issue",
+        "approvals.receipt.spend",
+        "approvals.rules.set",
+        "approvals.rules.remove",
+        "approvals.step.admit",
+        "approvals.step.report",
+        "order.proposal.confirm",
+    }
+    for op_id in writers:
+        op = get_registry().get(op_id)
+        assert op.executor_scopes == {PROCESS_SCOPE}, op_id
+    assert {PROCESS_SCOPE, PROCESS_READ_SCOPE} <= set(PROCESS_IDENTITY_ROLES)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.17")
+def test_the_role_list_covers_all_work_of_the_service_identity() -> None:
+    needed: set[str] = set(USAGE_SCOPES)
+    for op in get_registry():
+        if op.executor == Executor.SERVICE:
+            needed |= op.executor_scopes
+    assert needed <= set(PROCESS_IDENTITY_ROLES)
+    # The process can propose an order and never approve a live one.
+    assert "finance:approve-live-order" not in PROCESS_IDENTITY_ROLES
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.17")
+def test_the_role_list_does_not_let_the_process_curate() -> None:
+    curation = curator_scheduler._LOOPS_SCOPES | curator_scheduler._CURATE_SCOPES
+    assert curation == {"loops:control", "knowledge:curate"}
+    assert not curation & set(PROCESS_IDENTITY_ROLES)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.17")
+def test_the_role_list_never_lets_the_process_act_for_a_person() -> None:
+    from arbora.a2a.run_delegation import DELEGATE_SCOPE
+
+    assert DELEGATE_SCOPE not in PROCESS_IDENTITY_ROLES
+
+
+#: The operations that the service identity executes on the caller's own tenant. Their own
+#: check of the approval is not complete, so a served arbora refuses each one.
+ON_THE_OWN_TENANT = {
+    "approvals.receipt.issue",
+    "approvals.receipt.spend",
+    "approvals.rules.remove",
+    "approvals.rules.set",
+    "approvals.step.admit",
+    "approvals.step.report",
+    "decide.commit",
+    "harness.evolution.adopt",
+    "maintenance.paper_shortfall.run",
+    "order.proposal.confirm",
+}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.16")
+async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
+    """A new operation of this kind has to be put on the list here on purpose."""
+    found = {
+        op.id: op
+        for op in get_registry()
+        if op.executor is Executor.SERVICE
+        and op.subject is not None
+        and op.subject.source is SubjectSource.CALLER_TENANT
+    }
+    assert set(found) == ON_THE_OWN_TENANT
+
+    async def served_check(caller: Any, subject: str) -> bool:
+        return await deny_subject_access(None, caller, subject)
+
+    caller = SimpleNamespace(tenant="acme", principal="ann")
+    for op in found.values():
+        runtime = SimpleNamespace(
+            service_scopes=frozenset(op.executor_scopes),
+            check_subject_access=served_check,
+        )
+        answer = await prepare_executor(op, {}, caller, runtime)
+        assert answer is not None and answer.code == "SUBJECT_ACCESS_DENIED", op.id

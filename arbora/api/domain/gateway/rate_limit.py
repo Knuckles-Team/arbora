@@ -54,7 +54,7 @@ _PRUNE_THRESHOLD = 4096
 _PRUNE_IDLE_SECONDS = 600.0
 
 
-class _TokenBucket:
+class TokenBucket:
     """Classic token bucket: ``capacity`` tokens, refilled at ``rate``/sec."""
 
     __slots__ = ("capacity", "rate", "tokens", "updated")
@@ -96,7 +96,7 @@ class GatewayRateLimitMiddleware:
         # Default burst = 2× sustained rate; never below 1 token or the
         # very first request would be rejected.
         self.burst = raw_burst if raw_burst > 0 else max(self.rate * 2.0, 1.0)
-        self._buckets: dict[str, _TokenBucket] = {}
+        self._buckets: dict[str, TokenBucket] = {}
         self._lock = threading.Lock()
         # Per-process HMAC-style key keeps client/tenant identifiers out of
         # memory keys, metric labels, and responses without creating a durable
@@ -148,7 +148,7 @@ class GatewayRateLimitMiddleware:
                     self._buckets = {
                         k: b for k, b in self._buckets.items() if b.updated >= cutoff
                     }
-                bucket = self._buckets[key] = _TokenBucket(self.rate, self.burst, now)
+                bucket = self._buckets[key] = TokenBucket(self.rate, self.burst, now)
             return bucket.consume(now)
 
     # ------------------------------------------------------------------

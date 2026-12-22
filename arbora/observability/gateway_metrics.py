@@ -36,6 +36,7 @@ import contextlib
 import logging
 import threading
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from starlette.requests import Request
@@ -671,6 +672,14 @@ MCP_SERVERS_DISPATCHABLE = _gauge(
     "number; always <= arbora_mcp_servers_running.",
 )
 
+#: What the server registry could not read (ARBORA-FLEET-R101.18).
+FLEET_FAULT = _gauge(
+    "arbora_fleet_fault",
+    "1 while the server registry, the fleet file or the manifest cannot be read.",
+    ("source",),
+)
+FLEET_FAULT_SOURCES = ("server_registry", "fleet_file", "manifest")
+
 # Runtime usage granularity (CONCEPT:MERISTEM-OS.observability.persist-this-graph-run): per-tool / per-skill / per-db
 # call counters, siblings of MCP_CHILD_CALLS. Emitted alongside the usage-store
 # rows so the same data is visible in both Prometheus and /api/observability.
@@ -1104,6 +1113,12 @@ def publish_multiplexer_child_gauges(snapshot: dict[str, Any]) -> None:
         dispatchable_total += 1 if dispatchable else 0
     MCP_SERVERS_RUNNING.set(running_total)
     MCP_SERVERS_DISPATCHABLE.set(dispatchable_total)
+
+
+def publish_fleet_faults(faults: Mapping[str, str]) -> None:
+    """Publish each fault source as 1 or 0, so an alert can fire and clear."""
+    for source in FLEET_FAULT_SOURCES:
+        FLEET_FAULT.labels(source=source).set(1 if source in faults else 0)
 
 
 def _collection_registry() -> Any:

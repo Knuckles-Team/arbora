@@ -347,3 +347,33 @@ def test_only_the_known_modules_read_an_approval_item() -> None:
         "api/ops/approval_host.py",  # files and judges for every other caller
         "api/ops/approvals.py",  # the inbox
     }
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.16")
+async def test_a_used_approval_is_won_once_and_a_lost_answer_refuses() -> None:
+    """The mark is a compare-and-set from version 0; each attempt has a key of its own."""
+    host = _Host("ann")
+    sent: list[str] = []
+    answers = host.keys.send
+
+    async def listened(method: str, params: dict[str, Any], key: str = "") -> Any:
+        if method == "KvCas":
+            sent.append(key)
+        return await answers(method, params, key)
+
+    host.keys.send = listened  # type: ignore[method-assign]
+    wins = [await host.port._claim(TENANT, "action_approval:one") for _ in range(3)]
+    assert wins == [True, False, False]
+    assert len(set(sent)) == 3 and all("action_approval:one" in key for key in sent)
+
+    async def lost(method: str, params: dict[str, Any], key: str = "") -> Any:
+        await answers(method, params, key)
+        raise TimeoutError("the answer is lost")
+
+    action = _held(n=7)
+    queued = host.policy.decide(action)
+    await host.decide(str(queued.approval_id), "ann", "approved")
+    host.keys.send = lost  # type: ignore[method-assign]
+    assert host.policy.decide(action).decision != DECISION_ALLOW
+    host.keys.send = answers  # type: ignore[method-assign]
+    assert host.policy.decide(action).decision != DECISION_ALLOW

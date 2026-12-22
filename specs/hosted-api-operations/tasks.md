@@ -296,6 +296,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T234 ARBORA-OPS-R009.9 Hooks fail closed and record their decisions. Deliver as written in requirements.md.
 - [ ] T735 [US1] ARBORA-OPS-R009.10 Every write operation names its replay owner. Deliver as written in requirements.md.
 - [ ] T813 [US1] ARBORA-OPS-R009.11 An engine refusal keeps the engine's code on every dispatch path. Deliver as written in requirements.md.
+- [x] T840 [US1] ARBORA-OPS-R009.12 A caller learns that the effect took place when its record failed. Evidence: `tests/api/test_invoke_governance.py::test_a_failed_record_says_whether_the_effect_took_place`.
 - [ ] T235 ARBORA-OPS-R024.6 Derivation status read. Deliver as written in requirements.md.
 - [x] T478 ARBORA-OPS-R024.7 Preferences are one versioned engine record per principal.
 - [ ] T236 ARBORA-OPS-R897 Participant memory, scopes, profiles and document sets are served operations (rollup). Deliver as written in requirements.md.
@@ -405,6 +406,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T338 ARBORA-OPS-R867 Block an action until approval when medulla requires confirmation.
 - [ ] T826 ARBORA-OPS-R867.2 Every write can be previewed, confirmed and executed once, including the engine-replayed writes.
 - [ ] T827 [US1] ARBORA-OPS-R867.3 An automated caller holds a standing authorization for one operation, granted at provisioning. Bound to tests/api/test_standing_authorization.py. Size: S, 1 PR, 3 hours.
+- [ ] T9140 [US1] ARBORA-OPS-R867.4 A connector call is judged by the tool it calls: autonomy question, approval rule, plan and audit use its action class. Bound to tests/api/test_fleet_call_action_class.py. Size: M, 1 PR, 4 hours.
 - [ ] T825 ARBORA-OPS-R867.1 A refusal is never a bare UNAVAILABLE; it carries its typed reason and cause.
 - [ ] T339 ARBORA-OPS-R868 Carry the table-of-contents identity in space directory listings.
 - [ ] T340 ARBORA-OPS-R869 Gate generated-code materialization on a committed admission record.
@@ -644,6 +646,8 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9140 [US1] ARBORA-OPS-R918.15 One function decides whether an approval counts. Bound to tests/access/test_approval_decision.py. Size: M, 1 PR, 6 hours.
 - [ ] T9160 [US1] ARBORA-OPS-R918.18 An approver sees the arguments of a call, and a secret value is masked. Bound to tests/access/test_shown_arguments.py. Size: S, 1 PR, 4 hours.
 - [ ] T9161 [US1] ARBORA-OPS-R918.19 State that arbora acts on is written only by the operation that owns it. Bound to tests/api/test_owned_namespaces.py. Size: S, 1 PR, 2 hours.
+- [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
+- [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-OPS-R992.1 Bind the weakening theorem to the rule write path. Size: S, 1 PR, 3 hours.
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.

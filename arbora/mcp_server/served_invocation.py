@@ -770,6 +770,17 @@ def _with_approval_check(
     return services
 
 
+def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
+    """The broker the host serves its A2A door with, and the bindings without it.
+
+    The boot proves that object and not one of its own, and no operation sees it.
+    """
+    if bindings is None:
+        return None, None
+    rest = {k: v for k, v in bindings.items() if k != "identity_broker"}
+    return bindings.get("identity_broker"), rest
+
+
 def compose_served_invocation(
     *,
     keys: JwksCache,
@@ -879,12 +890,9 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
-    from arbora.identity.ports import (
-        check_identity_broker,
-        identity_broker,
-    )
+    from arbora.identity.ports import check_identity_broker
 
-    broker = identity_broker(config, keys, session)
+    broker, bindings = _take_identity_broker(bindings)
     if broker is not None or config.auth_jwt_issuer:
         # The broker is a distinct principal holding exactly identity:authenticate; with
         # an external identity provider it is required. A missing, process-equal or
@@ -960,6 +968,11 @@ def compose_served_invocation(
     async def service_client() -> Any:
         return await pool.connected_client(connect_context(session().tenant), graph)
 
+    from arbora.mcp_server.approval_proofs import with_approval_proofs
+
+    bindings, late_approvals = with_approval_proofs(
+        bindings, config, PoolLeases(service_client)
+    )
     service_claims = build_service_claims(
         lambda: session().actor,
         audience=str(minted.audience),
@@ -1084,7 +1097,12 @@ def compose_served_invocation(
         action_policies=action_policies,
         process_session=process_session,
     )
-    _bind_late_doors(services, step_invoke, (bindings or {}).get("finance_paper_door"))
+    _bind_late_doors(
+        services,
+        step_invoke,
+        (bindings or {}).get("finance_paper_door"),
+        late_approvals,
+    )
     from arbora.a2a.chain_composition import compose_approval_chain
     from arbora.a2a.engine_decide import build_ask_decide
     from arbora.api.invoke.eg_audit import EgAuditAdapter

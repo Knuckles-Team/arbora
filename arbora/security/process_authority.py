@@ -115,7 +115,8 @@ class ProcessAuthority:
 
         Unlike :meth:`session` this slot is bound on a network transport too. It
         is never a request identity: only the door's own scoped reads take it
-        (ARBORA-OPS-R021.4.5.1.2.1), and no request path falls back to it.
+        (ARBORA-OPS-R021.4.5.1.2.1), and the identity broker compares its credential
+        with it (ARBORA-IDENTITY-R026.9). No request path falls back to it.
         """
         with self._lock:
             return self._door_session
