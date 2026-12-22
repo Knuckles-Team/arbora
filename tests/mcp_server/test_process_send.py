@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from typing import Any
 
 import medulla.generated as generated
 import pytest
 
+from arbora.agent_host.changeset_seams import BLOB_CHUNK_BYTES, engine_blob_stager
+from arbora.api.domain.fleet.error_budget import Partition
 from arbora.epistemic import EpistemicClientPool
+from arbora.fleet.capacity_binding import EngineCapacityPort
+from arbora.gateway.credential_engine import EngineReceiptSink
 from arbora.mcp_server.process_send import process_sender
 from tests.test_epistemic_adapter import Client, context
 
@@ -63,3 +68,78 @@ async def test_only_the_listed_methods_go_out_as_the_process() -> None:
     send = process_sender(None, lambda _tenant: None, "graph")
     with pytest.raises(PermissionError, match="does not send DeleteNode"):
         await send("DeleteNode", {"node_id": "n"}, "tenant:a")
+
+
+CELL = {
+    "cell_id": "fleet:wiki",
+    "tenant_ref": "tenant:a",
+    "resource_class": "calls",
+    "capacity": 8,
+    "epoch": 3,
+}
+_ANSWERS = {
+    "BlobBegin": {"cursor": "blob-1"},
+    "BlobCommit": {"digest": "sha256:one"},
+    "CapacityStatus": {"cells": [CELL], "leases": []},
+    "UpdateCapacityCell": {"decision": "accepted"},
+}
+
+
+@pytest.fixture
+async def sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[tuple[Any, list[tuple[str, str]]]]:
+    """The real sender, and who asked which method over it."""
+    asked: list[tuple[str, str]] = []
+
+    async def connect(**kwargs: Any) -> Client:
+        return Client(kwargs["graph_name"], kwargs["verified_context"])
+
+    async def send_by_id(client: Client, method: str, _params: Any, _graph: str) -> Any:
+        asked.append((client.context["principal"], method))
+        return _ANSWERS.get(method)
+
+    monkeypatch.setattr(generated, "send_by_id", send_by_id)
+    pool = EpistemicClientPool(connect)
+    process = context("graph:read")
+    yield process_sender(pool, lambda _tenant: process, "graph"), asked
+    assert {who for who, _method in asked} == {process.to_claims()["principal"]}
+    await pool.close()
+
+
+# spec: ARBORA-OPS-R036.2
+@pytest.mark.spec("ARBORA-OPS-R036.2")
+async def test_the_receipt_of_a_credential_is_written(sent: Any) -> None:
+    send, asked = sent
+    await EngineReceiptSink(send).record({"tenant": "tenant:a", "allow": True})
+    assert [method for _who, method in asked] == ["CredentialReceipt"]
+
+
+# spec: ARBORA-OPS-R036.2
+@pytest.mark.spec("ARBORA-OPS-R036.2")
+async def test_the_capacity_controller_reads_and_sets_its_limits(sent: Any) -> None:
+    send, asked = sent
+    port = EngineCapacityPort(send, clock_ms=lambda: 1_000)
+    cell = await port.cell(Partition("tenant:a", "wiki", "read", "1"))
+    assert await port.update_cell(cell, 4) == "accepted"
+    await port.throttle_cell(cell, errors=5, requests=9, window_end_ms=1_000)
+    assert [method for _who, method in asked] == [
+        "CapacityStatus",
+        "UpdateCapacityCell",
+        "ThrottleCapacityCell",
+    ]
+
+
+# spec: ARBORA-OPS-R036.2
+@pytest.mark.spec("ARBORA-OPS-R036.2")
+async def test_a_run_stages_the_files_of_its_changeset(sent: Any) -> None:
+    send, asked = sent
+    stage = engine_blob_stager(send, lambda _run: "tenant:a")
+    staged = await stage("run-1", b"x" * (BLOB_CHUNK_BYTES + 1))
+    assert staged == {"digest": "sha256:one", "size": BLOB_CHUNK_BYTES + 1}
+    assert [method for _who, method in asked] == [
+        "BlobBegin",
+        "BlobChunkPut",
+        "BlobChunkPut",
+        "BlobCommit",
+    ]
