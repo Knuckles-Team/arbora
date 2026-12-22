@@ -14,8 +14,9 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+import logging
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import combinations
@@ -23,6 +24,8 @@ from typing import Any
 
 from arbora.core.a2a_errors import A2ADelegationUnavailable
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
+
+logger = logging.getLogger(__name__)
 
 #: The service-only host scope that lets a host act under an engine delegation
 #: (MEDULLA-IDENTITY-R744).
@@ -38,6 +41,7 @@ __all__ = [
     "RunDelegationRefused",
     "delegation_refused",
     "engine_delegation_reader",
+    "engine_process_reader",
     "engine_run_delegations",
     "engine_broker_sender",
     "engine_identity_sender",
@@ -66,6 +70,8 @@ _OWNER_NAMESPACE = "a2a-owner"
 
 #: The engine refuses a delegation of a scope that the user's own roles do not grant.
 EXCEEDS_GRANTS = "IDENTITY_DELEGATION_EXCEEDS_GRANTS"
+#: The engine already holds a delegation of this id: an earlier try of the same admission.
+COLLISION = "IDENTITY_COLLISION"
 #: The engine refusals that mean the verified caller may not record a delegation.
 _RECORD_REFUSALS = frozenset(
     {
@@ -77,8 +83,17 @@ _RECORD_REFUSALS = frozenset(
         "IDENTITY_DELEGATION_NOT_SELF",
         "IDENTITY_DELEGATION_TENANT_MISMATCH",
         "IDENTITY_DELEGATION_TOO_LONG",
+        # The store, or the caller's share of it, holds no further record.
+        "IDENTITY_DELEGATION_SHARE_EXCEEDED",
+        "IDENTITY_FULL",
+        COLLISION,
     }
 )
+
+
+def _text(value: Any) -> str:
+    """The wire text of an engine enum value, or of the text itself."""
+    return str(getattr(value, "value", value))
 
 
 def _refusal_reason(error: BaseException) -> str | None:
@@ -197,6 +212,19 @@ def needed_scopes(session: Any) -> tuple[str, ...]:
     return tuple(sorted(RUN_REQUIRED_SCOPES))
 
 
+def granted_scopes(session: Any) -> frozenset[str]:
+    """What the token grants: its scopes, and the run's scopes that a wider one covers."""
+    from arbora.core.agent_names import RUN_REQUIRED_SCOPES
+    from arbora.security.session import ScopeError
+
+    covered = set(session.scopes)
+    for scope in RUN_REQUIRED_SCOPES:
+        with suppress(ScopeError):
+            session.require_scope(scope)
+            covered.add(scope)
+    return frozenset(covered)
+
+
 def offered_tool_scopes(session: Any, agent_name: str) -> tuple[str, ...]:
     """The scopes of the agent's tools that the token carries; the run works without them."""
     from arbora.core.agent_names import TOOL_REQUIRED_SCOPES, preloaded_agent_tools
@@ -241,8 +269,10 @@ class EngineRunDelegations:
         *,
         clock: Callable[[], float],
         lease_s: float,
+        read: DelegationStateReader | None = None,
     ) -> None:
         self._send = send
+        self._read = read
         self._clock = clock
         self._horizon_ms = int(lease_s * RECLAIM_ATTEMPTS * 1000)
 
@@ -259,6 +289,7 @@ class EngineRunDelegations:
         run_id: str,
         operations: Sequence[str],
         optional: Sequence[str] = (),
+        within: Collection[str] = (),
         acting_as: Mapping[str, Any] | None = None,
     ) -> str:
         """Record the run's delegation and answer its id; refuse on the pinned release.
@@ -268,20 +299,63 @@ class EngineRunDelegations:
         nothing it refuses, so the widest set is asked first. When the needed scopes
         alone exceed the roles, the refusal names them.
 
+        An earlier try of the same admission may have recorded the delegation and then
+        stopped. That record is used when it is this run's own, still active, and holds
+        no scope outside ``within``, the scopes the present token grants.
+
         ``acting_as`` is the verified context of the delegating engine user: the engine
         accepts the record only from that user (it delegates the scopes it holds).
         """
         if not operations:
             raise ValueError("an agent-run delegation names at least one operation")
         delegation_id = run_delegation_id(task_id)
+        run = (delegation_id, tenant, principal, run_id)
         token = ACTING_USER.set(acting_as)
         try:
-            await self._record_widest(
-                (delegation_id, tenant, principal, run_id), operations, optional
-            )
+            await self._record_or_reuse(run, operations, optional, frozenset(within))
         finally:
             ACTING_USER.reset(token)
         return delegation_id
+
+    async def _record_or_reuse(
+        self,
+        run: tuple[str, ...],
+        operations: Sequence[str],
+        optional: Sequence[str],
+        within: frozenset[str],
+    ) -> None:
+        """Record the run's delegation, or accept the one an earlier try recorded."""
+        try:
+            await self._record_widest(run, operations, optional)
+        except A2ADelegationUnavailable as refusal:
+            if refusal.reason != COLLISION or not await self._is_recorded(run, within):
+                raise
+
+    async def _is_recorded(self, run: tuple[str, ...], held: frozenset[str]) -> bool:
+        """Whether the engine's record is this run's own and usable by this token."""
+        if self._read is None:
+            return False
+        delegation_id, tenant, principal, run_id = run
+        try:
+            state = await self._read(delegation_id)
+        except Exception:  # a record that can not be read proves nothing
+            logger.warning("an earlier delegation could not be read", exc_info=True)
+            return False
+        record = (state or {}).get("record") or {}
+        facts = (
+            record.get("tenant"),
+            record.get("principal"),
+            record.get("run_id"),
+            _text(record.get("kind")),
+            _text((state or {}).get("standing")),
+        )
+        operations = set(record.get("operations") or ())
+        return (
+            facts == (tenant, principal, run_id, AGENT_RUN_KIND, "active")
+            and record.get("revoked_at") is None
+            and bool(operations)
+            and operations <= held
+        )
 
     async def _record_widest(
         self, run: tuple[str, ...], operations: Sequence[str], optional: Sequence[str]
@@ -419,11 +493,27 @@ def engine_run_delegations(
     *,
     clock: Callable[[], float],
     lease_s: float,
+    read: DelegationStateReader | None = None,
 ) -> EngineRunDelegations:
     """The delegation recorder over the engine's agent-run delegation kind."""
     return EngineRunDelegations(
-        engine_identity_sender(engine_provider), clock=clock, lease_s=lease_s
+        engine_identity_sender(engine_provider), clock=clock, lease_s=lease_s, read=read
     )
+
+
+def engine_process_reader(
+    engine_provider: Callable[[], Any], broker: Any
+) -> DelegationStateReader | None:
+    """Read one delegation as the host's process: a caller's token has no right to it."""
+    if broker is None:
+        return None
+
+    async def read(delegation_id: str) -> Mapping[str, Any] | None:
+        client, graph = _client_and_graph(engine_provider)
+        with _client_as(client, broker.process_claims()) as process:
+            return await _delegation_state(process, graph, delegation_id)
+
+    return read
 
 
 def engine_delegation_reader(
@@ -432,25 +522,32 @@ def engine_delegation_reader(
     """Read one delegation (``GetDelegationRecord``) as the verified session of the host."""
 
     async def read(delegation_id: str) -> Mapping[str, Any] | None:
-        from medulla.generated.security import (
-            decode_get_delegation_record,
-            send_get_delegation_record,
+        return await _delegation_state(
+            *_client_and_graph(engine_provider), delegation_id
         )
 
-        client, graph = _client_and_graph(engine_provider)
-        try:
-            answer = await send_get_delegation_record(
-                client, {"work_item_id": delegation_id}, graph
-            )
-        except Exception as exc:  # DELEGATION_UNKNOWN is an absent record
-            if getattr(exc, "code", None) == "DELEGATION_UNKNOWN":
-                return None
-            raise
-        state = decode_get_delegation_record(answer)
-        dump = getattr(state, "model_dump", None)
-        return dump(mode="json") if callable(dump) else state
-
     return read
+
+
+async def _delegation_state(
+    client: Any, graph: str, delegation_id: str
+) -> Mapping[str, Any] | None:
+    from medulla.generated.security import (
+        decode_get_delegation_record,
+        send_get_delegation_record,
+    )
+
+    try:
+        answer = await send_get_delegation_record(
+            client, {"work_item_id": delegation_id}, graph
+        )
+    except Exception as exc:  # DELEGATION_UNKNOWN is an absent record
+        if getattr(exc, "code", None) == "DELEGATION_UNKNOWN":
+            return None
+        raise
+    state = decode_get_delegation_record(answer)
+    dump = getattr(state, "model_dump", None)
+    return dump(mode="json") if callable(dump) else state
 
 
 def acting_session(session: Any, delegation: ResolvedRunDelegation) -> Any:

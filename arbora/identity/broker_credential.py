@@ -48,6 +48,10 @@ class IdentityBroker:
             raise IdentityUnavailable(PROCESS_IDENTITY_UNAVAILABLE)
         return process
 
+    def process_claims(self) -> dict[str, Any]:
+        """The verified claims of the host's own process, for a read as the process."""
+        return dict(self._process().engine_verified_context)
+
     async def __call__(self) -> dict[str, Any]:
         process = self._process()
         broker = ConfiguredBrowserBroker(

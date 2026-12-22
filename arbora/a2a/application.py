@@ -6,7 +6,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import contextmanager
-from functools import partial
+from functools import lru_cache, partial
 from secrets import token_hex
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -434,6 +434,38 @@ _ERROR_CODES: Mapping[type[Exception], tuple[int, int]] = MappingProxyType(
 )
 
 
+#: How many refused fields one log line names.
+_MAX_LOGGED_FIELDS = 16
+
+
+@lru_cache(maxsize=1)
+def _declared_fields() -> frozenset[str]:
+    """Every field name and alias that the A2A wire models declare."""
+    from arbora.api.domain.a2a import models
+
+    known: set[str] = set()
+    for item in (*vars(models).values(), *globals().values()):
+        if isinstance(item, type) and issubclass(item, BaseModel):
+            for name, field in item.model_fields.items():
+                known |= {name, str(field.alias or name)}
+    return frozenset(known)
+
+
+def _refused_fields(error: Exception) -> list[str]:
+    """The fields a validation error is about; a name that the caller chose reads ``?``."""
+    if not isinstance(error, ValidationError):
+        return []
+    known = _declared_fields()
+    found = error.errors(include_input=False, include_url=False, include_context=False)
+    return [
+        ".".join(
+            str(part) if isinstance(part, int) or part in known else "?"
+            for part in item["loc"]
+        )
+        for item in found[:_MAX_LOGGED_FIELDS]
+    ]
+
+
 def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     """Translate known service failures without echoing caller input."""
     from arbora.api.invoke.pipeline import OperationRefused
@@ -509,10 +541,12 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
             else None
         )
         return _error(request_id, code, str(error), status, data)
-    # Pydantic errors may echo caller text in ``input_value``. Keep the wire
-    # error stable and privacy-safe; the cause is in the local log.
+    # The text of an error may echo the caller's message, in its own message and in the
+    # ``input_value`` of a validation error. Neither the answer nor the log carries it.
     logging.getLogger(__name__).warning(
-        "A2A request refused as invalid params", exc_info=error
+        "A2A request refused as invalid params: %s fields=%s",
+        type(error).__name__,
+        ",".join(_refused_fields(error)),
     )
     return _error(request_id, -32602, "Invalid params")
 

@@ -491,3 +491,162 @@ async def test_the_record_is_sent_as_the_engine_user_and_never_as_the_host(
     )
     assert seen[:3] == [("bound", "usr:u"), ("sent", None), ("released", "usr:u")]
     assert seen[3:] == [("sent", None)]
+
+
+class _Engine:
+    """The engine's delegation rules that a second try of one admission meets."""
+
+    def __init__(self, record: dict[str, Any], standing: str = "active") -> None:
+        self.state = {"record": record, "standing": standing}
+        self.reads: list[str] = []
+
+    async def send(self, _op: object) -> object:
+        raise _Refusal("IDENTITY_COLLISION")
+
+    async def read(self, delegation_id: str) -> dict[str, Any]:
+        self.reads.append(delegation_id)
+        return self.state
+
+
+RECORDED = {
+    "tenant": "tenant:one",
+    "principal": "person:one",
+    "run_id": TASK,
+    "kind": "agent_run",
+    "operations": ["kg:read", "kg:write"],
+    "revoked_at": None,
+}
+
+
+def _second_try(engine: _Engine, token: set[str]) -> dict[str, object]:
+    authority = WorkItemA2AAuthority(
+        lambda: None,
+        origins=RunOriginRegistry(),
+        delegations=EngineRunDelegations(
+            engine.send,
+            clock=lambda: 1_000.0,
+            lease_s=_RUN_LEASE_SECONDS,
+            read=engine.read,
+        ),
+        principals=LinkedPrincipals(),
+        config=RuntimeConfig(),
+    )
+    who = session(frozenset(token))
+    with use_session(who):
+        return asyncio.run(
+            authority._with_delegation(
+                {}, FakeEngine(), session=who, task_id=TASK, agent_name="arbora"
+            )
+        )
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+@pytest.mark.parametrize("token", [NEEDED, {"kg:admin"}])
+def test_a_second_try_runs_under_the_delegation_of_the_first(token: set[str]) -> None:
+    engine = _Engine(RECORDED)
+    assert _second_try(engine, token)["delegation_id"] == run_delegation_id(TASK)
+    assert engine.reads == [run_delegation_id(TASK)]
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+@pytest.mark.parametrize(
+    ("change", "standing"),
+    [
+        ({"principal": "person:two"}, "active"),
+        ({"tenant": "tenant:two"}, "active"),
+        ({"run_id": "a2a-" + "d" * 64}, "active"),
+        ({"kind": "tool_task"}, "active"),
+        ({"revoked_at": 1}, "revoked"),
+        ({}, "expired"),
+        # The first token held more than the present one.
+        ({"operations": ["kg:read", "kg:write", "mcp:delegate"]}, "active"),
+        ({"operations": []}, "active"),
+    ],
+)
+def test_a_delegation_that_does_not_fit_the_second_try_is_refused(
+    change: dict[str, Any], standing: str
+) -> None:
+    from arbora.core.a2a_errors import A2ADelegationUnavailable
+
+    with pytest.raises(A2ADelegationUnavailable) as refused:
+        _second_try(_Engine({**RECORDED, **change}, standing), NEEDED)
+    assert refused.value.reason == "IDENTITY_COLLISION"
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+def test_a_delegation_that_can_not_be_read_is_refused() -> None:
+    from arbora.core.a2a_errors import A2ADelegationUnavailable
+
+    engine = _Engine(RECORDED)
+
+    async def unreadable(_delegation_id: str) -> dict[str, Any]:
+        raise _Refusal("ACCESS_DENIED")
+
+    engine.read = unreadable  # type: ignore[method-assign]
+    with pytest.raises(A2ADelegationUnavailable):
+        _second_try(engine, NEEDED)
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+def test_a_native_item_is_found_by_its_run_and_not_recorded_again() -> None:
+    """The engine names a native item itself, so arbora can not guess its id."""
+    asked: list[dict[str, Any]] = []
+
+    class _Items:
+        def list(self, **request: Any) -> dict[str, Any]:
+            asked.append(request)
+            return {"items": [{"work_item_id": "work-item:" + "e" * 64}]}
+
+    async def never(_op: object) -> object:
+        raise AssertionError("a found item records nothing")
+
+    authority = WorkItemA2AAuthority(
+        lambda: None,
+        origins=RunOriginRegistry(),
+        delegations=EngineRunDelegations(
+            never, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+        ),
+        principals=LinkedPrincipals(),
+        task_plan_config=object(),
+        config=RuntimeConfig(),
+    )
+    who = session(frozenset(NEEDED))
+    with use_session(who):
+        asyncio.run(
+            authority._with_delegation(
+                {},
+                SimpleNamespace(work_items=_Items()),
+                session=who,
+                task_id=TASK,
+                agent_name="arbora",
+            )
+        )
+    assert asked[0]["metadata_match"]["a2a_run_id"] == TASK
+    assert asked[0]["tenant"] == "tenant:one"
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+def test_the_tools_add_at_most_three_scopes() -> None:
+    """Admission asks the engine for each subset, so one more scope doubles the calls."""
+    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES
+
+    assert len(frozenset().union(*TOOL_REQUIRED_SCOPES.values())) <= 3
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2")
+def test_the_log_of_a_refused_message_never_carries_its_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from pydantic import ValidationError
+
+    from arbora.a2a.application import _application_error
+    from arbora.api.domain.a2a.models import A2AMessage
+
+    private = "a-private-word"
+    message = {"role": private, "parts": private, private: private}
+    with pytest.raises(ValidationError) as invalid:
+        A2AMessage.model_validate(message)
+    for error in (invalid.value, ValueError(private), TypeError(private)):
+        assert _application_error("1", error).status_code == 400
+    assert "ValidationError" in caplog.text and "role" in caplog.text
+    assert private not in caplog.text
