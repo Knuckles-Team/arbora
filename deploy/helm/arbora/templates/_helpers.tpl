@@ -83,15 +83,19 @@ embedded
 {{- end -}}
 {{- end }}
 
+{{/* The tries of a 5-second startup probe that cover the start limit of the engine. */}}
+{{- define "arbora.engineStartTries" -}}
+{{- div (add .Values.engine.startLimitSeconds 4) 5 -}}
+{{- end }}
+
 {{/* Pod-spec header shared by the engine StatefulSet and the arbora
-     Deployment: service account, service-link opt-out, grace period,
+     Deployment: service account, service-link opt-out,
      security context and optional image pull secrets. Call with
      `| nindent 6` directly under each template's `spec:`. */}}
 {{- define "arbora.podSpecHeader" -}}
 serviceAccountName: {{ include "arbora.serviceAccountName" . }}
 automountServiceAccountToken: false
 enableServiceLinks: {{ .Values.enableServiceLinks }}
-terminationGracePeriodSeconds: 90
 securityContext:
   {{- toYaml .Values.podSecurityContext | nindent 2 }}
 {{- with .Values.imagePullSecrets }}

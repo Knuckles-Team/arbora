@@ -295,10 +295,10 @@ class LocalEngineConfig:
 _RANGES: Mapping[str, tuple[float, float]] = MappingProxyType(
     {
         "ENGINE_LOCAL_PORT": (1024, 65535),
-        "ENGINE_START_TIMEOUT_S": (5, 600),
+        "ENGINE_START_TIMEOUT_S": (5, 7200),
         "ENGINE_PROBE_TIMEOUT_S": (0.1, 30),
         "ENGINE_IDLE_SHUTDOWN_S": (30, 86400),
-        "ENGINE_STOP_GRACE_S": (1, 120),
+        "ENGINE_STOP_GRACE_S": (1, 1800),
     }
 )
 
@@ -490,14 +490,33 @@ def _wait_until_running(
     )
 
 
-def _abandon(endpoint: EngineEndpoint, process: subprocess.Popen[bytes]) -> None:
+def _end_child(process: subprocess.Popen[bytes], grace_s: float, marker: Path) -> None:
+    """Stop the process within ``grace_s``, then remove its marker.
+
+    An engine that needs longer keeps its marker and closes its store by itself.
+    """
+    try:
+        process.terminate()
+        process.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        logger.error("the engine (pid %s) is still stopping", process.pid)
+        return
+    except OSError:
+        pass
+    with contextlib.suppress(OSError):
+        marker.unlink()
+
+
+def _abandon(
+    endpoint: EngineEndpoint,
+    config: LocalEngineConfig,
+    process: subprocess.Popen[bytes],
+) -> None:
+    """End an engine that did not start; the refusal that names why stays the error."""
     from arbora.deployment import engine_lock
 
-    with contextlib.suppress(OSError):
-        process.terminate()
-        process.wait(timeout=10)
-    with contextlib.suppress(OSError):
-        engine_lock.engine_marker_path(endpoint.address).unlink()
+    marker = engine_lock.engine_marker_path(endpoint.address)
+    _end_child(process, config.stop_grace_s, marker)
 
 
 def ensure_local_engine(
@@ -541,7 +560,7 @@ def ensure_local_engine(
                         try:
                             _wait_until_running(endpoint, config, attachment.process)
                         except BaseException:
-                            _abandon(endpoint, attachment.process)
+                            _abandon(endpoint, config, attachment.process)
                             raise
         except BaseException:
             _release_client_lock(fd)

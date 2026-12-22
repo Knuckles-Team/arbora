@@ -147,6 +147,14 @@ engine:
     pullPolicy: IfNotPresent
   replicas: 1
   port: 9100
+  # How long the engine may take to start, in seconds. After an unclean stop it reads
+  # and checks the whole store before it answers, and a large store needs more than
+  # half an hour for this. A shorter limit ends the engine in the middle of the read,
+  # and the next start begins again from zero.
+  startLimitSeconds: 5400
+  # How long the engine may take to stop, in seconds. It writes its open state and
+  # closes the store. A kill before the end makes the next start an unclean one.
+  stopLimitSeconds: 900
   # Expose the engine's TCP listener (required for out-of-process-shared, and for
   # fleet connectors that must reach the same engine). Non-loopback TCP requires TLS.
   tcp:

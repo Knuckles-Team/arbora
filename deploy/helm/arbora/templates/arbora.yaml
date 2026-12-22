@@ -27,6 +27,8 @@ spec:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       {{- include "arbora.podSpecHeader" . | nindent 6 }}
+      # Arbora drains first (90 seconds at most), then the engine closes its store.
+      terminationGracePeriodSeconds: {{ if $unified }}{{ add 90 .Values.engine.stopLimitSeconds }}{{ else }}90{{ end }}
       {{- if $sidecar }}
       initContainers:
         # Native sidecar: starts before arbora, stops after it, restarts on its own.
@@ -44,8 +46,9 @@ spec:
           startupProbe:
             exec:
               command: ["/bin/sh", "-c", "test -S /run/medulla/medulla.sock"]
-            # A large store recovers for minutes on a cold start.
-            failureThreshold: 360
+            # Arbora starts only after this probe passed, so its own probes do not
+            # run while the engine reads a large store.
+            failureThreshold: {{ include "arbora.engineStartTries" . }}
             periodSeconds: 5
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
@@ -85,7 +88,8 @@ spec:
               path: /health
               port: http
               httpHeaders: [{name: Host, value: {{ .Values.arbora.probeHostHeader | quote }}}]
-            failureThreshold: 360
+            # A child engine starts before arbora answers, so arbora gets its time.
+            failureThreshold: {{ if and $unified (not $sidecar) }}{{ include "arbora.engineStartTries" . }}{{ else }}360{{ end }}
             periodSeconds: 5
           readinessProbe:
             httpGet:
