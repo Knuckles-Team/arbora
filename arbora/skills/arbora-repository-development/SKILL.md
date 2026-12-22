@@ -160,7 +160,7 @@ uvx pre-commit run --all-files
 uvx pre-commit run --hook-stage pre-push --all-files
 uvx pre-commit run mypy-env --hook-stage manual --all-files
 uvx pre-commit run pytest --hook-stage manual --all-files
-uv run --no-project --with "mkdocs>=1.6,<2" mkdocs build --strict
+uv run --no-project --with "mkdocs-material>=9.8,<10" mkdocs build --strict
 uv build --wheel --out-dir dist
 ```
 
@@ -262,7 +262,7 @@ branches, and repository-transition notes do not belong on the public surface.
 Build the site with:
 
 ```bash
-uv run --no-project --with "mkdocs>=1.6,<2" mkdocs build --strict
+uv run --no-project --with "mkdocs-material>=9.8,<10" mkdocs build --strict
 ```
 
 Update `mkdocs.yml` when adding or removing a page. README links must resolve
