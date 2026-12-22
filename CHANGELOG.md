@@ -20,6 +20,7 @@
 - **A chat channel starts no agent in this version.** A turn needs the sender's own verified session, which comes in a later version. A listed sender gets a sentence that says so, and `/help` and `/status` still answer. `/tools` is no longer a built-in command. Use the web interface, a terminal client or A2A.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 - Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
+- `access.share.grant` with named grantees shares the node with them only, and the result says who reads it. Sent again without names it withdraws the last one; revoke the share first to open the node to the whole tenant. This needs the engine 3.3.6 (ARBORA-IDENTITY-R651).
 - A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
 
 ### Fixed

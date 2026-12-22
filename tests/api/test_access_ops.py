@@ -187,6 +187,25 @@ class _Engine:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R651")
+async def test_a_share_says_who_reads_the_node(monkeypatch) -> None:
+    from arbora.api.ops import access
+
+    said = "share_granted: only the owner and the named readers read the node"
+
+    async def answer(*_args, **_kwargs) -> str:
+        return said
+
+    patch_engine_send(monkeypatch, answer)
+    grant = {"node_id": "n1", "scope": "tenant", "grantees": ["person:bob"]}
+    told = await access.grant_share(_context(), grant, None)
+    assert told == {"value": {"result": said}}
+    op = next(op for op in access.operations() if op.id == "access.share.grant")
+    assert "named readers only" in op.summary
+    field = access.ShareParams.model_fields["grantees"]
+    assert "only readers beside the owner" in (field.description or "")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R651")
 async def test_share_grant_and_revoke_reach_engine(monkeypatch) -> None:
     from arbora.api.ops import access
 
