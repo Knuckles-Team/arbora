@@ -29,7 +29,7 @@ CANCEL_TOOL = "emerald_orders_cancel"
 from arbora.api.ops import finance
 from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry import Confirm, Effect
+from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.gateway_ops import annotation_effect
@@ -142,12 +142,14 @@ def _venue(
     capabilities: Any = None,
     effects: Any = None,
     admitted: bool = True,
+    connector: str = "",
 ) -> Declarations:
     """An admitted connector's captured declaration, as onboarding stores it."""
     held = Declarations()
     held.remember(
         server,
         {
+            "connector": connector,
             "capabilities": (
                 [
                     {
@@ -159,7 +161,7 @@ def _venue(
                 ]
                 if capabilities is None
                 else capabilities
-            )
+            ),
         },
     )
     held.remember_tool_effects(server, effects or {ORDERS_TOOL: "irreversible"})
@@ -241,7 +243,7 @@ def test_the_stop_for_orders_passes_while_orders_are_refused() -> None:
     call("halt")
 
 
-#: What emerald-exchange 2.3.15 serves besides its reads: the tool, its ``destructiveHint``
+#: What the emerald-exchange releases without a declaration serve besides its reads: the tool, its ``destructiveHint``
 #: and whether it moves money. Its ``connector://resources`` names no capability.
 RELEASED = {
     "emerald_debate_record_round": (False, False),
@@ -249,6 +251,13 @@ RELEASED = {
     "emerald_debate_start": (False, False),
     "emerald_debate_submit_argument": (False, False),
     "emerald_exchange_exchanges": (False, False),
+    # 2.2.0 and 2.3.1 serve the methods of the exchange, 1.0.1 without "exchange".
+    "emerald_exchange_cancel_order": (False, False),
+    "emerald_exchange_merge_positions": (False, True),
+    "emerald_exchange_submit_order": (False, True),
+    "emerald_cancel_order": (None, False),
+    "emerald_merge_positions": (None, True),
+    "emerald_submit_order": (None, True),
     "emerald_ingest_snapshot": (None, False),
     "emerald_journal_record_geopolitical_risk": (False, False),
     "emerald_journal_record_sentiment": (False, False),
@@ -281,14 +290,21 @@ RELEASED = {
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
-@pytest.mark.parametrize("admitted", [True, False])
+@pytest.mark.parametrize(
+    ("server", "connector", "admitted"),
+    [
+        (VENUE_SERVER, "emerald-exchange-mcp", True),
+        ("my-venue", "another-connector", False),
+        (VENUE_SERVER, "", False),
+    ],
+)
 @pytest.mark.parametrize("tool", sorted(RELEASED))
 async def test_a_release_without_declarations_moves_no_money(
-    tool: str, admitted: bool
+    tool: str, server: str, connector: str, admitted: bool
 ) -> None:
     """The whole ``fleet.call`` handler, with what the published release declares."""
     hint, money = RELEASED[tool]
-    held = _venue(capabilities=[], effects={"other": "read_only"}, admitted=admitted)
+    held = _venue(server, [], {"other": "read_only"}, admitted, connector)
     sent: list[str] = []
 
     async def call(_caller: Any, _server: str, name: str, *_: Any, **__: Any) -> Any:
@@ -301,7 +317,7 @@ async def test_a_release_without_declarations_moves_no_money(
             "tool_declarations": held,
         }
     )
-    params = {"server": VENUE_SERVER, "tool": tool, "arguments": {}}
+    params = {"server": server, "tool": tool, "arguments": {}}
     if money:
         with pytest.raises(OperationRefused) as refused:
             await fleet_ops.handle_fleet_call(context, params, None)  # type: ignore[arg-type]
@@ -309,8 +325,40 @@ async def test_a_release_without_declarations_moves_no_money(
     else:
         fleet_ops._guard_money_call(context, params)
     effect = annotation_effect({} if hint is None else {"destructiveHint": hint})[0]
-    asks = AskedCalls(lambda _: "", held).built_in(VENUE_SERVER, tool, effect)
+    asks = AskedCalls(lambda _: "", held).built_in(server, tool, effect)
     assert asks is (hint is not False and not money)
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+@pytest.mark.parametrize(
+    ("server", "tool"),
+    [
+        # Published as a read, as a plain write and as destructive.
+        (
+            "craft-suite-api",
+            "craft_suite_stripe_create_checkout_session_json_handler",
+        ),
+        (
+            "craft-suite-api",
+            "craft_suite_moderator_add_banked_balance_to_wallet_handler",
+        ),
+        ("erpnext-agent", "erpnext_submit_salary_slips"),
+        ("erpnext-agent", "erpnext_create_payroll_entry"),
+    ],
+)
+@pytest.mark.parametrize("effect", [Effect.READ, Effect.WRITE, Effect.DESTRUCTIVE])
+def test_a_released_money_tool_asks_one_person_each_time(
+    server: str, tool: str, effect: Effect
+) -> None:
+    held = _venue(server, capabilities=[], connector=server)
+    calls = AskedCalls(lambda _: "", held)
+    declared = (effect, Confirm.NONE, PrincipalRule.ANY)
+    if effect is Effect.DESTRUCTIVE:
+        declared = (effect, Confirm.PLAN, PrincipalRule.ANY)
+    judged = calls.judged(server, tool, declared)
+    assert judged == (Effect.DESTRUCTIVE, Confirm.PLAN, PrincipalRule.ANY)
+    assert calls.built_in(server, tool, judged[0], {})
+    guard_child_call(held, server, tool, {})
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
@@ -322,6 +370,31 @@ def test_a_released_tool_with_actions_is_money_unless_the_action_places_nothing(
     for arguments in ({"action": "submit"}, {"action": ["halt"]}, {}, None):
         with pytest.raises(OrderOutletClosed):
             guard_child_call(held, VENUE_SERVER, "emerald_orders", arguments)
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+@pytest.mark.parametrize("action", ["status", "cancel", "halt"])
+def test_a_stop_of_a_released_order_tool_waits_for_nobody(action: str) -> None:
+    calls = AskedCalls(lambda _: "", _venue(capabilities=[]))
+    declared = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
+    given = {"action": action}
+    assert calls.judged("venue", "emerald_orders", declared, given) == declared
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "Emerald-Orders-Submit",
+        "emerald-exchange-mcp__emerald_orders_submit",
+        "venue.emerald_submit_order",
+    ],
+)
+def test_a_released_payment_tool_is_known_however_its_name_is_written(
+    tool: str,
+) -> None:
+    with pytest.raises(OrderOutletClosed):
+        guard_child_call(_venue(capabilities=[]), "another-server", tool, {})
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")

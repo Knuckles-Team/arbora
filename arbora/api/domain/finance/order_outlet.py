@@ -14,9 +14,9 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from types import MappingProxyType
 from typing import Any
 
+from arbora.api.domain.finance.released_money_tools import refused_as_money
 from arbora.api.domain.finance.venue_capabilities import ORDERS_SUBMIT
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.capability_definitions import MONEY_CAPABILITIES, may_move_money
@@ -27,35 +27,6 @@ __all__ = [
     "moves_money",
     "paper_order_scope",
 ]
-
-_ALWAYS: frozenset[str] = frozenset()
-#: The tools that move money in connector releases from before the capability declaration,
-#: and the ``action`` values that move none. Those releases declare no capability, and some
-#: call an order a plain write. A stop and a cancel are not here: they place nothing.
-_RELEASED_MONEY_TOOLS: Mapping[str, frozenset[str]] = MappingProxyType(
-    {
-        "emerald_orders": frozenset({"status", "cancel", "halt"}),
-        "emerald_orders_submit": _ALWAYS,
-        "emerald_orders_resume": _ALWAYS,
-        "emerald_payments_send": _ALWAYS,
-        "emerald_strategy": frozenset({"backtest", "list", "export"}),
-        "emerald_strategy_promote": _ALWAYS,
-        "emerald_x402": frozenset({"preview", "skill_freshness"}),
-        "emerald_x402_pay": _ALWAYS,
-        "emerald_xrpl_amm_swap": _ALWAYS,
-        "emerald_xrpl_escrow_create": _ALWAYS,
-        "emerald_xrpl_escrow_refuse": _ALWAYS,
-        "emerald_xrpl_escrow_release": _ALWAYS,
-        "emerald_xrpl_offer_create": _ALWAYS,
-        "emerald_xrpl_send_rlusd": _ALWAYS,
-        "emerald_xrpl_send_xrp": _ALWAYS,
-        "emerald_xrpl_sign": _ALWAYS,
-        "emerald_xrpl_trust_raise": _ALWAYS,
-        "emerald_xrpl_trust_remove": _ALWAYS,
-        "emerald_xrpl_trust_set": _ALWAYS,
-        "wallet_operation_apply": _ALWAYS,
-    }
-)
 
 
 class OrderOutletClosed(OperationRefused):
@@ -91,12 +62,6 @@ def _declared_capabilities(declarations: Any, server: str) -> dict[str, set[str]
     return found
 
 
-def _released_money_call(tool: str, arguments: Any) -> bool:
-    """Whether an undeclared ``tool`` is one of a release that moves money by it."""
-    action = arguments.get("action") if isinstance(arguments, Mapping) else None
-    return str(action) not in _RELEASED_MONEY_TOOLS[tool]
-
-
 def moves_money(
     declarations: Any, server: str, tool: str, arguments: Any = None
 ) -> bool:
@@ -107,13 +72,13 @@ def moves_money(
     connector leaves unclassified counts as money when the same connector declares any
     money capability and the tool is not declared read-only: a connector that moves
     money cannot hide a write by leaving it out. The tools of releases that
-    declare no capability at all are known by their names, on any server.
+    declare no capability at all are in a table by name, for every server.
     """
     capabilities = _declared_capabilities(declarations, server)
     if tool in capabilities:
         return may_move_money(*capabilities[tool])
-    if tool in _RELEASED_MONEY_TOOLS:
-        return _released_money_call(tool, arguments)
+    if refused_as_money(tool, arguments):
+        return True
     return _hides_a_write(declarations, server, tool, capabilities)
 
 
