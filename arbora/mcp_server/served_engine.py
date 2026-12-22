@@ -745,6 +745,12 @@ class EngineHandles:
                 )
             return self._engine
 
+    async def connected(self, session: Any) -> Any:
+        """The pool's own client for one verified ``session``, on the running loop."""
+        return await self.pool().connected_client(
+            _session_context(session), str(session.graph)
+        )
+
     def reset(self) -> None:
         """Forget the pool and the handle (process teardown only)."""
         with self._lock:

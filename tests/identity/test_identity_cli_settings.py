@@ -23,27 +23,22 @@ def test_unknown_commands_print_usage_and_every_lifecycle_command_is_registered(
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R015")
-def test_deployment_names_are_read_afresh_and_the_setup_code_never_leaves(
+def test_deployment_names_are_read_afresh(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name in (
         "ARBORA_IDENTITY_ISSUER",
         "ARBORA_IDENTITY_TENANT",
-        "ARBORA_SETUP_CODE",
     ):
         monkeypatch.delenv(name, raising=False)
     assert identity_deployment().report() == {
         "ARBORA_IDENTITY_ISSUER": False,
         "ARBORA_IDENTITY_TENANT": False,
-        "ARBORA_SETUP_CODE": False,
     }
     monkeypatch.setenv("ARBORA_IDENTITY_ISSUER", "https://issuer.test")
     monkeypatch.setenv("ARBORA_IDENTITY_TENANT", "t1")
-    monkeypatch.setenv("ARBORA_SETUP_CODE", "s3cret-code")
     deployed = identity_deployment()
     assert (deployed.issuer, deployed.tenant) == ("https://issuer.test", "t1")
-    assert "s3cret-code" not in repr(deployed) + json.dumps(deployed.report())
-    assert deployed.report()["ARBORA_SETUP_CODE"] is True
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R015")

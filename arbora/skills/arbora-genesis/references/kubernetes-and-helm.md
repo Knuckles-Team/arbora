@@ -63,7 +63,7 @@ Use `--create-namespace` only when the contract grants namespace creation.
 | `policy.eunomia.type` | empty derives from `identity.mode`; configured but not yet enforced at request time (see fleet-and-control-plane.md) |
 | `secrets.backend`, `secrets.vaultUrl` | `vault` (OpenBao or another Vault-compatible store, default) or `engine` |
 | `telemetry.*`, `capacity.prometheusUrl` | OTLP export and throttle-controller metrics source; browser RUM relay is not available yet |
-| `runtimeSecret.name` | the existing Secret both containers read (engine HMAC secret, engine secrets, optional setup code) |
+| `runtimeSecret.name` | the existing Secret both containers read (engine HMAC secret, engine secrets) |
 | `ingress.api`, `ingress.webUi` | separate hosts for MCP/REST/A2A and for the browser UI |
 | `arbora.probeHostHeader` | Host header for kubelet probes; it must be an allowed host, or probes get `400 host rejected` |
 | `arbora.extraVolumes`, `arbora.extraVolumeMounts` | Eunomia policy file, trust bundles |

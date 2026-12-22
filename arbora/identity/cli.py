@@ -1,7 +1,7 @@
 """``arbora-identity``: the operator identity commands (ARBORA-IDENTITY-R013, R015).
 
 ``reconcile`` is served by the client-contract reconciler. The account lifecycle
-commands (``claim``, ``link-claim``, ``transition``, ``reset-admin``, ``rotate``)
+commands (``claim``, ``link-claim``, ``add-approver``, ``transition``, ``reset-admin``, ``rotate``)
 send engine ``Identity`` operations through the one administration port. Arbora
 holds no identity record: every answer is the engine's. Each command prints one
 JSON object ``{"command", "ok", "detail"}`` and exits 0 (done) or 2 (refused),
@@ -40,6 +40,7 @@ PENDING_COMMANDS: tuple[str, ...] = (
     "claim",
     "register-idp",
     "link-claim",
+    "add-approver",
     "transition",
     "reset-admin",
     "rotate",
@@ -82,6 +83,14 @@ class KeyRing:
         (self.root / "rotated_at").write_text(str(self.clock()))
 
 
+def _typed(text: str) -> str:
+    """One line from the terminal; without a terminal nothing is confirmed."""
+    if not sys.stdin.isatty():
+        return ""
+    print(text, end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip()
+
+
 @dataclass
 class Environment:
     """What the commands act through; tests bind recorded ports here."""
@@ -92,6 +101,9 @@ class Environment:
     ring: KeyRing
     prompt_password: Callable[[], str] = field(
         default=lambda: getpass.getpass("administrator password: ")
+    )
+    confirm: Callable[[str, str], bool] = field(
+        default=lambda text, answer: _typed(text) == answer
     )
     show_once: Callable[[str], None] = field(
         default=lambda text: print(text, file=sys.stderr)
@@ -116,6 +128,7 @@ def _refusal_code(error: Exception) -> str:
 
 
 NOT_INITIALIZED = "IDENTITY_NOT_INITIALIZED"
+ALREADY_INITIALIZED = "IDENTITY_ALREADY_INITIALIZED"
 
 
 async def _config(env: Environment) -> dict[str, Any] | None:
@@ -144,22 +157,27 @@ async def _users(env: Environment, limit: int) -> list[dict[str, Any]]:
     return list(value) if isinstance(value, list) else []
 
 
+def _refuse_a_claimed_store(error: Exception) -> None:
+    """The command's own answer for a store that is claimed already."""
+    if _refusal_code(error) == ALREADY_INITIALIZED:
+        raise CommandRefused("CLAIM_ALREADY_DONE") from None
+
+
 async def claim(env: Environment, username: str) -> dict[str, Any]:
-    """Claim ``usr:bootstrap`` of a fresh store and enrol its password."""
-    if await _config(env) is not None:
-        raise CommandRefused("CLAIM_ALREADY_DONE")
-    if await _users(env, 1):
-        raise CommandRefused("STORE_NOT_FRESH")
-    await env.identity(
-        "config",
-        "initialize",
-        {
-            "admin_username": username,
-            "admin_password": env.prompt_password(),
-            "mode": "local",
-        },
-        "principal",
-    )
+    """Claim ``usr:bootstrap`` of a fresh store and enrol its password.
+
+    The engine itself refuses a store that is claimed already, so nothing is read first.
+    """
+    request = {
+        "admin_username": username,
+        "admin_password": env.prompt_password(),
+        "mode": "local",
+    }
+    try:
+        await env.identity("config", "initialize", request, "principal")
+    except Exception as error:
+        _refuse_a_claimed_store(error)
+        raise
     return {"principal": BOOTSTRAP_PRINCIPAL, "username": username}
 
 
@@ -347,6 +365,10 @@ def _parser() -> argparse.ArgumentParser:
     link = commands.add_parser("link-claim")
     link.add_argument("--provider", required=True)
     link.add_argument("--subject", required=True)
+    approver = commands.add_parser("add-approver")
+    approver.add_argument("--provider", required=True)
+    approver.add_argument("--subject", required=True)
+    approver.add_argument("--person", default="", help="a directory id to link")
     commands.add_parser("transition").add_argument(
         "--to", required=True, choices=("none", "local", "external")
     )
@@ -355,14 +377,23 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+async def _name_person(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
+    """The two commands that tie one subject of a provider to one person."""
+    if args.command == "link-claim":
+        return await link_claim(env, args.provider, args.subject)
+    from arbora.identity.first_approver import add_approver
+
+    return await add_approver(env, args.provider, args.subject, args.person)
+
+
 async def _run(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
     match args.command:
         case "claim":
             return await claim(env, args.username)
         case "register-idp":
             return await register_idp(env, args.idp_id, args.issuer, args.mappings)
-        case "link-claim":
-            return await link_claim(env, args.provider, args.subject)
+        case "link-claim" | "add-approver":
+            return await _name_person(env, args)
         case "transition":
             return await transition(env, args.to)
         case "reset-admin":

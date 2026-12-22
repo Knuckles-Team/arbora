@@ -7,7 +7,7 @@ ships the project at `deploy/compose/`:
 |---|---|
 | `compose.yaml` | one `arbora` service: MCP + REST/A2A on 8000, web UI on 8080, engine as a supervised child, one data volume, ports published on `127.0.0.1` |
 | `.env.example` | interpolation values: `ARBORA_IMAGE` (immutable reference), identity mode, Eunomia type, telemetry targets |
-| `arbora.env.example` | secret values read at runtime: `GRAPH_SERVICE_AUTH_SECRET`, `ARBORA_SETUP_CODE` |
+| `arbora.env.example` | secret values read at runtime: `GRAPH_SERVICE_AUTH_SECRET` and provider keys |
 
 Copy both examples, fill them, never commit the copies (the directory's
 `.gitignore` covers them).
@@ -23,8 +23,8 @@ Copy both examples, fill them, never commit the copies (the directory's
    (`AUTH_TYPE=jwt` against an existing external OIDC issuer) — set it in
    `.env`. For a zero-IdP evaluation, run arbora directly on the host in the
    `tiny` profile instead ([bare-metal.md](bare-metal.md)). A durable,
-   engine-stored identity mode (`none`/`local`/`external` — a one-time setup
-   code at `/auth/setup` for `local`, or the exact acknowledgement
+   engine-stored identity mode (`none`/`local`/`external` — the first
+   administrator created by `arbora-identity claim` for `local`, or the exact acknowledgement
    `ARBORA_AUTH_NONE_EXPOSE=I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN`
    for a `none` demo) is not available yet; see
    [identity-and-access.md](../../arbora-deployment/references/identity-and-access.md)'s

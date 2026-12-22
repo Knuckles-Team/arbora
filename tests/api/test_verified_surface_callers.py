@@ -109,6 +109,7 @@ class SessionFixture:
             actor_type="human",
             tenant_id="fixture-tenant",
             authenticated=True,
+            delegated=False,
             ensure_credential_current=self.ensure_authority_current,
         )
         self.tenant = "fixture-tenant"

@@ -760,6 +760,7 @@ def actor_from_claims_and_group_map(
 ) -> ActorContext:
     """The actor of validated ``claims`` under the group-to-capability ``group_map``."""
     from .identity import base_capabilities, normalize_identity
+    from .proposer import acts_for_another, is_service
 
     identity = normalize_identity(claims)
     actor_type = ActorType.HUMAN if identity.email else ActorType.AUTOMATED_SERVICE
@@ -773,6 +774,8 @@ def actor_from_claims_and_group_map(
         groups=identity.groups,
         credential_expires_at=credential_expires_at,
         session_ref=_session_ref_claim(claims),
+        delegated=acts_for_another(claims),
+        verified_service=is_service(claims),
     )
 
 
@@ -1284,6 +1287,7 @@ class ActorIdentityMiddleware:
             tenant_id=admitted.tenant,
             authenticated=True,
             credential_expires_at=admitted.expires_at,
+            verified_service=True,
         )
         session = await _mint_request_session(actor, send, self._keys.config)
         if session is None:

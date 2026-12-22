@@ -297,6 +297,9 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T134 ARBORA-IDENTITY-R013.1 CLI skeleton with claim and link-claim.
 - [ ] T135 ARBORA-IDENTITY-R013.2 CLI transition, reset-admin and rotate.
 - [ ] T136 ARBORA-IDENTITY-R013.3 Doctor diagnostics for exposed mode and generated secret.
+- [ ] T1360 ARBORA-IDENTITY-R013.4 The first approver is added on the host. Size: S, 1 PR, 3 hours.
+- [ ] T1361 ARBORA-IDENTITY-R013.5 Each host identity command makes itself a credential for one run. Size: S, 1 PR, 3 hours.
+- [ ] T1362 ARBORA-IDENTITY-R013.6 The sign-in page can say that no administrator exists. Size: S, 1 PR, 1 hour.
 - [ ] T137 ARBORA-IDENTITY-R014.1 Mode transition operation.
 - [ ] T138 ARBORA-IDENTITY-R018.1 Identity operations module and port.
 - [ ] T139 ARBORA-IDENTITY-R018.2 Self operations.
