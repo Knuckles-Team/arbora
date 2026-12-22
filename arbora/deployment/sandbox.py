@@ -175,6 +175,14 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         default=DEFAULT_WEBUI_PORT,
         help="web UI co-service loopback port",
     )
+    up.add_argument(
+        "--release-index",
+        metavar="URL",
+        help=(
+            "http loopback package index of a connector SDK release that is not"
+            " published yet (the public index by default)"
+        ),
+    )
     commands.add_parser("down", help="stop the sandbox and delete its store")
     return parser.parse_args(argv)
 
@@ -687,6 +695,20 @@ def _checked_binds(
     return bind_plan({name: (hosts[name], port) for name, port in ports.items()})
 
 
+def _checked_release_index(url: str | None) -> None:
+    """ARBORA-DEPLOY-R019.13: refuse an index off loopback before any process starts."""
+    from arbora.fleet.release_record import PackageIndex, ReleaseRecordRefused
+
+    if url is None:
+        return
+    try:
+        PackageIndex.on_loopback(url)
+    except ReleaseRecordRefused:
+        raise SandboxPrincipalRefusal(
+            "SANDBOX_NOT_LOOPBACK", "the release index is not http on loopback"
+        ) from None
+
+
 def _principals(args: argparse.Namespace) -> tuple[Any, ...]:
     pairs = [(args.principal, SANDBOX_TENANTS[0])]
     if args.second_tenant_principal:
@@ -698,19 +720,28 @@ def _record(state: Path, record: Mapping[str, Any]) -> None:
     state.write_text(json.dumps(record))
 
 
+def _onboarding_commands(
+    serving_url: str, release_index: str | None
+) -> tuple[list[str], list[str]]:
+    """The two one-shot passes; only the fleet pass reads a release index."""
+    index = ("--sandbox-release-index", release_index) if release_index else ()
+    return (
+        onboard_command("provision-semantic-content", serving_url),
+        onboard_command("onboard-fleet", serving_url, "--sandbox", *index),
+    )
+
+
 def _serve_and_onboard(
     served: tuple[str, int],
     profile: SandboxFleetProfile,
     manifest: Mapping[str, Any],
     probes: StackProbes,
     environment: Mapping[str, str],
+    release_index: str | None = None,
 ) -> None:
     """Provision Arbora content, onboard the fixture fleet and prove it covers the city."""
     serving_url, webui_port = served
-    for command in (
-        onboard_command("provision-semantic-content", serving_url),
-        onboard_command("onboard-fleet", serving_url, "--sandbox"),
-    ):
+    for command in _onboarding_commands(serving_url, release_index):
         if probes.run(command, environment) != 0:
             raise SandboxPrincipalRefusal(
                 "SANDBOX_FLEET_INCOMPLETE", f"{command[3]} failed; see its output"
@@ -780,6 +811,7 @@ def _start(
         manifest,
         probes,
         rendered["environment"],
+        getattr(args, "release_index", None),
     )
     return {
         "address": endpoint.address,
@@ -823,6 +855,7 @@ def up(
     root = _root(args.root)
     ports = _ports(args, profile)
     _checked_binds(ports, listener_hosts)
+    _checked_release_index(getattr(args, "release_index", None))
     if (root / STATE_FILE).exists():
         raise SandboxPrincipalRefusal(
             "SANDBOX_PRINCIPAL_DUPLICATE", "a sandbox is already up; run down first"
