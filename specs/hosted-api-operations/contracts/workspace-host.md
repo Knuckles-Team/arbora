@@ -12,6 +12,7 @@ Provider: repository-manager RM-WORKSPACE-HOST-R005.3
 Provider: repository-manager RM-GOVERNANCE-R040.2
 Provider: repository-manager RM-WORKSPACE-HOST-R001.6
 Provider: scion-sdk SCION-CONNECTOR-CONTROL-R944
+Provider: medulla MEDULLA-ORCH-VOCAB-R821.13
 Provider: scion-sdk SCION-CONNECTOR-CONTROL-R947
 Consumer: arbora ARBORA-OPS-R946.1
 Consumer: arbora ARBORA-OPS-R946.2
