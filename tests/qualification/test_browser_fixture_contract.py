@@ -198,6 +198,8 @@ def test_prepare_failure_stage_reaches_public_receipt(
 
     @contextmanager
     def boot(**kwargs):
+        # The engine takes one first administrator, and ``prepare`` creates it.
+        assert kwargs["claim_tenant"] is False
         config_dir = tmp_path / "config"
         config_dir.mkdir()
         (config_dir / "config.json").write_text("{}")
