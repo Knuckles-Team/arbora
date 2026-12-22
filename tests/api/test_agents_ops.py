@@ -19,6 +19,7 @@ from arbora.api.domain.a2a.models import (
 from arbora.api.ops import agents
 from tests.a2a.test_operation_bridge import session
 
+_TASK_ID = f"a2a-{1:064x}"
 _RECORD_KEYS = {
     "task_id",
     "agent_id",
@@ -125,7 +126,7 @@ async def test_task_list_and_get_share_one_closed_record_with_state_vocabulary()
 
 @pytest.mark.spec("ARBORA-OPS-R967")
 @pytest.mark.parametrize(
-    ("stored", "named"), [({"a2a_run_id": "run-one"}, "run-one"), ({}, "a2a-task")]
+    ("stored", "named"), [({"a2a_run_id": "run-one"}, "run-one"), ({}, _TASK_ID)]
 )
 def test_the_run_id_is_the_stored_one_or_the_task_id_before_the_run_starts(
     stored: dict[str, str], named: str
@@ -137,7 +138,11 @@ def test_the_run_id_is_the_stored_one_or_the_task_id_before_the_run_starts(
         outputs=TaskOutputs(),
     )
     task = projection._project(
-        {"status": "submitted", "metadata": stored}, task_id="a2a-task"
+        {
+            "status": "submitted",
+            "metadata": {"a2a_context_id": f"a2a-context-{1:064x}", **stored},
+        },
+        task_id=_TASK_ID,
     )
     record = agents.task_record(task)
     assert (record["state"], record["run_id"]) == ("queued", named)
