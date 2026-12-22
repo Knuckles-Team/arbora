@@ -142,3 +142,37 @@ def test_a_registered_repository_name_forbids_its_served_forms() -> None:
         "zz-planted-api": "zz-planted",
         "zz-served-mcp": "zz-served-mcp",
     }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R124")
+def test_the_listing_holds_every_module_on_disk_and_no_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = _gate()
+    # Another test plants a probe in the real tree, so tracked files are a subset here.
+    tracked = subprocess.run(
+        ["git", "ls-files", "arbora"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    modules = {Path(p) for p in tracked if p.endswith(".py") and (ROOT / p).is_file()}
+    assert modules
+    assert modules <= set(gate.product_files([]))  # type: ignore[attr-defined]
+
+    for name in (
+        "arbora/b.py",
+        "arbora/a/c.py",
+        "arbora/a/notes.txt",
+        "arbora/a/__pycache__/c.py",
+        "tests/d.py",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    assert gate.product_files([]) == [  # type: ignore[attr-defined]
+        Path("arbora/a/c.py"),
+        Path("arbora/b.py"),
+    ]
