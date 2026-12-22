@@ -16,6 +16,7 @@ from typing import Any, cast
 from pydantic import BaseModel
 
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
+from arbora.api.engine_refusals import UNSETTLED_REFUSALS
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION, action_class
 from arbora.api.invoke.agent_ref import bind_agent_ref
@@ -889,6 +890,14 @@ def _unsettled(call: _Call, audit_ref: str, ungoverned_code: str) -> OpError:
     )
 
 
+def _refused_dispatch(call: _Call, audit_ref: str, refusal: OpError) -> OpError:
+    """The refusal, unless the engine's store failed under a write: then nobody knows."""
+    if call.governed and refusal.code in UNSETTLED_REFUSALS:
+        _logger.warning("the engine's store failed under %s: %s", call.op.id, refusal)
+        return _unsettled(call, audit_ref, refusal.code)
+    return refusal
+
+
 async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
     dispatch_key = ("plan:" + call.plan_ref) if call.plan_ref else call.idempotency_key
     try:
@@ -907,7 +916,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
             timeout=DISPATCH_TIMEOUT_SECONDS,
         )
     except (OperationRefused, EngineRefusal, FleetRefusal) as exc:
-        return _typed_refusal(exc)
+        return _refused_dispatch(call, audit_ref, _typed_refusal(exc))
     except TimeoutError:
         _logger.warning(
             "operation %s dispatch timed out after %ss (%s)",
@@ -919,7 +928,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
     except Exception as exc:
         refused = _settled_refusal(exc)
         if refused is not None:
-            return refused
+            return _refused_dispatch(call, audit_ref, refused)
         _logger.warning(
             "operation %s dispatch failed (%s): causes=%s",
             call.op.id,
