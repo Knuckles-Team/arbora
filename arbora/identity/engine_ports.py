@@ -75,6 +75,10 @@ class EngineSessionAuthority:
                     # unavailable, and diagnostic detail is never authority.
                     if error.code == "IDENTITY_NOT_FOUND":
                         raise PermissionError("session authority refused") from None
+                    # The code is the engine's own closed vocabulary; the message is not.
+                    logging.getLogger(__name__).warning(
+                        "the engine refused to read a session: %s", error.code
+                    )
                     raise
                 decode_identity(response)
                 # The generated model validates the contract, but may coerce

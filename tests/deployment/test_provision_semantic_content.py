@@ -40,6 +40,9 @@ def _binding(generation: int) -> dict[str, Any]:
 class _Engine(FakeEgEngine):
     """Answers the provisioning ops for one tenant graph."""
 
+    #: The command's policy gates take the pool of the engine it has open.
+    pool = None
+
     def __init__(self, *, registered: set[str], graphs: set[str]) -> None:
         super().__init__()
         self.registered = registered

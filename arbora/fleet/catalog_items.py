@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
+from arbora.access.shown_arguments import declared_secret_arguments
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
 from arbora.fleet.surfaces import count_items, surface_report
 
@@ -50,6 +51,11 @@ class CatalogItem:
     #: The connector declared an acting user is required (``tools/list`` ``_meta`` key
     #: ``team.knuckles/requires_actor``); never read from a connector manifest.
     requires_actor: bool = field(default=False, repr=False)
+    #: The argument paths the tool declares as secret (ARBORA-OPS-R918.18); ``None``
+    #: when the declaration was not read, and then no value of a call is shown.
+    secret_arguments: frozenset[str] | None = field(default=None, repr=False)
+    #: A connector only passes this tool on; its declarations are not the connector's.
+    passed_on: bool = field(default=False, repr=False)
     #: The tenant a feed-event item belongs to (ARBORA-FLEET-R008.2); ``None``
     #: for fleet-wide items. A caller of another tenant never sees the item.
     tenant: str | None = field(default=None, repr=False)
@@ -429,13 +435,18 @@ def items_from_eg_catalog(snapshot: Any) -> tuple[CatalogItem, ...]:
     return tuple(items)
 
 
-def _engine_input_schema(body: bytes) -> dict[str, Any]:
-    """The input schema an engine tool body records, or ``{}``."""
+def _engine_tool_body(body: bytes) -> dict[str, Any]:
+    """The tool body the engine holds, or ``{}``."""
     try:
         document = json.loads(body)
     except (ValueError, UnicodeDecodeError):
         return {}
-    schema = document.get("input_schema") if isinstance(document, dict) else None
+    return document if isinstance(document, dict) else {}
+
+
+def _engine_input_schema(body: bytes) -> dict[str, Any]:
+    """The input schema an engine tool body records, or ``{}``."""
+    schema = _engine_tool_body(body).get("input_schema")
     return schema if isinstance(schema, dict) else {}
 
 
@@ -455,6 +466,9 @@ def _with_engine_tool_contract(item: CatalogItem, provided: Any) -> CatalogItem:
         schema=schema,
         schema_fingerprint=compute_schema_fingerprint(schema) if schema else None,
         annotations=dict(hints) if hints else None,
+        secret_arguments=declared_secret_arguments(
+            _engine_tool_body(provided.content.body), body=True
+        ),
     )
 
 
@@ -543,6 +557,17 @@ def prompt_argument_schema(arguments: Any) -> dict[str, Any]:
     )
 
 
+def _live_declaration(row: Mapping[str, Any], kind: ItemKind) -> dict[str, Any]:
+    """What the live metadata of one item says about its arguments and its origin."""
+    meta = row.get("meta") or {}
+    return {
+        "secret_arguments": (
+            declared_secret_arguments(meta, body=False) if kind == "tool" else None
+        ),
+        "passed_on": _UPSTREAM_META_KEY in meta,
+    }
+
+
 def _probed_item(
     server: str, kind: ItemKind, row: Mapping[str, Any]
 ) -> CatalogItem | None:
@@ -572,6 +597,7 @@ def _probed_item(
             else None
         ),
         group=_upstream_group(row),
+        **_live_declaration(row, kind),
         details=details,
     )
 

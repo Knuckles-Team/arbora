@@ -9,7 +9,6 @@ import pytest
 from fastmcp import FastMCP
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime
 from arbora.mcp_server.backing.arbora_surface import register_arbora_surface
@@ -47,7 +46,6 @@ def _register(caches: HostCaches) -> None:
     register_arbora_surface(
         FastMCP("host"),
         action_policies=ActionPolicies(),
-        approvals=ApprovalDecisions(),
         caches=caches,
         engine_provider=lambda: None,
         intent_tools=False,

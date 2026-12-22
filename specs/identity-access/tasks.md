@@ -300,6 +300,9 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T1360 ARBORA-IDENTITY-R013.4 The first approver is added on the host. Size: S, 1 PR, 3 hours.
 - [ ] T1361 ARBORA-IDENTITY-R013.5 Each host identity command makes itself a credential for one run. Size: S, 1 PR, 3 hours.
 - [ ] T1362 ARBORA-IDENTITY-R013.6 The sign-in page can say that no administrator exists. Size: S, 1 PR, 1 hour.
+- [ ] T1363 ARBORA-IDENTITY-R013.7 An installation whose approvers can not approve any more gets one more on the host. Size: S, 1 PR, 2 hours.
+- [ ] T1364 ARBORA-IDENTITY-R013.8 The identity broker has its own entry in the engine's directory. Size: S, 1 PR, 4 hours.
+- [ ] T1365 ARBORA-IDENTITY-R012.2.3.3 A SAML sign-in starts at arbora, in the same browser. Size: S, 1 PR, 4 hours.
 - [ ] T137 ARBORA-IDENTITY-R014.1 Mode transition operation.
 - [ ] T138 ARBORA-IDENTITY-R018.1 Identity operations module and port.
 - [ ] T139 ARBORA-IDENTITY-R018.2 Self operations.
@@ -309,8 +312,8 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T143 ARBORA-IDENTITY-R018.6 Admin gate.
 - [ ] T144 ARBORA-IDENTITY-R018.7 Identity operations served parity.
 - [ ] T145 ARBORA-IDENTITY-R019.7 Register approvals operations.
-- [ ] T171 ARBORA-IDENTITY-R019.8 A held action files its approval as an engine control lease: new `arbora/access/approval_leases.py` (`file_approval`, `granted_approval`), `ActionPolicy.queue_approval` and `granted_approval_id` call it, `ServedEngine.control_leases` gives the synchronous view; L2 tests and the L4 real-boot test.
-- [ ] T172 ARBORA-IDENTITY-R019.9 Every approval door lists and decides the same control leases: `fleet_approvals` reads `pending_approvals`, `ApprovalDecisions.decide` transitions the lease; the `ActionApproval` node path is deleted.
+- [ ] T171 ARBORA-IDENTITY-R019.8 A held action files its approval as an engine control lease: `arbora/api/ops/action_approvals.py` files, judges and claims through the one approval check; L2 tests and the L4 real-boot test.
+- [ ] T172 ARBORA-IDENTITY-R019.9 Every approval door is the served approval operations: the two fleet routes call `approvals.list`, `approvals.get` and `approvals.decide`.
 - [ ] T146 ARBORA-IDENTITY-R651 Share grant and revoke operations.
 - [ ] T147 ARBORA-IDENTITY-R652 Graph ownership plan and apply operations.
 - [ ] T191 ARBORA-IDENTITY-R653 Tracebacks never carry token material into a log.
@@ -389,8 +392,6 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Wire: `identity.groups.set_members` keeps its name and params. Wire change: yes (two additive answer fields).
   - Refusal triggers: IDENTITY_APPROVER_CHANGE_UNAPPROVED: the engine refused a member write without an approved action (new entry in `arbora/api/engine_errors.py`); REAUTH_REQUIRED: the first member of `access-approvers` is added without a fresh second factor (declared in `arbora/api/errors.py`); SCOPE_DENIED: the caller lacks `identity:admin` (declared in `arbora/api/errors.py`)
   - Machine: the engine machine of the governed action; arbora holds no state.
-  - Storage: n/a: no arbora store. Migration: none.
-  - Flags: no feature flag and no setting.
   - Semantics: concurrency: each request is one engine action; idempotency: propose is idempotent by its bound digest; durability: engine records.
   - Limits: at most 50 changed persons in one call.
   - Observability: trace event `approver_change_proposed` with the group and the count.
@@ -404,8 +405,6 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Wire: n/a: no new operation; the session read gains `security_notice: str | None`. Wire change: yes (one additive field).
   - Refusal triggers: none: the row refuses nothing.
   - Machine: the engine states `open` and `delivered`.
-  - Storage: n/a: no arbora store. Migration: none.
-  - Flags: no feature flag and no setting.
   - Semantics: concurrency: ticks never overlap; idempotency: the audit id is the key of each send; durability: the notice stays open in the engine until it is closed.
   - Limits: one tick each 60 seconds, 10 seconds for each send, at most 32 channels.
   - Observability: trace event `recovery_notice_sent` with the audit id and the count of channels.
@@ -415,9 +414,10 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Docs: the recovery section of `docs/identity.md`.
 - [ ] T202 [US1] ARBORA-IDENTITY-R660.5 split the computer-use rule by target class; bind `tests/access/test_computer_use_approvals.py::test_the_target_class_decides_the_tier_and_no_rule_relaxes_it` (planned).
 - [ ] T203 [US1] ARBORA-IDENTITY-R660.6 gate the session open; bind `tests/access/test_computer_use_approvals.py::test_a_session_open_needs_an_exact_approval_and_never_replaces_consent` (planned).
-- [ ] T207 [US1] ARBORA-IDENTITY-R013.7 Add the recovery option of the approver command.
+- [ ] T207 [US1] ARBORA-IDENTITY-R013.10 Add the recovery option of the approver command.
   - Files: new: `arbora/identity/recover_approver.py`, new: `tests/identity/test_recover_approver.py`.
   - Outcome: The test must also prove the wait of 24 hours, the ended sessions and the notice.
   - Refusal triggers: NOT_AN_ACTIVE_PERSON, APPROVER_NOT_FOUND, NOT_CONFIRMED.
   - Release: the release after the current one, or earlier.
   - Accept: `pytest tests/identity/test_recover_approver.py::test_a_locked_out_approver_is_replaced_on_the_host -q`.
+- [ ] T9477 [US1] ARBORA-IDENTITY-R056 One command prepares the sign-in through the configured provider. Size: M, 1 PR, 4 hours.

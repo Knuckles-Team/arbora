@@ -10,7 +10,8 @@
 #   cp .env.example .env                     # image + mode (compose interpolation)
 #   cp arbora.env.example arbora.env     # secret values; never commit either copy
 #   docker compose config --quiet && docker compose up -d
-#   docker compose exec arbora arbora-identity claim --username <name>   # first administrator
+#   docker compose exec arbora arbora-identity claim --username <name>
+#   # the emergency administrator; it does not sign in in the browser, people use an identity provider
 #
 # Ports are published on 127.0.0.1 only. Publishing on another address is an
 # exposure decision: put TLS in front.

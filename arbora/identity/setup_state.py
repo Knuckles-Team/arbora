@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 __all__ = ["SetupState"]
 
 logger = logging.getLogger(__name__)
 
+_REPORT_EVERY_S = 60.0
 _NOT_INITIALIZED = "IDENTITY_NOT_INITIALIZED"
 
 
@@ -24,6 +26,14 @@ class SetupState:
         self._client = client
         self._graph = graph
         self._done = False
+        self._reported = float("-inf")
+
+    def _level(self) -> int:
+        """A warning a minute at most: every visitor of the sign-in page asks this."""
+        now = time.monotonic()
+        due = now - self._reported >= _REPORT_EVERY_S
+        self._reported = now if due else self._reported
+        return logging.WARNING if due else logging.DEBUG
 
     async def answer(self) -> dict[str, bool]:
         """``{"setup_required": True}`` while the store is unclaimed, else nothing."""
@@ -41,7 +51,7 @@ class SetupState:
         except Exception as error:  # any other failure tells a stranger nothing
             unclaimed = getattr(error, "code", "") == _NOT_INITIALIZED
             if not unclaimed:
-                logger.warning("identity store state unavailable", exc_info=True)
+                logger.log(self._level(), "identity store unavailable", exc_info=True)
             return unclaimed
         self._done = True
         return False

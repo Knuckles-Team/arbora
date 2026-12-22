@@ -12,11 +12,17 @@ from typing import Any
 import msgpack
 import pytest
 
+from arbora.access.approval_decision import principal_fingerprint
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_receipts as receipts
+from arbora.api.ops import approvals
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import authorized
 from tests.api._lane_double import EngineDouble, context
+from tests.api.approval_support import (
+    EngineLeases,
+    person_context,
+)
 
 NOW = 1_000
 DIGEST = "d" * 64
@@ -24,33 +30,54 @@ APPROVAL = "action_approval:one"
 OPERATION = "restart.service"
 
 
-class Leases:
-    """Tenant-keyed approval leases, as the engine control-lease view answers them."""
+PEOPLE = {"human:ann": ("ops",), "human:bob": ("ops",), "human:vic": ("viewer",)}
 
-    def __init__(self) -> None:
-        self.rows: dict[tuple[str, str], dict[str, Any]] = {}
 
-    def put(self, tenant: str, status: str = "consumed", **grant: Any) -> None:
+def _now() -> int:
+    return NOW
+
+
+class Leases(EngineLeases):
+    """Approval leases of the engine, and people who decide them through the inbox."""
+
+    async def put(self, tenant: str, decision: str = "approved", **grant: Any) -> None:
+        """One item, decided by Ann through the inbox."""
+        self.open(tenant, **grant)
+        await self._decide(tenant, decision)
+
+    def open(self, tenant: str, **grant: Any) -> None:
+        """One item that waits for a decision."""
         body = {
             "request_digest": DIGEST,
             "op_id": OPERATION,
             "proposer": "agent:one",
+            "proposer_kind": "service",
             "gate_class": "production_qa",
             "approver_roles": ["ops"],
             **grant,
         }
-        self.rows[(tenant, APPROVAL)] = {
+        self.rows[APPROVAL] = {
+            "tenant": tenant,
             "lease_id": APPROVAL,
             "kind": "action.approval",
-            "status": status,
+            "status": "active",
             "revision": 1,
+            "issued_at_ms": NOW - 1,
             "expires_at_ms": NOW + 10_000,
             "hard_expires_at_ms": NOW + 10_000,
             "grant": body,
         }
+        self.check.expected.rows[APPROVAL] = dict(body)
 
-    async def get(self, *, tenant: str, lease_id: str) -> Any:
-        return self.rows.get((tenant, lease_id))
+    async def _decide(self, tenant: str, decision: str) -> None:
+        ann = person_context(self, self.check.host, "human:ann", "ops", tenant=tenant)
+        params = {
+            "approval_id": APPROVAL,
+            "decision": decision,
+            "plan_digest": DIGEST,
+            "reason": "reviewed",
+        }
+        await approvals.handle_approvals_decide(ann, params, None)  # type: ignore[arg-type]
 
 
 class Graph:
@@ -82,31 +109,37 @@ class Graph:
         return True
 
 
-def stack(monkeypatch: pytest.MonkeyPatch) -> tuple[Graph, Leases, Any]:
-    graph, leases = Graph(), Leases()
+async def stack(
+    monkeypatch: pytest.MonkeyPatch,
+    people: dict[str, tuple[str, ...]] = PEOPLE,
+    **grant: Any,
+) -> tuple[Graph, Leases, Any]:
+    graph, leases = Graph(), Leases.checked(_now, people)
     client = EngineDouble(
         CreateNodeIfAbsent=graph.create,
         GetNodePropertiesBatch=graph.read,
         CompareAndSetNodeFields=graph.cas,
     )
     client.control_leases = leases  # type: ignore[attr-defined]
-    leases.put("t1")
+    await leases.put("t1", **grant)
+    host = leases.check.host
     return (
         graph,
         leases,
-        lambda who="human:ann", tenant="t1", roles=("ops",): _ctx(
-            client, monkeypatch, who, tenant, roles
+        lambda who="human:ann", tenant="t1": _ctx(
+            client, monkeypatch, who, tenant, host
         ),
     )
 
 
 def _ctx(
-    client: Any, monkeypatch: pytest.MonkeyPatch, who: str, tenant: str, roles: Any
+    client: Any, monkeypatch: pytest.MonkeyPatch, who: str, tenant: str, host: Any
 ) -> Any:
     ctx = context(client, monkeypatch, tenant=tenant)
     ctx.caller = SimpleNamespace(
-        tenant=tenant, principal=who, roles=roles, engine_claims={"principal": who}
+        tenant=tenant, principal=who, engine_claims={"principal": who}
     )
+    ctx.operation_services = SimpleNamespace(approvals=host)
     ctx.services["now_ms"] = lambda: NOW
     return ctx
 
@@ -135,7 +168,7 @@ async def _refusal(coro: Any) -> str:
 async def test_a_proposed_heal_executes_only_with_a_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    graph, _leases, ctx = stack(monkeypatch)
+    graph, _leases, ctx = await stack(monkeypatch)
     executor = lambda: ctx("service:heal-runner")  # noqa: E731
     # No receipt yet: the write step is refused and nothing is spent.
     assert await _refusal(_spend(executor(), "a" * 64)) == "APPROVAL_REQUIRED"
@@ -143,8 +176,10 @@ async def test_a_proposed_heal_executes_only_with_a_receipt(
     assert receipt["approver"] == "human:ann"
     assert (receipt["approval_id"], receipt["operation"]) == (APPROVAL, OPERATION)
     assert receipt["proposal_digest"] == DIGEST and len(receipt["receipt_digest"]) == 64
-    # A repeat issue returns the same receipt (one proposal carries one receipt).
-    assert await _issue(ctx("human:bob")) == receipt
+    # A repeat issue returns the same receipt (one proposal carries one receipt), and only
+    # the person who approved takes it.
+    assert await _issue(ctx()) == receipt
+    assert await _refusal(_issue(ctx("human:bob"))) == "APPROVAL_REQUIRED"
     spent = await _spend(executor(), receipt["receipt_digest"])
     assert spent["state"] == "spent"
     # Single use: the second execution is refused.
@@ -159,18 +194,18 @@ async def test_a_proposed_heal_executes_only_with_a_receipt(
 async def test_a_missing_or_unapproved_proposal_issues_no_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    graph, leases, ctx = stack(monkeypatch)
+    graph, leases, ctx = await stack(monkeypatch)
     assert (
         await _refusal(_issue(ctx(), approval_id="action_approval:none"))
         == "APPROVAL_REQUIRED"
     )
     assert await _refusal(_issue(ctx(), approval_id="plain")) == "APPROVAL_REQUIRED"
-    leases.put("t1", status="active")
+    leases.open("t1")
     assert await _refusal(_issue(ctx())) == "APPROVAL_REQUIRED"
-    leases.put("t1", status="revoked")
+    await leases.put("t1", "denied")
     assert await _refusal(_issue(ctx())) == "APPROVAL_DENIED"
-    leases.put("t1")
-    assert await _refusal(_issue(ctx(roles=("viewer",)))) == "APPROVAL_REQUIRED"
+    await leases.put("t1")
+    assert await _refusal(_issue(ctx("human:vic"))) == "APPROVAL_REQUIRED"
     assert graph.nodes == {}
 
 
@@ -179,7 +214,7 @@ async def test_a_missing_or_unapproved_proposal_issues_no_receipt(
 async def test_a_changed_proposal_or_operation_is_stale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    graph, _leases, ctx = stack(monkeypatch)
+    graph, _leases, ctx = await stack(monkeypatch)
     assert await _refusal(_issue(ctx(), proposal_digest="e" * 64)) == "PLAN_STALE"
     assert await _refusal(_issue(ctx(), operation="delete.volume")) == "PLAN_STALE"
     assert graph.nodes == {}
@@ -200,7 +235,7 @@ async def test_a_changed_proposal_or_operation_is_stale(
 async def test_a_receipt_does_not_cross_tenants(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    graph, leases, ctx = stack(monkeypatch)
+    graph, leases, ctx = await stack(monkeypatch)
     receipt = await _issue(ctx())
     assert (
         await _refusal(_spend(ctx("service:x", "t2"), receipt["receipt_digest"]))
@@ -216,8 +251,14 @@ async def test_a_receipt_does_not_cross_tenants(
 async def test_the_proposer_cannot_approve_its_own_proposal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    graph, _leases, ctx = stack(monkeypatch)
-    assert await _refusal(_issue(ctx("agent:one"))) == "SELF_APPROVAL"
+    graph, _leases, ctx = await stack(monkeypatch)
+    assert await _refusal(_issue(ctx("agent:one"))) == "APPROVAL_REQUIRED"
+    # The only approver may approve an own plan in person; a receipt needs another person.
+    alone = {"human:ann": ("ops",)}
+    graph, _leases, ctx = await stack(
+        monkeypatch, alone, proposer="human:ann", proposer_kind="human"
+    )
+    assert await _refusal(_issue(ctx())) == "SELF_APPROVAL"
     assert graph.nodes == {}
 
 
@@ -247,3 +288,20 @@ def test_only_a_human_issues_and_only_a_service_spends() -> None:
     assert not authorized(issue, caller("human", issue, delegated=True), policy=allow)
     assert authorized(spend, caller("service", spend), policy=allow)
     assert not authorized(spend, caller("human", spend), policy=allow)
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+async def test_a_closed_item_without_a_recorded_decision_issues_no_receipt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph, leases, ctx = await stack(monkeypatch)
+    leases.open("t1")
+    leases.rows[APPROVAL].update(
+        status="consumed",
+        revision=2,
+        decided_by=principal_fingerprint("human:bob"),
+        updated_at_ms=NOW,
+    )
+    assert await _refusal(_issue(ctx("human:bob"))) == "APPROVAL_REQUIRED"
+    assert graph.nodes == {}

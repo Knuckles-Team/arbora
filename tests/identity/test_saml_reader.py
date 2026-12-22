@@ -26,6 +26,7 @@ from tests.identity._federated_fixture import (
     NOW,
     SECRETS,
     _world,
+    ask_saml,
     cookie_values,
     post_form,
 )
@@ -70,13 +71,14 @@ def _assertion(
     not_before: dt.datetime = NOW - timedelta(minutes=1),
     not_after: dt.datetime = NOW + timedelta(minutes=5),
     role: str = "staff",
+    asked: str = "",
 ) -> Any:
     return etree.fromstring(
         f"""<saml:Assertion xmlns:saml="{SAML}" ID="{assertion_id}" Version="2.0">
 <saml:Issuer>https://idp.invalid</saml:Issuer>
 <saml:Subject><saml:NameID>alice-name-id</saml:NameID>
 <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-<saml:SubjectConfirmationData Recipient="{ORIGIN + SAML_ACS}"/></saml:SubjectConfirmation>
+<saml:SubjectConfirmationData Recipient="{ORIGIN + SAML_ACS}" InResponseTo="{asked}"/></saml:SubjectConfirmation>
 </saml:Subject>
 <saml:Conditions NotBefore="{_instant(not_before)}" NotOnOrAfter="{_instant(not_after)}">
 <saml:AudienceRestriction><saml:Audience>urn:arbora:sp</saml:Audience></saml:AudienceRestriction>
@@ -123,14 +125,18 @@ def _acs(world: SimpleNamespace, root: Any) -> Any:
 def test_valid_signed_assertion_signs_in_with_no_plugin_installed(
     signed: SimpleNamespace,
 ) -> None:
-    status, headers, _ = _acs(signed, _response(_sign(_assertion())))
+    status, headers, _ = _acs(
+        signed, _response(_sign(_assertion(asked=ask_saml(signed))))
+    )
     assert status == 303 and cookie_values(headers)
     login = signed.engine.logins[0]
     assert login["subject"] == "alice-name-id" and login["claims"] == {
         "role": ["staff"]
     }
     # A response signed as a whole, carrying the one assertion, is read the same way.
-    signed_response = _sign(_response(_assertion("_a2"), response_id="_r2"))
+    signed_response = _sign(
+        _response(_assertion("_a2", asked=ask_saml(signed)), response_id="_r2")
+    )
     assert _acs(signed, signed_response)[0] == 303
     # The entry point of the group resolves to the shipped reader.
     from arbora.identity.federated import _entry_point_reader

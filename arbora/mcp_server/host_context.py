@@ -14,7 +14,6 @@ from typing import Any
 from arbora.a2a.composition import build_a2a_service
 from arbora.a2a.engine_decide import HostDecide
 from arbora.a2a.service import A2AService
-from arbora.access.approval import ApprovalDecisions, verified_approval_session
 from arbora.access.policy_state import PolicyState
 from arbora.agent_runs import AgentRunPort
 from arbora.api.domain.agent_host.host_port_adapters import HostPortsSlot
@@ -164,9 +163,7 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
             identity_broker=broker,
         ),
         fleet=fleet,
-        policy=PolicyState(
-            approvals=ApprovalDecisions(verified_approval_session),
-        ),
+        policy=PolicyState(),
         engine=engine,
         caches=caches,
         browser=BrowserState(),

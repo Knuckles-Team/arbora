@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from arbora.access.approval_decision import ApprovalRefusal
 from arbora.api.domain.deployment.assembly import (  # noqa: F401
     choices_digest,
     graph_digest,
@@ -44,13 +45,17 @@ APPLY = {**PARAMS, "plan_digest": PLAN_DIGEST, "step_arguments": {}}
 PLAN_REF = "arbora_plan:" + "1" * 48
 
 
-class Leases:
+class Approvals:
+    """The approval check of the host: only a closed item that counts is approved."""
+
     def __init__(self, status: str | None) -> None:
         self.status = status
 
-    async def get(self, *, tenant: str, lease_id: str) -> dict[str, Any] | None:
-        assert lease_id == approval_id_for(PLAN_REF)
-        return None if self.status is None else {"status": self.status}
+    async def approved(self, tenant: str, approval_id: str) -> Any:
+        assert (tenant, approval_id) == ("tenant-a", approval_id_for(PLAN_REF))
+        if self.status != "consumed":
+            raise ApprovalRefusal("APPROVAL_REQUIRED", "approval_open")
+        return SimpleNamespace(person="person:rm"), None
 
 
 class Pipeline:
@@ -75,7 +80,8 @@ def _context(pipeline: Pipeline, approval: str | None = "consumed") -> Any:
     clock = iter([1_000, 2_000, 3_000])
     return SimpleNamespace(
         caller=SimpleNamespace(tenant="tenant-a", principal="agent:1"),
-        client=SimpleNamespace(control_leases=Leases(approval)),
+        client=SimpleNamespace(),
+        operation_services=SimpleNamespace(approvals=Approvals(approval)),
         idempotency_key="plan:" + PLAN_REF,
         services={
             "plan_step_invoke": pipeline,

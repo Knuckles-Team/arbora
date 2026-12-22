@@ -9,11 +9,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from arbora.access.approval_leases import (
-    ACTION_APPROVAL_KIND,
-    APPROVAL_ID_PREFIX,
-    approval_lease_to_props,
-)
 from arbora.access.external_policy_sync import (
     Applier,
     ApplyReport,
@@ -153,59 +148,6 @@ async def check_access(context: Any, params: Mapping[str, Any], op: Any) -> Any:
 
 async def explain_policy(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return await context.client.query.explain_policy(params["plan"])
-
-
-async def list_approvals(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    page = await context.client.control_leases.list(
-        tenant=context.caller.tenant,
-        kind=ACTION_APPROVAL_KIND,
-        status=params.get("status", "active"),
-        cursor=params.get("cursor"),
-        limit=params.get("limit", 100),
-    )
-    return {
-        "approvals": [
-            approval_lease_to_props(lease) for lease in page.get("leases", [])
-        ],
-        "next_cursor": page.get("next_cursor"),
-    }
-
-
-async def get_approval(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    lease = await context.client.control_leases.get(
-        tenant=context.caller.tenant, lease_id=params["approval_id"]
-    )
-    if lease is None or lease.get("kind") != ACTION_APPROVAL_KIND:
-        raise LookupError("action approval is unavailable")
-    return approval_lease_to_props(lease)
-
-
-async def _decide_approval(context: Any, params: Mapping[str, Any], target: str) -> Any:
-    approval_id = params["approval_id"]
-    if not approval_id.startswith(APPROVAL_ID_PREFIX):
-        raise ValueError("approval_id must identify an action approval")
-    lease = await context.client.control_leases.get(
-        tenant=context.caller.tenant, lease_id=approval_id
-    )
-    if lease is None or lease.get("kind") != ACTION_APPROVAL_KIND:
-        raise LookupError("action approval is unavailable")
-    if lease.get("status") != "active":
-        raise LookupError("action approval is no longer pending")
-    return await context.client.control_leases.transition(
-        tenant=context.caller.tenant,
-        lease_id=approval_id,
-        expected_revision=lease["revision"],
-        to=target,
-        idempotency_key=f"decide:{approval_id}",
-    )
-
-
-async def grant_approval(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    return await _decide_approval(context, params, "consumed")
-
-
-async def deny_approval(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    return await _decide_approval(context, params, "revoked")
 
 
 async def _rbac_admin(context: Any, op: Mapping[str, Any]) -> Any:

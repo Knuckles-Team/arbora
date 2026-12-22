@@ -100,3 +100,18 @@ def test_a_discovery_document_for_another_issuer_is_unavailable() -> None:
     transport, _ = _issuer()
     with pytest.raises(IdentityUnavailable):
         asyncio.run(transport.authorization_endpoint("https://other.invalid/realm"))
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.2.3")
+def test_a_provider_that_does_not_answer_is_unavailable(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    transport = HttpOidcTransport(
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    )
+    with pytest.raises(IdentityUnavailable):
+        asyncio.run(transport.authorization_endpoint(ISSUER))
+    assert "the OIDC provider does not answer (ConnectError)" in caplog.text

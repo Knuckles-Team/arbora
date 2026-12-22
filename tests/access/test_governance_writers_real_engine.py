@@ -13,7 +13,6 @@ from typing import Any
 import msgpack
 import pytest
 
-from arbora.access import approval_leases
 from arbora.api.invoke.bootstrap import (
     build_operation_runtime,
     build_service_claims,
@@ -25,9 +24,10 @@ from arbora.api.ops import (
     approval_receipts,
     approval_rule_admin,
     finance_orders,
-    single_operator,
     step_admission,
 )
+from arbora.api.ops.action_approvals import ActionApprovals
+from arbora.api.ops.approval_ports import ProcessDecisionRecords, ProcessKeyValues
 from arbora.api.ops.registry_factory import get_registry
 from arbora.core.settings import RuntimeConfig
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
@@ -177,32 +177,17 @@ async def _registry(host: Host) -> None:
 
 
 async def _spent(host: Host) -> None:
-    now = int(time.time() * 1000)
-    grant = {"kind": "config.set", "target": "X", "request_digest": "d" * 64}
-    with use_session(host.process):
-        lease = await asyncio.to_thread(
-            approval_leases.file_approval, host.engine, grant, now_ms=now
-        )
-        await asyncio.to_thread(
-            approval_leases.decide_approval,
-            host.engine,
-            lease,
-            "approved",
-            approver="usr:approver",
-        )
-    with use_session(host.process):
-        assert await asyncio.to_thread(
-            approval_leases.granted_approval, host.engine, "d" * 64, now_ms=now
-        )
+    """The mark that an approval was used lives in the process's own key space."""
+    approvals = ActionApprovals(
+        SimpleNamespace(),  # type: ignore[arg-type]
+        leases=None,
+        spent=lambda tenant: ProcessKeyValues(host.runtime, TENANT_GRAPH, tenant),
+        session=lambda: host.person,
+    )
     with use_session(host.person):
-        # The same request at the same millisecond, sent at once: one of them wins.
+        # The same approval, used at once by many callers: one of them gets it.
         spent = await asyncio.gather(
-            *(
-                asyncio.to_thread(
-                    approval_leases._spend, host.engine, lease, "d" * 64, now
-                )
-                for _ in range(8)
-            )
+            *(approvals._claim(TENANT, "action_approval:spent") for _ in range(8))
         )
     assert sorted(spent) == [False] * 7 + [True]
 
@@ -265,9 +250,13 @@ async def _order(host: Host) -> None:
     await host.handled("order.proposal.confirm", params)
 
 
-async def _sign_in(host: Host) -> None:
-    item = {"approval_id": "a1", "decision": "granted"}
-    await host.handled("approvals.decide", item, single_operator.single_operator_reauth)
+async def _decision(host: Host) -> None:
+    records = ProcessDecisionRecords(host.runtime, TENANT_GRAPH)
+    with use_session(host.person):
+        node_id = f"approval-reauth:{TENANT}:{'e' * 64}"
+        body = {"type": "ApprovalReauth", "node_type": "ApprovalReauth"}
+        await records.create(TENANT, node_id, {**body, "tenant": TENANT})
+        assert await records.read(TENANT, node_id)
 
 
 async def _wallet(host: Host) -> None:
@@ -575,7 +564,7 @@ async def _all_writers(stack: dict[str, Any]) -> None:
         "rules": _rules,
         "playbook": _playbook,
         "order": _order,
-        "sign-in": _sign_in,
+        "decision": _decision,
         "wallet": _wallet,
     }
     failed = {}
@@ -586,8 +575,9 @@ async def _all_writers(stack: dict[str, Any]) -> None:
             failed[name] = repr(outcome)
     assert failed == {}
     with use_session(host.process):
-        # The policy reads a `governance_rule`; no operation of arbora writes one.
-        assert await host.labels() == KINDS - {"governance_rule"}
+        # The policy reads a `governance_rule`; no operation of arbora writes one. A used
+        # approval is marked in the process's own key space, not by an `ApprovalSpend`.
+        assert await host.labels() == KINDS - {"governance_rule", "ApprovalSpend"}
     wrong = await _forged_by_a_person(host)
     assert wrong == [], "\n".join(wrong)
 
@@ -598,9 +588,6 @@ def test_a_persons_operation_writes_each_record_as_the_process(
     async def nothing(*_args: Any, **_kwargs: Any) -> None:
         return None
 
-    async def one_person(_context: Any) -> frozenset[str]:
-        return frozenset({OWNER})
-
     async def admission(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         receipt = {"proposer": "agent:other"}
         return {"receipt_id": "r", "receipt_digest": "b" * 64, "receipt": receipt}
@@ -608,7 +595,6 @@ def test_a_persons_operation_writes_each_record_as_the_process(
     # What each operation checks before it writes has tests of its own.
     monkeypatch.setattr(approval_receipts, "_approved_item", nothing)
     monkeypatch.setattr(approval_rule_admin, "_require_rule_authority", nothing)
-    monkeypatch.setattr(single_operator, "_human_principals", one_person)
     monkeypatch.setattr(finance_orders, "engine_send", admission)
     _require_the_rule_in_the_engine()
     with _engine_process() as stack:

@@ -1,17 +1,18 @@
 """A process runs over the served operations, waits at an approval and follows its branch (ARBORA-OPS-R898.8).
 
 The engine is a recording loopback: ``Decide`` seals the plan and each control-step verdict,
-and the key-value journal holds the approval waits. The pinned meristem predates the control
+and the key-value journal holds the run entries. The pinned meristem predates the control
 step kinds and ``HostPorts``, so the run loop is the structural double of
 ``tests/processes/_support.py``; everything between the HTTP route and that loop is real:
-the invoke pipeline, ``process.plan``, prompt resolution, the port binding, the approval
-broker and the run journal. The approver's decision lands in the journal between the wait's
-write and its next read (the decision operation itself is proven by ARBORA-OPS-R898.4).
+the invoke pipeline, ``process.plan``, prompt resolution, the port binding and the run
+journal. The approval check is a double that answers once the step has waited; how a person
+decides the item is proven by ``tests/processes/test_run_journal.py``.
 """
 
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -31,7 +32,7 @@ from tests.question_kinds import declare_question_kinds
 from tests.test_served_operation_api import _call, _value, served  # noqa: F401, F811
 
 KEY = "Idempotency-Key"
-SCOPES = ("process:read", "process:run", "process:approve")
+SCOPES = ("process:read", "process:run")
 
 
 class LoopbackEngine:
@@ -40,7 +41,9 @@ class LoopbackEngine:
     def __init__(
         self, verdict: str, arm: str = "x1", tenant: str = "tenant:one"
     ) -> None:
-        self.verdict, self.arm, self.tenant = verdict, arm, tenant
+        self.verdict_given, self.arm, self.tenant = verdict, arm, tenant
+        self.filed: dict[str, dict[str, Any]] = {}
+        self.asked = 0
         self.rows: dict[str, tuple[int, str]] = {}
         self.decides: list[str] = []
 
@@ -78,25 +81,22 @@ class LoopbackEngine:
         key, new = params["key"], json.loads(params["new"])
         version = self.rows.get(key, (0, ""))[0]
         assert version == params["expected_version"]
-        if new.get("kind") == "approval" and new["state"] == "pending":
-            # The approver decides while the run waits.
-            new = {
-                **new,
-                "state": "decided",
-                "verdict": self.verdict,
-                "approver": "person:finance",
-                "decided_ms": 9,
-            }
         self.rows[key] = (version + 1, json.dumps(new))
         return {"version": version + 1}
 
-    def scan(self, params: dict[str, Any], _who: str) -> Any:
-        rows = [
-            {"value": v, "version": n}
-            for k, (n, v) in sorted(self.rows.items())
-            if k.startswith(params["prefix"])
-        ]
-        return {"entries": rows}
+    async def journal(self, method: str, params: dict[str, Any], _key: Any) -> Any:
+        return self.get(params, "") if method == "KvGet" else self.cas(params, "")
+
+    async def file(self, _tenant: str, item: str, grant: Any, **_kw: Any) -> None:
+        self.filed[item] = dict(grant)
+
+    async def verdict(self, _tenant: str, item: str) -> dict[str, Any] | None:
+        """Nobody has decided at the first question; then the approver has."""
+        self.asked += 1
+        if self.asked == 1:
+            return None
+        assert item in self.filed
+        return {"verdict": self.verdict_given, "approver": "person:finance"}
 
 
 def _env(
@@ -121,6 +121,9 @@ def _env(
     monkeypatch.setattr(plans, "_feature_schema", pin)
     monkeypatch.setattr(plans, "_plan_model", lambda _c: "model:one")
     monkeypatch.setattr(_plan_execution, "execute_task_plan", run_loop)
+    space = SimpleNamespace(send=engine.journal)
+    monkeypatch.setattr(processes, "ProcessKeyValues", lambda *_args: space)
+    monkeypatch.setattr(processes, "approvals_of", lambda _context: engine)
     monkeypatch.setattr(
         processes,
         "_published_schema",
@@ -138,9 +141,6 @@ def _env(
         {
             "Decide": decide,
             "GetNodeProperties": engine.node,
-            "KvGet": engine.get,
-            "KvCas": engine.cas,
-            "KvScan": engine.scan,
         },
         monkeypatch,
         {"fixture-verified": person("one", tenant=tenant, extra_scopes=SCOPES)},
@@ -167,6 +167,12 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Any:
     return confirmable_invocation(monkeypatch)
 
 
+def _approvers_in_journal(engine: Any) -> list[list[str]]:
+    """The people each journal row of a run names."""
+    rows = [json.loads(v) for _n, v in engine.rows.values() if "settled" not in v]
+    return [[one["approver"] for one in row.get("approvals", ())] for row in rows]
+
+
 @pytest.mark.spec("ARBORA-OPS-R898.8")
 def test_process_run_waits_for_approval_and_follows_branch(
     stack: Any,
@@ -187,8 +193,10 @@ def test_process_run_waits_for_approval_and_follows_branch(
     assert run["tasks"]["b1"] == {"taken": ["x2"]}
     assert "x1" not in run["tasks"] and "x2" in run["tasks"]
     assert engine.decides.count("branch_select") == 1
-    approvals = _value(_call(app, "process.approvals.list", {"run_id": run["run_id"]}))
-    assert [a["approver"] for a in approvals["items"]] == ["person:finance"]
+    (item,) = engine.filed.values()
+    assert (item["proposer"], item["proposer_kind"]) == ("person:one", "human")
+    assert item["approver_roles"] == ["role:finance"]
+    assert ["person:finance"] in _approvers_in_journal(engine)
     # A replay of the key starts no second run.
     again = _value(_call(app, "process.run", params, **{KEY: "run-1"}))
     assert again["run_id"] == run["run_id"]

@@ -142,6 +142,24 @@ def _served(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
     )
 
 
+def _approvers(stack: dict[str, Any]) -> set[str]:
+    """The members of the approver group in the engine's directory."""
+    groups = asyncio.run(
+        _engine(
+            stack,
+            PROCESS_SUBJECT,
+            ["identity:read"],
+            "access",
+            "list_groups",
+            None,
+            "groups",
+        )
+    )
+    return set(
+        next(g for g in groups if g["group_id"] == "action-approvers")["members"]
+    )
+
+
 def test_first_administrator_and_first_approver_of_a_fresh_installation() -> None:
     seen: dict[str, Any] = {}
     with _booted_stack(
@@ -178,19 +196,29 @@ def test_first_administrator_and_first_approver_of_a_fresh_installation() -> Non
         assert (code, out["detail"]["code"]) == (2, "NOT_CONFIRMED")
         code, out = run_command(env, *approver, "person-one", typed="person-one")
         assert (code, out["detail"].get("person")) == (0, "usr:bootstrap"), out
-        groups = asyncio.run(
+        assert _approvers(stack) == {"usr:bootstrap"}
+
+        # One more approver beside a present one: only with the option, recorded first.
+        second = {"username": "second", "kind": "human", "principal_id": "usr:second"}
+        admin = ("identity:admin",)
+        asyncio.run(
             _engine(
                 stack,
                 PROCESS_SUBJECT,
-                ["identity:read"],
-                "access",
-                "list_groups",
-                None,
-                "groups",
+                list(admin),
+                "user",
+                "create",
+                second,
+                "principal",
             )
         )
-        group = next(g for g in groups if g["group_id"] == "action-approvers")
-        assert set(group["members"]) == {"usr:bootstrap"}
+        another = (*approver, "person-two", "--person", "usr:second")
+        code, out = run_command(env, *another, typed="usr:second")
+        assert (code, out["detail"]["code"]) == (2, "APPROVER_EXISTS")
+        another = (*another, "--even-if-one-exists")
+        code, out = run_command(env, *another, typed="usr:second")
+        assert (code, out["detail"].get("person")) == (0, "usr:second"), out
+        assert _approvers(stack) == {"usr:bootstrap", "usr:second"}
 
         code, out = run_command(env, "transition", "--to", "external")
         assert (code, out["ok"]) == (0, True), out

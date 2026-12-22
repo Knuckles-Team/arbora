@@ -11,73 +11,65 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approvals
 from arbora.api.registry import AuditClass
+from tests.api.approval_support import (
+    EngineLeases,
+    approval_check,
+    person_context,
+)
 
 NOW = 1_000_000
 
 
-class _Leases:
-    """An in-memory engine lease view for ``action.approval`` rows."""
+PEOPLE = {"ed-1": ("editors", "finance"), "boss": ("legal",)}
 
-    def __init__(self) -> None:
-        self.rows: dict[str, dict[str, Any]] = {}
-        self.transitions: list[dict[str, Any]] = []
 
-    def add(
+def _now() -> int:
+    return NOW
+
+
+class _Leases(EngineLeases):
+    """Engine leases plus the process's own record of what each item asks for."""
+
+    def put(
         self,
         suffix: str,
         *,
         proposer: str = "agent-1",
         gate_class: str = "publishing",
         roles: tuple[str, ...] = ("editors",),
-        status: str = "active",
         expires: int = NOW + 60_000,
     ) -> str:
         lease_id = f"action_approval:{suffix}"
+        grant = {
+            "request_digest": f"digest-{suffix}",
+            "op_id": "publish.post",
+            "proposer": proposer,
+            "proposer_kind": "service",
+            "gate_class": gate_class,
+            "approver_roles": list(roles),
+        }
         self.rows[lease_id] = {
+            "tenant": "tenant:one",
             "lease_id": lease_id,
             "kind": "action.approval",
-            "status": status,
+            "status": "active",
             "revision": 1,
             "issued_at_ms": NOW - 1,
             "expires_at_ms": expires,
             "hard_expires_at_ms": expires,
-            "grant": {
-                "request_digest": f"digest-{suffix}",
-                "op_id": "publish.post",
-                "proposer": proposer,
-                "gate_class": gate_class,
-                "approver_roles": list(roles),
-            },
+            "grant": grant,
         }
         return lease_id
 
-    async def get(self, *, tenant: str, lease_id: str) -> dict[str, Any] | None:
-        return self.rows.get(lease_id)
-
-    async def list(self, *, status: str, kind: str, **_kw: Any) -> dict[str, Any]:
-        return {
-            "leases": [
-                r
-                for r in self.rows.values()
-                if r["status"] == status and r["kind"] == kind
-            ]
-        }
-
-    async def transition(self, **request: Any) -> dict[str, Any]:
-        self.transitions.append(request)
-        row = self.rows[request["lease_id"]]
-        row["status"] = request["to"]
-        row["revision"] += 1
-        return {"outcome": "applied"}
+    def add(self, suffix: str, **item: Any) -> str:
+        """An open item with the process's own record of what it asks for."""
+        lease_id = self.put(suffix, **item)
+        self.check.expected.rows[lease_id] = dict(self.rows[lease_id]["grant"])
+        return lease_id
 
 
 def _context(leases: _Leases, principal: str, *roles: str) -> Any:
-    caller = SimpleNamespace(principal=principal, tenant="tenant-a", roles=roles)
-    return SimpleNamespace(
-        caller=caller,
-        client=SimpleNamespace(control_leases=leases),
-        services={"now_ms": lambda: NOW},
-    )
+    return person_context(leases, leases.check.host, principal, *roles)
 
 
 def _run(coro: Any) -> Any:
@@ -93,21 +85,35 @@ def _list(context: Any, **params: Any) -> list[dict[str, Any]]:
 
 # spec: ARBORA-OPS-R918.1
 def test_list_filters_by_gate_class_and_approver_role() -> None:
-    leases = _Leases()
+    leases = _Leases.checked(_now, PEOPLE)
     pub = leases.add("pub")
     money = leases.add("money", gate_class="money_movement", roles=("finance",))
-    leases.add("decided", status="consumed")
+    decided = leases.add("decided")
+    by_nobody = leases.add("by-nobody")
+    leases.rows[by_nobody].update(status="consumed", revision=2)
+    unknown = leases.put("unknown")
     leases.add("late", expires=NOW - 1)
     leases.add("theirs", proposer="someone", roles=("legal",))
     editor = _context(leases, "ed-1", "editors", "finance")
+    _decide(editor, decided)
 
     by_class = _list(editor, gate_class="money_movement")
     assert [i["approval_id"] for i in by_class] == [money]
     by_role = _list(editor, approver_role="editors", state="pending")
-    assert [i["approval_id"] for i in by_role] == [pub]
+    # An open item nobody can verify is listed too: an approver denies it.
+    assert [i["approval_id"] for i in by_role] == [pub, unknown]
     states = {i["approval_id"]: i["state"] for i in _list(editor)}
     assert states[pub] == "pending"
-    assert states["action_approval:decided"] == "approved"
+    assert states[decided] == "approved"
+    # The state is the answer of the approval check, and it says how to go on.
+    assert states[by_nobody] == states[unknown] == "not_verifiable"
+    shown = _run(approvals.handle_approvals_get(editor, {"approval_id": unknown}, None))  # type: ignore[arg-type]
+    assert shown["item"]["reason"] == "approval_not_verifiable"
+    assert "ask again" in shown["item"]["next_step"]
+    with pytest.raises(OperationRefused) as unclear:
+        _decide(editor, unknown)
+    assert unclear.value.details["reason"] == "approval_not_verifiable"
+    assert _decide(editor, unknown, decision="denied")["changed"] is True
     assert states["action_approval:late"] == "expired"
     # An item whose role the caller lacks, from another proposer, is not listed.
     assert "action_approval:theirs" not in states
@@ -143,7 +149,7 @@ def _decide(
 # spec: ARBORA-OPS-R918.3
 # spec: ARBORA-IDENTITY-R019.7
 def test_decide_refuses_self_approval_and_records_provenance() -> None:
-    leases = _Leases()
+    leases = _Leases.checked(_now, PEOPLE)
     item = leases.add("one", roles=("editors", "agents"))
 
     with pytest.raises(OperationRefused) as own:
@@ -186,7 +192,7 @@ def test_decide_refuses_self_approval_and_records_provenance() -> None:
 
 # spec: ARBORA-OPS-R918.3
 def test_expired_item_refuses_decision_and_denial_revokes() -> None:
-    leases = _Leases()
+    leases = _Leases.checked(_now, PEOPLE)
     late = leases.add("late", expires=NOW - 1)
     with pytest.raises(OperationRefused) as expired:
         _decide(_context(leases, "ed-1", "editors"), late)
@@ -200,7 +206,6 @@ def test_expired_item_refuses_decision_and_denial_revokes() -> None:
 # spec: ARBORA-OPS-R918.4
 def test_expired_item_refuses_consume_and_lists_expired() -> None:
     from arbora.api.invoke.plan import EgPlanStore, PlanBinding, approval_id_for
-    from tests.api.test_invoke_contract import FixtureLeases
 
     class Clock:
         now = NOW
@@ -210,17 +215,8 @@ def test_expired_item_refuses_consume_and_lists_expired() -> None:
             self.reads += 1
             return self.now
 
-    class Rows(FixtureLeases):
-        async def list(self, *, status: str, kind: str, **_kw: Any) -> dict[str, Any]:
-            return {
-                "leases": [
-                    r
-                    for r in self.rows.values()
-                    if r["status"] == status and r["kind"] == kind
-                ]
-            }
-
-    leases, clock = Rows(), Clock()
+    clock = Clock()
+    leases = EngineLeases(clock)
     store = EgPlanStore(
         SimpleNamespace(control_leases=leases), lease_kind="plan", clock_ms=clock
     )
@@ -228,7 +224,7 @@ def test_expired_item_refuses_consume_and_lists_expired() -> None:
 
     gate = GateResolution("publishing", ("editors",), 30_000, "engine")
     binding = PlanBinding(
-        "op", "d" * 64, "agent-1", "tenant-a", "r", "g", "write", "plan"
+        "op", "d" * 64, "agent-1", "tenant:one", "r", "g", "write", "plan"
     )
     ref = _run(store.issue(binding, {"x": 1}, gate))
     item_id = approval_id_for(ref)
@@ -238,12 +234,12 @@ def test_expired_item_refuses_consume_and_lists_expired() -> None:
     refusal = _run(store.consume(ref, binding))
     assert refusal is not None and refusal.code == "PLAN_EXPIRED"
     assert clock.reads == 1  # the clock is read once per consume
-    assert leases.rows[ref]["status"] == "active" and leases.transitions == 0
+    assert leases.rows[ref]["status"] == "active" and leases.transitions == []
 
-    editor = SimpleNamespace(
-        caller=SimpleNamespace(principal="ed", tenant="tenant-a", roles=("editors",)),
-        client=SimpleNamespace(control_leases=leases),
-        services={"now_ms": lambda: clock.now},
-    )
+    async def reader(_op: str, _tenant: str) -> dict[str, Any]:
+        return gate.as_grant()
+
+    check = approval_check(leases, {"ed": ("editors",)}, gate=reader)
+    editor = person_context(leases, check.host, "ed", "editors")
     listed = _run(approvals.handle_approvals_list(editor, {"limit": 50}, None))  # type: ignore[arg-type]
     assert {i["approval_id"]: i["state"] for i in listed["items"]}[item_id] == "expired"

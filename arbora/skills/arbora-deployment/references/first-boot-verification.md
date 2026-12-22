@@ -25,7 +25,9 @@ graph, and an agent can reach the same backend over MCP.
 ## 2a. Engine identity store and agent runs
 
 - [ ] The tenant's engine identity store is claimed once per tenant graph: an
-      operator runs `config initialize` (local mode). Until then every A2A
+      operator runs `arbora-identity claim --username <name>` (local mode), which
+      also registers the identity broker; for a store claimed before, run
+      `arbora-identity register-broker`. Until then every A2A
       message answers `DELEGATION_UNAVAILABLE` with the reason
       `IDENTITY_NOT_INITIALIZED`.
 - [ ] Each identity-provider subject that may run an agent is an engine user.
@@ -82,7 +84,10 @@ installation and an upgraded one both need this step once:
 - [ ] That person approves one harmless plan with a fresh second factor. Do this
       before the first real change is due.
 - [ ] A further approver is added with the operation
-      `identity.groups.set_members`, and the present approver approves it.
+      `identity.groups.set_members`, and the present approver approves it. Only
+      when no approver can approve any more, a person runs `add-approver` on the
+      host with `--even-if-one-exists`. It adds one person, removes nobody and
+      resets no second factor.
 
 After a restore of an older store, treat every plan that was approved before the
 restore as open: check in the target system whether its call already ran before

@@ -13714,11 +13714,6 @@
           "note": "no confident MEDULLA-P0-1 ledger match by name — likely an Meristem-level orchestration action with no 1:1 raw engine Method, not a gap in matching effort"
         },
         {
-          "action": "grant_approval",
-          "eg_method": null,
-          "note": "no confident MEDULLA-P0-1 ledger match by name — likely an Meristem-level orchestration action with no 1:1 raw engine Method, not a gap in matching effort"
-        },
-        {
           "action": "ownership_apply",
           "eg_method": null,
           "note": "no confident MEDULLA-P0-1 ledger match by name — likely an Meristem-level orchestration action with no 1:1 raw engine Method, not a gap in matching effort"
@@ -13759,21 +13754,7 @@
             "type": "string",
             "required": false,
             "default": "verify_action",
-            "description": "grant_approval | submit_risk_veto | verify_action | ownership_report | ownership_apply | claim_ownership | policy_status"
-          },
-          {
-            "name": "approval_id",
-            "type": "string",
-            "required": false,
-            "default": "",
-            "description": "Pending action_approval:* id (grant_approval)."
-          },
-          {
-            "name": "decision",
-            "type": "string",
-            "required": false,
-            "default": "approved",
-            "description": "approved | denied (grant_approval)."
+            "description": "submit_risk_veto | verify_action | ownership_report | ownership_apply | claim_ownership | policy_status"
           },
           {
             "name": "target_id",
@@ -13858,17 +13839,7 @@
           "properties": {
             "action": {
               "default": "verify_action",
-              "description": "grant_approval | submit_risk_veto | verify_action | ownership_report | ownership_apply | claim_ownership | policy_status",
-              "type": "string"
-            },
-            "approval_id": {
-              "default": "",
-              "description": "Pending action_approval:* id (grant_approval).",
-              "type": "string"
-            },
-            "decision": {
-              "default": "approved",
-              "description": "approved | denied (grant_approval).",
+              "description": "submit_risk_veto | verify_action | ownership_report | ownership_apply | claim_ownership | policy_status",
               "type": "string"
             },
             "target_id": {
@@ -13960,7 +13931,6 @@
       "examples": [
         "graph_governance: Govern orchestration actions.",
         "graph_governance action=claim_ownership",
-        "graph_governance action=grant_approval",
         "graph_governance action=ownership_apply"
       ],
       "eligibility_predicates": {

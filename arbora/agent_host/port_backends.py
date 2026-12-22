@@ -60,9 +60,8 @@ def approval_lease_reader(call: RunCall) -> LeaseReader:
     """Read one inbox item through ``approvals.get`` as the run principal.
 
     The item is projected to the lease shape the waiter reads. An item the run principal
-    cannot see answers like an absent one. The served read carries neither the approver
-    nor the decision time (see the shape request in the gaps list), so a verdict names no
-    approver until the engine read does.
+    cannot see answers like an absent one, and so does one whose approval does not count:
+    the served read reports ``approved`` only after the approval check (ARBORA-OPS-R918.15).
     """
 
     async def read(run_id: str, approval_id: str) -> Mapping[str, Any] | None:
@@ -79,9 +78,8 @@ def approval_lease_reader(call: RunCall) -> LeaseReader:
             # A lapsed item stays active in the engine; the deadline reads as passed.
             lease["expires_at_ms"] = expires or 1
             lease["hard_expires_at_ms"] = expires or 1
-        for name in ("decided_by", "updated_at_ms"):
-            if item.get(name) is not None:
-                lease[name] = item[name]
+        lease["decided_by"] = item.get("decided_by")
+        lease["updated_at_ms"] = item.get("decided_at_ms")
         return lease
 
     return read

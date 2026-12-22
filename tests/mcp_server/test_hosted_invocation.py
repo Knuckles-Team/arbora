@@ -12,7 +12,6 @@ from fastapi import FastAPI
 from fastmcp import FastMCP
 
 from arbora.a2a.service import A2AService
-from arbora.access.approval import ApprovalDecisions
 from arbora.access.policy_state import PolicyState
 from arbora.api.http.auth import AmbientHTTPAuthenticator
 from arbora.api.registry import Surface
@@ -114,7 +113,6 @@ def test_native_a2a_and_gateway_share_authority_and_effect_boundary(
     NativeGatewayApplication(
         value,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     ).mount_rest_routes(http, prefix="/api")
@@ -134,7 +132,6 @@ def test_composed_gateway_refuses_dependency_replacement(monkeypatch):
         NativeGatewayApplication(
             value,
             fleet=FleetState(),
-            approvals=ApprovalDecisions(),
             engine_provider=lambda: None,
             caches=build_host_caches(RuntimeConfig()),
         ).mount_rest_routes(app, prefix="/api", services=value.services)
@@ -178,8 +175,8 @@ def test_native_entry_hands_same_bundle_to_both_compositions(monkeypatch):
     monkeypatch.setattr(
         server,
         "install_gateway_application",
-        lambda invocation, *, gateway, fleet, approvals, engine_provider, caches: (
-            installed.append(invocation)
+        lambda invocation, *, gateway, fleet, engine_provider, caches: installed.append(
+            invocation
         ),
     )
     for name in (

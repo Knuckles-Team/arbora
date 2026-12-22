@@ -117,7 +117,7 @@ async def _prepare(runtime: Runtime, signer_key: str) -> None:
             )
 
 
-async def _make_owner_an_approver(runtime: Runtime) -> None:
+async def _make_an_approver(runtime: Runtime, subject: str = OWNER) -> None:
     admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
     claims = runtime.claims(PROCESS_SUBJECT, ["identity:admin"])
 
@@ -133,7 +133,7 @@ async def _make_owner_an_approver(runtime: Runtime) -> None:
         group = {"group_id": "action-approvers", "name": "action-approvers"}
         await send("access", "upsert_group", {**group, "roles": sorted(roles)})
         person = {"principal_id": "usr:bootstrap"}
-        await send("idp", "link", {**person, "idp_id": IDP_ID, "subject": OWNER})
+        await send("idp", "link", {**person, "idp_id": IDP_ID, "subject": subject})
         member = {**person, "group_id": "action-approvers", "change": "add"}
         await send("access", "change_membership", member)
 
@@ -241,7 +241,7 @@ async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> N
     assert early.value.reason == "decider_not_linked"
     assert "add-approver" in early.value.next_step
 
-    await _make_owner_an_approver(runtime)
+    await _make_an_approver(runtime)
     await record(lease_id, OWNER, grant)
     await _close(runtime, OWNER, lease_id)
     done = await verify(lease_id, grant)
@@ -287,8 +287,8 @@ async def _planted(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     runtime = Runtime(stack)
     await _prepare(runtime, stack["signer_key"])
     records = ProcessDecisionRecords(runtime, TENANT_GRAPH)
-    if not await records.guarded(TENANT):
-        pytest.skip("this engine does not reserve decision records yet")
+    # The required engine reserves these records; an engine that does not is a failure.
+    assert await records.guarded(TENANT)
     row = {"type": "ApprovalReauth", "node_type": "ApprovalReauth", "tenant": TENANT}
     await records.create(TENANT, "approval-reauth:own", {**row, "subject": OWNER})
     async with runtime.as_principal(AGENT, "node:write", "kg:write") as client:

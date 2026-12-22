@@ -15,7 +15,6 @@ import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,7 +22,6 @@ import pytest
 from arbora.api.invoke.approval_rules import seed_default_rules
 from arbora.api.invoke.gate_class import engine_gate_reader, resolve_gate
 from arbora.api.invoke.plan import EgPlanStore, PlanBinding
-from arbora.api.ops import approvals
 from arbora.api.ops.registry_factory import get_registry
 
 BINARY = os.environ.get("ARBORA_TEST_ENGINE_BINARY_GATE")
@@ -84,23 +82,9 @@ async def _client(path: str) -> Any:
     return client
 
 
-def _person(**changes: Any) -> Any:
-    facts = {
-        "principal": "person:one",
-        "tenant": TENANT,
-        "roles": ("operator",),
-        "engine_claims": {"principal": "person:one"},
-        "principal_kind": "human",
-        "delegated": False,
-        "credential_kind": "session",
-        "mfa_at_ms": int(time.time() * 1000),
-    }
-    return SimpleNamespace(**{**facts, **changes})
-
-
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.8")
-async def test_fresh_store_first_start_agent_plan_held_approved_once(
+async def test_fresh_store_first_start_agent_plan_is_held(
     socket_path: str,
 ) -> None:
     from medulla.generated import send_by_id
@@ -138,30 +122,8 @@ async def test_fresh_store_first_start_agent_plan_held_approved_once(
             OP, "d", "agent:one", TENANT, "r", "g", "destructive", "plan"
         )
         plan_ref = await store.issue(binding, None, gate)
-        held = await store.consume(plan_ref, binding)
+        held = await store.consume(plan_ref, binding, gate=gate)
         assert held is not None and held.code == "APPROVAL_REQUIRED"
         assert held.details["approver_roles"] == ["operator"]
-
-        approval = f"action_approval:{plan_ref.split(':', 1)[1]}"
-        context = SimpleNamespace(
-            caller=_person(),
-            client=client,
-            services={},
-            idempotency_key="decide-1",
-        )
-        decided = await approvals.handle_approvals_decide(
-            context,
-            {
-                "approval_id": approval,
-                "decision": "approved",
-                "plan_digest": "d",
-                "reason": "reviewed",
-            },
-            None,  # type: ignore[arg-type]
-        )
-        assert decided["changed"] is True
-        assert await store.consume(plan_ref, binding) is None
-        again = await store.consume(plan_ref, binding)
-        assert again is not None and again.code == "PLAN_CONSUMED"
     finally:
         await client.close()

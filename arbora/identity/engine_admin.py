@@ -9,6 +9,8 @@ name it for the console.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 from collections.abc import Mapping
 from typing import Any
@@ -77,6 +79,35 @@ class EngineIdentityAdmin:
         if not isinstance(payload, Mapping) or payload.get("kind") != expect:
             raise IdentityUnavailable("identity response kind disagrees")
         return payload["value"]
+
+    async def record(
+        self,
+        client: Any,
+        claims: Mapping[str, Any],
+        op: str,
+        status: str,
+        request_id: str,
+        evidence: Mapping[str, str],
+    ) -> None:
+        """Append one event of a host command to the engine's audit chain, or raise.
+
+        ``evidence`` holds identifiers and counts, never a credential.
+        """
+        from arbora.core.claims import claim_values
+        from arbora.security.anonymous import client_scope
+
+        text = json.dumps(dict(evidence), sort_keys=True)
+        async with asyncio.timeout(self._timeout):
+            with client_scope(client, claim_values(claims)):
+                await client.admin.audit_append(
+                    op=op,
+                    surface="host",
+                    params_sha256=hashlib.sha256(text.encode()).hexdigest(),
+                    status=status,
+                    request_id=request_id,
+                    audit_class="identity_chain",
+                    evidence=dict(evidence),
+                )
 
     async def audit_verify(self, client: Any, claims: Mapping[str, Any]) -> Any:
         """Read the engine audit chain verdict (``AuditVerify``)."""

@@ -7,8 +7,11 @@ from typing import Any
 
 import pytest
 
+from arbora.api.ops.approval_ports import APPROVAL_SCOPES
+from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.mcp_server.process_identity import (
     ProcessIdentityNotSystem,
+    ProcessScopesMissing,
     process_identity_startup,
     role_name,
 )
@@ -29,13 +32,17 @@ class _Engine:
         self.consensus = _Consensus(identity)
 
 
-def _start(identity: Any, *, anonymous: bool = False) -> _Engine:
+def _start(
+    identity: Any, *, anonymous: bool = False, scopes: Any = APPROVAL_SCOPES
+) -> _Engine:
     engine = _Engine(identity)
 
     async def client() -> _Engine:
         return engine
 
-    asyncio.run(process_identity_startup(client, "proc-1", anonymous=anonymous)())
+    asyncio.run(
+        process_identity_startup(client, "proc-1", anonymous=anonymous, scopes=scopes)()
+    )
     return engine
 
 
@@ -69,6 +76,19 @@ def test_any_other_process_identity_refuses_at_start_naming_the_fix(
         _start(identity)
     text = str(refused.value)
     assert "proc-1" in text and said in text and "may_grant_system" in text
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.10")
+@pytest.mark.parametrize("missing", sorted(APPROVAL_SCOPES))
+def test_a_missing_scope_refuses_at_start_and_is_named(missing: str) -> None:
+    held = {"kg:admin", *APPROVAL_SCOPES} - {missing}
+    with pytest.raises(ProcessScopesMissing) as refused:
+        _start({"agent_id": "proc-1", "role": "System"}, scopes=held)
+    assert missing in str(refused.value) and "proc-1" in str(refused.value)
+
+
+def test_the_documented_process_roles_hold_every_approval_scope() -> None:
+    assert APPROVAL_SCOPES <= frozenset(PROCESS_IDENTITY_ROLES)
 
 
 def test_the_anonymous_local_sandbox_is_not_asked() -> None:

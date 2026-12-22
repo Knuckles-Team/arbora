@@ -13,6 +13,7 @@ from importlib import import_module
 from types import MappingProxyType
 from typing import Any, Protocol
 
+from arbora.api.invoke.inner_calls import ApprovedInner
 from arbora.api.invoke.steps import (
     FORBIDDEN_OWNER,
     RequestCaller,
@@ -73,6 +74,10 @@ class ExecutionContext:
     # The request-envelope fields the operation declares (``OpSpec.envelope``), separated
     # from the params before the plan was hashed; never part of the intent.
     envelope: Mapping[str, Any] = MappingProxyType({})
+    #: The one inner call that the approval of this operation covers (ARBORA-OPS-R918.20).
+    inner: ApprovedInner | None = None
+    #: Set while this operation is that inner call: the outer plan that covers it.
+    covered_by: ApprovedInner | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "services", MappingProxyType(dict(self.services)))

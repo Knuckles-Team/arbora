@@ -14,10 +14,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import reduce
 from types import MappingProxyType
 from typing import Any, Literal
 
-from arbora.api.invoke.action_class import parent_class
+from arbora.api.invoke.action_class import judged_together, parent_class
 
 #: The closed class set, strictest first.
 GateClass = Literal["legal_filing", "money_movement", "publishing", "production_qa"]
@@ -38,6 +39,10 @@ MAX_EXPIRY_MS = 24 * 60 * 60 * 1000
 #: ``engine``: the engine named a gate. ``none``: the engine answered that the
 #: operation needs no approval. ``default``: no usable answer, so the strict gate.
 GateSource = Literal["engine", "none", "default"]
+
+
+class GateUnreadable(RuntimeError):
+    """The gate could not be read, or its answer is malformed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +195,56 @@ async def _read_rule(
     return await reader(parent, tenant)
 
 
+def _together(gates: list[GateResolution]) -> GateResolution:
+    """One gate that is as strict as each of ``gates`` (ARBORA-OPS-R918.20).
+
+    A rule of the outer operation or of the inner call gates the plan. With two rules the
+    approver has to satisfy both.
+
+    Raises:
+        GateUnreadable: nobody could satisfy both rules.
+    """
+    ruled = [gate for gate in gates if gate.source == "engine"]
+    # Without any rule, a call that needs one keeps the strict default.
+    unruled = sorted(gates, key=lambda gate: gate.source != "default")
+    return reduce(_both, ruled or unruled[:1])
+
+
+def _both(one: GateResolution, other: GateResolution) -> GateResolution:
+    roles = tuple(role for role in one.approver_roles if role in other.approver_roles)
+    if not roles:
+        raise GateUnreadable("no role satisfies both rules")
+    return GateResolution(
+        min(one.gate_class, other.gate_class, key=_strictness),
+        roles,
+        min(one.expires_in_ms, other.expires_in_ms),
+        "engine",
+        two_person=one.two_person or other.two_person,
+    )
+
+
+def _strictness(gate_class: str) -> int:
+    return [str(known) for known in GATE_CLASSES].index(gate_class)
+
+
+async def _resolved(reader: GateReader, name: str, tenant: str) -> GateResolution:
+    """The gate of one class; an unreadable answer raises.
+
+    Raises:
+        GateUnreadable: the read failed or answered something no gate looks like.
+    """
+    try:
+        answer = await _read_rule(reader, name, tenant)
+    except Exception as error:
+        raise GateUnreadable(name) from error
+    if answer is None:
+        return STRICT_DEFAULT
+    gate = _parse(answer) if isinstance(answer, Mapping) else None
+    if gate is None:
+        raise GateUnreadable(name)
+    return gate
+
+
 async def resolve_gate(reader: GateReader, op_id: str, tenant: str) -> GateResolution:
     """The engine's gate for ``op_id``, or the strict default.
 
@@ -198,12 +253,23 @@ async def resolve_gate(reader: GateReader, op_id: str, tenant: str) -> GateResol
     its own is gated by the rule of ``fleet.call`` (ARBORA-OPS-R867.4).
     """
     try:
-        answer = await _read_rule(reader, op_id, tenant)
-    except Exception:
+        return await current_gate(reader, op_id, tenant)
+    except GateUnreadable:
         logging.getLogger(__name__).debug(
             "an unreadable answer is no answer", exc_info=True
         )
         return STRICT_DEFAULT
-    if not isinstance(answer, Mapping):
-        return STRICT_DEFAULT
-    return _parse(answer) or STRICT_DEFAULT
+
+
+async def current_gate(reader: GateReader, op_id: str, tenant: str) -> GateResolution:
+    """The gate a confirmation is judged by; unlike :func:`resolve_gate` it can fail.
+
+    A plan may be issued under the strict default when the engine does not answer. It may
+    not be consumed that way: the default asks for no approval item, so an outage would
+    lift the gate of a plan.
+
+    Raises:
+        GateUnreadable: the read failed or answered something no gate looks like.
+    """
+    names = judged_together(op_id)
+    return _together([await _resolved(reader, name, tenant) for name in names])

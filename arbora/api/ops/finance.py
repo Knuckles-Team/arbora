@@ -25,7 +25,11 @@ from arbora.api.domain.finance.venue_capabilities import GUIDE, ORDERS_SUBMIT, P
 from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
-from arbora.api.ops.nested_invoke import invoke_capability, invoke_registered
+from arbora.api.ops.nested_invoke import (
+    capability_call,
+    invoke_capability,
+    invoke_registered,
+)
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -243,13 +247,10 @@ def _paper_proof(answer: Mapping[str, Any]) -> None:
         )
 
 
-async def handle_orders_paper_submit(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """Submit one paper order for an owned account; a live or unknown mode is refused."""
+def _paper_order_arguments(params: Mapping[str, Any]) -> dict[str, Any]:
     if params.get("mode", "paper") != "paper":
         raise OperationRefused("POLICY_DENIED", {"reason": "paper mode only"})
-    arguments = {
+    return {
         "mode": PAPER_MODE,
         "symbol": params["symbol"],
         "side": params["side"],
@@ -257,6 +258,21 @@ async def handle_orders_paper_submit(
         "order_type": params.get("order_type", "market"),
         "limit_price": params.get("limit_price", 0.0),
     }
+
+
+async def paper_order_call(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The connector call that submits one paper order, or its refusal."""
+    arguments = _paper_order_arguments(params)
+    binding, call = await capability_call(context, ORDERS_SUBMIT, arguments)
+    _obeys_paper(binding)
+    return call
+
+
+async def handle_orders_paper_submit(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Submit one paper order for an owned account; a live or unknown mode is refused."""
+    arguments = _paper_order_arguments(params)
     with paper_order_scope():
         _, answer = await venue_call_bound(
             context, ORDERS_SUBMIT, arguments, require=_obeys_paper

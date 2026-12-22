@@ -5,6 +5,5 @@
 pending_engine_scopes:
   - access:ownership
   - access:share
-  - process:approve
   - process:read
   - process:run

@@ -736,6 +736,53 @@ def _with_host_adapters(
     return {**{k: v for k, v in adapters.items() if k not in bindings}, **bindings}
 
 
+def _approval_authority(
+    config: Any, bindings: Mapping[str, Any] | None, **process: Any
+) -> Any:
+    """The one check of approvals, as the process identity (ARBORA-OPS-R918.15)."""
+    from arbora.api.ops.approval_ports import compose_approval_authority
+
+    return compose_approval_authority(
+        admin=(bindings or {}).get("identity_admin"),
+        provider=config.auth_idp_id if config.auth_jwt_issuer else "",
+        **process,
+    )
+
+
+def _with_approval_check(
+    services: Any,
+    authority: Any,
+    leases: Any,
+    *,
+    runtime: Any,
+    graph: str,
+    action_policies: Any,
+    process_session: Any,
+) -> Any:
+    """``services`` and the action policy, both judged by the one approval check."""
+    from arbora.api.ops.approval_host import with_approvals
+    from arbora.api.ops.approval_ports import ExpectedGrants
+    from arbora.mcp_server.action_approval_binding import bind_action_approvals
+    from arbora.mcp_server.served_engine import _ambient_session
+
+    services = with_approvals(
+        services,
+        authority,
+        leases=leases,
+        plan_lease_kind=PLAN_LEASE_KIND,
+        expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
+    )
+    bind_action_approvals(
+        action_policies,
+        services.approvals,
+        leases=leases,
+        session=lambda: _ambient_session(process_session),
+        runtime=runtime,
+        graph=graph,
+    )
+    return services
+
+
 def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
     """The broker the host serves its A2A door with, and the bindings without it.
 
@@ -745,6 +792,16 @@ def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
         return None, None
     rest = {k: v for k, v in bindings.items() if k != "identity_broker"}
     return bindings.get("identity_broker"), rest
+
+
+async def _report_sign_in(
+    config: Any, broker: Any, admin: Any, connect: Any, claims: Any
+) -> None:
+    """Where arbora signs people in itself, say at the start when nobody can."""
+    from arbora.identity.ports import report_broker_entry
+
+    if config.enable_web_ui and config.webui_auth_mode == "eg":
+        await report_broker_entry(broker, admin, connect, claims)
 
 
 def compose_served_invocation(
@@ -865,7 +922,10 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
-    from arbora.identity.ports import check_identity_broker
+    from arbora.identity.ports import (
+        check_identity_broker,
+        engine_identity_admin,
+    )
 
     broker, bindings = _take_identity_broker(bindings)
     if broker is not None or config.auth_jwt_issuer:
@@ -874,6 +934,13 @@ def compose_served_invocation(
         # over-scoped credential refuses the boot.
         async def broker_startup() -> None:
             await check_identity_broker(broker, external=bool(config.auth_jwt_issuer))
+            await _report_sign_in(
+                config,
+                broker,
+                engine_identity_admin(graph),
+                lambda: pool.connected_client(connect_context(session().tenant), graph),
+                lambda: connect_context(session().tenant).to_claims(),
+            )
 
         process_startup = _chained_startup(process_startup, broker_startup)
     if (
@@ -917,8 +984,6 @@ def compose_served_invocation(
     if bindings is not None and "identity_admin" not in bindings:
         # ARBORA-IDENTITY-R018.1: the identity operations reach the engine
         # through the one administration port of the composition root.
-        from arbora.identity.ports import engine_identity_admin
-
         bindings = {**bindings, "identity_admin": engine_identity_admin(graph)}
     if bindings is not None and "memory_materializer" not in bindings:
         # ARBORA-OPS-R024.4.4: one materializer writes accepted memory file
@@ -1038,18 +1103,37 @@ def compose_served_invocation(
             gate_send, feature_schema=tenant_pin, principal=confirm_principal
         )
     )
+    from arbora.api.ops.approval_ports import ExpectedGrants
+
+    leases = _LeaseClient(PoolLeases(service_client))
+    authority = _approval_authority(
+        config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
+    )
     services = build_invoke_services(
         gate_send=gate_send,
         registry=registry,
         runtime=runtime,
-        plans=_LeaseClient(PoolLeases(service_client)).store(
-            EgPlanStore, lease_kind=PLAN_LEASE_KIND, seal_key=plan_seal_key
+        plans=leases.store(
+            EgPlanStore,
+            lease_kind=PLAN_LEASE_KIND,
+            seal_key=plan_seal_key,
+            authority=authority,
+            expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
         ),
         policy_gate=PolicyGate(policy_mode),
         process_audit=process_audit,
         config=config,
         admission_sources=_admission_sources(bindings),
         **changes,
+    )
+    services = _with_approval_check(
+        services,
+        authority,
+        leases.control_leases,
+        runtime=runtime,
+        graph=graph,
+        action_policies=action_policies,
+        process_session=process_session,
     )
     _bind_late_doors(
         services,
@@ -1085,6 +1169,7 @@ def compose_served_invocation(
             service_client,
             str(minted.actor.actor_id),
             anonymous=config.arbora_auth_mode == "none",
+            scopes=minted.scopes,
         ),
     )
     for starter in thread_starters:

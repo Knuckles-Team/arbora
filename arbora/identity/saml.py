@@ -8,10 +8,14 @@ verification, sign-in wiring and the live IdP probe are later slices.
 
 from __future__ import annotations
 
+import base64
+import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
+from urllib.parse import urlencode
+from xml.sax.saxutils import escape, quoteattr
 
 from .engine import IdentityUnavailable
 
@@ -52,6 +56,7 @@ class SamlRefusalReason(StrEnum):
     SIGNATURE_VERIFIER_ABSENT = "signature_verifier_absent"
     INVALID_SIGNATURE = "invalid_signature"
     REPLAYED = "replayed"
+    NOT_REQUESTED = "not_requested"
 
 
 class SamlAssertionRefused(IdentityUnavailable):
@@ -73,6 +78,8 @@ class ParsedSamlAssertion:
     recipient: str
     not_before: datetime
     not_on_or_after: datetime
+    #: The id of the request this assertion answers; empty when nobody asked for it.
+    in_response_to: str = ""
 
     def __post_init__(self) -> None:
         for name in ("assertion_id", "issuer", "subject", "recipient"):
@@ -97,6 +104,32 @@ def _require_aware(value: object, name: str) -> None:
         raise IdentityUnavailable(
             f"SAML assertion {name} must be a timezone-aware datetime"
         )
+
+
+def authn_request_url(
+    sso_url: str, *, entity_id: str, acs_url: str, request_id: str, now: datetime
+) -> str:
+    """The provider's address with one sign-in request (SAML 2.0 HTTP-Redirect binding)."""
+    names = "urn:oasis:names:tc:SAML:2.0"
+    fields = {
+        "xmlns:samlp": f"{names}:protocol",
+        "xmlns:saml": f"{names}:assertion",
+        "ID": request_id,
+        "Version": "2.0",
+        "IssueInstant": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "Destination": sso_url,
+        "AssertionConsumerServiceURL": acs_url,
+        "ProtocolBinding": f"{names}:bindings:HTTP-POST",
+    }
+    held = " ".join(f"{name}={quoteattr(value)}" for name, value in fields.items())
+    text = (
+        f"<samlp:AuthnRequest {held}>"
+        f"<saml:Issuer>{escape(entity_id)}</saml:Issuer></samlp:AuthnRequest>"
+    )
+    packer = zlib.compressobj(wbits=-15)
+    packed = base64.b64encode(packer.compress(text.encode()) + packer.flush())
+    join = "&" if "?" in sso_url else "?"
+    return f"{sso_url}{join}{urlencode({'SAMLRequest': packed.decode('ascii')})}"
 
 
 def check_assertion_conditions(

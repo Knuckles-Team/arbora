@@ -84,7 +84,6 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
     application = NativeGatewayApplication(
         invocation,  # type: ignore[arg-type]
         fleet=None,  # type: ignore[arg-type]
-        approvals=None,  # type: ignore[arg-type]
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )
@@ -99,7 +98,6 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
     bare = NativeGatewayApplication(
         None,
         fleet=None,  # type: ignore[arg-type]
-        approvals=None,  # type: ignore[arg-type]
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )

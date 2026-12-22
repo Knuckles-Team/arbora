@@ -61,7 +61,9 @@ from dataclasses import dataclass, field, replace
 from itertools import chain
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
+
+from scion_sdk.privacy import sanitize_tool_response
 
 from arbora.access.action_policy_limits import (
     cap_text,
@@ -70,7 +72,6 @@ from arbora.access.action_policy_limits import (
     read_cap,
     rule_end,
 )
-from arbora.access.approval_leases import file_approval, granted_approval
 from arbora.access.assurance import verify_action
 from arbora.access.policy_receipt import (
     POLICY_RECEIPT_SCHEMA,
@@ -85,6 +86,7 @@ from arbora.access.shipped_publications import (
     shipped_rule_fields,
     spends_blast_budget,
 )
+from arbora.access.shown_arguments import shown_arguments
 from arbora.core.environment import read_env
 from arbora.unique_records import create_record
 
@@ -114,17 +116,28 @@ def is_irreversible(action_kind: str) -> bool:
     return any(tok in kind for tok in _IRREVERSIBLE_TOKENS)
 
 
+class ActionApprovalPort(Protocol):
+    """Files held actions for approval and reads which of them a person approved."""
+
+    def file(self, action: Mapping[str, Any]) -> str: ...
+
+    def granted(self, action: Mapping[str, Any], *, spend: bool) -> str | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ActionPolicyPorts:
     """Readers the composition root binds; an unbound reader never widens scope.
 
     ``trust_ramp(engine, actor_id, kind)`` answers whether an earned trust
     record lifts an approval to an allow (the engine owns the record).
-    ``notifier(message)`` delivers an operator notice.
+    ``notifier(message)`` delivers an operator notice. ``approvals`` files a held action
+    and answers whether a person approved exactly it (``file``/``granted``); with none
+    bound nothing is held for approval and no approval counts.
     """
 
     trust_ramp: Callable[[Any, str, str], bool] | None = None
     notifier: Callable[[str], None] | None = None
+    approvals: ActionApprovalPort | None = None
 
 
 # Tiers (what a rule allows) and decisions (what the gate answers).
@@ -146,6 +159,8 @@ _ALLOWING = frozenset({DECISION_ALLOW, DECISION_ALLOW_NOTIFY})
 
 # How many recent audit rows the durable rate/blast accounting scans.
 _LEDGER_SCAN_LIMIT = 500
+#: How much of the parameters an approver sees; the digest covers all of them.
+_SHOWN_PARAMS = 2000
 
 #: ``ActionDecision.denial`` codes of the rate/blast pre-checks.
 DENIAL_RATE_LIMITED = "rate_limited"
@@ -485,7 +500,7 @@ def action_decision_record(decision: ActionDecision) -> dict[str, Any]:
     return {
         "kind": req.kind,
         "target": req.target,
-        "params_json": json.dumps(req.params, default=str)[:2000],
+        "params_json": _shown_params(req)[:_SHOWN_PARAMS],
         "source": req.source,
         "tier": decision.tier,
         "decision": decision.decision,
@@ -626,6 +641,25 @@ def _coerce_rule(raw: dict[str, Any], origin: str) -> ActionRule | None:
 def resolve_policy_path(explicit: str | None = None) -> Path | None:
     """Resolve the policy YAML: the explicit path, else ``None`` (the embedded default)."""
     return Path(explicit) if explicit else None
+
+
+def _shown_params(request: ActionRequest) -> str:
+    """The parameters as text for a record or a person: names kept, secrets masked."""
+    return json.dumps(shown_arguments(request.params), default=str)
+
+
+def _action_of(request: ActionRequest) -> dict[str, Any]:
+    """The content of ``request`` that its approval has to repeat."""
+    params = _shown_params(request)
+    return {
+        "kind": request.kind,
+        "target": request.target,
+        "request_digest": request.digest(),
+        "actor_id": request.actor_id,
+        "params_json": params[:_SHOWN_PARAMS],
+        "params_shortened": len(params) > _SHOWN_PARAMS,
+        "source": request.source,
+    }
 
 
 class ActionPolicy:
@@ -1174,7 +1208,7 @@ class ActionPolicy:
         if base.approval_id:
             return base
         base.decision = DECISION_UNAVAILABLE
-        base.reason = "approval receipt unavailable (fail closed)"
+        base.reason = self._unfiled_reason()
         base.rule_origin = "unavailable"
         return base
 
@@ -1308,53 +1342,54 @@ class ActionPolicy:
         """
         return self._granted_approval_id(request)
 
+    def _approval_port(self) -> ActionApprovalPort | None:
+        """The host's approval check; without an engine nothing is filed or granted."""
+        return None if self.engine is None else self._ports.approvals
+
+    def _unfiled_reason(self) -> str:
+        if self._ports.approvals is None:
+            return "approval cannot be requested here (fail closed)"
+        return "approval receipt unavailable (fail closed)"
+
     def _granted_approval_id(
         self, request: ActionRequest, *, spend: bool = False
     ) -> str | None:
         """Return an approval bound to this exact request, never a target match.
 
-        A consumed (approved), unexpired ``action.approval`` lease whose grant
-        names this request's digest (ARBORA-IDENTITY-R019.8).
+        The host's one approval check answers (ARBORA-OPS-R918.15); it compares the whole
+        action and not only its digest.
         """
-        if self.engine is None:
+        approvals = self._approval_port()
+        if approvals is None:
             return None
         try:
-            return granted_approval(
-                self.engine, request.digest(), now_ms=int(_now() * 1000), spend=spend
-            )
+            return approvals.granted(_action_of(request), spend=spend)
         except Exception:  # missing evidence fails closed
             logger.debug("action_policy: granted approval probe failed", exc_info=True)
         return None
 
     def queue_approval(self, request: ActionRequest, reason: str = "") -> str | None:
-        """File an ``action.approval`` control lease for this held request.
+        """File an approval item for this held request.
 
-        The engine reserves approval records for its native control-lease path
-        and refuses a generic ``ActionApproval`` node write, so the approval is
-        issued with ``IssueControlLease`` (ARBORA-IDENTITY-R019.8). Listed by
-        ``GET /api/fleet/approvals`` and ``approvals.list``; decided by
-        ``POST /api/fleet/approvals/grant`` and ``approvals.grant``/``deny``;
+        The item is an ``action.approval`` control lease (ARBORA-IDENTITY-R019.8),
+        listed by ``approvals.list`` and decided by ``approvals.decide``;
         executed by the fleet reconciler's approved-action drain
         (CONCEPT:MERISTEM-OS.config.desired-state-fleet-reconciler). A pending
         approval of the same request digest is reused, so a recurring request
         does not flood the queue. Returns ``None`` when nothing was filed; the
         caller then fails the hold closed.
         """
-        if self.engine is None:
+        approvals = self._approval_port()
+        if approvals is None:
             return None
         grant = {
-            "kind": request.kind,
-            "target": request.target,
-            "request_digest": request.digest(),
-            "proposer": request.actor_id,
-            "params_json": json.dumps(request.params, default=str)[:2000],
-            "source": request.source,
-            "reason": (reason or request.reason)[:2000],
+            **_action_of(request),
+            "reason": sanitize_tool_response(reason or request.reason)[:2000],
             "receipt_schema": POLICY_RECEIPT_SCHEMA,
             "requested_at": _now_iso(),
         }
         try:
-            approval_id = file_approval(self.engine, grant, now_ms=int(_now() * 1000))
+            approval_id = approvals.file(grant)
         except Exception as e:  # no approval: the hold fails closed
             logger.warning(
                 "action_policy: approval queue write failed (%s) for kind=%s target=%s",
@@ -1365,7 +1400,8 @@ class ActionPolicy:
             )
             return None
         self._notify(
-            f"[fleet-autonomy] approval required: {request.summary()} "
+            "[fleet-autonomy] approval required: "
+            f"{sanitize_tool_response(request.summary())} "
             f"(id={approval_id}, source={request.source})"
         )
         return approval_id
@@ -1464,6 +1500,12 @@ class ActionPolicies:
     @property
     def ports(self) -> ActionPolicyPorts:
         return self._ports
+
+    def bind_approvals(self, approvals: ActionApprovalPort) -> None:
+        """Give every gate the host's approval check, once the host has composed it."""
+        with self._lock:
+            self._ports = replace(self._ports, approvals=approvals)
+        self.invalidate()
 
     def for_engine(self, engine: Any = None) -> ActionPolicy:
         """The cached gate for ``engine`` (one shared gate when ``None``)."""

@@ -122,9 +122,17 @@ def _checked_approval(approval: Any, params: Mapping[str, Any], tenant: str) -> 
     return limit
 
 
+def _is_run_of(props: Any, tenant: str) -> bool:
+    return (
+        props is not None
+        and props.get("type") == _NODE_TYPE
+        and props.get("tenant_id") == tenant
+    )
+
+
 async def _run_node(context: Any, node_id: str, tenant: str) -> dict[str, Any]:
     props = await governance_record(context, node_id)
-    if props is not None and props.get("tenant_id") == tenant:
+    if _is_run_of(props, tenant):
         return props
     raise _refuse("UNAVAILABLE", "the run record is unreadable")
 

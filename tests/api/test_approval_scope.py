@@ -31,6 +31,7 @@ def _context(host: Host | None) -> Any:
             principal="usr:bob",
             effective_scopes=frozenset(),
             policy_revision="1",
+            session=SimpleNamespace(actor=None),
         ),
         idempotency_key=f"plan:{PLAN_REF}",
         registry_digest="d1",

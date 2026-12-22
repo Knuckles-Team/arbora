@@ -12,6 +12,13 @@
 - `messaging.channels.list` shows the channels that the operator allows in `MESSAGING_CHANNELS`, and `messaging.send` sends one message to one of them after a person has approved exactly this message. The default channel is always allowed.
 - `memory.write` takes `expires_in_s`. No read or list returns the entry after its end. The next write with an end time in the same namespace removes the ended content; until then it is still in the store.
 - `charts.describe` says in text what a rendered chart shows.
+- `arbora-identity setup` prepares sign-in with an OpenID Connect provider in one run, from the settings alone. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` say who gets more rights than a new person. It checks arbora's own clients at the provider first and names what is missing.
+- `arbora-identity rotate --stolen` replaces arbora's own keys at once and refuses what the old ones signed.
+- An approval item shows its request. Secret values are masked, and an item says when a value is masked.
+- For arbora's own operations an approver reads the values that matter, for example which person joins which group. A change of an approval rule shows the present rule beside the new one.
+- An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.
+- One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied.
+- The start names each role that the process identity needs for approvals and lacks, and says when nobody can approve yet.
 
 ### Changed
 
@@ -39,10 +46,16 @@
 - An operation that would refuse every call is not offered: `process.plan`, `process.run`, `process.approvals.list`, `process.approval.decide`, `access.share.grant`, `access.share.revoke`, `access.ownership.plan`, `access.ownership.apply`, `browser.observe`, `browser.act` and `development.run.start`.
 - The two app launchers `graph_task_progress_app` and `graph_trace_waterfall_app` are gone. Their pages showed no data.
 - An agent run that names a tool gets the six intent tools, and no older action tool.
+- Approvals that were asked for or given before the upgrade do not count. Ask for them again.
+- An approval step of a process run is an item of the approval inbox. `approvals.list` and `approvals.decide` replace `process.approvals.list`, `process.approval.decide` and the `grant_approval` action of `graph_governance`.
+- A person's own confirmation on the console counts as an approval only while this person is the only one who can approve, and only within five minutes after a second factor.
+- State that arbora acts on can not be written through the generic key-value and lease operations of the engine.
+- `arbora-identity add-approver --even-if-one-exists` adds one more approver on the host when no present approver can approve any more. The present approvers get a message, and the audit chain records it first.
 
 ### Removed
 
 - The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
+- A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
 
 ### Fixed
 
@@ -72,6 +85,11 @@
 - The audit entry of a run that has not failed has the status `ok`. It had `error`.
 - People can start a named agent: arbora asked the engine for the route with the identity of the person and then refused the answer.
 - `ops.config` shows no content of settings that can hold credentials under another name, such as headers, provider entries and commands. `ops.config.set` changes sizes, times and counts only; sign-in, approvals, guards, commands and providers change on the host.
+- `arbora token` reads the settings of the installation from its `config.json`, as the service does.
+- `arbora-identity claim` registers the identity broker in the engine's directory. Without that entry every sign-in through arbora ended with 503. If the identity broker is set up after the claim, run `arbora-identity register-broker`; arbora names the command at its start.
+- Sign-in with an OIDC provider starts again. Arbora sent the engine a login state that it refuses and expected another reply kind, so every start ended with 503.
+- A sign-in through a provider ends only in the browser that started it. Before, the answer of a sign-in opened a session in any browser that brought it.
+- Arbora starts while the identity provider does not answer. The readiness reports the sign-in as unavailable until the provider is back.
 
 ### Security
 

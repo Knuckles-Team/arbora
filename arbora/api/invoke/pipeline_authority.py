@@ -7,17 +7,18 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from arbora.api.invoke.action_class import action_class
+from arbora.api.invoke.action_class import action_class, with_inner_class
 from arbora.api.invoke.executor import (
     prepare_executor,
 )
-from arbora.api.invoke.gate_class import resolve_gate
+from arbora.api.invoke.gate_class import GateResolution, current_gate, resolve_gate
+from arbora.api.invoke.inner_calls import InnerPlan, inner_class_of
 from arbora.api.invoke.pipeline_services import (
     _PLAN_GATED_CONFIRMS,
     FleetCallDecision,
     InvokeServices,
 )
-from arbora.api.invoke.plan import PlanBinding, bind_plan
+from arbora.api.invoke.plan import ConfirmingPerson, PlanBinding, bind_plan
 from arbora.api.invoke.steps import (
     AnonymousCaller,
     RequestCaller,
@@ -102,8 +103,8 @@ async def _effect(
     services: InvokeServices,
     *,
     plan_ref: str | None,
-    resolved_from_intent: bool,
-    require_plan: bool = False,
+    gated: bool,
+    inner: InnerPlan | None = None,
 ) -> OpError | OpResult | None:
     refused = _anonymous_effect(op, params, caller)
     if refused is not None:
@@ -115,8 +116,8 @@ async def _effect(
         surface,
         services,
         plan_ref=plan_ref,
-        resolved_from_intent=resolved_from_intent,
-        require_plan=require_plan,
+        gated=gated,
+        inner=inner,
     )
 
 
@@ -128,12 +129,12 @@ async def _effect_plan(
     services: InvokeServices,
     *,
     plan_ref: str | None,
-    resolved_from_intent: bool,
-    require_plan: bool = False,
+    gated: bool,
+    inner: InnerPlan | None = None,
 ) -> OpError | OpResult | None:
-    if not _plan_gated(op, resolved_from_intent, require_plan):
+    if not gated:
         return OpError("PLAN_MISMATCH") if plan_ref is not None else None
-    binding = bind_plan(op, params, caller, services.registry.digest)
+    binding = bind_plan(op, params, caller, services.registry.digest, inner)
     if plan_ref is None:
         return await _issue_plan(op, binding, params, services)
     if op.confirm == Confirm.CONSOLE and not _console_ready(caller, surface):
@@ -141,6 +142,15 @@ async def _effect_plan(
     return await _consume_plan(
         op, binding, params, plan_ref, (caller, surface), services
     )
+
+
+async def _gate_now(
+    op: Any, params: Mapping[str, Any], services: InvokeServices, binding: PlanBinding
+) -> GateResolution:
+    """The gate the engine answers now, with the operation whose rule it is."""
+    subject = await _gate_subject(op, params, services, binding)
+    gate = await current_gate(services.gate_reader, subject, binding.tenant)
+    return gate if subject == op.id else replace(gate, subject=subject)
 
 
 async def _consume_plan(
@@ -160,8 +170,8 @@ async def _consume_plan(
         return await services.plans.consume(
             plan_ref,
             binding,
-            own_confirmation=_console_ready(caller, surface),
-            confirmer_roles=_roles_of(caller),
+            gate=await _gate_now(op, params, services, binding),
+            person=_confirming_person(caller, surface, services),
         )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -180,26 +190,28 @@ def _judged_class(gate: Any) -> dict[str, str]:
 
 
 async def _gate_subject(
-    op: Any, params: Mapping[str, Any], services: InvokeServices, tenant: str
+    op: Any, params: Mapping[str, Any], services: InvokeServices, binding: PlanBinding
 ) -> str:
     """The action class whose approval rule gates this plan.
 
     It is the plan's own operation, but for a rule change and for a connector call, which
-    is gated as the tool it calls (ARBORA-OPS-R867.4).
+    is gated as the tool it calls (ARBORA-OPS-R867.4). A plan that covers an inner call is
+    gated by the rules of both (ARBORA-OPS-R918.20).
     """
     from arbora.api.ops.approval_rule_admin import RULE_OPERATIONS, gate_subject
 
     if op.id not in RULE_OPERATIONS:
-        return action_class(str(op.id), params)
-    return await gate_subject(op.id, params, services.gate_reader, tenant)
+        own = action_class(str(op.id), params)
+        return with_inner_class(own, inner_class_of(binding.inner))
+    return await gate_subject(op.id, params, services.gate_reader, binding.tenant)
 
 
 async def _plan_gate(
-    op: Any, params: Mapping[str, Any], services: InvokeServices, tenant: str
+    op: Any, params: Mapping[str, Any], services: InvokeServices, binding: PlanBinding
 ) -> Any:
     """The gate a plan is issued under, recording the rule it was resolved from."""
-    subject = await _gate_subject(op, params, services, tenant)
-    gate = await resolve_gate(services.gate_reader, subject, tenant)
+    subject = await _gate_subject(op, params, services, binding)
+    gate = await resolve_gate(services.gate_reader, subject, binding.tenant)
     return gate if subject == op.id else replace(gate, subject=subject)
 
 
@@ -220,7 +232,7 @@ async def _subject_changed(
     if op.id not in RULE_OPERATIONS:
         return None
     try:
-        now = await _gate_subject(op, params, services, binding.tenant)
+        now = await _gate_subject(op, params, services, binding)
         lease, refusal = await services.plans.validate(plan_ref, binding)
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -239,7 +251,7 @@ async def _issue_plan(
 ) -> OpResult | OpError:
     unavailable = OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
     try:
-        gate = await _plan_gate(op, params, services, binding.tenant)
+        gate = await _plan_gate(op, params, services, binding)
         reference = await services.plans.issue(binding, params, gate)
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -294,6 +306,21 @@ def _roles_of(caller: RequestCaller) -> frozenset[str]:
     roles = set(getattr(caller, "roles", None) or ())
     roles.update(caller.engine_claims.get("roles") or ())
     return frozenset(str(role) for role in roles)
+
+
+def _confirming_person(
+    caller: RequestCaller, surface: Surface, services: InvokeServices
+) -> ConfirmingPerson | None:
+    """The caller as the person confirming on the console, or ``None``."""
+    if not _console_ready(caller, surface):
+        return None
+
+    async def transition(**request: Any) -> Any:
+        async with services.runtime.as_caller(caller) as client:
+            return await client.control_leases.transition(**request)
+
+    assert caller.mfa_at_ms is not None
+    return ConfirmingPerson(_roles_of(caller), caller.mfa_at_ms, transition)
 
 
 def _console_ready(caller: RequestCaller, surface: Surface) -> bool:

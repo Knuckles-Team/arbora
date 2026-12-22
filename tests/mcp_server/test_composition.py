@@ -10,7 +10,6 @@ from typing import Any, cast
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.browser_control.browser_state import BrowserState
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.oauth_brokers import RemoteOAuthBrokers
@@ -76,7 +75,6 @@ async def test_installed_gateway_port_dispatches_native_runtime(
     application = install_gateway_application(
         gateway=gateway,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )
@@ -225,7 +223,6 @@ def test_gateway_adapter_satisfies_runtime_protocol() -> None:
     assert isinstance(
         NativeGatewayApplication(
             fleet=FleetState(),
-            approvals=ApprovalDecisions(),
             engine_provider=lambda: None,
             caches=build_host_caches(RuntimeConfig()),
         ),
@@ -246,7 +243,6 @@ def test_gateway_adapter_uses_native_oauth_binding_source(
 
     application = NativeGatewayApplication(
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )
@@ -296,6 +292,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
             raise AssertionError("Arbora does not package an SDK prompt")
 
     class Mcp2(Mcp):
+        name = "arbora"
+
         def add_prompt(self, prompt: Any) -> None:
             self.prompts = [*getattr(self, "prompts", []), prompt]
 

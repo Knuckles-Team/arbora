@@ -1120,7 +1120,7 @@ Seams: `contracts/as-of-time-unit.md`, `contracts/contradiction-review.md` and `
 
 ### Process models as governed agent DAGs (R898)
 
-Arbora serves four operations in the new module `arbora/api/ops/processes.py`. `process.plan` reads the engine decision `Decide` `ProcessPlan` and returns it unchanged. `process.run` maps the plan to a meristem `RunPlan`, admits it and starts it through `execute_task_plan`. Agent steps take their prompt text from the bound prompt; arbora builds the agent from it and chooses nothing. Tool steps keep their governed calls. Branch, decision and approval steps pass to the run loop, which asks the bound decision port for each verdict. `ApprovalBroker` implements the approval waiter port; `process.approval.decide` is a human, plan-confirmed, idempotent operation with the step's approver role. The BPMN, DMN and ArchiMate exchange and sync methods of the engine are generated `eg.*` operations.
+Arbora serves two operations in the module `arbora/api/ops/processes.py`. `process.plan` reads the engine decision `Decide` `ProcessPlan` and returns it unchanged. `process.run` maps the plan to a meristem `RunPlan`, admits it and starts it through `execute_task_plan`. Agent steps take their prompt text from the bound prompt; arbora builds the agent from it and chooses nothing. Tool steps keep their governed calls. Branch, decision and approval steps pass to the run loop, which asks the bound decision port for each verdict. `StepApprovalWaiter` implements the approval waiter port: a step files one item in the approval inbox, and `approvals.decide` answers it. The BPMN, DMN and ArchiMate exchange and sync methods of the engine are generated `eg.*` operations.
 
 ```mermaid
 sequenceDiagram
@@ -1133,7 +1133,7 @@ sequenceDiagram
   E-->>A: sealed plan and bindings
   A->>M: iterate_run with bound ports
   M->>A: approval wait
-  C->>A: process.approval.decide
+  C->>A: approvals.decide
   A-->>M: approved
   M->>E: Decide BranchSelect (through the decision port)
   E-->>M: taken arms

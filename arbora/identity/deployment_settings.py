@@ -7,12 +7,18 @@ and ``ARBORA_IDENTITY_TENANT``. This module is the one place that reads them.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from arbora.core.environment import read_env
 from arbora.security.tenant_rules import configured_rules
 
+if TYPE_CHECKING:
+    from arbora.core.settings import RuntimeConfig
+
 ISSUER_ENV = "ARBORA_IDENTITY_ISSUER"
 TENANT_ENV = "ARBORA_IDENTITY_TENANT"
+#: The issuer of arbora's own tokens when no other name is set.
+OWN_ISSUER = "urn:arbora:issuer"
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +34,23 @@ class IdentityDeployment:
             ISSUER_ENV: self.issuer is not None,
             TENANT_ENV: self.tenant is not None,
         }
+
+
+def _providers() -> dict[str, Any]:
+    from .federated import oidc_providers
+
+    return oidc_providers(str(read_env("ARBORA_IDENTITY_OIDC_PROVIDERS") or ""))
+
+
+def provider_of(config: RuntimeConfig) -> tuple[str, str]:
+    """``(registry id, issuer)`` of the one provider that signs people in.
+
+    The browser's provider entry names the issuer. Without one, it is the issuer whose
+    tokens the doors accept.
+    """
+    entry = _providers().get(config.auth_idp_id)
+    issuer = entry.issuer if entry else str(config.auth_jwt_issuer or "")
+    return config.auth_idp_id, issuer
 
 
 def _text(name: str) -> str | None:

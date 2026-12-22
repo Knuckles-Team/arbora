@@ -33,7 +33,12 @@ _DECLARED_SERVICES = frozenset({"service", "agent"})
 
 def acts_for_another(claims: Mapping[str, Any]) -> bool:
     """Whether a verified token was issued to one party to act for another."""
-    return bool(claims.get("act")) or bool(claims.get("delegation"))
+    # An empty ``act`` names another party too; only an absent or empty chain names none.
+    return claims.get("act") is not None or claims.get("delegation") not in (
+        None,
+        [],
+        (),
+    )
 
 
 def is_service(claims: Mapping[str, Any]) -> bool:
@@ -42,7 +47,7 @@ def is_service(claims: Mapping[str, Any]) -> bool:
         return False
     declared = claims.get("principal_kind")
     if declared is not None:
-        return declared in _DECLARED_SERVICES
+        return str(declared) in _DECLARED_SERVICES
     return _client_is_the_subject(claims)
 
 

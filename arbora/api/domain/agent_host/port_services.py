@@ -441,10 +441,9 @@ class RunVerdictConfirm:
 def _decided_record(
     lease: Mapping[str, Any], status: str, now_ms: int
 ) -> dict[str, Any]:
-    grant = lease.get("grant") or {}
     return {
         "verdict": "approve" if status == "consumed" else "reject",
-        "approver": str(lease.get("decided_by") or grant.get("approver") or ""),
+        "approver": str(lease.get("decided_by") or ""),
         "decided_at_ms": int(lease.get("updated_at_ms") or now_ms),
     }
 

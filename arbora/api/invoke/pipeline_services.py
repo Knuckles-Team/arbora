@@ -60,6 +60,8 @@ class FleetCallDecision:
     #: The tool's resource declaration (``SCION-CONNECTOR-CONTROL-R911``), when it has one.
     resource_protocol: str | None = None
     resource_param: str | None = None
+    #: The argument paths the tool declares as secret; ``None`` when none could be read.
+    secret_arguments: frozenset[str] | None = None
 
 
 FleetEffect = Callable[
@@ -285,6 +287,8 @@ class InvokeServices:
     autonomy: AskVerdict | None = None
     #: Standing authorizations of automated callers (ARBORA-OPS-R867.3); ``None`` grants none.
     standing: Any = None
+    #: Says whether an approval item counts (ARBORA-OPS-R918.15); without one none does.
+    approvals: Any = None
 
     def __post_init__(self) -> None:
         self._cover_plan_gated_operations()

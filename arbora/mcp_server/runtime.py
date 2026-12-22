@@ -986,7 +986,6 @@ def _register_graph_tool_surface(
         backing = register_arbora_surface(
             mcp,
             action_policies=host.policy.action_policies,
-            approvals=host.policy.approvals,
             engine_provider=host.engine.served,
             caches=host.caches,
             health=host.observability.health,
@@ -1007,7 +1006,6 @@ def _register_graph_tool_surface(
         backing = register_arbora_surface(
             mcp,
             action_policies=host.policy.action_policies,
-            approvals=host.policy.approvals,
             engine_provider=host.engine.served,
             caches=host.caches,
             health=host.observability.health,

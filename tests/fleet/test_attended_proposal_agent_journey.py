@@ -22,7 +22,6 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolRetu
 from pydantic_ai.models.function import FunctionModel
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.agent_runs import AgentRunPort
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.api.domain.fleet.catalog_reader import DeferredFleetCatalogReader
@@ -133,7 +132,6 @@ async def _served(
         invocation,
         gateway=host.gateway,
         fleet=fleet,
-        approvals=ApprovalDecisions(),
         engine_provider=host.engine.served,
         caches=host.caches,
     )

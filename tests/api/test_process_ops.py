@@ -1,8 +1,10 @@
-"""Process plan and approval operations (ARBORA-OPS-R898.1, R898.2, R898.4)."""
+"""Process plan and run operations (ARBORA-OPS-R898.1, R898.2, R898.5)."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -11,10 +13,12 @@ from pydantic import ValidationError
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import plan_execution as _plan_execution
 from arbora.api.ops import processes
-from arbora.api.registry import Confirm, Idempotency, PrincipalRule
+from arbora.api.ops.approvals import handle_approvals_decide
+from arbora.api.registry import Idempotency
 from tests.api._engine_double import context
+from tests.api.approval_support import EngineLeases, approval_check, person_context
 from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
-from tests.processes._support import approver_clock, main_run_task  # noqa: F401
+from tests.processes._support import main_run_task, no_gate  # noqa: F401
 from tests.question_kinds import declare_question_kinds
 
 PRINCIPAL = "principal:one"
@@ -25,17 +29,8 @@ _OPS = {op.id: op for op in processes.operations()}
 def test_models_round_trip_engine_vectors() -> None:
     plan = processes.ProcessPlanParams(workflow_id="wf", version=3)
     run = processes.ProcessRunParams(workflow_id="wf", version=3, inputs={"a": 1})
-    decide = processes.ProcessApprovalDecideParams(
-        run_id="r", step_id="s", verdict="approve", comment="ok"
-    )
-    for model in (plan, run, decide, processes.ProcessApprovalListParams(run_id="r")):
+    for model in (plan, run):
         assert type(model).model_validate(model.model_dump()) == model
-    with pytest.raises(ValidationError):
-        processes.ProcessApprovalDecideParams(
-            run_id="r",
-            step_id="s",
-            verdict="abstain",  # type: ignore[arg-type]
-        )
     with pytest.raises(ValidationError):
         processes.ProcessPlanParams(workflow_id="wf", version=1, extra=1)  # type: ignore[call-arg]
 
@@ -120,71 +115,12 @@ async def test_plan_returns_engine_plan_unchanged(
 
 
 @pytest.mark.spec("ARBORA-OPS-R898.4")
-def test_the_decide_operation_is_a_planned_human_write_with_the_identity_chain() -> (
-    None
-):
-    decide = _OPS["process.approval.decide"]
-    assert decide.principals is PrincipalRule.HUMAN
-    assert decide.confirm is Confirm.PLAN
-    assert decide.idempotency is Idempotency.KEY_REQUIRED
-    assert decide.scopes == frozenset({"process:approve"})
-    assert _OPS["process.approvals.list"].scopes == frozenset({"process:read"})
+def test_a_step_approval_has_no_decision_operation_of_its_own() -> None:
+    assert sorted(_OPS) == ["process.plan", "process.run"]
     run = _OPS["process.run"]
     assert run.scopes == frozenset({"process:run"})
     assert run.idempotency is Idempotency.KEY_REQUIRED
     assert "process.run" in processes.NATIVE_IDEMPOTENCY
-
-
-class _Broker:
-    """A broker double that records the deciding call."""
-
-    def __init__(self, error: Exception | None = None) -> None:
-        self.error = error
-        self.seen: list[tuple[str, dict[str, Any]]] = []
-
-    async def resolve(self, tenant: str, **fields: Any) -> dict[str, Any]:
-        self.seen.append((tenant, fields))
-        if self.error:
-            raise self.error
-        return {
-            "run_id": fields["run_id"],
-            "step_id": fields["step_id"],
-            "state": "decided",
-            "verdict": fields["verdict"],
-            "approver": fields["principal"],
-        }
-
-
-@pytest.mark.spec("ARBORA-OPS-R898.4")
-async def test_decide_stamps_the_verified_person_and_hides_a_missing_wait(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.api.domain.processes.approvals import (
-        ApprovalNotPending,
-        ApproverRoleRequired,
-    )
-
-    params = {"run_id": "r", "step_id": "s", "verdict": "approve", "comment": "ok"}
-    broker = _Broker()
-    monkeypatch.setattr(processes, "broker_for", lambda _c: broker)
-    ctx = context()
-    ctx.caller.engine_claims = {**ctx.caller.engine_claims, "groups": ["role:finance"]}
-    done = await processes.handle_approval_decide(
-        ctx, params, _OPS["process.approval.decide"]
-    )
-    assert done["approver"] == "principal:one" and done["state"] == "decided"
-    [(tenant, fields)] = broker.seen
-    assert tenant == "tenant:one" and fields["groups"] == ("role:finance",)
-    for error, code in (
-        (ApprovalNotPending(), "APPROVAL_NOT_PENDING"),
-        (ApproverRoleRequired(), "APPROVER_NOT_IN_ROLE"),
-    ):
-        monkeypatch.setattr(processes, "broker_for", lambda _c, e=error: _Broker(e))
-        with pytest.raises(OperationRefused) as refused:
-            await processes.handle_approval_decide(
-                ctx, params, _OPS["process.approval.decide"]
-            )
-        assert refused.value.code == code
 
 
 @pytest.mark.spec("ARBORA-OPS-R898.6")
@@ -195,8 +131,6 @@ def test_refusals_map_to_stable_codes() -> None:
     assert ENGINE_ERRORS["WORKFLOW_UNKNOWN"][0] == 404
     for code in ("PROCESS_STEP_UNBOUND", "PROCESS_PLAN_LOOP", "BRANCH_NO_ARM"):
         assert ENGINE_ERRORS[code][0] == 422
-    assert _ARBORA_STATUS[ArboraErrorCode.APPROVAL_NOT_PENDING] == 409
-    assert _ARBORA_STATUS[ArboraErrorCode.APPROVER_NOT_IN_ROLE] == 403
     assert _ARBORA_STATUS[ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED] == 422
 
 
@@ -220,11 +154,25 @@ async def test_run_binds_ports_and_starts_admitted_plan(
         return await run_loop(plan, model, **kwargs)
 
     ctx = context(key="run-1")
+    leases = EngineLeases(lambda: 1_800_000_000_000)
+    people = {"person:finance": ("role:finance",), "principal:one": ()}
+    check = approval_check(leases, people, gate=no_gate)
+    _bind_approvals(monkeypatch, ctx, check.host, engine)
     approved: list[str] = []
-    wait = approver_clock(processes.broker_for(ctx), seen, approved)
+
+    async def wait(seconds: float) -> None:
+        if seconds >= 30:  # the timeout never fires
+            await asyncio.Event().wait()
+        (item,) = [i for i, row in leases.rows.items() if row["status"] == "active"]
+        person = person_context(leases, check.host, "person:finance", "role:finance")
+        grant = leases.rows[item]["grant"]
+        decision = {"approval_id": item, "decision": "approved", "reason": "ok"}
+        decision["plan_digest"] = grant["request_digest"]
+        await handle_approvals_decide(person, decision, None)  # type: ignore[arg-type]
+        approved.append(grant["step_id"])
+
     ctx.services.update(
         process_wait=wait,
-        now_ms=lambda: 5,
         task_plan_model="model:one",
         process_question_schema=lambda _t, q: {"component_id": f"decide.schema.{q}"},
     )
@@ -241,10 +189,14 @@ async def test_run_binds_ports_and_starts_admitted_plan(
     # The decision port sent Decide BranchSelect to the engine as the verified caller.
     assert _kinds(engine)[-1] == "branch_select"
     # The journal cites the plan, the branch verdict record and the approver.
-    evidence = await processes.broker_for(ctx).evidence("tenant:one", done["run_id"])
+    evidence = await (await processes.journal_for(ctx)).evidence(
+        processes._run_key(ctx)
+    )
     assert evidence["run"]["plan_digest"] == PLAN["plan_digest"]
     assert evidence["settled"]["branch_verdicts"] == ["rec:branch_select"]
-    assert [a["approver"] for a in evidence["approvals"]] == ["person:finance"]
+    assert [a["approver"] for a in evidence["settled"]["approvals"]] == [
+        "person:finance"
+    ]
     # The same key again starts no second run and answers the settled outcome.
     again = await processes.handle_process_run(ctx, params, _OPS["process.run"])
     assert again["run_id"] == done["run_id"] and again["status"] == "completed"
@@ -266,6 +218,7 @@ async def test_run_refuses_before_any_step_when_a_prompt_is_missing(
     params = {"workflow_id": "wf", "version": 2, "inputs": {}}
     ctx = context(key="k1")
     ctx.services.update(task_plan_model="m")
+    _bind_approvals(monkeypatch, ctx, None, engine)
     # An unresolved bound prompt refuses with its own code, before the ports bind.
     monkeypatch.delitem(PROMPTS, "prompt:ship")
     with pytest.raises(OperationRefused) as unresolved:
@@ -273,6 +226,15 @@ async def test_run_refuses_before_any_step_when_a_prompt_is_missing(
     assert unresolved.value.code == "PROCESS_PROMPT_UNRESOLVED"
     assert unresolved.value.details == {"task_id": "x1"}
     assert [m for m, _p in engine.sent].count("KvCas") == 0  # nothing journaled
+
+
+def _bind_approvals(
+    monkeypatch: pytest.MonkeyPatch, ctx: Any, host: Any, engine: Any
+) -> None:
+    """The host's approval check, and the process key space on the engine double."""
+    ctx.operation_services = SimpleNamespace(approvals=host, runtime=None)
+    space = SimpleNamespace(send=engine.journal)
+    monkeypatch.setattr(processes, "ProcessKeyValues", lambda *_args: space)
 
 
 def _plan_double(monkeypatch: pytest.MonkeyPatch) -> None:

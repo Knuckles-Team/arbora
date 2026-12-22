@@ -19,6 +19,7 @@ from arbora.api.ops.engine_calls import node_rows, send_on_client
 from arbora.identity.ports import identity_read_port
 
 __all__ = [
+    "APPROVAL_SCOPES",
     "EXPECTED_NAMESPACE",
     "ExpectedGrants",
     "ProcessKeyValues",
@@ -31,6 +32,10 @@ _READ = frozenset({"node:read"})
 _OBSERVE = frozenset({"observe:read"})
 _KV_READ = frozenset({"kv:read"})
 _KV_WRITE = frozenset({"kv:write"})
+#: The process token carries each of these by name; a wider scope does not stand for one.
+APPROVAL_SCOPES = frozenset({"identity:read"}).union(
+    _WRITE, _READ, _OBSERVE, _KV_READ, _KV_WRITE
+)
 
 
 class ProcessDirectory:
@@ -113,6 +118,10 @@ class ProcessKeyValues:
 
 class ExpectedGrants:
     """The full content of requests that nothing else can compute again, written once."""
+
+    @classmethod
+    def of(cls, runtime: Any, graph: str, tenant: str) -> ExpectedGrants:
+        return cls(ProcessKeyValues(runtime, graph, tenant).send)
 
     def __init__(self, send: Callable[..., Awaitable[Any]]) -> None:
         self._send = send

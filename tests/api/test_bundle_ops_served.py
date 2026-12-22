@@ -84,6 +84,9 @@ class _Engine(FakeClient):
         self.sent.append((method, params, graph))
         return handler(params)
 
+    def _m_ApprovalGateResolve(self, p: dict[str, Any]) -> Any:
+        return {"gate": "none"}
+
     def _m_BundleExport(self, p: dict[str, Any]) -> Any:
         digest = hashlib.sha256(BUNDLE).hexdigest()
         self.store.blobs[(self.tenant, digest)] = BUNDLE

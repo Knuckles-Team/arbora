@@ -476,6 +476,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         credential_mode: str
         resource_protocol: str | None = None
         resource_param: str | None = None
+        secret_arguments: frozenset[str] | None = None
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)

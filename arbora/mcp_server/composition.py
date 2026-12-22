@@ -24,7 +24,6 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.browser_control.browser_state import BrowserState
 from arbora.core.environment import inherited_environment, read_env
 from arbora.core.settings import RuntimeConfig
@@ -1056,14 +1055,12 @@ class NativeGatewayApplication:
         invocation: HostedInvocation | None = None,
         *,
         fleet: FleetState,
-        approvals: ApprovalDecisions,
         engine_provider: Callable[[], Any],
         caches: HostCaches,
     ) -> None:
         self._engine_provider = engine_provider
         self._invocation = invocation
         self._fleet = fleet
-        self._approvals = approvals
         self._caches = caches
 
     async def execute_tool(self, tool: str, /, **kwargs: Any) -> Any:
@@ -1101,9 +1098,6 @@ class NativeGatewayApplication:
 
     def engine(self) -> Any:
         return self._engine_provider()
-
-    def decide_approval(self, approval_id: str, decision: str) -> dict[str, str]:
-        return self._approvals.decide(self.engine(), approval_id, decision)
 
     def ensure_tools_registered(self) -> None:
         runtime.ensure_tools_registered(self._caches)
@@ -1157,7 +1151,6 @@ def install_gateway_application(
     *,
     gateway: GatewayState,
     fleet: FleetState,
-    approvals: ApprovalDecisions,
     engine_provider: Callable[[], Any],
     caches: HostCaches,
 ) -> NativeGatewayApplication:
@@ -1166,7 +1159,6 @@ def install_gateway_application(
     application = NativeGatewayApplication(
         invocation,
         fleet=fleet,
-        approvals=approvals,
         engine_provider=engine_provider,
         caches=caches,
     )

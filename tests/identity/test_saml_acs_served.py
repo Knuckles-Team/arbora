@@ -6,6 +6,7 @@ engine is a structural double of ``register_assertion``, which the pinned releas
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -13,14 +14,18 @@ import pytest
 
 from arbora.identity.federated import (
     SAML_ACS,
+    SAML_LOGIN,
     EngineSamlReplayStore,
     ReadSamlResponse,
 )
 from arbora.identity.saml import ParsedSamlAssertion
 from tests.identity._federated_fixture import (
     NOW,
+    ask_saml,
     cookie_values,
+    get,
     post_form,
+    request_of,
 )
 from tests.identity.test_modes_and_browser import ORIGIN
 
@@ -51,6 +56,9 @@ def _read(
 
 
 def _post(world: SimpleNamespace, name: str, read: ReadSamlResponse):
+    """The provider's answer to a request that this browser made just now."""
+    asked = replace(read.assertion, in_response_to=ask_saml(world))
+    read = replace(read, assertion=asked)
     world.reader.responses[name] = read
     return post_form(world, SAML_ACS, {"SAMLResponse": name})
 
@@ -96,7 +104,7 @@ def test_signed_assertion_yields_principal_and_each_attack_is_refused(
     assert "_h" not in world.engine.assertions
     reader.valid = True
     # The same assertion id twice: the engine refuses the second as a replay.
-    status, headers, body = post_form(world, SAML_ACS, {"SAMLResponse": "ok"})
+    status, headers, body = _post(world, "again", _read(_assertion()))
     assert (status, body) == (401, UNIFORM) and not cookie_values(headers)
     assert world.audit[-1]["outcome"] == "SAML_REPLAYED"
     assert len(world.engine.logins) == 1
@@ -135,3 +143,53 @@ def test_engine_replay_store_registers_by_assertion_id_with_its_expiry(
     assert asyncio.run(store.register("_r1", expires)) is False
     assert asyncio.run(store.register("_r2", expires)) is True
     assert world.engine.assertions["_r1"] == int(expires.timestamp() * 1000)
+
+
+@pytest.mark.pin_lag
+@pytest.mark.spec("ARBORA-IDENTITY-R012.2.3.3")
+def test_the_start_sends_one_request_and_marks_the_browser(
+    world: SimpleNamespace,
+) -> None:
+    status, headers, _ = get(world, SAML_LOGIN, {"provider": "saml1"})
+    location = dict(headers)["location"]
+    assert status == 303 and location.startswith("https://idp.invalid/sso?tenant=1&")
+    fields = request_of(location)
+    assert fields["AssertionConsumerServiceURL"] == ORIGIN + SAML_ACS
+    assert fields["ProtocolBinding"].endswith("HTTP-POST")
+    # The provider answers with a post from its own site, which brings no Lax cookie.
+    held = dict(headers)["set-cookie"].split("; ")
+    assert held[0].startswith("__Host-")
+    assert {"Secure", "HttpOnly", "SameSite=None", "Path=/"} <= set(held)
+    assert get(world, SAML_LOGIN, {"provider": "nope"})[0] == 401
+
+
+@pytest.mark.pin_lag
+@pytest.mark.spec("ARBORA-IDENTITY-R012.2.3.3")
+def test_an_answer_that_this_browser_did_not_ask_for_opens_no_session(
+    world: SimpleNamespace,
+) -> None:
+    asked = ask_saml(world)
+    own = world.started
+    world.started = {}
+    ask_saml(world)
+    other = world.started
+    answer = _read(_assertion(in_response_to=asked))
+    world.reader.responses |= {"asked": answer, "unasked": _read(_assertion())}
+    for name, browser in (
+        ("unasked", own),
+        ("asked", {}),
+        ("asked", other),
+        ("asked", dict.fromkeys(own, "of-another-browser")),
+    ):
+        world.started = dict(browser)
+        status, headers, body = post_form(world, SAML_ACS, {"SAMLResponse": name})
+        assert (status, body) == (401, UNIFORM) and not cookie_values(headers)
+        assert world.audit[-1]["outcome"] == "SAML_NOT_REQUESTED"
+    assert not world.engine.logins and not world.engine.assertions
+    # Two tabs: the other sign-in stays open, and the answered one ends, once.
+    world.started = own | other
+    assert post_form(world, SAML_ACS, {"SAMLResponse": "asked"})[0] == 303
+    assert world.started == other
+    world.started = dict(own)
+    assert post_form(world, SAML_ACS, {"SAMLResponse": "asked"})[0] == 401
+    assert world.started == {}

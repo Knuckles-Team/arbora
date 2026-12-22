@@ -16,7 +16,6 @@ from typing import Any
 import msgpack
 import pytest
 
-from arbora.access import approval_leases
 from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
 from arbora.api.invoke.approval_rules import rule_node_id
 from arbora.api.invoke.bootstrap import deny_subject_access
@@ -29,9 +28,6 @@ from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Executor, SubjectSource
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.knowledge import curator_scheduler
-from arbora.mcp_server.served_engine import ServedEngine
-from arbora.security.actor_context import ActorContext
-from arbora.security.session import GraphSession, use_session
 from tests.api._lane_double import EngineDouble, context
 
 
@@ -367,51 +363,6 @@ def test_the_role_list_never_lets_the_process_act_for_a_person() -> None:
     from arbora.a2a.run_delegation import DELEGATE_SCOPE
 
     assert DELEGATE_SCOPE not in PROCESS_IDENTITY_ROLES
-
-
-class _Pool:
-    """Records who sends each create, and answers as the engine does for one key."""
-
-    def __init__(self) -> None:
-        self.sent: list[tuple[str, str, str]] = []
-        self.by_key: dict[str, bool] = {}
-
-    async def connected_client(self, context: Any, graph: str) -> Any:
-        async def send(
-            _method: str, params: Any, _graph: str, *, idempotency_key: str
-        ) -> bool:
-            created = not any(node == params["node_id"] for _, _, node in self.sent)
-            answer = self.by_key.setdefault(idempotency_key, created)
-            self.sent.append((context.principal, context.tenant, params["node_id"]))
-            return answer
-
-        return SimpleNamespace(
-            _send=send,
-            graph_name=graph,
-            use_verified_context=lambda _claims: contextlib.nullcontext(),
-        )
-
-
-def _session(actor_id: str) -> GraphSession:
-    actor = ActorContext(actor_id=actor_id, tenant_id="t1", authenticated=True)
-    return GraphSession(
-        actor=actor,
-        tenant="t1",
-        graph="g",
-        scopes=frozenset({"kg:write"}),
-        audience="a",
-        policy_version="v1",
-    )
-
-
-@pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_the_process_writes_the_spent_mark_of_a_persons_action_once() -> None:
-    pool = _Pool()
-    engine = ServedEngine(pool, door_session=lambda: _session("arbora"))
-    with use_session(_session("human:ann")):
-        spent = [approval_leases._spend(engine, "l1", "d", 1) for _ in range(2)]
-    assert spent == [True, False]
-    assert {(who, tenant) for who, tenant, _ in pool.sent} == {("arbora", "t1")}
 
 
 #: The operations that the service identity executes on the caller's own tenant. Their own

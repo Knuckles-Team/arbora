@@ -351,30 +351,6 @@ class _TaskWorkItemEngine:
         )
 
 
-class _BlockingControlLeases:
-    """EG's ``control_leases`` methods, called synchronously under one caller.
-
-    The action policy and the fleet approval routes are synchronous; each
-    verb runs the async EG method to completion through :func:`run_blocking`.
-    ``tenant`` is the verified session's tenant, which every control-lease
-    request must carry (ARBORA-IDENTITY-R019.8).
-    """
-
-    def __init__(self, routed: Any, tenant: str) -> None:
-        self._routed = routed
-        self.tenant = tenant
-
-    def __getattr__(self, name: str) -> Any:
-        if name.startswith("_"):
-            raise AttributeError(name)
-        method = getattr(self._routed, name)
-
-        def call(*args: Any, **kwargs: Any) -> Any:
-            return run_blocking(lambda: method(*args, **kwargs))
-
-        return call
-
-
 class ServedEngine:
     """The served process's engine handle over the one EG client pool."""
 
@@ -439,17 +415,6 @@ class ServedEngine:
         every other consumer.
         """
         return _TaskWorkItemEngine(self)
-
-    @property
-    def control_leases(self) -> _BlockingControlLeases:
-        """EG control leases on the session graph, under the caller's tenant."""
-        session = _ambient_session(self.process_session)
-        return _BlockingControlLeases(
-            self.graph_compute.for_graph(
-                str(session.graph)
-            ).async_client.control_leases,
-            str(session.tenant),
-        )
 
     async def health(self, graph: str) -> Mapping[str, Any]:
         """EG's own health document, read under the ambient session."""
@@ -535,50 +500,10 @@ class ServedEngine:
         ``CreateNodeIfAbsent`` on the same graph is admitted. Returns whether
         this call created the node.
         """
-        return self._create(
-            self._session_client(),
-            node_id,
-            label,
-            properties,
-            key=f"arbora:create-node:{node_id}",
-        )
-
-    def create_governance_node(
-        self,
-        node_id: str,
-        label: str,
-        properties: Mapping[str, Any] | None = None,
-    ) -> bool:
-        """Create one governance record as the process identity, whoever the caller is.
-
-        The engine takes these records from its System identity only
-        (MEDULLA-IDENTITY-R760.8). The record stays on the graph and in the tenant of
-        the caller's verified session. The caller of this method has already checked
-        what the record states; no generic write reaches it. Each call has a key of its
-        own: with one key for a record the engine would repeat the answer of the first
-        create, and two callers would both read that they created it.
-        """
-        from uuid import uuid4
-
-        from arbora.security.session import current_session
-
-        client = self._session_client()
-        if current_session() is not None:
-            client = self.process_read_client(client.graph_name)
-        return self._create(client, node_id, label, properties, key=uuid4().hex)
-
-    @staticmethod
-    def _create(
-        client: SessionRoutedClient,
-        node_id: str,
-        label: str,
-        properties: Mapping[str, Any] | None,
-        *,
-        key: str,
-    ) -> bool:
         import msgpack
         from medulla.generated.graph import send_create_node_if_absent
 
+        client = self._session_client()
         body = record_body(label, properties)
         params = {
             "node_id": node_id,
@@ -590,7 +515,7 @@ class ServedEngine:
                 client,
                 params,
                 client.graph_name,
-                idempotency_key=key,
+                idempotency_key=f"arbora:create-node:{node_id}",
             )
 
         return bool(run_blocking(run))

@@ -72,7 +72,7 @@ The engine store has exactly one writer: never scale the unified service, pod,
 or Swarm service past one replica. The bundled operator skills `arbora-genesis`
 (substrate) and `arbora-deployment` (installation, identity, verification) walk
 through both the development (Compose) and production (Kubernetes/Helm)
-profiles end to end, including the first administrator (`arbora-identity claim`), default
+profiles end to end, including the emergency administrator (`arbora-identity claim`), default
 authorization policy, secrets backend selection, and first-boot verification.
 
 ## Local sandbox

@@ -24,6 +24,7 @@ from typing import Any, Protocol
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 
 __all__ = [
+    "grant_refusal",
     "DECISION_KIND",
     "ApprovalAuthority",
     "ApprovalRefusal",
@@ -183,7 +184,7 @@ def lease_refusal(lease: Any, now_ms: int) -> ApprovalRefusal | None:
     return None
 
 
-def _grant_refusal(
+def grant_refusal(
     lease: Mapping[str, Any], expected: Mapping[str, Any] | None
 ) -> ApprovalRefusal | None:
     grant = lease.get("grant")
@@ -380,6 +381,13 @@ class ApprovalAuthority:
                 found |= set(group.get("members") or {}) & set(people)
         return frozenset(found)
 
+    async def require_approver(self, tenant: str, roles: Collection[str]) -> None:
+        """Refuse when no active person of ``tenant`` holds one of ``roles``."""
+        await self._require_guard(tenant)
+        directory = await self._directory(tenant)
+        if not await self._approvers(tenant, roles, directory.people):
+            raise ApprovalRefusal("APPROVAL_REQUIRED", "approver_absent", _ADD)
+
     # -- the decision ----------------------------------------------------------------
 
     async def _admit(
@@ -425,7 +433,7 @@ class ApprovalAuthority:
         """
         _require(
             lambda: _input_refusal(lease, tenant, proposer, expected),
-            lambda: _grant_refusal(lease, expected),
+            lambda: grant_refusal(lease, expected),
             lambda: _undecided_refusal(lease, now_ms),
         )
         await self._require_guard(tenant)
@@ -479,7 +487,7 @@ class ApprovalAuthority:
         _require(
             lambda: _input_refusal(lease, tenant, proposer, expected),
             lambda: _window_refusal(lease, now_ms, consumed_at_ms),
-            lambda: _grant_refusal(lease, expected),
+            lambda: grant_refusal(lease, expected),
         )
         await self._require_guard(tenant)
         record = await self._decision_of(lease, tenant)

@@ -320,9 +320,12 @@ def test_the_import_window_holds_the_next_group(
 ) -> None:
     """The real ledger ends a group at 20 connectors, and the rule ends by itself."""
     from arbora.access.action_policy import ActionPolicy, ActionRequest
+    from arbora.core.settings import RuntimeConfig
+    from arbora.mcp_server.action_approval_binding import one_shot_action_policies
     from arbora.security.session import use_session
 
     session, engine = real_boot._process_engine(stack, monkeypatch)
+    ports = one_shot_action_policies(session, engine._pool, RuntimeConfig()).ports
     now = datetime.now(UTC)
 
     def decide(until: datetime, count: int) -> list[Any]:
@@ -331,7 +334,7 @@ def test_the_import_window_holds_the_next_group(
         defaults = {"tier": "approval_required", "blast_radius": cap}
         rules = [_import_rule("window-*", until)]
         path.write_text(json.dumps({"defaults": defaults, "rules": rules}))
-        policy = ActionPolicy(engine=engine, policy_path=path)
+        policy = ActionPolicy(engine=engine, policy_path=path, ports=ports)
         with use_session(session):
             return [
                 policy.decide(

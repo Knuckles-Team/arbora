@@ -201,6 +201,9 @@ class OpSpec(BaseModel):
     #: digest covers the intent only and a resubmit that adds them matches the plan
     #: (ARBORA-DATA-MARKET-R007.2). The handler reads them from ``ExecutionContext.envelope``.
     envelope: tuple[str, ...] = ()
+    #: The secret argument paths of one connector call, set by the invoke pipeline from
+    #: the tool's own declaration; ``None`` when none was read. Not part of the contract.
+    secret_arguments: frozenset[str] | None = Field(default=None, exclude=True)
 
     @field_validator("tags")
     @classmethod
