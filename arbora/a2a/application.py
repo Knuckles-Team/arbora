@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from functools import partial
@@ -451,7 +452,7 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
             -32019,
             "DELEGATION_UNAVAILABLE",
             403,
-            {"reason": error.reason},
+            error.details(),
         )
     if isinstance(error, FilePartRefused):
         # ARBORA-A2A-R001.5: a closed reason, never caller input.
@@ -509,7 +510,10 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
         )
         return _error(request_id, code, str(error), status, data)
     # Pydantic errors may echo caller text in ``input_value``. Keep the wire
-    # error stable and privacy-safe; details belong in local logs.
+    # error stable and privacy-safe; the cause is in the local log.
+    logging.getLogger(__name__).warning(
+        "A2A request refused as invalid params", exc_info=error
+    )
     return _error(request_id, -32602, "Invalid params")
 
 

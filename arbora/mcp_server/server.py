@@ -240,6 +240,7 @@ def _served_invocation(
         action_policies=host.policy.action_policies,
         bindings={
             "a2a": host.runs.a2a,
+            "identity_broker": host.runs.identity_broker,
             "builtin_agents": BuiltinAgentRegistrar(),
             "default_agent": DefaultAgentRegistrar(
                 DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME)

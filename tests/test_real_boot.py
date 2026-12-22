@@ -530,7 +530,8 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed. The store is
     external, as in production: the deployment's OIDC provider is registered under
     ``IDP_ID`` with the create policy, so the first sign-in provisions the delegating
-    user, whose role holds ``identity:self``.
+    user. Its role holds what a run needs and its tools' scopes, and not the other scopes
+    of the caller's token: those must not stop a message.
     """
     from medulla import MedullaClient
 
@@ -578,7 +579,13 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
             {
                 "role_id": "caller",
                 "name": "caller",
-                "scopes": ["identity:self"],
+                "scopes": [
+                    "identity:self",
+                    "kg:read",
+                    "kg:write",
+                    "mcp:delegate",
+                    "mcp:discover",
+                ],
                 "graph_grants": [],
             },
             "done",

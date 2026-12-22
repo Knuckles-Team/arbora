@@ -559,7 +559,13 @@ class WorkItemA2AAuthority:
 
         from arbora import work_items
 
-        from .run_delegation import DELEGATION_KEY, owner_ref_of, run_delegation_id
+        from .run_delegation import (
+            DELEGATION_KEY,
+            needed_scopes,
+            offered_tool_scopes,
+            owner_ref_of,
+            run_delegation_id,
+        )
 
         existing = await asyncio.to_thread(
             work_items.get_work_item, work_engine, self._work_item_id(task_id)
@@ -571,9 +577,10 @@ class WorkItemA2AAuthority:
                 principal=principal,
                 task_id=task_id,
                 run_id=task_id,
-                # The engine compares a delegation's operations with the scopes the
-                # delegator holds, so they are those scopes, never operation ids.
-                operations=tuple(sorted(session.scopes)),
+                # Scopes, never operation ids: what a run needs and the scopes of its
+                # tools that the token carries. The engine bounds them by the user's role.
+                operations=needed_scopes(session),
+                optional=offered_tool_scopes(session, agent_name),
                 acting_as=acting_context(session, principal),
             )
         return {
