@@ -27,6 +27,7 @@ EVENT = {
     "action_class": "fleet.call:wiki:page_get",
     "client": "page",
     "standing_authorization": "monitoring-alert",
+    "confirmed_by": "person",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
 }
 

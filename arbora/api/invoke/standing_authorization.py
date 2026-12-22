@@ -6,7 +6,8 @@ grants it a standing authorization at provisioning: ``standing_authorizations.js
 configuration directory names one operation and one exact principal per row. A grant clears
 only the ``uncalibrated`` hold of an ordinary write; it never clears an engine verdict that
 reached a decision, a destructive, admin or money operation, or any other caller.
-``fleet.call`` cannot be granted: its effect is the effect of the tool its arguments name, so
+A decision about an approval is a person's and cannot be granted.
+``fleet.call`` cannot be granted either: its effect is the effect of the tool its arguments name, so
 a grant for it would cover every tool of every connector. The file is
 read again whenever it changes, so removing a row revokes it at the next call, and an
 unreadable or invalid file revokes every grant. Each use is recorded as audit evidence.
@@ -20,9 +21,11 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION
+from arbora.api.invoke.attended import DECISION_OPERATION
 from arbora.api.registry import Effect, Registry
 
 __all__ = [
@@ -35,6 +38,13 @@ __all__ = [
 
 STANDING_FILE = "standing_authorizations.json"
 _FIELDS = frozenset({"id", "op", "principal"})
+#: Operations that no row may name, and why.
+_NEVER_GRANTED: Mapping[str, str] = MappingProxyType(
+    {
+        CALLED_TOOL_OPERATION: "takes its effect from its arguments",
+        DECISION_OPERATION: "is a person's decision",
+    }
+)
 _logger = logging.getLogger(__name__)
 
 
@@ -63,10 +73,9 @@ def _require_grantable(op: Any) -> None:
 
     if op is None:
         raise StandingAuthorizationError("the operation is unknown")
-    if op.id == CALLED_TOOL_OPERATION:
+    if op.id in _NEVER_GRANTED:
         raise StandingAuthorizationError(
-            f"{op.id} takes its effect from its arguments and "
-            "cannot be granted; remove the row"
+            f"{op.id} {_NEVER_GRANTED[op.id]} and cannot be granted; remove the row"
         )
     if op.effect is not Effect.WRITE or op.id in MONEY_OPERATIONS:
         raise StandingAuthorizationError("only an ordinary write may be granted")

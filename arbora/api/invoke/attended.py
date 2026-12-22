@@ -22,10 +22,16 @@ from arbora.api.invoke.steps import AnonymousCaller
 from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError
 
-__all__ = ["attended_refusal", "own_factor", "with_own_client"]
+__all__ = [
+    "DECISION_OPERATION",
+    "attended_refusal",
+    "own_factor",
+    "person_decides",
+    "with_own_client",
+]
 
 #: The approval check judges the client of a decision itself; a denial needs none.
-_DECISION = "approvals.decide"
+DECISION_OPERATION = "approvals.decide"
 #: Operations whose caller gets a connector's answer directly, or no value of it at all:
 #: ``secrets.sync`` copies between stores and answers with names only.
 _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
@@ -42,7 +48,7 @@ _LOCAL_PAGE = MappingProxyType(
 
 
 def _is_personal(op_id: str, params: Any) -> bool:
-    return op_id == _DECISION or is_personal(op_id, params)
+    return op_id == DECISION_OPERATION or is_personal(op_id, params)
 
 
 def _is_direct(op_id: str, caller: Any) -> bool:
@@ -91,6 +97,29 @@ def attended_refusal(
     """Why ``caller`` may not carry out a personal act, or ``None``."""
     if not is_personal(op_id, params):
         return None
+    return _person_refusal(caller, config)
+
+
+def person_decides(op_id: str, caller: Any, config: Any) -> bool:
+    """Whether a person decides about an approval here, in their own request.
+
+    Then the person is the confirmation that the engine asks for before the system acts by
+    itself. The approval check judges them and their client again afterwards.
+    """
+    if op_id != DECISION_OPERATION or not (caller.own_request and _is_person(caller)):
+        return False
+    return _person_refusal(caller, config) is None
+
+
+def _is_person(caller: Any) -> bool:
+    """A human who acts themselves; without sign-in arbora's own page stands for one."""
+    if isinstance(caller, AnonymousCaller):
+        return True
+    return caller.principal_kind == "human" and not caller.delegated
+
+
+def _person_refusal(caller: Any, config: Any) -> OpError | None:
+    """Why this way does not count as a person's own act, or ``None``."""
     if isinstance(caller, AnonymousCaller):
         return _local_refusal(caller)
     fresh = Way(mfa_at_ms=own_factor(caller)).fresh(int(time.time() * 1000))

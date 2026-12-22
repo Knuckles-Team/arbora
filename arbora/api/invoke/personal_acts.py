@@ -67,6 +67,7 @@ PERSONAL_OPERATIONS = frozenset(
         "fleet.servers.update",
         "fleet.skills.toggle",
         "fleet.tools.toggle",
+        "identity.mode_transition",
         "ingest.drift.repair_approve",
         "ingest.sources.connections.create",
         "ontology.portable.import",
