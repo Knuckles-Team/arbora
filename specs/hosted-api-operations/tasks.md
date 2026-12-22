@@ -910,7 +910,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: computing the proof and the sources (the engine) and the scenario of `ARBORA-ACCEPTANCE-R006.9`.
   - Accept: `uv run pytest tests/api/test_answer_explain.py -k test_explain_forwards_reference_and_row_and_returns_the_engine_body_unchanged`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
-- [ ] T9132 [US1] ARBORA-OPS-R999 Turn a goal into a plan that a person can read before it runs. Size: M, 1 PR, 1 day.
+- [ ] T9132 [US1] ARBORA-OPS-R947 Turn a goal into a plan that a person can read before it runs. Size: M, 1 PR, 1 day.
   - Files: new: `arbora/api/ops/plan_propose.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_plan_propose.py`.
   - Types: `PlanProposeParams` (`goal: str`, `max_tasks: int`); answer `PlanProposal` (`plan: dict`, `plan_digest: str`), where `plan` validates as `PlanRunParams.plan`.
   - Wire: operation `agents.plan_propose` (verb act, effect WRITE because it spends a model run, scope `kg:write` as `agents.run`). Wire change: yes (one operation).
