@@ -199,6 +199,12 @@ def _decides(item: Mapping[str, Any], caller: Any) -> bool:
     return bool(_caller_roles(caller) & set(item["approver_roles"]))
 
 
+def _reads_content(item: Mapping[str, Any], caller: Any) -> bool:
+    """A person who decides about ``item`` themselves; no agent that acts for them."""
+    in_person = caller.principal_kind == "human" and not caller.delegated
+    return in_person and _decides(item, caller)
+
+
 def _visible(item: Mapping[str, Any], caller: Any) -> bool:
     """An approver sees its items; a proposer sees the state of its own proposals."""
     return item["proposer"] == caller.principal or _decides(item, caller)
@@ -272,7 +278,7 @@ async def _with_content(
     approvals: Approvals, caller: Any, lease: Mapping[str, Any], item: dict[str, Any]
 ) -> dict[str, Any]:
     """``item`` with what it asks for, for who decides about it and for nobody else."""
-    if not _decides(item, caller):
+    if not _reads_content(item, caller):
         return item
     request = dict(lease["grant"])
     beside = await _rule_beside(approvals, str(caller.tenant), item, request)

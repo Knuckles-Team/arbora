@@ -84,11 +84,16 @@ def doors() -> Iterator[dict[str, Any]]:
         def person(name: str) -> Door:
             return Door(stack, lambda: issuer.token(name, roles=PERSON_ROLES))
 
+        def assistant() -> str:
+            # An agent under the login of an operator, over a client of its own.
+            return str(issuer.token(OWNER, roles=PERSON_ROLES, client="assistant"))
+
         service = (*ROLES, "agent:decision-write")
         yield {
             "runtime": held["runtime"],
             "ann": person(OWNER),
             "bob": person(AGENT),
+            "agent": Door(stack, assistant),
             "worker": Door(
                 stack,
                 lambda: issuer.token("arbora-process", email=False, roles=service),
@@ -186,3 +191,18 @@ def test_an_operator_lists_and_removes_a_stored_action_rule(
 
     assert ask(**plan)["result"]["removed"] == "rule:served"
     assert "rule:served" not in _stored_rules(doors["bob"])
+
+
+@pytest.mark.parametrize("other", ["agent", "worker"])
+@pytest.mark.spec("ARBORA-OPS-R918.34")
+def test_no_agent_removes_a_stored_action_rule(
+    doors: dict[str, Any], other: str
+) -> None:
+    """Also under the login of an operator: the removal is a person's own act."""
+    asyncio.run(_write_damaged_rule(doors["runtime"], f"rule:{other}"))
+    rule = _stored_rules(doors["bob"])[f"rule:{other}"]
+    params = {"rule_id": rule["rule_id"], "effect": rule["effect"]}
+    key = {"Idempotency-Key": uuid.uuid4().hex}
+    refused = doors[other].post("policy.action_rules.remove", params, **key)
+    assert refused.status_code == 403, refused.text
+    assert rule["rule_id"] in _stored_rules(doors["bob"])

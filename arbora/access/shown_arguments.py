@@ -24,6 +24,7 @@ from scion_sdk.mcp.secret_arguments import (
 from scion_sdk.privacy import sanitize_tool_response
 
 from arbora.access.fixed_values import FixedValues, is_fixed
+from arbora.access.rights_tools import names_whom
 from arbora.access.shown_configuration import readable_parts
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
 from arbora.access.shown_targets import names_its_target
@@ -104,23 +105,37 @@ def _bounded(value: Any) -> Any:
     return f"{value[:_MAX_TEXT]} [{len(value) - _MAX_TEXT} more characters not shown]"
 
 
-def _undeclared_values(
-    given: Mapping[str, Any], fixed: FixedValues, note: str
-) -> dict[str, Any]:
-    """The arguments of a tool that does not say which of its values are secret.
+def _note(target_shown: bool) -> str:
+    return _UNDECLARED if target_shown else _UNDECLARED + _NO_TARGET
 
-    The values that its schema fixes can be read, and a credential's name still masks one.
-    """
+
+def _whom(tool: str, given: Mapping[str, Any]) -> dict[str, Any]:
+    """Who gets what by a tool that changes rights; a credential's name masks a value."""
+    read = _leaves(shown_arguments(given)) if given else ()
+    return {name: value for name, value in read if names_whom(tool, name, value)}
+
+
+def _by_schema(given: Mapping[str, Any], fixed: FixedValues) -> dict[str, Any]:
+    """The values that the tool's schema fixes; each other one is masked."""
     plain = {k: v for k, v in given.items() if is_fixed(k, v, fixed)}
     rest = {k: v for k, v in given.items() if k not in plain}
     rows = dict(_leaves(shown_arguments(plain))) if plain else {}
-    rows |= {name: NOT_SHOWN for name, _ in (_leaves(rest) if rest else ())}
-    said = {"note": note} if NOT_SHOWN in rows.values() else {}
+    return rows | {name: NOT_SHOWN for name, _ in (_leaves(rest) if rest else ())}
+
+
+def _undeclared_values(
+    tool: str, given: Mapping[str, Any], fixed: FixedValues
+) -> dict[str, Any]:
+    """The arguments of a tool that does not say which of its values are secret.
+
+    The values that its schema fixes can be read, and who gets which right by a listed
+    tool. A credential's name still masks one.
+    """
+    whom = _whom(tool, given)
+    rows = _by_schema(given, fixed) | whom
+    note = {"note": _note(bool(whom) or names_its_target(tool))}
+    said = note if NOT_SHOWN in rows.values() else {}
     return said | {f"arguments.{name}": value for name, value in rows.items()}
-
-
-def _note(tool: str) -> str:
-    return _UNDECLARED if names_its_target(tool) else _UNDECLARED + _NO_TARGET
 
 
 def _call_values(
@@ -134,7 +149,7 @@ def _call_values(
     if not isinstance(given, Mapping):
         return plain
     if secret_paths is None:
-        return plain | _undeclared_values(given, fixed, _note(str(plain["tool"])))
+        return plain | _undeclared_values(str(plain["tool"]), given, fixed)
     if not given:
         return plain | {"arguments": {}}
     values = _leaves(shown_arguments(given, secret_paths))

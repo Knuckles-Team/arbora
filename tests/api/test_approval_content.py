@@ -95,6 +95,12 @@ def test_an_approver_reads_the_exact_call_and_who_asked() -> None:
     assert item["decide"]["approve"]["allowed"] and item["decide"]["deny"]["allowed"]
 
 
+def test_an_agent_that_acts_for_an_approver_reads_the_state_only() -> None:
+    item = _get(_context(_leases(), "ed-1", "editors", delegated=True))
+    assert item["state"] == "pending"
+    assert item["call"] is None and "request" not in item
+
+
 def test_who_asked_reads_the_state_and_not_the_content() -> None:
     context = _context(_leases(), "agent-1", principal_kind="service")
     item = _get(context)

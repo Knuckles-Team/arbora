@@ -11,13 +11,14 @@ the tool as destructive; ``scripts/check_tool_marks.py`` names those tools.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
 
 from arbora.core.tool_names import row_of
 
-__all__ = ["LISTED", "Changes", "changes_of"]
+__all__ = ["LISTED", "Changes", "changes_of", "names_whom"]
 
 
 class Changes(StrEnum):
@@ -223,6 +224,46 @@ LISTED: Mapping[str, Changes] = MappingProxyType(
         Changes.SHARING,
     )
 )
+
+
+#: The arguments of these tools that say who gets what, on which thing. They were read in
+#: the connectors' own signatures; none of them holds a credential.
+_WHOM = frozenset(
+    {
+        *("user", "user_id", "username", "user_name", "email", "id", "item_id"),
+        *("member", "membership_id", "invitees", "principal", "sa_name", "share_with"),
+        *("role", "roles", "permission", "permissions", "scopes", "access_level"),
+        *("group", "groups", "group_id", "group_name", "team", "team_id", "org"),
+        *("group_access", "is_superuser", "is_system_auditor", "is_moderator", "admin"),
+        *("enabled", "active", "is_active", "owner", "repo", "realm", "namespace"),
+        *("project", "project_id", "host", "database_name", "organization_id"),
+        *("path", "share_type", "share_id", "expire_date", "expires_at", "mount"),
+        *("resource_type", "resource_name", "pattern_type", "operation"),
+        *("secret_name", "client_id", "client_uuid", "token_id", "credential_id"),
+        *("user_ids", "ids", "jellyfin_user_ids", "plex_ids", "user_groups"),
+        *("is_administrator", "resource_id"),
+        *("credential_type_id", "invite_id", "household", "folder", "is_admin"),
+    }
+)
+_LONGEST = 140
+
+
+def _place(path: str) -> str:
+    """The last name of ``path`` in small letters: ``Policy.UserIds[0]`` is ``user_ids``."""
+    name = re.sub(r"\[\d+\]", "", path).rpartition(".")[2]
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+
+def names_whom(tool: str, path: str, value: object) -> bool:
+    """Whether an approver of ``tool`` reads the value at ``path`` without a declaration.
+
+    Only for a listed tool, and only a number, a yes or no, or one short printable line.
+    """
+    if changes_of(tool) is None or _place(path) not in _WHOM:
+        return False
+    if isinstance(value, str):
+        return len(value) <= _LONGEST and value.isprintable()
+    return isinstance(value, int)
 
 
 def changes_of(tool: str) -> Changes | None:
