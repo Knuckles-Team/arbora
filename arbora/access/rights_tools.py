@@ -228,6 +228,8 @@ LISTED: Mapping[str, Changes] = MappingProxyType(
 
 #: The arguments of these tools that say who gets what, on which thing. They were read in
 #: the connectors' own signatures; none of them holds a credential.
+#: ``invite_id`` is the number of an invitation in the listed tools. Where it is itself the
+#: way in, a tool that takes it is only listed after the name is taken out here.
 _WHOM = frozenset(
     {
         *("user", "user_id", "username", "user_name", "email", "id", "item_id"),

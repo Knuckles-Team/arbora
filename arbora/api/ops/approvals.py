@@ -38,6 +38,7 @@ from arbora.api.ops.approval_content import (
 )
 from arbora.api.ops.approval_host import Approvals, approvals_of, refused
 from arbora.api.registry import OpSpec, PrincipalRule
+from arbora.run_origin import in_agent_run
 
 State = Literal["pending", "approved", "denied", "expired"]
 #: How many items of one page are checked at once.
@@ -199,10 +200,15 @@ def _decides(item: Mapping[str, Any], caller: Any) -> bool:
     return bool(_caller_roles(caller) & set(item["approver_roles"]))
 
 
+def _in_person(caller: Any) -> bool:
+    """A person who acts themselves; an agent run works in the session of who started it."""
+    undelegated = caller.principal_kind == "human" and not caller.delegated
+    return undelegated and not in_agent_run()
+
+
 def _reads_content(item: Mapping[str, Any], caller: Any) -> bool:
     """A person who decides about ``item`` themselves; no agent that acts for them."""
-    in_person = caller.principal_kind == "human" and not caller.delegated
-    return in_person and _decides(item, caller)
+    return _in_person(caller) and _decides(item, caller)
 
 
 def _visible(item: Mapping[str, Any], caller: Any) -> bool:
@@ -300,7 +306,7 @@ async def _answers(
     closed: ApprovalRefusal | None = None
     if not _decides(item, caller):
         closed = ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_approver")
-    elif caller.principal_kind != "human" or caller.delegated:
+    elif not _in_person(caller):
         closed = ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_a_person")
     elif state != "pending":
         closed = ApprovalRefusal(*_CLOSED.get(state, _DECIDED))

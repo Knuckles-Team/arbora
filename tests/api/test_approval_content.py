@@ -12,6 +12,7 @@ from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approvals
 from arbora.api.ops.approval_content import call_of, circumstances
+from arbora.run_origin import agent_run
 from tests.api.approval_support import EngineLeases, person_context
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.51")
@@ -99,6 +100,15 @@ def test_an_agent_that_acts_for_an_approver_reads_the_state_only() -> None:
     item = _get(_context(_leases(), "ed-1", "editors", delegated=True))
     assert item["state"] == "pending"
     assert item["call"] is None and "request" not in item
+
+
+def test_an_agent_run_that_an_approver_started_reads_the_state_only() -> None:
+    context = _context(_leases(), "ed-1", "editors")
+    with agent_run():
+        item = _get(context)
+    assert item["state"] == "pending"
+    assert item["call"] is None and "request" not in item
+    assert _get(context)["call"]["name"] == "send"
 
 
 def test_who_asked_reads_the_state_and_not_the_content() -> None:
