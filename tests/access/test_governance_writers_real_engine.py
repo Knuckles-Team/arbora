@@ -345,6 +345,32 @@ def _creating_ways(kind: str) -> dict[str, tuple[str, dict[str, Any]]]:
     }
 
 
+def _relabelling_ways(kind: str, node_id: str) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Requests that turn an existing record into one of ``kind``."""
+    label = {"type": kind, "node_type": kind}
+    fields = {
+        "node_id": node_id,
+        "conditions_msgpack": msgpack.packb({"status": "pending"}),
+        "updates_msgpack": msgpack.packb(label),
+    }
+    upsert = [{"op": "upsert_node", "id": node_id, "properties": label}]
+    statement = (
+        f"MATCH (n {{id: '{node_id}'}}) SET n.type = '{kind}', n.node_type = '{kind}'"
+    )
+    return {
+        "CompareAndSetNodeFields": (
+            "CompareAndSetNodeFields",
+            fields,
+        ),
+        "Batch compare": _batch(node_id, {"op": "CompareAndSetNodeFields", **fields}),
+        "BatchUpdate relabel": (
+            "BatchUpdate",
+            {"operations_msgpack": msgpack.packb(upsert)},
+        ),
+        "Cypher": ("CypherQuery", {"query": statement, "mode": "write"}),
+    }
+
+
 def _batch(node_id: str, operation: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """``operation`` behind a harmless one, which must not carry it along."""
     note = {
@@ -483,6 +509,31 @@ async def _new_records(host: Host, person: Any) -> list[str]:
     return wrong
 
 
+async def _own_records(host: Host, person: Any) -> list[str]:
+    """A person's own ordinary record never becomes one of a guarded kind."""
+    other = "OtherTask"
+    ways = _relabelling_ways(other, "")
+    # First on an unprotected kind: each way really changes the label.
+    for n, way in enumerate(ways):
+        node_id = f"relabel:{n}"
+        await _plant(person, ORDINARY, node_id)
+        said = await _answer(person, _relabelling_ways(other, node_id)[way])
+        assert node_id in (await _records(host, {other})).get(other, {}), (way, said)
+    held = await _records(host, KINDS)
+    wrong = []
+    for kind in sorted(KINDS):
+        node_id = f"own:{kind}"
+        await _plant(person, ORDINARY, node_id)
+        for way, request in _relabelling_ways(kind, node_id).items():
+            said = await _answer(person, request)
+            print(f"own record to {kind} by {way}: {said}")
+            if "POLICY_DENIED" not in said:
+                wrong.append(f"own record to {kind} by {way}: {said}")
+        assert node_id in (await _records(host, {ORDINARY}))[ORDINARY]
+    await _require_unchanged(host, held)
+    return wrong
+
+
 async def _forged_by_a_person(host: Host) -> list[str]:
     """Every answer to a person's forged record that is not the refusal it must be."""
     async with (
@@ -490,7 +541,8 @@ async def _forged_by_a_person(host: Host) -> list[str]:
         host.runtime.as_principal(OWNER, *WRITE) as person,
     ):
         await _ways_work_on_an_ordinary_record(host, person)
-        wrong = await _new_records(host, person)
+        wrong = await _own_records(host, person)
+        wrong += await _new_records(host, person)
         wrong += await _hidden_records(host, process, person)
         # A claim takes any readable record of a kind, so these come last.
         return wrong + await _open_records(host, process, person)
