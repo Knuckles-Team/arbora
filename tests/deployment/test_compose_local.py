@@ -86,3 +86,15 @@ def test_a_store_without_a_key_does_not_get_one(store, tmp_path):
 
     assert _start("local.yaml", tmp_path) == ""
     assert not (tmp_path / "engine.key").exists()
+
+
+# spec: ARBORA-IDENTITY-R004.1
+@pytest.mark.parametrize("name", ["local.yaml", "compose.yaml"])
+def test_an_empty_key_file_stops_the_start(name, tmp_path):
+    (tmp_path / "engine.key").touch()
+
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        _start(name, tmp_path)
+
+    assert "data key /" in stopped.value.stderr
+    assert stopped.value.stdout == ""
