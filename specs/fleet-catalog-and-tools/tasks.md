@@ -736,3 +736,15 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9206 [US3] ARBORA-FLEET-R160.7 Wiring: the host binds one planet port and the registry lists eleven operations. Size: S, 1 PR, 2 hours.
 - [ ] T9207 [US3] ARBORA-FLEET-R160.8 Hot-path proof: a session on the real engine. Size: M, 1 PR, 4 hours.
 - [ ] T9209 [US3] ARBORA-FLEET-R161 The fleet serves the core projects of the ecosystem catalog. Size: S, 1 PR, 3 hours.
+- [ ] T9216 [US1] ARBORA-FLEET-R123.1 Start 120 connectors within the limit.
+  - Files: `arbora/fleet/onboarding.py`, `arbora/fleet/multiplexer.py`, new: `tests/fleet/test_fleet_start_time_served.py`.
+  - Outcome: The test must measure the cold and the warm start with 120 fixture connectors, five of them dead and five slow.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Release: the release after the current one, or earlier.
+  - Accept: `pytest tests/fleet/test_fleet_start_time_served.py::test_a_hundred_and_twenty_connectors_answer_in_time -q`.
+- [ ] T9217 [US1] ARBORA-FLEET-R041.25 Replace changed catalog nodes in one atomic change.
+  - Files: `arbora/fleet/catalog_graph.py`, `arbora/host/specialists.py`, new: `tests/fleet/test_catalog_replace_served.py`.
+  - Outcome: A renewed node must not keep an old version, digest, owner or label.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Release: the first arbora release that runs on medulla 3.3.7, or earlier.
+  - Accept: `pytest tests/fleet/test_catalog_replace_served.py::test_a_renewed_item_answers_one_digest -q`.

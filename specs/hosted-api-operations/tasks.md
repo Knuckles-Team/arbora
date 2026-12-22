@@ -1306,3 +1306,33 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Out of scope: running the plan (`agents.plan_run`) and showing it.
   - Accept: `uv run pytest tests/api/test_plan_propose.py`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9174 [US1] ARBORA-OPS-R020.6.9 Run scheduled source syncs.
+  - Files: `arbora/ingest/connector_sources.py`, `arbora/fleet/loop_worker.py`, new: `tests/ingest/test_scheduled_source_sync_served.py`.
+  - Outcome: The test must create the schedule over MCP and read the records with `ask`.
+  - Refusal triggers: SOURCE_NOT_FOUND, SCOPE_REQUIRED.
+  - Release: the release after medulla 3.3.7.
+  - Accept: `pytest tests/ingest/test_scheduled_source_sync_served.py::test_a_schedule_syncs_a_source_and_a_second_tick_writes_nothing -q`.
+- [ ] T9175 [US1] ARBORA-OPS-R022.2.16 Give the worker one body for each queue.
+  - Files: `arbora/fleet/loop_worker.py`, `tests/fleet/test_loop_worker.py`.
+  - Outcome: The test must hold one case for each result and one for a lost worker.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Release: the release after medulla 3.3.7.
+  - Accept: `pytest tests/fleet/test_loop_worker.py::test_each_queue_reaches_its_own_body -q`.
+- [ ] T9176 [US1] ARBORA-OPS-R022.2.17 Run scheduled agent work as its person.
+  - Files: `arbora/fleet/loop_worker.py`, new: `tests/api/test_scheduled_agent_run_served.py`.
+  - Outcome: The test must also cover a failed run, a killed worker and a withdrawn delegation.
+  - Refusal triggers: DELEGATION_INVALID.
+  - Release: the release after medulla 3.3.7.
+  - Accept: `pytest tests/api/test_scheduled_agent_run_served.py::test_three_ticks_give_three_runs_as_the_person -q`.
+- [ ] T9177 [US1] ARBORA-OPS-R022.2.18 Announce the end of a schedule delegation.
+  - Files: new: `tests/api/test_schedule_delegation_notice.py`.
+  - Outcome: The test must read 15 days and 14 days before the end, with a restart between them.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Release: the release after medulla 3.3.7.
+  - Accept: `pytest tests/api/test_schedule_delegation_notice.py::test_one_notice_fourteen_days_before_the_end -q`.
+- [ ] T9178 [US1] ARBORA-OPS-R918.18 Add the approval mode of a person.
+  - Files: `arbora/api/invoke/pipeline.py`, `arbora/api/ops/approvals.py`, new: `tests/api/test_approval_bypass.py`.
+  - Outcome: The test must cover the person, an agent of that person, another person, a missing right, a foreign tenant and a request that carries a credential.
+  - Refusal triggers: ACCESS_DENIED.
+  - Release: the release after the current one, or earlier.
+  - Accept: `pytest tests/api/test_approval_bypass.py::test_the_mode_approves_only_for_its_person -q`.
