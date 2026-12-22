@@ -418,7 +418,7 @@ def _after_pass(mcp: Any, usecase_prompts: Any, door: Any) -> Any:
 
 async def _connectors_first(fleet: Any) -> None:
     """Leave the engine to the first connectors, but not for ever (ARBORA-FLEET-R078)."""
-    await asyncio.to_thread(fleet.connectors_stored.wait, CONNECTORS_FIRST_S)
+    await asyncio.to_thread(fleet.connectors_imported.wait, CONNECTORS_FIRST_S)
 
 
 def _start_catalog_warmup(
@@ -469,18 +469,21 @@ def _start_catalog_warmup(
                     "deferred_fleet": reader,
                     "multiplexer": fleet_mux,
                 }
-                await import_missing_own_packs(
-                    engine=engine,
-                    session=session,
-                    action_policies=action_policies,
-                    served_url=served_url,
-                    before=lambda: install_catalog_authorities(**authorities),
-                    connectors_first=lambda: _connectors_first(fleet_mux.fleet),
-                    keep=fleet_mux.fleet.bodies.keep,
-                )
-                boot_mark("catalog_compose_started")
-                await compose_catalog_authorities(**authorities)
-                boot_mark("catalog_compose_done")
+                try:
+                    await import_missing_own_packs(
+                        engine=engine,
+                        session=session,
+                        action_policies=action_policies,
+                        served_url=served_url,
+                        before=lambda: install_catalog_authorities(**authorities),
+                        connectors_first=lambda: _connectors_first(fleet_mux.fleet),
+                        keep=fleet_mux.fleet.bodies.keep,
+                    )
+                    boot_mark("catalog_compose_started")
+                    await compose_catalog_authorities(**authorities)
+                    boot_mark("catalog_compose_done")
+                finally:
+                    fleet_mux.fleet.own_packs_tried.set()
 
     def onboard() -> None:
         # Register, attest and import each child catalog, then renew leases.

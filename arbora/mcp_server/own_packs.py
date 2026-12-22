@@ -146,7 +146,7 @@ async def import_missing_own_packs(
     A failure is raised, so the warm-up tries again. A pack with a head is left alone:
     a new release of it is still the deployment step's work.
     """
-    from arbora.api.contracts import pack_import_authority
+    from arbora.api.contracts import decide_pack_imports, pack_import_authority
     from arbora.semantic_provisioning import provision_semantic_content
 
     chosen = tuple(providers or default_content_providers())
@@ -173,6 +173,12 @@ async def import_missing_own_packs(
             pack_import_authority=pack_import_authority,
             providers=chosen,
             build=build,
+            decide=lambda connectors: decide_pack_imports(
+                engine,
+                session.with_graph(str(session.graph)),
+                connectors,
+                action_policies=action_policies,
+            ),
         )
     finally:
         await builder.close()

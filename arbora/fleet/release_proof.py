@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -154,17 +154,29 @@ async def prove(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str, A
     return report
 
 
-async def record_proven(gate: ReleaseGate) -> None:
+def _until(interrupted: Callable[[], bool], recorder: Any) -> Iterator[Any]:
+    """The pending releases; what is left after an interruption waits."""
+    for release in list(recorder.pending.values()):
+        if interrupted():
+            recorder.waiting = True
+            return
+        yield release
+
+
+async def record_proven(
+    gate: ReleaseGate, interrupted: Callable[[], bool] = lambda: False
+) -> None:
     """Have the engine record the releases that arbora has checked (ARBORA-HOST-R037.4).
 
     One after the other, so that people's calls get their turn. What the engine does not
     take stays pending for the next pass, unless its own record says something else.
+    ``interrupted`` says that a pass is due; it goes first, and the rest waits again.
     """
     from arbora.fleet.release_record import ReleaseRecordRefused
 
     recorder: Any = gate.recorder
     recorder.waiting = False
-    for release in list(recorder.pending.values()):
+    for release in _until(interrupted, recorder):
         try:
             await recorder.store(release, gate.send, gate.source_index)
         except ReleaseRecordRefused as refused:

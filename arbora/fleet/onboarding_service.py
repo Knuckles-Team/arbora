@@ -134,9 +134,13 @@ class FleetOnboardingService:
         self._publish(report)
         serving.follow(report)
         self.in_hand.give_back(report.through)
+        self._tell_imported(report)
         if report.onboarded:
-            self.multiplexer.fleet.connectors_stored.set()
-            boot_mark("connectors_stored")
+            boot_mark(f"connectors_stored_{len(report.onboarded)}")
+
+    def _tell_imported(self, report: OnboardingReport) -> None:
+        if report.imported:  # nothing more can be imported now
+            self.multiplexer.fleet.connectors_imported.set()
 
     async def run_pass(self) -> OnboardingReport:
         self.wake.clear()
@@ -154,7 +158,7 @@ class FleetOnboardingService:
                 progress=progress,
             )
             progress(report)
-        self.multiplexer.fleet.connectors_stored.set()
+        self.multiplexer.fleet.connectors_imported.set()
         self._unfinished = set(report.failed)
         logger.info("fleet onboarding pass: %s", report.as_dict())
         return report
@@ -176,6 +180,11 @@ class FleetOnboardingService:
         return bool(self._repaired() or self.wake.is_set())
 
     def _record_waiting_releases(self) -> None:
+        """Last of all: each record keeps the engine from other work for a while."""
+        if self.multiplexer.fleet.own_packs_tried.is_set():
+            self._record_what_waits()
+
+    def _record_what_waits(self) -> None:
         if getattr(self.onboarding.release_recorder, "waiting", False):
             self._record_releases()
 
@@ -214,7 +223,6 @@ class FleetOnboardingService:
         except Exception as exc:  # serving must outlive any onboarding fault
             logger.warning("fleet onboarding pass failed: %s", exc, exc_info=True)
         self._save_bodies()
-        self._record_releases()
         if self.smoke is not None:
             try:
                 asyncio.run(self.smoke.tick())
@@ -251,7 +259,10 @@ class FleetOnboardingService:
         from arbora.fleet.release_proof import record_proven
 
         async with temporary_client_scope():
-            await record_proven(self.onboarding.release_gate())
+            await record_proven(
+                self.onboarding.release_gate(),
+                interrupted=lambda: self.stop.is_set() or self.wake.is_set(),
+            )
 
     async def _fire_after_pass(self) -> None:
         """The pass's last act (ARBORA-FLEET-R099.3): re-evaluate listeners.

@@ -637,7 +637,7 @@ class FleetOnboarding:
             return False
         await self._require_through(self.import_group, prepared)
         await self._require_through(self.store_group, prepared)
-        return prepared.changed
+        return prepared.sent
 
     @staticmethod
     async def _require_through(
@@ -1392,7 +1392,7 @@ async def _onboard_all(
         onboarding,
         pending,
         auth=auth,
-        imported=partial(_note_names, report.changed, lambda item: item.changed),
+        imported=partial(_note_names, report.changed, lambda item: item.sent),
         readable=partial(_note_names, report.imported, lambda _item: True),
     ):
         for endpoint, changed, fault in outcomes:

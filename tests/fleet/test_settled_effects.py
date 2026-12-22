@@ -19,6 +19,7 @@ from arbora.fleet.configured_fleet import ConfiguredView
 from arbora.fleet.server_registry import install_registry_view
 from arbora.fleet.settled_effects import hold_effects, settle_effects
 from tests.fleet.external_support import FakeEngine
+from tests.fleet.test_connect_contract import ENDPOINT, contract_pack, make_onboarding
 from tests.fleet.test_fleet_census_summary import _served
 from tests.fleet.test_fleet_import import _Onboarding, _run
 from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
@@ -190,3 +191,35 @@ async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     door.pack = _pack(wipe="destructive")
     assert await door.effect() == "destructive"
     assert not view.live_effects  # the pack says it itself now
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
+    tmp_path, monkeypatch
+) -> None:
+    """The real pass, not the double above, holds and settles at the right steps."""
+    view = _proven(tmp_path)
+    view.pack_effects = {"crm": {"wipe": "destructive"}}
+    view.settled = {"crm"}
+    held_at: dict[str, Any] = {}
+    onboarding, _ = make_onboarding([contract_pack()] * 2, monkeypatch)
+    step = onboarding._import_pack
+
+    async def import_pack(*args: Any) -> None:
+        held_at["import"] = dict(view.held_effects)
+        await step(*args)
+
+    async def refuse(writes: Any) -> dict[str, Exception]:
+        held_at["catalog"] = dict(view.held_effects)
+        return {"crm": ValueError("refused")}
+
+    monkeypatch.setattr(onboarding, "_import_pack", import_pack)
+    with monkeypatch.context() as refused:
+        refused.setattr(onboarding, "write_catalogs", refuse)
+        with pytest.raises(ValueError, match="refused"):
+            await onboarding.onboard(ENDPOINT, auth=None)
+    present = {"crm": {"wipe": "destructive"}}
+    assert held_at == {"import": present, "catalog": present}
+    assert "crm" not in view.settled and view.held_effects == present
+    await onboarding.onboard(ENDPOINT, auth=None)
+    assert "crm" in view.settled and not view.held_effects

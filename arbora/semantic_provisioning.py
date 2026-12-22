@@ -793,10 +793,12 @@ async def provision_semantic_content(
     providers: Sequence[ContentProvider] | None = None,
     bind_graph: GraphBinder = bind_session_graph,
     build: Callable[[Any], Awaitable[Any]] = _build_here,
+    decide: Callable[[Sequence[str]], Any] = lambda _connectors: None,
 ) -> dict[str, Any]:
     """Run every provisioning step; raise unless the semantic content verifies.
 
     ``build`` makes the pack of one content; without it this process builds it.
+    ``decide`` judges all imports at once; without it each one is judged on its own.
     """
 
     tenant_id = str(session_context(session)["tenant"])
@@ -815,10 +817,11 @@ async def provision_semantic_content(
     created, control_created = base[graph], base[CONTROL_GRAPH]
     with bind_graph(COMMONS_GRAPH), boot_phase("registrations"):
         registered = await ensure_registrations(commons, connectors, served_url)
-    imports: dict[str, str] = {}
-    for content in contents:
-        with boot_phase("pack_build", connector=content.connector):
-            pack = await build(content)
+    with boot_phase("pack_build"):
+        packs = await asyncio.gather(*map(build, contents))
+    decisions = decide(connectors)
+
+    async def bring_in(pack: Any) -> str:
         with boot_phase("pack_import", connector=pack.connector):
             result = await import_attested_pack(
                 engine,
@@ -829,8 +832,12 @@ async def provision_semantic_content(
                 action_policies=action_policies,
                 pack_import_authority=pack_import_authority,
                 bind_graph=bind_graph,
+                decisions=decisions,
             )
-        imports[pack.connector] = str(getattr(result, "result", type(result).__name__))
+        return str(getattr(result, "result", type(result).__name__))
+
+    imported = await asyncio.gather(*map(bring_in, packs))
+    imports = {p.connector: r for p, r in zip(packs, imported, strict=True)}
     await _project_all(
         client, imports, tenant_id=tenant_id, graph=graph, bind_graph=bind_graph
     )

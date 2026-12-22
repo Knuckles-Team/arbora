@@ -512,6 +512,18 @@ async def test_a_record_that_was_pending_proves_no_release_that_came_later(
 
 
 @pytest.mark.spec("ARBORA-HOST-R037.4")
+async def test_a_due_pass_goes_before_the_records_that_wait(tmp_path) -> None:
+    _view(tmp_path, one=ONE).replace(())
+    engine = _Engine()
+    gate = _late_gate(engine, _evidence())
+    await release_proof.prove(gate, "one", _evidence())
+    await release_proof.record_proven(gate, interrupted=lambda: True)
+    assert gate.recorder.pending and gate.recorder.waiting
+    await release_proof.record_proven(gate)
+    assert not gate.recorder.pending and not gate.recorder.waiting
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.4")
 async def test_another_record_in_the_engine_takes_the_connector_out(tmp_path) -> None:
     view = _view(tmp_path, one=ONE)
     _registry(FakeEngine(), view).load()

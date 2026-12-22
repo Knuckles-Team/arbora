@@ -64,8 +64,10 @@ class FleetState:
     bodies: KnownBodies = field(default_factory=KnownBodies)
     #: One refresh of the served catalog at a time: the start and the passes both do it.
     catalog_turn: threading.Lock = field(default_factory=threading.Lock)
-    #: Set once the first connectors are in with their catalogs, or none is to come.
-    connectors_stored: threading.Event = field(default_factory=threading.Event)
+    #: Set once the packs of the connectors are in, or none is to come.
+    connectors_imported: threading.Event = field(default_factory=threading.Event)
+    #: Set once the start has tried to import arbora's own packs.
+    own_packs_tried: threading.Event = field(default_factory=threading.Event)
     #: The one ranking port every fleet ranking site asks (ARBORA-FLEET-R083).
     ranking: HostRanking = field(default_factory=HostRanking)
     #: The one fleet catalog authority; startup installs the engine-backed reader once.

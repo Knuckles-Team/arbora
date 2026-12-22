@@ -185,7 +185,7 @@ async def test_a_catalog_is_written_while_the_next_group_is_imported(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")
-async def test_the_catalogs_wait_while_a_connector_can_still_be_imported(
+async def test_the_catalog_is_read_once_nothing_more_can_be_imported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(fleet_import, "GATHER_SECONDS", 0.01)
@@ -193,21 +193,92 @@ async def test_the_catalogs_wait_while_a_connector_can_still_be_imported(
     onboarding = _Onboarding()
     second = asyncio.Event()
     onboarding.slow = {"c-001": second}
-    order: list[str] = []
-    write_catalogs = onboarding.write_catalogs
+    # c-001 answers as soon as the first import is in.
+    onboarding.on_import = lambda _name: second.set()
+    shown: list[list[str]] = []
 
-    async def write(writes: list[str]) -> dict[str, Exception]:
-        order.append("+".join(writes))
-        return await write_catalogs(writes)
+    def readable(group: list[Prepared]) -> None:
+        shown.append([item.name for item in group])
 
-    def imported(name: str) -> None:
-        order.append(f"import {name}")
-        second.set()  # c-001 answers as soon as the first import is in
+    async for _ in import_fleet(onboarding, FLEET[:2], auth=None, readable=readable):
+        pass
+    assert shown == [["c-000", "c-001"]]
 
-    onboarding.write_catalogs = write  # type: ignore[method-assign]
-    onboarding.on_import = imported
-    await asyncio.wait_for(_run(onboarding, FLEET[:2]), 10)
-    assert order == ["import c-000", "import c-001", "c-000+c-001"]
+
+class _Passing:
+    """Refuses one step of a connector a few times, as a busy engine does."""
+
+    def __init__(self, onboarding: _Onboarding, code: str, times: int) -> None:
+        self.onboarding, self.code, self.left = onboarding, code, times
+
+    def __call__(self, name: str) -> None:
+        self.onboarding.calls.append(f"send {name}")
+        if name == "c-001" and self.left:
+            self.left -= 1
+            raise EngineResponseError(self.code)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+@pytest.mark.parametrize(
+    ("code", "times", "sent", "stopped"),
+    [
+        ("INTERNAL", 2, 3, False),
+        ("UNAVAILABLE", 9, 4, True),
+        ("PACK_HEAD_CONFLICT", 1, 1, True),
+        ("ACCESS_DENIED", 1, 1, True),
+    ],
+)
+async def test_only_a_passing_fault_is_tried_again_and_not_for_ever(
+    code: str, times: int, sent: int, stopped: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fleet_import, "REPEAT_PAUSES_S", (0.01, 0.01, 0.01))
+    onboarding = _Onboarding()
+    onboarding.on_import = _Passing(onboarding, code, times)
+    results = await _run(onboarding, FLEET[:3])
+    assert onboarding.calls.count("send c-001") == sent
+    assert onboarding.calls.count("send c-000") == 1  # the others are not sent again
+    changed, fault = results["c-001"]
+    assert (fault is not None, changed) == (stopped, not stopped)
+    # Each try asks first what the engine holds now.
+    assert onboarding.calls.count("head") == 3 + sent - 1
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+async def test_a_connector_that_is_tried_again_holds_up_no_other_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fleet_import, "GATHER_SECONDS", 0.01)
+    monkeypatch.setattr(fleet_import, "REPEAT_PAUSES_S", (0.4,))
+    onboarding = _Onboarding()
+    second = asyncio.Event()
+    onboarding.slow = {"c-002": second}
+    refuse = _Passing(onboarding, "WRITE_CONFLICT", 1)
+
+    def on_import(name: str) -> None:
+        second.set()  # c-002 is ready while c-001 waits for its next try
+        refuse(name)
+
+    onboarding.on_import = on_import
+    assert all(r == (True, None) for r in (await _run(onboarding, FLEET[:3])).values())
+    sent = [c for c in onboarding.calls if c.startswith("send ")]
+    assert sent[-2:] == ["send c-002", "send c-001"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+async def test_a_pack_whose_answer_was_lost_counts_as_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fleet_import, "REPEAT_PAUSES_S", (0.01,))
+    onboarding = _Onboarding()
+
+    def lose_the_answer(name: str) -> None:
+        onboarding.calls.append(f"send {name}")
+        onboarding.unchanged.add(name)  # the engine has it now
+        raise ConnectionError("the answer is lost")
+
+    onboarding.on_import = lose_the_answer
+    assert await _run(onboarding, FLEET[:1]) == {"c-000": (True, None)}
+    assert onboarding.calls.count("send c-000") == 1
 
 
 @pytest.mark.spec("ARBORA-FLEET-R123")
@@ -223,12 +294,8 @@ async def test_a_pack_is_taken_over_before_it_is_read_and_without_its_catalog() 
     async for _ in import_fleet(onboarding, FLEET[:1], auth=None, readable=readable):
         pass
     order = [c for c in onboarding.calls if c.endswith("c-000") or c == "catalogs"]
-    assert order[-4:] == [
-        "import c-000",
-        "take over c-000",
-        "readable c-000",
-        "catalogs",
-    ]
+    assert order[-4:-2] == ["import c-000", "take over c-000"]
+    assert set(order[-2:]) == {"catalogs", "readable c-000"}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")

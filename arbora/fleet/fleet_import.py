@@ -4,14 +4,16 @@ Connectors are read and checked at the same time. Two steps follow. The first ta
 connector that is ready: it reads what they need, the policy judges all of their imports at
 once, and the packs are imported a few at a time. While it works, the next group gathers in
 front of it, so a slow connector delays nobody. The second takes every connector whose pack
-is in: their catalogs and receipts share one write. That write holds the graph that an
-import needs too, so it waits until no connector is left that could be imported now.
+is in: their catalogs and receipts share one write, beside the import of the next group.
+A connector that met a passing fault is tried again after a moment, up to three times.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import random
+from collections import Counter
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -20,6 +22,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from arbora.fleet.catalog_write import CatalogWrite
@@ -34,8 +37,14 @@ READ_AT_ONCE = 32
 IMPORTS_AT_ONCE = 4
 #: What a step lets gather before it starts with an incomplete group.
 GATHER_SECONDS = 0.2
-#: How long no connector was ready before the catalogs of the imported ones are written.
-QUIET_SECONDS = 1.0
+#: How long no connector was ready before the catalog is read with the imported ones.
+QUIET_SECONDS = 0.5
+#: How long a step waits before it tries the connectors with a passing fault again.
+REPEAT_PAUSES_S = (0.2, 0.5, 1.0)
+#: Refusals of the engine that a moment later may be gone. An unclassified one is here,
+#: since it can hide one of the others. A changed pack head is not: the next pass
+#: reads it and checks again.
+PASSING_FAULTS = frozenset({"WRITE_CONFLICT", "UNAVAILABLE", "INTERNAL"})
 
 
 @dataclass(slots=True)
@@ -47,6 +56,8 @@ class Prepared:
     receipts: tuple[Any, ...] = ()
     #: Whether the engine does not hold exactly this pack yet.
     changed: bool = False
+    #: Whether this pass has sent the pack, even if the answer was lost.
+    sent: bool = False
     #: What a failed projection leaves for a server that somebody added at run time.
     projection_failure: Exception | None = None
     #: What the policy says about the source mappings of the pack.
@@ -125,6 +136,7 @@ class GroupImport:
 
             async def step(item: Prepared) -> None:
                 await self._ensure_authority()
+                item.sent = True
                 await self.onboarding.import_prepared(item, decisions, components)
 
             await self._each(changed, step, IMPORTS_AT_ONCE)
@@ -174,10 +186,20 @@ class _FleetImport:
     readable: Callable[[list[Prepared]], None]
     ready: asyncio.Queue[_Read | None] = field(default_factory=asyncio.Queue)
     imported: asyncio.Queue[Prepared | None] = field(default_factory=asyncio.Queue)
+    #: The imported ones again, for the read of the catalog.
+    shown: asyncio.Queue[Prepared | None] = field(default_factory=asyncio.Queue)
     done: asyncio.Queue[list[Outcome] | None] = field(default_factory=asyncio.Queue)
     #: Set while the first step has nothing to import.
     idle: asyncio.Event = field(default_factory=asyncio.Event)
     imports_over: bool = False
+    #: The connectors that are neither imported nor stopped yet, and their tries.
+    open: set[str] = field(init=False)
+    tries: Counter[str] = field(default_factory=Counter)
+
+    def __post_init__(self) -> None:
+        self.open = {str(item.name) for item in self.endpoints}
+        if not self.open:
+            self.ready.put_nowait(None)
 
     async def run(self) -> None:
         """Run the pass; ``None`` in a queue says that nothing more comes."""
@@ -186,13 +208,13 @@ class _FleetImport:
                 steps.create_task(self._read_all())
                 steps.create_task(self._bring_in())
                 steps.create_task(self._store())
+                steps.create_task(self._show())
         finally:
             self.done.put_nowait(None)
 
     async def _read_all(self) -> None:
         slots = asyncio.Semaphore(READ_AT_ONCE)
         await asyncio.gather(*(self._read(slots, item) for item in self.endpoints))
-        self.ready.put_nowait(None)
 
     async def _read(self, slots: asyncio.Semaphore, endpoint: Any) -> None:
         item, fault = None, None
@@ -209,23 +231,53 @@ class _FleetImport:
     async def _import(self, group: list[Prepared]) -> list[Outcome]:
         """Import a group and hand it on; return the connectors that it stopped."""
         failed = await self.onboarding.import_group(group) if group else {}
-        through = [item for item in group if item.name not in failed]
+        self._hand_on([item for item in group if item.name not in failed])
+        return [
+            (item.endpoint, False, failed[item.name])
+            for item in group
+            if item.name in failed and not self._again(item, failed[item.name])
+        ]
+
+    def _hand_on(self, through: list[Prepared]) -> None:
         for item in through:
             self.imported.put_nowait(item)
+            self.shown.put_nowait(item)
         self.imported_now(through)
-        return [(i.endpoint, False, failed[i.name]) for i in group if i.name in failed]
+        self._settle(item.name for item in through)
+
+    def _settle(self, names: Iterable[str]) -> None:
+        """These connectors are imported or stopped; after the last one nothing comes."""
+        left = bool(self.open)
+        self.open.difference_update(names)
+        if left and not self.open:
+            self.ready.put_nowait(None)
+
+    def _again(self, item: Prepared, fault: Exception | None) -> bool:
+        """Whether a passing fault stopped it; then it joins a later group."""
+        tried = self.tries[item.name]
+        if not _passes(fault) or tried == len(REPEAT_PAUSES_S):
+            return False
+        self.tries[item.name] += 1
+        ready = partial(self.ready.put_nowait, (item.endpoint, item, None))
+        asyncio.get_running_loop().call_later(_pause(REPEAT_PAUSES_S[tried]), ready)
+        return True
 
     async def _bring_in(self) -> None:
         await self._read_catalog()
         self.idle.set()
         async for batch in _groups(self.ready, len(self.endpoints)):
             self.idle.clear()
-            stopped = [(e, False, fault) for e, item, fault in batch if item is None]
-            stopped += await self._import([item for _, item, _ in batch if item])
-            self.done.put_nowait(stopped)
+            await self._take(batch)
             self.idle.set()
         self.imports_over = True
         self.imported.put_nowait(None)
+        self.shown.put_nowait(None)
+
+    async def _take(self, batch: list[_Read]) -> None:
+        stopped = [(e, False, fault) for e, item, fault in batch if item is None]
+        stopped += await self._import([item for _, item, _ in batch if item])
+        self.done.put_nowait(stopped)
+        self._settle(endpoint.name for endpoint, _, _ in stopped)
 
     async def _read_catalog(self) -> None:
         """Read the recorded catalogs before the first write makes that expensive."""
@@ -242,17 +294,49 @@ class _FleetImport:
             if self.idle.is_set():
                 return
 
-    async def _store(self) -> None:
-        async for group in _groups(self.imported, len(self.endpoints), self._quiet):
+    async def _show(self) -> None:
+        """Have the catalog read: once for all groups that came close together."""
+        async for group in _groups(self.shown, len(self.endpoints), self._quiet):
             self.readable(group)
             self.done.put_nowait([])
-            failed = await self.onboarding.store_group(group)
+
+    async def _store(self) -> None:
+        async for group in _groups(self.imported, len(self.endpoints)):
+            failed = await _repeated(self.onboarding.store_group, group)
             self.done.put_nowait(
                 [
-                    (i.endpoint, i.changed and i.name not in failed, failed.get(i.name))
+                    (i.endpoint, i.sent and i.name not in failed, failed.get(i.name))
                     for i in group
                 ]
             )
+
+
+def _passes(fault: Exception | None) -> bool:
+    code = getattr(fault, "code", "")
+    return isinstance(fault, ConnectionError) or code in PASSING_FAULTS
+
+
+def _pause(longest: float) -> float:
+    return random.uniform(longest / 2, longest)  # nosec B311 - no secret
+
+
+async def _repeated(
+    step: Callable[[list[Prepared]], Awaitable[dict[str, Exception]]],
+    group: list[Prepared],
+) -> dict[str, Exception]:
+    """Run ``step``, and again for the connectors that a passing fault stopped.
+
+    The step starts from what the engine holds then, so nothing is sent twice.
+    """
+    failed = await step(group) if group else {}
+    for pause in REPEAT_PAUSES_S:
+        again = [item for item in group if _passes(failed.get(item.name))]
+        if not again:
+            break
+        await asyncio.sleep(_pause(pause))
+        kept = {k: v for k, v in failed.items() if not _passes(v)}
+        failed = kept | await step(again)
+    return failed
 
 
 async def import_fleet(
@@ -267,8 +351,7 @@ async def import_fleet(
 
     ``imported`` gets each group whose packs are in, ``readable`` those of all groups
     since the last time once nothing more can be imported: one read of the catalog then
-    covers them, beside the write of their catalog graph. An empty outcome says that one
-    of the two was called.
+    covers them. An empty outcome says that one of the two was called.
     """
     work = _FleetImport(onboarding, endpoints, auth, imported, readable)
     running = asyncio.create_task(work.run())
