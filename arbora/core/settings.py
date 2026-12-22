@@ -395,6 +395,11 @@ class ArboraConfig(BaseModel):
         alias="WEBUI_AUTH_MODE",
         description="Explicit WebUI identity mode; no-auth is never a verifier fallback.",
     )
+    auth_approval_clients: list[str] = Field(
+        default_factory=lambda: [],
+        alias="AUTH_APPROVAL_CLIENTS",
+        description="Clients of the identity provider through which a person decides about approvals and changes servers (ARBORA-OPS-R918.27), as a JSON list. Empty by default: then every decision needs a session with a fresh second factor. A client of arbora itself stops the start.",
+    )
     identity_broker_client_id: str | None = Field(
         default=None,
         alias="IDENTITY_BROKER_CLIENT_ID",
@@ -804,6 +809,11 @@ class ArboraConfig(BaseModel):
         default_factory=lambda: {},
         alias="MCP_FLEET_SECRET_REFS",
         description="Neutral MCP fleet alias to runtime secret-reference mapping. Persistent child catalogs retain ``env://ALIAS`` values. At the child boundary, a directly projected alias wins; this mapping is consulted only when that alias is unavailable. Values must be ``env://``, ``vault://``, or ``secret://``...",
+    )
+    fleet_always_ask: dict[str, Literal["all", "changes"]] = Field(
+        default_factory=lambda: {},
+        alias="FLEET_ALWAYS_ASK",
+        description='Servers that administer access, secrets or hosts, by registered name (ARBORA-OPS-R918.28), for example ``{"<server>": "all"}``. ``all``: a person approves each call, reads too. ``changes``: each call that the tool does not declare as a read. A stored approval rule decides who approves and never lifts the question.',
     )
     capability_providers: dict[str, str] = Field(
         default_factory=lambda: {},

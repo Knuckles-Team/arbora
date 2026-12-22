@@ -768,6 +768,22 @@ def test_service_wires_the_authority_renew_hook_into_the_pass(
     assert renewed == ["renewed"]
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.34")
+def test_a_command_reads_the_records_of_the_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Else its action rules count as unreadable and it holds its own work."""
+    from arbora.mcp_server import bootstrap, runtime
+    from arbora.mcp_server.served_engine import EngineHandles
+
+    session = _session()
+    monkeypatch.setattr(runtime, "_mint_process_session", lambda _t, _k, _c: session)
+    monkeypatch.setattr(bootstrap, "_wait_for_engine_materialization", lambda e: None)
+    monkeypatch.setattr(EngineHandles, "served", lambda self: self)
+    with production_ops_cli.ProcessHost().open() as (_opened, handles):
+        assert handles._door_session() is session
+
+
 def test_cli_runs_one_full_pass_and_fails_on_any_server(
     eg: _Registry,
     monkeypatch: pytest.MonkeyPatch,
@@ -786,7 +802,7 @@ def test_cli_runs_one_full_pass_and_fails_on_any_server(
     monkeypatch.setattr(
         production_ops_cli.ProcessHost,
         "action_policies",
-        lambda _self, _session: ActionPolicies(),
+        lambda _self, _session, _engine: ActionPolicies(),
     )
     monkeypatch.setattr(bootstrap, "_wait_for_engine_materialization", lambda e: None)
     monkeypatch.setattr(

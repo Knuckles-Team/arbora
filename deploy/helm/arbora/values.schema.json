@@ -85,7 +85,8 @@
         "issuer",
         "tenant",
         "noneExposeAck",
-        "noneHostname"
+        "noneHostname",
+        "approvalClients"
       ],
       "properties": {
         "mode": {
@@ -104,8 +105,32 @@
         "noneExposeAck": {
           "type": "string"
         },
+        "approvalClients": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "noneHostname": {
           "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "fleet": {
+      "type": "object",
+      "properties": {
+        "alwaysAsk": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "all",
+              "changes"
+            ]
+          }
         }
       },
       "additionalProperties": false

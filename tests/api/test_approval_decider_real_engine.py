@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from arbora.access.approval_decision import Way
 from arbora.api.domain.processes.journal import RunKey
 from arbora.api.domain.processes.run_ports import (
     RunEvidence,
@@ -93,7 +94,13 @@ async def _host(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
         runtime=runtime,
         service_claims=runtime.service_claims,
         graph=TENANT_GRAPH,
-        provider=IDP_ID,
+        config=SimpleNamespace(
+            auth_jwt_issuer="set",
+            auth_idp_id=IDP_ID,
+            auth_approval_clients=[],
+            oidc_client_id=None,
+            identity_broker_client_id=None,
+        ),
     )
     assert authority is not None
     leases = _Leases(runtime)
@@ -152,7 +159,7 @@ async def _plan(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
                 proposer=AGENT,
                 gate=deciding_gate(binding.op_id, GATE),
                 expected=approval_grant(plan_ref, binding, GATE),
-                mfa_at_ms=now,
+                way=Way(mfa_at_ms=now),
                 now_ms=now,
             )
         await _close(host.runtime, who, item)

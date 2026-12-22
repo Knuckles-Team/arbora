@@ -19,7 +19,12 @@ import pytest
 
 from arbora.security.actor_context import ActorType
 from arbora.security.operation_result import OpResult
-from tests.api._served_support import confirmable_invocation, person, route_methods
+from tests.api._served_support import (
+    PAGE,
+    confirmable_invocation,
+    person,
+    route_methods,
+)
 from tests.test_served_operation_api import _call, _value
 
 KEY = "Idempotency-Key"
@@ -88,7 +93,7 @@ class Loopback:
 
     def serve(self, handlers: dict[str, Handler], *scopes: str) -> None:
         """Route these engine methods to ``handlers`` as a verified operator."""
-        one = person("one")
+        one = person("one", client=PAGE)
         recorded: dict[str, Handler] = {}
         for method, handler in handlers.items():
 

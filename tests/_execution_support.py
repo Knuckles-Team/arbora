@@ -24,6 +24,7 @@ from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.pipeline_services import FleetCallDecision
 from arbora.api.ops.composed_execution import ApprovedWrite
 from arbora.api.ops.fleet import handle_fleet_call, handle_fleet_operation
+from arbora.api.ops.operator_surface import handle_commands_execute
 from arbora.api.policy import PolicyGate
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.settings import RuntimeConfig
@@ -231,6 +232,7 @@ def invoke_services(
         return True
 
     nested = {
+        "commands.execute": handle_commands_execute,
         "fleet.call": handle_fleet_call,
         "fleet.catalog.search": handle_fleet_operation,
     }

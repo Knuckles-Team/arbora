@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from arbora.access.approval_decision import length_delimited_digest
 from arbora.access.approval_leases import APPROVAL_ID_PREFIX
 from arbora.api.domain.processes.journal import RunKey
+from arbora.run_origin import AGENT_RUN
 
 Wait = Callable[[float], Awaitable[None]]
 
@@ -82,6 +83,7 @@ class StepApprovalWaiter:
                 "op_id": "process.run",
                 "proposer": run.owner,
                 "proposer_kind": run.owner_kind,
+                "asked_over": AGENT_RUN,
                 "approver_roles": [approver_role],
                 "gate_class": "production_qa",
                 "run_id": run.run_id,

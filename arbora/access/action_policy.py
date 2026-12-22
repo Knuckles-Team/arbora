@@ -48,7 +48,6 @@ executes granted entries through the durable action-outbox fence
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import logging
@@ -69,9 +68,11 @@ from arbora.access.action_policy_limits import (
     cap_text,
     cap_widens,
     counts_targets,
+    is_rate,
     read_cap,
     rule_end,
 )
+from arbora.access.action_rules import StoredRules, names_action, stored_rules
 from arbora.access.assurance import verify_action
 from arbora.access.policy_receipt import (
     POLICY_RECEIPT_SCHEMA,
@@ -430,9 +431,7 @@ class ActionRule:
         return self._is_current() and self._names(request)
 
     def _names(self, request: ActionRequest) -> bool:
-        return fnmatch.fnmatchcase(request.kind, self.kind) and fnmatch.fnmatchcase(
-            request.target, self.target
-        )
+        return names_action(self.kind, self.target, request.kind, request.target)
 
     def _is_current(self) -> bool:
         return self.until is None or _now() < self.until
@@ -541,13 +540,23 @@ def _policy_receipt(decision: ActionDecision) -> PolicyReceipt | None:
         return None
 
 
+_MINUTES_OF_A_DAY = 24 * 60
+
+
+def _minutes(text: str) -> int:
+    """``"HH:MM"`` as minutes of the day."""
+    hours, minutes = (list(map(int, text.strip().split(":"))) + [0])[:2]
+    found = hours * 60 + minutes
+    if not 0 <= found <= _MINUTES_OF_A_DAY:
+        raise ValueError("no time of day")
+    return found
+
+
 def _parse_window(window: str) -> tuple[int, int] | None:
     """Parse ``"HH:MM-HH:MM"`` into start/end minutes-of-day (UTC)."""
     try:
         start_s, end_s = str(window).split("-", 1)
-        sh, sm = (list(map(int, start_s.strip().split(":"))) + [0])[:2]
-        eh, em = (list(map(int, end_s.strip().split(":"))) + [0])[:2]
-        return sh * 60 + sm, eh * 60 + em
+        return _minutes(start_s), _minutes(end_s)
     except (ValueError, AttributeError):
         logger.warning("action_policy: unparsable maintenance_window %r", window)
         return None
@@ -638,6 +647,43 @@ def _coerce_rule(raw: dict[str, Any], origin: str) -> ActionRule | None:
     )
 
 
+#: What limits a rule, and whether a value of it has an effect at all.
+_APPLIES: Mapping[str, Callable[[Any], bool]] = MappingProxyType(
+    {
+        "maintenance_window": lambda value: _parse_window(value) is not None,
+        "rate_limit": is_rate,
+        "blast_radius": lambda value: read_cap(value) is not None,
+    }
+)
+
+
+def _require_applicable(raw: Mapping[str, Any]) -> None:
+    for name in ("rate_limit", "blast_radius"):
+        if not isinstance(raw.get(name), dict | None):
+            raise ValueError(f"{name} is no limit")
+    for name, applies in _APPLIES.items():
+        if raw.get(name) and not applies(raw[name]):
+            raise ValueError(f"{name} can not be applied")
+
+
+def coerce_stored_rule(raw: Mapping[str, Any]) -> ActionRule:
+    """The stored rule in ``raw``; a value that would be ignored makes it damaged.
+
+    Raises:
+        TypeError, ValueError: the rule is damaged.
+    """
+    for name in ("kind", "target"):
+        if name in raw and not (isinstance(raw[name], str) and raw[name].strip()):
+            raise ValueError(f"{name} is no name")
+    _require_applicable(raw)
+    if raw.get("tier") and raw["tier"] not in _TIERS:
+        raise ValueError("the tier is unknown")
+    rule = _coerce_rule(dict(raw), origin="kg")
+    if rule is None:
+        raise ValueError("no rule")
+    return rule
+
+
 def resolve_policy_path(explicit: str | None = None) -> Path | None:
     """Resolve the policy YAML: the explicit path, else ``None`` (the embedded default)."""
     return Path(explicit) if explicit else None
@@ -660,6 +706,22 @@ def _action_of(request: ActionRequest) -> dict[str, Any]:
         "params_shortened": len(params) > _SHOWN_PARAMS,
         "source": request.source,
     }
+
+
+_FILE_UNREADABLE = (
+    "The action rules of this deployment cannot be read, so this action waits. Correct "
+    "the file that ACTION_POLICY_PATH names."
+)
+
+
+class ActionHeld(Exception):
+    """An action waits because a rule that may cover it cannot be read."""
+
+
+def _require_readable(stored: StoredRules, request: ActionRequest) -> None:
+    held = stored.held(request.kind, request.target)
+    if held:
+        raise ActionHeld(held)
 
 
 class ActionPolicy:
@@ -707,7 +769,11 @@ class ActionPolicy:
     # ── policy loading ──────────────────────────────────────────────
 
     def _load_file_policy(self) -> Mapping[str, Any]:
-        """Parse the policy YAML, mtime-cached; fall back to DEFAULT_POLICY."""
+        """The rule file of the deployment, or the shipped default without a readable one."""
+        return self._read_file_policy() or DEFAULT_POLICY
+
+    def _read_file_policy(self) -> Mapping[str, Any] | None:
+        """Parse the policy YAML, mtime-cached; None when the named file cannot be read."""
         path = self.policy_path
         if path is None:
             return DEFAULT_POLICY
@@ -717,22 +783,14 @@ class ActionPolicy:
             mtime = path.stat().st_mtime
             if self._file_cache and self._file_cache[0] == mtime:
                 return self._file_cache[1]
-
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
-                logger.warning(
-                    "action_policy has no rules list — using shipped default"
-                )
-                data = DEFAULT_POLICY
+                raise ValueError("the file has no list of rules")
             self._file_cache = (mtime, data)
             return data
-        except (
-            OSError,
-            ValueError,
-            yaml.YAMLError,
-        ):  # a broken file must not open the gate
-            logger.warning("action_policy load failed — using default", exc_info=True)
-            return DEFAULT_POLICY
+        except (OSError, ValueError, yaml.YAMLError):
+            logger.warning("the action rule file cannot be read", exc_info=True)
+            return None
 
     def option(self, name: str, default: Any = None) -> Any:
         """Read one entry from the policy file's optional ``options:`` mapping.
@@ -747,51 +805,34 @@ class ActionPolicy:
             return default
         return options.get(name, default)
 
-    def _kg_rules(self) -> list[ActionRule]:
-        """KG-stored overrides: ``governance_rule`` nodes with scope='action_policy'.
+    def stored_rules(self) -> StoredRules:
+        """The rules that the engine stores: ``governance_rule`` nodes with the scope
+        ``action_policy``. Every decision reads them through this one method."""
+        return stored_rules(self.engine)
 
-        Stored either as flat properties (kind/target/tier/...) or as a
-        ``rule_json`` payload. Inactive rules (``active=false``) are skipped.
-        """
-        if self.engine is None:
-            return []
-        try:
-            rows = self.engine.query_cypher(
-                "MATCH (r:governance_rule {scope: 'action_policy'}) RETURN r LIMIT 100"
-            )
-        except Exception:  # overrides are best-effort
-            logger.debug("action_policy: KG rule load failed", exc_info=True)
-            return []
-        rules: list[ActionRule] = []
-        for row in rows or []:
-            props = row.get("r") if isinstance(row, dict) else None
-            if not isinstance(props, dict):
-                continue
-            if str(props.get("active", "true")).lower() in ("false", "0", "no"):
-                continue
-            raw: dict[str, Any] = props
-            if props.get("rule_json"):
-                try:
-                    raw = {**props, **json.loads(props["rule_json"])}
-                except (TypeError, ValueError):
-                    pass
-            rule = _coerce_rule(raw, origin="kg")
-            if rule is not None:
-                rules.append(rule)
-        rules.sort(key=lambda r: -r.priority)
-        return rules
-
-    def _rule_inputs(self, source: Any) -> tuple[Mapping[str, Any], list[ActionRule]]:
+    def _rule_inputs(self, source: Any) -> tuple[Mapping[str, Any], StoredRules]:
         """Select live policy inputs or the already captured qualified snapshot."""
         if source is None:
-            return self._load_file_policy(), self._kg_rules()
-        return source.inputs()
+            return self._live_inputs()
+        document, rules = source.inputs()
+        return document, StoredRules(rules=tuple(rules))
+
+    def _live_inputs(self) -> tuple[Mapping[str, Any], StoredRules]:
+        document = self._read_file_policy()
+        if document is None:
+            raise ActionHeld(_FILE_UNREADABLE)
+        return document, self.stored_rules()
 
     def _match(
         self, request: ActionRequest, *, source: Any = None
     ) -> tuple[ActionRule, dict[str, Any]]:
-        """First matching rule — KG overrides first, then file order — plus defaults."""
-        data, graph_rules = self._rule_inputs(source)
+        """First matching rule — KG overrides first, then file order — plus defaults.
+
+        Raises:
+            ActionHeld: a rule that may cover the action cannot be read.
+        """
+        data, stored = self._rule_inputs(source)
+        _require_readable(stored, request)
         raw_defaults = data.get("defaults")
         defaults: dict[str, Any] = (
             raw_defaults if isinstance(raw_defaults, dict) else {}
@@ -799,7 +840,7 @@ class ActionPolicy:
         file_rules = (
             _coerce_rule(raw, origin="file") for raw in data.get("rules") or []
         )
-        for rule in chain(graph_rules, file_rules):
+        for rule in chain(stored.rules, file_rules):
             if rule is not None and _applies(rule, request, defaults):
                 return rule, defaults
         if is_shipped_publication(request):
@@ -1475,7 +1516,7 @@ class ActionPolicy:
 # The fix: reuse ONE ``ActionPolicy`` per distinct engine identity so its
 # mtime-guarded YAML cache actually gets to do its job — the file is parsed
 # once and only re-parsed if its mtime changes on disk. This changes NO
-# governance semantics: KG-stored rule overrides (``_kg_rules``) and the
+# governance semantics: KG-stored rule overrides (``ActionPolicy.stored_rules``) and the
 # rate-limit/blast-radius ledger reads still hit the engine on every
 # ``decide()`` call (unchanged — those must reflect live mutable state); only
 # the immutable, disk-backed default/file policy is now built once and reused.

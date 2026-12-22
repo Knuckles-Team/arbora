@@ -42,6 +42,8 @@ class _Ledger:
     def query_cypher(self, query: str, params: dict | None = None) -> list[dict]:
         return [{"n": 0}] if "count(" in query else []
 
+    process_cypher = query_cypher
+
 
 @pytest.fixture
 def shipped_schema(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:

@@ -783,6 +783,7 @@ def mcp_server(
 
             # A fresh store holds no approval rule, so every destructive, admin and
             # money plan would refuse for ever: seed the defaults once (R918.8).
+            from arbora.mcp_server.action_rule_probe import action_rules_probe
             from arbora.mcp_server.approval_seed import (
                 approval_seed_probe,
                 report_missing_approver,
@@ -795,6 +796,9 @@ def mcp_server(
             logger.info("Arbora approval rules: %s", seeded)
             host_context.observability.health.probes.bind(
                 "approval_seed", approval_seed_probe(seeded)
+            )
+            host_context.observability.health.probes.bind(
+                "action_rules", action_rules_probe(host_context.engine.served())
             )
             report_missing_approver(bootstrap_session, invocation)
             boot_mark("approval_rules_seeded")

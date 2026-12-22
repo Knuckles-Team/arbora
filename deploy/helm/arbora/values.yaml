@@ -53,6 +53,10 @@ identity:
   # Exact string I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN, or empty.
   noneExposeAck: ""
   noneHostname: ""
+  # Clients of the identity provider through which a person approves and changes
+  # servers: the client of your web page, never the client of an agent or of arbora
+  # itself. Empty: every approval needs a session with a fresh second factor.
+  approvalClients: []
 
 # The client that arbora signs people in with. It holds exactly the scope
 # identity:authenticate and is not the client of arbora's own identity. Arbora fetches
@@ -64,6 +68,12 @@ identityBroker:
   clientSecretRef: ""
   # Only when the broker uses another token endpoint than arbora's own identity.
   tokenUrl: ""
+
+fleet:
+  # Servers that administer access, secrets or hosts, by the name that fleet.servers
+  # shows. all: a person approves each call, reads too. changes: each call that the tool
+  # does not declare as a read. For example {"<secret store>": all, "<hosts>": changes}.
+  alwaysAsk: {}
 
 policy:
   eunomia:

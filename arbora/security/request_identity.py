@@ -108,6 +108,15 @@ def default_graph_name() -> str:
     return str(read_env("KG_DEFAULT_GRAPH") or "").strip() or _DEFAULT_GRAPH
 
 
+def home_graph(tenant: str) -> str:
+    """The graph that holds a tenant's own records, whatever graph a session names now."""
+    from arbora.security import anonymous
+
+    if anonymous.enabled() and tenant == anonymous.TENANT:
+        return str(anonymous.session().graph)
+    return tenant_graph_name(tenant, base=default_graph_name())
+
+
 def tenant_graph_name(tenant: str | None, base: str = _DEFAULT_GRAPH) -> str:
     """Map a tenant id onto its named graph ``tenant__<slug>__<base>``."""
     if not tenant:
@@ -760,7 +769,7 @@ def actor_from_claims_and_group_map(
 ) -> ActorContext:
     """The actor of validated ``claims`` under the group-to-capability ``group_map``."""
     from .identity import base_capabilities, normalize_identity
-    from .proposer import acts_for_another, is_service
+    from .proposer import acts_for_another, client_of, is_service
 
     identity = normalize_identity(claims)
     actor_type = ActorType.HUMAN if identity.email else ActorType.AUTOMATED_SERVICE
@@ -777,6 +786,7 @@ def actor_from_claims_and_group_map(
         delegated=acts_for_another(claims),
         verified_service=is_service(claims),
         client=_client_claim(claims),
+        asked_through=client_of(claims),
     )
 
 

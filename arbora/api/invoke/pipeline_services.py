@@ -62,6 +62,10 @@ class FleetCallDecision:
     resource_param: str | None = None
     #: The argument paths the tool declares as secret; ``None`` when none could be read.
     secret_arguments: frozenset[str] | None = None
+    #: The argument values that the tool's input schema fixes.
+    fixed_values: frozenset[tuple[str, str]] = frozenset()
+    #: The call asks a person also while no approval rule covers it (ARBORA-OPS-R918.28).
+    built_in_rule: bool = False
 
 
 FleetEffect = Callable[

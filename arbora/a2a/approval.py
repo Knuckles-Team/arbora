@@ -19,13 +19,14 @@ from arbora.api.domain.a2a.models import A2APlanConfirmParams
 from arbora.api.invoke.plan import PLAN_TTL_MS, PlanBinding
 from arbora.api.invoke.steps import VerifiedCaller, authenticate
 
+#: ``arguments`` and ``inner`` are texts that the plan bounds and that may be empty;
+#: ``asked_over`` is empty when nobody knows how the request came.
+_MAY_BE_EMPTY = frozenset({"arguments", "inner", "asked_over"})
+
 
 def _bounded(name: str, value: str) -> bool:
-    """Whether one plan binding is usable.
-
-    ``arguments`` and ``inner`` are texts that the plan bounds and that may be empty.
-    """
-    return name in {"arguments", "inner"} or (bool(value.strip()) and len(value) <= 512)
+    """Whether one plan binding is usable."""
+    return name in _MAY_BE_EMPTY or (bool(value.strip()) and len(value) <= 512)
 
 
 class PendingCallBinding(BaseModel):

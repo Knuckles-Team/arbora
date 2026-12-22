@@ -31,8 +31,16 @@ from tests.test_served_operation_api import SCOPES
 TENANT = "tenant:one"
 
 
+#: The client of the page where people decide; ``confirmable_invocation`` names it.
+PAGE = "page"
+
+
 def person(
-    name: str, tenant: str = TENANT, extra_scopes: tuple[str, ...] = ()
+    name: str,
+    tenant: str = TENANT,
+    extra_scopes: tuple[str, ...] = (),
+    *,
+    client: str = "",
 ) -> ActorContext:
     return ActorContext(
         actor_id=f"person:{name}",
@@ -42,6 +50,7 @@ def person(
         roles=(*SCOPES, *extra_scopes),
         credential_expires_at=int(time.time()) + 3600,
         session_ref=f"session-{name}",
+        asked_through=client,
     )
 
 
@@ -69,6 +78,7 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     import dataclasses
     from types import SimpleNamespace
 
+    monkeypatch.setenv("AUTH_APPROVAL_CLIENTS", f'["{PAGE}"]')
     import tests.test_served_operation_api as harness
     from arbora.api.invoke.plan import EgPlanStore
     from tests.api.test_invoke_contract import (
@@ -263,7 +273,7 @@ class TwoTenants:
         self.monkeypatch = monkeypatch
         self.credentials = {TENANT: CREDENTIAL_ONE, TENANT_TWO: CREDENTIAL_TWO}
         self.actors = {
-            TENANT: person("one", TENANT, scopes),
+            TENANT: person("one", TENANT, scopes, client=PAGE),
             TENANT_TWO: person("two", TENANT_TWO, scopes),
         }
 

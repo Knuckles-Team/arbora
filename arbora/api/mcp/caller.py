@@ -6,9 +6,11 @@ import contextlib
 import contextvars
 import logging
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from arbora.run_origin import in_agent_run
 from arbora.security.anonymous import session_context
 
 logger = logging.getLogger(__name__)
@@ -191,11 +193,12 @@ class VerifiedMCPCaller:
     def caller_for_request(self) -> RequestCaller | None:
         """Resolve afresh on every discovery or invocation; denial has no caller."""
         try:
-            return caller_from_session(
+            caller = caller_from_session(
                 self._session_for_request(),
                 credential_kind=self._credential_kind_for_request(),
                 request_id=mcp_request_ref(),
             )
+            return replace(caller, own_request=not in_agent_run())
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.
             logger.warning("MCP caller refused: %s", exc)

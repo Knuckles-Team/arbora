@@ -256,6 +256,11 @@ def _check_approval_seed(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "approval_seed", mandatory=False)
 
 
+def _check_action_rules(cfg: Any) -> dict[str, Any]:
+    """The stored action rules; a damaged one is named by its id (ARBORA-OPS-R918.34)."""
+    return _bound_probe(cfg.health, "action_rules", mandatory=False)
+
+
 def _check_messaging(cfg: Any) -> dict[str, Any]:
     """Messaging co-service (Telegram/Slack/Mattermost/...) — configured iff any
     platform has credentials in the environment; healthy iff every configured
@@ -658,6 +663,7 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("messaging", _check_messaging),
     ("outbox_consumers", _check_outbox_consumers),
     ("approval_seed", _check_approval_seed),
+    ("action_rules", _check_action_rules),
     ("state_store", _check_state_store),
     ("connector_components", _check_connector_components),
     ("fleet_supervision", _check_fleet_supervision),

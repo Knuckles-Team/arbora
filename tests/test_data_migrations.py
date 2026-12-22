@@ -145,6 +145,8 @@ class _Engine:
             return [{"n": len(self.unlabeled)}]
         return [{"id": node_id} for node_id in self.unlabeled]
 
+    process_cypher = query_cypher
+
     def compare_and_set_node(self, node_id, conditions, updates, *, idempotency_key):
         assert conditions == {"type": "ActionDecision", "node_type": None}
         assert updates == {"node_type": "ActionDecision"}
@@ -212,6 +214,8 @@ def test_spent_budget_and_unreadable_ledger_are_distinct_denials(tmp_path):
             if "governance_rule" in query:
                 return []
             return self.rows
+
+        process_cypher = query_cypher
 
         def create_node(self, *args: Any) -> bool:
             return True

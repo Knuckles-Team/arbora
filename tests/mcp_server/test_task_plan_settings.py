@@ -54,6 +54,41 @@ def test_config_json_setting_reaches_trusted_composition(monkeypatch):
     assert trusted.feature_schema == {}
 
 
+@pytest.mark.spec("ARBORA-OPS-R901")
+def test_a_plan_can_be_sealed_without_a_setting(monkeypatch):
+    """Else no operation that a person confirms gets a plan on a plain installation."""
+    from arbora.mcp_server.served_invocation import _plan_seal_key
+
+    monkeypatch.delenv("ARBORA_PLAN_SEAL_KEY_HEX", raising=False)
+    made = _plan_seal_key()
+    assert len(made) == 32 and made != _plan_seal_key()
+    monkeypatch.setenv("ARBORA_PLAN_SEAL_KEY_HEX", "ab" * 32)
+    assert _plan_seal_key() == b"\xab" * 32
+
+
+@pytest.mark.spec("ARBORA-OPS-R901")
+@pytest.mark.parametrize("malformed", ["no key", "ab" * 31])
+def test_a_malformed_seal_key_stops_the_start(monkeypatch, malformed):
+    from arbora.mcp_server.served_invocation import _plan_seal_key
+
+    monkeypatch.setenv("ARBORA_PLAN_SEAL_KEY_HEX", malformed)
+    with pytest.raises(ValueError, match="64 hexadecimal digits") as refused:
+        _plan_seal_key()
+    assert malformed not in str(refused.value)
+
+
+@pytest.mark.spec("ARBORA-OPS-R901")
+def test_several_processes_need_one_shared_key(monkeypatch):
+    from arbora.mcp_server.served_invocation import _plan_seal_key
+
+    monkeypatch.setenv("ARBORA_REPLICAS", "2")
+    monkeypatch.delenv("ARBORA_PLAN_SEAL_KEY_HEX", raising=False)
+    with pytest.raises(ValueError, match="every arbora process needs the same"):
+        _plan_seal_key()
+    monkeypatch.setenv("ARBORA_PLAN_SEAL_KEY_HEX", "ab" * 32)
+    assert _plan_seal_key() == b"\xab" * 32
+
+
 @pytest.mark.parametrize(
     "change",
     [

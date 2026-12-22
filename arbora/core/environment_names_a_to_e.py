@@ -568,6 +568,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_REPLICAS",
+        "int",
+        "1",
+        "ARBORA-OPS-R901",
+        ("arbora.mcp_server.served_invocation",),
+        False,
+    ),
+    (
         "ARBORA_REPLICA_CONVERGENCE_TIMEOUT_S",
         "float",
         "30.0",

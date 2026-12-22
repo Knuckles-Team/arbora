@@ -17,6 +17,7 @@ __all__ = [
     "SERVICE",
     "UNKNOWN",
     "acts_for_another",
+    "client_of",
     "is_service",
     "proposer_of",
 ]
@@ -39,6 +40,18 @@ def acts_for_another(claims: Mapping[str, Any]) -> bool:
         [],
         (),
     )
+
+
+def client_of(claims: Mapping[str, Any]) -> str:
+    """The client a verified token was issued to, or empty when it is not plain.
+
+    Only ``azp`` names it. A token that names two clients or acts for another party has
+    none.
+    """
+    client = claims.get("azp")
+    if not isinstance(client, str) or acts_for_another(claims):
+        return ""
+    return client if claims.get("client_id", client) == client else ""
 
 
 def is_service(claims: Mapping[str, Any]) -> bool:

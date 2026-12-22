@@ -18,15 +18,18 @@ from arbora.access.approval_decision import (
     ApprovalRefusal,
     Approved,
     Gate,
+    Way,
     grant_refusal,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
+from arbora.api.invoke.attended import own_factor
 from arbora.api.invoke.gate_class import (
     MAX_EXPIRY_MS,
     GateReader,
     GateResolution,
     GateUnreadable,
+    NoCommonRole,
     current_gate,
 )
 from arbora.api.invoke.pipeline import OperationRefused
@@ -181,7 +184,7 @@ class Approvals:
         gate = await self._gate_now(
             binding.op_id, str(stored.get("gate_subject") or ""), tenant
         )
-        if gate.source != "engine":
+        if not gate.asks:
             return None
         content = _unchanged(approval_grant(plan_ref, binding, gate), recorded)
         return Request(
@@ -206,7 +209,7 @@ class Approvals:
     async def _gate_now(self, op_id: str, subject: str, tenant: str) -> GateResolution:
         try:
             gate = await current_gate(self._gate_reader, subject or op_id, tenant)
-        except GateUnreadable as error:
+        except (GateUnreadable, NoCommonRole) as error:
             raise ApprovalRefusal(
                 "APPROVAL_REQUIRED", "approval_gate_unreadable"
             ) from error
@@ -318,7 +321,11 @@ class Approvals:
                 proposer=request.proposer,
                 gate=request.gate,
                 expected=request.grant,
-                mfa_at_ms=caller.mfa_at_ms if in_person else None,
+                way=Way(
+                    client=caller.client,
+                    here=in_person,
+                    mfa_at_ms=own_factor(caller),
+                ),
                 now_ms=self._clock_ms(),
             )
         except ApprovalRefusal as refusal:

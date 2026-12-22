@@ -2,20 +2,28 @@
 
 The address of a server, the command it starts and the issuer of a sign-in provider decide
 what an approval means, so they are shown; every other part is listed by its name
-(ARBORA-OPS-R918.18). An address is shown without its user part, query and fragment, and a
-value after a flag or a name of a credential is masked by the SDK's rule.
+(ARBORA-OPS-R918.18). An address is shown without its user part, query and fragment; its path
+is shown. A value after a flag or a name of a credential is masked by the SDK's rule, and a
+text with characters that do not print is not shown.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
 
 from scion_sdk.privacy import sanitize_tool_response
 
 __all__ = ["readable_parts"]
+
+_NO_ADDRESS = "[address not readable]"
+_NO_TEXT = "[not readable]"
+#: ``user:password@host`` without a scheme; an image that names its digest is none.
+_SIGNED_IN = re.compile(r"[^/@]*:[^@]*@(?!sha256:)")
 
 
 def _address(text: str) -> str | None:
@@ -45,14 +53,30 @@ def _masked(name: str, value: str) -> str:
     return str(sanitize_tool_response({key: value})[key])
 
 
+def _text(name: str, value: str) -> str:
+    return _masked(name, value) if value.isprintable() else _NO_TEXT
+
+
+def _is_address(text: str) -> bool:
+    return "://" in text or _SIGNED_IN.match(text) is not None
+
+
+def _holds_address(word: str, name: str) -> bool:
+    """Whether ``word`` is an address, though its password or query may hold a ``=``."""
+    return _is_address(name) or (":" in name and _is_address(word))
+
+
 def _word(word: str, before: str) -> str:
-    """One word of a command line, read together with the word before it."""
+    """One word of a command line, read together with the word before it.
+
+    A word is an address when its first part is one: a ``=`` after that is in the query.
+    """
     name, given, value = word.partition("=")
+    if _holds_address(word, name):
+        return _address(word) or _NO_ADDRESS
     if given:
-        return f"{name}={_masked(name, _word(value, ''))}"
-    if "://" in word:
-        return _address(word) or "[address not readable]"
-    return _masked(before if before.startswith("-") else "word", word)
+        return f"{_text('word', name)}={_text(name, _word(value, ''))}"
+    return _text(before if before.startswith("-") else "word", word)
 
 
 def _words(words: Sequence[str]) -> list[str]:
@@ -65,18 +89,20 @@ def _line(text: str) -> str:
     return " ".join(_words(text.split()))
 
 
+def _command(text: str) -> str:
+    return _line(text) if text.isprintable() else _NO_TEXT
+
+
 #: How a part is shown; one without an entry is shown as it is, after the mask.
-_AS: Mapping[str, Callable[[str], str | None]] = {
-    "url": _address,
-    "issuer": _address,
-    "command": _line,
-}
+_AS: Mapping[str, Callable[[str], str | None]] = MappingProxyType(
+    {"url": _address, "issuer": _address, "command": _command}
+)
 
 
 def _readable(name: str, value: Any) -> Any:
     """What is shown of one part, or ``None`` when it stays hidden."""
     if isinstance(value, str):
-        return _AS.get(name, lambda text: _masked(name, text))(value)
+        return _AS.get(name, lambda text: _text(name, text))(value)
     if name == "args" and isinstance(value, list | tuple):
         return _words(value) if all(isinstance(word, str) for word in value) else None
     return None

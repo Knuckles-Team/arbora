@@ -73,7 +73,9 @@ def test_gateway_effect_returns_only_canonical_authoritative_decisions() -> None
         confirming_tools=ConfirmingTools(),
     )
     caller = SimpleNamespace(
-        effective_scopes=frozenset({"mcp:delegate", "data:read"}), session=object()
+        effective_scopes=frozenset({"mcp:delegate", "data:read"}),
+        session=object(),
+        direct=True,
     )
 
     async def run():
@@ -145,7 +147,9 @@ def test_delegated_catalog_subject_is_not_service_executor_authority() -> None:
         confirming_tools=ConfirmingTools(),
     )
     caller = SimpleNamespace(
-        effective_scopes=frozenset({"mcp:delegate", "data:read"}), session=object()
+        effective_scopes=frozenset({"mcp:delegate", "data:read"}),
+        session=object(),
+        direct=True,
     )
 
     async def run():

@@ -112,10 +112,11 @@ def approval_check(
     *,
     gate: Callable[..., Any],
     plan_lease_kind: str = "arbora.plan",
+    clients: frozenset[str] = frozenset(),
 ) -> SimpleNamespace:
     """One host's approval check over ``leases`` and ``people``, with all its parts."""
     directory, records, expected = directory_of(people), Records(), Expected()
-    authority = ApprovalAuthority(directory, records, provider="")
+    authority = ApprovalAuthority(directory, records, provider="", clients=clients)
     host = Approvals(
         authority,
         leases=leases,
@@ -149,6 +150,8 @@ def person_context(
         "principal_kind": "human",
         "delegated": False,
         "credential_kind": "session",
+        "client": "",
+        "own_request": True,
         "mfa_at_ms": leases.clock(),
     }
     return SimpleNamespace(

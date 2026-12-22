@@ -61,8 +61,12 @@ _MIN_EXPIRY_MS = 60_000
 _MAX_EXPIRY_MS = 24 * 60 * 60 * 1000
 
 
+#: One class; the key of a pair begins with a bracket and has no rule of its own.
+_ACTION_KIND = Field(min_length=1, max_length=256, pattern=r"^[^\[]")
+
+
 class RuleSetParams(_common.Params):
-    action_kind: str = Field(min_length=1, max_length=256)
+    action_kind: str = _ACTION_KIND
     required_role: str = Field(min_length=1, max_length=128)
     quorum: Literal[1, 2] = 1
     gate_class: GateClass = "production_qa"
@@ -70,7 +74,7 @@ class RuleSetParams(_common.Params):
 
 
 class RuleRemoveParams(_common.Params):
-    action_kind: str = Field(min_length=1, max_length=256)
+    action_kind: str = _ACTION_KIND
 
 
 class RuleResult(_common.Params):

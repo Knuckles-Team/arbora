@@ -14,6 +14,7 @@ from test_invoke_governance import fleet_decision
 
 from arbora.api.http.routes import _request_params
 from arbora.api.invoke import OpResult
+from arbora.api.invoke.audit import RESULT_NOT_KEPT
 from arbora.api.mcp.verbs import PARAMETERS, MCPProjection, dispatch_verb
 from arbora.api.registry import Effect, Registry, Surface
 
@@ -36,10 +37,9 @@ def test_require_plan_previews_a_write_fleet_call_and_executes_once_under_the_pl
     ref = preview.details["plan_ref"]
     executed = run(services, op_id="fleet.call", plan_ref=ref, require_plan=True)
     assert executed.code == "OK" and len(runtime.calls) == 1
-    # The same plan replays; it does not run the effect a second time.
-    assert (
-        run(services, op_id="fleet.call", plan_ref=ref, require_plan=True) == executed
-    )
+    # The same plan does not run the effect a second time, and its result is not kept.
+    again = run(services, op_id="fleet.call", plan_ref=ref, require_plan=True)
+    assert (again.code, again.value) == ("OK", RESULT_NOT_KEPT)
     assert len(runtime.calls) == 1
 
 

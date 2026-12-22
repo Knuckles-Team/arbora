@@ -20,6 +20,8 @@ at call time, so a renewed process credential applies without a rebuild.
 
 from __future__ import annotations
 
+import re
+import secrets
 from collections.abc import Callable, Coroutine, Mapping
 from functools import partial
 from typing import Any
@@ -744,7 +746,7 @@ def _approval_authority(
 
     return compose_approval_authority(
         admin=(bindings or {}).get("identity_admin"),
-        provider=config.auth_idp_id if config.auth_jwt_issuer else "",
+        config=config,
         **process,
     )
 
@@ -1256,6 +1258,32 @@ class _LeaseClient:
         return factory(self, **kwargs)
 
 
+def _plan_seal_key() -> bytes:
+    """The key that seals the arguments of a plan that a person confirms.
+
+    Without the setting the process makes its own. The review of such a plan then ends
+    with the process, and the person starts it again. Several processes share the reviews,
+    so with ``ARBORA_REPLICAS`` above one the start needs the setting.
+    """
+    raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()
+    return _shared_seal_key(raw_key) if raw_key else _own_seal_key()
+
+
+def _shared_seal_key(raw_key: str) -> bytes:
+    if re.fullmatch(r"[0-9a-fA-F]{64}", raw_key) is None:
+        raise ValueError("ARBORA_PLAN_SEAL_KEY_HEX must be 64 hexadecimal digits")
+    return bytes.fromhex(raw_key)
+
+
+def _own_seal_key() -> bytes:
+    if int(read_env("ARBORA_REPLICAS") or 1) > 1:
+        raise ValueError(
+            "ARBORA_REPLICAS is above 1, so every arbora process needs the same "
+            "ARBORA_PLAN_SEAL_KEY_HEX (64 hexadecimal digits)"
+        )
+    return secrets.token_bytes(32)
+
+
 def served_invocation_from_settings(
     *,
     keys: JwksCache,
@@ -1273,7 +1301,6 @@ def served_invocation_from_settings(
     task_plan_config = configured_task_plan(config)
     # The host's one pool: startup composition reads EG through it too.
     pool = engine_pool()
-    raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()
     return compose_served_invocation(
         keys=keys,
         pool=pool,
@@ -1284,7 +1311,7 @@ def served_invocation_from_settings(
         process_session=process_session,
         action_policies=action_policies,
         policy_mode=str(read_env("EUNOMIA_MODE") or "none"),
-        plan_seal_key=bytes.fromhex(raw_key) if raw_key else None,
+        plan_seal_key=_plan_seal_key(),
         bindings=bindings,
         fleet_effect=fleet_effect,
         task_plan_config=task_plan_config,

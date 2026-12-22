@@ -13,7 +13,7 @@ class _Rules:
     def __init__(self, rows=()):
         self.rows = list(rows)
 
-    def query_cypher(self, query):
+    def process_cypher(self, query, params=None):
         assert "governance_rule" in query
         return self.rows
 
@@ -54,23 +54,23 @@ def test_effective_graph_override_is_part_of_revision(tmp_path):
     engine = _Rules()
     policy = _policy(tmp_path, engine=engine)
     first = policy.qualified_source_revision()
-    engine.rows.append({"r": {"kind": "observe", "tier": "forbidden"}})
+    engine.rows.append({"r": {"id": "rule:1", "kind": "observe", "tier": "forbidden"}})
     assert policy.qualified_source_revision() != first
 
 
 def test_unavailable_override_authority_refuses(tmp_path):
     class Unavailable:
-        def query_cypher(self, query):
+        def process_cypher(self, query, params=None):
             raise RuntimeError("offline")
 
     with pytest.raises(RuntimeError):
         _policy(tmp_path, engine=Unavailable()).qualified_source_revision()
 
 
-def test_truncated_override_authority_refuses(tmp_path):
+def test_an_override_that_cannot_be_identified_refuses(tmp_path):
     with pytest.raises(RuntimeError):
         _policy(
-            tmp_path, engine=_Rules([{"r": {"kind": "observe"}}] * 101)
+            tmp_path, engine=_Rules([{"r": {"kind": "observe"}}])
         ).qualified_source_revision()
 
 
@@ -152,8 +152,8 @@ def test_same_snapshot_matching_does_not_reload_legacy_defaults(tmp_path, monkey
     def forbidden_reload():
         raise AssertionError("qualified evaluation must use its captured source")
 
-    monkeypatch.setattr(policy, "_load_file_policy", forbidden_reload)
-    monkeypatch.setattr(policy, "_kg_rules", forbidden_reload)
+    monkeypatch.setattr(policy, "_read_file_policy", forbidden_reload)
+    monkeypatch.setattr(policy, "stored_rules", forbidden_reload)
     assert policy.decide_qualified(
         _request(revision), expected_revision=revision
     ).allowed
@@ -217,7 +217,7 @@ def test_policy_failure_has_no_secret_exception_chain(tmp_path, source):
     else:
 
         class Unavailable:
-            def query_cypher(self, query):
+            def process_cypher(self, query, params=None):
                 raise RuntimeError(secret)
 
         policy.engine = Unavailable()
@@ -359,8 +359,8 @@ def test_live_rule_input_selection_keeps_file_before_graph(tmp_path, monkeypatch
         events.append("graph")
         return rules
 
-    monkeypatch.setattr(policy, "_load_file_policy", load_file)
-    monkeypatch.setattr(policy, "_kg_rules", load_graph)
+    monkeypatch.setattr(policy, "_read_file_policy", load_file)
+    monkeypatch.setattr(policy, "stored_rules", load_graph)
     selected_document, selected_rules = policy._rule_inputs(None)
     assert selected_document is document
     assert selected_rules is rules

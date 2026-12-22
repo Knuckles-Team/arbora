@@ -217,6 +217,19 @@ can also name its own host in `allowed_private_hosts`.
 
 `tests/test_real_boot.py` runs these steps against a real engine.
 
+## The key for reviewed calls
+
+A call that a person reviews before it runs waits with sealed arguments. Arbora makes the
+key for this at its start and keeps it only in memory. After a restart a waiting call can
+no longer be shown, and arbora asks you to preview it again.
+
+| Arbora setting | Value |
+|---|---|
+| `ARBORA_REPLICAS` | How many arbora processes serve this installation. Default 1. |
+| `ARBORA_PLAN_SEAL_KEY_HEX` | 64 hexadecimal digits, the same for every process. Required when `ARBORA_REPLICAS` is above 1. A malformed value stops the start. |
+
+Make a key with `openssl rand -hex 32` and pass it as a secret.
+
 ## Explicit local anonymous mode
 
 Authenticated serving remains the default. For an isolated local instance,

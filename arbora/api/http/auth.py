@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
 from arbora.api.mcp.caller import caller_from_session
 from arbora.core.settings import RuntimeConfig
+from arbora.run_origin import client_of_session, in_agent_run
 from arbora.security.key_cache import JwksCache
 
 logger = logging.getLogger(__name__)
@@ -128,16 +130,35 @@ class AmbientHTTPAuthenticator:
         try:
             session = await self._session_for_request(request)
             mfa_at_ms = await self._browser_mfa(request, session, kind)
-            return caller_from_session(
+            caller = caller_from_session(
                 session,
                 credential_kind=kind,
                 request_id=request.headers.get("x-request-id", "")[:128],
                 mfa_at_ms=mfa_at_ms,
             )
+            return of_this_request(caller, _admission(request))
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.
             logger.warning("HTTP caller refused: %s", exc)
             raise HTTPAuthenticationError("Verified identity required") from None
+
+
+def _admission(request: Request) -> str:
+    """How the check of this request without sign-in was passed; empty if it says nothing."""
+    return str(request.scope.get("arbora.admission") or "")
+
+
+def of_this_request(caller: RequestCaller, admission: str = "") -> RequestCaller:
+    """``caller`` as the one who sent this request, with the client of its token.
+
+    The caller's session was made from the token of exactly this request.
+    """
+    return replace(
+        caller,
+        client=client_of_session(caller.session),
+        own_request=not in_agent_run(),
+        admission=admission,
+    )
 
 
 async def verified_bearer_session_for_request(

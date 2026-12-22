@@ -8,7 +8,7 @@ import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from binascii import Error as Base64Error
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -21,13 +21,15 @@ from arbora.access.approval_decision import (
     ApprovalRefusal,
     Approved,
     Gate,
+    Way,
     lease_refusal,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
 from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
-from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.gate_class import ASKING_SOURCES, GateResolution
 from arbora.api.invoke.inner_calls import (
     InnerPlan,
     inner_effect_of,
@@ -36,6 +38,7 @@ from arbora.api.invoke.inner_calls import (
 )
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
+from arbora.run_origin import asked_over
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
 
@@ -139,6 +142,10 @@ def approval_ref_of(idempotency_key: str | None) -> str:
 MAX_SEALED_PLAN_BYTES = 16_384
 #: What a plan lease holds beside its binding and its gate.
 _SEALED = "sealed_params"
+#: Why a stored plan can not be shown: the key that sealed it is gone with its process.
+SEALED_BY_ANOTHER = (
+    "arbora has started again since this preview; preview the call again"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +164,12 @@ class PlanBinding:
     arguments: str = ""
     #: The inner call that this plan covers, or empty (ARBORA-OPS-R918.20).
     inner: str = ""
+    #: How the request came: an agent run or a client (ARBORA-OPS-R918.27).
+    asked_over: str = ""
+
+    def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
+        """This binding with the way in which the plan of ``grant`` was asked for."""
+        return replace(self, asked_over=str(grant.get("asked_over") or ""))
 
     def as_grant(self) -> dict[str, str]:
         return asdict(self)
@@ -182,6 +195,7 @@ def approval_grant(
         "op_id": binding.op_id,
         "proposer": binding.principal,
         "proposer_kind": binding.principal_kind,
+        "asked_over": binding.asked_over,
         "arguments": binding.arguments,
         **gate.as_grant(),
     }
@@ -204,7 +218,7 @@ def _proposer_kind(caller: RequestCaller) -> str:
 
 def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
     """What the approver reads: the arguments, and first the call that they lead to."""
-    text = shown_plan_arguments(op.id, params, op.secret_arguments)
+    text = shown_plan_arguments(op.id, params, op.secret_arguments, op.fixed_values)
     calls = shown_calls(inner)
     if not calls:
         return text
@@ -231,6 +245,7 @@ def bind_plan(
         _proposer_kind(caller),
         _shown(op, params, inner),
         inner_text(inner),
+        asked_over(caller.session),
     )
 
 
@@ -302,7 +317,7 @@ class EgPlanStore:
     def expiry_ms(self, gate: GateResolution | None = None) -> int:
         """When a plan issued now ends: the gate's own window, else the default."""
         lifetime = PLAN_TTL_MS
-        if gate is not None and gate.source == "engine":
+        if gate is not None and gate.asks:
             lifetime = gate.expires_in_ms
         return self._clock_ms() + lifetime
 
@@ -318,7 +333,7 @@ class EgPlanStore:
         lifetime_ms = PLAN_TTL_MS
         if gate is not None:
             grant.update(gate.as_grant())
-            if gate.source == "engine":
+            if gate.asks:
                 lifetime_ms = gate.expires_in_ms
         if binding.confirm == "console":
             if params is None or params_digest(params) != binding.params_digest:
@@ -336,7 +351,7 @@ class EgPlanStore:
         )
         if answer.get("outcome") != "issued":
             raise RuntimeError("EG did not issue arbora.plan lease")
-        if gate is not None and gate.source == "engine":
+        if gate is not None and gate.asks:
             await self._file_approval(plan_ref, binding, gate, now_ms)
         return plan_ref
 
@@ -394,8 +409,8 @@ class EgPlanStore:
             return None, OpError("PLAN_MISMATCH")
         try:
             params = self._open(plan_ref, sealed)
-        except (ValueError, TypeError, InvalidTag, Base64Error):
-            return None, OpError("PLAN_MISMATCH")
+        except (ValueError, TypeError, InvalidTag, Base64Error) as exc:
+            return None, _unopened(exc)
         if params_digest(params) != grant.get("params_digest"):
             return None, OpError("PLAN_MISMATCH")
         return {
@@ -421,7 +436,9 @@ class EgPlanStore:
             or grant.get("policy_revision") != binding.policy_revision
         ):
             return None, OpError("PLAN_STALE")
-        if any(grant.get(key) != value for key, value in binding.as_grant().items()):
+        # A person may confirm in another client than the one that asked.
+        wanted = binding.as_issued(grant).as_grant()
+        if any(grant.get(key) != value for key, value in wanted.items()):
             return None, OpError("PLAN_MISMATCH")
         return lease, None
 
@@ -446,6 +463,7 @@ class EgPlanStore:
         if refusal is not None:
             return refusal
         assert lease is not None
+        binding = binding.as_issued(lease["grant"])
         refusal = await self._gated_refusal(
             lease["grant"], plan_ref, binding, gate, person
         )
@@ -460,20 +478,30 @@ class EgPlanStore:
         )
         return None if answer.get("outcome") == "applied" else OpError("PLAN_EXPIRED")
 
-    async def approval_pending(self, plan_ref: str, tenant: str) -> bool:
-        """True while an engine-gated plan waits for an approver (retriable, not journaled)."""
+    async def approval_wait(
+        self, plan_ref: str, tenant: str, principal: str
+    ) -> dict[str, Any] | None:
+        """What a plan that still waits for a person tells its caller, else ``None``.
+
+        Only the principal the plan was shown to learns the approval's id and roles.
+        """
         lease = await self._leases.get(tenant=tenant, lease_id=plan_ref)
         grant = lease.get("grant") if isinstance(lease, Mapping) else None
-        if not isinstance(grant, Mapping) or grant.get("gate_source") != "engine":
-            return False
+        if (
+            not isinstance(grant, Mapping)
+            or grant.get("gate_source") not in ASKING_SOURCES
+        ):
+            return None
         item = await self._leases.get(tenant=tenant, lease_id=approval_id_for(plan_ref))
         if not isinstance(item, Mapping) or item.get("status") != "active":
-            return False
+            return None
         deadline = min(
             int(item.get("expires_at_ms", 0) or 0),
             int(item.get("hard_expires_at_ms", 0) or 0),
         )
-        return self._clock_ms() < deadline
+        if self._clock_ms() >= deadline:
+            return None
+        return _wait_details(grant, plan_ref) if grant["principal"] == principal else {}
 
     async def _gated_refusal(
         self,
@@ -485,7 +513,7 @@ class EgPlanStore:
     ) -> OpError | None:
         """Why the gate of now does not let the plan run, or ``None``."""
         refusal = _gate_refusal(grant, binding, gate)
-        if refusal is None and gate is not None and gate.source == "engine":
+        if refusal is None and gate is not None and gate.asks:
             return await self._approval_refusal(plan_ref, binding, gate, person)
         return refusal
 
@@ -533,7 +561,7 @@ class EgPlanStore:
         Raises:
             ApprovalRefusal: nobody's approval of this plan counts.
         """
-        if self._authority is None or gate.source != "engine":
+        if self._authority is None or not gate.asks:
             raise (
                 _no_authority()
                 if self._authority is None
@@ -541,6 +569,7 @@ class EgPlanStore:
             )
         plan = await self._leases.get(tenant=binding.tenant, lease_id=plan_ref)
         used_at_ms = _used_at(plan)
+        binding = binding.as_issued(plan["grant"])
         return await self._authority.verify(
             await self._item(plan_ref, binding),
             tenant=binding.tenant,
@@ -581,7 +610,8 @@ class EgPlanStore:
             proposer=binding.principal,
             gate=deciding_gate(binding.op_id, gate),
             expected=approval_grant(plan_ref, binding, gate),
-            mfa_at_ms=person.mfa_at_ms,
+            # Confirmed on the console: arbora's own sign-in, so no client.
+            way=Way(here=True, mfa_at_ms=person.mfa_at_ms),
             now_ms=self._clock_ms(),
         )
         await person.transition(
@@ -612,7 +642,10 @@ def _no_authority() -> ApprovalRefusal:
 
 def _judged_class(binding: PlanBinding, gate: GateResolution | None) -> str:
     """The action class whose rule is missing: the called tool, else the operation."""
-    return (gate.subject if gate else "") or binding.op_id
+    return shown_class((gate.subject if gate else "") or binding.op_id)
+
+
+_WHERE_TO_DECIDE = "approvals.decide, or the console approvals inbox"
 
 
 def _gate_refusal(
@@ -621,10 +654,10 @@ def _gate_refusal(
     """The stored gate must be the gate of now, and nothing else may be on the lease."""
     if gate is None:
         stored: dict[str, Any] = {}
-        gated = grant.get("gate_source") == "engine"
+        gated = grant.get("gate_source") in ASKING_SOURCES
     else:
         stored = gate.as_grant()
-        gated = gate.source == "engine"
+        gated = gate.asks
     if not gated and _needs_approval(binding):
         return _no_gate_refusal(binding, _judged_class(binding, gate))
     if gate is None and gated:
@@ -661,6 +694,15 @@ def _single_destructive(binding: PlanBinding, gate: GateResolution) -> bool:
     )
 
 
+def _wait_details(grant: Mapping[str, Any], plan_ref: str) -> dict[str, Any]:
+    return {
+        "reason": "approval_pending",
+        "approver_roles": list(grant.get("approver_roles") or ()),
+        "approval_id": approval_id_for(plan_ref),
+        "where": _WHERE_TO_DECIDE,
+    }
+
+
 def _with_approvers(
     refused: ApprovalRefusal, plan_ref: str, gate: GateResolution
 ) -> OpError:
@@ -673,7 +715,7 @@ def _with_approvers(
             **refused.details(),
             "approver_roles": list(gate.approver_roles),
             "approval_id": approval_id_for(plan_ref),
-            "where": "approvals.decide, or the console approvals inbox",
+            "where": _WHERE_TO_DECIDE,
         },
     )
 
@@ -697,6 +739,13 @@ def _needs_approval(binding: PlanBinding) -> bool:
     return not effects.isdisjoint({"destructive", "admin"}) or (
         binding.op_id in MONEY_OPERATIONS
     )
+
+
+def _unopened(cause: Exception) -> OpError:
+    """Why sealed arguments stay closed: another key sealed them, or they are damaged."""
+    if isinstance(cause, InvalidTag):
+        return OpError("PLAN_STALE", {"reason": SEALED_BY_ANOTHER})
+    return OpError("PLAN_MISMATCH")
 
 
 def _live_lease_refusal(lease: Any, lease_kind: str, now_ms: int) -> OpError | None:

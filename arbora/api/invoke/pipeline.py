@@ -20,11 +20,16 @@ from arbora.api.engine_refusals import UNSETTLED_REFUSALS
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
     CALLED_TOOL_OPERATION,
+    DIRECT_CALL_REQUIRED,
     action_class,
-    with_inner_class,
 )
 from arbora.api.invoke.agent_ref import bind_agent_ref
-from arbora.api.invoke.audit import EffectReservation, ReservationState
+from arbora.api.invoke.attended import attended_refusal, with_own_client
+from arbora.api.invoke.audit import (
+    EffectReservation,
+    ReservationState,
+    kept_outcome,
+)
 from arbora.api.invoke.audit_evidence import result_evidence
 from arbora.api.invoke.autonomy import require_autonomy_clearance
 from arbora.api.invoke.executor import (
@@ -37,8 +42,10 @@ from arbora.api.invoke.inner_calls import (
     InnerCall,
     InnerPlan,
     NestedCall,
+    gate_key,
     nested_key,
 )
+from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
     _console_ready,
@@ -82,6 +89,7 @@ from arbora.api.registry import (
     Surface,
 )
 from arbora.core.claims import claim_values, params_digest
+from arbora.core.connector_calls import connector_asked, connector_mark
 from arbora.core.settings import RuntimeConfig
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
@@ -144,6 +152,15 @@ def _local_effective_op(op: Any, params: Mapping[str, Any]) -> Any:
     return plan_gated_op(op, params)
 
 
+def _refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpError:
+    if exc.code == "UNAVAILABLE":
+        return OpError("UNAVAILABLE", {**not_ready, **exc.details})
+    if exc.details.get("reason") == DIRECT_CALL_REQUIRED:
+        return OpError(exc.code, exc.details)
+    _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
+    return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+
+
 async def _effective_op(
     op: Any,
     params: Mapping[str, Any],
@@ -167,10 +184,7 @@ async def _effective_op(
         # A fleet still coming up answers fast and typed (ARBORA-FLEET-R062).
         return OpError("UNAVAILABLE", not_ready_detail())
     except OperationRefused as exc:
-        if exc.code == "UNAVAILABLE":
-            return OpError("UNAVAILABLE", {**not_ready_detail(), **exc.details})
-        _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
-        return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+        return _refused_effect(exc, not_ready_detail())
     except Exception as exc:  # refused closed; the cause is logged
         _logger.warning(
             "fleet effect authority refused fleet.call: %s",
@@ -190,6 +204,8 @@ async def _effective_op(
                 "scopes": op.scopes | resolved.required_scopes,
                 "executor_scopes": resolved.executor_scopes,
                 "secret_arguments": resolved.secret_arguments,
+                "fixed_values": resolved.fixed_values,
+                "built_in_rule": resolved.built_in_rule,
             }
         )
         return updated, resolved
@@ -392,7 +408,7 @@ class _Call:
                 self.services.registry.digest,
                 self.inner,
             ),
-            with_inner_class(self.op.id, self.inner.action_class),
+            gate_key(self.op, self.op.id, self.inner.as_text()),
             self.inner,
         )
 
@@ -440,7 +456,7 @@ async def _record(
             )
         if reservation is not None and result.code not in {"INDETERMINATE", "TIMEOUT"}:
             assert services.effects is not None
-            await services.effects.complete(reservation.reference, result)
+            await services.effects.complete(reservation.reference, kept_outcome(result))
     except Exception:
         _logger.warning(
             "operation %s outcome record failed (%s)",
@@ -479,9 +495,15 @@ def _class_evidence(call: _Call) -> dict[str, str]:
     return {} if judged == call.op.id else {"action_class": judged}
 
 
+def _client_evidence(call: _Call) -> dict[str, str]:
+    """The client of a person's own decision (ARBORA-OPS-R918.27)."""
+    return {"client": call.caller.client} if call.caller.client else {}
+
+
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
-    merged = {**_class_evidence(call), **call.admission_evidence, **(extra or {})}
+    named = {**_class_evidence(call), **_client_evidence(call)}
+    merged = {**named, **call.admission_evidence, **(extra or {})}
     if call.hook_records and "hooks" not in merged:
         merged["hooks"] = json.dumps(
             [record.as_json() for record in call.hook_records], separators=(",", ":")
@@ -650,8 +672,23 @@ def identity_gate(
     return None if 0 <= age_ms <= limit * 1000 else OpError("MFA_STALE")
 
 
+def _person_gate(call: _Call) -> OpError | None:
+    config = call.services.config
+    return identity_gate(call.op, call.caller, call.surface, config) or _act_refusal(
+        call.op.id, call.arguments, call
+    )
+
+
+def _act_refusal(op_id: str, given: Mapping[str, Any], call: _Call) -> OpError | None:
+    """What nobody sends, then what only the person does on their own page."""
+    services = call.services
+    return content_refusal(op_id, given, services.registry) or attended_refusal(
+        op_id, given, call.caller, services.config
+    )
+
+
 def _execution_refusal(call: _Call) -> OpError | None:
-    gate = identity_gate(call.op, call.caller, call.surface, call.services.config)
+    gate = _person_gate(call)
     if gate is not None:
         return gate
     if call.op.confirm == Confirm.CONSOLE and not _console_ready(
@@ -733,17 +770,17 @@ async def _approval_wait(call: _Call) -> OpError | None:
     The wait is retriable: the same ``plan_ref`` runs once an approver approves it
     (ARBORA-OPS-R918.3), so the refusal must not settle the effect journal.
     """
-    pending = getattr(call.services.plans, "approval_pending", None)
-    if pending is None:
+    wait = getattr(call.services.plans, "approval_wait", None)
+    if wait is None:
         return None
     try:
-        waiting = await pending(call.plan_ref, call.caller.tenant)
+        found = await wait(call.plan_ref, call.caller.tenant, call.caller.principal)
     except Exception:
         logging.getLogger(__name__).debug(
             "an unreadable lease is not a wait", exc_info=True
         )
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
-    return OpError("APPROVAL_REQUIRED") if waiting else None
+    return None if found is None else OpError("APPROVAL_REQUIRED", found)
 
 
 def _journal_key(call: _Call) -> str | None:
@@ -1006,7 +1043,8 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
             call.op.id,
             call.caller.request_id,
             _cause_classes(exc),
-            exc_info=True,
+            # The text of a connector's failure can hold a secret (ARBORA-OPS-R918.28).
+            exc_info=not connector_asked(),
         )
         return _unsettled(call, audit_ref, "INTERNAL")
     return OpResult(value=value)
@@ -1348,6 +1386,7 @@ async def _prepared(
     if refused is not None:
         return refused
     params, envelope = split_envelope(op, params)
+    caller = with_own_client(op.id, params, caller, nested=nested is not None)
     arguments = _arguments(op, params, services)
     if isinstance(arguments, OpError):
         return arguments
@@ -1508,4 +1547,5 @@ async def invoke(
     reserved = await _reserve(call)
     if not isinstance(reserved, tuple):
         return reserved
-    return await _execute(call, *reserved)
+    with connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION):
+        return await _execute(call, *reserved)

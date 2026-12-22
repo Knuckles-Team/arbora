@@ -380,6 +380,9 @@ class ActorContext:
     verified_service: bool = False
     # The OAuth client that the verified bearer names; recorded, never an access gate.
     client: str = ""
+    #: The client whose token opened this session. It says how a request was asked and never
+    #: supports a decision, because agent runs work in the same session.
+    asked_through: str = field(default="", compare=False)
     credential_lease: CredentialLease | None = field(
         default=None,
         compare=False,
