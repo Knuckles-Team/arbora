@@ -539,3 +539,63 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
   - Outcome: The test must run the command against the real engine of the pinned version, restore the bundle and compare the counts.
   - Refusal triggers: BACKUP_INCOMPLETE.
   - Accept: `pytest tests/integration/test_production_backup.py::test_the_backup_command_ends_with_a_complete_bundle -q`.
+- [ ] T9227 [US1] ARBORA-DEPLOY-R605.13 Check every setting first.
+  - Files: new: `arbora/deployment/up.py`, new: `tests/deployment/test_deploy_up.py`.
+  - Outcome: The test must leave out three settings, misspell one, and find all four in one answer and no change on the target.
+  - Refusal triggers: SETTINGS_INCOMPLETE.
+  - Accept: `pytest tests/deployment/test_deploy_up.py::test_every_missing_setting_is_named_before_the_first_step -q`.
+- [ ] T9229 [US1] ARBORA-DEPLOY-R605.15 Prove the repetition.
+  - Files: new: `arbora/deployment/up.py`, new: `tests/deployment/test_deploy_up.py`.
+  - Outcome: The test must take digests of the target before and after a second run, change one setting by hand and run again.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/deployment/test_deploy_up.py::test_a_second_run_changes_nothing_and_names_a_difference -q`.
+- [ ] T9226 [US1] ARBORA-DEPLOY-R605.12 Add the one command.
+  - Files: new: `arbora/deployment/up.py`, new: `tests/deployment/test_deploy_up.py`.
+  - Outcome: The test must run the command on an empty target, sign in, run it with a newer version, and read the same data.
+  - Refusal triggers: DEPLOYMENT_FILE_INVALID, PROVISION_TARGET_CONFLICT.
+  - Accept: `pytest tests/deployment/test_deploy_up.py::test_one_command_installs_upgrades_and_repeats -q`.
+- [ ] T9228 [US1] ARBORA-DEPLOY-R605.14 Declare identity and secrets.
+  - Files: new: `arbora/deployment/up.py`, new: `tests/deployment/test_deploy_up.py`.
+  - Outcome: The test must start with an empty identity provider and an empty secret store, run twice, and search all output for the values.
+  - Refusal triggers: SECRET_NOT_PROVIDED, IDENTITY_DRIFT.
+  - Accept: `pytest tests/deployment/test_deploy_up.py::test_an_empty_identity_provider_gets_exactly_the_declared_roles -q`.
+- [ ] T9230 [US1] ARBORA-DEPLOY-R605.16 Bring back the last version.
+  - Files: new: `arbora/deployment/up.py`, new: `tests/deployment/test_deploy_up.py`.
+  - Outcome: The test must break an upgrade at each step and read the data of before from the old version.
+  - Refusal triggers: BACKUP_INCOMPLETE, ROLLBACK_FAILED.
+  - Accept: `pytest tests/deployment/test_deploy_up.py::test_a_failed_upgrade_serves_the_old_version_and_data -q`.
+- [ ] T9231 [US1] ARBORA-DEPLOY-R605.17 Make the defaults safe.
+  - Files: new: `arbora/deployment/up.py`, new: `tests/deployment/test_deploy_up.py`.
+  - Outcome: The test must deploy with defaults, call every open address without a sign-in, and try each weakening setting.
+  - Refusal triggers: INSECURE_SETTING.
+  - Accept: `pytest tests/deployment/test_deploy_up.py::test_the_defaults_open_nothing_without_sign_in -q`.
+- [ ] T9232 [US1] ARBORA-DEPLOY-R605.18 Use an existing claim.
+  - Files: `deploy/helm/arbora`, new: `tests/deployment/test_chart_operations.py`.
+  - Outcome: The test must render with and without a named claim and remove the installation.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/deployment/test_chart_operations.py::test_a_named_claim_is_used_and_none_is_made -q`.
+- [ ] T9233 [US1] ARBORA-DEPLOY-R605.19 Share the socket folder.
+  - Files: `deploy/helm/arbora`, new: `tests/deployment/test_chart_operations.py`.
+  - Outcome: The test must connect as the helper and as another user, and render the default.
+  - Refusal triggers: INSECURE_SETTING.
+  - Accept: `pytest tests/deployment/test_chart_operations.py::test_only_the_named_helper_reaches_the_socket -q`.
+- [ ] T9234 [US1] ARBORA-DEPLOY-R605.20 Schedule the backup.
+  - Files: `deploy/helm/arbora`, new: `tests/deployment/test_chart_operations.py`.
+  - Outcome: The test must run the job more often than the number of kept bundles, damage one bundle and leave out the key.
+  - Refusal triggers: BACKUP_KEY_MISSING, BACKUP_INCOMPLETE.
+  - Accept: `pytest tests/deployment/test_chart_operations.py::test_a_scheduled_bundle_is_encrypted_compared_and_counted -q`.
+- [ ] T9235 [US1] ARBORA-DEPLOY-R605.21 Set up at the installation.
+  - Files: `deploy/helm/arbora`, new: `tests/deployment/test_chart_operations.py`.
+  - Outcome: The test must install on an empty store, sign in, run again, and run with another administrator in the file.
+  - Refusal triggers: SETTINGS_INCOMPLETE, SETUP_OWNER_CONFLICT.
+  - Accept: `pytest tests/deployment/test_chart_operations.py::test_an_empty_store_is_set_up_once -q`.
+- [ ] T9236 [US1] ARBORA-DEPLOY-R605.22 Give the engine its settings.
+  - Files: `deploy/helm/arbora`, new: `tests/deployment/test_chart_operations.py`.
+  - Outcome: The test must render one setting, one file and one secret for each container.
+  - Refusal triggers: SETTINGS_INCOMPLETE.
+  - Accept: `pytest tests/deployment/test_chart_operations.py::test_a_setting_of_the_engine_reaches_only_the_engine -q`.
+- [ ] T9237 [US1] ARBORA-DEPLOY-R603.1 Remove undeclared roles.
+  - Files: `arbora/identity/declaration_reconcile.py`, new: `tests/identity/test_reconcile_removal.py`.
+  - Outcome: The test must confirm a list, refuse it, name a foreign role, the last administrator and a login without one right.
+  - Refusal triggers: IDENTITY_RIGHTS_INCOMPLETE, LAST_ADMINISTRATOR.
+  - Accept: `pytest tests/identity/test_reconcile_removal.py::test_only_the_confirmed_list_is_removed -q`.

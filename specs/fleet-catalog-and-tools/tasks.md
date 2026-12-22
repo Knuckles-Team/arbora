@@ -748,3 +748,58 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Refusal triggers: n/a: the row states no refusal.
   - Release: the first arbora release that runs on medulla 3.3.7, or earlier.
   - Accept: `pytest tests/fleet/test_catalog_replace_served.py::test_a_renewed_item_answers_one_digest -q`.
+- [ ] T9218 [US1] ARBORA-FLEET-R141 Add the case for joining and leaving.
+  - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
+  - Outcome: The test must run the case against recorded connectors, approve each phase and compare the check with the profiles.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/fleet/test_person_lifecycle.py::test_a_person_joins_and_every_system_is_read_again -q`.
+- [ ] T9219 [US1] ARBORA-FLEET-R141.1 Read the service profiles.
+  - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
+  - Outcome: The test must load a profile with an administrator role, one with a local account for a federated service and one for a new service.
+  - Refusal triggers: LIFECYCLE_ADMIN_REFUSED, LIFECYCLE_SERVICE_UNKNOWN.
+  - Accept: `pytest tests/fleet/test_person_lifecycle.py::test_an_administrator_role_is_refused_at_load_and_at_preview -q`.
+- [ ] T9220 [US1] ARBORA-FLEET-R141.2 Add the step machine.
+  - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
+  - Outcome: The test must try every pair of state and event, fail one step, start again and count the calls.
+  - Refusal triggers: LIFECYCLE_TRANSITION_ILLEGAL, REVISION_CONFLICT.
+  - Accept: `pytest tests/fleet/test_person_lifecycle.py::test_a_failed_step_is_read_again_and_sends_nothing_twice -q`.
+- [ ] T9221 [US1] ARBORA-FLEET-R141.3 Keep passwords in the secrets provider.
+  - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
+  - Outcome: The test must let a connector answer with a value and search every output for it.
+  - Refusal triggers: LIFECYCLE_SECRET_PATH_EXISTS, LIFECYCLE_SECRET_LEAKED.
+  - Accept: `pytest tests/fleet/test_person_lifecycle.py::test_no_password_is_in_a_plan_a_record_or_a_log -q`.
+- [ ] T9222 [US1] ARBORA-FLEET-R141.4 Add leaving and undoing.
+  - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
+  - Outcome: The test must compare the order of the calls, find an account that was there before the run untouched and find no delete call.
+  - Refusal triggers: LIFECYCLE_DELETE_NEEDS_APPROVAL.
+  - Accept: `pytest tests/fleet/test_person_lifecycle.py::test_leaving_removes_access_first_and_deletes_nothing -q`.
+- [ ] T9223 [US1] ARBORA-FLEET-R142 Add the case for a list of songs.
+  - Files: new: `arbora/usecase/song_list.py`, new: `tests/fleet/test_song_list.py`.
+  - Outcome: The test must run a list with a found, a missing, an ambiguous and an unknown song against recorded connectors.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/fleet/test_song_list.py::test_a_list_becomes_a_playlist_in_its_order -q`.
+- [ ] T9224 [US1] ARBORA-FLEET-R142.1 Add the line machine.
+  - Files: new: `arbora/usecase/song_list.py`, new: `tests/fleet/test_song_list.py`.
+  - Outcome: The test must try every pair of state and event, two close matches, a missing source and a failed import.
+  - Refusal triggers: SONG_LINE_TRANSITION_ILLEGAL, SONG_SOURCE_NOT_CONFIGURED.
+  - Accept: `pytest tests/fleet/test_song_list.py::test_two_close_matches_are_never_guessed -q`.
+- [ ] T9225 [US1] ARBORA-FLEET-R142.2 Complete the playlist by a schedule.
+  - Files: new: `arbora/usecase/song_list.py`, new: `tests/fleet/test_song_list.py`.
+  - Outcome: The test must run several turns, count the calls that write and see the schedule removed at the end.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/fleet/test_song_list.py::test_a_turn_prepares_and_never_sends -q`.
+- [ ] T9226 [US1] ARBORA-FLEET-R142.3 Read the list and write the report.
+  - Files: new: `arbora/usecase/song_list.py`, new: `tests/fleet/test_song_list.py`.
+  - Outcome: The test must read the same songs in both forms, a list that is too long, a line without an artist and a repeated song.
+  - Refusal triggers: SONG_LIST_TOO_LONG.
+  - Accept: `pytest tests/fleet/test_song_list.py::test_each_line_is_in_the_report_once -q`.
+- [ ] T9227 [US1] ARBORA-FLEET-R141.5 Hand over the passwords.
+  - Files: new: `tests/integration/test_person_lifecycle.py`.
+  - Outcome: The test must make two accounts, one with a password, and search the plan, the record, the log and the chat for the value.
+  - Refusal triggers: LIFECYCLE_SECRET_LEAKED.
+  - Accept: `pytest tests/integration/test_person_lifecycle.py::test_a_password_is_only_in_the_own_entry -q`.
+- [ ] T9228 [US1] ARBORA-FLEET-R141.6 Send the welcome.
+  - Files: new: `tests/integration/test_person_lifecycle.py`.
+  - Outcome: The test must refuse the message, approve it, repeat the run and find one message without a password.
+  - Refusal triggers: LIFECYCLE_SECRET_LEAKED.
+  - Accept: `pytest tests/integration/test_person_lifecycle.py::test_one_welcome_is_sent_after_its_approval -q`.

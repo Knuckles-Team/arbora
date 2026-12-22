@@ -75,3 +75,45 @@ Terminal: `Purged`: the record is gone.
 Refusal: `PLANET_WORLD_STATE_ILLEGAL`, shown to a caller as `NOT_FOUND`.
 Illegal pairs: `purge` in `Live`; `policy`, `recipe`, `restore`, `reset` and `delete` in `Deleted`; every event in `Purged`.
 Per connector, in the census: `state` (`current`, `stale` or `absent`), `code` (null, or the reason for `absent`), `tools`, `covered`, `uncovered` (at most 50 names), `uncovered_total` and `sha256`. It is computed from the agent facts of the pack and never stored.
+## State machine: lifecycle-step
+The step of `ARBORA-FLEET-R141.2`. The state is one field of the run record.
+| From | Event | To |
+|---|---|---|
+| pending | found | present |
+| pending | preview | previewed |
+| pending | skip | skipped |
+| pending | fail | failed |
+| previewed | apply | applied |
+| previewed | wait | awaiting_first_sign_in |
+| previewed | fail | failed |
+| awaiting_first_sign_in | found | applied |
+| awaiting_first_sign_in | fail | failed |
+| failed | retry | pending |
+| applied | undo | undone |
+Initial: `pending`, written when the run is planned.
+Terminal: `present`, `skipped` and `undone`.
+Refusal: `LIFECYCLE_TRANSITION_ILLEGAL`.
+Illegal pairs: every pair that the table does not list. An `undo` of a `present` step is refused, because this run did not apply it.
+## State machine: song-line
+The line of `ARBORA-FLEET-R142.1`. The state is one field of each line.
+| From | Event | To |
+|---|---|---|
+| parsed | match | matched |
+| parsed | close_matches | ambiguous |
+| parsed | no_match | missing |
+| ambiguous | choose_song | matched |
+| ambiguous | choose_album | missing |
+| ambiguous | choose_none | unknown |
+| missing | request | requested |
+| missing | no_source | unknown |
+| requested | start | importing |
+| requested | fail | failed |
+| importing | match | matched |
+| importing | fail | failed |
+| failed | retry | missing |
+| failed | give_up | unknown |
+| matched | place | placed |
+Initial: `parsed`, written when the list is read.
+Terminal: `placed` and `unknown`.
+Refusal: `SONG_LINE_TRANSITION_ILLEGAL`.
+Illegal pairs: every pair that the table does not list. A `request` without an approved plan is refused by the door before it reaches the line.

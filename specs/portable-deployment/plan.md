@@ -85,6 +85,8 @@ Order. R604.1, then R604.2 and R604.3 in parallel, then R604.4, then R604.5 and 
 
 tasks.md lists one task per row, producer first. Tasks of independent rows run in parallel.
 
+The order of the one-command deployment is fixed. `ARBORA-DEPLOY-R605.13` comes first: it makes the command and its check, which names all missing settings before anything changes. `ARBORA-DEPLOY-R605.15` comes second: a second run changes nothing. `ARBORA-DEPLOY-R605.12` then adds the installation and the upgrade, and the other rows follow.
+
 ## Complexity Tracking
 
 None. The constitution check passed.

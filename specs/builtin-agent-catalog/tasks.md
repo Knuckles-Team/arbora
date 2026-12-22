@@ -102,3 +102,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T9118 [US1] ARBORA-BUILTIN-R090.7 A place is a name the person chose, never a position
 - [ ] T9119 [US1] ARBORA-BUILTIN-R090.8 Health, money and contact values stay out of durable records
 - [ ] T9120 [US1] ARBORA-BUILTIN-R090.9 The three agents are proven through the served door
+- [ ] T9121 [US1] ARBORA-BUILTIN-R081 Bind the classes of the network designer.
+  - Files: `arbora/core/capability_definitions.py`, new: `tests/builtin_agents/test_network_designer.py`.
+  - Outcome: The test must admit and remove each of the two providers and read the list each time.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/builtin_agents/test_network_designer.py::test_it_is_offered_only_with_both_providers -q`.

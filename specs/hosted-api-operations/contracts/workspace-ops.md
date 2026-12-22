@@ -7,6 +7,9 @@ Provider: arbora ARBORA-OPS-R946.2
 Provider: arbora ARBORA-OPS-R946.5
 Provider: arbora ARBORA-OPS-R946.6
 Consumer: arbora-ide IDE-PACKAGE-R002.1
+Consumer: overstory OVERSTORY-IDE-R001.1
+Consumer: axil AXIL-CLIENT-R030.2
+Consumer: understory UNDERSTORY-SURFACES-R020.2
 
 ## Wire shape
 

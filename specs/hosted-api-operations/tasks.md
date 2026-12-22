@@ -1354,3 +1354,13 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T839 [US1] ARBORA-OPS-R946.11 wire `handle_vcs` to the split manager tools: replace `VCS_ACTIONS` by the table of tool names and fields, rename `ref` to `name`, add `paths` and `changeset_digest`, drop `remote`, and send `principal` to `workspace_checkout_ref`. Bound test: `tests/api/test_workspace_vcs.py::test_each_operation_sends_exactly_the_fields_of_its_manager_tool`.
 - [ ] T840 [US1] ARBORA-OPS-R946.12 hand the approval reference of a confirmed plan through `FleetCaller.call` to the one tool call, and serve `workspace.vcs.commit` as an ordinary write. Bound test: `tests/api/test_workspace_vcs.py::test_one_confirmation_reaches_one_push_and_a_commit_needs_none`.
 - [ ] T835 [US1] ARBORA-OPS-R946 run `python -m scion_sdk.refusals.conformance specs` in the spec gate. The run fails on a `Refuses:` code that the refusal registry `SCION-CONNECTOR-CONTROL-R025.10` lacks. The command is the check.
+- [ ] T9183 [US1] ARBORA-OPS-R942.7 Add the stop of a robot.
+  - Files: new: `arbora/api/ops/robot_stop.py`, new: `tests/api/test_robot_stop.py`.
+  - Outcome: The test must stop with the engine down, try a hand-over, and release with one and with two people.
+  - Refusal triggers: ACTUATION_STOPPED, ACTUATION_RELEASE_NEEDS_TWO.
+  - Accept: `pytest tests/api/test_robot_stop.py::test_a_stop_works_while_the_engine_is_down -q`.
+- [ ] T9184 [US1] ARBORA-OPS-R853.9 Add the hosted builder.
+  - Files: new: `arbora/api/ops/hosted_builder.py`, new: `tests/api/test_hosted_builder.py`.
+  - Outcome: The test must let an optional and a required target end by time, and change one file.
+  - Refusal triggers: HOSTED_BUILD_TIMEOUT, BUILD_RECEIPT_INVALID.
+  - Accept: `pytest tests/api/test_hosted_builder.py::test_an_optional_target_never_holds_up_the_release -q`.
