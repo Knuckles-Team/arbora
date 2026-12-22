@@ -128,3 +128,29 @@ def test_statusline_prints_one_line_quickly(
     assert time.monotonic() - started < 0.2
     out = capsys.readouterr().out
     assert out.count("\n") == 1 and out.startswith("arbora absent")
+
+
+@pytest.mark.spec("ARBORA-HARNESS-PLUGINS-R005.1")
+def test_the_agent_file_calls_agents_run_with_its_own_fields(
+    skill_root: Path, tmp_path: Path
+) -> None:
+    """The call in the generated text passes the parameter models of the operation."""
+    from arbora.api.domain.a2a.models import A2AMessage
+    from arbora.api.ops.agents import AgentRunParams
+    from arbora.harness_plugins.compose import AgentDef
+
+    render(
+        compose_bundle(
+            profile("claude-code"),
+            base_url=ENDPOINT,
+            skill_roots=[skill_root],
+            agents=[AgentDef("notes", "Writes notes", "release-notes")],
+        ),
+        tree := tmp_path / "tree",
+    )
+    text = (tree / "agents/notes.md").read_text()
+    call = json.loads(text.split("```json\n")[1].split("```")[0])
+    assert call["op"] == "agents.run"
+    params = AgentRunParams.model_validate(call["params"])
+    assert params.assistant_profile_ref == "release-notes"
+    assert A2AMessage.model_validate(params.message).task_text() == "<the task>"

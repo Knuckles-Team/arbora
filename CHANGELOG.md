@@ -31,6 +31,7 @@
 - Operations that take nested parameters work over every door. Schedule timings, preference and memory values, chat messages and server configurations were refused or failed before they reached the engine.
 - A schedule timing needs every field of its form, and a refusal names the field that is missing or wrong.
 - A schedule of agent runs is refused, because nothing runs its queued tasks yet.
+- The agent files of a harness plugin call `agents.run` with the fields that it has. They named `profile` and `input`, which it refuses.
 - The check that a server configuration holds secrets only as references also covers lists.
 
 ### Security
