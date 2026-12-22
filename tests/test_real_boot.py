@@ -1243,6 +1243,7 @@ def _do_booted_stack(
             "token_roles": token_roles,
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
+            "arbora_exit": lambda: processes[-1].poll(),
         }
         # A served surface refuses an access token whose lifetime exceeds the
         # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests

@@ -15,6 +15,7 @@ import os
 import subprocess
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -160,7 +161,13 @@ def _admit_imports(path: Path) -> None:
     """The operator admits each connector by its name; no rule names every target."""
     policy = json.loads(path.read_text())
     policy["rules"] = [
-        {"kind": "connector_pack_import", "target": name, "tier": "auto_notify"}
+        {
+            "kind": "connector_pack_import",
+            "target": name,
+            "tier": "auto_notify",
+            # The policy admits three targets in an hour, and the gate has more.
+            "blast_radius": {"max_targets": len(NAMES), "window_s": 3600},
+        }
         for name in sorted(NAMES)
     ] + policy["rules"]
     path.write_text(json.dumps(policy))
@@ -186,6 +193,20 @@ def stack(fleet: _Fleet) -> Iterator[dict[str, Any]]:
         ) as booted:
             asyncio.run(_registry_bound(booted))
             yield booted
+
+
+@contextmanager
+def _explained(stack: dict[str, Any]) -> Iterator[None]:
+    """Say with each failure whether arbora still runs, its exit code and its last lines."""
+    try:
+        yield
+    except BaseException:
+        code = stack["arbora_exit"]()
+        state = "still runs" if code is None else f"ended with exit code {code}"
+        lines = [x for x in stack["logs"]().splitlines() if "HTTP/1.1" not in x]
+        print(f"PHASE failed: arbora {state}, host load {os.getloadavg()[0]:.0f}")
+        print("\n".join(lines[-60:]))
+        raise
 
 
 async def _read(stack: dict[str, Any], op: str, params: dict[str, Any]) -> Any:
@@ -266,7 +287,7 @@ async def test_every_connector_stays_served_through_every_restart(
         await asyncio.to_thread(stack["restart_arbora"], **how)
         await check(step)
 
-    with serve(mcp_app(_tiny_server([]))) as base:
+    with _explained(stack), serve(mcp_app(_tiny_server([]))) as base:
         await _all_served(stack, "first start")
         await _admit_external(stack, base)
         await check("first start")
