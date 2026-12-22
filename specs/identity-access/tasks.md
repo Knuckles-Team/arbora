@@ -42,7 +42,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 
 ## Decomposition children (tracked)
 
-- **ARBORA-IDENTITY-R004.1:** Typed loopback bootstrap-principal model with refusal tests
+- **ARBORA-IDENTITY-R004.1:** One local person with all rights
 - **ARBORA-IDENTITY-R004.2:** Bootstrap resolution path, Host/Origin validation, unsecured-mode indicators
 - **ARBORA-IDENTITY-R006:** Optional MFA with TOTP, WebAuthn, and recovery codes (rollup)
 - **ARBORA-IDENTITY-R006.1:** Typed MFA enrollment model with refusal tests
@@ -150,7 +150,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - ARBORA-IDENTITY-R004.7: qualify explicit mode configuration with installed WebUI in none, EG and external OIDC modes. Source mode tests are not release qualification.
 - ARBORA-IDENTITY-R004.4: qualify host admission middleware with a configured issuer/auth route owner, current EG session checks, renewal and WebSocket support. Current HTTP adapter deliberately refuses unsupported cookie WebSocket admission.
 - ARBORA-IDENTITY-R004.5: finish and qualify same-owner HTTP dispatch composition. Source tests cover the bounded non-streaming fence; installed WebUI integration and real effect boundaries remain open. Keep browser streaming unavailable until a task-safe lifetime contract is qualified.
-- ARBORA-IDENTITY-R004.6: migrate explicit anonymous effects through existing governed operations, preserve canonical action binding and containment/confirmation, and prove UI/WebMCP equivalence. Read-only safety scaffolding is not full no-auth support.
+- ARBORA-IDENTITY-R004.6: serve each write with a preview and one confirmation of the local person, and remove the policy list.
 
 ## Source-only delivery and open integration children
 
@@ -171,8 +171,6 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - Validate separate fresh authenticated stack and missing-token refusal after anonymous acceptance.
 - Complete independent review and upstream CI before merge.
 
-- ARBORA-IDENTITY-R004.6: Qualify the separate local browser transport and discriminated attended proof before runtime wiring.
-- ARBORA-IDENTITY-R004.6: Prove policy, gesture, exact action binding, revocation and separate mutation confirmation without an identity upgrade.
 - [ ] T018 ARBORA-IDENTITY-R004.8 Complete all anonymous task access children.
 - [x] T019 ARBORA-IDENTITY-R004.8.1 Implement and test the served read contract with synthetic native evidence.
 - [ ] T020 ARBORA-IDENTITY-R004.8.2 Reconcile native anonymous ownership and qualify installed reads before activation.
@@ -190,7 +188,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T029 ARBORA-IDENTITY-R002 Domain scopes consume the generated scope registry.
 - [x] T030 ARBORA-IDENTITY-R002.2 The scope registry is ingested from the handshake.
 - [ ] T031 ARBORA-IDENTITY-R003 Persistent local token issuer with secret-backed key.
-- [ ] T032 ARBORA-IDENTITY-R004.1 Typed bootstrap-principal model.
+- [ ] T032 ARBORA-IDENTITY-R004.1 The local person with all rights.
 - [ ] T033 ARBORA-IDENTITY-R004.2 Unsecured-mode indicators.
 - [ ] T034 ARBORA-IDENTITY-R004.3 Explicit tokenless local mode.
 - [ ] T035 ARBORA-IDENTITY-R005 Local account lifecycle with server-side sessions (rollup).
@@ -285,7 +283,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T123 ARBORA-IDENTITY-R004.7 Explicit WebUI identity-mode composition.
 - [ ] T124 ARBORA-IDENTITY-R004.4 Host browser-session adapter.
 - [ ] T125 ARBORA-IDENTITY-R004.5 Same-owner HTTP dispatch fence.
-- [ ] T126 ARBORA-IDENTITY-R004.6 Explicit anonymous effect migration.
+- [ ] T126 ARBORA-IDENTITY-R004.6 A write needs only its confirmation.
 - [x] T127 ARBORA-IDENTITY-R004.7.1 Host mode configuration source contract.
 - [ ] T128 ARBORA-IDENTITY-R004.7.2 Installed identity-mode startup qualification.
 - [x] T129 ARBORA-IDENTITY-R004.4.1 Bound HTTP adapter source contract.
@@ -355,7 +353,6 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [x] T189 [US1] ARBORA-IDENTITY-R033.2 Every admission path resolves the tenant through the rules, and the IdP doc
 - [x] T190 [US1] ARBORA-IDENTITY-R033.3 Prove a group-derived tenant reaches the engine actor
 - [x] T191 [US1] ARBORA-IDENTITY-R030.3.1 Publish protected-resource metadata for the operation API
-- [x] T192 [US1] ARBORA-IDENTITY-R004.1 Remove the exposure-acknowledgment escape; refuse every non-loopback bind with `test_bootstrap_has_no_exposure_acknowledgment_escape`.
 - [x] T193 [US1] ARBORA-IDENTITY-R029.4 Pass the caller's `session_ref` into the run lease at run start with `test_run_lease_carries_the_caller_session_ref`.
 - [ ] T194 [US1] ARBORA-IDENTITY-R654 Rewrite the ownership operations against the engine's recorded ownership fact. Size: S, 1 PR, 4 hours.
 - [ ] T195 [US1] ARBORA-IDENTITY-R005.2 Run the account ceremonies against the engine. Size: S, 1 PR, 4 hours.

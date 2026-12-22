@@ -803,3 +803,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Outcome: The test must refuse the message, approve it, repeat the run and find one message without a password.
   - Refusal triggers: LIFECYCLE_SECRET_LEAKED.
   - Accept: `pytest tests/integration/test_person_lifecycle.py::test_one_welcome_is_sent_after_its_approval -q`.
+- [ ] T9229 [US1] ARBORA-FLEET-R150.7 Copy and compare.
+  - Files: new: `tests/fleet/test_graph_mirror_copy.py`.
+  - Outcome: The test must copy a graph to a stand-in store, cut the copy in the middle, change one record there, compare, repair, and read a graph in as a source.
+  - Refusal triggers: MIRROR_WRITE_INVALID.
+  - Accept: `pytest tests/fleet/test_graph_mirror_copy.py::test_a_copy_is_compared_and_repaired -q`.

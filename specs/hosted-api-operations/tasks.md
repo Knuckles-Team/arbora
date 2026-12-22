@@ -1364,3 +1364,13 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must let an optional and a required target end by time, and change one file.
   - Refusal triggers: HOSTED_BUILD_TIMEOUT, BUILD_RECEIPT_INVALID.
   - Accept: `pytest tests/api/test_hosted_builder.py::test_an_optional_target_never_holds_up_the_release -q`.
+- [ ] T9185 [US1] ARBORA-OPS-R933 Describe the chart.
+  - Files: new: `tests/api/test_chart_description.py`.
+  - Outcome: The test must describe an exact result, an approximated one, one with its specification, one without rows, and an input that is no render result.
+  - Refusal triggers: INVALID_ARGUMENT.
+  - Accept: `pytest tests/api/test_chart_description.py::test_each_statement_follows_from_the_result -q`.
+- [ ] T9186 [US1] ARBORA-OPS-R934 Keep an entry until its end time.
+  - Files: new: `tests/api/test_memory_end_time.py`.
+  - Outcome: The test must keep an entry, replace it, let it end without a later write, write again and find the old content gone, and read it as another caller.
+  - Refusal triggers: INVALID_ARGUMENT.
+  - Accept: `pytest tests/api/test_memory_end_time.py::test_an_ended_entry_is_never_returned -q`.

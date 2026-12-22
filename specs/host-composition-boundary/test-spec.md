@@ -239,7 +239,7 @@ Each row below has no test bound by a `spec` marker. `Existing` names a test in 
 | `ARBORA-HOST-R005.2.5` | `tests/mcp_server/test_legacy_action_parity.py::test_family_orchestrate_mapped_and_resolvable` | Planned, not yet written |
 | `ARBORA-HOST-R005.2.6` | `tests/mcp_server/test_legacy_action_parity.py::test_family_mine_learn_mapped_and_resolvable` | Planned, not yet written |
 | `ARBORA-HOST-R005.2.7` | `tests/mcp_server/test_legacy_action_parity.py::test_family_governance_ops_mapped_and_resolvable` | Planned, not yet written |
-| `ARBORA-HOST-R005.2.8` | `tests/mcp_server/test_legacy_action_parity.py::test_every_legacy_action_has_resolvable_mapping` | Planned, not yet written |
+| `ARBORA-HOST-R005.2.8` | `tests/mcp_server/test_legacy_action_parity.py::test_every_action_gives_its_result_through_the_operation` | planned |
 | `ARBORA-HOST-R005.2.9` | `tests/mcp_server/test_legacy_action_served.py::test_mapped_and_retired_actions_over_mcp` | Planned, not yet written |
 | `ARBORA-HOST-R006.1` | `tests/architecture/test_fleet_sole_multiplexer.py::test_no_multiplexer_class_is_defined_outside_arbora_fleet` | Existing, not yet bound |
 | `ARBORA-HOST-R006.1` | `tests/test_package_layout.py::test_serving_packages_do_not_import_legacy_au_multiplexer` | Existing, not yet bound |
@@ -379,6 +379,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
+| `ARBORA-HOST-R005.2.8` | ARBORA-HOST-R005.2.8 (an action that the table lacks fails the gate) | ARBORA-HOST-R005.2.8 (an engine that does not answer fails the call test) | n/a: the gate reads fixed files | ARBORA-HOST-R005.2.8 (a write of a test is checked in the engine) | n/a: each action is called once | ARBORA-HOST-R005.2.8 (each call has the time limit of the suite) | ARBORA-HOST-R005.2.8 (a call without the right is refused as in any operation) | n/a: no stored form changes |
 | `ARBORA-HOST-R001.9.2` | n/a: the test passes the endpoint the host started | ARBORA-HOST-R001.9.1 | n/a: one boot per test | n/a: the round-trip is one write then one read | n/a: boot is not retried | n/a: the fixture boots within its deadline | ARBORA-HOST-R001.9.2 | n/a: the store is the test's temporary directory |
 | `ARBORA-HOST-R008.1007.1` | n/a: probes take no input | ARBORA-HOST-R008.1007 | n/a: the pool submits before waiting | ARBORA-HOST-R008.1007.1 (an overshoot reports itself unhealthy with a named reason) | n/a: one collection per route hit | ARBORA-HOST-R008.1007.1 (the wall is the slowest bound plus headroom) | n/a: readiness is unattended by deployment | n/a: no stored state to migrate |
 | `ARBORA-HOST-R010.2` | ARBORA-HOST-R010.2 (an undeclared read refuses) | ARBORA-HOST-R010.8 | n/a: discovery is once per process | n/a: the manifest is whole or the load refuses | n/a: reads are not cached across processes | n/a: the scan has no deadline | n/a: environment visibility is not an authz axis | ARBORA-HOST-R010.2 (a conflicting declaration refuses at load) |
