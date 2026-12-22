@@ -49,7 +49,7 @@ STAMPED = frozenset({PUBLISHER, "purpose_id", "policy_digest"})
 _AT_ONCE = 8
 #: A plain text agent with the engine's own limits. It is sent in full because the engine
 #: stores it in full, so the stored entry equals the draft field by field.
-RUNTIME = MappingProxyType(
+RUNTIME: Mapping[str, Any] = MappingProxyType(
     {
         "deps_contract": None,
         "output_contract": None,

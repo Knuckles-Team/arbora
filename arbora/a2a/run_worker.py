@@ -348,8 +348,9 @@ async def lease_kept(
             except Exception as failed:
                 logger.warning("a run stops: its lease was not renewed", exc_info=True)
                 worker.lose()
-                worker.refused = worker.refused or getattr(failed, "reason", TAKEN_OVER)
-                refused.append(RunWorkerRefused(worker.refused))
+                reason = worker.refused or str(getattr(failed, "reason", TAKEN_OVER))
+                worker.refused = reason
+                refused.append(RunWorkerRefused(reason))
                 body.cancel()
                 return
 

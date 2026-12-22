@@ -781,6 +781,10 @@ class _ScopedFakeClient:
         self.verified_claims: Any = None
         self.work_items = _ScopedFakeWorkItems(self)
 
+    async def supports(self, _operation: str) -> bool:
+        """An engine that records no submitter: the task authority compares the owner."""
+        return False
+
     @contextlib.contextmanager
     def use_verified_context(self, claims: Any) -> Iterator[None]:
         previous = self.verified_claims

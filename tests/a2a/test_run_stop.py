@@ -43,7 +43,7 @@ class Waiting:
         except asyncio.CancelledError:
             if not self.stubborn:
                 raise
-            await self.free.wait()
+            await asyncio.wait_for(self.free.wait(), 10)
         await agent_runs.require_run_effect()
         self.tools += 1
         return SimpleNamespace(run_id=request.run_id, output="hello", usage=None)
@@ -147,35 +147,40 @@ async def test_a_body_that_returns_after_its_stop_did_not_succeed() -> None:
 async def test_a_cancel_in_another_process_takes_effect_with_the_next_renewal() -> None:
     engine = Engine()
     at = worker(engine)
-    claim = claimed(at)
+    with use_session(CALLER):
+        claim = claimed(at)
     engine.renew = lambda **_f: {"renewed": True, "cancel_requested": True}  # type: ignore[method-assign,assignment]
 
     async def due(_seconds: float) -> None:
         await asyncio.sleep(0)
 
     def renew() -> None:
-        work_items.heartbeat(at, ITEM, claim, lease_ttl_s=30)
+        with use_session(CALLER):
+            work_items.heartbeat(at, ITEM, claim, lease_ttl_s=30)
 
     with pytest.raises(RunWorkerRefused, match=CANCELLED):
         async with lease_kept(at, renew, lease_s=30, sleep=due):
             await asyncio.wait_for(asyncio.Event().wait(), 10)
     with pytest.raises(RunWorkerRefused, match=CANCELLED):
         at.require_effect()
-    with pytest.raises(RunWorkerRefused, match=CANCELLED):
-        work_items.commit_result(at, ITEM, claim, outcome="succeeded")
-    work_items.commit_result(at, ITEM, claim, outcome="cancelled")
+    with use_session(CALLER):
+        with pytest.raises(RunWorkerRefused, match=CANCELLED):
+            work_items.commit_result(at, ITEM, claim, outcome="succeeded")
+        work_items.commit_result(at, ITEM, claim, outcome="cancelled")
     assert engine.log == ["claim:w", "commit:cancelled"]
 
 
 async def test_a_run_whose_work_is_over_keeps_its_outcome() -> None:
     engine, stops = Engine(), RunStops()
     at = worker(engine)
-    claim = claimed(at)
+    with use_session(CALLER):
+        claim = claimed(at)
     with stops.working(ITEM, at) as stop:
         async with stop.stoppable():
             at.require_effect()
         stop.ask()
-        work_items.commit_result(at, ITEM, claim, outcome="succeeded")
+        with use_session(CALLER):
+            work_items.commit_result(at, ITEM, claim, outcome="succeeded")
     assert engine.log == ["claim:w", "commit:succeeded"]
     assert await stops.stop(ITEM, wait_s=1) is False
 

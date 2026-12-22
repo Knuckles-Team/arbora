@@ -20,7 +20,11 @@ WHO = served_engine._principal_of(PERSON)
 
 
 def _row(principal: str | None) -> dict[str, Any]:
-    row: dict[str, Any] = {"work_item_id": str(principal), "metadata": {}}
+    row: dict[str, Any] = {
+        "work_item_id": str(principal),
+        "kind": "orchestrator_task",
+        "metadata": {},
+    }
     if principal:
         row["submitter"] = {"principal": principal, "tenant": WHO[1]}
     return row
@@ -57,14 +61,15 @@ def _door(rows: list[dict[str, Any]], *, known: bool = True) -> tuple[Any, _Read
 
 
 def test_a_person_reads_no_item_of_another_submitter() -> None:
-    rows = [_row(WHO[0]), _row("somebody-else"), _row(None)]
+    other_work = {**_row(None), "kind": "something_else"}
+    rows = [_row(WHO[0]), _row("somebody-else"), _row(None), other_work]
     door, reads = _door(rows)
     with use_session(PERSON):
         page = door.work_items.list(tenant=WHO[1])
-    # The last row is of an older engine; the task authority compares its named owner.
+    # The third row is a run of an older engine; the task authority compares its owner.
     assert page["items"] == [rows[0], rows[2]]
     assert reads.asked == [{"tenant": WHO[1], "include_submitter": True}]
-    for row, seen in zip(rows, (True, False, True), strict=True):
+    for row, seen in zip(rows, (True, False, True, False), strict=True):
         with use_session(PERSON):
             found = _door([row])[0].work_items.get(tenant=WHO[1], work_item_id="i")
         assert (found is not None) is seen

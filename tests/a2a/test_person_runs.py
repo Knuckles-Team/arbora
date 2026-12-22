@@ -26,7 +26,7 @@ from tests.a2a.test_operation_bridge import session
 pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
 CALLER = session(frozenset({"kg:read", "kg:write"}))
 TENANT = str(CALLER.tenant)
-TASK = "a2a-1"
+TASK = "a2a-" + "1" * 64
 ITEM = f"workitem:orchestrator:{TASK}"
 ACTIVE = {
     "record": {

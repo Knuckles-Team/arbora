@@ -294,9 +294,8 @@ class NativeRunReader:
                     engine,
                     item,
                     # A record without a number (usage, a tool call) is no event of a page.
-                    "MATCH (e) WHERE e.type = 'RunEvent' AND e.run_id = $run_id "
-                    "AND e.sequence >= 1 "
-                    "RETURN e.sequence AS sequence, e.event_id AS event_id, "
+                    "e.sequence >= 1",
+                    "e.sequence AS sequence, e.event_id AS event_id, "
                     "e.event_type AS event_type ORDER BY e.sequence LIMIT $limit",
                     {"run_id": request.run_id, "limit": MAX_HISTORY_EVENTS + 1},
                 )
@@ -331,9 +330,8 @@ async def _hydrate_page(
         batch_size = min(16, remaining)
         batch = await asyncio.to_thread(
             query,
-            "MATCH (e) WHERE e.type = 'RunEvent' AND e.run_id = $run_id "
-            "AND e.sequence >= $first RETURN e.payload AS payload "
-            "ORDER BY e.sequence LIMIT $limit",
+            "e.sequence >= $first",
+            "e.payload AS payload ORDER BY e.sequence LIMIT $limit",
             {
                 "run_id": request.run_id,
                 "first": request.after + len(rows) + 1,

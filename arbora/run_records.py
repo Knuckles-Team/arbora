@@ -1,16 +1,24 @@
 """The records of a run: arbora's process writes them, the run's owner reads them.
 
-A record (``RunEvent``) names the person of the run, and the engine keeps it for arbora's
-process alone (ARBORA-OPS-R021.4.5.1.2.1). So nobody can write a record that arbora
-believes, and a person needs no general right to write in order to have a history.
+A record (``RunEvent``) names the person of the run and belongs to arbora's process
+(ARBORA-OPS-R021.4.5.1.2.1). The engine lets nobody else create a row in the name of that
+owner, or see and change a private row of it. So a person needs no general right to write
+in order to have a history.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
-__all__ = ["RUN_RECORD_KINDS", "Query", "read_run_records", "write_run_record"]
+__all__ = [
+    "RUN_RECORD_KINDS",
+    "Query",
+    "read_run_records",
+    "run_record_query",
+    "write_run_record",
+]
 
 #: Every kind of event of a run that is kept. The process writes no other.
 RUN_RECORD_KINDS = frozenset(
@@ -40,7 +48,22 @@ RUN_RECORD_KINDS = frozenset(
     }
 )
 
-Query = Callable[[str, Mapping[str, Any]], Any]
+#: Reads the records of one run: a condition, what to return, and the parameters.
+Query = Callable[[str, str, Mapping[str, Any]], Any]
+
+#: Only a record that arbora's process wrote, and only for this person.
+_OF_THE_PERSON = (
+    "AND e._owner_id = $writer AND e.principal = $principal AND e.tenant = $tenant "
+)
+
+
+def run_record_query(where: str, returning: str, *, kept_by_process: bool) -> str:
+    """The query for the records of the run ``$run_id``. No other code writes one."""
+    whose = _OF_THE_PERSON if kept_by_process else ""
+    return (
+        f"MATCH (e) WHERE e.type = 'RunEvent' AND e.run_id = $run_id {whose}"
+        f"AND {where} RETURN {returning}"
+    )
 
 
 def write_run_record(engine: Any, node_id: str, properties: dict[str, Any]) -> bool:
@@ -67,7 +90,11 @@ def write_run_record(engine: Any, node_id: str, properties: dict[str, Any]) -> b
 
 
 def read_run_records(
-    engine: Any, item: Mapping[str, Any], query: str, params: Mapping[str, Any]
+    engine: Any,
+    item: Mapping[str, Any],
+    where: str,
+    returning: str,
+    params: Mapping[str, Any],
 ) -> tuple[Any, Query]:
     """The records of the run of ``item``, and the reader that found them.
 
@@ -76,9 +103,26 @@ def read_run_records(
     for an item of that time: the engine names the submitter of every newer item, so a
     record that a person writes about a newer run is never read.
     """
-    own: Query = engine.query_cypher
-    process: Query = getattr(engine, "query_run_records", own)
-    rows = process(query, params)
-    if rows == [] and item.get("submitter") is None:
-        return own(query, params), own
+    person = item.get("submitter")
+    own = _own_records(engine)
+    process = _kept_records(engine, person, own)
+    rows = process(where, returning, params)
+    if rows == [] and person is None:
+        return own(where, returning, params), own
     return rows, process
+
+
+def _kept_records(engine: Any, person: Any, own: Query) -> Query:
+    """The records that arbora's process kept; ``own`` for an engine without a process."""
+    kept = getattr(engine, "query_run_records", None)
+    return own if kept is None else partial(kept, submitter=person)
+
+
+def _own_records(engine: Any) -> Query:
+    """The records that the caller may read in their own name."""
+
+    def own(where: str, returning: str, params: Mapping[str, Any]) -> Any:
+        query = run_record_query(where, returning, kept_by_process=False)
+        return engine.query_cypher(query, params)
+
+    return own

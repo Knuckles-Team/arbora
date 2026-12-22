@@ -265,10 +265,8 @@ class TaskProjection:
         rows, _reader = read_run_records(
             engine,
             item,
-            "MATCH (e) WHERE e.type = 'RunEvent' "
-            "AND e.run_id = $run_id AND e.task_id = $run_id "
-            "AND e.event_type = $event_type "
-            "RETURN e.payload AS payload LIMIT 2",
+            "e.task_id = $run_id AND e.event_type = $event_type",
+            "e.payload AS payload LIMIT 2",
             {"run_id": run_id, "event_type": "graph_complete"},
         )
         if rows == []:

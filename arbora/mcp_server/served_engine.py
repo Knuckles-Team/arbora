@@ -335,8 +335,8 @@ class _ScopedTaskWorkItems:
 
     The process sees the content of every item of the tenant, so ``get`` and ``list``
     compare the submitter that the engine recorded: a caller other than the process gets
-    no item of another submitter. An older engine recorded none; the task authority shows
-    such an item to the owner it names, as before. ``submitters`` answers whether the engine records one.
+    no item of another submitter. For an item of an older engine it names none, by leaving
+    the field out; the task authority shows such a run to the owner it names, as before. ``submitters`` answers whether the engine records one.
     """
 
     def __init__(
@@ -371,7 +371,7 @@ class _ScopedTaskWorkItems:
         if not known or _is_process(session, self._process()):
             return True
         caller = dict(zip(_ACTOR, _principal_of(session), strict=True))
-        return row.get("submitter") in (None, caller)
+        return row.get("submitter", _unnamed(row, caller)) == caller
 
     def _source(self, name: str) -> Any:
         """The surface one verb resolves on: reads over the process-scoped
@@ -391,6 +391,13 @@ class _ScopedTaskWorkItems:
 
 #: What names the submitter of an item.
 _ACTOR = ("principal", "tenant")
+#: The kind of the item of an agent run.
+RUN_ITEM_KIND = "orchestrator_task"
+
+
+def _unnamed(row: Mapping[str, Any], caller: dict[str, str]) -> dict[str, str] | None:
+    """Who may read an item whose submitter the engine does not name: a run, its owner."""
+    return caller if row.get("kind") == RUN_ITEM_KIND else None
 
 
 def _principal_of(session: Any) -> tuple[str, str]:
@@ -617,14 +624,35 @@ class ServedEngine:
         return self._cypher_rows(self._session_client(), query, params)
 
     def query_run_records(
-        self, query: str, params: Mapping[str, Any] | None = None
+        self,
+        where: str,
+        returning: str,
+        params: Mapping[str, Any],
+        submitter: Mapping[str, str] | None = None,
     ) -> list[Any]:
-        """Read the records of a run as arbora's process, which wrote them.
+        """Read the records of one person's run as arbora's process, which wrote them.
 
-        ``arbora.run_records.read_run_records`` is the only caller. It asks for one run
-        that was found to be the caller's own.
+        The process sees the rows of everybody, and the text of a work item, its run id
+        included, comes from whoever submitted it. So every read names the person: the
+        one of the verified session. Only the process itself reads for the ``submitter``
+        that the engine recorded.
         """
-        return self._cypher_rows(self._run_record_client(), query, params)
+        from arbora.run_records import run_record_query
+
+        whose = {**self._person_of_run(submitter), "writer": self._record_owner()}
+        query = run_record_query(where, returning, kept_by_process=True)
+        return self._cypher_rows(self._run_record_client(), query, {**params, **whose})
+
+    def _person_of_run(self, submitter: Mapping[str, str] | None) -> dict[str, str]:
+        """The person whose records are read: the caller, or whom the process reads for."""
+        session = _ambient_session(self.process_session)
+        if submitter and _is_process(session, self.process_session()):
+            return {name: submitter[name] for name in _ACTOR}
+        return dict(zip(_ACTOR, _principal_of(session), strict=True))
+
+    def _record_owner(self) -> str:
+        """The owner that the engine knows arbora's process by."""
+        return str(_session_context(self.process_session()).agent_id)
 
     def _run_record_client(self) -> SessionRoutedClient:
         """The caller's session graph as arbora's process."""
@@ -728,14 +756,30 @@ class ServedEngine:
 
         if label != "RunEvent" or properties.get("event_type") not in RUN_RECORD_KINDS:
             raise ValueError("not a record of a run")
-        principal, tenant = _principal_of(_ambient_session(self.process_session))
+        return self._keep_record(
+            node_id, label, {**properties, **self._person_of_run(None)}
+        )
+
+    def _keep_record(self, node_id: str, label: str, body: dict[str, Any]) -> bool:
+        """Create the record as a private row of the process."""
+        # The engine lets nobody else name this owner or change a row of it.
+        owned = {"_owner_id": self._record_owner(), "_shared_scope": "private"}
         return self._create(
             self._run_record_client(),
             node_id,
             label,
-            {**properties, "principal": principal, "tenant": tenant},
+            {**body, **owned},
             key=f"arbora:create-node:{node_id}",
-        )
+        ) or self._require_kept(body)
+
+    def _require_kept(self, properties: Mapping[str, Any]) -> bool:
+        """``False`` for a repeat of a kept record; a row of somebody else is an error."""
+        names = {name: properties.get(name) for name in ("run_id", "event_id")}
+        if self.query_run_records(
+            "e.event_id = $event_id", "e.event_id AS event_id LIMIT 1", names
+        ):
+            return False
+        raise RuntimeError("the id of this record is taken by another row")
 
     def create_governance_node(
         self,

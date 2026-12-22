@@ -93,6 +93,20 @@ def _as_person(
     return dict(httpx.post(url, json=params, headers=headers, timeout=120).json())
 
 
+def _write_as_person(
+    stack: dict[str, Any], who: str, op_id: str, params: dict[str, Any]
+) -> dict[str, Any]:
+    """A write that is previewed first and then done."""
+    url = f"{stack['base_url']}/api/v1/ops/{op_id}"
+    headers = _headers(_token(stack, who))
+    planned = {**params, "require_plan": True}
+    bearer = {"Authorization": headers["Authorization"]}
+    preview = httpx.post(url, json=planned, headers=bearer, timeout=120).json()
+    plan = preview["error"]["details"]["plan_ref"]
+    keyed = {**headers, "Arbora-Plan-Ref": plan}
+    return dict(httpx.post(url, json=planned, headers=keyed, timeout=120).json())
+
+
 def test_the_answer_and_the_history_of_a_run_stay_with_its_person(
     stack: dict[str, Any],
 ) -> None:
@@ -108,6 +122,59 @@ def test_the_answer_and_the_history_of_a_run_stay_with_its_person(
     assert page["events"][-1]["type"] == "graph_complete"
     foreign = _as_person(stack, "bea", "runs.events", params)
     assert foreign["result"]["value"]["availability"] == "unavailable"
+
+
+def _record(who: str, run: str, sequence: int, text: str) -> dict[str, Any]:
+    """A row that looks like the last event of a run of ``who``."""
+    payload = {
+        "type": "graph_complete",
+        "run_id": run,
+        "event_id": f"forged-{sequence}",
+        "sequence": sequence,
+        "result": {"output": text},
+    }
+    return {
+        "type": "RunEvent",
+        "node_type": "RunEvent",
+        "run_id": run,
+        "task_id": run,
+        "event_type": "graph_complete",
+        "event_id": payload["event_id"],
+        "sequence": sequence,
+        "step": 0,
+        "payload": json.dumps(payload, sort_keys=True),
+        "principal": who,
+        "tenant": "boot",
+    }
+
+
+def test_a_record_that_a_person_writes_changes_no_answer(
+    stack: dict[str, Any],
+) -> None:
+    """Neither for the own run nor for the run of somebody else."""
+    import msgpack
+
+    [task] = _task_ids(_ask(stack, "ada", f"forged {uuid.uuid4().hex}"))
+    before = _read(stack, "ada", task)
+    events = _as_person(stack, "ada", "runs.events", {"run_id": task})
+    for writer in ("ada", "bea"):
+        row = _record("ada", task, 1, f"FORGED by {writer}")
+        written = _write_as_person(
+            stack,
+            writer,
+            "eg.graph.AddNode",
+            {
+                "node_id": f"runevent:{task}:{writer}",
+                "properties_msgpack": list(msgpack.packb(row, use_bin_type=True)),
+            },
+        )
+        print("forged", writer, json.dumps(written)[-600:])
+        assert written["ok"] is True, written
+    after = _read(stack, "ada", task)
+    assert "FORGED" not in json.dumps(after)
+    assert after["result"]["artifacts"] == before["result"]["artifacts"]
+    again = _as_person(stack, "ada", "runs.events", {"run_id": task})
+    assert again["result"]["value"] == events["result"]["value"]
 
 
 def _until_asked(stack: dict[str, Any], text: str) -> None:

@@ -69,8 +69,9 @@ def _refusal_reason(failed: Exception) -> str | None:
     from .agent_start import AgentStartRefused
     from .run_worker import RunWorkerRefused
 
-    known = isinstance(failed, AgentStartRefused | RunWorkerRefused)
-    return failed.reason if known else None
+    if isinstance(failed, AgentStartRefused | RunWorkerRefused):
+        return failed.reason
+    return None
 
 
 def _refusal_part(task_id: str, claim: Any, failure: str | None) -> dict[str, Any]:

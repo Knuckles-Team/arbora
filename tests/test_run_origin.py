@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from arbora import run_origin, work_items
+from arbora import agent_runs, run_origin, work_items
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.agent_runs import AgentRunPort
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
@@ -18,6 +17,7 @@ from arbora.mcp_server.runtime import _call_native_intent
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.session import GraphSession, use_session
+from tests._checked_agent import checked_agent
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R015")
 
@@ -36,6 +36,31 @@ def session(owner: str = "owner", tenant: str = "test") -> GraphSession:
         tenant=tenant,
         scopes=frozenset({"kg:read", "kg:write"}),
     )
+
+
+async def _run_web(executor: Any, admitted: GraphSession, run_id: str | None) -> Any:
+    """One run of the checked agent ``web``, which has no tools."""
+    claim = {
+        "claimed": True,
+        "tenant": admitted.tenant,
+        "lease_holder_ref": "w",
+        "lease_epoch": 1,
+        "fencing_token": 1,
+    }
+    with agent_runs.native_run_scope(
+        run_id=run_id or "generated",
+        task_id="task",
+        context_id="context",
+        work_item_id="item",
+        session=admitted,
+        claim=claim,
+        definition=checked_agent("web", ()),
+    ):
+        port = AgentRunPort(executor, origins=registry, config=RuntimeConfig())
+        request = AgentExecutionRequest(
+            agent_name="web", task="navigate", run_id=run_id, allowed_tools=()
+        )
+        return await port.execute_agent(request, session=admitted)
 
 
 @pytest.mark.asyncio
@@ -182,14 +207,7 @@ async def test_a2a_durable_cancel_revokes_real_pending_native_call(
             await _call_native_intent("act", verb, request.run_id or "", {})
 
     with use_session(admitted):
-        pending = asyncio.create_task(
-            AgentRunPort(
-                Executor(), origins=registry, config=RuntimeConfig()
-            ).execute_agent(
-                AgentExecutionRequest(agent_name="web", task="navigate", run_id=run_id),
-                session=admitted,
-            )
-        )
+        pending = asyncio.create_task(_run_web(Executor(), admitted, run_id))
         await asyncio.wait_for(ready.wait(), 1)
         assert captured[0].agent_name == "web"
         await asyncio.wait_for(authority.cancel(task_id), 2)
@@ -200,27 +218,17 @@ async def test_a2a_durable_cancel_revokes_real_pending_native_call(
 
 
 @pytest.mark.asyncio
-async def test_run_without_explicit_identity_does_not_fabricate_origin() -> None:
+async def test_a_run_without_its_own_identity_is_refused_before_it_starts() -> None:
     admitted = session()
 
     class Executor:
-        async def execute_agent(
-            self, request: AgentExecutionRequest, **kwargs: object
-        ) -> SimpleNamespace:
-            with run_origin.native_call_origin_scope("generated"):
-                with pytest.raises(PermissionError):
-                    run_origin.require_native_call_origin()
-            return SimpleNamespace(
-                run_id="generated", output="ok", execution_mode="direct", usage=None
-            )
+        async def execute_agent(self, *_args: object, **_kwargs: object) -> None:
+            raise AssertionError("the executor was reached")
 
     with use_session(admitted):
-        await AgentRunPort(
-            Executor(), origins=registry, config=RuntimeConfig()
-        ).execute_agent(
-            AgentExecutionRequest(agent_name="web", task="navigate"),
-            session=admitted,
-        )
+        with pytest.raises(RuntimeError, match="identity does not match"):
+            await _run_web(Executor(), admitted, None)
+    assert not len(registry)
 
 
 @pytest.mark.asyncio
