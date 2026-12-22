@@ -643,3 +643,21 @@ def test_doctor_accepts_json_text_lists_like_the_runtime(tmp_path):
     rep = config_doctor("tiny", out)
 
     assert rep["status"] == "success", rep
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.3")
+def test_only_the_tiny_profile_selects_the_login_free_mode():
+    assert generate_config("tiny")["ARBORA_AUTH_MODE"] == "none"
+    for production in ("single-node-prod", "enterprise"):
+        assert generate_config(production)["ARBORA_AUTH_MODE"] == "external"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.3")
+def test_generation_never_replaces_a_configuration(tmp_path):
+    target = tmp_path / "config.json"
+    target.write_text("{}")
+
+    with pytest.raises(ValueError, match="not overwritten"):
+        write_config("tiny", target)
+
+    assert target.read_text() == "{}"
