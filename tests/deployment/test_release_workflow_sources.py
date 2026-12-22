@@ -329,6 +329,8 @@ def test_checks_never_run_on_pull_requests():
     assert "uv build --out-dir dist" in build_commands
     assert "wheel_boot_check.py contents" in build_commands
     assert "if" not in jobs["install-smoke"]
+    # The job with the identity list runs the tree's code: never for a pull request.
+    assert jobs["gates"]["if"] == "github.event_name != 'pull_request'"
     # Nothing in the read-only checks can publish or write.
     text = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
     assert "uv publish" not in text
