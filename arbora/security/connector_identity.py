@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.security.key_cache import JwksCache
+from arbora.security.own_process import OwnCredentialRefused, refuse_own_credential
 
 __all__ = [
     "CONNECTOR_IDENTITIES_FILE",
@@ -163,6 +164,7 @@ class ConnectorIdentities:
         if issuer is None:
             raise ConnectorIdentityRefused("UNAUTHENTICATED")
         claims = _verified_claims(token, await self._fetched(issuer), issuer)
+        _refuse_own(self._keys.config, claims, token)
         found = self._by_subject.get((issuer.issuer, str(claims.get("sub") or "")))
         if found is None:
             raise ConnectorIdentityRefused("UNAUTHENTICATED")
@@ -188,6 +190,14 @@ class ConnectorIdentities:
             raise ConnectorIdentityRefused("UNAVAILABLE") from None
         self._keys.put(issuer.jwks_uri, document, now)
         return document
+
+
+def _refuse_own(config: RuntimeConfig, claims: Mapping[str, Any], token: str) -> None:
+    """A connector never is arbora itself, whatever the deployment declares."""
+    try:
+        refuse_own_credential(config, claims, token)
+    except OwnCredentialRefused:
+        raise ConnectorIdentityRefused("UNAUTHENTICATED") from None
 
 
 def _unverified_issuer(token: str) -> str:

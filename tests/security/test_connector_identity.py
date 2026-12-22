@@ -120,6 +120,20 @@ async def test_every_other_token_is_refused(
 
 
 @pytest.mark.asyncio
+async def test_arboras_own_credential_names_no_connector(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, asked: list[str]
+) -> None:
+    """Also not when a deployment declares arbora's own subject by mistake."""
+    own = {"client_id": "arbora-host", "client_secret_ref": "env://OWN_SECRET"}
+    monkeypatch.setenv("KG_IDENTITY_OAUTH2", json.dumps(own))
+    identities = _load(monkeypatch, tmp_path, _declared())
+    with pytest.raises(ConnectorIdentityRefused) as error:
+        await identities.verify(_token(azp="arbora-host"))
+    assert error.value.code == "UNAUTHENTICATED"
+    assert (await identities.verify(_token(azp="files"))).connector == "files"
+
+
+@pytest.mark.asyncio
 async def test_unreadable_keys_refuse(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

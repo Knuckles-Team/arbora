@@ -444,6 +444,9 @@ VERIFIERS = {
     ("security/request_identity.py", "_decode_own_token"): "the own credential",
     ("security/system_session.py", "_mint_local_process_authority"): "in memory",
     ("security/bearer.py", "_decode"): "a check ahead of decode_door_token",
+    ("security/connector_identity.py", "_verified_claims"): (
+        "a deployed connector; its caller refuses the own credential"
+    ),
     ("identity/oidc_transport.py", None): "the identity token of a sign-in",
     ("mcp_server/backing/server_auth.py", "_Verifier"): "the MCP door",
 }
