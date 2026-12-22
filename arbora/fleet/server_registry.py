@@ -164,6 +164,11 @@ class ServerRegistration(_Closed):
     origin: Literal["", "seed", "operator"] = ""
     #: The package a connector of the seed must serve its release evidence for.
     package: str = ""
+    #: Whether the fleet file named this server when the record was written. Such a
+    #: record gives no rights once its entry is gone (ARBORA-FLEET-R101.32).
+    configured: bool = False
+    #: Whether a proven pack of this connector was imported; ``effects`` holds its tools.
+    has_pack: bool = False
 
     @field_validator("name")
     @classmethod
@@ -280,6 +285,8 @@ class ServerRegistryView:
         #: What keeps the fleet from its full state, by source, for the operator
         #: (ARBORA-FLEET-R101.18). Readiness and ``fleet.status`` report it.
         self.faults: dict[str, str] = {}
+        #: The recorded servers of the fleet file that it names no longer.
+        self.gone: frozenset[str] = frozenset()
 
     def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
         with self._lock:
@@ -294,6 +301,13 @@ class ServerRegistryView:
         with self._lock:
             found = self._by_name.get(name)
         return None if found is None or found.desired == "removed" else found
+
+    def drop_unnamed(self, raw_catalog: dict[str, Any]) -> None:
+        """Take a server out of the engine's catalog that a person removed."""
+        with self._lock:
+            records = tuple(self._by_name.values())
+        for name in (r.name for r in records if r.desired == "removed"):
+            raw_catalog.pop(name, None)
 
     def snapshot(self) -> tuple[ServerRegistration, ...]:
         with self._lock:
@@ -590,6 +604,20 @@ def registry_faults() -> dict[str, str]:
     return {} if view is None else dict(view.faults)
 
 
+def _with_removed(entry: dict[str, Any]) -> dict[str, Any]:
+    """Add how many servers left the fleet file; ``fleet.status`` names them."""
+    gone = len(removed_servers())
+    if gone:
+        entry = {"status": "ok"} | entry | {"removed_from_configuration": gone}
+    return {"fleet": entry} if entry else {}
+
+
+def removed_servers() -> tuple[str, ...]:
+    """The servers with a record of the fleet file that the file names no longer."""
+    view = registry_view()
+    return () if view is None else tuple(sorted(view.gone))
+
+
 def fleet_readiness() -> dict[str, Any]:
     """The readiness entry of a faulted registry, empty while it is whole.
 
@@ -597,9 +625,8 @@ def fleet_readiness() -> dict[str, Any]:
     only, because the route is unauthenticated.
     """
     faults = registry_faults()
-    return (
-        {"fleet": {"status": "unhealthy", "faults": sorted(faults)}} if faults else {}
-    )
+    entry = {"status": "unhealthy", "faults": sorted(faults)} if faults else {}
+    return _with_removed(entry)
 
 
 def _check_references(registration: ServerRegistration, config: RuntimeConfig) -> None:

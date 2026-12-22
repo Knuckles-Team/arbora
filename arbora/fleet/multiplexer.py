@@ -869,10 +869,9 @@ class MCPMultiplexer:
     def _overlay_registry(raw_catalog: dict[str, dict[str, _typing.Any]]) -> None:
         """Apply the registry of record over the engine's catalog (ARBORA-FLEET-R101.10).
 
-        A disabled or removed server leaves the catalog. A server the engine
-        catalog does not hold (external or pending, or a connector not yet
-        onboarded) is mountable from its registration, and so is every server the
-        deployment configures: its address and transport come from its file entry.
+        A disabled, removed or no longer configured server leaves the catalog. One the
+        engine catalog does not hold is mountable from its registration, and so is every
+        server the deployment configures: its address comes from its file entry.
         Another connector the engine holds keeps its pack config and gains its own
         approved private hosts.
         """
@@ -882,6 +881,7 @@ class MCPMultiplexer:
         if view is None or not view.loaded:
             return
         registered = {r.name: r for r in view.snapshot()}
+        view.drop_unnamed(raw_catalog)
         for name, registration in registered.items():
             if registration.desired != "enabled":
                 raw_catalog.pop(name, None)

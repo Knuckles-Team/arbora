@@ -623,6 +623,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
 - [ ] T9122 [US1] ARBORA-FLEET-R101.30 Every server that the deployment names is served as soon as its handshake succeeds.
 - [ ] T9123 [US1] ARBORA-FLEET-R101.31 The cost of one fleet call does not grow with the fleet.
+- [ ] T9195 [US1] ARBORA-FLEET-R101.32 A server whose entry left the fleet file is not served.
 - [ ] T9124 [US1] ARBORA-FLEET-R101.26 A running call goes on while its own admission holds.
 - [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.

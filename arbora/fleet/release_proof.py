@@ -351,7 +351,7 @@ def recorded_effects() -> PackEffects:
     """The effects that the connectors' records keep; they are read at every start."""
     view = _configured_view()
     records = view.snapshot() if view is not None else ()
-    return {r.name: r.effects for r in records if r.kind == "connector" and r.effects}
+    return {r.name: r.effects for r in records if r.has_pack}
 
 
 def known_effect(effects: PackEffects, server: str, tool: str) -> str:

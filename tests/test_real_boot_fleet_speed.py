@@ -329,6 +329,12 @@ async def _healthy_fleet(
         f"{ready_s:.1f} s, {len(fleet.healthy)} healthy callable after "
         f"{callable_s:.1f} s, {callable_s - served_s:.1f} s after it serves"
     )
+    began = time.monotonic()
+    assert not await _still_silent(stack, fleet.healthy)
+    round_s = time.monotonic() - began
+    print(
+        f"PHASE {start} start: a later round of all these calls takes {round_s:.1f} s"
+    )
     return served_s, callable_s - served_s
 
 

@@ -23,6 +23,7 @@ from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
     REGISTRATION_LABEL,
+    Desired,
     RegistryRefused,
     ServerRegistration,
     ServerRegistry,
@@ -172,10 +173,48 @@ class ConfiguredView(ServerRegistryView):
         unreadable: Collection[str] = (),
     ) -> None:
         """Take the engine's records; an unreadable one switches its server off."""
-        merged = self.configured | _by_name(map(self._merged, registrations))
+        kept = self._still_named(registrations)
+        merged = self.configured | _by_name(map(self._merged, kept))
         merged |= _doubtful(merged, unreadable)
         super().replace(tuple(map(self._without_failed, merged.values())))
         self.recorded = True
+
+    def _still_named(
+        self, registrations: tuple[ServerRegistration, ...]
+    ) -> tuple[ServerRegistration, ...]:
+        """The records without those of servers that the fleet file names no longer.
+
+        A file without any usable entry does not say that every server was removed: the
+        recorded ones stay as they were, and the fault names the file.
+        """
+        gone = frozenset(r.name for r in registrations if self.left_the_file(r))
+        if gone and not self.configured:
+            self.faults.setdefault("fleet_file", "NO_USABLE_ENTRY")
+            gone = frozenset()
+        if gone - self.gone:
+            logger.warning(
+                "not served, removed from the configuration: %s",
+                ", ".join(sorted(gone)),
+            )
+        self.gone = gone
+        return tuple(r for r in registrations if r.name not in gone)
+
+    def left_the_file(self, stored: ServerRegistration) -> bool:
+        """Whether the record is of the fleet file and its entry is not there now."""
+        named = stored.name in self.configured
+        return stored.configured and not named and stored.desired != "removed"
+
+    def drop_unnamed(self, raw_catalog: dict[str, Any]) -> None:
+        """Take every server out of the engine's catalog that no record or entry names.
+
+        The engine keeps the pack of a connector whose entry was deleted; the pack alone
+        gives it no right to be contacted (ARBORA-FLEET-R101.32).
+        """
+        from arbora.fleet.onboarding_capture import self_served_connectors
+
+        named = {item.name for item in self.snapshot()} | set(self_served_connectors())
+        for name in raw_catalog.keys() - named:
+            del raw_catalog[name]
 
     def proven_evidence(self, name: str) -> str:
         """The release evidence proven for this name at its present address."""
@@ -236,8 +275,14 @@ class ConfiguredView(ServerRegistryView):
         self.first_seen[name] = {**known, **_first_answers(info, known)}
 
     def put(self, registration: ServerRegistration) -> None:
+        """Take what a person decided; that ends a failure and an old removal."""
         self._failed.pop(registration.name, None)
+        self.gone -= {registration.name}
         super().put(self._merged(registration))
+
+    def put_seen(self, registration: ServerRegistration) -> None:
+        """Take what arbora itself recorded; a connector that is out stays out."""
+        super().put(self._without_failed(self._merged(registration)))
 
     def _merged(self, stored: ServerRegistration) -> ServerRegistration:
         """The file decides address and class; the record decides whether it is served.
@@ -301,7 +346,7 @@ def _kept_effects(
     """The effects of a connector's last proven pack, and who decided its state."""
     if named.kind != "connector":
         return {}
-    return {"origin": stored.origin, "effects": stored.effects}
+    return stored.model_dump(include={"origin", "effects", "has_pack"})
 
 
 def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
@@ -312,6 +357,12 @@ def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
 def _admitted_outside(stored: ServerRegistration, named: ServerRegistration) -> bool:
     kinds = {stored.kind, named.kind}
     return kinds == {"external"} and stored.endpoint_fields() == named.endpoint_fields()
+
+
+def _lacks_effects(current: ServerRegistration, effects: Mapping[str, str]) -> bool:
+    """Whether the record of a connector still lacks what its pack says."""
+    known = current.has_pack and current.effects == effects
+    return current.kind == "connector" and not known
 
 
 def _takes_first_sight(current: ServerRegistration, digests: Mapping[str, str]) -> bool:
@@ -391,9 +442,8 @@ class ConfiguredRegistry(ServerRegistry):
         """
         for name, digests in dict(self._view.first_seen).items():
             current = self._view.get(name)
-            if current is None or not _takes_first_sight(current, digests):
-                continue
-            self._remember(current, "first-sight", approved=digests)
+            if current is not None and _takes_first_sight(current, digests):
+                self._remember(current, "first-sight", approved=digests)
 
     def remember_packs(self) -> None:
         """Record the effects of each proven connector's pack.
@@ -405,23 +455,57 @@ class ConfiguredRegistry(ServerRegistry):
             current = self._view.get(name)
             if current is None or not self._view.proven_evidence(name):
                 continue
-            if current.kind == "connector" and current.effects != effects:
-                self._remember(current, "pack-effects", effects=dict(effects))
+            if _lacks_effects(current, effects):
+                self._remember(
+                    current, "pack-effects", effects=dict(effects), has_pack=True
+                )
 
     def _remember(
         self, current: ServerRegistration, action: str, **update: Any
     ) -> None:
         """Write what arbora itself saw; the record keeps its state and its origin."""
         update["revision"] = current.revision + 1
-        seen = current.model_copy(update=update)
-        self._swap(current, seen, action)
-        self._finish(action, seen, action)
+        self._write_seen(current, current.model_copy(update=update), action)
+
+    def _write_seen(
+        self, current: ServerRegistration, seen: ServerRegistration, action: str
+    ) -> None:
+        """Write one record; a failure keeps no other from its own, and is retried."""
+        try:
+            self._swap(current, seen, action)
+            self._event(action, seen, action)
+        except Exception:  # each record on its own
+            logger.warning(
+                "%s: %s is not recorded", current.name, action, exc_info=True
+            )
+        else:
+            self._view.put_seen(seen)
+
+    def _props(self, registration: ServerRegistration, actor: str) -> dict[str, Any]:
+        """The record; it says when the fleet file names the server."""
+        if registration.name in self._view.configured:
+            registration = registration.model_copy(update={"configured": True})
+        return super()._props(registration, actor)
 
     def _record(self, name: str) -> ServerRegistration | None:
         stored = super()._record(name)
         if stored is None:
             return self._view.configured.get(name)
+        return self._present(stored)
+
+    def _present(self, stored: ServerRegistration) -> ServerRegistration:
+        """The record as it counts now; without its entry it gives no rights."""
+        if stored.name in self._view.gone:  # its name is free for a person
+            return stored.model_copy(update={"desired": "removed"})
         return self._view._merged(stored)
+
+    def set_desired(
+        self, name: str, desired: Desired, *, actor: str
+    ) -> ServerRegistration:
+        """Record a person's decision; ``remove`` also ends the note of an old entry."""
+        if desired == "removed":
+            self._view.gone -= {name}
+        return super().set_desired(name, desired, actor=actor)
 
     def update(
         self, name: str, changes: Mapping[str, Any], *, actor: str

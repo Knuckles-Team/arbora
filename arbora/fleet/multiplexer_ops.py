@@ -801,9 +801,10 @@ class MultiplexerOps(PinOperations):
         snapshot["coverage"] = await self._coverage_block()
         # The registry imports the multiplexer catalog, so the import is local.
         from arbora.fleet.release_proof import release_proofs
-        from arbora.fleet.server_registry import registry_faults
+        from arbora.fleet.server_registry import registry_faults, removed_servers
 
         snapshot["registry_faults"] = registry_faults()
+        snapshot["removed_from_configuration"] = list(removed_servers())
         snapshot["release_proofs"] = release_proofs()
         return snapshot
 

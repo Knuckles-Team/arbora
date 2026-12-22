@@ -10,20 +10,23 @@ from typing import Any
 import pytest
 
 from arbora.core.settings import RuntimeConfig
-from arbora.fleet import fleet_start
+from arbora.fleet import fleet_start, release_proof
 from arbora.fleet.catalog_sources import CombinedFleetSource
 from arbora.fleet.configured_fleet import (
     ConfiguredRegistry,
     ConfiguredView,
     configured_registrations,
 )
+from arbora.fleet.multiplexer import MCPMultiplexer
 from arbora.fleet.server_class import ServerClass, policy_for
 from arbora.fleet.server_registry import (
     RegistryRefused,
     ServerRegistration,
     ServerRegistry,
+    fleet_readiness,
     install_registry_view,
     registry_faults,
+    removed_servers,
 )
 from arbora.fleet.server_report import serving_names
 from tests.fleet.external_support import EngineConflict, FakeEngine
@@ -438,3 +441,152 @@ def test_the_own_address_is_known_without_a_setting(
     assert own_served_url(host, 8100) == url
     monkeypatch.setenv("ARBORA_SERVED_MCP_URL", "https://door.example/mcp")
     assert own_served_url(host, 8100) == "https://door.example/mcp"
+
+
+LOCAL = {"command": "uvx", "args": ["local-mcp"]}
+
+
+def _recorded(tmp_path: Any, **entries: Any) -> FakeEngine:
+    """An engine after one start that recorded every server of this file."""
+    engine, view = FakeEngine(), _view(tmp_path, **entries)
+    registry = _registry(engine, view)
+    registry.load()
+    for name, item in view.configured.items():
+        if item.kind == "connector":
+            release_proof.keep_proof(name, "evidence")
+            view.pack_effects = {**view.pack_effects, name: {"read": "read"}}
+        else:
+            view.first_seen[name] = {"tool:read": "digest"}
+    registry.remember_packs()
+    registry.remember_first_sight()
+    return engine
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.32")
+@pytest.mark.parametrize(
+    "entry", [INSIDE, LOCAL, OUTSIDE], ids=["connector", "stdio", "outside"]
+)
+async def test_a_server_taken_out_of_the_file_is_not_served_after_a_restart(
+    tmp_path, caplog, entry: dict[str, Any]
+) -> None:
+    engine = _recorded(tmp_path, gone=entry, stays=INSIDE)
+    view = _view(tmp_path, stays=INSIDE)
+    registry = _registry(engine, view)
+    with caplog.at_level("WARNING"):
+        registry.load()
+        registry.load()
+    said = [r.getMessage() for r in caplog.records if "removed from" in r.getMessage()]
+    assert said == ["not served, removed from the configuration: gone"]
+    assert [item.name for item in view.snapshot()] == ["stays"]
+    assert not policy_for("gone").callable
+    # The engine still holds its pack; the pack alone gives no right to be contacted.
+    raw = {"gone": dict(entry), "stays": dict(INSIDE), "never-recorded": dict(entry)}
+    MCPMultiplexer._overlay_registry(raw)
+    assert set(raw) == {"stays"}
+
+    assert registry_faults() == {}  # the operator wanted it
+    entry_ready = fleet_readiness()["fleet"]
+    assert entry_ready == {"status": "ok", "removed_from_configuration": 1}
+    assert removed_servers() == ("gone",)
+    with pytest.raises(RegistryRefused, match="SERVER_UNKNOWN"):
+        registry.set_desired("gone", "enabled", actor="op")
+
+    registry.set_desired("gone", "removed", actor="op")
+    assert removed_servers() == ()
+    assert "fleet-server:gone" in engine.nodes  # the record stays for history
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.32")
+def test_a_switch_off_counts_again_when_the_entry_returns(tmp_path) -> None:
+    engine = FakeEngine()
+    first = _registry(engine, _view(tmp_path, one=INSIDE, two=INSIDE))
+    first.load()
+    first.set_desired("one", "disabled", actor="op")
+    first.set_desired("two", "disabled", actor="op")
+    first.set_desired("two", "enabled", actor="op")
+    without = _view(tmp_path, other=INSIDE)
+    _registry(engine, without).load()
+    assert {item.name for item in without.snapshot()} == {"other"}
+    _registry(engine, _view(tmp_path, one=INSIDE, two=INSIDE)).load()
+    assert not policy_for("one").callable and policy_for("two").callable
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.32")
+def test_a_server_added_at_run_time_needs_no_entry(tmp_path) -> None:
+    engine = _recorded(tmp_path, gone=INSIDE, stays=INSIDE)
+    registry = _registry(engine, _view(tmp_path, stays=INSIDE))
+    registry.load()
+    added = ServerRegistration(name="added", url="http://added-mcp:8000/mcp")
+    registry.register(added, actor="op")
+    again = added.model_copy(update={"name": "gone"})
+    registry.register(again, actor="op")  # its name is free for a person
+    view = _view(tmp_path, stays=INSIDE)
+    _registry(engine, view).load()
+    assert {item.name for item in view.snapshot()} == {"added", "gone", "stays"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.32")
+@pytest.mark.parametrize("text", [None, "", "{", "{}", '{"mcpServers": {}}'])
+def test_a_file_without_a_usable_entry_removes_nothing(
+    tmp_path, monkeypatch, text: str | None
+) -> None:
+    from arbora.core import settings
+
+    engine = _recorded(tmp_path, one=INSIDE)
+    path = tmp_path / "mcp_config.json"
+    path.unlink() if text is None else path.write_text(text)
+    monkeypatch.setattr(settings, "mcp_config_path", lambda: path)
+    config = SimpleNamespace(mcp_http_allowed_private_hosts=())
+    mux: Any = SimpleNamespace(
+        fleet=SimpleNamespace(config=config), install_registered=lambda: None
+    )
+    view = fleet_start.install_configured_fleet(mux)
+    _registry(engine, view).load()
+    assert [item.name for item in view.snapshot()] == ["one"]
+    assert policy_for("one").callable
+    assert set(registry_faults()) == {"fleet_file"}
+    assert removed_servers() == ()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+def test_a_failure_during_a_write_is_not_forgotten(tmp_path) -> None:
+    engine, view = FakeEngine(), _view(tmp_path, one=INSIDE)
+    registry = _registry(engine, view)
+    registry.load()
+    release_proof.keep_proof("one", "evidence")
+    view.pack_effects = {"one": {"read": "read"}}
+    write = engine.create_node
+
+    def fails_meanwhile(node_id: str, label: str, props: Any) -> bool:
+        view.take_out(view.configured["one"], "RELEASE_DIGEST_MISMATCH")
+        return write(node_id, label, props)
+
+    engine.create_node = fails_meanwhile  # type: ignore[method-assign]
+    registry.remember_packs()
+    assert view.failed("one") == "RELEASE_DIGEST_MISMATCH"
+    assert not policy_for("one").callable
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+def test_one_record_that_fails_does_not_keep_the_others_back(tmp_path, caplog) -> None:
+    engine, view = FakeEngine(), _view(tmp_path, one=INSIDE, two=INSIDE)
+    registry = _registry(engine, view)
+    registry.load()
+    for name in ("one", "two"):
+        release_proof.keep_proof(name, "evidence")
+    view.pack_effects = {"one": {"read": "read"}, "two": {}}
+    write = engine.create_node
+
+    def refuses_one(node_id: str, label: str, props: Any) -> bool:
+        if node_id == "fleet-server:one":
+            raise EngineConflict(node_id)
+        return write(node_id, label, props)
+
+    engine.create_node = refuses_one  # type: ignore[method-assign]
+    registry.remember_packs()
+    assert "one: pack-effects is not recorded" in caplog.text
+    # A pack without tools is a pack too, also after a restart: a new tool of it asks.
+    _registry(engine, _view(tmp_path, one=INSIDE, two=INSIDE)).load()
+    effects = release_proof.recorded_effects()
+    assert effects == {"two": {}}
+    assert release_proof.known_effect(effects, "two", "new") == "destructive"
