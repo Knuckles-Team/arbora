@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -149,6 +151,10 @@ class HttpShape(BaseModel):
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
     path: str = Field(pattern=r"^/")
 
+
+#: The validation context of a real call. A params model may check a call against the
+#: host's settings; an example or a document is validated without it.
+CALLED: Mapping[str, bool] = MappingProxyType({"called": True})
 
 #: The tags an operation may carry; each is enforced in the one invoke pipeline.
 SOURCE_AUTHORITY = "source_authority"

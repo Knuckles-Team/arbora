@@ -1,4 +1,4 @@
-"""Operations that wait on an engine scope the pinned catalog lacks (ARBORA-FLEET-R012.2)."""
+"""Operations that wait on an engine scope the pinned catalog lacks (ARBORA-FLEET-R012.2, ARBORA-OPS-R931)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 
-from arbora.api.ops._pending import refuse_unavailable
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Composite, OpSpec, Verb
 from arbora.api.registry.eg_binding import (
@@ -19,6 +18,21 @@ from arbora.api.registry.pending_scopes import (
     load_pending_engine_scopes,
 )
 from tests.test_served_operation_api import _call, served  # noqa: F401
+
+#: What this release does not offer, because every call would be refused.
+WITHDRAWN = (
+    "process.plan",
+    "process.run",
+    "process.approvals.list",
+    "process.approval.decide",
+    "access.share.grant",
+    "access.share.revoke",
+    "access.ownership.plan",
+    "access.ownership.apply",
+    "browser.observe",
+    "browser.act",
+    "development.run.start",
+)
 
 
 def _fixture_op(op_id: str, *scopes: str) -> OpSpec:
@@ -37,39 +51,27 @@ def _fixture_op(op_id: str, *scopes: str) -> OpSpec:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R012.2")
-def test_listed_scope_is_served_refusing_unavailable(
+@pytest.mark.spec("ARBORA-OPS-R931")
+def test_an_operation_with_a_listed_scope_is_not_offered(
     served: Any,  # noqa: F811
 ) -> None:
     pending = frozenset({"future:scope"})
     present = _fixture_op("t.present", "kg:read")
     waiting = _fixture_op("t.waiting", "kg:read", "future:scope")
     ops, errors = apply_pending_scopes([present, waiting], {"kg:read"}, pending)
-    assert errors == []
-    assert ops[0] is present
-    assert ops[1].scopes == frozenset({"kg:read"})
-    assert ops[1].binding == Composite(
-        handler="arbora.api.ops._pending.refuse_unavailable"
-    )
+    assert (ops, errors) == ([present], [])
     # An unlisted missing scope (a misspelling) still stops the build.
     _, errors = apply_pending_scopes(
         [_fixture_op("t.typo", "future:scope", "kg:raed")], {"kg:read"}, pending
     )
     assert errors == ["t.typo: unregistered curated EG scopes: kg:raed"]
-    # The real registry serves a pending operation that refuses UNAVAILABLE.
-    registry = get_registry()
-    op = registry.get("process.run")
-    assert op is not None
-    assert isinstance(op.binding, Composite)
-    assert op.binding.handler.endswith("refuse_unavailable")
+    # No door knows it: the call answers like one for a name that never existed.
     app, _client = served
-    reply = _call(
-        app,
-        "process.run",
-        {"workflow_id": "w", "version": 1},
-        **{"Idempotency-Key": "k1"},
-    )
-    assert reply.status_code == 503, reply.text
-    assert reply.json()["error"]["code"] == "UNAVAILABLE"
+    known = {op.id for op in get_registry()}
+    for op_id in (*WITHDRAWN, "process.nothing"):
+        assert op_id not in known
+        reply = _call(app, op_id, {}, **{"Idempotency-Key": "k1"})
+        assert reply.status_code in {404, 405}, (op_id, reply.text)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R012.2")
@@ -86,42 +88,8 @@ def test_no_listed_scope_is_in_the_pinned_catalog() -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R012.2")
-async def test_refusal_never_reaches_the_engine() -> None:
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    with pytest.raises(OperationRefused) as refused:
-        await refuse_unavailable(object(), {}, _fixture_op("t.x"))
-    assert refused.value.code == "UNAVAILABLE"
-
-
-@pytest.mark.spec("ARBORA-FLEET-R012.2")
 def test_pending_list_must_name_each_scope_once(tmp_path: Any) -> None:
     bad = tmp_path / "pending.yaml"
     bad.write_text("pending_engine_scopes: [a:b, a:b]\n")
     with pytest.raises(PendingScopesError):
         load_pending_engine_scopes.__wrapped__(bad)
-
-
-@pytest.mark.spec("ARBORA-OPS-R997")
-@pytest.mark.spec("ARBORA-IDENTITY-R654")
-async def test_a_share_process_or_ownership_op_refuses_naming_its_medulla_row() -> None:
-    """The refusal names the row that decides the scope, and the engine is never called."""
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    registry = get_registry()
-    expected = {
-        "access.share.grant": "MEDULLA-IDENTITY-R766",
-        "access.share.revoke": "MEDULLA-IDENTITY-R766",
-        "process.run": "MEDULLA-IDENTITY-R766",
-        "access.ownership.plan": "MEDULLA-IDENTITY-R765",
-        "access.ownership.apply": "MEDULLA-IDENTITY-R765",
-    }
-    for op_id, row in expected.items():
-        op = registry.get(op_id)
-        assert op is not None
-        assert isinstance(op.binding, Composite)
-        assert op.binding.handler.endswith("refuse_unavailable")
-        with pytest.raises(OperationRefused) as refused:
-            await refuse_unavailable(object(), {}, op)
-        assert refused.value.code == "UNAVAILABLE"
-        assert row in str(refused.value.details)

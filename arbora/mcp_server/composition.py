@@ -33,7 +33,6 @@ from arbora.gateway.state import GatewayState
 from arbora.mcp_server import runtime
 from arbora.mcp_server.host_caches import HostCaches, ToolTable
 from arbora.mcp_server.hosted_invocation import HostedInvocation
-from arbora.mcp_server.routes import mount_rest_routes
 from arbora.mcp_server.served_engine import EngineAttachments
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
 from arbora.messaging.intake import configured_platforms, start_messaging_intake
@@ -332,6 +331,39 @@ def local_engine_config(settings: RuntimeConfig, **overrides: Any) -> LocalEngin
         binary=str(read_env("MEDULLA_BIN", "") or "") or None,
     )
     return dataclasses.replace(base, **overrides)
+
+
+def configured_engine_address(settings: RuntimeConfig) -> str:
+    """The first ``GRAPH_SERVICE_ENDPOINTS`` entry, or ``""`` when none is set."""
+    entries = (str(item).strip() for item in settings.graph_service_endpoints or ())
+    return next((entry for entry in entries if entry), "")
+
+
+def served_engine_address(settings: RuntimeConfig) -> str:
+    """The address of the engine this host serves: the configured one, else its own.
+
+    Every part of the host that needs the address reads it here, so an engine
+    arbora started is used exactly like a configured one (ARBORA-HOST-R047.1).
+    """
+    return (
+        configured_engine_address(settings)
+        or f"tcp://{local_engine_config(settings).endpoint.address}"
+    )
+
+
+def start_local_engine(
+    settings: RuntimeConfig, attachments: EngineAttachments
+) -> EngineEndpoint:
+    """Attach to this host's own engine; a failure names the two settings that help."""
+    try:
+        return ensure_local_engine(local_engine_config(settings), attachments)
+    except EngineRefusal as refused:
+        raise EngineRefusal(
+            refused.code,
+            f"{refused.detail}. No engine address is set, so arbora starts the engine "
+            "itself, and that failed. Set GRAPH_SERVICE_ENDPOINTS to a running engine, "
+            "or MEDULLA_BIN to the engine program arbora may start",
+        ) from refused
 
 
 def _anonymous_importer_env() -> dict[str, str]:
@@ -1071,19 +1103,16 @@ class NativeGatewayApplication:
         authenticator: Any = None,
         invoke: Any = None,
     ) -> None:
-        """Mount an explicitly composed API only after contract admission.
+        """Mount the composed operation API, the one HTTP surface (ARBORA-HOST-R047).
 
-        The existing process still supplies no API dependencies. Its legacy
-        action surface is unchanged; no partial API composition falls back to it.
+        An application without a composed invocation needs every API dependency;
+        nothing else is mounted in their place.
         """
         dependencies = (services, visibility, authenticator, invoke)
         if self._invocation is not None:
             if any(value is not None for value in dependencies):
                 raise ValueError("cannot replace composed invocation dependencies")
             self._invocation.mount_http(app, prefix=prefix)
-            return
-        if all(value is None for value in dependencies):
-            mount_rest_routes(app, self._caches.tools, prefix=prefix)
             return
         from arbora.api.registry.eg_binding import EgContractError
 

@@ -1163,18 +1163,10 @@ def served_invocation_from_settings(
     browser_boundary_factory: BrowserBoundaryFactory | None = None,
     config: RuntimeConfig,
 ) -> Any:
-    """The served invocation from the deployment settings, or ``None``.
-
-    Without ``GRAPH_SERVICE_ENDPOINTS`` the process has no engine to bind and
-    serves no operation-invoke API.
-    """
+    """The served invocation from the deployment settings."""
     from arbora.mcp_server.task_plan import configured_task_plan
 
     task_plan_config = configured_task_plan(config)
-    if not config.graph_service_endpoints:
-        if task_plan_config is not None:
-            raise ValueError("task planning requires graph service endpoints")
-        return None
     # The host's one pool: startup composition reads EG through it too.
     pool = engine_pool()
     raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()

@@ -288,12 +288,21 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "MESSAGING_CHANNELS",
+        "string",
+        "",
+        "ARBORA-MESSAGING-R010",
+        ("arbora.api.ops.messaging_channels",),
+        False,
+    ),
+    (
         "MESSAGING_DEFAULT_CHANNEL",
         "string",
         "",
         "ARBORA-OPS-R896.8",
         (
             "arbora.api.ops.messaging",
+            "arbora.api.ops.messaging_channels",
             "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),
@@ -306,6 +315,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "ARBORA-OPS-R896.8",
         (
             "arbora.api.ops.messaging",
+            "arbora.api.ops.messaging_channels",
             "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),

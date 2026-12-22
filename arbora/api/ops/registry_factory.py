@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from inspect import iscoroutinefunction
+from types import ModuleType
 
 from arbora.api.registry import Composite, OpSpec, Registry
 from arbora.api.registry.eg_binding import (
@@ -11,7 +12,21 @@ from arbora.api.registry.eg_binding import (
     load_eg_bindings,
     load_generated_scopes,
 )
+from arbora.api.registry.offer import not_offered_row
 from arbora.api.registry.pending_scopes import apply_pending_scopes
+
+
+def _offered(module: ModuleType, op: OpSpec) -> bool:
+    """Whether the operation is offered; an unbound handler is an error."""
+    if not isinstance(op.binding, Composite):
+        return True
+    namespace, _, name = op.binding.handler.rpartition(".")
+    handler = getattr(module, name, None)
+    if namespace != module.__name__ or not iscoroutinefunction(handler):
+        raise ValueError(
+            f"{op.id}: unsupported or unbound handler {op.binding.handler}"
+        )
+    return not_offered_row(handler) is None
 
 
 def get_registry() -> Registry:
@@ -47,6 +62,7 @@ def get_registry() -> Registry:
         capacity_questions,
         catalog,
         certification,
+        charts,
         chats,
         chats_fork,
         code_explanations,
@@ -101,6 +117,7 @@ def get_registry() -> Registry:
         meetings,
         memory,
         messaging,
+        messaging_channels,
         models,
         observer_events,
         ontology_objects,
@@ -180,6 +197,7 @@ def get_registry() -> Registry:
         capacity_questions,
         catalog,
         certification,
+        charts,
         chats,
         chats_fork,
         code_explanations,
@@ -238,6 +256,7 @@ def get_registry() -> Registry:
         meetings,
         memory,
         messaging,
+        messaging_channels,
         write_back,
         models,
         observer_events,
@@ -287,14 +306,8 @@ def get_registry() -> Registry:
         world,
     ):
         for op in module.operations():
-            if isinstance(op.binding, Composite):
-                namespace, _, name = op.binding.handler.rpartition(".")
-                handler = getattr(module, name, None)
-                if namespace != module.__name__ or not iscoroutinefunction(handler):
-                    raise ValueError(
-                        f"{op.id}: unsupported or unbound handler {op.binding.handler}"
-                    )
-            curated.append(op)
+            if _offered(module, op):
+                curated.append(op)
     engine_catalog = load_catalog()
     scopes = load_generated_scopes(engine_catalog)
     curated, errors = apply_pending_scopes(curated, scopes.keys())

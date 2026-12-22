@@ -6,10 +6,9 @@ module, :mod:`arbora.fleet.remote_oauth_broker` shipped a complete,
 tested broker CORE with no HTTP surface reachable from a browser — no route
 could ever call ``begin()``/``callback()``. This module is that surface.
 
-Mirrors
-:mod:`arbora.gateway.ontology_api`: a plain ``fastapi.APIRouter``
-mounted by one call, :func:`register_remote_oauth_routes`, with the same
-FastAPI-``include_router``-else-plain-``add_route`` fallback those modules use.
+It is a plain ``fastapi.APIRouter`` mounted by one call,
+:func:`register_remote_oauth_routes`: ``include_router`` on a FastAPI host, else
+plain ``add_route``.
 Per the gateway's own identity convention
 (:class:`arbora.security.request_identity.ActorIdentityMiddleware`,
 mounted by :func:`arbora.gateway.graph_api.register_graph_routes`
@@ -389,8 +388,8 @@ def register_remote_oauth_routes(
     this deployment's provider registrations were made against a prefixed
     callback URL instead.
 
-    Same FastAPI-``include_router``-else-plain-``add_route`` fallback as
-    :func:`arbora.gateway.ontology_api.register_ontology_routes`.
+    The routes go through ``include_router`` on a FastAPI host, else through plain
+    ``add_route``.
     Optional dependencies are injected once before route mounting.
     """
     gateway = gateway_on(app)

@@ -12,16 +12,15 @@ The authenticated Agent Card is served at
 security. It lists streaming, push notifications, and state transition history
 only while the host serves them.
 
-The same service is projected as the `graph_a2a` MCP tool and its exact
-action-routed REST twin, `POST /graph/a2a`. Supported operations are:
+A person or an agent that works through the MCP tools uses operations for the same
+tasks. They are arbora operations with their own parameters:
 
-| A2A JSON-RPC | `graph_a2a` action | Required scope |
+| A2A JSON-RPC | Operation | Required scope |
 |---|---|---|
-| `message/send` | `send` | `kg:write` |
-| `tasks/get` | `get` | `kg:read` |
-| `tasks/list` | `list` | `kg:read` |
-| `tasks/cancel` | `cancel` | `kg:write` |
-| Agent Card | `card` | `kg:read` |
+| `message/send` | `agents.run` | `kg:write` |
+| `tasks/get` | `agents.tasks.get` | `kg:read` |
+| `tasks/list` | `agents.tasks.list` | `kg:read` |
+| `tasks/cancel` | `agents.tasks.cancel` | `kg:write` |
 
 A `message/send` on `/a2a` that waits for its reply is refused with
 `OUTPUT_REVIEW_UNAVAILABLE` while the host has no reviewer for agent replies. No
@@ -31,14 +30,13 @@ This version does not review agent replies. A reply over `message/stream`, and a
 that is read after `blocking: false`, is returned without a review. Over A2A, only
 the caller that started a run can read its reply.
 
-`message/send` requires an `Idempotency-Key` header on the native A2A route and
-an `idempotency_key` argument on MCP/REST. Reusing a key with the same normalized
+`message/send` requires an `Idempotency-Key` header on the native A2A route. Reusing a key with the same normalized
 request returns the same task. Reusing it with a different request is a conflict.
 Task reads, listing cursors, and cancellation are isolated to the verified
 tenant and task owner.
 
 <ol class="site-flow" aria-label="A2A request flow">
-  <li class="site-flow__step"><span class="site-flow__title">Authenticate</span><span class="site-flow__body">A2A, MCP, or REST establishes a verified bearer GraphSession.</span></li>
+  <li class="site-flow__step"><span class="site-flow__title">Authenticate</span><span class="site-flow__body">The A2A route establishes a verified bearer GraphSession.</span></li>
   <li class="site-flow__step"><span class="site-flow__title">Normalize</span><span class="site-flow__body">The typed unary service resolves one canonical capability request.</span></li>
   <li class="site-flow__step"><span class="site-flow__title">Admit</span><span class="site-flow__body">The WorkItem authority applies tenant, ownership, and idempotency fences.</span></li>
   <li class="site-flow__step"><span class="site-flow__title">Dispatch</span><span class="site-flow__body">meristem receives a signed agent request.</span></li>

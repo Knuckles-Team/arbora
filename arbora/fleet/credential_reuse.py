@@ -19,6 +19,7 @@ from arbora.access.credential_use import (
     CredentialUseRequest,
     resolve_credential,
 )
+from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 
 __all__ = ["CredentialReuse", "bind_credential_reuse"]
@@ -81,26 +82,33 @@ def bind_credential_reuse(
     vault: Any = None,
     providers: Any = None,
 ) -> bool:
-    """Bind the fleet's reuse ports from the served invocation; ``False`` without an engine.
+    """Bind the fleet's reuse ports from the served invocation; ``False`` without an engine or a store.
 
     ``invocation.decide_ask`` is the engine ``Decide`` seam of the host, ``vault`` the host
-    secret store and ``providers(provider_id)`` the declared provider block.
+    secret store and ``providers(provider_id)`` the declared provider block. A host with no
+    ``SECRETS_VAULT_URL`` has no store of owners' credentials: the ports stay unbound, and a
+    connector that reuses one refuses with ``PROVIDER_UNAVAILABLE`` (ARBORA-HOST-R047.2).
     """
-    ask = getattr(invocation, "decide_ask", None)
-    if ask is None:
+    ask, store = getattr(invocation, "decide_ask", None), _owners_store(vault)
+    if ask is None or store is None:
         return False
     from arbora.access.host_ports import credential_ports_for_host
     from arbora.fleet.credential_bridge import BrokerPkceBridge
 
-    if vault is None:
-        from arbora.security.secrets import create_secrets_client
-
-        vault = create_secrets_client()
     if providers is None:
         providers = functools.partial(_declared_provider, config=fleet.config)
     bridge = BrokerPkceBridge(fleet.oauth_brokers, providers)
-    fleet.credentials.bind(credential_ports_for_host(ask, vault, broker=bridge))
+    fleet.credentials.bind(credential_ports_for_host(ask, store, broker=bridge))
     return True
+
+
+def _owners_store(given: Any) -> Any:
+    """The ``given`` store of owners' credentials, else the configured one, else ``None``."""
+    if given or not read_env("SECRETS_VAULT_URL"):
+        return given or None
+    from arbora.security.secrets import create_secrets_client
+
+    return create_secrets_client()
 
 
 def _declared_provider(

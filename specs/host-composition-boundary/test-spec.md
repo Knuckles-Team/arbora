@@ -65,7 +65,7 @@ If shared filesystem ownership cannot isolate a projection, descriptor mode refu
 Retain the different-workspace denial case. No diagnostic bytes appear on MCP stdout.
 Restart the host, observe a new instance identity, and check bounded shutdown without stopping reused services.
 
-For both MCP transports, initialize a real client, compare all eight tools and invoke an admitted and denied operation.
+For both MCP transports, initialize a real client, compare the six tools and invoke an admitted and denied operation.
 Keep original R023 fallback, ranking and fleet-call tests in addition to this transport check.
 Unified terminal rendering requires the real terminal-client consumer; controlled adapters prove only the Arbora handoff.
 The proposed served scenarios have not been run and establish no runtime delivery by themselves.
@@ -390,7 +390,19 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R037.3` | ARBORA-HOST-R037.3 (a refused input leaves the record unchanged) | n/a: no new dependency | n/a: each read is one probe | n/a: a refused launch changes nothing | n/a: the next pass retries with bounded backoff | n/a: the probe has the multiplexer's own deadline | ARBORA-HOST-R037.3 (a connector without evidence is refused) | n/a: no migration |
 | `ARBORA-HOST-R007.2.1` | n/a: the check takes no input | ARBORA-HOST-R007.2 (the census) | n/a: a static check | n/a: the check passes whole or fails | n/a: repeatable | n/a: no deadline of its own | n/a: no authority is exercised | n/a: no migration |
 | `ARBORA-HOST-R045` | ARBORA-HOST-R045 (a principal outside the tenant is refused ACCESS_DENIED) | ARBORA-HOST-R045 (the engine's graph types are the reference) | n/a: graph creation is idempotent by name | n/a: creation is one engine call | n/a: a rerun finds the graph present | n/a: creation has the deadline of an engine call | ARBORA-HOST-R045 (the tenant owns the graph) | ARBORA-HOST-R045 (graphs created as `Team` are re-created as `Tenant`) |
+| `ARBORA-HOST-R047` | ARBORA-HOST-R047 (a start without a composed operation API stops) | ARBORA-HOST-R047 (the operation registry supplies the tools) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047 (only the intent tools are listed) | ARBORA-HOST-R047 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.1` | ARBORA-HOST-R047.1 (the start stops and names both settings) | ARBORA-HOST-R047.1 (the engine program or a running engine) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.1 (the engine's own credentials decide) | ARBORA-HOST-R047.1 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.2` | ARBORA-HOST-R047.2 (a connector that reuses a credential is refused) | ARBORA-HOST-R047.2 (no secret store is needed) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.2 (no credential is reused) | ARBORA-HOST-R047.2 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.3` | ARBORA-HOST-R047.3 (another tool name is unavailable) | ARBORA-HOST-R047.3 (the served intent tools) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.3 (the caller's authority goes with the call) | ARBORA-HOST-R047.3 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.4` | ARBORA-HOST-R047.4 (an unknown name fails the build) | ARBORA-HOST-R047.4 (the registry is the reference) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | n/a: a text grants nothing | ARBORA-HOST-R047.4 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.5` | ARBORA-HOST-R047.5 (an unknown profile is refused) | ARBORA-HOST-R047.5 (n/a: the command needs no service) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.5 (a secret value is masked) | ARBORA-HOST-R047.5 (a corrected setting or text and a new start) |
 
 ## Row test entries
 
 - `ARBORA-HOST-R045`: `tests/test_semantic_provisioning_wire.py::test_the_tenant_graph_is_created_with_a_graph_type_the_engine_serves` (L2): the request shape only; the membership check still needs a served engine.
+- `ARBORA-HOST-R047`: rollup; closes with its children.
+- `ARBORA-HOST-R047.1`: `tests/deployment/test_engine_endpoint.py::test_an_engine_that_arbora_starts_is_used_like_a_configured_one` (L2).
+- `ARBORA-HOST-R047.2`: `tests/fleet/test_credential_reuse_composed.py::test_a_host_without_a_secret_store_starts_with_the_ports_unbound` (L2).
+- `ARBORA-HOST-R047.3`: `tests/mcp_server/test_harness_host.py::test_the_record_binds_native_tools_fleet_and_keepalive` (L2).
+- `ARBORA-HOST-R047.4`: `tests/skills/test_skill_tool_names.py::test_each_operation_that_a_skill_names_is_offered` (L2).
+- `ARBORA-HOST-R047.5`: `tests/deployment/test_config_generator.py::test_the_command_line_writes_explains_and_checks_a_configuration` (L2).

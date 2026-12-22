@@ -15,9 +15,10 @@ to the configured default channel:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -71,7 +72,7 @@ class MessagingAlertResult(BaseModel):
     message_id: str = ""
 
 
-def _refused(code: str, reason: str) -> Exception:
+def refused(code: str, reason: str) -> Exception:
     from arbora.api.invoke.pipeline import OperationRefused
 
     return OperationRefused(code, {"reason": reason})
@@ -82,7 +83,7 @@ def _alert_text(params: Mapping[str, Any]) -> str:
     if not any(
         body.get(key) for key in ("text", "msg", "message", "content", "alerts")
     ):
-        raise _refused("INVALID_ARGUMENT", "the alert carries no text")
+        raise refused("INVALID_ARGUMENT", "the alert carries no text")
     return extract_alert_text(body)
 
 
@@ -102,12 +103,12 @@ async def _post_to_mattermost(context: Any, channel: str, text: str) -> str:
     """Post through the fleet's provider of the Mattermost post capability, as the caller."""
     gateway = context.services.get("fleet_gateway")
     if gateway is None:
-        raise _refused("UNAVAILABLE", "fleet gateway is not bound")
+        raise refused("UNAVAILABLE", "fleet gateway is not bound")
     _binding, result = await call_capability(
         context, MATTERMOST_POST_CAPABILITY, {"channel": channel, "text": text}
     )
     if isinstance(result, Mapping) and (result.get("error") or result.get("isError")):
-        raise _refused("UPSTREAM_FAILED", "the mattermost connector refused the post")
+        raise refused("UPSTREAM_FAILED", "the mattermost connector refused the post")
     post_id = result.get("id", "") if isinstance(result, Mapping) else ""
     return str(post_id or "")
 
@@ -121,7 +122,34 @@ async def handle_messaging_alert(
     platform = str(read_env("MESSAGING_DEFAULT_PLATFORM") or "telegram")
     channel = str(read_env("MESSAGING_DEFAULT_CHANNEL") or "")
     if not channel:
-        raise _refused("UNAVAILABLE", "alert destination is not configured")
+        raise refused("UNAVAILABLE", "alert destination is not configured")
+    return await deliver(
+        context,
+        platform,
+        channel,
+        text,
+        source="alert-intake",
+        reason="monitoring alert",
+    )
+
+
+@contextlib.contextmanager
+def caller_session(context: Any) -> Iterator[None]:
+    """Bind the admitted caller's session, which the send gate and the reads use."""
+    from arbora.security.actor_context import use_actor
+    from arbora.security.session import use_session
+
+    session = getattr(context.caller, "session", None)
+    if session is None:
+        raise refused("UNAUTHENTICATED", "a verified session is required")
+    with use_actor(session.actor), use_session(session):
+        yield
+
+
+async def deliver(
+    context: Any, platform: str, channel: str, text: str, *, source: str, reason: str
+) -> dict[str, Any]:
+    """Send one text to one channel as the caller; a refused send raises."""
     if platform == "mattermost":
         message_id = await _post_to_mattermost(context, channel, text)
         return MessagingAlertResult(
@@ -129,21 +157,15 @@ async def handle_messaging_alert(
         ).model_dump()
 
     from arbora.messaging.service import MessagingService
-    from arbora.security.actor_context import use_actor
-    from arbora.security.session import use_session
 
-    session = getattr(context.caller, "session", None)
-    if session is None:
-        raise _refused("UNAUTHENTICATED", "a verified session is required")
-    # The send gate reads the ambient session: bind the admitted caller's.
-    with use_actor(session.actor), use_session(session):
+    with caller_session(context):
         sent = await MessagingService.instance().send(
-            platform, channel, text, source="alert-intake", reason="monitoring alert"
+            platform, channel, text, source=source, reason=reason
         )
     if not sent.success:
         # The adapter and gate report a reason without credentials or content.
-        logger.warning("alert delivery to %s failed: %s", platform, sent.error)
-        raise _refused("UNAVAILABLE", "alert delivery failed")
+        logger.warning("%s: delivery to %s failed: %s", source, platform, sent.error)
+        raise refused("UNAVAILABLE", "the message was not delivered")
     return MessagingAlertResult(
         delivered=True,
         platform=platform,

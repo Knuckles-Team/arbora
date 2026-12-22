@@ -10,6 +10,7 @@ from typing import Any, cast
 from pydantic import BaseModel, ValidationError
 
 from arbora.api.registry import EgSchemaRef, PrincipalRule
+from arbora.api.registry.spec import CALLED
 from arbora.core.claims import freeze_claims
 from arbora.security.operation_result import OpError
 
@@ -96,12 +97,21 @@ def validate_params(
     if not isinstance(model, type) or not issubclass(model, BaseModel):
         return OpError("UNAVAILABLE", {"reason": "schema binding unavailable"})
     try:
-        return cast(type[BaseModel], model).model_validate(params, extra="forbid")
-    except ValidationError as exc:
-        return OpError(
-            "INVALID_ARGUMENT",
-            {"fields": [".".join(map(str, item["loc"])) for item in exc.errors()]},
+        return cast(type[BaseModel], model).model_validate(
+            params, extra="forbid", context=CALLED
         )
+    except ValidationError as exc:
+        return OpError("INVALID_ARGUMENT", _refused_fields(exc))
+
+
+def _refused_fields(exc: ValidationError) -> dict[str, Any]:
+    """The refused fields, and the reason that a params model names itself."""
+    errors = exc.errors(include_input=False, include_url=False)
+    details: dict[str, Any] = {
+        "fields": [".".join(map(str, item["loc"])) for item in errors]
+    }
+    named = [item["type"] for item in errors if item["type"].isupper()]
+    return {**details, "reason": named[0]} if named else details
 
 
 def _validate_provider(

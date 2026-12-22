@@ -22,6 +22,7 @@ from arbora.api.registry import (
     Surface,
     Verb,
 )
+from arbora.api.registry.offer import not_offered
 
 
 class BrowserParams(BaseModel):
@@ -130,6 +131,7 @@ class VisualStateResult(BaseModel):
     value: dict[str, Any]
 
 
+@not_offered("MEDULLA-DECISION-ENGINE-R816")
 async def handle_visual_state(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

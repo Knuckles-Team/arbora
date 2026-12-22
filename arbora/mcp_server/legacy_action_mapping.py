@@ -511,9 +511,9 @@ def _governance_entries() -> tuple[ActionOperationMapping, ...]:
             (
                 _op("grant_approval", "approvals.decide"),
                 _op("verify_action", "access.check"),
-                _op("ownership_report", "access.ownership.plan"),
-                _op("ownership_apply", "access.ownership.apply"),
-                _op("claim_ownership", "access.ownership.apply"),
+                _retired("ownership_report", "ARBORA-IDENTITY-R652"),
+                _retired("ownership_apply", "ARBORA-IDENTITY-R652"),
+                _retired("claim_ownership", "ARBORA-IDENTITY-R652"),
                 _op("policy_status", "policy.read"),
                 _retired("submit_risk_veto", _CHOICE),
             ),

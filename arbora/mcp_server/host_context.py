@@ -25,7 +25,6 @@ from arbora.fleet.state import FleetState
 from arbora.gateway.state import GatewayState
 from arbora.mcp_server.host_caches import HostCaches, ToolTable, build_host_caches
 from arbora.mcp_server.served_engine import EngineHandles
-from arbora.mcp_server.sql_schema_binding import serve_sql_schema
 from arbora.modality import default_normalizer
 from arbora.modality.fleet_port import NativeIntentFleet
 from arbora.observability.metric_evidence import EngineMetricEvidence
@@ -154,9 +153,7 @@ def compose_host_context_over(engine: EngineHandles, caches: HostCaches) -> Host
 
     bind_connector_prefixes(lambda: declared_env_prefixes(fleet.declarations))
     gateway = GatewayState()
-    from functools import partial
 
-    gateway.sql_schema.set(partial(serve_sql_schema, caches.tools))
     return HostContext(
         runs=RunState(
             origins=origins,

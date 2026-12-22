@@ -102,13 +102,6 @@ async def declare_host_data_prep(engine: Any, session: Any) -> list[str]:
     return await declare_data_prep(declare, tenant=str(session.tenant))
 
 
-def _served_engine_endpoint() -> str:
-    """The first ``GRAPH_SERVICE_ENDPOINTS`` entry, the engine this host serves."""
-
-    value = str(read_env("GRAPH_SERVICE_ENDPOINTS", "") or "")
-    return value.split(",")[0].strip()
-
-
 def declare_data_prep_at_boot(engine: Any, session: Any) -> list[str]:
     """Run the one-time data-prep declaration on its own loop; a fault is logged.
 
@@ -189,10 +182,9 @@ def compose_onboarding_ports(
 ) -> OnboardingPorts:
     """Compose the admission and the supervised worker; data prep runs on the loop."""
     unit = None
-    endpoint = engine_endpoint or _served_engine_endpoint()
     try:
         unit = declare_ingest_worker_unit(
-            engine_endpoint=endpoint, enabled=_ingest_worker_enabled()
+            engine_endpoint=engine_endpoint, enabled=_ingest_worker_enabled()
         )
     except ValueError:
         logger.info("ingest worker unit not declared: no served engine endpoint")

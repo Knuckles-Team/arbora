@@ -21,6 +21,7 @@ from arbora.identity.ports import BrowserBoundaryFactory, IdentityLifecycle
 from arbora.mcp_server import runtime
 from arbora.mcp_server.composition import (
     install_gateway_application,
+    served_engine_address,
     start_composed_services,
 )
 from arbora.mcp_server.host_caches import ToolTable, WarmupSlot
@@ -197,19 +198,12 @@ def _served_invocation(
     host: HostContext,
     browser_boundary_factory: BrowserBoundaryFactory | None = None,
 ) -> tuple[HostedInvocation | None, Any]:
-    """Compose the operation-invoke API when an engine endpoint is configured.
+    """Compose the operation-invoke API, the one surface of a served process.
 
     The process authority is minted first because the invoke runtime's service
-    principal and scopes are that authority's. Without ``GRAPH_SERVICE_ENDPOINTS``
-    the process has no engine and mounts no operation-invoke API.
+    principal and scopes are that authority's. The engine is the configured one
+    or the one this host starts itself; the surface is the same (ARBORA-HOST-R047).
     """
-    from arbora.mcp_server.task_plan import configured_task_plan
-
-    task_plan_config = configured_task_plan(host.config)
-    if not host.config.graph_service_endpoints:
-        if task_plan_config is not None:
-            raise ValueError("task planning requires graph service endpoints")
-        return None, None
     from arbora.a2a.source_grant import EngineSourceGrants
     from arbora.api.domain.agent_host.builtin_agent import BuiltinAgentRegistrar
     from arbora.api.domain.agent_host.default_agent import (
@@ -223,9 +217,12 @@ def _served_invocation(
     from arbora.mcp_server.run_reader import NativeRunReader
     from arbora.mcp_server.served_invocation import served_invocation_from_settings
     from arbora.mcp_server.source_reader import NativeSourceReader
+    from arbora.mcp_server.task_plan import configured_task_plan
     from arbora.modality.fleet_port import NativeIntentFleet
     from arbora.workflow_worker import WorkflowRunStarter
 
+    # A wrong task-plan setting is refused before any authority is minted.
+    configured_task_plan(host.config)
     args, _unknown = create_mcp_parser().parse_known_args()
     session = runtime._mint_process_session(
         str(getattr(args, "transport", "stdio")), host.caches.jwks, host.config
@@ -424,6 +421,7 @@ def _start_catalog_warmup(
     gateway: Any,
     feature_schema: Any = None,
     after_pass: Any = None,
+    engine_address: str = "",
 ) -> Any:
     """Compose the catalog authorities, then onboard the fleet, off boot.
 
@@ -473,6 +471,7 @@ def _start_catalog_warmup(
                 declarations=fleet_mux.fleet.declarations,
                 action_policies=action_policies,
                 feature_schema=feature_schema,
+                engine_address=engine_address,
                 # The pass renews the host's process lease itself when it
                 # nears expiry, instead of waiting on the supervisor (R041.20.1).
                 renew_authority=LeaseRenewalAuthority(
@@ -606,14 +605,14 @@ def mcp_server(
 
     chain = getattr(invocation, "approval_chain", None)
     run_composition = {
-        "services": invocation.services if invocation is not None else None,
+        "services": invocation.services,
         "seams": HostSeams(
             changeset=_changeset_seams(invocation),
             question_schema=getattr(invocation, "ranking_feature_schema", None),
             sandbox_verified=boundary_verified,
             approval_chain=chain,
             plan_for=run_plan_binding(invocation.services)
-            if invocation is not None and chain is not None
+            if chain is not None
             else None,
             action_policy=lambda: host_context.policy.action_policies.for_engine(
                 host_context.engine.served()
@@ -632,13 +631,10 @@ def mcp_server(
     _configure_telemetry_engine_otel(telemetry)
     boot_mark("telemetry_configured")
     write_env("IS_KG_SERVER", "true")
-    if invocation is None:
-        args, mcp, middlewares = runtime._build_server(host=host_context)
-    else:
-        args, mcp, middlewares = runtime._build_server(
-            invocation=invocation, host=host_context
-        )
-        boot_mark("server_built")
+    args, mcp, middlewares = runtime._build_server(
+        invocation=invocation, host=host_context
+    )
+    boot_mark("server_built")
     from arbora.security.anonymous import validate_startup
 
     validate_startup(args, host_context.config)
@@ -817,6 +813,7 @@ def mcp_server(
                 host_context.gateway,
                 getattr(invocation, "decision_feature_schema", None),
                 after_pass=_after_pass(mcp, usecase_prompts, door),
+                engine_address=served_engine_address(host_context.config),
             )
 
             graph_compute = host_context.engine.served().graph_compute

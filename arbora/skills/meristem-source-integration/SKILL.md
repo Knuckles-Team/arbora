@@ -8,174 +8,83 @@ description: >
   processes), ServiceNow/GLPI (ITSM), Egeria (governance), GitLab/GitHub, Twenty (CRM),
   Jira/Plane, and databases. The same flow every time — configure credentials, discover
   (for sources with a queryable metamodel), mirror/ingest, sync with bite-sized deltas,
-  and optionally backfeed KG-derived knowledge — via the single `source_sync` entrypoint
-  plus per-source ingest/backfeed tools. Use when the user says "connect a source to the KG",
+  and optionally backfeed KG-derived knowledge — through the `ingest.sources.*` and
+  `fleet.write_back.*` operations. Use when the user says "connect a source to the KG",
   "ingest LeanIX/Camunda/ARIS/ServiceNow", "mirror our EA/process tools", "sync
   a source", or "backfeed to a source". Assumes a running arbora. Do NOT use to deploy
   the platform from scratch (use arbora-deployment) or for bare-host bootstrap
   (use arbora-genesis).
 ---
 
-# Connect an External Source to the Knowledge Graph (standardized)
+# Connect an external source to the graph
 
-**One model for every source.** Each external system becomes native, reasoned-over KG
-data through the same five steps, then (optionally) the KG writes intelligence back. The
-mechanism is uniform — the only per-source differences are credentials, which tool
-ingests, and whether a metamodel/backfeed exists. Deep per-source runbooks live in
-meristem's docs (linked in the matrix); this skill is the standard driver.
+Every source follows the same five steps. Only the credentials, the connector and
+whether it can take data back are different.
 
-> **Why not fold this into `arbora-genesis`?** Genesis provisions or attaches the
-> environment-neutral Day-0 substrate; `arbora-deployment` installs the
-> application layer. Connecting data sources is a **post-platform** step, so both
-> delegate here after Arbora is healthy.
+`arbora-genesis` and `arbora-deployment` install the platform. This skill starts when
+arbora is healthy.
 
-## Workflow
+Every step goes through the six tools `find`, `ask`, `why`, `write`, `act` and
+`manage`; `using-arbora` teaches the call shape. This skill names operations by id.
+Read the parameters of one with `find(op="<operation id>")` before the first call, and
+use the tool its `verb` names.
 
-1. Confirm the source's credentials (Step 1 below) via `secret-vault-manager` or `config.json`.
-2. Query the metamodel for sources that expose one (LeanIX via `ontology_leanix_sync`); crosswalk-mapped sources (Camunda/ARIS/ServiceNow) skip straight to mirroring.
-3. Run `source_sync {"source":"<X>","mode":"full"}` to mirror the source into the KG.
-4. Track drift with `source_sync {"source":"<X>","mode":"delta"}` (and `mode=reconcile` for delta-capable sources), scheduled in `deploy/schedules.yml`.
-5. Use `graph_writeback {"target":"<X>", ...}` to optionally backfeed KG-derived knowledge, dry-run first — this step is fail-closed via the target's `*_ENABLE_WRITE` gate.
+## The steps
 
-Use the skill directly for a single source's configure-through-sync pass.
-Delegate a multi-source rollout (several sources onboarded in one session) so
-each source's steps run independently behind its own credential and
-`*_ENABLE_WRITE` boundary. Use an economy model for the routine discover/
-mirror/sync steps; escalate backfeed decisions (Step 5) when the proposed
-writes are ambiguous or the target system's blast radius is high.
-
-## The standard spine
-
-| Step | What | Tool (uniform) |
+| Step | What happens | Operation |
 |---|---|---|
-| 1. Configure | per-source creds (see matrix) | `config.json` / `secret-vault-manager` |
-| 2. Discover | metamodel → OWL (sources that expose one) | `ontology_leanix_sync` (LeanIX); others use the fixed ArchiMate crosswalk |
-| 3. Mirror | full ingest into the KG | `source_sync {"source":"<X>","mode":"full"}` |
-| 4. Sync | bite-sized delta + deletion reconcile | `source_sync {"source":"<X>","mode":"delta"\|"reconcile"}` + `deploy/schedules.yml` |
-| 5. Backfeed | push KG knowledge back (fail-closed) | `graph_writeback {"target":"<X>", ...}` (unified) — incl. `inventory:true` to create CMDB CIs / ERP items |
+| 1. Configure | The connector gets its address and credentials | the connector's own settings; `fleet.servers.register` for a server that is not listed yet |
+| 2. Discover | What the source holds, and how it maps to the ontology | `ingest.sources.discover`, `ingest.sources.mapping.propose`, `ingest.sources.mapping.approve` |
+| 3. Mirror | A complete first copy | `ingest.sources.sync.preview`, then `ingest.sources.sync` with `mode: full` |
+| 4. Keep in step | Only what changed | `ingest.sources.sync` with `mode: delta` |
+| 5. Write back | New knowledge goes to the source, after approval | `fleet.write_back.preview`, `fleet.write_back.commit` |
 
-`source_sync` is the **single entrypoint for every source**: LeanIX runs an incremental
-watermark delta; Camunda/ARIS/Egeria route through the materialize core; the rest hydrate
-via the capability registry. Sources without a native delta fall back to a full hydrate
-(reported as `delta_capable: false`).
+Use the skill for one source at a time. Give several sources to separate runs, so that
+each keeps its own credentials and its own permission to write.
 
-## Step 1 — Configure credentials (per source)
+### 1. Configure
 
-Store via `secret-vault-manager` (OpenBao/Vault) or `config.json` / connector `.env`.
+Put the credentials into the secret store or the connector's own settings, never into
+a call. The connector's README names its variables. `ingest.sources.list` and
+`fleet.status` show whether arbora sees the source.
 
-**LeanIX** (meristem config): `LEANIX_URL`, `LEANIX_TOKEN`, `LEANIX_VERIFY_SSL`,
-`LEANIX_ENABLE_WRITE` (fail-closed backfeed gate). Verify:
-`python -c "from meristem.ecosystem.ea_clients import get_leanix_client; assert get_leanix_client()"`
+### 2. Discover
 
-**Camunda** (`camunda-mcp` env): `CAMUNDA_PLATFORM` (`7`/`8`), `CAMUNDA7_URL` +
-`CAMUNDA7_TOKEN` or `CAMUNDA7_USERNAME`/`CAMUNDA7_PASSWORD`; or `CAMUNDA8_*` (Zeebe/
-Operate/Tasklist + OAuth2 client-credentials). `CAMUNDA_SSL_VERIFY`.
+`ingest.sources.discover` reads what the source offers. Some sources, for example an
+architecture repository, have a model that can be read. Others, for example a process
+or a service desk, use the fixed mapping their connector ships. Read a proposed mapping
+with `ingest.sources.mapping.get` before you approve it.
 
-**ARIS** (`aris-mcp` env): `ARIS_API_BASE`, OAuth2 (`ARIS_OAUTH_URL`/`ARIS_CLIENT_ID`/
-`ARIS_CLIENT_SECRET`/`ARIS_TENANT`) or `ARIS_TOKEN` or basic; `ARIS_PATHS_JSON` for
-per-tenant path overrides; `ARIS_ENABLE_WRITE` (backfeed gate). Probe `GET {ARIS_API_BASE}/models`.
+### 3. Mirror
 
-**ServiceNow / Egeria / GitLab / Twenty / …**: the source's own connector env (read each
-connector package's `auth.get_client()`); registered in the hydration `CAPABILITY_REGISTRY`.
+Preview first. Start the full sync and follow it with `ingest.sources.runs.get`. Then
+count the new nodes by type with `query.uql`: a run without an error that wrote nothing
+is not a success.
 
-## Step 2 — Discover the metamodel (sources that expose one)
+### 4. Keep in step
 
-LeanIX has a queryable metamodel → mirror it natively as OWL:
+Run a delta twice; the second one must find almost nothing. `ingest.drift.list` shows
+where the graph and the source differ. Set up a repetition with `schedules.create`.
 
-```
-arbora call ontology_leanix_sync {"dry_run": true}    # preview generated OWL
-arbora call ontology_leanix_sync {"dry_run": false}   # apply (regenerates ontology_leanix.ttl)
-```
+### 5. Write back
 
-Camunda/ARIS/ServiceNow map to the fixed **canonical ArchiMate crosswalk**
-(`:BusinessProcess`/`:BusinessTask`/`:flowsTo`, etc.) — no discovery step; skip to Step 3.
+This step is optional. The preview lists each change; nothing is written. A person reads
+it and approves it, then the commit writes exactly this list. The connector must also
+allow writing, which its own setting decides. Creating or retiring records in the source
+is the riskiest action: try it with one record first.
 
-## Step 3 — Mirror / ingest
+## When something fails
 
-```
-arbora call source_sync {"source": "leanix",  "mode": "full"}
-arbora call source_sync {"source": "camunda", "mode": "full"}   # routes via materialize
-arbora call source_sync {"source": "servicenow", "mode": "full"}
-```
-
-Verify: `MATCH (n) WHERE n.domain = '<source>' RETURN n.type, count(*)`. Every node carries
-`externalToolId` + `domain=<source>` — the federation key cross-source reasoning and
-backfeed resolve against.
-
-## Step 4 — Keep in sync (delta + reconcile)
-
-```
-arbora call source_sync {"source": "<X>", "mode": "delta"}      # only what changed (leanix: watermark)
-arbora call source_sync {"source": "leanix", "mode": "reconcile"} # tombstone deletions (delta-capable sources)
-```
-
-Schedule in `meristem/deploy/schedules.yml` — `kind: skill`, `ref: <source>`,
-`action: delta|full|reconcile` dispatches generically to `source_sync` (LeanIX ships with
-`leanix-delta-sync` every 30 min + nightly `leanix-reconcile`). Webhook: call
-`source_sync` with `ids_json` for near-real-time narrowing.
-
-## Step 5 — Backfeed (optional, fail-closed, dry-run-first)
-
-All backfeed flows through one tool — `graph_writeback {"target":"<X>", ...}` —
-fail-closed (the target's `*_ENABLE_WRITE` gate) and dry-run by default:
-```
-# inferred relations / enrichment / new records (preview, then dry_run=false)
-arbora call graph_writeback {"target":"leanix","inferences_json":"[...]","dry_run":true}
-arbora call graph_writeback {"target":"servicenow","enrichments_json":"[...]","dry_run":true}
-
-# create the reconciled inventory as CMDB CIs / ERP items
-arbora call graph_writeback {"target":"servicenow","inventory":true,"dry_run":true}
-
-# Camunda/ARIS process intelligence (target=process)
-arbora call graph_writeback {"target":"process","dry_run":false}   # needs KG_PROCESS_WRITEBACK
-```
-
-All backfeed is gated and reversible (inferred links carry a provenance tag). Creating
-records upstream and **retire/reconcile** are the highest-risk actions — review the
-dry-run first; the inventory-push schedule ships disabled.
-
-## Per-source matrix (depth)
-
-| Source | Discover | Mirror/Sync | Backfeed (`graph_writeback`) | Deep doc |
-|---|---|---|---|---|
-| **LeanIX** | `ontology_leanix_sync` | `source_sync source=leanix` (watermark delta + reconcile) | `target=leanix` (`LEANIX_ENABLE_WRITE`) | `docs/guides/leanix-integration.md` |
-| **ServiceNow** | crosswalk + TRM (cmdb_model/alm_asset) + risk | `source_sync source=servicenow` (materialize) | `target=servicenow` create CIs/enrich/relate/retire + `inventory:true` (`SERVICENOW_ENABLE_WRITE`) | `docs/guides/cmdb-bidirectional-integration.md` |
-| **ERPNext** | crosswalk + Asset/Item/Warehouse + stock | `source_sync source=erpnext` (materialize) | `target=erpnext` create Items/Assets/enrich/retire + `inventory:true` (`ERPNEXT_ENABLE_WRITE`) | `docs/guides/cmdb-bidirectional-integration.md` |
-| **Camunda** | crosswalk | `source_sync source=camunda` (materialize) | `target=process` (`KG_PROCESS_WRITEBACK`) | `docs/architecture/camunda_aris_kg_integration.md` |
-| **ARIS** | crosswalk | `source_sync source=aris` (materialize) | `target=process` (`ARIS_ENABLE_WRITE`) | `docs/architecture/camunda_aris_kg_integration.md` |
-| **Egeria** | crosswalk | `source_sync source=egeria` (materialize) | governed-routing federation | `docs/architecture/...` |
-| **Twenty / GitLab / Jira / DBs …** | crosswalk | `source_sync source=<X>` (hydration registry) | — | hydration `CAPABILITY_REGISTRY` |
-
-**Technology Reference Model + risk.** ServiceNow (cmdb_model/alm_asset), LeanIX
-(ITComponent), and ERPNext (Asset) all map into one vendor-neutral TRM ontology
-(`TechnologyProduct`/`AssetInstance`/`TechnologyRisk`), so the portfolio + lifecycle/EOL
-risk reason together and the inventory push dedupes across them via `ALIGNED_WITH`.
-
-## Verify end-to-end
-
-- Step 3: `source_sync … mode=full` → `nodes_hydrated`/`nodes` > 0; Cypher count by type.
-- Step 4: run `mode=delta` twice → second run only processes changes.
-- Backfeed: `*_writeback … dry_run=true` lists proposals, nothing written.
-- `python scripts/check_surface_parity.py` (meristem) → 0 unexposed.
-
-## Troubleshooting (quick)
-
-| Symptom | Fix |
+| What you see | What to check |
 |---|---|
-| `source_sync` → `skipped: no … client configured` | Set the source's creds (Step 1); for LeanIX verify `get_leanix_client()`. |
-| `source_sync source=camunda` → `skipped: no source client` | `camunda-mcp` absent or creds unset — the gateway env must carry the connector vars. |
-| `reconcile not supported for '<X>'` | Only delta-capable sources reconcile (LeanIX today); others full-hydrate. |
-| `ontology_leanix_sync` → `empty metamodel` | Host unreachable / bad token / SSL — check URL, re-mint token, `LEANIX_VERIFY_SSL=false` for self-signed. |
-| Delta re-pulls everything | Missing/non-monotonic `updatedAt`; ensure the `SourceSyncState` node persists. |
-| `*_writeback` → `refused` | Intended fail-closed — set the source's write gate after reviewing the dry-run. |
+| The source is not in the list | The connector is not registered, or its credentials are missing |
+| A sync answers without data | Address, token and the rights of the account in the source |
+| Every delta reads everything again | The source gives no usable time of change |
+| A write back is refused | The connector's setting for writing, or the missing approval |
 
-For per-source depth and architecture, follow the matrix's deep-doc links.
+## Guardrails
 
-## Notes & guardrails
-
-- Connection creds for connector-backed sources (Camunda/ARIS/ServiceNow/…) are
-  **connector** config in their own packages; only the meristem-side gates
-  (`LEANIX_ENABLE_WRITE`, `KG_PROCESS_WRITEBACK`, `ARIS_ENABLE_WRITE`) are meristem flags.
-- Ingest/delta never write upstream; backfeed is always gated + dry-run-first.
-- New source? Register it in the hydration `CAPABILITY_REGISTRY` (or add a delta handler
-  in `core/source_sync.py` `_DELTA_HANDLERS`) — then it works through this same skill.
+- A sync never writes to the source. Only step 5 does.
+- Never put a credential into a parameter, a log or an answer.
+- Do not call the source's own interface around arbora: the graph would not know it.
+- A new kind of source is a new connector, not code in arbora.
