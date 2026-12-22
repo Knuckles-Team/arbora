@@ -53,6 +53,10 @@ identity:
   # Exact string I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN, or empty.
   noneExposeAck: ""
   noneHostname: ""
+  # `none` only: the accepted Host names with port, comma separated
+  # (ARBORA_AUTH_NONE_HOSTS). The mode also needs DEPLOYMENT_PROFILE tiny, a
+  # non-production APP_PROFILE and no engine secret.
+  noneHosts: ""
 
 # The client that arbora signs people in with. It holds exactly the scope
 # identity:authenticate and is not the client of arbora's own identity. Arbora fetches

@@ -29,8 +29,8 @@ hosts and does not want Kubernetes. The arbora source tree ships the stack at
 3. Create the secret once:
    `openssl rand -hex 32 | docker secret create arbora_service_auth_secret -`.
 4. Set `ARBORA_IMAGE` (immutable digest) and the identity mode (as in Compose:
-   `local` by default; `none` needs the exact `ARBORA_AUTH_NONE_EXPOSE`
-   acknowledgement because a task never binds loopback).
+   `local` by default). This stack cannot run without sign-in: it sets an
+   engine secret and a production profile, and `none` refuses both.
 5. Validate: `docker stack config -c deploy/swarm/stack.yml` (or
    `docker compose -f deploy/swarm/stack.yml config` where `stack config` is
    unavailable), then inspect the rendered model for unresolved values.

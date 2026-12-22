@@ -105,6 +105,9 @@
         "noneExposeAck": {
           "type": "string"
         },
+        "noneHosts": {
+          "type": "string"
+        },
         "noneHostname": {
           "type": "string"
         }

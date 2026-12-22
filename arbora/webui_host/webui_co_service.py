@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from arbora.browser_control.browser_state import BrowserState
     from arbora.observability.state import Telemetry
 from arbora.core.environment import default_env, read_env
+from arbora.security.local_access import DEFAULT_WEB_UI_PORT, WEB_UI_PORT_ENV
 
 __all__ = ["compose_web_application", "run_web_ui"]
 
@@ -61,8 +62,6 @@ _STOP_POLL_SECONDS = 0.5
 #: ``config.port``: that is arbora's OWN listener (the MCP transport), so
 #: reusing it makes the two co-services fight for one socket and whichever
 #: loses crash-loops. A dedicated variable keeps them independent.
-WEB_UI_PORT_ENV = "ARBORA_WEBUI_PORT"
-DEFAULT_WEB_UI_PORT = 8080
 DEFAULT_WEB_UI_HOST = "127.0.0.1"
 
 #: overstory refuses a non-loopback listener until the raw-query logging

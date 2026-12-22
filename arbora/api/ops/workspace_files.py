@@ -72,9 +72,17 @@ def resolve_under_root(root: Path, path: str) -> Path:
     if "\x00" in path or Path(path).is_absolute():
         raise OperationRefused("PATH_ESCAPE")
     target = (root / path).resolve()
-    if target != root and root not in target.parents:
+    if not _reachable(root, target):
         raise OperationRefused("PATH_ESCAPE")
     return target
+
+
+def _reachable(root: Path, target: Path) -> bool:
+    """Under the root, and never the local secret or its page codes."""
+    from arbora.security.local_access import access_dir
+
+    within = target == root or root in target.parents
+    return within and not target.is_relative_to(access_dir().resolve())
 
 
 def _writable(root: Path, path: str) -> Path:

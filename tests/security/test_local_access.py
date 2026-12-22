@@ -11,7 +11,7 @@ from argparse import Namespace
 import pytest
 
 from arbora.mcp_server.backing import server_parser
-from arbora.security import anonymous, local_exchange
+from arbora.security import anonymous, local_exchange, local_open
 from arbora.security.local_access import (
     CODE_TTL_S,
     LocalAccess,
@@ -339,3 +339,19 @@ def test_the_network_listener_takes_the_operators_host_list(wide):
     anonymous._validate_transport(args)
 
     assert args.allowed_hosts == "localhost:8000"
+
+
+@pytest.mark.parametrize(("serving", "port"), [((8000, 8080), 8080), ((8000,), 8000)])
+def test_open_takes_the_page_port_while_a_page_serves(
+    monkeypatch, capsys, tmp_path, serving, port
+):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.delenv("ARBORA_WEBUI_PORT", raising=False)
+    holder = LocalAccess(serving[0])
+    for other in serving[1:]:
+        holder.also_serve(other)
+
+    assert local_open.main([]) == 0
+    holder.remove()
+
+    assert capsys.readouterr().out.startswith(f"http://127.0.0.1:{port}/#code=")

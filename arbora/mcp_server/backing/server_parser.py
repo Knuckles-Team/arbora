@@ -49,13 +49,7 @@ def _requires_network_exposure_validation(args: argparse.Namespace) -> bool:
     transport = str(getattr(args, "transport", "stdio") or "stdio").lower()
     if transport not in _NETWORK_TRANSPORTS:
         return False
-    return _leaves_loopback_unguarded(args)
-
-
-def _leaves_loopback_unguarded(args: argparse.Namespace) -> bool:
-    """A bind beyond loopback that no local secret guards."""
-    wide = not _is_loopback_bind(getattr(args, "host", ""))
-    return wide and not _admitted_without_sign_in(args)
+    return not _is_loopback_bind(getattr(args, "host", ""))
 
 
 def _validate_network_auth_present(args: argparse.Namespace) -> None:
@@ -120,8 +114,15 @@ def _validate_network_exposure(args: argparse.Namespace) -> None:
     """Fail closed unless a remote MCP listener has auth and a TLS boundary."""
     if not _requires_network_exposure_validation(args):
         return
+    # A certificate without its key is refused for every listener.
+    _validate_remote_listener(args, _validate_network_tls_material(args))
+
+
+def _validate_remote_listener(args: argparse.Namespace, direct_tls: bool) -> None:
+    """Sign-in, TLS and Host names, unless the local secret guards the listener."""
+    if _admitted_without_sign_in(args):
+        return
     _validate_network_auth_present(args)
-    direct_tls = _validate_network_tls_material(args)
     _validate_network_tls_boundary(args, direct_tls)
     _validate_network_allowed_hosts(args)
 

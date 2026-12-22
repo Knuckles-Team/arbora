@@ -43,6 +43,11 @@ class LocalSecretRequired(PermissionError):
     code = "LOCAL_SECRET_REQUIRED"
 
 
+#: The web page's port setting and its default; the page listener takes the codes.
+WEB_UI_PORT_ENV = "ARBORA_WEBUI_PORT"
+DEFAULT_WEB_UI_PORT = 8080
+
+
 def access_dir() -> Path:
     return Path(platformdirs.user_data_dir("arbora")) / "access"
 

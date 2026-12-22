@@ -59,6 +59,7 @@ def test_chart_guards_none_mode_and_engine_tls() -> None:
     helpers = (CHART / "templates" / "_helpers.tpl").read_text(encoding="utf-8")
 
     assert "I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN" in helpers
+    assert "identity.mode=none needs identity.noneHosts" in helpers
     assert "engine.tls.secretName is required" in helpers
     assert "restartPolicy: Always" in (CHART / "templates" / "arbora.yaml").read_text()
 

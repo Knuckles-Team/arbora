@@ -250,8 +250,10 @@ file only your account can read. arbora's own clients send it, and
 `arbora open --port <port>` opens the page with a one-time code. A request
 without the secret or a page session is refused with `LOCAL_SECRET_REQUIRED`;
 only the health checks, the code exchange and, on the page listener, the page and
-the API description answer without it. A program or agent tool that runs under your account
-can read the file and act as you.
+the API description answer without it. A program, agent tool or locally started
+connector that runs under your account can read the file and act as you. Do not
+reuse this mode's engine folder for a later sign-in that names its tenant
+`local`: approvals made without sign-in are kept under that tenant.
 
 arbora listens on loopback only, unless a local (`tiny`, non-production) profile
 names the accepted `Host` values in `ARBORA_AUTH_NONE_HOSTS`. A startup warning
