@@ -12,6 +12,7 @@ from arbora.api import model_route
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agent_library, agents
 from arbora.api.ops import operator_surface as surface
+from tests._checked_agent import run_checks
 from tests.api._engine_double import EngineDouble, context
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R917.4")
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R917.4")
 
 class _A2A:
     def __init__(self) -> None:
+        self.authority = run_checks()
         self.messages: list[dict[str, Any]] = []
 
     async def send_message(self, *, message: dict[str, Any], **_: Any) -> Any:
@@ -67,12 +69,10 @@ async def test_one_template_two_tenants_isolated_profiles(
         profile, version = profiles[engine.tenant]
         return {"value": json.dumps(profile).encode(), "version": version}
 
-    def _library(p: dict[str, Any]) -> dict[str, Any]:
+    def _library(p: dict[str, Any]) -> dict[str, Any] | None:
         if (engine.tenant, p["op"]["agent_id"]) not in instances:
-            return {"entry": None}
-        return {
-            "entry": {"agent_id": p["op"]["agent_id"], "tools": [{"component_id": "t"}]}
-        }
+            return None
+        return {"agent_id": p["op"]["agent_id"], "tools": [{"component_id": "t"}]}
 
     engine.serve("KvGet", _kv_get)
     engine.serve("AgentLibrary", _library)
@@ -143,13 +143,11 @@ async def test_engine_operations_are_allowlisted_and_counted_in_trace(
     engine.serve(
         "AgentLibrary",
         lambda p: {
-            "entry": {
-                "agent_id": p["op"]["agent_id"],
-                "tools": [
-                    {"component_id": "eg.graph.GetNodesByLabel"},
-                    {"component_id": "mail.send"},
-                ],
-            }
+            "agent_id": p["op"]["agent_id"],
+            "tools": [
+                {"component_id": "eg.graph.GetNodesByLabel"},
+                {"component_id": "mail.send"},
+            ],
         },
     )
     engine.install(surface)

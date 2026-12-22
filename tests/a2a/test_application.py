@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from arbora.a2a.agent_start import AgentStarts
 from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.domain.a2a.models import (
@@ -40,6 +41,7 @@ class Router:
 
 class Authority:
     def __init__(self) -> None:
+        self.agents = AgentStarts()
         self.task = A2ATask(
             id="a2a-" + "1" * 64,
             context_id="a2a-context-" + "2" * 64,

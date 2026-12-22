@@ -71,7 +71,6 @@ async def _until(
     raise AssertionError(f"schedule {name} reported no {wanted} after {after}")
 
 
-@pytest.mark.usefixtures("default_agent_registered")
 @pytest.mark.spec("ARBORA-OPS-R022.2.10")
 async def test_scheduled_agent_run_fires_pauses_and_reports_over_mcp(
     stack: dict[str, Any],  # noqa: F811

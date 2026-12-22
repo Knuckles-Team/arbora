@@ -85,8 +85,9 @@ class NativeRunContext:
     held_output: Any = field(default=None, repr=False)
     #: The tool subset the routing decision selected, carried to the harness (R002.2.1).
     tool_subset: tuple[str, ...] = field(default=(), repr=False)
-    #: The admitting connector's served prompt, the run's system prompt (ARBORA-FLEET-R040.4).
-    system_prompt: str | None = field(default=None, repr=False)
+    #: The checked agent of the run: its name, instructions and tools (ARBORA-OPS-R872).
+    #: ``None`` for a scope that starts no agent.
+    definition: Any = field(default=None, repr=False)
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
 
 
@@ -283,7 +284,7 @@ def native_run_scope(
     hosted_invocation: Any = None,
     held_output: Any = None,
     tool_subset: tuple[str, ...] = (),
-    system_prompt: str | None = None,
+    definition: Any = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
     if not _valid_owner_graph(owner_graph) or not _valid_native_claim(claim, session):
@@ -302,7 +303,7 @@ def native_run_scope(
             hosted_invocation,
             held_output,
             tool_subset,
-            system_prompt,
+            definition,
         )
     )
     token = NATIVE_RUN.set(scope)
@@ -313,6 +314,19 @@ def native_run_scope(
         # Context copies in child tasks share revocation, not an everlasting fence.
         scope.active = False
         NATIVE_RUN.reset(token)
+
+
+def _require_checked(request: Any, ownership: NativeRunContext | None) -> None:
+    """Refuse a run whose agent was not checked, or that asks for more than was checked."""
+    definition = None if ownership is None else ownership.definition
+    if (
+        definition is None
+        or not str(definition.instructions).strip()
+        or definition.name != request.agent_name
+        or tuple(request.allowed_tools or ()) != tuple(definition.tools)
+        or request.allowed_tools is None
+    ):
+        raise RuntimeError("AGENT_NOT_CHECKED: the agent of this run was not checked")
 
 
 def current_native_run(request: Any) -> NativeRunContext | None:
@@ -681,6 +695,7 @@ class AgentRunPort:
         ownership = current_native_run(request)
         if ownership is not None and ownership.session != session:
             raise RuntimeError("native run session does not match the host scope")
+        _require_checked(request, ownership)
         observer = _bind_native_stream(request, session, ownership)
         kwargs: dict[str, Any] = {"session": session}
         if observer is not None:

@@ -96,7 +96,7 @@ async def test_report_scoped_to_agent_returns_score_and_sample_count(
         context: Any, method: str, params: dict[str, Any], **_: Any
     ) -> Any:
         op = params["op"]
-        return {"entry": known} if op["agent_id"] == "agent:one" else {}
+        return known if op["agent_id"] == "agent:one" else None
 
     monkeypatch.setattr(agent_library, "engine_send", library)
     sent = _record(

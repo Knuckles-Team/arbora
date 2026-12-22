@@ -225,12 +225,12 @@ def granted_scopes(session: Any) -> frozenset[str]:
     return frozenset(covered)
 
 
-def offered_tool_scopes(session: Any, agent_name: str) -> tuple[str, ...]:
+def offered_tool_scopes(session: Any, tools: Sequence[str]) -> tuple[str, ...]:
     """The scopes of the agent's tools that the token carries; the run works without them."""
-    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES, preloaded_agent_tools
+    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES
 
     wanted: set[str] = set()
-    for tool in preloaded_agent_tools(agent_name) or ():
+    for tool in tools:
         wanted |= TOOL_REQUIRED_SCOPES.get(tool, frozenset())
     return tuple(sorted(wanted & set(session.scopes)))
 

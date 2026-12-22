@@ -7,6 +7,7 @@ provider is registered in harness module state: a run carries its own record.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 from arbora.mcp_server import harness_host
@@ -19,11 +20,17 @@ def shaped_run_plan(plan: Any, owner: Any) -> Any:
     """The decided plan with an A2A run's held-output block and enforced tool subset."""
     from arbora.a2a.held_output import plan_for_owner
     from arbora.a2a.tool_subset import plan_with_subset
-    from arbora.fleet.connector_prompt import plan_with_system_prompt
 
     plan = plan_for_owner(plan, owner)  # ARBORA-A2A-R022: the held-output block
     plan = plan_with_subset(plan, owner)  # ARBORA-A2A-R002.2.1: the enforced subset
-    return plan_with_system_prompt(plan, owner)  # ARBORA-FLEET-R040.4
+    return _with_checked_instructions(plan, getattr(owner, "definition", None))
+
+
+def _with_checked_instructions(plan: Any, definition: Any) -> Any:
+    """ARBORA-OPS-R872: the instructions of the agent that was checked, and no other."""
+    if definition is None:
+        return plan
+    return dataclasses.replace(plan, instructions=definition.instructions)
 
 
 def _bound(services: Any, name: str) -> Any:

@@ -318,8 +318,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     )
 
     assert (registration.skills, registration.prompts, registration.resources) == (
-        16,
-        50,
+        17,
+        51,
         2,
     )
     assert sorted(str(r.uri) for r in mcp.resources) == [

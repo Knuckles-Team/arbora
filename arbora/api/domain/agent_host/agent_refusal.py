@@ -1,0 +1,48 @@
+"""Why an agent may not start, as one closed list for every door (ARBORA-OPS-R872)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any
+
+from arbora.api.invoke.pipeline import OperationRefused
+
+__all__ = ["AgentStartRefused", "refuse_named_workflow"]
+
+_TEXT: Mapping[str, str] = MappingProxyType(
+    {
+        "agent_check_unavailable": "The agent could not be checked, so it was not started. Try again later.",
+        "agent_not_found": "There is no agent with this name.",
+        "agent_not_set_up": "This built-in agent is not set up in this workspace, so it can not run.",
+        "agent_removed": "This agent was removed, so it can not run.",
+        "agent_changed": "This name belongs to a built-in agent, which runs only as arbora ships it. Save your version under a new name.",
+        "agent_name_not_exact": "This is not the exact name of a built-in agent. Use the name as it is listed.",
+        "agent_routed_elsewhere": "The request was routed to another agent than the one it names, so it was not started.",
+        "agent_without_skill": "This agent names no skill, so it can not run.",
+        "agent_skill_not_allowed": "This agent uses a skill that is neither shipped with arbora nor approved, so it can not run.",
+        "agent_tool_not_offered": "This agent names a tool that a run can not offer.",
+        "agent_without_instructions": "The instructions of this agent are missing or do not match their record, so it can not run.",
+        "agent_not_published_here": "A part of this built-in agent was not published by this arbora, so it can not run. An operator must remove that part; arbora then publishes it again at its next start.",
+        "agent_moved": "The agent was changed after this run was accepted. Start a new run.",
+        "person_without_access": "You have no access to start agents in this workspace. Ask an administrator to give you access.",
+        "person_runs_not_available": "Agents can not run under your account with this version of the engine. Nothing was started. Ask an operator to update the engine.",
+        "workflow_not_here": "This request can not name a workflow. Start the workflow with agents.run and its workflow_id.",
+        "agent_definition_missing": "This run does not say which version of the agent it was accepted with. Start a new run.",
+    }
+)
+
+
+class AgentStartRefused(OperationRefused):
+    """An agent that may not start; ``reason`` is a closed code with a plain text."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        self.text = _TEXT[reason]
+        super().__init__("POLICY_DENIED", {"reason": reason, "message": self.text})
+
+
+def refuse_named_workflow(metadata: Mapping[str, Any], *keys: str) -> None:
+    """Refuse a workflow that this door would neither resolve nor run."""
+    if any(key in metadata for key in keys):
+        raise AgentStartRefused("workflow_not_here")

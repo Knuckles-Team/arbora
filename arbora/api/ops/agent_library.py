@@ -133,10 +133,14 @@ def _tenant(context: Any) -> str:
     return str(context.caller.tenant)
 
 
+async def _ask_library(context: Any, op: dict[str, Any], *, write: bool = False) -> Any:
+    return await engine_send(context, "AgentLibrary", {"op": op}, idempotent=write)
+
+
 async def _library(
     context: Any, op: dict[str, Any], *, write: bool = False
 ) -> dict[str, Any]:
-    answer = await engine_send(context, "AgentLibrary", {"op": op}, idempotent=write)
+    answer = await _ask_library(context, op, write=write)
     if not isinstance(answer, Mapping):
         raise unavailable("the engine answered the library with an unknown shape")
     return dict(answer)
@@ -190,15 +194,25 @@ async def handle_agents_library_get(
 async def _current(
     context: Any, agent_id: str, *, missing: str = "NOT_FOUND"
 ) -> dict[str, Any]:
-    """One agent's head entry; an absent or foreign agent is one ``NOT_FOUND``."""
-    answer = await _library(
+    """One agent's head entry; an absent or foreign agent is one ``NOT_FOUND``.
+
+    The engine answers ``current`` with the entry itself, or with null for an agent it
+    does not hold. Only that null means absent: any other shape is ``UNAVAILABLE``, so an
+    unreadable entry is never taken for a missing one.
+    """
+    answer = await _ask_library(
         context,
         {"operation": "current", "agent_id": agent_id, "tenant_id": _tenant(context)},
     )
-    entry = answer.get("entry", answer)
-    if not isinstance(entry, Mapping) or not entry.get("agent_id"):
+    if answer is None:
         raise OperationRefused(missing)
-    return dict(entry)
+    return _entry_of(answer, agent_id)
+
+
+def _entry_of(answer: Any, agent_id: str) -> dict[str, Any]:
+    if not isinstance(answer, Mapping) or answer.get("agent_id") != agent_id:
+        raise unavailable("the engine answered the library with an unknown shape")
+    return dict(answer)
 
 
 async def current_entry(context: Any, agent_id: str) -> dict[str, Any]:

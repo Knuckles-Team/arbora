@@ -12,7 +12,9 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.api.domain.a2a.models import A2AMessage, A2ATextPart
 
 CONTEXT = "a2a-context-" + "a" * 64
-SESSION = SimpleNamespace(tenant="tenant", graph="graph")
+SESSION = SimpleNamespace(
+    tenant="tenant", graph="graph", actor=SimpleNamespace(actor_id="owner")
+)
 
 
 def message(context: str = CONTEXT) -> A2AMessage:

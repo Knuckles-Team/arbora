@@ -108,7 +108,6 @@ def build_a2a_service(
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
     decision_principal: Callable[[], str] | None = None,
     provisioning: Any = None,
-    connector_prompt: Any = None,
     capacity: Any = None,
     ports: Any = None,
     executor: Any = None,
@@ -160,7 +159,6 @@ def build_a2a_service(
     push = PushDeliveryWorker(authority)
     authority.push = push
     authority.provisioning = provisioning
-    authority.connector_prompt = connector_prompt
     return A2AService(
         authority=authority,
         modality=modality,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from collections.abc import Callable as _Callable
 from contextlib import ExitStack
@@ -24,21 +25,23 @@ _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 _MAX_OUTPUT_CHARS = 65_536
 
 
-def _delegated_tools(preloaded: Any, held: tuple[str, ...] | None) -> Any:
-    """The run's tools bounded by its delegation: ``None`` scopes leave them as is.
+def _delegated_tools(
+    checked: tuple[str, ...], held: tuple[str, ...] | None
+) -> tuple[str, ...]:
+    """The checked agent's tools bounded by the run's delegation, when it has one.
 
     A delegation carries the scopes its delegator held. A tool is offered only when
     every scope it requires is among them; a tool with no declared requirement is not
     offered, so the bound never widens.
     """
     if held is None:
-        return preloaded
+        return checked
     from arbora.core.agent_names import TOOL_REQUIRED_SCOPES
 
     granted = frozenset(held)
     return tuple(
         tool
-        for tool in preloaded or ()
+        for tool in checked
         if tool in TOOL_REQUIRED_SCOPES and TOOL_REQUIRED_SCOPES[tool] <= granted
     )
 
@@ -58,6 +61,19 @@ def _acting_scope(session: Any, acting_session: Any) -> tuple[Any, Any]:
     return acting_session, use_session(acting_session)
 
 
+def _refusal_reason(failed: Exception) -> str | None:
+    """The closed reason of a run that arbora refused; no text of any other failure."""
+    from .agent_start import AgentStartRefused
+
+    return failed.reason if isinstance(failed, AgentStartRefused) else None
+
+
+def _failure_note(reason: str | None) -> dict[str, str] | None:
+    from .event_log import FAILURE_KEY
+
+    return None if reason is None else {FAILURE_KEY: reason}
+
+
 class _Attempt(NamedTuple):
     """What one agent attempt produced: its outcome, refs, usage and reply."""
 
@@ -66,6 +82,8 @@ class _Attempt(NamedTuple):
     error_ref: str | None
     usage: Any
     reply: str | None
+    #: The closed reason of a run that arbora refused; the task shows it as its error.
+    failure: str | None = None
 
 
 class RunLifecycle:
@@ -89,7 +107,7 @@ class RunLifecycle:
         outputs: Any,
         push: _Callable[[], Any],
         task_plan_config: _Callable[[], Any],
-        connector_prompt: _Callable[[], Any] = lambda: None,
+        agents: Any,
     ) -> None:
         self._engine = engine
         self._get_executor = executor
@@ -103,7 +121,8 @@ class RunLifecycle:
         self.outputs = outputs
         self._get_push = push
         self._get_task_plan_config = task_plan_config
-        self._get_connector_prompt = connector_prompt
+        #: The one check of an agent before its model is called.
+        self._agents = agents
 
     def _agent_executor(self) -> Any:
         if self._get_executor() is None:
@@ -115,35 +134,27 @@ class RunLifecycle:
         provider = self._held_output_refs
         return None if provider is None else provider(task_id, session)
 
-    async def _selected_tools(self, work_engine: Any, item_id: str) -> tuple[str, ...]:
-        """The tool subset the routing decision selected, read from the durable item."""
+    async def _admitted(
+        self, work_engine: Any, item_id: str, agent_name: str, session: Any
+    ) -> tuple[tuple[str, ...], Any]:
+        """The routed tool subset and the checked agent, both from the durable item.
+
+        Every attempt checks again: the agent must still be published and still be the
+        definition its run was admitted with (ARBORA-OPS-R872).
+        """
         from arbora import work_items
 
+        from .agent_start import DEFINITION_KEY, AgentStartRefused
         from .tool_subset import selected_tools_of
 
         item = await asyncio.to_thread(work_items.get_work_item, work_engine, item_id)
-        return selected_tools_of(item or {})
-
-    async def _connector_prompt(self, agent_name: str, session: Any) -> str | None:
-        """The admitting connector's served prompt for the run's system prompt (R040.4).
-
-        The connector is the fleet server named like the routed agent. The read goes
-        through the served relay as the run's owner; any refusal or absence keeps the
-        host default instructions.
-        """
-        host, read = self._get_hosted_invocation(), self._get_connector_prompt()
-        if host is None or read is None or not agent_name:
-            return None
-        from arbora.api.mcp.caller import caller_from_session
-
-        try:
-            caller = caller_from_session(session, credential_kind="session")
-            return await read(host.services, caller, agent_name)
-        except Exception:  # a prompt read never refuses the run
-            logging.getLogger(__name__).warning(
-                "connector prompt unavailable for %s", agent_name, exc_info=True
-            )
-            return None
+        admitted = ((item or {}).get("metadata") or {}).get(DEFINITION_KEY)
+        if not isinstance(admitted, str) or not admitted:
+            raise AgentStartRefused("agent_definition_missing")
+        checked = await self._agents.check(
+            agent_name, str(session.tenant), admitted=admitted
+        )
+        return selected_tools_of(item or {}), checked
 
     async def _execute_claimed_run(
         self,
@@ -168,7 +179,6 @@ class RunLifecycle:
         delegation, so every engine call of the run is made as the run's owner.
         """
         from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
-        from arbora.core.agent_names import preloaded_agent_tools
 
         if (
             self._get_task_plan_config() is not None
@@ -176,8 +186,10 @@ class RunLifecycle:
         ):
             raise RuntimeError("UPGRADE_REQUIRED: hosted task-plan invocation")
         run_session, acting_scope = _acting_scope(session, acting_session)
-        subset = await self._selected_tools(work_engine, item_id)
-        system_prompt = await self._connector_prompt(agent_name, run_session)
+        subset, checked = await self._admitted(
+            work_engine, item_id, agent_name, run_session
+        )
+        tools = _delegated_tools(checked.tools, delegated_operations)
         with ExitStack() as scopes:
             self._enter_scopes(
                 scopes,
@@ -192,16 +204,14 @@ class RunLifecycle:
                 run_id=run_id,
                 observer=observer,
                 subset=subset,
-                system_prompt=system_prompt,
+                definition=dataclasses.replace(checked, tools=tools),
             )
             return await self._agent_executor().execute_agent(
                 AgentExecutionRequest(
                     agent_name=agent_name,
                     task=task,
                     run_id=run_id or task_id or None,
-                    allowed_tools=_delegated_tools(
-                        preloaded_agent_tools(agent_name), delegated_operations
-                    ),
+                    allowed_tools=tools,
                     **(media or {}),
                 ),
                 session=run_session,
@@ -222,7 +232,7 @@ class RunLifecycle:
         run_id: str | None,
         observer: Any,
         subset: Any,
-        system_prompt: str | None = None,
+        definition: Any,
     ) -> None:
         """Enter the owner, claim and stream scopes one run executes inside."""
         from arbora import work_items
@@ -245,7 +255,7 @@ class RunLifecycle:
                 hosted_invocation=self._get_hosted_invocation(),
                 held_output=self._held_refs(task_id, session),
                 tool_subset=subset,
-                system_prompt=system_prompt,
+                definition=definition,
             )
         )
         if native:
@@ -427,6 +437,7 @@ class RunLifecycle:
             kind="status-update",
             state="completed" if attempt.outcome == "succeeded" else "failed",
             final=True,
+            failure=attempt.failure,
         )
         await self._commit_outcome(
             work_engine,
@@ -516,6 +527,7 @@ class RunLifecycle:
                 ),
                 failed_run_usage(exc, run_id or task_id),
                 None,
+                _refusal_reason(exc),
             )
 
     async def _finish_reply(
@@ -620,6 +632,7 @@ class RunLifecycle:
         state: str | None = None,
         final: bool = False,
         reply: str | None = None,
+        failure: str | None = None,
     ) -> None:
         """Write one A2A-visible run event under the run's lease fence."""
         if self._get_events() is not None:
@@ -632,6 +645,7 @@ class RunLifecycle:
                 state=state,
                 final=final,
                 reply=reply,
+                failure=failure,
             )
         if final and self._get_push() is not None:
             await self._push_terminal(item_id, task_id)
@@ -663,6 +677,7 @@ class RunLifecycle:
         state: str | None,
         final: bool,
         reply: str | None,
+        failure: str | None,
     ) -> None:
         draft: dict[str, Any] = {
             "task_id": task_id,
@@ -677,7 +692,9 @@ class RunLifecycle:
                 "name": "reply",
                 "parts": [{"kind": "text", "text": reply}],
             }
-        await self._get_events().publish(item_id, draft, claim=claim)
+        await self._get_events().publish(
+            item_id, draft, claim=claim, metadata=_failure_note(failure)
+        )
 
     def _run_observer(
         self, item_id: str, claim: Any, *, task_id: str, context_id: str

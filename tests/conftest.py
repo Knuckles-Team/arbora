@@ -43,26 +43,6 @@ def _bound_error_store() -> Iterator[None]:
     unbind_errors(token)
 
 
-@pytest.fixture
-def default_agent_registered(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The host has registered the default fleet agent: its library entry holds no skill.
-
-    A run that names no agent is gated on the default agent's graph definition, so a test
-    that drives ``agents.run`` without its own engine takes this entry from the host.
-    """
-    from arbora.api.ops import agent_library
-    from arbora.core.agent_names import FLEET_AGENT_NAME
-
-    real = agent_library.current_entry
-
-    async def current(context: object, agent_id: str) -> dict[str, object]:
-        if agent_id == FLEET_AGENT_NAME:
-            return {"agent_id": agent_id, "skills": []}
-        return await real(context, agent_id)
-
-    monkeypatch.setattr(agent_library, "current_entry", current)
-
-
 @pytest.fixture(autouse=True)
 def _granting_run_capacity(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
@@ -89,6 +69,29 @@ def _granting_run_capacity(
 
     monkeypatch.setattr(EngineRunCapacity, "reserve", reserve)
     monkeypatch.setattr(EngineRunCapacity, "release", release)
+
+
+@pytest.fixture(autouse=True)
+def _checked_agents(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tests of other rows start runs of agents that pass the start check.
+
+    ``real_agent_check`` keeps the real check so the row's own tests drive it through a
+    recorded engine (ARBORA-OPS-R872). A test on a real engine boots its own process,
+    which this fixture never reaches.
+    """
+    if request.node.get_closest_marker("real_agent_check") is not None:
+        return
+    from arbora.a2a.agent_start import AgentStarts
+    from tests._checked_agent import checked_agent
+
+    async def check(self, name, tenant, *, asked="", admitted=None):
+        # The two agents of the fleet have tools; any other name in these tests has none.
+        fleet = name in ("arbora", "webui-assistant")
+        return checked_agent(name, ("find", "act") if fleet else ())
+
+    monkeypatch.setattr(AgentStarts, "check", check)
 
 
 def _rebound_globals(module: object) -> tuple[str, ...]:

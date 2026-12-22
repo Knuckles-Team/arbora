@@ -20,7 +20,11 @@
 - **A chat channel starts no agent in this version.** A turn needs the sender's own verified session, which comes in a later version. A listed sender gets a sentence that says so, and `/help` and `/status` still answer. `/tools` is no longer a built-in command. Use the web interface, a terminal client or A2A.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 - Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default. The readiness report shows the curator as not available in this version.
-- A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
+- **Arbora checks an agent before each run.** A run gets its instructions and its tools only from the agent's own library record. Each refusal says its reason in a sentence, before anything is started.
+  - **Action needed if you changed a built-in agent.** The built-in agents run only with exactly the content that arbora ships. A changed one is refused with `agent_changed`; save your version under a new name. Arbora publishes only the ones that are missing, and an agent that an administrator removed stays removed.
+  - An agent you saved needs a skill, and may use only the skills that arbora ships and the tools that a run offers.
+  - `agents.run` refuses a skill that is not the agent's own, unless the run names a workflow that holds it.
+- A message that names its agent in `metadata.agent_id`, `agentId`, `agentName` or `agent` is refused unless `metadata.agent_name` names the same one; only that field is read. It ran on the default agent before.
 
 ### Fixed
 

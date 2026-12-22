@@ -27,6 +27,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 
+from .agent_start import DEFINITION_KEY, AgentStartRefused, AgentStarts
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
 from .run_lifecycle import (
@@ -188,6 +189,18 @@ def harness_metadata(harness: Any) -> dict[str, Any]:
     }
 
 
+def _refuse_submission(refused: Any) -> None:
+    """Raise what a caller is told when the engine does not take a run, if it is known."""
+    if refused.code == "IDEMPOTENCY_CONFLICT":
+        raise A2AIdempotencyConflict(
+            "idempotency key conflicts with admission"
+        ) from refused
+    if refused.code == "ACCESS_DENIED":
+        # The person may not write work of her own: the engine does not know her in this
+        # tenant, or an administrator took her access away.
+        raise AgentStartRefused("person_without_access") from refused
+
+
 class WorkItemA2AAuthority:
     """A2A projection over AU's sole durable WorkItem and dispatch authorities."""
 
@@ -243,9 +256,10 @@ class WorkItemA2AAuthority:
         self.push: Any = None
         #: The provisioning service (ARBORA-FLEET-R024.6, R027.3); ``None`` provisions nothing.
         self.provisioning: Any = None
-        #: Reads the admitting connector's served system prompt for a delegated run
-        #: (ARBORA-FLEET-R040.4); ``None`` keeps the host default instructions.
-        self.connector_prompt: Any = None
+        #: The one check of an agent before anything of its run is written, and again
+        #: before its model is called (ARBORA-OPS-R872).
+        #: Unbound it refuses every run.
+        self.agents = AgentStarts()
         self._executor = executor
         self._origins = origins
         # Runs admitted by a non-blocking send (ARBORA-A2A-R001.6). The set
@@ -269,7 +283,7 @@ class WorkItemA2AAuthority:
             outputs=self.outputs,
             push=lambda: self.push,
             task_plan_config=lambda: self.task_plan_config,
-            connector_prompt=lambda: self.connector_prompt,
+            agents=self.agents,
         )
         self.projection = TaskProjection(
             work_item_id=lambda *a, **k: self._work_item_id(*a, **k),
@@ -517,6 +531,8 @@ class WorkItemA2AAuthority:
             if not isinstance(self.task_plan_config, TaskPlanConfig):
                 raise TypeError("trusted TaskPlanConfig is required")
             metadata = {**metadata, "a2a_run_id": task_id}
+        from medulla import EngineResponseError
+
         from arbora.api.invoke.pipeline import OperationRefused
 
         try:
@@ -534,11 +550,8 @@ class WorkItemA2AAuthority:
                 created_by=owner_ref,
                 metadata=metadata,
             )
-        except OperationRefused as exc:
-            if exc.code == "IDEMPOTENCY_CONFLICT":
-                raise A2AIdempotencyConflict(
-                    "idempotency key conflicts with admission"
-                ) from exc
+        except (OperationRefused, EngineResponseError) as exc:
+            _refuse_submission(exc)
             raise
 
     def _admitted_item(
@@ -572,7 +585,7 @@ class WorkItemA2AAuthority:
         *,
         session: Any,
         task_id: str,
-        agent_name: str,
+        tools: tuple[str, ...],
     ) -> dict[str, Any]:
         """Name the run's ``agent_run`` delegation in the item metadata.
 
@@ -613,7 +626,7 @@ class WorkItemA2AAuthority:
                 # Scopes, never operation ids: what a run needs and the scopes of its
                 # tools that the token carries. The engine bounds them by the user's role.
                 operations=needed_scopes(session),
-                optional=offered_tool_scopes(session, agent_name),
+                optional=offered_tool_scopes(session, tools),
                 within=granted_scopes(session),
                 acting_as=acting_context(session, principal),
             )
@@ -829,6 +842,7 @@ class WorkItemA2AAuthority:
 
         session = self._session("kg:write")
         owner_ref = self._owner_ref(session)
+        self.agents.require_worker(str(session.actor.actor_id))
         _engine, work_engine = self._engine()
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         run_id = self._task_id(session.tenant, owner_ref, idempotency_key)
@@ -841,6 +855,8 @@ class WorkItemA2AAuthority:
         if predecessor is None or not self._owned(predecessor, owner_ref):
             raise OperationRefused("CHILD_OWNER_MISMATCH", {})
         route = A2ARouteDecision.model_validate(predecessor["metadata"]["a2a_route"])
+        # The agent as it is now; the predecessor's definition is not inherited.
+        checked = await self.agents.check(route.agent_name, str(session.tenant))
         context_id = str(predecessor["metadata"].get("a2a_context_id") or run_id)
         item_id, created = await asyncio.to_thread(
             self._admit,
@@ -857,6 +873,7 @@ class WorkItemA2AAuthority:
                     "a2a_owner_ref": owner_ref,
                     "a2a_context_id": context_id,
                     "a2a_route": route.model_dump(mode="json", by_alias=True),
+                    DEFINITION_KEY: checked.definition_digest,
                     "a2a_request_digest": _digest(
                         {
                             "mode": "continuation",
@@ -940,6 +957,12 @@ class WorkItemA2AAuthority:
         session = self._session("kg:write")
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)
+        self.agents.require_worker(str(session.actor.actor_id))
+        checked = await self.agents.check(
+            decision.agent_name,
+            str(session.tenant),
+            asked=message.metadata.get("agent_name"),
+        )
         task_id = self._task_id(session.tenant, owner_ref, idempotency_key)
         context_id = await asyncio.to_thread(
             self._resolve_context_id, session, message, task_id, owner_ref
@@ -953,6 +976,7 @@ class WorkItemA2AAuthority:
             decision=decision,
             model_profile=model_profile,
         )
+        metadata[DEFINITION_KEY] = checked.definition_digest
         if harness is not None:
             metadata["a2a_harness"] = harness_metadata(harness)
         metadata = await self._with_team(
@@ -966,7 +990,7 @@ class WorkItemA2AAuthority:
             work_engine,
             session=session,
             task_id=task_id,
-            agent_name=decision.agent_name,
+            tools=checked.tools,
         )
         item_id, created = await asyncio.to_thread(
             self._submit,

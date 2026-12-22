@@ -1,0 +1,241 @@
+"""The one check every agent run passes before its model is called (ARBORA-OPS-R872).
+
+The check reads the agent's stored library entry as arbora's process, in the tenant of the
+verified run, and answers what the run may use: its instructions and its tool names. It is
+the only source of both, so a run that did not pass it has neither. It runs before the
+first write of a run, and again directly before the model call of every attempt; the
+second time the entry must still be the one the run was admitted with.
+"""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
+
+from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
+from arbora.api.domain.agent_host.shipped_library import (
+    matching_digests,
+    part_draft,
+    published_by,
+    same_component,
+)
+from arbora.builtin_agents.content import (
+    Part,
+    ShippedAgent,
+    sha256,
+    shipped_agents,
+    shipped_parts,
+    with_skill,
+)
+
+__all__ = [
+    "DEFINITION_KEY",
+    "AgentStartRefused",
+    "AgentStarts",
+    "CheckedAgent",
+]
+
+#: The key of the durable run record that names the definition the run was admitted with.
+DEFINITION_KEY = "a2a_agent_definition"
+#: How many definitions are remembered as compared; a digest never changes its meaning.
+_REMEMBERED = 256
+
+#: ``(method, params, tenant)`` as arbora's process.
+Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class CheckedAgent:
+    """What one checked agent runs with. Only :class:`AgentStarts` builds one."""
+
+    name: str
+    definition_digest: str
+    instructions: str = field(repr=False)
+    tools: tuple[str, ...]
+    #: The component id and the digest of every skill in the instructions.
+    skills: Mapping[str, str]
+
+
+class AgentStarts:
+    """Checks agents against the engine library; unbound, it refuses every run."""
+
+    def __init__(
+        self, send: Send | None = None, principal: Callable[[], str] | None = None
+    ) -> None:
+        self.bind(send, principal)
+        self._same: OrderedDict[tuple[str, str, str], None] = OrderedDict()
+
+    def bind(self, send: Send | None, principal: Callable[[], str] | None) -> None:
+        """``principal`` names the process that publishes the shipped agents."""
+        self._send = send
+        self._principal = principal or str
+
+    def require_worker(self, caller: str) -> None:
+        """Refuse a run that arbora could accept but not work on.
+
+        Arbora's process works on a run only when the engine itself says who submitted
+        it. No engine does so yet, so only the process's own runs may start. The refusal
+        comes before the first write, so no accepted run waits for a worker.
+        """
+        process = self._principal()
+        if process and caller != process:
+            raise AgentStartRefused("person_runs_not_available")
+
+    async def check(
+        self,
+        name: str,
+        tenant: str,
+        *,
+        asked: Any = None,
+        admitted: str | None = None,
+    ) -> CheckedAgent:
+        """The agent ``name`` as it may run now, or :class:`AgentStartRefused`.
+
+        ``asked`` is the name the request carried, if any. ``admitted`` is the
+        definition digest of the run record, for a run that is about to start.
+        """
+        if str(asked or "").strip() not in ("", name):
+            raise AgentStartRefused("agent_routed_elsewhere")
+        shipped = shipped_agents().get(name)
+        if shipped is None and name.strip().casefold() in shipped_agents():
+            raise AgentStartRefused("agent_name_not_exact")
+        entry = await self._entry(name, tenant, reserved=shipped is not None)
+        digest = str(entry.get("definition_digest") or "")
+        if admitted is not None and digest != admitted:
+            raise AgentStartRefused("agent_moved")
+        if shipped is not None:
+            await self._require_shipped(shipped, entry, tenant)
+            return CheckedAgent(
+                name,
+                digest,
+                shipped.instructions(),
+                shipped.tool_names,
+                _skills(entry),
+            )
+        return await self._saved(name, digest, entry, tenant)
+
+    async def _ask(self, method: str, op: dict[str, Any], tenant: str) -> Any:
+        if self._send is None or not tenant:
+            raise AgentStartRefused("agent_check_unavailable")
+        try:
+            return await self._send(method, {"op": op}, tenant)
+        except Exception as failed:
+            raise AgentStartRefused("agent_check_unavailable") from failed
+
+    async def _entry(
+        self, name: str, tenant: str, *, reserved: bool
+    ) -> Mapping[str, Any]:
+        op = {"operation": "current", "agent_id": name, "tenant_id": tenant}
+        entry = await self._ask("AgentLibrary", op, tenant)
+        if entry is None:
+            raise AgentStartRefused(
+                "agent_not_set_up" if reserved else "agent_not_found"
+            )
+        if not isinstance(entry, Mapping) or entry.get("agent_id") != name:
+            raise AgentStartRefused("agent_check_unavailable")
+        if entry.get("lifecycle") != "published":
+            raise AgentStartRefused("agent_removed")
+        return entry
+
+    async def _pinned(self, pin: Mapping[str, Any], tenant: str) -> Mapping[str, Any]:
+        """The component revision a pin names, by its digest and not by its head."""
+        op = {
+            "op": "history",
+            "component_id": pin["component_id"],
+            "tenant_id": tenant,
+        }
+        rows = await self._ask("AgentComponent", op, tenant)
+        for row in rows if isinstance(rows, list) else ():
+            if row.get("definition_digest") == pin["definition_digest"]:
+                return dict(row)
+        raise AgentStartRefused("agent_check_unavailable")
+
+    async def _require_shipped(
+        self, agent: ShippedAgent, entry: Mapping[str, Any], tenant: str
+    ) -> None:
+        """Entry and parts hold exactly the content of the installed package."""
+        seen = (tenant, agent.agent_id, str(entry["definition_digest"]))
+        if seen in self._same:
+            self._same.move_to_end(seen)
+            return
+        digests = matching_digests(agent, tenant, entry)
+        if digests is None:
+            raise AgentStartRefused("agent_changed")
+        for part in agent.parts:
+            pin = {
+                "component_id": part.component_id,
+                "definition_digest": digests[part.component_id],
+            }
+            stored = await self._pinned(pin, tenant)
+            if not same_component(part_draft(part, tenant), stored):
+                raise AgentStartRefused("agent_changed")
+            if not published_by(self._principal(), stored):
+                raise AgentStartRefused("agent_not_published_here")
+        self._same[seen] = None
+        while len(self._same) > _REMEMBERED:
+            self._same.popitem(last=False)
+
+    async def _shipped_part(
+        self, kind: str, pin: Mapping[str, Any], tenant: str
+    ) -> Part | None:
+        """The shipped part of ``kind`` that ``pin`` names, or ``None`` for any other."""
+        part = shipped_parts().get(pin["component_id"])
+        if part is None or part.kind != kind:
+            return None
+        stored = await self._pinned(pin, tenant)
+        same = same_component(part_draft(part, tenant), stored)
+        return part if same and published_by(self._principal(), stored) else None
+
+    async def _saved(
+        self, name: str, digest: str, entry: Mapping[str, Any], tenant: str
+    ) -> CheckedAgent:
+        """An agent a person saved: its own prompt, shipped skills and offered tools."""
+        tools = []
+        for pin in entry.get("tools") or ():
+            part = await self._shipped_part("tool", pin, tenant)
+            if part is None:
+                raise AgentStartRefused("agent_tool_not_offered")
+            tools.append(part.name)
+        skills = []
+        for pin in entry.get("skills") or ():
+            part = await self._shipped_part("skill", pin, tenant)
+            if part is None:
+                raise AgentStartRefused("agent_skill_not_allowed")
+            skills.append(part.content.decode())
+        if not skills:
+            raise AgentStartRefused("agent_without_skill")
+        text = await self._prompt(entry["system_prompt"], tenant)
+        for skill in skills:
+            text = with_skill(text, skill)
+        return CheckedAgent(name, digest, text, tuple(tools), _skills(entry))
+
+    async def _prompt(self, pin: Mapping[str, Any], tenant: str) -> str:
+        """The prompt text of a saved agent, compared with the digest of its record."""
+        shipped = await self._shipped_part("system_prompt", pin, tenant)
+        if shipped is not None:
+            return shipped.content.decode()
+        stored = await self._pinned(pin, tenant)
+        op = {
+            "op": "content",
+            "request": {
+                "tenant_id": tenant,
+                "component_id": pin["component_id"],
+                "entry_revision": stored["entry_revision"],
+            },
+        }
+        answer = await self._ask("AgentComponent", op, tenant)
+        body = answer.get("body") if isinstance(answer, Mapping) else None
+        data = bytes(body or b"")
+        if not data.strip() or sha256(data) != stored.get("content_digest"):
+            raise AgentStartRefused("agent_without_instructions")
+        return data.decode("utf-8", errors="strict")
+
+
+def _skills(entry: Mapping[str, Any]) -> Mapping[str, str]:
+    pins = entry.get("skills") or ()
+    return MappingProxyType(
+        {pin["component_id"]: str(pin["definition_digest"]) for pin in pins}
+    )
