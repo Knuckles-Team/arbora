@@ -33,13 +33,13 @@ services:
     environment:
       APP_PROFILE: ${ARBORA_APP_PROFILE:-dev}
       DEPLOYMENT_PROFILE: ${ARBORA_DEPLOYMENT_PROFILE:-tiny}
-      # none | local | external. Seeds the durable mode on FIRST boot only.
-      ARBORA_AUTH_MODE: ${ARBORA_AUTH_MODE:-local}
+      # none | external, read at every start.
+      ARBORA_AUTH_MODE: ${ARBORA_AUTH_MODE:-external}
       # Inside a container the bind is never loopback, so `none` also needs the
       # exact acknowledgement (see .env.example). Keep the 127.0.0.1 port
       # publishing below when you use it.
       ARBORA_AUTH_NONE_EXPOSE: ${ARBORA_AUTH_NONE_EXPOSE:-}
-      # Eunomia per mode: none -> none; local/external -> embedded (fails closed).
+      # Eunomia per mode: none -> none; external -> embedded (fails closed).
       EUNOMIA_TYPE: ${EUNOMIA_TYPE:-embedded}
       # Tiny installs keep secrets in the engine's encrypted secrets graph.
       SECRETS_BACKEND: ${SECRETS_BACKEND:-vault}

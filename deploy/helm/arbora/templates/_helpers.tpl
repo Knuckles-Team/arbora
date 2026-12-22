@@ -55,7 +55,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 {{- if or (not (include "arbora.unified" .)) .Values.engine.tcp.enabled }}true{{ end -}}
 {{- end }}
 
-{{/* Eunomia default per identity mode: none -> none, local/external -> embedded. */}}
+{{/* Eunomia default per identity mode: none -> none, external -> embedded. */}}
 {{- define "arbora.eunomiaType" -}}
 {{- if .Values.policy.eunomia.type -}}
 {{- .Values.policy.eunomia.type -}}
@@ -70,7 +70,7 @@ embedded
 {{- define "arbora.validate" -}}
 {{- $ack := "I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN" -}}
 {{- if and (eq .Values.identity.mode "none") (ne .Values.identity.noneExposeAck $ack) -}}
-{{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use local or external instead." $ack) -}}
+{{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use external instead." $ack) -}}
 {{- end -}}
 {{- if and (include "arbora.engineTcp" .) (not .Values.engine.tls.secretName) -}}
 {{- fail "engine.tls.secretName is required: the engine refuses a non-loopback TCP listener without TLS (out-of-process-shared, or engine.tcp.enabled)" -}}

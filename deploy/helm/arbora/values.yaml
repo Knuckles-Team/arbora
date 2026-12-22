@@ -38,15 +38,12 @@ runtimeSecret:
   name: arbora-runtime
   optional: false
 
-# Identity mode. Forward configuration: arbora does not read
-# ARBORA_AUTH_MODE yet (today it always authenticates through an external
-# OIDC issuer; see the arbora-deployment skill's "Not available yet"
-# section). Once served, the mode is DURABLE engine state; this value only
-# seeds it on first boot and the stored mode wins after.
+# ARBORA_AUTH_MODE, read at every start. With `external` an identity provider signs
+# people in; set it up in arbora.config and identityBroker before the first start.
 identity:
-  # none | local | external. A pod never binds loopback only, so `none` renders
-  # only with the exact acknowledgement below.
-  mode: local
+  # none | external. A pod never binds loopback only, so `none` renders only with
+  # the exact acknowledgement below.
+  mode: external
   # ARBORA_IDENTITY_ISSUER / ARBORA_IDENTITY_TENANT: required outside tiny.
   issuer: ""
   tenant: ""
@@ -67,7 +64,7 @@ identityBroker:
 
 policy:
   eunomia:
-    # "" derives from identity.mode: none -> none, local/external -> embedded.
+    # "" derives from identity.mode: none -> none, external -> embedded.
     # When on, an unreachable policy decision point fails closed.
     type: ""
     # Container path of the policy document (mount it with arbora.extraVolumes).

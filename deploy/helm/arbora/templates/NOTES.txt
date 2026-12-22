@@ -7,8 +7,8 @@ The default images use registry.invalid and are render-only. Before applying:
   4. run helm lint/template, policy checks and a server-side dry-run;
   5. follow the arbora-deployment skill for application values and first-boot verification.
 
-Identity mode seeded on first boot: {{ .Values.identity.mode }} (Eunomia: {{ include "arbora.eunomiaType" . }}).
+Identity mode: {{ .Values.identity.mode }} (Eunomia: {{ include "arbora.eunomiaType" . }}).
 {{- if ne .Values.identity.mode "none" }}
-First boot: read the setup code from the arbora log (or ARBORA_SETUP_CODE) and create the first administrator at /auth/setup in the web UI.
+Set up the identity provider before the first start; without one nobody can sign in.
 {{- end }}
 Arbora service: {{ include "arbora.fullname" . }}-arbora.{{ .Release.Namespace }}.svc

@@ -37,10 +37,10 @@ services:
     environment:
       APP_PROFILE: ${ARBORA_APP_PROFILE:-production}
       DEPLOYMENT_PROFILE: ${ARBORA_DEPLOYMENT_PROFILE:-single-node-prod}
-      # none | local | external — seeds the durable mode on FIRST boot only.
+      # none | external, read at every start.
       # A Swarm task never binds loopback: `none` also needs the exact
-      # ARBORA_AUTH_NONE_EXPOSE acknowledgement; prefer local or external.
-      ARBORA_AUTH_MODE: ${ARBORA_AUTH_MODE:-local}
+      # ARBORA_AUTH_NONE_EXPOSE acknowledgement; prefer external.
+      ARBORA_AUTH_MODE: ${ARBORA_AUTH_MODE:-external}
       ARBORA_AUTH_NONE_EXPOSE: ${ARBORA_AUTH_NONE_EXPOSE:-}
       EUNOMIA_TYPE: ${EUNOMIA_TYPE:-embedded}
       SECRETS_BACKEND: ${SECRETS_BACKEND:-vault}
