@@ -652,6 +652,20 @@ class ArboraConfig(BaseModel):
         alias="A2A_MAX_IMAGE_PARTS",
         description="Most image parts one A2A message may carry.",
     )
+    a2a_runs_per_person_per_day: int = Field(
+        default=1_000,
+        ge=1,
+        le=100_000,
+        alias="A2A_RUNS_PER_PERSON_PER_DAY",
+        description="New agent runs one signed-in person may start over A2A per day.",
+    )
+    a2a_runs_per_service_per_day: int = Field(
+        default=1_000,
+        ge=1,
+        le=100_000,
+        alias="A2A_RUNS_PER_SERVICE_PER_DAY",
+        description="New agent runs one service identity may start over A2A per day.",
+    )
     a2a_stream_buffer_events: int = Field(
         default=256,
         ge=8,

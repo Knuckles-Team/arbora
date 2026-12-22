@@ -5,7 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-__all__ = ["A2ADelegationUnavailable", "A2AIdempotencyConflict"]
+__all__ = [
+    "A2ADelegationUnavailable",
+    "A2AIdempotencyConflict",
+    "A2ARunLimitReached",
+]
 
 
 class A2AIdempotencyConflict(RuntimeError):
@@ -28,3 +32,16 @@ class A2ADelegationUnavailable(RuntimeError):
         """What the caller may read: the closed code, and the scopes that were needed."""
         named = {"required_scopes": list(self.scopes)} if self.scopes else {}
         return {"reason": self.reason, **named}
+
+
+class A2ARunLimitReached(RuntimeError):
+    """The caller started as many new runs as one day allows; a later try may succeed."""
+
+    def __init__(self, limit: int, retry_after_s: int) -> None:
+        super().__init__("RATE_LIMITED")
+        self.limit = limit
+        self.retry_after_s = retry_after_s
+
+    def details(self) -> dict[str, int]:
+        """What the caller may read: the limit of a day, and the seconds to wait."""
+        return {"limit_per_day": self.limit, "retry_after_seconds": self.retry_after_s}

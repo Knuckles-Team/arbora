@@ -23,6 +23,7 @@ from arbora.a2a.run_delegation import (
 from arbora.a2a.run_lifecycle import _RUN_LEASE_SECONDS
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.actor_context import ActorType
 from arbora.security.session import use_session
 from tests.a2a._agent_run_delegation import (
     DelegationStore,
@@ -191,7 +192,9 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
         tenant="acme",
         scopes={"kg:read", "kg:write"},
         require_scope=lambda _scope: None,
-        actor=SimpleNamespace(actor_id="subject-from-the-idp"),
+        actor=SimpleNamespace(
+            actor_id="subject-from-the-idp", actor_type=ActorType.HUMAN
+        ),
         engine_verified_context=lambda: {
             "principal": "subject-from-the-idp",
             "agent_id": "subject-from-the-idp",

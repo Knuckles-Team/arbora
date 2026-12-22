@@ -9,6 +9,7 @@
 - A delegation that the engine refuses answers `DELEGATION_UNAVAILABLE` with the engine's reason instead of a server error.
 - An A2A run delegates only the scopes it needs and the tool scopes that both the token and the user's engine role grant. Other scopes of the token no longer refuse the message, and a refusal names the scopes that the run needed in `required_scopes`.
 - A repeated A2A message whose first try stopped after its delegation was recorded is admitted under that delegation, if it still fits the caller. It failed as "Invalid params" before.
+- One caller may start 1,000 new agent runs per day over A2A. `A2A_RUNS_PER_PERSON_PER_DAY` and `A2A_RUNS_PER_SERVICE_PER_DAY` change it; a run over it answers 429 with the time to wait.
 - The log line of a refused A2A message names the kind of the error and the fields, never the text of the message.
 
 ## [0.1.12] - 2026-12-10

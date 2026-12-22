@@ -35,6 +35,7 @@ from .run_lifecycle import (
     _WORK_ITEM_PREFIX,
     RunLifecycle,
 )
+from .run_limit import RunLimit
 from .task_projection import (
     _STATE_MAP,
     TaskProjection,
@@ -212,6 +213,8 @@ class WorkItemA2AAuthority:
         self.outputs = TaskOutputs()
         #: The host settings the default agent executor reads.
         self._config = config
+        #: How many new runs one caller may start per day (ARBORA-A2A-R001.2.2.3).
+        self.run_limit = RunLimit.of(config)
         #: The host's ``HostPortsSlot`` the default agent executor runs on.
         self._ports = ports
         #: ``(task_id, session) -> HeldOutputRefs | None``: the refs of the held
@@ -595,6 +598,7 @@ class WorkItemA2AAuthority:
         )
         principal = await self.principals.resolve(session)
         if existing is None:
+            self.run_limit.admit(session, principal)
             await self.delegations.record(
                 tenant=session.tenant,
                 principal=principal,

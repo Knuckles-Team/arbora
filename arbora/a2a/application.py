@@ -29,7 +29,11 @@ from arbora.api.domain.a2a.tool_action_admission import (
     ConfirmRefusal,
 )
 from arbora.api.http.auth import HTTPAuthenticationError
-from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
+from arbora.core.a2a_errors import (
+    A2ADelegationUnavailable,
+    A2AIdempotencyConflict,
+    A2ARunLimitReached,
+)
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
 
@@ -466,6 +470,20 @@ def _refused_fields(error: Exception) -> list[str]:
     ]
 
 
+def _assembly_reason(error: Exception) -> dict[str, Any] | None:
+    """The closed reason of an agent that could not be assembled, if it has one."""
+    reason = getattr(error, "reason", None)
+    named = isinstance(error, A2AAssemblyUnavailable) and reason
+    return {"reason": reason} if named else None
+
+
+def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
+    """ARBORA-A2A-R001.2.2.3: the limit of a day and the seconds to wait."""
+    answer = _error(request_id, -32029, "RATE_LIMITED", 429, error.details())
+    answer.headers["Retry-After"] = str(error.retry_after_s)
+    return answer
+
+
 def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     """Translate known service failures without echoing caller input."""
     from arbora.api.invoke.pipeline import OperationRefused
@@ -534,13 +552,9 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     mapped = _ERROR_CODES.get(type(error))
     if mapped is not None:
         code, status = mapped
-        reason = getattr(error, "reason", None)
-        data = (
-            {"reason": reason}
-            if isinstance(error, A2AAssemblyUnavailable) and reason
-            else None
-        )
-        return _error(request_id, code, str(error), status, data)
+        return _error(request_id, code, str(error), status, _assembly_reason(error))
+    if isinstance(error, A2ARunLimitReached):
+        return _run_limited(request_id, error)
     # The text of an error may echo the caller's message, in its own message and in the
     # ``input_value`` of a validation error. Neither the answer nor the log carries it.
     logging.getLogger(__name__).warning(
@@ -698,6 +712,7 @@ async def _unary_request(
         A2ADelegationUnavailable,
         A2ATerminalEventUnavailable,
         A2AIdempotencyConflict,
+        A2ARunLimitReached,
         A2AAssemblyUnavailable,
         A2AOperationBridgeUnavailable,
         A2AStreamingUnavailable,
