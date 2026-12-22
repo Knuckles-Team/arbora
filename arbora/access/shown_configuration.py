@@ -194,19 +194,30 @@ def _group(label: str, tools: Collection[str], most: int = _ROWS) -> dict[str, s
     }
 
 
+def _unattended(tools: Any, stated: Mapping[Any, Any]) -> dict[str, str]:
+    """The tools that run without a question, and those of them without a stated effect."""
+    if not _is_texts(tools):
+        return {}
+    unstated = set(tools) - set(stated)
+    rows = _group("unattended", set(tools), _ROWS_UNATTENDED)
+    return rows | (
+        _group("unattended, effect not stated", unstated) if unstated else {}
+    )
+
+
 def tool_groups(params: Mapping[str, Any]) -> dict[str, str]:
     """What the admission of a server decides for its tools, grouped.
 
-    ``unattended`` tools run without a question later. A group says its number of tools,
-    so an approver sees when names are missing from the bounded text.
+    ``unattended`` tools run without a question later; one without a stated effect counts
+    as ``write``. A group says its number of tools, so an approver sees when names are
+    missing from the bounded text.
     """
-    effects, unattended = params.get("effects"), params.get("unattended")
-    rows = {}
-    if _is_texts(unattended):
-        rows = _group("unattended", set(unattended), _ROWS_UNATTENDED)
-    if not isinstance(effects, Mapping) or not _is_texts(list(effects.values())):
+    given = params.get("effects")
+    effects = given if isinstance(given, Mapping) else {}
+    rows = _unattended(params.get("unattended"), effects)
+    if not _is_texts(list(effects.values())):
         return rows
     for effect in sorted(set(effects.values())):
-        tools = [str(tool) for tool, given in effects.items() if given == effect]
+        tools = [str(tool) for tool, stated in effects.items() if stated == effect]
         rows |= _group(f"effects.{_tool(effect)}", tools)
     return rows

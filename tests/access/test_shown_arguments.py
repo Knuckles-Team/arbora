@@ -338,10 +338,23 @@ def test_an_approver_reads_which_tools_run_without_a_question() -> None:
     assert (shown["name"], shown["definitions_digest"]) == ("mail", "sha256:ab")
     assert shown["unattended"] == "2 tools"
     assert shown["unattended[0]"] == "read_0001, send"
+    assert shown["unattended, effect not stated[0]"] == "send"
     # 36 names of nine characters fit in a row, and a group has six rows.
     assert shown["effects.read"] == "1000 tools, 784 of them not shown"
     assert shown["effects.write[0]"] == '"drop, all"'
     assert "..." not in shown
+
+
+def test_no_number_of_effects_pushes_out_the_tools_that_run_without_a_question() -> (
+    None
+):
+    effects = {f"tool_{i}": f"effect_{i}" for i in range(200)}
+    shown = _shown(
+        "fleet.server.admit", name="mail", effects=effects, unattended=["send"]
+    )
+    assert shown["name"] == "mail"
+    assert shown["unattended"] == "1 tools"
+    assert shown["unattended, effect not stated"] == "1 tools"
 
 
 @pytest.mark.parametrize("op_id", ["fleet.server.enable", "fleet.server.disable"])

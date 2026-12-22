@@ -39,8 +39,8 @@ _MAX_SHOWN = 64
 _MAX_TEXT = 500
 _FLEET_CALL = "fleet.call"
 _ADMIT = "fleet.server.admit"
-#: The rows that stand first among the lists: tools that run without a question later.
-_UNATTENDED = "unattended["
+#: Rows that stand last among their like, behind the tools that run without a question.
+_EFFECTS = "effects."
 #: Stands beside a call whose values the approver can not read.
 _UNDECLARED = (
     "The connector does not say which values are secret, so they are masked. "
@@ -191,7 +191,7 @@ def _place(row: tuple[str, Any]) -> tuple[bool, bool, bool, bool, str]:
         name not in ("server", "tool", "note"),
         value == NOT_SHOWN,
         "[" in name,
-        not name.startswith(_UNATTENDED),
+        name.startswith(_EFFECTS),
         name,
     )
 
