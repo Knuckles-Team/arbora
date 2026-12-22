@@ -261,3 +261,16 @@ def test_no_code_sends_the_service_credential_past_the_check() -> None:
         and unbound & {alias.name for alias in node.names}
     }
     assert not found
+
+
+def test_a_connector_row_computes_no_digest_of_its_definitions(
+    registry: Any, fleet_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def computed(*_args: Any) -> None:
+        raise AssertionError("a connector's row shows no definitions")
+
+    registry.register(
+        ServerRegistration(name="s0", kind="connector", url=NAMED), actor="operator"
+    )
+    monkeypatch.setattr("arbora.fleet.server_report.external_definitions", computed)
+    assert class_row("s0", {"tools": []})["class"] == "connector"
