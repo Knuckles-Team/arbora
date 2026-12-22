@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- `a2a.federation.forward` sends a message at most once to a peer that may have received it. After a time-out it was sent up to three times, and each time could start a run on the peer. A lost answer is now `INDETERMINATE` with the message id; only a send that never reached the peer is repeated. A second call with the same idempotency key forwards nothing. When the peer answered but the reply could not be written to the topic, the error says so.
+- An A2A task no longer has `null` fields, for example `artifacts` before the run has ended. The field is absent now. The A2A client of scion-sdk refused such a task and never read the reply.
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
 - When an effect took place but its outcome could not be recorded, the `INDETERMINATE` error says so (`effect_applied`) and tells the caller not to repeat the request.
 - Records that arbora writes as its process identity are sent with the scope the engine asks for.

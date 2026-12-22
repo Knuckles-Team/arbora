@@ -314,7 +314,8 @@ async def _event_frames(
 
     try:
         if first is not None:
-            yield _sse_frame(envelope(first.model_dump(mode="json", by_alias=True)))
+            document = first.model_dump(mode="json", by_alias=True, exclude_none=True)
+            yield _sse_frame(envelope(document))
         while True:
             with caller_session_scope(caller):
                 records = await stream.batch()
@@ -753,7 +754,8 @@ def _unary_response(result: Any, request_id: Any) -> Any:
     payload = (
         dict(result)
         if isinstance(result, Mapping)
-        else result.model_dump(mode="json", by_alias=True)
+        # A2A leaves an absent field out: a client may refuse a null.
+        else result.model_dump(mode="json", by_alias=True, exclude_none=True)
     )
     return JSONResponse(
         {"jsonrpc": "2.0", "id": request_id, "result": payload},

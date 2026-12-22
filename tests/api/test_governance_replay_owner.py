@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from arbora.api.invoke.pipeline import invoke
+from arbora.api.invoke.pipeline import OperationRefused, invoke
 from arbora.api.invoke.pipeline_services import (
     EXTERNAL_EFFECT_OPERATIONS,
     uncovered_write_operations,
@@ -74,14 +74,11 @@ class _Spending(FixtureRuntime):
         return {"value": {"state": "spent"}}
 
 
-@pytest.mark.spec("ARBORA-OPS-R009.10")
-@pytest.mark.parametrize("op_id", REPLAYED)
-def test_the_same_key_twice_answers_the_first_answer_and_effects_once(
-    op_id: str,
-) -> None:
+def _sender(op_id: str, params: dict[str, Any], runtime: Any) -> Any:
+    """Call one operation through ``invoke`` with one key and one effect journal."""
     op = get_registry().get(op_id)
     assert op is not None
-    runtime, audit, journal = _Spending(), FixtureAudit(), FixtureJournal()
+    audit = FixtureAudit()
     runtime.service_scopes = frozenset(op.executor_scopes)
     services = InvokeServices(
         registry=Registry([op]),
@@ -94,14 +91,13 @@ def test_the_same_key_twice_answers_the_first_answer_and_effects_once(
         policy_gate=PolicyGate("none"),
         audit_preflight=audit.reserve,
         audit_write=audit.write,
-        effects=journal,
-        external_effect_operations=frozenset({op_id}),
+        effects=FixtureJournal(),
+        external_effect_operations=frozenset(EXTERNAL_EFFECT_OPERATIONS) & {op_id},
         config=RuntimeConfig(),
     )
     supplied = make_verified_caller(sorted(op.scopes)[0])(
         principal_kind="service", credential_kind="service"
     )
-    params = PARAMS[op_id]
 
     def send() -> Any:
         return asyncio.run(
@@ -115,6 +111,34 @@ def test_the_same_key_twice_answers_the_first_answer_and_effects_once(
             )
         )
 
+    return send
+
+
+@pytest.mark.spec("ARBORA-A2A-R024")
+@pytest.mark.parametrize("lost", [False, True], ids=["answered", "answer-lost"])
+def test_a_forward_with_the_same_key_reaches_the_peer_once(lost: bool) -> None:
+    class Forwarding(FixtureRuntime):
+        async def dispatch(self, op: Any, params: Any, context: Any) -> Any:
+            self.calls.append((op, params, context))
+            if lost:
+                raise OperationRefused("INDETERMINATE")
+            return {"value": {"forwarded": 1, "replies": 1}}
+
+    runtime = Forwarding()
+    params = {"peer": "hub-b", "topic": "ops.alerts", "topic_scope": ["ops"]}
+    send = _sender("a2a.federation.forward", params, runtime)
+    first, again = send(), send()
+    assert first.code == again.code == ("INDETERMINATE" if lost else "OK"), first
+    assert len(runtime.calls) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.10")
+@pytest.mark.parametrize("op_id", REPLAYED)
+def test_the_same_key_twice_answers_the_first_answer_and_effects_once(
+    op_id: str,
+) -> None:
+    runtime = _Spending()
+    send = _sender(op_id, PARAMS[op_id], runtime)
     first, again = send(), send()
     assert first.code == "OK", first
     assert again.code == first.code

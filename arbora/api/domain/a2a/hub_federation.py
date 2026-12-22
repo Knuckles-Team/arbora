@@ -11,9 +11,14 @@ engine write is the one ``StreamPublish`` of the reply.
 
 from __future__ import annotations
 
+import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any, Protocol
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "FEDERATION_SCOPE_WIDER",
@@ -25,30 +30,48 @@ __all__ = [
 
 FEDERATION_SCOPE_WIDER = "FEDERATION_SCOPE_WIDER"
 _MAX_GROUP = 200
+_NO_DETAILS: Mapping[str, Any] = MappingProxyType({})
 
 #: ``send(method, params, idempotency_key)`` returns the engine payload.
 EngineSend = Callable[[str, dict[str, Any], str | None], Awaitable[Any]]
 
 
 class FederationRefused(Exception):
-    """One closed refusal code; nothing was read from the peer or appended."""
+    """One closed refusal code; the topic does not hold every reply.
 
-    def __init__(self, code: str) -> None:
+    With ``INDETERMINATE`` the peer may have run a message. ``details`` name the first
+    message without an answer and how many were answered before it; with
+    ``effect_applied`` the peer answered them all, and that reply was not appended.
+    """
+
+    def __init__(self, code: str, details: Mapping[str, Any] = _NO_DETAILS) -> None:
         super().__init__(code)
         self.code = code
+        self.details = dict(details)
 
 
 class PeerTransport(Protocol):
-    """The peer-facing transport: arbora owns it and its retries."""
+    """The peer-facing transport: arbora owns it and its retries.
+
+    ``message_ids`` name the messages in their order; an id stays the same on every
+    attempt to send its message.
+    """
 
     async def forward(
-        self, peer: Mapping[str, Any], messages: Sequence[bytes]
+        self,
+        peer: Mapping[str, Any],
+        messages: Sequence[bytes],
+        message_ids: Sequence[str],
     ) -> Sequence[bytes]: ...
 
 
 def topic_stream(tenant: str, topic: str) -> str:
     """The engine stream of one tenant's topic."""
     return f"topic.{tenant}.{topic}"
+
+
+def _new_message_ids(count: int) -> list[str]:
+    return [str(uuid.uuid4()) for _message in range(count)]
 
 
 def _payloads(rows: Any) -> Any:
@@ -115,22 +138,42 @@ class HubFederation:
         group = [bytes(payload) for _offset, payload in _payloads(rows)]
         if not group:
             return {"forwarded": 0, "replies": 0}
-        replies = await self._transport.forward(peer, group)
-        await self._append(stream, replies, idempotency_key)
+        message_ids = _new_message_ids(len(group))
+        replies = await self._transport.forward(peer, group, message_ids)
+        await self._append(stream, replies, message_ids, idempotency_key)
         return {"forwarded": len(group), "replies": len(replies)}
 
     async def _append(
-        self, stream: str, replies: Sequence[bytes], idempotency_key: str | None
+        self,
+        stream: str,
+        replies: Sequence[bytes],
+        message_ids: Sequence[str],
+        idempotency_key: str | None,
     ) -> None:
         for index, reply in enumerate(replies):
-            # One key per reply: a replayed forward appends each reply at most once.
+            # One key per reply: each reply is appended at most once.
             key = None if idempotency_key is None else f"{idempotency_key}:{index}"
-            await self._send(
-                "StreamPublish",
-                {
-                    "stream": stream,
-                    "payload": bytes(reply),
-                    "now_ms": int(self._clock() * 1000),
-                },
-                key,
+            row = {
+                "stream": stream,
+                "payload": bytes(reply),
+                "now_ms": int(self._clock() * 1000),
+            }
+            details = {"message_id": message_ids[index], "answered": len(replies)}
+            await self._append_one(row, key, details)
+
+    async def _append_one(
+        self, row: dict[str, Any], key: str | None, details: Mapping[str, Any]
+    ) -> None:
+        try:
+            await self._send("StreamPublish", row, key)
+        except Exception as exc:
+            # The peer ran every message, so this is no ordinary failure.
+            logger.warning(
+                "the reply to message %s was not appended: %s",
+                details["message_id"],
+                getattr(exc, "code", type(exc).__name__),
+                exc_info=True,
             )
+            raise FederationRefused(
+                "INDETERMINATE", {**details, "effect_applied": True}
+            ) from exc
