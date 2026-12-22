@@ -9,6 +9,7 @@ or a rule for one tool never covers another tool.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -20,28 +21,32 @@ _PREFIX = f"{CALLED_TOOL_OPERATION}:"
 #: The engine bound on one operation name and on one audit evidence value.
 _MAX_BYTES = 256
 _AUDIT_SEPARATORS = "|;"
+#: Stands in the place of the server name when a pair is named by its digest.
+_DIGEST = "sha256"
 
 
 def action_class(op_id: str, params: Mapping[str, Any]) -> str:
     """``fleet.call:<server>:<tool>`` for a connector call, else the operation id.
 
     The form is unambiguous: a pair that would not fit, or that could read as another
-    pair, is named by its digest behind an empty server name, which no server has.
+    pair, is named ``fleet.call:sha256:<digest>`` over its canonical JSON array. A server
+    called ``sha256`` is always named that way, so its tools never read as a digest.
     """
     if op_id != CALLED_TOOL_OPERATION:
         return op_id
     server, tool = str(params.get("server", "")), str(params.get("tool", ""))
     name = f"{_PREFIX}{server}:{tool}"
-    if server and ":" not in server and _fits(name):
+    if server not in ("", _DIGEST) and ":" not in server and _fits(name):
         return name
-    pair = f"{len(server)}:{server}{tool}".encode()
-    return f"{_PREFIX}:{hashlib.sha256(pair).hexdigest()}"
+    pair = json.dumps([server, tool], ensure_ascii=False, separators=(",", ":"))
+    digest = hashlib.sha256(pair.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"{_PREFIX}{_DIGEST}:{digest}"
 
 
 def _fits(name: str) -> bool:
     return (
-        len(name.encode()) <= _MAX_BYTES
-        and name.isprintable()
+        name.isprintable()
+        and len(name.encode()) <= _MAX_BYTES
         and not any(char in name for char in _AUDIT_SEPARATORS)
     )
 

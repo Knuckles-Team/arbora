@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -95,6 +96,24 @@ def test_every_audit_event_names_the_called_tool() -> None:
     assert sent == {
         "evidence": {"action_class": TRUSTED, "standing_authorization": "monitoring"}
     }
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.3")
+@pytest.mark.parametrize("trusted", [True, False], ids=["trusted", "standing grant"])
+def test_the_audit_outcome_carries_the_evidence_of_its_reservation(
+    trusted: bool,
+) -> None:
+    """The engine refuses to close a reservation under another evidence map."""
+    standing = SimpleNamespace(
+        grant_for=lambda op_id, principal: SimpleNamespace(id="monitoring")
+    )
+    served = _served(standing=standing)
+    assert _run(served, _call("add_label" if trusted else "add_comment")).code == "OK"
+    reserved, outcome = map(EgAuditAdapter._evidence, served.audit.events)
+    expected = {"action_class": TRUSTED if trusted else OTHER}
+    if not trusted:
+        expected["standing_authorization"] = "monitoring"
+    assert reserved == outcome == {"evidence": expected}
 
 
 @pytest.mark.parametrize(
@@ -325,8 +344,15 @@ def test_the_class_is_unambiguous_and_fits_the_engine_bound() -> None:
         action_class("fleet.call", _call("t" * 128, "s" * 128)),
         action_class("fleet.call", _call("t" * 127, "s" * 128)),
         action_class("fleet.call", {}),
+        action_class("fleet.call", _call("a" * 64, "sha256")),
     }
-    assert len(names) == 7
+    assert len(names) == 8
     assert all(len(name.encode()) <= 256 for name in names)
     assert {parent_class(name) for name in names} == {"fleet.call"}
     assert parent_class("fleet.call") is None
+    assert action_class("fleet.call", _call("b:c", "a:")) == (
+        "fleet.call:sha256:" + hashlib.sha256(b'["a:","b:c"]').hexdigest()
+    )
+    assert action_class("fleet.call", _call("a" * 64, "sha256")) != (
+        "fleet.call:sha256:" + "a" * 64
+    )

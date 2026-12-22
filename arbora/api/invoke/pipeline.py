@@ -684,6 +684,11 @@ async def _bind_caller(call: _Call) -> RequestCaller | OpError:
 
 
 async def _audit_preflight(call: _Call) -> str | OpError:
+    """Reserve the audit entry of a governed call.
+
+    The engine closes a reservation only for an outcome with the same evidence, so
+    the reservation carries everything that is known before the call runs.
+    """
     op = call.op
     if op.audit == AuditClass.NONE:
         return OpError("UNAVAILABLE", {"reason": "audit class unavailable"})
@@ -696,7 +701,7 @@ async def _audit_preflight(call: _Call) -> str | OpError:
                 call.caller,
                 call.surface,
                 "PENDING",
-                evidence=_class_evidence(call),
+                evidence=_evidence(call, None),
             ),
             op.audit,
             call.caller,
