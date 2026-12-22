@@ -30,7 +30,9 @@ from arbora.api.ops import finance
 from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect
+from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
+from arbora.fleet.gateway_ops import annotation_effect
 from tests.api._knowledge_support import NO_OP
 from tests.finance.test_dca_served import Evaluator, Host, ReceiptMachine, plan
 
@@ -188,7 +190,14 @@ def test_an_undeclared_write_tool_of_a_money_connector_counts_as_money() -> None
     reads = _venue(capabilities=[{"id": "venue.guide", "tool": "g"}])
     guard_child_call(reads, VENUE_SERVER, "anything", {"action": "submit"})
     # An unadmitted server's own claim never makes or hides a money tool.
-    guard_child_call(_venue(admitted=False), VENUE_SERVER, ORDERS_TOOL, {"action": "x"})
+    claims = [{"id": "venue.orders.submit", "tool": "place"}]
+    unadmitted = _venue(capabilities=claims, admitted=False)
+    guard_child_call(unadmitted, VENUE_SERVER, "place", {"action": "x"})
+    hides = [{"id": "venue.guide", "tool": ORDERS_TOOL}]
+    with pytest.raises(OrderOutletClosed):
+        guard_child_call(
+            _venue(capabilities=hides, admitted=False), VENUE_SERVER, ORDERS_TOOL, {}
+        )
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
@@ -232,6 +241,89 @@ def test_the_stop_for_orders_passes_while_orders_are_refused() -> None:
     call("halt")
 
 
+#: What emerald-exchange 2.3.15 serves besides its reads: the tool, its ``destructiveHint``
+#: and whether it moves money. Its ``connector://resources`` names no capability.
+RELEASED = {
+    "emerald_debate_record_round": (False, False),
+    "emerald_debate_risk_veto": (False, False),
+    "emerald_debate_start": (False, False),
+    "emerald_debate_submit_argument": (False, False),
+    "emerald_exchange_exchanges": (False, False),
+    "emerald_ingest_snapshot": (None, False),
+    "emerald_journal_record_geopolitical_risk": (False, False),
+    "emerald_journal_record_sentiment": (False, False),
+    "emerald_journal_record_strategy_card": (False, False),
+    "emerald_orders_cancel": (True, False),
+    "emerald_orders_halt": (True, False),
+    "emerald_orders_resume": (False, True),
+    "emerald_orders_submit": (False, True),
+    "emerald_payments_halt": (True, False),
+    "emerald_payments_send": (True, True),
+    "emerald_strategy_promote": (False, True),
+    "emerald_x402_pay": (False, True),
+    "emerald_xrpl_amm_swap": (True, True),
+    "emerald_xrpl_escrow_create": (True, True),
+    "emerald_xrpl_escrow_refuse": (True, True),
+    "emerald_xrpl_escrow_release": (True, True),
+    "emerald_xrpl_halt": (True, False),
+    "emerald_xrpl_offer_cancel": (True, False),
+    "emerald_xrpl_offer_create": (True, True),
+    "emerald_xrpl_send_rlusd": (True, True),
+    "emerald_xrpl_send_xrp": (True, True),
+    "emerald_xrpl_sign": (True, True),
+    "emerald_xrpl_trust_raise": (True, True),
+    "emerald_xrpl_trust_remove": (True, True),
+    "emerald_xrpl_trust_set": (True, True),
+    "emerald_xrpl_wallet_create": (True, False),
+    "wallet_operation_apply": (None, True),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+@pytest.mark.parametrize("admitted", [True, False])
+@pytest.mark.parametrize("tool", sorted(RELEASED))
+async def test_a_release_without_declarations_moves_no_money(
+    tool: str, admitted: bool
+) -> None:
+    """The whole ``fleet.call`` handler, with what the published release declares."""
+    hint, money = RELEASED[tool]
+    held = _venue(capabilities=[], effects={"other": "read_only"}, admitted=admitted)
+    sent: list[str] = []
+
+    async def call(_caller: Any, _server: str, name: str, *_: Any, **__: Any) -> Any:
+        sent.append(name)
+        return {}
+
+    context = SimpleNamespace(
+        services={
+            "fleet_gateway": SimpleNamespace(call=call),
+            "tool_declarations": held,
+        }
+    )
+    params = {"server": VENUE_SERVER, "tool": tool, "arguments": {}}
+    if money:
+        with pytest.raises(OperationRefused) as refused:
+            await fleet_ops.handle_fleet_call(context, params, None)  # type: ignore[arg-type]
+        assert refused.value.code == "ORDER_OUTLET_CLOSED" and not sent
+    else:
+        fleet_ops._guard_money_call(context, params)
+    effect = annotation_effect({} if hint is None else {"destructiveHint": hint})[0]
+    asks = AskedCalls(lambda _: "", held).built_in(VENUE_SERVER, tool, effect)
+    assert asks is (hint is not False and not money)
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_a_released_tool_with_actions_is_money_unless_the_action_places_nothing() -> (
+    None
+):
+    held = _venue(capabilities=[])
+    guard_child_call(held, VENUE_SERVER, "emerald_orders", {"action": "halt"})
+    for arguments in ({"action": "submit"}, {"action": ["halt"]}, {}, None):
+        with pytest.raises(OrderOutletClosed):
+            guard_child_call(held, VENUE_SERVER, "emerald_orders", arguments)
+
+
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
 def test_the_paper_door_scope_admits_a_submit_on_a_renamed_server() -> None:
     held = _venue(server="venue-mcp")
@@ -261,7 +353,7 @@ def test_the_venue_order_tool_admits_only_a_cancel_and_the_paper_door() -> None:
         "venue_guide",
         {"action": "submit"},
     )
-    guard_child_call(_venue(), "unadmitted", ORDERS_TOOL, {"action": "submit"})
+    guard_child_call(_venue(), "unadmitted", "place", {"action": "submit"})
 
 
 @pytest.mark.asyncio

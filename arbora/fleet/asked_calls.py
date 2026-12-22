@@ -51,9 +51,13 @@ class AskedCalls:
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
         return declared
 
-    def built_in(self, server: str, tool: str, effect: Effect) -> bool:
+    def built_in(
+        self, server: str, tool: str, effect: Effect, arguments: Any = None
+    ) -> bool:
         """Whether a person can approve the call without a stored rule; never for money."""
-        return effect in _GRAVE and not moves_money(self._declarations, server, tool)
+        return effect in _GRAVE and not moves_money(
+            self._declarations, server, tool, arguments
+        )
 
 
 #: No server is listed; the called tools ask by what they declare.

@@ -8,7 +8,7 @@
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
 - Operations that a person confirms on the console get their plan without a setting. `ARBORA_PLAN_SEAL_KEY_HEX` (64 hexadecimal digits) is needed only when several arbora processes share these reviews; without it a review ends when arbora restarts.
-- Arbora does not place orders or payments in this version. It prepares them; you carry them out at the exchange or the bank. Before, a confirmed connector call could place an order.
+- Arbora does not place orders or payments in this version. It prepares them; you carry them out at the exchange or the bank. Before, a connector call could place an order. This holds for every released version of emerald-exchange. A payment tool of another connector that does not declare itself as one asks a person for each call, unless its connector declares it as a plain write.
 - `ontology.portable.import` and `deploy.ontology.import` count only from a person on the approval page. Connector packs keep their own way.
 - A decision on the approval page takes effect at once, also while the engine has no experience with it yet. `standing_authorizations.json` cannot name `approvals.decide`.
 - An approval item shows its request. Secret values are masked, and an item says when a value is masked.

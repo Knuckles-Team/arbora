@@ -773,7 +773,9 @@ class FleetGateway:
             resource_param=getattr(descriptor, "resource_param", None),
             secret_arguments=descriptor.secret_arguments,
             fixed_values=descriptor.fixed_values,
-            built_in_rule=self._asked_calls.built_in(server, tool, effect),
+            built_in_rule=self._asked_calls.built_in(
+                server, tool, effect, params.get("arguments")
+            ),
         )
 
     def _judged(

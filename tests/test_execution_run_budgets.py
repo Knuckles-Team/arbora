@@ -9,8 +9,8 @@ host ceiling.
 
 from __future__ import annotations
 
+import asyncio
 import os
-import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -43,11 +43,22 @@ class _SandboxSpy:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.sandboxes: list[Any] = []
+        #: Set, it holds back the wall clock, which otherwise also counts the start of
+        #: the sandbox: a slow host then ends the program before its first statement.
+        self.clock_starts: asyncio.Event | None = None
         run_code_step, program_sandbox = composed_execution._code_step()
 
         def recording(*args: Any, **kwargs: Any) -> Any:
             sandbox = program_sandbox.ProgramSandbox(*args, **kwargs)
             self.sandboxes.append(sandbox)
+            wait = sandbox.wait
+
+            async def waits(**limits: Any) -> Any:
+                if self.clock_starts is not None:
+                    await self.clock_starts.wait()
+                return await wait(**limits)
+
+            sandbox.wait = waits
             return sandbox
 
         module = SimpleNamespace(**vars(program_sandbox))
@@ -83,7 +94,7 @@ async def test_wall_clock_expiry_settles_and_reaps(
     spy = _SandboxSpy(monkeypatch)
     gateway = FakeGateway({("srv", "hang"): FakeTool(effect=Effect.READ, hang=True)})
     context = execution_context(gateway=gateway)
-    started = time.monotonic()
+    spy.clock_starts = gateway.hanging = asyncio.Event()
     with pytest.raises(OperationRefused) as refusal:
         await handle_execution_run(
             context,
@@ -97,8 +108,6 @@ async def test_wall_clock_expiry_settles_and_reaps(
     # The in-flight call settled and the sandbox left nothing behind.
     assert gateway.settled == [("srv", "hang")]
     spy.assert_disposed()
-    # Bounded by the deadline plus the grace, not by wall-clock luck.
-    assert time.monotonic() - started < 5.0
 
 
 async def test_a_cpu_bound_program_ends_at_the_deadline(

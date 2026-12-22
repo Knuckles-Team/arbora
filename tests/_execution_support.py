@@ -71,6 +71,8 @@ class FakeGateway:
         self.effect_calls: list[tuple[str, str]] = []
         self.on_call_done: Any = None
         self.settled: list[tuple[str, str]] = []
+        #: Set when a call that never answers has arrived.
+        self.hanging = asyncio.Event()
         self.searches: list[dict[str, Any]] = []
 
     async def search(self, caller: Any, **params: Any) -> dict[str, Any]:
@@ -127,6 +129,7 @@ class FakeGateway:
     async def _hang_if_asked(self, item: FakeTool, server: str, tool: str) -> None:
         if not item.hang:
             return
+        self.hanging.set()
         try:
             await asyncio.Event().wait()
         finally:
