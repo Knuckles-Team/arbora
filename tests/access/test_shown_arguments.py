@@ -305,13 +305,47 @@ def test_an_approver_reads_the_new_address_of_a_registered_server(op_id: str) ->
         url=f"https://ann:{SECRET}@new.example/mcp?key={SECRET}",
         args=["--api-key", SECRET],
         env={"API_KEY": SECRET},
-        auth={"kind": "header", "secret_ref": "vault://mail/key"},
+        auth={"kind": "header", "header": "X-Key", "secret_ref": "vault://mail/key"},
+        allowed_private_hosts=["db.example", "192.0.2.7"],
+        kind="connector",
     )
     assert SECRET not in json.dumps(shown)
     assert shown["name"] == "mail"
     assert shown["url"] == "https://new.example/mcp [user part, query not shown]"
     assert shown["env.API_KEY"] == "[NOT_SHOWN]"
+    assert shown["auth.secret_ref"] == "vault://mail/key"
+    assert (shown["auth.kind"], shown["auth.header"]) == ("header", "X-Key")
+    assert shown["allowed_private_hosts[1]"] == "192.0.2.7"
+    assert shown["kind"] == "connector"
+
+
+def test_a_secret_in_the_place_of_its_reference_is_hidden() -> None:
+    auth = {"kind": "header", "header": "X-Key", "secret_ref": SECRET}
+    shown = _shown("fleet.server.update", name="mail", auth=auth)
     assert shown["auth.secret_ref"] == "[NOT_SHOWN]"
+    assert SECRET not in json.dumps(shown)
+
+
+def test_an_approver_reads_which_tools_run_without_a_question() -> None:
+    effects = {f"read_{i:04}": "read" for i in range(1_000)} | {"drop, all": "write"}
+    shown = _shown(
+        "fleet.server.admit",
+        name="mail",
+        definitions_digest="sha256:ab",
+        effects=effects,
+        unattended=["send", "read_0001"],
+    )
+    assert (shown["name"], shown["definitions_digest"]) == ("mail", "sha256:ab")
+    assert shown["unattended"] == "2 tools"
+    assert shown["unattended[0]"] == "read_0001, send"
+    assert shown["effects.read"] == "1000 tools"
+    assert shown["effects.write[0]"] == '"drop, all"'
+    assert "..." not in shown
+
+
+@pytest.mark.parametrize("op_id", ["fleet.server.enable", "fleet.server.disable"])
+def test_an_approver_reads_which_server_is_switched(op_id: str) -> None:
+    assert _shown(op_id, name="mail") == {"name": "mail"}
 
 
 @pytest.mark.parametrize(
@@ -399,6 +433,7 @@ HIDDEN = {
     "deploy.promotions.apply": "step_arguments",
     "fleet.deploy_watch.dispatch": "probes",
     "fleet.reconcile.run": "controller_id",
+    "fleet.server.admit": "effects unattended",  # but for their groups
     "fleet.servers.register": "config",  # but for ``SHOWN_INSIDE``
     "fleet.servers.update": "config",
     "identity.providers.upsert": "config_json secret_ref",

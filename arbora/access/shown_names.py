@@ -59,6 +59,9 @@ _DEFINED = MappingProxyType(
         "apps.retire_connector": "run_id approve",
         "fleet.deploy_watch.dispatch": "service",
         "fleet.reconcile.run": "intent dry_run",
+        "fleet.server.admit": "name definitions_digest",  # and the tools by group
+        "fleet.server.disable": "name",
+        "fleet.server.enable": "name",
         "fleet.server.remove": "name",
         "fleet.server.set_readers": "name readers replaces",
         "fleet.servers.register": "name",
@@ -125,9 +128,16 @@ SHOWN_NAMES: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 
 #: Where a server is reached and what it starts.
-_SERVER = MappingProxyType({"config": _names("url transport command args")})
+_SERVER = MappingProxyType(
+    {"config": _names("url transport command args allowed_private_hosts")}
+)
 #: The same for an operation whose arguments are the configuration themselves.
-_SERVER_ITSELF = MappingProxyType({"": _names("name url transport command args")})
+_SERVER_ITSELF = MappingProxyType(
+    {
+        "": _names("name kind url transport command args allowed_private_hosts"),
+        "auth": _names("kind header secret_ref"),
+    }
+)
 
 #: The parts an approver reads of an argument that holds free configuration. The empty name
 #: stands for the arguments as a whole.

@@ -24,7 +24,7 @@ from scion_sdk.mcp.secret_arguments import (
 from scion_sdk.privacy import sanitize_tool_response
 
 from arbora.access.fixed_values import FixedValues, is_fixed
-from arbora.access.shown_configuration import readable_parts
+from arbora.access.shown_configuration import readable_parts, tool_groups
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
 
 __all__ = [
@@ -38,6 +38,9 @@ NOT_SHOWN = "[NOT_SHOWN]"
 _MAX_SHOWN = 64
 _MAX_TEXT = 500
 _FLEET_CALL = "fleet.call"
+_ADMIT = "fleet.server.admit"
+#: The rows that stand first among the lists: tools that run without a question later.
+_UNATTENDED = "unattended["
 #: Stands beside a call whose values the approver can not read.
 _UNDECLARED = (
     "The connector does not say which values are secret, so they are masked. "
@@ -144,8 +147,12 @@ def _own_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     return plain | _configured_values(op_id, params)
 
 
+def _admitted(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    return tool_groups(params) if op_id == _ADMIT else {}
+
+
 def _configured_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-    rows: dict[str, Any] = {}
+    rows: dict[str, Any] = _admitted(op_id, params)
     given = {**params, "": params}  # the empty name: the arguments as a whole
     for name, parts in SHOWN_INSIDE.get(op_id, {}).items():
         rows |= _configuration(name, given.get(name), parts)
@@ -173,14 +180,20 @@ def _root(path: str) -> str:
     return re.split(r"[.\[]", path, maxsplit=1)[0]
 
 
-def _place(row: tuple[str, Any]) -> tuple[bool, bool, bool, str]:
+def _place(row: tuple[str, Any]) -> tuple[bool, bool, bool, bool, str]:
     """Where a row stands; the order of the arguments in the request does not count.
 
     The text is bounded, so a value that can be read comes before a list and before a
     hidden one: no number of further arguments can push it out.
     """
     name, value = row
-    return name not in ("server", "tool", "note"), value == NOT_SHOWN, "[" in name, name
+    return (
+        name not in ("server", "tool", "note"),
+        value == NOT_SHOWN,
+        "[" in name,
+        not name.startswith(_UNATTENDED),
+        name,
+    )
 
 
 def shown_plan_arguments(
