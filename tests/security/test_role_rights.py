@@ -8,7 +8,6 @@ from importlib.util import find_spec
 import pytest
 
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry.pending_scopes import REFUSAL_HANDLER
 from arbora.security.role_rights import (
     ADMINISTRATOR,
     ADMINISTRATOR_ONLY,
@@ -170,15 +169,6 @@ REVIEWED_CHANGES = frozenset(
         "workstream:write",
     ]
 )
-#: Operations that are offered to people but declare a right that only a service may hold.
-#: Nobody can call them as a person until the declaration or the class changes.
-CLOSED_BY_DECLARATION = {
-    "capacity:admin",
-    "capacity:lease",
-    "capacity:read",
-    "lease:read",
-    "security:check",
-}
 
 
 @pytest.fixture(scope="module")
@@ -224,16 +214,11 @@ def test_the_administrator_is_refused_nothing_that_a_person_may_do(
         for scope in operation.scopes - rights[ADMINISTRATOR]
     }
     by_group = {s for s in refused if classes[s] == "approver"}
-    assert refused - by_group - set(NO_ROLE) == CLOSED_BY_DECLARATION
+    assert refused - by_group - set(NO_ROLE) == set()
 
 
-def test_an_operation_without_a_right_is_only_one_that_refuses(operations):
-    open_to_all = [
-        operation.id
-        for operation in operations
-        if not operation.scopes
-        and getattr(operation.binding, "handler", None) != REFUSAL_HANDLER
-    ]
+def test_every_offered_operation_needs_a_right(operations):
+    open_to_all = [operation.id for operation in operations if not operation.scopes]
     assert open_to_all == []
 
 

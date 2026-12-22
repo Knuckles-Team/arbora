@@ -6,12 +6,12 @@ import json
 import stat
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from joserfc import jwt
 from joserfc.errors import JoseError
-from joserfc.jwk import KeySet, RSAKey
+from joserfc.jwk import KeySet, KeySetSerialization, RSAKey
 
 from arbora.identity import own_keys
 from arbora.identity.issuer import ISSUER_KEY_RING_PATH
@@ -58,7 +58,11 @@ def _token(key: dict[str, Any]) -> str:
 
 def _accepted(token: str, public: dict[str, Any]) -> bool:
     try:
-        jwt.decode(token, KeySet.import_key_set(public), algorithms=["RS256"])
+        jwt.decode(
+            token,
+            KeySet.import_key_set(cast(KeySetSerialization, public)),
+            algorithms=["RS256"],
+        )
     except (JoseError, ValueError):
         return False
     return True

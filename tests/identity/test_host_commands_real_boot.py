@@ -215,8 +215,8 @@ def test_first_administrator_and_first_approver_of_a_fresh_installation() -> Non
         another = (*approver, "person-two", "--person", "usr:second")
         code, out = run_command(env, *another, typed="usr:second")
         assert (code, out["detail"]["code"]) == (2, "APPROVER_EXISTS")
-        another = (*another, "--even-if-one-exists")
-        code, out = run_command(env, *another, typed="usr:second")
+        option = "--even-if-one-exists"
+        code, out = run_command(env, *another, option, typed="usr:second")
         assert (code, out["detail"].get("person")) == (0, "usr:second"), out
         assert _approvers(stack) == {"usr:bootstrap", "usr:second"}
 

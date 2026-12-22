@@ -26,6 +26,7 @@ carries a tool name and arguments, never an approval reference.
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from collections import Counter
@@ -488,12 +489,30 @@ def _code_step() -> tuple[Any, Any]:
     return run_code_step, program_sandbox
 
 
+#: A path of the host, and a text long enough to be a credential.
+_HOST_PATH = re.compile(r"(?<![\w])[~/][^\s'\":,)]*")
+_LONG_TOKEN = re.compile(r"[A-Za-z0-9_\-+=.]{24,}")
+_DETAIL_MAX = 200
+
+
+def _sandbox_detail(detail: Any) -> dict[str, str]:
+    """The sandbox's own reason in one bounded line, without a host path or a token."""
+    text = " ".join(str(detail or "").split())
+    text = _LONG_TOKEN.sub("<hidden>", _HOST_PATH.sub("<path>", text))
+    printable = "".join(char for char in text if char.isprintable())
+    return {"sandbox_detail": printable[:_DETAIL_MAX]} if printable else {}
+
+
 def _sandbox_refusal(exc: Any) -> OperationRefused:
     """A sandbox refusal before any program text runs (R006)."""
     if exc.code == "SANDBOX_CAPABILITY_MISSING":
         return OperationRefused(
             "UNAVAILABLE",
-            {"reason": "sandbox capability missing", "layers": list(exc.layers)},
+            {
+                "reason": "sandbox capability missing",
+                "layers": list(exc.layers),
+                **_sandbox_detail(getattr(exc, "detail", "")),
+            },
         )
     return OperationRefused("INTERNAL", {"reason": exc.code})
 

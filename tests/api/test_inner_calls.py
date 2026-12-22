@@ -441,4 +441,4 @@ def test_every_listed_operation_exists_and_every_nesting_module_is_known() -> No
         "api/ops/ontology_objects.py",
         "api/ops/operator_surface.py",
     }
-    assert finance.paper_order_call
+    assert callable(finance.paper_order_call)

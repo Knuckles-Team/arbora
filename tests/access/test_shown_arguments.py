@@ -67,7 +67,8 @@ def test_a_declared_argument_is_masked_wherever_its_value_appears() -> None:
 
 
 def test_the_filed_action_and_the_notice_name_the_argument_and_not_the_value() -> None:
-    held, notices = HeldActions(), []
+    held = HeldActions()
+    notices: list[Any] = []
     ports = ActionPolicyPorts(approvals=held, notifier=notices.append)
     engine = SimpleNamespace(create_node=lambda *_a: True, query_cypher=lambda *_a: [])
     ActionPolicy(engine=engine, ports=ports).queue_approval(_request())

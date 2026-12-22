@@ -30,7 +30,11 @@ APPROVAL = "action_approval:one"
 OPERATION = "restart.service"
 
 
-PEOPLE = {"human:ann": ("ops",), "human:bob": ("ops",), "human:vic": ("viewer",)}
+PEOPLE: dict[str, tuple[str, ...]] = {
+    "human:ann": ("ops",),
+    "human:bob": ("ops",),
+    "human:vic": ("viewer",),
+}
 
 
 def _now() -> int:
@@ -254,7 +258,7 @@ async def test_the_proposer_cannot_approve_its_own_proposal(
     graph, _leases, ctx = await stack(monkeypatch)
     assert await _refusal(_issue(ctx("agent:one"))) == "APPROVAL_REQUIRED"
     # The only approver may approve an own plan in person; a receipt needs another person.
-    alone = {"human:ann": ("ops",)}
+    alone: dict[str, tuple[str, ...]] = {"human:ann": ("ops",)}
     graph, _leases, ctx = await stack(
         monkeypatch, alone, proposer="human:ann", proposer_kind="human"
     )

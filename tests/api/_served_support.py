@@ -12,7 +12,7 @@ import contextlib
 import json
 import time
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastmcp import FastMCP
@@ -102,7 +102,7 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 SimpleNamespace(control_leases=leases),
                 lease_kind="fixture.plan",
                 seal_key=b"x" * 32,
-                authority=FixtureAuthority(),
+                authority=cast(Any, FixtureAuthority()),
             ),
             effects=journal,
         )

@@ -88,11 +88,11 @@ async def _active_people(env: Environment) -> dict[str, dict[str, Any]]:
     raise CommandRefused("DIRECTORY_UNREADABLE", "the list of people is incomplete")
 
 
-async def _groups(env: Environment) -> list[dict[str, Any]]:
+async def _groups(env: Environment) -> list[Mapping[str, Any]]:
     return list(await env.identity("access", "list_groups", None, "groups") or ())
 
 
-def _approver_group(groups: list[dict[str, Any]]) -> dict[str, Any]:
+def _approver_group(groups: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
     return next((g for g in groups if g.get("group_id") == APPROVER_GROUP), {})
 
 

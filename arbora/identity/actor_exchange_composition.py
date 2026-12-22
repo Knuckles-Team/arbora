@@ -49,11 +49,10 @@ def bind_actor_exchange(
     tenant = deployed.tenant
     if not issuer or not audience or not tenant:
         return False
-    if store_factory is None:
-        from .own_keys import own_key_store as store_factory
+    from .own_keys import own_key_store
 
     signer = LocalIssuer(
-        store_factory(),
+        (store_factory or own_key_store)(),
         IssuerSettings(issuer, audience, tenant),
         _ExchangeOnlyAuthority(),
     )

@@ -10,7 +10,7 @@ from arbora.observability.runtime_health import (
     approval_seed_state,
     failing_checks,
 )
-from tests.api.approval_support import EngineLeases, approval_check
+from tests.api.approval_support import EngineLeases, approval_check, no_gate
 
 
 def _report(seeded: dict) -> dict:
@@ -59,7 +59,7 @@ def test_the_start_names_the_missing_step_when_nobody_can_approve(
 
     from arbora.mcp_server.approval_seed import report_missing_approver
 
-    check = approval_check(EngineLeases(lambda: 0), people, gate=None)
+    check = approval_check(EngineLeases(lambda: 0), people, gate=no_gate)
     invocation = SimpleNamespace(services=SimpleNamespace(approvals=check.host))
     session = SimpleNamespace(
         actor=None, engine_verified_context=lambda: {"tenant": "tenant:one"}

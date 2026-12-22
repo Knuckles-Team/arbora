@@ -7,6 +7,7 @@ packages it needs come from the environment under test, so the engine is the one
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -113,6 +114,11 @@ class Fresh:
             return False
         return answer.status_code == 200
 
+    def secret(self) -> str:
+        """The local secret, from the file that only this user can read."""
+        folder = self.home / ".local" / "share" / "arbora" / "access"
+        return (folder / f"secret-{self.port}").read_text().strip()
+
     def tail(self) -> str:
         return self.log.read_text(errors="replace")[-6000:]
 
@@ -121,11 +127,25 @@ class Fresh:
         assert answer.status_code == 200, f"{op_id}: {answer.text}\n{self.tail()}"
         return answer.json()
 
+    def confirmed(self, op_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        """A write as a person makes it: preview, then the same call with its plan."""
+        params = {**params, "require_plan": True}
+        preview = self.post(op_id, params)
+        assert preview.status_code == 428, f"{op_id}: {preview.text}\n{self.tail()}"
+        plan = preview.json()["error"]["details"]["plan_ref"]
+        answer = self.post(op_id, params, **{"Arbora-Plan-Ref": plan})
+        assert answer.status_code == 200, f"{op_id}: {answer.text}\n{self.tail()}"
+        return answer.json()
+
     def post(self, op_id: str, params: dict[str, Any], **headers: str) -> Any:
         return httpx.post(
             f"{self.url}/api/v1/ops/{op_id}",
             json=params,
-            headers={"Idempotency-Key": uuid.uuid4().hex, **headers},
+            headers={
+                "Authorization": f"Bearer {self.secret()}",
+                "Idempotency-Key": uuid.uuid4().hex,
+                **headers,
+            },
             timeout=60,
         )
 
@@ -133,7 +153,7 @@ class Fresh:
         from fastmcp import Client
 
         async def ask() -> list[dict[str, Any]]:
-            async with Client(f"{self.url}/mcp") as client:
+            async with Client(f"{self.url}/mcp", auth=self.secret()) as client:
                 answers = []
                 for tool, arguments in calls:
                     result = await client.call_tool(
@@ -155,17 +175,46 @@ def fresh(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Fresh]:
         _terminate(process)
 
 
-def test_a_fresh_installation_finds_and_reads_over_http(fresh: Fresh) -> None:
+def _entry(key: str) -> dict[str, Any]:
+    return {"namespace": "first", "key": key, "value": {"text": key}}
+
+
+def _read(key: str) -> dict[str, Any]:
+    return {"namespace": "first", "key": key}
+
+
+def test_a_fresh_installation_finds_writes_and_reads_over_http(fresh: Fresh) -> None:
     found = fresh.http("retrieval.search", {"query": "remember a note"})
     assert found["ok"] is True, found
-    listed = fresh.http("memory.list", {"namespace": "first"})
-    assert listed["ok"] is True, listed
+    fresh.confirmed("memory.write", _entry("over-http"))
+    assert "over-http" in json.dumps(fresh.http("memory.read", _read("over-http")))
 
 
-def test_a_fresh_installation_finds_and_reads_over_mcp(fresh: Fresh) -> None:
-    found, listed = fresh.mcp(
-        ("find", {"intent": "remember a note"}),
-        ("ask", {"op": "memory.list", "params": {"namespace": "first"}}),
+def test_a_fresh_installation_refuses_a_write_without_the_local_secret(
+    fresh: Fresh,
+) -> None:
+    refused = httpx.post(
+        f"{fresh.url}/api/v1/ops/memory.write",
+        json=_entry("nobody"),
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+        timeout=60,
     )
+    assert refused.status_code in {401, 403}, refused.text
+
+
+def test_a_fresh_installation_finds_writes_and_reads_over_mcp(fresh: Fresh) -> None:
+    write = {
+        "op": "memory.write",
+        "params": _entry("over-mcp"),
+        "require_plan": True,
+    }
+    found, preview = fresh.mcp(("find", {"intent": "remember a note"}), ("act", write))
     assert found["ok"] is True, found
-    assert listed["ok"] is True, listed
+    assert preview["error"]["code"] == "CONFIRMATION_REQUIRED", preview
+    plan = {"plan_ref": preview["error"]["details"]["plan_ref"]}
+    written, read = fresh.mcp(
+        ("act", {**write, **plan}),
+        ("ask", {"op": "memory.read", "params": _read("over-mcp")}),
+    )
+    assert written["ok"] is True, written
+    assert "over-mcp" in json.dumps(read), read
