@@ -196,6 +196,53 @@ async def resolve_run_delegation(
     )
 
 
+def delegation_reason(
+    state: Mapping[str, Any] | None, *, tenant: str, run_id: str
+) -> str | None:
+    """Why a run may not go on under its delegation, or ``None`` (ARBORA-IDENTITY-R029.6).
+
+    The person comes before the right, because the engine answers no right for a disabled
+    person. A record of another run or tenant counts as none.
+    """
+    record = (state or {}).get("record")
+    if state is None or not isinstance(record, Mapping):
+        return "DELEGATION_REVOKED"
+    own = (tenant, run_id, AGENT_RUN_KIND)
+    if (
+        record.get("tenant"),
+        record.get("run_id"),
+        _text(record.get("kind")),
+    ) != own:
+        return "DELEGATION_REVOKED"
+    if state.get("principal_active") is not True:
+        return "PERSON_DISABLED"
+    if record.get("revoked_at") is not None or _text(state.get("standing")) != "active":
+        return "DELEGATION_REVOKED"
+    return None if state.get("holds_tool_scope") is True else "RIGHT_LOST"
+
+
+def run_standing(
+    read: DelegationStateReader | None, *, tenant: str, run_id: str
+) -> Callable[[], str | None]:
+    """Ask the engine now whether the person of a run may go on; no answer means no.
+
+    The caller runs it on a worker thread.
+    """
+    from arbora.epistemic import run_blocking
+
+    def ask() -> str | None:
+        if read is None:
+            return "STANDING_UNAVAILABLE"
+        try:
+            state = run_blocking(lambda: read(run_delegation_id(run_id)))
+        except Exception:
+            logger.warning("the person of a run could not be checked", exc_info=True)
+            return "STANDING_UNAVAILABLE"
+        return delegation_reason(state, tenant=tenant, run_id=run_id)
+
+    return ask
+
+
 def needed_scopes(session: Any) -> tuple[str, ...]:
     """The scopes every run needs; refuse a token without one, and name it."""
     from arbora.core.agent_names import RUN_REQUIRED_SCOPES

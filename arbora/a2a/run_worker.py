@@ -1,0 +1,352 @@
+"""Arbora's process as the worker of one run (ARBORA-OPS-R021.4.5.1.2.1).
+
+A caller submits a run; arbora works on it. ``RunWorker`` holds the six calls of that
+work and nothing else, for one item and one claim. Only the run and its resume receive
+one. The engine compares the submitter it recorded with ``expected_submitter`` in the
+claim itself, and each later call carries the fence of that claim. Metadata proves no
+owner, because its text comes from the submitter.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
+from types import MappingProxyType
+from typing import Any, NoReturn
+
+from .event_log import EVENT_SEQ_KEY, FAILURE_KEY
+
+__all__ = [
+    "CLAIM_REFUSED",
+    "HeldClaim",
+    "RunWorker",
+    "RunWorkerRefused",
+    "SUBMITTER_CHECK",
+    "TAKEN_OVER",
+    "lease_kept",
+    "refusal_text",
+    "worker_of",
+]
+
+logger = logging.getLogger(__name__)
+
+#: The entry of the engine's operation list that says it knows the submitter of an item.
+SUBMITTER_CHECK = "ClaimWorkItem.expected_submitter"
+#: The states of an item that no worker holds and that has not ended.
+_WAITING = frozenset({"submitted", "ready"})
+_MISMATCH = "WORK_ITEM_SUBMITTER_MISMATCH"
+#: The engine refused the claim of a run that arbora had accepted.
+CLAIM_REFUSED = "RUN_CLAIM_REFUSED"
+#: Another worker holds the run now, or its lease has passed.
+TAKEN_OVER = "RUN_TAKEN_OVER"
+_NOT_FOUND = "RUN_NOT_FOUND"
+_PROTECTED = "RUN_RECORD_PROTECTED"
+#: Every reason that a run's record and its last event may name, with its plain text.
+_TEXT: Mapping[str, str] = MappingProxyType(
+    {
+        "PERSON_DISABLED": "The account that started this run is disabled.",
+        "RIGHT_LOST": "The account that started this run lost a right that the run needs.",
+        "DELEGATION_REVOKED": "The permission of this run was taken back or has ended.",
+        "STANDING_UNAVAILABLE": "Arbora could not check the rights of the account that started this run.",
+        CLAIM_REFUSED: "The engine did not give this run to arbora.",
+        TAKEN_OVER: "Another process of arbora took this run over.",
+        _NOT_FOUND: "This run does not belong to the account that started it.",
+        _PROTECTED: "The run tried to change a protected part of its record.",
+    }
+)
+#: What the work on a run may change in its record. Owner, delegation, route and task stay.
+_WRITABLE = frozenset({EVENT_SEQ_KEY, FAILURE_KEY})
+#: A lease is renewed when a third of it has passed.
+_RENEW_PART = 3
+
+
+class RunWorkerRefused(PermissionError):
+    """Arbora may not go on with this run; ``reason`` is a closed code."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def refusal_text(reason: str, *, worked: bool) -> str:
+    """What a person reads about a run that arbora ended; ``worked`` when it had begun."""
+    text = _TEXT.get(reason, _TEXT[CLAIM_REFUSED])
+    done = "What the run did before stays done." if worked else "Nothing was done."
+    return f"{text} {done}"
+
+
+class HeldClaim(dict[str, Any]):
+    """The claim of a run together with the worker that holds it."""
+
+    def __init__(self, claim: Mapping[str, Any], worker: RunWorker) -> None:
+        super().__init__(claim)
+        self.worker = worker
+
+
+def held_claim(claim: dict[str, Any] | None, worker: RunWorker | None) -> Any:
+    """``claim`` bound to the worker that holds it; as it is without one."""
+    if claim is None or worker is None:
+        return claim
+    return HeldClaim(claim, worker)
+
+
+def worker_of(claim: Any) -> RunWorker | None:
+    """The worker of a held claim, ``None`` for a claim under the caller's own session."""
+    return claim.worker if isinstance(claim, HeldClaim) else None
+
+
+def _fence_of(row: Mapping[str, Any], holder: str) -> tuple[str, int, int]:
+    return (
+        str(row.get(holder) or ""),
+        int(row.get("lease_epoch") or 0),
+        int(row.get("fencing_token") or 0),
+    )
+
+
+class RunWorker:
+    """The six worker calls of one run, sent as arbora's process.
+
+    ``door`` holds the engine's WorkItem calls under the process identity and the tenant
+    of the verified session. ``standing`` answers why the submitter may not go on, or
+    ``None``; it asks the engine, because a running job keeps the session it began with.
+    """
+
+    def __init__(
+        self,
+        door: Any,
+        *,
+        graph: str,
+        tenant: str,
+        submitter: str,
+        standing: Callable[[], str | None],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._door = door
+        self.work_item_graph = graph
+        self._submitter = {"principal": submitter, "tenant": tenant}
+        self._standing = standing
+        self._clock = clock
+        self._item = ""
+        self._fence: tuple[str, int, int] | None = None
+        self._until = 0.0
+        #: Why this worker had to stop, once it had to; the first reason stays.
+        self.refused: str | None = None
+        #: Whether the run has passed the check before an effect at least once.
+        self.worked = False
+        #: When the lease ends by the engine's clock; a renewal moves it.
+        self.lease_expires_at_ms: int | None = None
+
+    @property
+    def work_items(self) -> RunWorker:
+        return self
+
+    def get(self, *, tenant: str, work_item_id: str) -> Any:
+        return self._door.get(tenant=tenant, work_item_id=work_item_id)
+
+    def claim(self, request: Mapping[str, Any]) -> Any:
+        """Claim the submitter's own run. Held by somebody else answers as before.
+
+        The right is asked first. Without it the claim serves only to end the run with
+        that reason: ``refused`` is set, so no effect and no success follows it. The
+        submitter may be disabled and could not cancel the run.
+        """
+        if request.get("tenant_ref") != self._submitter["tenant"]:
+            raise RunWorkerRefused(_NOT_FOUND)
+        self.refused = self.refused or self._standing()
+        asked = {**request, "expected_submitter": self._submitter["principal"]}
+        try:
+            answer = self._door.claim(asked)
+        except Exception as failed:
+            if getattr(failed, "code", None) == _MISMATCH:
+                raise RunWorkerRefused(_NOT_FOUND) from failed
+            raise
+        if answer.get("claimed"):
+            if answer.get("submitter") != self._submitter:
+                raise RunWorkerRefused(_NOT_FOUND)
+            self._item = str(request["work_item_id"])
+            self._fence = _fence_of(answer, "lease_holder_ref")
+            self._until = self._clock() + int(request["lease_ms"]) / 1000
+            self.lease_expires_at_ms = answer.get("lease_expires_at_ms")
+        return answer
+
+    def renew(self, **fields: Any) -> Any:
+        self._require_claim(fields)
+        self._require_right()
+        asked_at = self._clock()
+        answer = self._door.renew(**fields)
+        if not answer.get("renewed"):
+            self.lose()
+            self._refuse(TAKEN_OVER)
+        self._until = asked_at + int(fields["lease_ms"]) / 1000
+        self.lease_expires_at_ms = answer.get("lease_expires_at_ms")
+        return answer
+
+    def mark_effect_started(self, **fields: Any) -> Any:
+        self._require_claim(fields)
+        self.require_effect()
+        return self._door.mark_effect_started(**fields)
+
+    def defer(self, **fields: Any) -> Any:
+        self._require_claim(fields)
+        return self._door.defer(**fields)
+
+    def cas_metadata(self, **fields: Any) -> Any:
+        """Move the run's own record on; every other key keeps the value that was read."""
+        lease = fields.get("expected_lease") or {}
+        self._require_claim({**fields, **lease, "worker_id": lease.get("worker_ref")})
+        before, after = fields["expected_metadata"], fields["set_metadata"]
+        changed = {k for k in {*before, *after} if before.get(k) != after.get(k)}
+        if changed - _WRITABLE:
+            raise RunWorkerRefused(_PROTECTED)
+        return self._door.cas_metadata(**fields)
+
+    def commit_result(
+        self,
+        *,
+        outcome: str,
+        now_ms: int,
+        idempotency_key: str,
+        result_ref: str | None = None,
+        error_ref: str | None = None,
+        retryable: bool = False,
+        run_completion: Mapping[str, Any] | None = None,
+        **fence: Any,
+    ) -> Any:
+        """End the run. A failure can always be recorded, also without the right."""
+        self._require_claim(fence)
+        if set(fence) != {
+            "tenant",
+            "work_item_id",
+            "worker_id",
+            "lease_epoch",
+            "fencing_token",
+        }:
+            raise RunWorkerRefused(_PROTECTED)
+        if outcome == "succeeded":
+            self._require_right()
+        completion = (
+            {} if run_completion is None else {"run_completion": run_completion}
+        )
+        return self._door.commit_result(
+            outcome=outcome,
+            now_ms=now_ms,
+            idempotency_key=idempotency_key,
+            result_ref=result_ref,
+            error_ref=error_ref,
+            retryable=retryable,
+            **completion,
+            **fence,
+        )
+
+    def mark_unclaimed(self, item_id: str, reason: str) -> bool:
+        """Write why a run ends that nobody ever claimed; ``False`` when it may not.
+
+        It is the one write without a claim. It sets the failure code and nothing else, on
+        an item of this submitter that waits.
+        """
+        if reason not in _TEXT:
+            raise RunWorkerRefused(_PROTECTED)
+        tenant = self._submitter["tenant"]
+        row = self._door.get(
+            tenant=tenant, work_item_id=item_id, include_submitter=True
+        )
+        if row is None or row.get("submitter") != self._submitter:
+            return False
+        if row.get("status") not in _WAITING:
+            return False
+        before = dict(row.get("metadata") or {})
+        answer = self._door.cas_metadata(
+            tenant=tenant,
+            work_item_id=item_id,
+            expected_status=[str(row["status"])],
+            now_ms=time.time_ns() // 1_000_000,
+            expected_metadata=before,
+            set_metadata={**before, FAILURE_KEY: reason},
+        )
+        return bool(answer.get("outcome") == "applied")
+
+    def lose(self) -> None:
+        """The claim is gone: no effect and no write of this worker follows."""
+        self._until = 0.0
+
+    def require_effect(self) -> None:
+        """Refuse an effect without a live claim or without the submitter's right.
+
+        A worker that was refused once stays refused, so a run that catches the refusal
+        causes no later effect.
+        """
+        if self.refused is None and (
+            self._fence is None or self._clock() >= self._until
+        ):
+            self._refuse(TAKEN_OVER)
+        self._require_right()
+        self.worked = True
+
+    async def effect(self) -> None:
+        """:meth:`require_effect` for the serving loop."""
+        await asyncio.to_thread(self.require_effect)
+
+    def _refuse(self, reason: str) -> NoReturn:
+        self.refused = self.refused or reason
+        raise RunWorkerRefused(self.refused)
+
+    def _require_right(self) -> None:
+        reason = self.refused or self._standing()
+        if reason is not None:
+            self._refuse(reason)
+
+    def _require_claim(self, fields: Mapping[str, Any]) -> None:
+        same = (
+            self._fence is not None
+            and fields.get("tenant") == self._submitter["tenant"]
+            and fields.get("work_item_id") == self._item
+            and _fence_of(fields, "worker_id") == self._fence
+        )
+        if not same:
+            raise RunWorkerRefused(_NOT_FOUND)
+
+
+@asynccontextmanager
+async def lease_kept(
+    worker: RunWorker,
+    renew: Callable[[], Any],
+    *,
+    lease_s: float,
+    sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+) -> AsyncIterator[None]:
+    """Renew the claim while the body runs; end the body when that fails.
+
+    The body is cancelled at its next await and then raises :class:`RunWorkerRefused`,
+    so a run that another worker took over causes no further effect.
+    """
+    body = asyncio.current_task()
+    assert body is not None
+    refused: list[RunWorkerRefused] = []
+
+    async def keep() -> None:
+        while True:
+            await sleep(lease_s / _RENEW_PART)
+            try:
+                await asyncio.to_thread(renew)
+            except Exception as failed:
+                logger.warning("a run stops: its lease was not renewed", exc_info=True)
+                worker.lose()
+                worker.refused = worker.refused or getattr(failed, "reason", TAKEN_OVER)
+                refused.append(RunWorkerRefused(worker.refused))
+                body.cancel()
+                return
+
+    keeper = asyncio.create_task(keep())
+    try:
+        yield
+    except asyncio.CancelledError:
+        if not refused:
+            raise
+        body.uncancel()
+        raise refused[0] from None
+    finally:
+        keeper.cancel()
+        await asyncio.gather(keeper, return_exceptions=True)

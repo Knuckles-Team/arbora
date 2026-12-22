@@ -12,6 +12,7 @@ import pytest
 from arbora import agent_runs
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.security.session import ActorContext, GraphSession, use_session
+from tests._checked_agent import checked_agent
 
 pytestmark = pytest.mark.spec("ARBORA-ACP-R001.9.1")
 
@@ -39,6 +40,7 @@ def admitted(session, run_id):
             "lease_epoch": 1,
             "fencing_token": 1,
         },
+        definition=checked_agent("helper", ("find",)),
     ):
         yield
 
@@ -97,14 +99,16 @@ async def test_observer_cannot_supply_or_reuse_admission(case):
         executor, origins=RunOriginRegistry(), config=RuntimeConfig()
     )
     session = identity("alice")
-    request = AgentExecutionRequest(agent_name="helper", task="prompt", run_id="run")
+    request = AgentExecutionRequest(
+        agent_name="helper", task="prompt", run_id="run", allowed_tools=("find",)
+    )
 
     async def observe(event):
         pass
 
     with use_session(session), agent_runs.native_stream_scope(session, observe):
         if case == "unadmitted":
-            with pytest.raises(RuntimeError, match="matching admitted"):
+            with pytest.raises(RuntimeError, match="AGENT_NOT_CHECKED"):
                 await port.execute_agent(request, session=session)
         else:
             with admitted(session, "run"):
@@ -132,7 +136,10 @@ async def test_observer_error_is_not_swallowed_or_fabricated_as_success():
                     executor, origins=RunOriginRegistry(), config=RuntimeConfig()
                 ).execute_agent(
                     AgentExecutionRequest(
-                        agent_name="helper", task="prompt", run_id="run"
+                        agent_name="helper",
+                        task="prompt",
+                        run_id="run",
+                        allowed_tools=("find",),
                     ),
                     session=session,
                 )
@@ -157,7 +164,10 @@ async def test_cancellation_drains_observer_without_success():
                     Executor(), origins=RunOriginRegistry(), config=RuntimeConfig()
                 ).execute_agent(
                     AgentExecutionRequest(
-                        agent_name="helper", task="prompt", run_id="run"
+                        agent_name="helper",
+                        task="prompt",
+                        run_id="run",
+                        allowed_tools=("find",),
                     ),
                     session=session,
                 )
@@ -187,7 +197,10 @@ async def test_unupgraded_executor_refuses_before_execution():
                     OldExecutor(), origins=RunOriginRegistry(), config=RuntimeConfig()
                 ).execute_agent(
                     AgentExecutionRequest(
-                        agent_name="helper", task="prompt", run_id="run"
+                        agent_name="helper",
+                        task="prompt",
+                        run_id="run",
+                        allowed_tools=("find",),
                     ),
                     session=session,
                 )
@@ -210,7 +223,10 @@ async def test_separately_admitted_child_run_does_not_inherit_parent_observer():
                     with admitted(session, "child"):
                         return await port.execute_agent(
                             AgentExecutionRequest(
-                                agent_name="helper", task="child", run_id="child"
+                                agent_name="helper",
+                                task="child",
+                                run_id="child",
+                                allowed_tools=("find",),
                             ),
                             session=session,
                         )
@@ -229,7 +245,10 @@ async def test_separately_admitted_child_run_does_not_inherit_parent_observer():
         with admitted(session, "parent"):
             await port.execute_agent(
                 AgentExecutionRequest(
-                    agent_name="helper", task="parent", run_id="parent"
+                    agent_name="helper",
+                    task="parent",
+                    run_id="parent",
+                    allowed_tools=("find",),
                 ),
                 session=session,
             )

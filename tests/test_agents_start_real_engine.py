@@ -26,26 +26,18 @@ from tests.test_real_boot import OPERATOR_SUBJECT, _booted_stack, pytestmark
 
 __all__ = ["pytestmark"]
 
-PERSON = "ada"
-#: What a person's token carries for agent work, and no more.
-EVERYDAY = ("kg:read", "kg:write", "mcp:discover", "mcp:delegate")
 #: The harness adds these to every run, whatever its agent (ARBORA-OPS-R872).
 HARNESS_TOOLS = {"knowledge_flag", "skills_friction_report", "update_plan"}
 
 
 @pytest.fixture(scope="module")
 def stack() -> Iterator[dict[str, Any]]:
-    with _booted_stack() as booted:
+    with _booted_stack(signer_grants=("tenant:boot",)) as booted:
         yield booted
         for line in booted["log_path"].read_text(errors="replace").splitlines():
             if "shipped" in line:
                 print("LOG", line[:500])
         print(booted["logs"]())
-
-
-def _person(stack: dict[str, Any]) -> str:
-    """A fresh sign-in of a person who holds everyday rights only."""
-    return str(stack["mint"](PERSON, roles=EVERYDAY, session_ref=uuid.uuid4().hex))
 
 
 def _operator(stack: dict[str, Any]) -> str:
@@ -88,12 +80,12 @@ def _operation(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any
     return httpx.post(url, json=body, headers=keyed, timeout=120)
 
 
-def _rpc(stack: dict[str, Any], method: str, params: dict[str, Any]) -> Any:
+def _rpc(stack: dict[str, Any], method: str, params: dict[str, Any], token: str) -> Any:
     body = {"jsonrpc": "2.0", "id": "1", "method": method, "params": params}
     return httpx.post(
         f"{stack['base_url']}/a2a",
         json=body,
-        headers=_headers(_person(stack)),
+        headers=_headers(token),
         timeout=120,
     )
 
@@ -131,7 +123,8 @@ def _through_run(stack: dict[str, Any], text: str, metadata: dict[str, Any]) -> 
 
 
 def _through_stream(stack: dict[str, Any], text: str, metadata: dict[str, Any]) -> str:
-    answer = _rpc(stack, "message/stream", {"message": _message(text, metadata)})
+    message = {"message": _message(text, metadata)}
+    answer = _rpc(stack, "message/stream", message, _operator(stack))
     assert answer.status_code == 200, answer.text
     assert '"completed"' in answer.text, answer.text[-1500:]
     return answer.text
@@ -172,3 +165,12 @@ def test_every_shipped_agent_starts_with_its_own_instructions_and_tools(
     text = f"{name} {uuid.uuid4().hex}"
     _through_run(stack, text, {"agent_name": name})
     _assert_given(stack, text, shipped_agents()[name])
+
+
+@pytest.mark.spec("ARBORA-OPS-R872")
+def test_the_agents_start_after_a_restart(stack: dict[str, Any]) -> None:
+    """The second start finds its library in the store and publishes nothing new."""
+    stack["restart_arbora"]()
+    text = f"again {uuid.uuid4().hex}"
+    assert REPLY in _through_run(stack, text, {})
+    _assert_given(stack, text, shipped_agents()["arbora"])

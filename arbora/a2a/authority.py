@@ -216,6 +216,7 @@ class WorkItemA2AAuthority:
         delegations: Any = None,
         principals: Any = None,
         delegation_reader: Any = None,
+        standing_reader: Any = None,
         clock: Callable[[], float] = time.time,
         held_output_refs: Callable[[str, Any], Any] | None = None,
         ports: Any = None,
@@ -248,6 +249,9 @@ class WorkItemA2AAuthority:
         #: Reads a delegation by id so a reclaimed run proves its owner
         #: (``ARBORA-A2A-R001.2.2``); ``None`` refuses every reclaim.
         self.delegation_reader = delegation_reader
+        #: Reads a run's delegation as arbora's process, before each step of a person's
+        #: run (ARBORA-OPS-R021.4.5.1.2.1); ``None`` lets no such run go on.
+        self.standing_reader = standing_reader
         self.clock = clock
         #: The durable event publisher (ARBORA-A2A-R001.2); ``None`` publishes
         #: nothing and leaves streaming unserved.
@@ -276,6 +280,7 @@ class WorkItemA2AAuthority:
             held_output_refs=self._held_output_refs,
             clock=lambda: self.clock,
             delegation_reader=lambda: self.delegation_reader,
+            standing_reader=lambda: self.standing_reader,
             events=lambda: self.events,
             held_output_graph=lambda: self.held_output_graph,
             held_output_source=lambda: self.held_output_source,
@@ -842,8 +847,8 @@ class WorkItemA2AAuthority:
 
         session = self._session("kg:write")
         owner_ref = self._owner_ref(session)
-        self.agents.require_worker(str(session.actor.actor_id))
         _engine, work_engine = self._engine()
+        await self.agents.require_worker(str(session.actor.actor_id), work_engine)
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         run_id = self._task_id(session.tenant, owner_ref, idempotency_key)
         predecessor = await asyncio.to_thread(
@@ -858,6 +863,33 @@ class WorkItemA2AAuthority:
         # The agent as it is now; the predecessor's definition is not inherited.
         checked = await self.agents.check(route.agent_name, str(session.tenant))
         context_id = str(predecessor["metadata"].get("a2a_context_id") or run_id)
+        metadata: dict[str, Any] = {
+            "a2a_schema": _A2A_METADATA_SCHEMA,
+            "a2a_owner_ref": owner_ref,
+            "a2a_context_id": context_id,
+            "a2a_route": route.model_dump(mode="json", by_alias=True),
+            DEFINITION_KEY: checked.definition_digest,
+            "a2a_request_digest": _digest(
+                {
+                    "mode": "continuation",
+                    "target": conversation_target,
+                    "history_revision": history_revision,
+                    "content_digest": digest,
+                }
+            ),
+            "mode": "continuation",
+            "owner": owner_ref,
+            "target": conversation_target,
+            "content_digest": digest,
+            "a2a_run_id": run_id,
+        }
+        metadata = await self._with_delegation(
+            metadata,
+            work_engine,
+            session=session,
+            task_id=run_id,
+            tools=checked.tools,
+        )
         item_id, created = await asyncio.to_thread(
             self._admit,
             {
@@ -868,26 +900,7 @@ class WorkItemA2AAuthority:
                 "resource_class": "agent_dispatch",
                 "payload_ref": run_id,
                 "description": content,
-                "metadata": {
-                    "a2a_schema": _A2A_METADATA_SCHEMA,
-                    "a2a_owner_ref": owner_ref,
-                    "a2a_context_id": context_id,
-                    "a2a_route": route.model_dump(mode="json", by_alias=True),
-                    DEFINITION_KEY: checked.definition_digest,
-                    "a2a_request_digest": _digest(
-                        {
-                            "mode": "continuation",
-                            "target": conversation_target,
-                            "history_revision": history_revision,
-                            "content_digest": digest,
-                        }
-                    ),
-                    "mode": "continuation",
-                    "owner": owner_ref,
-                    "target": conversation_target,
-                    "content_digest": digest,
-                    "a2a_run_id": run_id,
-                },
+                "metadata": metadata,
                 "conversation": {
                     "context_id": conversation_target,
                     "expected_revision": history_revision,
@@ -957,7 +970,7 @@ class WorkItemA2AAuthority:
         session = self._session("kg:write")
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)
-        self.agents.require_worker(str(session.actor.actor_id))
+        await self.agents.require_worker(str(session.actor.actor_id), work_engine)
         checked = await self.agents.check(
             decision.agent_name,
             str(session.tenant),

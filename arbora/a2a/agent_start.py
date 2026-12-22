@@ -76,18 +76,28 @@ class AgentStarts:
         self._send = send
         self._principal = principal or str
 
-    def require_worker(self, caller: str) -> None:
+    async def require_worker(self, caller: str, work_engine: Any = None) -> None:
         """Refuse a run that arbora could accept but not work on.
 
         Arbora's process works on a run only when the engine itself says who submitted
-        it. No engine does so yet, so only the process's own runs may start. The refusal
-        comes before the first write, so no accepted run waits for a worker.
+        it. With an engine that does not, only the process's own runs may start. The
+        refusal comes before the first write, so no accepted run waits for a worker.
         """
+        process = self._checked_principal()
+        works = getattr(work_engine, "works_for_caller", lambda: caller == process)
+        try:
+            able = await asyncio.to_thread(works)
+        except Exception as failed:
+            raise AgentStartRefused("agent_check_unavailable") from failed
+        if not able:
+            raise AgentStartRefused("person_runs_not_available")
+
+    def _checked_principal(self) -> str:
+        """The principal of arbora's process, or a refusal while it is not known."""
         process = self._principal()
         if not process:
             raise AgentStartRefused("agent_check_unavailable")
-        if caller != process:
-            raise AgentStartRefused("person_runs_not_available")
+        return process
 
     async def check(
         self,

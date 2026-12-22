@@ -7,6 +7,7 @@
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `agents.tasks.list` and `agents.tasks.get` name the run of a task in `run_id`, for the `runs.*` reads. It is set before the run starts; `state` says whether the task runs.
+- **People can run agents under their own account.** Arbora's process works on a run only when the engine names the person who submitted it. It asks before each model request and each tool call whether that person is still active and still holds the right. A run that may not go on ends as failed and says why. This needs an engine that lists `ClaimWorkItem.expected_submitter`; with another engine arbora refuses the run before anything is started.
 
 ### Changed
 
@@ -59,7 +60,8 @@
 - No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.
-- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
+- An agent run can not be scheduled. `schedules.create` refuses it and says so.
+- A person's run ends unfinished when the arbora process that works on it ends. It stays `working` and is not taken up again; start a new run.
 
 ## [0.1.12] - 2026-12-10
 

@@ -431,6 +431,9 @@ def build_native_arbora_toolset(
 
 def _registered_dispatch(tools: ToolTable, name: str) -> Any:
     async def dispatch(**kwargs: Any) -> Any:
+        from arbora.agent_runs import require_run_effect
+
+        await require_run_effect()
         return await _execute_tool(tools, name, **kwargs)
 
     return dispatch
@@ -466,8 +469,10 @@ async def _call_native_intent(
     from arbora.api.mcp.caller import use_request_ref
 
     _reject_caller_authority(kwargs)
+    from arbora.agent_runs import require_run_effect
     from arbora.run_origin import native_call_origin_scope
 
+    await require_run_effect()
     with (
         use_request_ref(f"run:{run_id or '-'}:{_uuid.uuid4().hex}"),
         native_call_origin_scope(run_id),

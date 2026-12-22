@@ -8,7 +8,7 @@ from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
 
-__all__ = ["AgentStartRefused", "refuse_named_workflow"]
+__all__ = ["AgentStartRefused", "refusal_sentence", "refuse_named_workflow"]
 
 _TEXT: Mapping[str, str] = MappingProxyType(
     {
@@ -44,6 +44,11 @@ class AgentStartRefused(OperationRefused):
         self.reason = reason
         self.text = _TEXT[reason]
         super().__init__("POLICY_DENIED", {"reason": reason, "message": self.text})
+
+
+def refusal_sentence(reason: str) -> str | None:
+    """The plain text of a closed start refusal, ``None`` for any other code."""
+    return _TEXT.get(reason)
 
 
 def refuse_named_workflow(metadata: Mapping[str, Any], *keys: str) -> None:

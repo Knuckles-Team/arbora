@@ -194,8 +194,30 @@ async def test_a_person_is_refused_before_anything_is_written(
     assert reached == []
 
 
-def test_the_process_works_on_its_own_runs() -> None:
+async def test_the_process_works_on_its_own_runs() -> None:
     async def send(*_args: Any) -> None:
         raise AssertionError("no question to the engine")
 
-    AgentStarts(send, lambda: "arbora-process").require_worker("arbora-process")
+    await AgentStarts(send, lambda: "arbora-process").require_worker("arbora-process")
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [(False, "person_runs_not_available"), (OSError(), "agent_check_unavailable")],
+)
+async def test_only_the_engine_opens_agent_runs_to_a_person(
+    answer: Any, reason: str
+) -> None:
+    async def send(*_args: Any) -> None:
+        raise AssertionError("no question to the library")
+
+    def works() -> bool:
+        if isinstance(answer, Exception):
+            raise answer
+        return bool(answer)
+
+    starts = AgentStarts(send, lambda: "arbora-process")
+    await starts.require_worker("bea", SimpleNamespace(works_for_caller=lambda: True))
+    with pytest.raises(AgentStartRefused) as refused:
+        await starts.require_worker("bea", SimpleNamespace(works_for_caller=works))
+    assert refused.value.reason == reason

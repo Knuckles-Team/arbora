@@ -510,6 +510,8 @@ class ChangesetSeams:
     source_client: Callable[[str], Any]
     stage_blob: Callable[[str, bytes], Awaitable[Mapping[str, Any]]]
     is_sandbox: Callable[[Any], bool]
+    #: Asked before each effect of the run; it raises when the run may not go on.
+    before_effect: Callable[[], Awaitable[None]]
 
 
 def _empty(root: Path) -> None:
@@ -640,6 +642,7 @@ class SandboxGateRunner:
 
     async def apply_edits(self, workspace: Any, edits: tuple[Any, ...]) -> bool:
         """Validate the whole edit set without writing, then write it."""
+        await self._seams.before_effect()
         if not self._seams.is_sandbox(workspace.backend):
             return False
         root = Path(workspace.backend.root)
@@ -666,6 +669,7 @@ class SandboxGateRunner:
 
         if not self._seams.is_sandbox(workspace.backend):
             return CmdOutputObservation(exit_code=126, stderr="SANDBOX_UNAVAILABLE")
+        await self._seams.before_effect()
         observation = await workspace.act(CmdRunAction(command=command))
         if isinstance(observation, CmdOutputObservation):
             return observation

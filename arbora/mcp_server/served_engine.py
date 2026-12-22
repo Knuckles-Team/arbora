@@ -104,6 +104,8 @@ class SessionRoutedClient(SessionRouted):
         self._pool = pool
         self._graph = graph
         self._process_session = process_session
+        #: The host's own session that asks which operations the engine has.
+        self.operations_session = process_session
 
     @property
     def graph_name(self) -> str:
@@ -113,6 +115,7 @@ class SessionRoutedClient(SessionRouted):
         """The same graph view, sending every request under ``claims``."""
         view = _ClaimsClient(self._pool, self._graph)
         view._context = _claims_context(claims)
+        view.operations_session = self.operations_session
         return view
 
     async def _bound(self) -> tuple[Any, Any]:
@@ -136,6 +139,29 @@ class SessionRoutedClient(SessionRouted):
                 graph or self._graph,
                 idempotency_key=idempotency_key,
             )
+
+    async def learn_operations(self, client: Any, path: tuple[str, ...]) -> None:
+        """Let ``client`` know which operations its engine has, before a call that asks.
+
+        The client asks for them once per connection, with the engine's health read, and
+        a person has no right to that read. The list belongs to the engine and not to the
+        caller, so the host asks on the same connection. Only the names stay there,
+        and a new connection asks again (ARBORA-OPS-R021.4.5.1.2.2).
+        """
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        if path not in _ASKS_FOR_OPERATIONS or not hasattr(client, "supports"):
+            return
+        host = self.operations_session()
+        if host is None:
+            return
+        try:
+            with client_scope(client, _session_context(host).to_claims()):
+                await client.supports("SubmitWorkItem")
+        except Exception as failed:
+            raise OperationRefused(
+                "UNAVAILABLE", {"reason": "engine_operations_unread"}
+            ) from failed
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__"):
@@ -186,6 +212,10 @@ class _ProcessReadClient(SessionRoutedClient):
         return client, context
 
 
+#: The client calls that first look whether the connected engine has the operation.
+_ASKS_FOR_OPERATIONS = frozenset({("work_items", "submit")})
+
+
 class _RoutedAttribute:
     """A deferred attribute path on the pooled client, resolved per call."""
 
@@ -203,6 +233,7 @@ class _RoutedAttribute:
         target: Any = client
         for part in self._path:
             target = getattr(target, part)
+        await self._view.learn_operations(client, self._path)
         with client_scope(client, context.to_claims()):
             return await target(*args, **kwargs)
 
@@ -301,11 +332,45 @@ class _ScopedTaskWorkItems:
     :func:`run_blocking` under the door's process identity scoped to the
     caller's verified tenant; every other verb — every write — runs under the
     caller's own session (ARBORA-OPS-R021.4.5.1.2.1).
+
+    The process sees the content of every item of the tenant, so ``get`` and ``list``
+    compare the submitter that the engine recorded: a caller other than the process gets
+    its own items only. ``submitters`` answers whether the engine records one.
     """
 
-    def __init__(self, routed: Any, reads: Any) -> None:
+    def __init__(
+        self,
+        routed: Any,
+        reads: Any,
+        *,
+        submitters: Callable[[], bool] = lambda: False,
+        process: Callable[[], Any] = no_process_session,
+    ) -> None:
         self._routed = routed
         self._reads = reads
+        self._submitters = submitters
+        self._process = process
+
+    def get(self, **asked: Any) -> Any:
+        """One item in full, or ``None`` when it is absent or somebody else's."""
+        known = self._submitters()
+        row = run_blocking(lambda: self._reads.get(**asked, **_told(known)))
+        return row if row is None or self._visible(row, known) else None
+
+    def list(self, **asked: Any) -> Any:
+        """A page of items in full, without the items of anybody else."""
+        known = self._submitters()
+        page = run_blocking(lambda: self._reads.list(**asked, **_told(known)))
+        if not known:
+            return page
+        return {**page, "items": [r for r in page["items"] if self._visible(r, known)]}
+
+    def _visible(self, row: Mapping[str, Any], known: bool) -> bool:
+        session = _ambient_session()
+        if not known or _is_process(session, self._process()):
+            return True
+        caller = _principal_of(session)
+        return row.get("submitter") == dict(zip(_ACTOR, caller, strict=True))
 
     def _source(self, name: str) -> Any:
         """The surface one verb resolves on: reads over the process-scoped
@@ -321,6 +386,33 @@ class _ScopedTaskWorkItems:
             return run_blocking(lambda: method(*args, **kwargs))
 
         return call
+
+
+#: What names the submitter of an item.
+_ACTOR = ("principal", "tenant")
+
+
+def _principal_of(session: Any) -> tuple[str, str]:
+    """The principal and tenant the engine records for a request of ``session``."""
+    context = _session_context(session)
+    return context.principal, context.tenant
+
+
+def _is_process(session: Any, process: Any) -> bool:
+    """Whether the engine sees one identity in ``session`` and in arbora's process.
+
+    Without sign-in there is one identity for both. An unknown process is nobody's own.
+    """
+    from arbora.security.anonymous import admitted_actor
+
+    if admitted_actor(getattr(session, "actor", None)):
+        return True
+    return process is not None and _principal_of(session) == _principal_of(process)
+
+
+def _told(known: bool) -> dict[str, bool]:
+    """The argument of a read that only an engine with the submitter takes."""
+    return {"include_submitter": True} if known else {}
 
 
 class _TaskWorkItemEngine:
@@ -346,8 +438,49 @@ class _TaskWorkItemEngine:
         """EG WorkItems: reads over the process-scoped view, writes under the caller."""
         graph = self._engine.work_item_graph
         return _ScopedTaskWorkItems(
-            self._engine.graph_compute.for_graph(graph).async_client.work_items,
+            self._engine.caller_work_items,
             self._engine.process_read_client(graph).work_items,
+            submitters=self.records_submitters,
+            process=self._engine.door_session,
+        )
+
+    def records_submitters(self) -> bool:
+        """Whether the connected engine records who submitted an item."""
+        from arbora.a2a.run_worker import SUBMITTER_CHECK
+
+        client = self._engine.process_read_client(self._engine.work_item_graph)
+        return bool(run_blocking(lambda: client.supports(SUBMITTER_CHECK)))
+
+    def works_for_caller(self) -> bool:
+        """Whether arbora can work on a run of the current caller.
+
+        Only the engine can say who submitted a run. No setting replaces that.
+        """
+        own = _is_process(_ambient_session(), self._engine.door_session())
+        return own or self.records_submitters()
+
+    def run_worker(self, standing: Callable[[], str | None]) -> Any:
+        """The process as the worker of one run of the current caller, or ``None``.
+
+        The submitter is the caller of the verified session. The process works on its own
+        runs under its own session, so it gets ``None``. The process identity reaches the
+        engine's write verbs only inside the returned worker.
+        """
+        from arbora.a2a.run_worker import CLAIM_REFUSED, RunWorker, RunWorkerRefused
+
+        session = _ambient_session()
+        if _is_process(session, self._engine.door_session()):
+            return None
+        if not self.records_submitters():
+            raise RunWorkerRefused(CLAIM_REFUSED)
+        principal, tenant = _principal_of(session)
+        graph = self._engine.work_item_graph
+        return RunWorker(
+            _BlockingWorkItems(self._engine.process_read_client(graph).work_items),
+            graph=graph,
+            tenant=tenant,
+            submitter=principal,
+            standing=standing,
         )
 
 
@@ -415,9 +548,14 @@ class ServedEngine:
     @property
     def work_items(self) -> _BlockingWorkItems:
         """EG WorkItems, held on the tenant's control graph (``__control__``)."""
-        return _BlockingWorkItems(
-            self.graph_compute.for_graph(self.work_item_graph).async_client.work_items
-        )
+        return _BlockingWorkItems(self.caller_work_items)
+
+    @property
+    def caller_work_items(self) -> Any:
+        """The WorkItem methods under the caller; the door asks for the operation list."""
+        client = self.graph_compute.for_graph(self.work_item_graph).async_client
+        client.operations_session = self.door_session
+        return client.work_items
 
     def process_read_client(self, graph: str) -> SessionRoutedClient:
         """The engine's read view under the door's process identity.
@@ -427,6 +565,16 @@ class ServedEngine:
         (ARBORA-OPS-R021.4.5.1.2.1).
         """
         return _ProcessReadClient(self.pool, str(graph), self.door_session)
+
+    def process_session_client(self) -> SessionRoutedClient:
+        """The caller's session graph under the door's process identity.
+
+        The events of a run are arbora's record (ARBORA-A2A-R001.2): the engine keeps a
+        record private to the identity that wrote it, and the process writes all of them.
+        """
+        return self.process_read_client(
+            str(_ambient_session(self.process_session).graph)
+        )
 
     @property
     def _work_item_engine(self) -> Any:

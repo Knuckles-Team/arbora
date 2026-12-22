@@ -60,6 +60,7 @@ __all__ = [
     "keep_plan",
     "record_run_event",
     "native_run_scope",
+    "require_run_effect",
     "resolve_model",
     "run_config",
 ]
@@ -88,6 +89,8 @@ class NativeRunContext:
     #: The checked agent of the run: its name, instructions and tools (ARBORA-OPS-R872).
     #: ``None`` for a scope that starts no agent.
     definition: Any = field(default=None, repr=False)
+    #: Arbora's process as the worker of a person's run; ``None`` for its own runs.
+    worker: Any = field(default=None, repr=False)
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
 
 
@@ -304,6 +307,7 @@ def native_run_scope(
             held_output,
             tool_subset,
             definition,
+            getattr(claim, "worker", None),
         )
     )
     token = NATIVE_RUN.set(scope)
@@ -314,6 +318,23 @@ def native_run_scope(
         # Context copies in child tasks share revocation, not an everlasting fence.
         scope.active = False
         NATIVE_RUN.reset(token)
+
+
+async def require_run_effect() -> None:
+    """Ask before each effect of a person's run (ARBORA-OPS-R021.4.5.1.2.1).
+
+    Every way out of a run calls this: a model request, a tool call and an operation of the
+    host's ports. It passes outside a run and in arbora's own runs. A person's run needs
+    its live lease and the person's right at this moment; a scope that has ended has
+    neither.
+    """
+    scope = NATIVE_RUN.get()
+    worker = None if scope is None else scope.ownership.worker
+    if scope is None or worker is None:
+        return
+    if not scope.active:
+        raise RuntimeError("native run scope is closed")
+    await worker.effect()
 
 
 def _require_checked(request: Any, ownership: NativeRunContext | None) -> None:
@@ -724,6 +745,19 @@ class AgentRunPort:
         """The harness cycle ticks still running (ARBORA-HOST-R035)."""
         return tuple(self._ticks)
 
+    def _tick_ports(self, ownership: Any) -> Any:
+        """The ports a cycle tick may use, or ``None`` when no tick may start.
+
+        The tick starts after the run ended, so a person's run has no lease and no
+        checked agent for it.
+        """
+        if ownership is None or ownership.worker is not None or self._ports is None:
+            return None
+        ports = self._ports.current()
+        if ports is None or ports.harness_cycle_provider() is None:
+            return None
+        return ports
+
     def _start_cycle_tick(
         self, request: AgentExecutionRequest, session: GraphSession, ownership: Any
     ) -> None:
@@ -732,10 +766,8 @@ class AgentRunPort:
         A failure here logs and never changes the finished run result.
         """
         try:
-            ports = None if self._ports is None else self._ports.current()
-            if ownership is None or ports is None:
-                return
-            if ports.harness_cycle_provider() is None:
+            ports = self._tick_ports(ownership)
+            if ports is None:
                 return
             from meristem.graph import RunRequest
 
