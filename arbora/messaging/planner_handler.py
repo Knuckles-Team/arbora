@@ -109,6 +109,28 @@ def _burst_responder(service: Any) -> Callable[[str, list[Any]], Awaitable[None]
     return reply_to_one_sender
 
 
+async def _with_attachments(
+    event: InboundEvent, backend: MessagingBackend, content: str
+) -> str:
+    """The message with its attachments as text; empty when it was answered here.
+
+    Without an agent nothing is read or stored: turning speech into text would run with
+    the rights of the process for a message that nobody works on.
+    """
+    if host_ports().turn_handler is None:
+        await _send(backend, event, NO_AGENT)
+        return ""
+    from arbora.messaging.media import normalize_inbound
+    from arbora.modality.models import ModalityRefused
+
+    try:
+        return await normalize_inbound(event, host_ports().prompt_normalizer, content)
+    except ModalityRefused as refusal:
+        logger.warning("messaging: attachment refused: %s", refusal.code)
+        await _send(backend, event, refusal.user_message())
+        return ""
+
+
 async def create_planner_handler(
     knowledge_engine: Any = None,
     *,
@@ -148,17 +170,7 @@ async def create_planner_handler(
             )
             return
         if has_attachments:
-            from arbora.messaging.media import normalize_inbound
-            from arbora.modality.models import ModalityRefused
-
-            try:
-                content = await normalize_inbound(
-                    event, host_ports().prompt_normalizer, content
-                )
-            except ModalityRefused as refusal:
-                logger.warning("messaging: attachment refused: %s", refusal.code)
-                await _send(backend, event, refusal.user_message())
-                return
+            content = await _with_attachments(event, backend, content)
             if not content:
                 return
         if service.deliver_reply(str(event.platform), event.channel_id, content):

@@ -191,3 +191,17 @@ async def test_attachment_media_types() -> None:
         )
         == "audio/mp4"
     )
+
+
+@pytest.mark.spec("ARBORA-MESSAGING-R007")
+async def test_without_an_agent_a_voice_note_is_neither_read_nor_stored(
+    monkeypatch, timer, fetched
+) -> None:
+    fleet = FakeFleet()
+    bind_host_ports(turn_handler=None, prompt_normalizer=_normalizer(fleet))
+    handler = await _handler(monkeypatch, timer)
+    backend = FakeMessagingBackend()
+    await handler(_voice_event("with a caption"), backend)
+    await timer.advance(3.0)
+    assert [reply[2] for reply in backend.replies] == [planner_handler.NO_AGENT]
+    assert fetched == [] and fleet.searches == [] and fleet.calls == []
