@@ -97,7 +97,8 @@ def _mount_redemption(app: FastAPI, services: Any) -> None:
     """ARBORA-FLEET-R103.2: connectors redeem approval proofs, when any has an identity."""
     from arbora.api.domain.fleet.approval_scope import PROOFS_BINDING
 
-    proofs = getattr(services.runtime, "bindings", {}).get(PROOFS_BINDING)
+    runtime = getattr(services, "runtime", None)
+    proofs = getattr(runtime, "bindings", {}).get(PROOFS_BINDING)
     if proofs is None:
         return
     from .approval_redeem import mount_approval_redeem_route
