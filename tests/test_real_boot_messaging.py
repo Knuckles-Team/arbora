@@ -28,6 +28,7 @@ from tests.test_real_boot import (
     PROCESS_SUBJECT,
     ROLES,
     TENANT,
+    TENANT_GRAPH,
     _booted_stack,
     _free_port,
     pytestmark,
@@ -58,7 +59,7 @@ async def _alert_audit(stack: dict[str, Any]) -> list[dict[str, str]]:
     client = await MedullaClient.connect(
         socket_path=stack["socket_path"],
         auth_secret=stack["secret"],
-        graph_name=TENANT,
+        graph_name=TENANT_GRAPH,
         verified_context={
             "principal": PROCESS_SUBJECT,
             "tenant": TENANT,
