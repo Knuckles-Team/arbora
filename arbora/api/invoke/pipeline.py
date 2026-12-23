@@ -91,6 +91,7 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
+from arbora.core.fleet_errors import ToolNotCallable
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -161,6 +162,13 @@ def _refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpEr
     return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
 
 
+def _unresolved_effect(exc: Exception) -> OpError:
+    """The refusal of a fleet call whose effect could not be decided."""
+    if isinstance(exc, ToolNotCallable):
+        return OpError("UNKNOWN_TOOL")
+    return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+
+
 async def _effective_op(
     op: Any,
     params: Mapping[str, Any],
@@ -191,7 +199,7 @@ async def _effective_op(
             type(exc).__name__,
             exc_info=True,
         )
-        return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+        return _unresolved_effect(exc)
     if isinstance(resolved, FleetCallDecision):
         if not _valid_fleet_decision(op, resolved):
             return OpError("UNAVAILABLE", {"reason": "invalid fleet authority"})

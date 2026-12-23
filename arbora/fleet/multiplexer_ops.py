@@ -14,7 +14,7 @@ from typing import Any, cast
 
 from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
-from arbora.core.fleet_errors import FleetServerNotFound
+from arbora.core.fleet_errors import FleetServerNotFound, ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
 from arbora.fleet.multiplexer_guards import (
     item_binding,
@@ -264,14 +264,14 @@ class MultiplexerOps(PinOperations):
             await self._refresh((server,))
             item = await self._tool_item(server, tool)
         if item is None:
-            raise PermissionError("fleet tool is unavailable")
+            raise ToolNotCallable("fleet tool is unavailable")
         if not item.required_scopes.issubset(caller.effective_scopes):
-            raise PermissionError("child scopes are required")
+            raise ToolNotCallable("child scopes are required")
         if (
             self._callable_item is None
             or await self._callable_item(item, caller) is not True
         ):
-            raise PermissionError("fleet call denied by policy")
+            raise ToolNotCallable("fleet call denied by policy")
         # A call is a use of the tool: the attached workstream keeps it (R017.1).
         await self._record_loaded_tools(caller, [item])
         return item

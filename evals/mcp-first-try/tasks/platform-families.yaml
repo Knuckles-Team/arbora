@@ -233,15 +233,6 @@ tasks:
     op: research.web
     params_match: {}
   budget: 4
-- id: review-changeset
-  area: platform
-  family: review.changeset
-  prompt: 'Review a changeset and return the sealed decision digest. For example: review this changeset.'
-  expect:
-    kind: op_call
-    op: review.changeset
-    params_match: {}
-  budget: 3
 - id: rlm-run
   area: platform
   family: rlm.run
@@ -299,24 +290,6 @@ tasks:
     op: specialists.install
     params_match: {}
   budget: 4
-- id: swarm-topology
-  area: platform
-  family: swarm.topology
-  prompt: 'Show this tenant''s current swarm topology. For example: show the current swarm topology.'
-  expect:
-    kind: op_call
-    op: swarm.topology.read
-    params_match: {}
-  budget: 3
-- id: telemetry-read
-  area: platform
-  family: telemetry.read
-  prompt: 'Show this tenant''s telemetry snapshot. For example: show telemetry for this tenant.'
-  expect:
-    kind: op_call
-    op: telemetry.read
-    params_match: {}
-  budget: 3
 - id: wallet-operate
   area: platform
   family: wallet.operate

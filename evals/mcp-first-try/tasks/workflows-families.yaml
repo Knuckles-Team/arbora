@@ -26,33 +26,6 @@ tasks:
     op: events.search
     params_match: {}
   budget: 3
-- id: loops-pause
-  area: workflows
-  family: loops.pause
-  prompt: 'Pause one loop and report its continuation. For example: pause this loop.'
-  expect:
-    kind: op_call
-    op: loops.pause
-    params_match: {}
-  budget: 4
-- id: loops-run
-  area: workflows
-  family: loops.run
-  prompt: 'Run one loop and report its continuation. For example: run this loop.'
-  expect:
-    kind: op_call
-    op: loops.run
-    params_match: {}
-  budget: 4
-- id: loops-status
-  area: workflows
-  family: loops.status
-  prompt: 'Report the continuation of one loop. For example: what is this loop''s status.'
-  expect:
-    kind: op_call
-    op: loops.status
-    params_match: {}
-  budget: 3
 - id: schedules-create
   area: workflows
   family: schedules.create

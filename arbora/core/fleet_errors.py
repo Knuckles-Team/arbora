@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+
+class ToolNotCallable(PermissionError):
+    """No connected server offers the tool to this caller.
+
+    A tool that does not exist and one that the caller may not call answer the same.
+    """
+
+
 __all__ = ["FleetServerNotFound"]
 
 

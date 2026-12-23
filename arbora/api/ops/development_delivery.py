@@ -302,15 +302,22 @@ async def handle_run_status(
         raise _malformed() from None
 
 
+async def delivery_rows(context: Any, request: dict[str, Any]) -> list[Any]:
+    """The rows of the engine's delivery list; a row names no proposal."""
+    answer = await engine_send(context, "DeliveryList", {"request": request})
+    rows = answer.get("deliveries") if isinstance(answer, Mapping) else None
+    if not isinstance(rows, list):
+        raise _malformed()
+    return rows
+
+
 async def handle_delivery_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     request: dict[str, Any] = {}
     if params.get("repository") is not None:
         request["repo"] = params["repository"]
-    rows = await engine_send(context, "DeliveryList", {"request": request})
-    if not isinstance(rows, list):
-        raise _malformed()
+    rows = await delivery_rows(context, request)
     stage = params.get("stage")
     return {
         "items": [

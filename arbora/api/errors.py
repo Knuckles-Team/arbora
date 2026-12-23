@@ -580,6 +580,7 @@ _CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The peer received nothing: it is safe to send the request again, with a "
             "new idempotency key"
         ),
+        "UNKNOWN_TOOL": "No connected server offers this tool to you",
         # The engine's own two answers about a graph (ARBORA-OPS-R009.13).
         "PARTIAL_MATERIALIZATION": "The graph is still opening, try again",
         "GRAPH_UNREADABLE": (

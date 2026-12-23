@@ -212,7 +212,7 @@ async def test_answer_carries_accounting_version_interval_coverage_and_pages(
                 OP,
             )
         assert refused.value.code == "UNAVAILABLE"
-    for field in ("index_watermark_ms", "next_cursor", "source_coverage"):
+    for field in ("index_watermark_ms", "source_coverage"):
         gone = {k: v for k, v in ANSWER.items() if k != field}
         with pytest.raises(OperationRefused):
             await usage.handle_usage_index_query(
@@ -279,3 +279,12 @@ async def test_usage_limits_forward_positive_finite_values_or_refuse_unavailable
         with pytest.raises(OperationRefused) as refused:
             await read(bad)
         assert refused.value.code == "UNAVAILABLE"
+
+
+@pytest.mark.spec("ARBORA-OPS-R982")
+async def test_the_last_page_names_no_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
+    last = {k: v for k, v in ANSWER.items() if k != "next_cursor"}
+    page = await usage.handle_usage_index_query(
+        context(EngineDouble(RunMetrics=last), monkeypatch), QUERY, OP
+    )
+    assert page["value"] == last

@@ -50,7 +50,7 @@ class DeliveryEngine:
 
     def list(self, params: dict[str, Any], _who: str) -> Any:
         self.calls.append(("DeliveryList", params))
-        return list(self.rows.values())
+        return {"deliveries": list(self.rows.values())}
 
     def status(self, params: dict[str, Any], _who: str) -> Any:
         self.calls.append(("DeliveryStatus", params))

@@ -92,7 +92,7 @@ def operations() -> tuple[OpSpec, ...]:
             scopes=frozenset({ADMIN_SCOPE}),
             effect=Effect.ADMIN,
             principals=PrincipalRule.HUMAN_UNDELEGATED,
-            confirm=Confirm.PLAN,
+            confirm=Confirm.CONSOLE,
             surfaces=frozenset(
                 {Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE}
             ),

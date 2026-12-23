@@ -257,7 +257,9 @@ class NativeRunReader:
         body["tenant"] = context.caller.tenant
         with client_scope(context.client, claim_values(context.caller.engine_claims)):
             try:
-                answer = await context.client._send("RunMetrics", body, graph)
+                answer = await context.client._send(
+                    "RunMetrics", {"request": body}, graph
+                )
             except EngineResponseError as exc:
                 raise EngineRefusal(exc.code) from exc
         return dict(answer) if isinstance(answer, dict) else {}

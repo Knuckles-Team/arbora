@@ -28,7 +28,7 @@ from arbora.api.ops._common import (
     build_write_op,
 )
 from arbora.api.ops.engine_calls import EngineRefusal, engine_send
-from arbora.api.registry import Confirm, Effect, OpSpec
+from arbora.api.registry import Effect, OpSpec
 from arbora.observability.state import HealthState
 
 
@@ -621,7 +621,6 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.ops.handle_process_terminate",
             scope="ops:admin",
             effect=Effect.ADMIN,
-            confirm=Confirm.PLAN,
         ),
         build_write_op(
             op_id="ops.hooks.install",

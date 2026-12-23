@@ -96,6 +96,11 @@
 - `defect.file`, `defect.transition` and `runs.metrics` list the values that the engine knows. Another value is refused as `INVALID_ARGUMENT`.
 - When the engine cannot read a request body that you wrote yourself, for example for `skills.canary.decide`, `decide.commit` or `agents.certify`, the answer is `INVALID_ARGUMENT` and names the field. Before, it was `INTERNAL`.
 - `loops.status`, `loops.run`, `loops.pause`, `defect.triage`, `revision.promote` and `revision.rollback` are no longer listed. They refused every call. Use the `evolution.loops.*` operations for the evolution loop.
+- `work.items.list`, `work.items.get`, `work.offers.create`, `review.changeset`, `workbench.compatibility.get` and `workbench.extensions.admit` are not offered. Nothing in arbora could carry them out.
+- `identity.mode_transition` and `ops.process.terminate` work. They refused every call. A person confirms them at the console, like every administrative operation.
+- `runs.metrics`, `usage.index.query`, `evolution.proposals.metrics` and `development.delivery.list` read the answer of the engine. They answered `INTERNAL` or `UNAVAILABLE` at each call.
+- A call of a tool that no connected server offers, or that you may not call, answers `UNKNOWN_TOOL` with HTTP 404. Before, it was `UNAVAILABLE` with a reason that named an internal part.
+- A plan or an approval that is stored while the graph is busy is stored at the second try. Before, the operation answered that the plan store was unavailable.
 - `ingest.drift.list`, `ingest.drift.get`, `ingest.drift.repair_propose`, `ingest.drift.repair_approve`, `ingest.embedding.admit` and `ingest.embedding.reembed` are not offered. Nothing in arbora could carry them out.
 - `fleet.city.layout`, `meetings.providers.list` and the ecosystem widget answer again. They read the connector catalog in a way that the served gateway did not know.
 - `agents.tasks.get` with an unknown or an invalid task id answers `NOT_FOUND`. Before, an invalid id was `INTERNAL`.

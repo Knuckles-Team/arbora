@@ -1,4 +1,4 @@
-"""Remote workbench compatibility manifest and admission (ARBORA-HOST-R032).
+"""Remote workbench compatibility manifest and admission (ARBORA-OPS-R946.6).
 
 Arbora creates no editor and no ACP adapter. The embedded editor's manifest
 comes from the composed ``workbench`` port; there is no static manifest here.
@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import bound_service, build_read_op
 from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 WORKBENCH_PROTOCOL_INCOMPATIBLE = "WORKBENCH_PROTOCOL_INCOMPATIBLE"
 WORKBENCH_EXTENSION_INCOMPATIBLE = "WORKBENCH_EXTENSION_INCOMPATIBLE"
@@ -94,6 +95,7 @@ async def _manifest(context: Any, params: Mapping[str, Any]) -> WorkbenchCompati
     return WorkbenchCompatibility.model_validate(declared)
 
 
+@not_offered("ARBORA-OPS-R946.6")
 async def handle_workbench_compatibility(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -108,6 +110,7 @@ def _in_range(version: str, version_range: str) -> bool:
         return False
 
 
+@not_offered("ARBORA-OPS-R946.6")
 async def handle_workbench_admit(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

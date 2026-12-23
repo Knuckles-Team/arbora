@@ -23,6 +23,7 @@ from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
+from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls
 from arbora.security.anonymous import admitted_actor
 
@@ -805,9 +806,9 @@ class FleetGateway:
         descriptor = await self._tool_for(server, tool, caller)
         _require_descriptor_authority(descriptor)
         if not descriptor.required_scopes.issubset(caller.effective_scopes):
-            raise PermissionError("child scopes are required")
+            raise ToolNotCallable("child scopes are required")
         if await self._policy_check(server, tool, caller) is not True:
-            raise PermissionError("fleet call denied by policy")
+            raise ToolNotCallable("fleet call denied by policy")
         return descriptor
 
     async def call(

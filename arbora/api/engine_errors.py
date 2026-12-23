@@ -1285,6 +1285,17 @@ ENGINE_ERRORS: Mapping[str, tuple[int, bool]] = MappingProxyType(
         "WRITEBACK_QUEUE_UNKNOWN": (404, False),
         "WRITEBACK_SELF_APPROVAL": (403, False),
         "WRITEBACK_TENANT_MISMATCH": (400, False),
+        # The refusals of an approved source query (MEDULLA-FEDERATED-QUERY-R085.7).
+        "SOURCE_QUERY_APPROVAL_EXPIRED": (409, False),
+        "SOURCE_QUERY_APPROVAL_REVOKED": (409, False),
+        "SOURCE_QUERY_CANCELLED": (408, False),
+        "SOURCE_QUERY_INVALID_QUERY": (400, False),
+        "SOURCE_QUERY_LIMIT_EXCEEDED": (400, False),
+        "SOURCE_QUERY_QUERY_FAILED": (502, False),
+        "SOURCE_QUERY_STALE_SOURCE": (409, False),
+        "SOURCE_QUERY_UNAUTHORIZED": (403, False),
+        "SOURCE_QUERY_UNSUPPORTED_DIALECT": (400, False),
+        "SOURCE_QUERY_VERIFICATION_UNAVAILABLE": (503, True),
         "WRITE_CONFLICT": (409, False),
         "WRITE_CONFLICT_UNMERGEABLE": (409, False),
         # Engine main (ARBORA-OPS-R898.6): the process-plan refusals medulla declares in its error catalog.

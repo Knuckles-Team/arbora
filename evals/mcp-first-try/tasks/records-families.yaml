@@ -129,15 +129,6 @@ tasks:
     op: defect.transition
     params_match: {}
   budget: 4
-- id: defect-triage
-  area: records
-  family: defect.triage
-  prompt: 'Triage a defect to a culprit and owners. For example: triage this defect.'
-  expect:
-    kind: op_call
-    op: defect.triage
-    params_match: {}
-  budget: 4
 - id: finance-delegation
   area: records
   family: finance.delegation
@@ -642,26 +633,6 @@ tasks:
     op: resources.spawn
     params_match: {}
   budget: 4
-- id: revision-promote
-  area: records
-  family: revision.promote
-  prompt: 'Promote a challenger revision to champion under an approved plan. For example: promote this
-    revision.'
-  expect:
-    kind: op_call
-    op: revision.promote
-    params_match: {}
-  budget: 4
-- id: revision-rollback
-  area: records
-  family: revision.rollback
-  prompt: 'Roll a champion back to its parent revision under an approved plan. For example: roll this
-    revision back.'
-  expect:
-    kind: op_call
-    op: revision.rollback
-    params_match: {}
-  budget: 4
 - id: roles-instances
   area: records
   family: roles.instances
@@ -689,15 +660,6 @@ tasks:
   expect:
     kind: op_call
     op: security.evaluate
-    params_match: {}
-  budget: 3
-- id: security-posture
-  area: records
-  family: security.posture
-  prompt: 'Show this tenant''s current security posture. For example: show the current security posture.'
-  expect:
-    kind: op_call
-    op: security.posture.read
     params_match: {}
   budget: 3
 - id: usage-index

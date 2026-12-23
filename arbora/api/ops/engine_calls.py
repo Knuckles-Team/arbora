@@ -8,6 +8,7 @@ both read the engine's own vocabulary and never a message Arbora wrote.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
@@ -200,6 +201,30 @@ def _require_method(method: str) -> None:
         raise unavailable(f"the installed engine does not serve {method}")
 
 
+#: How often a swap is sent while other writes move the graph under it.
+_SWAP_ATTEMPTS = 5
+
+
+async def _sent(
+    send: Any, client: Any, method: str, params: Any, graph: str, key: str | None
+) -> Any:
+    """Send once; a ``KvCas`` that another write overtook has stored nothing: again.
+
+    The engine answers a changed value with ``swapped: false``. ``WRITE_CONFLICT``
+    only says that some other write moved the graph between its read and its commit.
+    """
+    from medulla import EngineResponseError
+
+    for attempt in range(1, _SWAP_ATTEMPTS):
+        try:
+            return await send(client, method, params, graph, idempotency_key=key)
+        except EngineResponseError as exc:
+            if method != "KvCas" or exc.code != "WRITE_CONFLICT":
+                raise
+            await asyncio.sleep(0.01 * 2**attempt)
+    return await send(client, method, params, graph, idempotency_key=key)
+
+
 async def send_on_client(
     client: Any, method: str, params: dict[str, Any], graph: str, *, key: str | None
 ) -> Any:
@@ -209,7 +234,7 @@ async def send_on_client(
 
     _require_method(method)
     try:
-        payload = await send_by_id(client, method, params, graph, idempotency_key=key)
+        payload = await _sent(send_by_id, client, method, params, graph, key)
     except EngineResponseError as exc:
         code = refusal_code(exc.code, exc.detail)
         raise EngineRefusal(code, details=_refusal_details(code, exc.detail)) from exc
