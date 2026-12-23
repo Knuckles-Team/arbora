@@ -61,6 +61,11 @@ async def _call(op_id: str, catalog: _Catalog | None, who: str, **params: Any):
     return await federation.handle_federation(_ctx(catalog, who), params, _op(op_id))
 
 
+def _plain_engine_operations() -> list[Any]:
+    """Every query operation but ``query.sql``, whose handler unpacks the rows."""
+    return [op for op in query_engine.operations() if op.id != "query.sql"]
+
+
 def test_register_is_a_governed_engine_write_and_reads_pass_through() -> None:
     registry = get_registry()
     register = registry["federation.sources.register"]
@@ -68,7 +73,7 @@ def test_register_is_a_governed_engine_write_and_reads_pass_through() -> None:
         service="RegisterForeignSource", op="RegisterForeignSource"
     )
     assert register.effect is Effect.ADMIN and register.scopes == {"federation:admin"}
-    for op in query_engine.operations():
+    for op in _plain_engine_operations():
         assert isinstance(op.binding, EgMethod)
         assert registry[op.id] is op or registry[op.id].binding == op.binding
     for op_id in (

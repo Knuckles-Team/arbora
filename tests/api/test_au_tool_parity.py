@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from arbora.api.ops import query
+from arbora.api.ops import query, query_engine
 from arbora.api.registry import EgMethod
 from arbora.api.registry.eg_binding import load_eg_bindings
 from arbora.api.registry.spec import Effect
@@ -41,7 +41,7 @@ _DELIVERED = {
 def served() -> dict:
     # Curated query ops bind their engine methods, so the method is served
     # under its curated id; key it by the engine method id here.
-    curated = query.operations()
+    curated = (*query.operations(), *query_engine.operations())
     served = {op.id: op for op in load_eg_bindings(curated_ops=curated)}
     served.update(
         {

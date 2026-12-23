@@ -631,8 +631,6 @@ async def _project_and_attach(
 ) -> Any:
     """Let the import's projection apply, re-project only if it did not, attach."""
 
-    from medulla.generated.reasoning import send_graph_schema
-
     state = await _await_projection(
         client, tenant_id=tenant_id, graph=graph, connector=connector
     )
@@ -653,12 +651,32 @@ async def _project_and_attach(
         # Re-attaching the head already attached is refused as a schema-source
         # regression, so an idempotent rerun stops here.
         return None
-    return await send_graph_schema(
-        client,
-        {"op": {"op": "attach_pack", "connector": connector}},
-        graph,
-        idempotency_key=f"arbora:attach-pack:{graph}:{connector}:{secrets.token_hex(8)}",
+    return await _attach_head(
+        client, tenant_id=tenant_id, graph=graph, connector=connector
     )
+
+
+async def _attach_head(
+    client: Any, *, tenant_id: str, graph: str, connector: str
+) -> Any:
+    """Attach the pack head; ``None`` when another process attached it meanwhile."""
+    from medulla.generated.reasoning import send_graph_schema
+
+    try:
+        return await send_graph_schema(
+            client,
+            {"op": {"op": "attach_pack", "connector": connector}},
+            graph,
+            idempotency_key=f"arbora:attach-pack:{graph}:{connector}:{secrets.token_hex(8)}",
+        )
+    except Exception:
+        # Two processes provision at a first start. The one that attaches second is
+        # refused, and its work is done when the head is attached.
+        if await _attached_at_head(
+            client, tenant_id=tenant_id, graph=graph, connector=connector
+        ):
+            return None
+        raise
 
 
 async def provision_semantic_content(

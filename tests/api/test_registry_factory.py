@@ -104,7 +104,6 @@ _ENGINE_METHODS = {
     "Uql",
     "NlQuery",
     "Sparql",
-    "Sql",
     "OntologyInspect",
     "GraphSchemaClasses",
     "ShaclValidate",

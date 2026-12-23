@@ -11,3 +11,6 @@ exclusions:
     reason: service-only
   - method: TransitionControlLease
     reason: service-only
+  # ARBORA-OPS-R018.2: the plain method returns packed rows that no client reads.
+  - method: Sql
+    reason: superseded-by:query.sql
