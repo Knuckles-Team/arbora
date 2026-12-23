@@ -13,7 +13,7 @@ scope here; it is owned by ``ARBORA-HOST-R026.x``.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -27,7 +27,11 @@ from arbora.api.ops._common import (
     build_read_op,
     build_write_op,
 )
-from arbora.api.ops.engine_calls import EngineRefusal, engine_send_as_process
+from arbora.api.ops.engine_calls import (
+    EngineRefusal,
+    engine_send,
+    engine_send_as_process,
+)
 from arbora.api.registry import Confirm, Effect, OpSpec
 from arbora.observability.state import HealthState
 
@@ -277,18 +281,10 @@ def _backup_name(context: Any) -> str:
     return f"backup-{hashlib.sha256(seed.encode()).hexdigest()[:32]}"
 
 
-async def _backup_send(
-    context: Any, method: str, params: dict[str, Any], *, idempotent: bool = False
-) -> Any:
-    """One backup call to the engine; an engine without a backup folder says so.
-
-    The engine copies its store for a service only. The pipeline has checked the person's
-    own right and their confirmation before, and the audit entry names the person.
-    """
+async def _backup_send(call: Awaitable[Any]) -> Any:
+    """The answer of one backup call; an engine without a backup folder says so."""
     try:
-        return await engine_send_as_process(
-            context, method, params, scope="admin:backup", idempotent=idempotent
-        )
+        return await call
     except EngineRefusal as refused:
         if refused.code != "ENGINE_UNAVAILABLE":
             raise
@@ -302,10 +298,16 @@ async def _backup_send(
 async def handle_ops_backup(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Copy the engine's whole store while the engine keeps running."""
+    """Copy the engine's whole store while the engine keeps running.
+
+    The engine does this for a service only, so arbora's process asks for it. The pipeline
+    has checked the person's own right and their new sign-in before, and the audit entry
+    names the person. The caller gives no place: the copy goes to the engine's own folder.
+    """
     name = _backup_name(context)
+    copy = {"destination": name, "label": params["label"]}
     report = await _backup_send(
-        context, "Backup", {"destination": name, "label": params["label"]}
+        engine_send_as_process(context, "Backup", copy, scope="admin:backup")
     )
     receipt = BackupReceipt(
         tenant=context.caller.tenant, backup_id=name, status="done", report=report
@@ -316,13 +318,14 @@ async def handle_ops_backup(
 async def handle_ops_restore(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Prepare one backup beside the running store; the operator then puts it in place."""
+    """Prepare one backup beside the running store; the operator then puts it in place.
+
+    It runs as the caller, never as arbora's process, so the engine refuses a person.
+    """
     source = params["backup_id"]
+    wanted = {"source": source, "target_shards": params["target_shards"]}
     report = await _backup_send(
-        context,
-        "Restore",
-        {"source": source, "target_shards": params["target_shards"]},
-        idempotent=True,
+        engine_send(context, "Restore", wanted, idempotent=True)
     )
     receipt = RestoreReceipt(
         tenant=context.caller.tenant, backup_id=source, status="prepared", report=report

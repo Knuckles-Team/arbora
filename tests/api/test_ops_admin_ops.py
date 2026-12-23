@@ -107,7 +107,12 @@ def engine_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
         sent.append((method, params))
         return {"shards": 4}
 
+    async def send_as_caller(context, method, params, *, idempotent=False):
+        sent.append((f"{method} as the caller", params))
+        return {"shards": 4}
+
     monkeypatch.setattr(ops_admin, "engine_send_as_process", send)
+    monkeypatch.setattr(ops_admin, "engine_send", send_as_caller)
     return sent
 
 
@@ -132,6 +137,8 @@ async def test_a_backup_gets_one_new_name_for_each_confirmed_call(engine_calls) 
     assert first["backup_id"].replace("-", "").isalnum()
     with pytest.raises(ValueError, match="Idempotency-Key"):
         await backup(idempotency_key=None)
+    with pytest.raises(ValueError, match="destination"):
+        ops_admin.OpsBackupParams(label="nightly", destination="/srv/other")
 
 
 @pytest.mark.spec("ARBORA-OPS-R024.5")
@@ -157,7 +164,8 @@ async def test_a_restore_prepares_a_copy_and_takes_no_path(engine_calls) -> None
         _context(store=None), params, _OPS["ops.restore"]
     )
     assert answer["value"]["status"] == "prepared"
-    assert engine_calls == [("Restore", {"source": "backup-1", "target_shards": 4})]
+    sent = {"source": "backup-1", "target_shards": 4}
+    assert engine_calls == [("Restore as the caller", sent)]
     for name in ("../other", "/srv/store", "", ".hidden"):
         with pytest.raises(ValueError):
             ops_admin.OpsRestoreParams(backup_id=name, target_shards=4)

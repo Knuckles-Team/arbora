@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import secrets
@@ -22,6 +23,7 @@ from tests.identity.test_provider_sign_in_real_boot import (
 from tests.identity.test_restart_real_boot import _kill
 from tests.identity.test_sessions_end_real_boot import _is_up
 from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _wait
+from tests.test_real_boot_everyday_person import _entries
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -110,11 +112,21 @@ def _person(person: Any, name: str) -> dict[str, Any]:
     return dict(found)
 
 
+def _asked_for_a_backup(stack: Any, who: dict[str, Any]) -> None:
+    """Arbora's process asked the engine; the entries name the person who asked arbora."""
+    lines = [line for line in asyncio.run(_entries(stack)) if "ops.backup" in line]
+    named = [line for line in lines if f"=actor={who['principal_id']};" in line]
+    assert len(named) >= 2, lines
+
+
 def test_an_administrator_confirms_changes_of_five_kinds() -> None:
-    with _root() as (_stack, provider, browser, root):
+    with _root() as (stack, provider, browser, root):
         enter(provider, browser, "ada")
         kept = _done(provider, root, "ops.backup", _BACKUP)
-        assert kept["value"], kept
+        assert kept["value"]["backup_id"].startswith("backup-"), kept
+        _asked_for_a_backup(stack, _person(root, "root"))
+        elsewhere = {**_BACKUP, "destination": "/srv/other"}
+        assert call(root, "ops.backup", elsewhere)[0] == 400
         _done(provider, root, "ops.config.set", _SETTING)
         ada = _person(root, "ada")
         given = {"user_id": ada["principal_id"], "role_id": "approver"}
