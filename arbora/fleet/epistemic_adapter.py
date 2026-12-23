@@ -55,8 +55,21 @@ _KINDS = MappingProxyType(
         "mcp_resource": AgentComponentKind.MCP_RESOURCE,
     }
 )
-#: The kinds that the id of a pack record writes in another way.
-_ID_KINDS = MappingProxyType({"mcp_prompt": "prompt", "mcp_resource": "resource"})
+#: The kinds of a pack that the engine stores as another kind of component. An id names the
+#: kind of the pack; every kind that is not here has the same name in both places.
+_STORED_AS = MappingProxyType(
+    {
+        "prompt": "mcp_prompt",
+        "resource": "mcp_resource",
+        "resource_template": "mcp_resource",
+        "skill_file": "mcp_resource",
+        "crosswalk": "mcp_resource",
+        "concept_path": "mcp_resource",
+        "external_schema": "mcp_resource",
+        "seed_part": "mcp_resource",
+        "a2a_card": "a2a_agent_card",
+    }
+)
 
 
 GraphBinder = Callable[[str], AbstractContextManager[object]]
@@ -109,7 +122,7 @@ def _require_identity(entry: AgentComponentEntry) -> None:
         raise FaultyRecord("a connector pack wrote it without its connector")
     if connector != _connector(entry):
         raise FaultyRecord("its id names another connector")
-    if kind not in {entry.kind.value, _ID_KINDS.get(entry.kind.value)}:
+    if _STORED_AS.get(kind, kind) != entry.kind.value:
         raise FaultyRecord("its id names another kind")
 
 

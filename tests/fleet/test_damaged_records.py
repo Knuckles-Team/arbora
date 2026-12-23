@@ -13,12 +13,15 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from medulla.generated._shared import AgentComponentKind
+from medulla.generated.connector_pack import PackEntryKind
 
-from arbora.api.domain.fleet.catalog_faults import SkippedComponent
+from arbora.api.domain.fleet.catalog_faults import FaultyRecord, SkippedComponent
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.fleet import release_proof
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.catalog_sources import CombinedFleetSource
+from arbora.fleet.epistemic_adapter import _STORED_AS, _require_identity
 from arbora.fleet.onboarding import onboard_fleet
 from arbora.fleet.server_registry import install_registry_view
 from arbora.fleet.settled_effects import settle_effects
@@ -273,3 +276,20 @@ def test_the_status_names_the_last_try(tmp_path: Any) -> None:
     fleet.view.damaged, fleet.view.damaged_packs = {"one": "x"}, frozenset({"one"})
     assert release_proof.note_repair("one") and not release_proof.note_repair("two")
     assert release_proof.release_proofs()["one"]["last_try"]
+
+
+@pytest.mark.parametrize("pack_kind", [kind.value for kind in PackEntryKind])
+def test_every_kind_of_a_pack_is_known_by_the_kind_it_is_stored_as(
+    pack_kind: str,
+) -> None:
+    """A new kind of the engine must not make every connector that uses it look damaged."""
+    stored = AgentComponentKind(_STORED_AS.get(pack_kind, pack_kind))
+    record: Any = SimpleNamespace(
+        component_id=f"mcp:one/{pack_kind}/x",
+        kind=stored,
+        attributes={"pack.connector": "one"},
+    )
+    _require_identity(record)
+    record.kind = next(kind for kind in AgentComponentKind if kind is not stored)
+    with pytest.raises(FaultyRecord, match="its id names another kind"):
+        _require_identity(record)
