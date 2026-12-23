@@ -32,6 +32,7 @@
 
 ### Changed
 
+- Arbora needs scion-sdk 0.18.0 or newer and does not start with an older one. The message names the installed version; `MCP_SDK_FLOOR_ENFORCE=warn` starts it anyway, but a connected source then writes no record.
 - `schedules.delete` needs a confirmed preview by the owner, and no longer a fresh sign-in on the console.
 - **Action needed for `ARBORA_AUTH_MODE=none`:** a request must now send the local secret or come from arbora's own page (`arbora open --port <port>`). A2A with the secret is refused, and the HTTP entry and hooks of a harness plugin get 401; use the local (stdio) entry.
 - A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
@@ -159,7 +160,9 @@
 
 ### Known limits
 
-- Arbora can not ingest a single document or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
+- Arbora can not ingest a single file or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
+- To hand arbora a text, store it as a `Document` with `eg.graph.AddNode`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
+- Arbora does not split a document into pieces on request. `ontology.document.process` and `eg.ingestion.EnrichDocument` are not offered, because only arbora itself could read the pieces. The same holds for the pieces of a page that `research.web` saves; the page itself can be found and read.
 - Arbora can not index a source code repository on request, sample a forecast, or act on a native desktop.
 - There is no loop that a person can start and stop. A schedule repeats work and can be paused and deleted; a job that a schedule has already started runs to its end.
 - A person can not enrol a second factor in arbora in this version. The operations `identity.self.mfa.*` and the routes `/auth/mfa/totp/enroll` and `/auth/mfa/totp/confirm` are not offered. A factor enrolled earlier still works at sign-in and can be removed with `/auth/mfa/totp/disable`. Demand the second factor at your identity provider. Before the upgrade, remove the demand for one from each group of arbora's own accounts: a member without a factor can not sign in and can not enrol.

@@ -111,7 +111,7 @@ def _configure_telemetry_engine_otel(telemetry: Telemetry) -> None:
 
 
 def _preflight_mcp_sdk_floor() -> None:
-    """Fail startup loudly when the installed MCP SDK is below the declared floor.
+    """Fail startup loudly when the MCP SDK or scion-sdk is below the declared floor.
 
     CONCEPT:MERISTEM-ECO.mcp.protocol-compat-bridge — closes D-OB-18.
 
@@ -141,7 +141,7 @@ def _preflight_mcp_sdk_floor() -> None:
 
     mode = str(read_env("MCP_SDK_FLOOR_ENFORCE") or "error").strip().lower()
     message = (
-        f"installed MCP SDK does not satisfy the declared [mcp] floor: {result['detail']}. "
+        f"an installed SDK is not a version this arbora works with: {result['detail']}. "
         "The runtime image and this source tree have diverged — rebuild the image "
         "(docker/arbora-unified.Dockerfile) so its dependency closure matches the "
         "source it serves. Set MCP_SDK_FLOOR_ENFORCE=warn to start anyway."

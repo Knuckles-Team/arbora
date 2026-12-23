@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import msgpack
 import pytest
 
 from arbora.api.ops.registry_factory import get_registry
@@ -163,3 +164,42 @@ def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
         job = {"job_id": receipt["job_id"]}
         seen = boot._post_op(person, "ingest.jobs.status", job)["result"]["value"]
         assert seen["state"] == "completed", seen
+
+
+# spec: ARBORA-OPS-R908.1
+@pytest.mark.spec("ARBORA-OPS-R908.1")
+def test_a_private_text_is_found_by_its_owner_only() -> None:
+    """The way to hand arbora a text: store it as a document, then search."""
+    held: dict[str, Any] = {}
+    with boot._booted_stack(
+        before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
+    ) as stack:
+        asyncio.run(_enroll(stack, held["signer_key"]))
+        editor = role_rights(list(get_registry()), scope_classes())[EDITOR]
+        owner, other = (
+            {**stack, "token": held["issuer"].token(person, roles=editor)}
+            for person in PEOPLE
+        )
+        for scope in ("private", "org"):
+            row = {
+                "type": "Document",
+                "title": f"Harbour {scope}",
+                "text": f"A walrus{scope} sleeps on the lower rocks around noon.",
+                "_shared_scope": scope,
+            }
+            packed = list(msgpack.packb(row))
+            node = {"node_id": f"doc:{scope}", "properties_msgpack": packed}
+            boot._post_op_keyed(owner, "eg.graph.AddNode", node)
+        assert _reads(owner, "private") == (True, True)
+        assert _reads(owner, "org") == (True, True)
+        assert _reads(other, "org") == (True, True)
+        assert _reads(other, "private") == (False, False)
+
+
+def _reads(caller: dict[str, Any], scope: str) -> tuple[bool, bool]:
+    """Whether this caller finds the text by search, and reads it by its id."""
+    query = {"query": f"walrus{scope}"}
+    found = boot._post_op(caller, "retrieval.search", query)["result"]["value"]["hits"]
+    node = {"node_id": f"doc:{scope}"}
+    read = boot._post_op(caller, "eg.graph.GetNodeProperties", node)["result"]
+    return any(f"walrus{scope}" in hit["text"] for hit in found), bool(read)

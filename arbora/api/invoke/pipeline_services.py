@@ -175,7 +175,6 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "ingest.sources.mapping.propose",
     "ingest.sources.runs.cancel",
     "ontology.actions.apply",
-    "ontology.document.process",
     "ontology.functions.invoke",
     "ontology.object_sets.delete",
     "ontology.object_sets.save",

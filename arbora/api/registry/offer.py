@@ -6,7 +6,7 @@ and none can call it. Three facts decide it, and all come from the program:
 * its handler carries the :func:`not_offered` mark, or
 * it needs an engine permission that the pinned engine catalog does not have yet
   (:mod:`arbora.api.registry.pending_scopes`), or
-* it is an engine method that the engine declares and does not serve yet
+* it is an engine method that no person can use yet
   (:data:`NOT_SERVED_METHODS`).
 
 The registry factory applies the rule once. Removing the mark, or a pinned
@@ -23,9 +23,13 @@ Handler = TypeVar("Handler", bound=Callable[..., object])
 
 _MARK = "__arbora_not_offered__"
 
-#: Methods of the engine catalog that no engine serves yet, each with the row it waits on.
+#: Methods of the engine catalog that a person can not use yet, each with the row it waits on:
+#: no engine serves it, or nobody but arbora itself can read what it writes.
 NOT_SERVED_METHODS: Mapping[str, str] = MappingProxyType(
-    {"MeasureIngestThroughput": "MEDULLA-REPO-INGEST-R006.1"}
+    {
+        "EnrichDocument": "ARBORA-OPS-R908.1",
+        "MeasureIngestThroughput": "MEDULLA-REPO-INGEST-R006.1",
+    }
 )
 
 

@@ -39,6 +39,28 @@ exist: search with `find(intent="...")`.
 | Link two records of the same thing | `entity.approve_link` |
 | Raise or settle doubt about knowledge | `knowledge.flag.raise`, `knowledge.flag.resolve`, `curation.proposals.review` |
 
+## Store a text
+
+Store it as a `Document` node with `eg.graph.AddNode`. `properties_msgpack` is the
+packed properties as a list of byte values:
+
+```python
+properties = {
+    "type": "Document",
+    "title": "Harbour notes",
+    "text": text,
+    "_shared_scope": "private",
+}
+params = {
+    "node_id": "doc:harbour-notes",
+    "properties_msgpack": list(msgpack.packb(properties)),
+}
+```
+
+`retrieval.search` finds the passage that matches. Always set `_shared_scope`:
+`private` keeps the text to its owner, `org` opens it to the tenant. Without it,
+everybody in the tenant can read the text.
+
 ## Derived facts
 
 Write a derived fact with an edge to every fact it rests on. The engine reads

@@ -23,6 +23,7 @@ from arbora.api.ops import (
     ingest,
     market_detail,
     nested_invoke,
+    ontology_objects,
 )
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Composite
@@ -58,12 +59,13 @@ def test_the_first_try_tasks_name_offered_operations_only() -> None:
         ("ingest.repositories.index", "ARBORA-OPS-R020.2"),
         ("ingest.submissions.create", "ARBORA-OPS-R020.6.13"),
         ("market.forecast.sample", "ARBORA-DATA-MARKET-R008"),
+        ("ontology.document.process", "ARBORA-OPS-R908.1"),
     ],
 )
 def test_an_operation_that_lacks_a_part_is_not_offered(op_id: str, row: str) -> None:
     """The handler names the row that will bring the part."""
     assert op_id not in {op.id for op in get_registry()}
-    declared = (browser, bus, ingest, market_detail)
+    declared = (browser, bus, ingest, market_detail, ontology_objects)
     op = next(o for module in declared for o in module.operations() if o.id == op_id)
     assert isinstance(op.binding, Composite)
     module, _, name = op.binding.handler.rpartition(".")
