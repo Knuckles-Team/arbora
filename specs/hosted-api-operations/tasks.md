@@ -1374,3 +1374,58 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must keep an entry, replace it, let it end without a later write, write again and find the old content gone, and read it as another caller.
   - Refusal triggers: INVALID_ARGUMENT.
   - Accept: `pytest tests/api/test_memory_end_time.py::test_an_ended_entry_is_never_returned -q`.
+- [ ] T9187 [US1] ARBORA-OPS-R929 Serve the evaluations.
+  - Files: new: `arbora/api/ops/eval_ops.py`, new: `tests/api/test_eval_ops.py`.
+  - Outcome: The three children must pass together.
+  - Accept: `pytest tests/api/test_eval_ops.py::test_a_reviewer_settles_a_difference_and_sees_the_facts -q`.
+- [ ] T9188 [US1] ARBORA-OPS-R929.1 Serve the differences.
+  - Files: new: `arbora/api/ops/eval_ops.py`, new: `tests/api/test_eval_ops.py`.
+  - Outcome: The test must list two records, settle one as a person, again, and as an agent.
+  - Refusal triggers: PRINCIPAL_NOT_ALLOWED, DISAGREEMENT_UNKNOWN, DISAGREEMENT_ALREADY_RESOLVED.
+  - Accept: `pytest tests/api/test_eval_ops.py::test_only_a_person_settles_a_difference -q`.
+- [ ] T9189 [US1] ARBORA-OPS-R929.2 Compare a version in the background.
+  - Files: new: `arbora/api/ops/eval_shadow.py`, new: `tests/integration/test_shadow_version.py`.
+  - Outcome: The test must send requests, compare both answers, and let the new version try to write.
+  - Refusal triggers: EVAL_SHARE_INVALID.
+  - Accept: `pytest tests/integration/test_shadow_version.py::test_the_new_version_answers_and_nobody_sees_it -q`.
+- [ ] T9190 [US1] ARBORA-OPS-R929.3 Take in the signs.
+  - Files: new: `arbora/api/ops/eval_ops.py`, new: `tests/api/test_eval_ops.py`.
+  - Outcome: The test must send the four signs, one of them twice.
+  - Refusal triggers: INVALID_ARGUMENT.
+  - Accept: `pytest tests/api/test_eval_ops.py::test_one_sign_is_one_record -q`.
+- [ ] T9191 [US1] ARBORA-OPS-R878.1 List the controls.
+  - Files: `arbora/api/ops/models.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must list a model of each form and one with unknown controls.
+  - Refusal triggers: UNAVAILABLE.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_list_shows_the_controls_of_each_model -q`.
+- [ ] T9192 [US1] ARBORA-OPS-R930 Join the choice, the call and the record.
+  - Files: new: `tests/integration/test_reasoning_choice_served.py`.
+  - Outcome: The six children must pass together with a stand-in server that has reasoning on and off.
+  - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_easy_hard_and_retry_are_visible_in_the_record -q`.
+- [ ] T9193 [US1] ARBORA-OPS-R930.1 Take the wish.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`, `arbora/api/contracts/agent_control_contracts.py`.
+  - Outcome: The test must send each wish through each verb and through a run, and an unknown one.
+  - Refusal triggers: REASONING_VALUE_UNKNOWN, REASONING_VALUE_FORBIDDEN.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_a_wish_reaches_the_engine_from_each_verb -q`.
+- [ ] T9194 [US1] ARBORA-OPS-R930.2 Send the setting.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must call a stand-in server with each form, and one server that refuses it.
+  - Refusal triggers: REASONING_SETTING_REJECTED.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_each_form_reaches_a_stand_in_server -q`.
+- [ ] T9195 [US1] ARBORA-OPS-R930.3 Record the settings.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must run with an allowed wish, with a loose one that is not allowed and with a model that reports nothing.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_record_holds_three_settings_for_each_attempt -q`.
+- [ ] T9196 [US1] ARBORA-OPS-R930.4 Start the next attempt.
+  - Files: new: `tests/integration/test_reasoning_choice_served.py`.
+  - Outcome: The test must fail a read twice, fail an action after its write, reach the time limit and ask for another try as a person.
+  - Refusal triggers: ATTEMPTS_EXHAUSTED.
+  - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_a_run_with_an_effect_is_not_tried_again -q`.
+- [ ] T9197 [US1] ARBORA-OPS-R930.5 Return the best attempt.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must give a worse second attempt and a better one.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_better_first_attempt_is_returned -q`.
+- [ ] T9198 [US1] ARBORA-OPS-R930.6 Filter the reasoning.
+  - Files: new: `tests/integration/test_reasoning_choice_served.py`.
+  - Outcome: The test must send a marked reasoning text and search every store and log, with the switch off, on and ended.
+  - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_no_store_holds_the_text_of_the_reasoning -q`.
