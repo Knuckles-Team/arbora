@@ -27,12 +27,18 @@ class Directory:
         return self.users
 
 
+def _give_chief(rows, administrators):
+    for row in rows:
+        if row["principal_id"] in administrators:
+            row["roles"].append("chief")
+
+
 class Port:
     """The engine's people. It takes only the words of its contract."""
 
     def __init__(self, existing, administrators=()):
         self.existing, self.calls = existing, []
-        self.administrators = set(administrators)
+        _give_chief(existing, administrators)
 
     async def identity(self, client, claims, family, op, request=None, *, expect):
         self.calls.append((family, op, request))
@@ -41,8 +47,13 @@ class Port:
     def _list(self, **_page):
         return self.existing
 
-    def _resolve(self, id):
-        return {"scopes": ["identity:admin"] if id in self.administrators else []}
+    def _resolve(self, **_person):
+        """The engine tells nobody the rights of a person in this way."""
+        raise IdentityRefused("IDENTITY_NOT_AUTHORIZED")
+
+    def _list_roles(self):
+        rights = {"chief": ["identity:admin"], "engineer": ["kg:read"], "operator": []}
+        return [{"role_id": name, "scopes": held} for name, held in rights.items()]
 
     def _change_user_role(self, change, **_request):
         assert change in ("add", "remove")
@@ -206,3 +217,18 @@ def test_a_person_the_engine_refuses_does_not_stop_the_others() -> None:
     ]
     report, _ = _run(port, Directory(people))
     assert (report.created, report.withdrawn, report.refused) == (8, 1, 1)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_two_administrators_who_leave_together_do_not_leave_arbora_without_one() -> (
+    None
+):
+    port = Port([_row("ann", "engineer"), _row("eve", "engineer")])
+    config = {"cn=eng": ["engineer"], "cn=chiefs": ["chief"]}
+    for row in port.existing:
+        row["roles"].append("chief")
+    people = [*_others(18), DirectoryUser("ann"), DirectoryUser("eve")]
+    sync = SyncConfig(bind=BIND, mapping=config)
+    report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
+    assert (report.withdrawn, report.refused) == (1, 1)
+    assert {name for name, _, _ in port.changed()} == {"p-ann"}

@@ -138,9 +138,11 @@ class _Changes:
     ) -> None:
         self._port, self._client, self._claims = port, client, claims
         self.known = known
+        #: The roles that administer arbora, once somebody may lose one.
+        self._administering: frozenset[str] | None = None
 
     async def _send(
-        self, family: str, op: str, request: dict[str, Any], expect: str = "done"
+        self, family: str, op: str, request: dict[str, Any] | None, expect: str = "done"
     ) -> Any:
         return await self._port.identity(
             self._client, self._claims, family, op, request, expect=expect
@@ -159,25 +161,41 @@ class _Changes:
                 )
         return refused
 
-    async def _administers(self, principal_id: str) -> bool:
-        found = await self._send("user", "resolve", {"id": principal_id}, "resolution")
-        return _ADMIN_SCOPE in found.get("scopes", ())
+    async def _administers(self, name: str) -> bool:
+        """Whether a role that the person holds themselves administers arbora.
+
+        A right that comes only from a group of the engine does not count, so nobody is
+        taken for the other administrator by mistake.
+        """
+        administering = await self._administering_roles()
+        return not administering.isdisjoint(_roles_of(self.known, name))
+
+    async def _administering_roles(self) -> frozenset[str]:
+        if self._administering is None:
+            rows = await self._send("access", "list_roles", None, "roles")
+            self._administering = frozenset(
+                row["role_id"] for row in rows if _ADMIN_SCOPE in row.get("scopes", ())
+            )
+        return self._administering
 
     async def _keep_an_administrator(self, name: str) -> None:
         """Refuse when nobody else who can sign in administers arbora."""
-        if not await self._administers(self.known[name]["principal_id"]):
+        if not await self._administers(name):
             return
         for other, row in self.known.items():
             person = row.get("kind") == "human" and row.get("status") == "active"
             if other == name or not person or row.get("is_bootstrap"):
                 continue
-            if await self._administers(row["principal_id"]):
+            if await self._administers(other):
                 return
         raise IdentityRefused("LAST_ADMIN_PROTECTED")
 
     async def _change(self, name: str, role: str, change: str) -> None:
         request = {"principal_id": self.known[name]["principal_id"], "role_id": role}
         await self._send("access", "change_user_role", {**request, "change": change})
+        # The next question who administers needs the present roles.
+        held = _roles_of(self.known, name)
+        self.known[name]["roles"] = _after(held, role, change)
 
     async def give_and_take(
         self, name: str, give: Collection[str], take: Collection[str]
@@ -198,6 +216,10 @@ class _Changes:
         status = {"principal_id": principal_id, "status": "disabled"}
         await self._send("user", "set_status", status)
         await self._send("session", "revoke_all", {"id": principal_id})
+
+
+def _after(held: set[str], role: str, change: str) -> set[str]:
+    return held | {role} if change == "add" else held - {role}
 
 
 def _roles_of(known: Mapping[str, Any], name: str) -> set[str]:

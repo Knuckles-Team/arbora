@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -59,6 +60,10 @@ def _tasks(person: Any) -> dict[str, dict[str, Any]]:
     status, answer = call(person, "agents.tasks.list", {})
     assert status == 200, answer
     return {row["task_id"]: row for row in answer["result"]["value"]["items"]}
+
+
+def _states(person: Any) -> list[str]:
+    return sorted(row["state"] for row in _tasks(person).values())
 
 
 def _working(stack: dict[str, Any], person: Any) -> str:
@@ -156,7 +161,12 @@ def test_the_basic_role_stops_a_run_and_reads_its_events() -> None:
             assert status == 200, answer
             assert _ended(stack, ada, task).startswith("failed CANCEL")
             assert time.monotonic() - began < 30
-            assert REPLY not in asked.result(timeout=60)[1]
+            said = asked.result(timeout=60)[1]
+            assert (REPLY in said, "This run was stopped" in said) == (False, True), (
+                said
+            )
+        # The chat did not start the stopped message once more.
+        assert _states(ada) == ["done", "failed"]
 
 
 def test_the_end_of_all_sessions_ends_a_working_run_and_a_new_sign_in_works() -> None:
@@ -188,7 +198,8 @@ def _synced(env: dict[str, str], who: str, state: str) -> dict[str, Any]:
         check=False,
     )
     assert done.returncode == 0, done.stderr[-4000:]
-    return dict(json.loads(done.stdout.splitlines()[-1]))
+    said = re.findall(r"the directory sync left .*", done.stderr)
+    return {**json.loads(done.stdout.splitlines()[-1]), "said": said}
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
@@ -206,7 +217,8 @@ def test_a_role_that_the_directory_takes_is_not_brought_back_by_an_old_token() -
         root = provider._token("root", {"groups": ["it"]})
         assert administers(root)
         given = _synced(env, "ada", "in")
-        assert ("administrator" in given["roles"], given["refused"]) == (True, 0), given
+        assert "administrator" in given["roles"], json.dumps(given)
+        assert given["refused"] == 0, json.dumps(given)
         issued = int(time.time())
         old = provider._token("ada", {"iat": issued - 60, "azp": CLIENT})
         assert administers(old)
