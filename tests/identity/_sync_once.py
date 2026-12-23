@@ -41,7 +41,7 @@ class Entries:
 async def _sync(who: str, state: str) -> dict[str, object]:
     env = command_environment("setup")
     port, claims = env.admin, env.claims
-    bind = LdapBindConfig(host="ldap.example.org", bind_dn="cn=arbora")
+    bind = LdapBindConfig(host="ldap.example.org", port=636, bind_dn="cn=arbora")
     mapping = {_PEOPLE: [PERSON], _ADMINS: [ADMINISTRATOR]}
     directory = Entries(who, (_ADMINS,) if state == "in" else ())
     report = await run_sync(

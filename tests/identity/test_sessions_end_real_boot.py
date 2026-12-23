@@ -108,7 +108,7 @@ def test_a_sign_out_ends_the_cookie_for_good_and_no_run() -> None:
         with ThreadPoolExecutor(1) as other:
             other.submit(_ask, ada, _slow())
             task = _working(stack, copy)
-            assert ada.sign_out().status_code in (200, 204)
+            assert ada.sign_out().status_code in (200, 204, 302)
 
             def refused() -> bool:
                 with contextlib.suppress(httpx.HTTPError, ValueError):

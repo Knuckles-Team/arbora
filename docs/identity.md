@@ -50,6 +50,8 @@ Register **two clients** at your provider, each with a secret of its own:
    second address starts with `MCP_PUBLIC_BASE_URL` instead.
 2. **For the identity broker:** a service client that signs in as itself. Its access token
    carries exactly the scope `identity:authenticate` and the audience of `AUTH_JWT_AUDIENCE`.
+   In Keycloak, remove the client scopes `profile`, `email`, `roles` and `web-origins` from
+   this client and keep `basic`: the others add rights to the token.
 
 Two clients are needed because a person's client must never carry the broker's right.
 
@@ -411,7 +413,8 @@ loses the roles that the setting names, administrator included, and keeps every 
 run takes something from at most `ARBORA_LDAP_MAX_DEPROVISION_FRACTION` of the people in the
 directory (0.2 by default; a small directory needs more), together with those whom it disables.
 A run that would take more changes nothing, and neither does one whose answer is empty, cut
-off or names no mapped group for anybody. The last administrator keeps the roles; the log says
+off or names no mapped group for anybody. The last administrator keeps every
+mapped role, also one that does not administer; the log says
 so at each run until somebody else administers. A person who is missing from the directory
 altogether keeps their roles, because arbora cannot tell them from an account made in arbora:
 disable them there. A role that you take out of the setting is no longer the directory's, so

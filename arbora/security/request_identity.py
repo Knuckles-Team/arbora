@@ -77,11 +77,16 @@ from typing import TYPE_CHECKING, Any
 
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
-from arbora.security.asgi_replies import read_body, send_json
+from arbora.security.asgi_replies import (
+    read_body,
+    send_json,
+    send_refused_credential,
+)
 from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import FORWARD_JWKS_PATH, ISSUER_JWKS_PATH
 from arbora.security.key_cache import JwksCache
 from arbora.security.own_process import NO_REQUEST
+from arbora.security.proposer import is_direct_service
 from arbora.security.signed_ingress import SignedIngressSlot
 from arbora.security.tenant_rules import tenant_for
 
@@ -665,17 +670,16 @@ def _mint_graph_session(
     )
 
 
-def _unset(config: Any, *names: str) -> list[str]:
-    return [n for n in names if not str(getattr(config, n, None) or "").strip()]
-
-
 def _require_served_profile_authority(transport: str, config: Any) -> None:
     """Require issuer, audience and policy before activating the served profile.
 
     The doors other than MCP check exactly these settings, so the MCP door's own audience
     does not stand in for them.
     """
-    unset = _unset(config, "auth_jwt_issuer", "auth_jwt_audience", "kg_policy_version")
+    from arbora.security.settings import empty_settings
+
+    needed = ("auth_jwt_issuer", "auth_jwt_audience", "kg_policy_version")
+    unset = empty_settings(config, *needed)
     if unset:
         raise RuntimeError(
             f"Refusing to serve arbora over {transport}: verified authority requires "
@@ -850,19 +854,6 @@ async def presented_claims(
     )
 
 
-def _is_direct_service(
-    actor: ActorContext, claims: Mapping[str, Any], audience: Any
-) -> bool:
-    """A service that acts for itself and whose token is for arbora alone."""
-    return (
-        "act" not in claims
-        and claims.get("aud") in (audience, [audience])
-        and claims.get("delegation", []) in ([], ())
-        and claims.get("principal_kind", "service") == "service"
-        and actor.actor_type == ActorType.AUTOMATED_SERVICE
-    )
-
-
 async def actor_from_bearer_token(
     token: str,
     *,
@@ -894,7 +885,7 @@ async def actor_from_bearer_token(
         raise RuntimeError("Cannot validate Bearer token: audience is not configured")
     claims = await presented_claims(keys, token, scope, own_process)
     actor = actor_from_claims(dict(claims), keys.config)
-    if require_direct_service and not _is_direct_service(
+    if require_direct_service and not is_direct_service(
         actor, claims, config.auth_jwt_audience
     ):
         raise PermissionError("direct service bearer required")
@@ -1078,17 +1069,6 @@ def mint_actor_from_token_sync(token: str, keys: JwksCache) -> ActorContext:
         raise RuntimeError("Graph process identity token validation failed") from exc
 
 
-async def _send_refused_credential(send: Any, fault: Exception) -> None:
-    """Refuse without a reason, except to a verified person who may not come in."""
-    from .people import PersonRefused
-
-    if isinstance(fault, PersonRefused):
-        body = {"error": fault.code, "message": fault.sentence}
-        await send_json(send, fault.status_code, body)
-        return
-    await send_json(send, 401, {"error": "Token validation failed"})
-
-
 async def _resolve_prevalidated_actor(
     prevalidated: Any, send: Any, config: RuntimeConfig
 ) -> tuple[ActorContext | None, bool]:
@@ -1106,7 +1086,7 @@ async def _resolve_prevalidated_actor(
         actor = actor_from_claims(prevalidated, config)
         return await named_person(actor, prevalidated, config), False
     except (PersonRefused, TypeError, ValueError) as refused:
-        await _send_refused_credential(send, refused)
+        await send_refused_credential(send, refused)
         return None, True
 
 
@@ -1137,7 +1117,7 @@ async def _resolve_bearer_actor(
         return None, True
     except Exception as exc:  # any other failure = invalid credential
         logger.debug("bearer validation failed: %s", type(exc).__name__, exc_info=True)
-        await _send_refused_credential(send, exc)
+        await send_refused_credential(send, exc)
         return None, True
 
 

@@ -203,6 +203,13 @@ def served_autonomy(
     }
 
 
+def is_uncalibrated(refusal: OpError | None) -> bool:
+    """Whether the engine only says that it has no experience with such an action yet."""
+    if refusal is None or refusal.code != "CONFIRMATION_REQUIRED":
+        return False
+    return (refusal.details or {}).get("cause") == CAUSE_UNCALIBRATED
+
+
 __all__ = [
     "ALLOW",
     "AskVerdict",
@@ -212,4 +219,5 @@ __all__ = [
     "require_autonomy_clearance",
     "served_autonomy",
     "verdict_of",
+    "is_uncalibrated",
 ]

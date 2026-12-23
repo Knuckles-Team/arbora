@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import Any, cast
 
 from arbora.a2a.run_lifecycle import _MAX_OUTPUT_CHARS
+from arbora.a2a.run_worker import INTERRUPTED
 from arbora.api.domain.a2a.models import (
     A2AArtifact,
     A2AReplyUnavailable,
@@ -40,7 +41,8 @@ _STATE_MAP: Mapping[str, A2ATaskState] = MappingProxyType(
 
 #: The failure code of a terminal WorkItem that carries none of its own.
 _STATUS_ERROR = MappingProxyType(
-    {"failed": "FAILED", "dead_letter": "DEAD_LETTER", "cancelled": "CANCELLED"}
+    # The engine gives up a run whose workers all died, the last one while it ended it.
+    {"failed": "FAILED", "dead_letter": INTERRUPTED, "cancelled": "CANCELLED"}
 )
 
 

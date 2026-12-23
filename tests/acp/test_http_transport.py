@@ -507,6 +507,7 @@ def _test_issuer(monkeypatch):
             "session_ref": "session-test",
             "iss": issuer,
             "aud": audience,
+            "iat": int(time.time()),
             "exp": int(time.time()) + 120,
         }
         claims.update(overrides)

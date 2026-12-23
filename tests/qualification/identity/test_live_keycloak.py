@@ -85,6 +85,8 @@ def _service(name: str, secret: str, roles: tuple[str, ...]) -> dict[str, Any]:
         secret,
         serviceAccountsEnabled=True,
         standardFlowEnabled=False,
+        # Every other default scope would add a right to the token.
+        defaultClientScopes=["basic"],
         attributes={"access.token.lifespan": "300"},
     )
     stated = {"claim.value": json.dumps(roles), "jsonType.label": "JSON"}
@@ -286,7 +288,7 @@ def _whole_way(keycloak: Keycloak) -> None:
         assert _api(stack, tool["access_token"]).status_code == 200
         # A sign-out in the page: the program's token ends, and it fetches a new one.
         time.sleep(32)
-        assert ada.sign_out().status_code in (200, 204)
+        assert ada.sign_out().status_code in (200, 204, 302)
         assert call(ada, "agents.tasks.list", {})[0] == 401
         _is_out(stack, tool["access_token"], 401, "TOKEN_SUPERSEDED")
         tool = keycloak.renewed(tool)

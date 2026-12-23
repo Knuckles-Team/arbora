@@ -492,6 +492,8 @@ def cas_work_item_metadata(
 RUN_LEASE_SECONDS = 600.0
 #: How long a worker holds a run without renewing. A run whose arbora died ends after it.
 RUN_HOLD_SECONDS = 120.0
+#: One claim to work on a run, and one to end it when that worker died.
+RUN_CLAIMS = 2
 #: The metadata key of a durable pause on a run's WorkItem (ARBORA-CAPACITY-R756).
 PAUSE_KEY = "arbora_paused_at_ms"
 #: How many times a pause write retries when the item's metadata changed under it.
@@ -553,6 +555,7 @@ def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
 __all__ = [
     "SPEC_ROW",
     "PAUSE_KEY",
+    "RUN_CLAIMS",
     "RUN_HOLD_SECONDS",
     "RUN_LEASE_SECONDS",
     "cas_work_item_metadata",

@@ -14,7 +14,7 @@ from typing import Any
 
 from arbora.core.settings import RuntimeConfig
 
-__all__ = ["SecuritySettings", "security_settings"]
+__all__ = ["SecuritySettings", "empty_settings", "security_settings"]
 
 #: Asymmetric JWT signature algorithms accepted when none are configured.
 DEFAULT_JWT_ALGORITHMS: tuple[str, ...] = (
@@ -104,3 +104,8 @@ def security_settings(config: RuntimeConfig) -> SecuritySettings:
             config, "OIDC_HTTP_ALLOWED_PRIVATE_HOSTS"
         ),
     )
+
+
+def empty_settings(config: Any, *names: str) -> list[str]:
+    """Those of ``names`` for which ``config`` has no value."""
+    return [n for n in names if not str(getattr(config, n, None) or "").strip()]

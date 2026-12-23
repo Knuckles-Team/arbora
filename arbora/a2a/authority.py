@@ -559,6 +559,7 @@ class WorkItemA2AAuthority:
                 idempotency_key=task_id,
                 created_by=owner_ref,
                 metadata=metadata,
+                max_attempts=work_items.RUN_CLAIMS,
             )
         except (OperationRefused, EngineResponseError) as exc:
             _refuse_submission(exc)
@@ -914,6 +915,7 @@ class WorkItemA2AAuthority:
                 "payload_ref": run_id,
                 "description": content,
                 "metadata": metadata,
+                "max_attempts": work_items.RUN_CLAIMS,
                 "conversation": {
                     "context_id": conversation_target,
                     "expected_revision": history_revision,
