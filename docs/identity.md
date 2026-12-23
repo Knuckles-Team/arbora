@@ -417,7 +417,8 @@ altogether keeps their roles, because arbora cannot tell them from an account ma
 disable them there. A role that you take out of the setting is no longer the directory's, so
 take it away in arbora.
 
-**End all sessions of a person.** An administrator does this with `identity.users.force_logout`.
+**End all sessions of a person.** Run `arbora-identity end-sessions --person <user name>`
+on the host. The web interface does not offer it in this version.
 Everything from a sign-in before that moment is refused, also a token that a program renewed
 since. The person's running agents end too, before their next step: a model request, a tool
 call or any other effect. Such a run ends as failed and names this reason; what it did before

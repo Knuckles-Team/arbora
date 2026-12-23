@@ -249,21 +249,6 @@ def _issuer_of(keycloak: Keycloak) -> type[_Issuer]:
     return Realm
 
 
-def _administers(person: Any, operation: str, body: dict[str, Any]) -> None:
-    """A write of an administrator, previewed first when arbora asks for that."""
-    status, answer = call(person, operation, body)
-    if status == 428:
-        headers = {
-            "Idempotency-Key": secrets.token_hex(8),
-            "Arbora-Plan-Ref": answer["error"]["details"]["plan_ref"],
-        }
-        done = person.send(
-            "POST", f"/api/v1/ops/{operation}", json=body, headers=headers
-        )
-        status, answer = done.status_code, done.text
-    assert status == 200, answer
-
-
 @pytest.mark.spec("ARBORA-IDENTITY-R024")
 def test_people_of_a_real_keycloak_sign_in_renew_and_are_locked_out() -> None:
     given = require("ARBORA_QUAL_KEYCLOAK_URL", "ARBORA_QUAL_KEYCLOAK_ADMIN_PASSWORD")
@@ -308,11 +293,8 @@ def _whole_way(keycloak: Keycloak) -> None:
         assert _api(stack, tool["access_token"]).status_code == 200
         assert call(keycloak.enter(ada, "ada"), "agents.tasks.list", {})[0] == 200
         # The end of all sessions: the renewed token is of the same old sign-in.
-        root = keycloak.enter(browser(), "root")
-        known = json.dumps(call(ada, "identity.self.get", {})[1])
-        person = re.search(r'"(usr:[^"]+)"', known)
-        assert person, known
-        _administers(root, "identity.users.force_logout", {"user_id": person[1]})
+        code, out = run_command(env, "end-sessions", "--person", "ada")
+        assert code == 0, out
         ended = time.time()
         assert call(ada, "agents.tasks.list", {})[0] == 401
         time.sleep(32)

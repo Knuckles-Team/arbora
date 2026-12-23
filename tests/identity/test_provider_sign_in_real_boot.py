@@ -140,9 +140,12 @@ def installation(
             ENABLE_WEB_UI="true",
             WEBUI_ORIGIN=origin,
             WEBUI_OIDC_CLIENT_ID=CLIENT,
-            WEBUI_OIDC_CLIENT_SECRET=secrets.token_hex(8),
             ARBORA_WEBUI_PORT=str(port),
-            **{"ARBORA_ADMIN_CLAIM": "groups=it", **settings},
+            **{
+                "WEBUI_OIDC_CLIENT_SECRET": secrets.token_hex(8),
+                "ARBORA_ADMIN_CLAIM": "groups=it",
+                **settings,
+            },
         )
         path = value["config_dir"] / "config.json"
         held = json.loads(path.read_text())
@@ -196,6 +199,20 @@ def call(person: Any, operation: str, body: dict[str, Any]) -> tuple[int, Any]:
     with contextlib.suppress(ValueError):
         return answer.status_code, answer.json()
     return answer.status_code, answer.text
+
+
+def confirm(person: Any, operation: str, body: dict[str, Any]) -> tuple[int, Any]:
+    """:func:`call`, and once more with the preview when arbora asks for that."""
+    status, answer = call(person, operation, body)
+    if status != 428:
+        return status, answer
+    headers = {
+        "Idempotency-Key": secrets.token_hex(8),
+        "Arbora-Plan-Ref": answer["error"]["details"]["plan_ref"],
+    }
+    path = f"/api/v1/ops/{operation}"
+    done = person.send("POST", path, json=body, headers=headers)
+    return done.status_code, done.json()
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R009.3")

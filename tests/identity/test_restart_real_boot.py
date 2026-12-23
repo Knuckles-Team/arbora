@@ -9,13 +9,12 @@ import pytest
 
 from arbora.work_items import RUN_HOLD_SECONDS
 from tests._boot_model import REPLY
-from tests.identity.test_provider_sign_in_real_boot import _ask, call, enter
+from tests.identity.test_provider_sign_in_real_boot import _ask, enter
 from tests.identity.test_sessions_end_real_boot import (
     TASK_PLAN,
-    _confirmed,
+    _all_ended,
     _ended,
     _is_up,
-    _principal_of,
     _set_up,
     _slow,
     _working,
@@ -40,9 +39,8 @@ def test_a_run_ends_when_arbora_dies_and_its_person_reads_why(
     settings: dict[str, str],
 ) -> None:
     """The run of a person whose sessions were all ended names that reason instead."""
-    with _set_up(**settings) as (stack, _env, provider, browser):
+    with _set_up(**settings) as (stack, env, provider, browser):
         people = {name: enter(provider, browser, name) for name in ("ada", "bob")}
-        who = call(people["ada"], "identity.self.get", {})[1]["result"]["value"]
         with ThreadPoolExecutor(2) as other:
             for person in people.values():
                 other.submit(_ask, person, _slow())
@@ -54,14 +52,7 @@ def test_a_run_ends_when_arbora_dies_and_its_person_reads_why(
             what="the restart",
             logs=stack["logs"],
         )
-        root = provider._token("root", {"groups": ["it"]})
-        done = _confirmed(
-            stack,
-            root,
-            "identity.users.force_logout",
-            {"user_id": _principal_of(who)},
-        )
-        assert done.status_code == 200, done.text
+        _all_ended(env, "ada")
         limit = RUN_HOLD_SECONDS + 60
         assert _ended(stack, people["bob"], tasks["bob"], within=limit) == (
             "failed RUN_INTERRUPTED"

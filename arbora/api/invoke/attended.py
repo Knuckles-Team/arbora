@@ -39,11 +39,13 @@ DECISION_OPERATION = "approvals.decide"
 #: ``secrets.sync`` copies between stores and answers with names only.
 _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
 #: What a person does without a second word (ARBORA-OPS-R867.11), by exact name: start an
-#: agent or go on with their chat, and save their own settings or their own memory. A value
+#: agent or go on with their chat, stop their own run, and save their own settings or their own memory. A value
 #: names the argument that has to say so. It approves nothing, and nobody else's data changes.
 PERSON_ASKS: Mapping[str, tuple[str, str] | None] = MappingProxyType(
     {
         "agents.run": None,
+        # It finds the caller's own runs only.
+        "agents.tasks.cancel": None,
         "memory.write": ("scope", "principal"),
         "preferences.set": None,
     }
