@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 
 from arbora.core.settings import RuntimeConfig
 
 __all__ = [
+    "SETUP_COMMAND",
     "SignInMisconfigured",
+    "check_registered_provider",
     "check_sign_in_settings",
     "signs_in_anybody",
     "who_may_enter",
@@ -21,6 +25,8 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+SETUP_COMMAND = "arbora-identity setup"
+_NOT_INITIALIZED = "IDENTITY_NOT_INITIALIZED"
 #: Issuers where anybody can make an account. The list can not be complete, so the setup
 #: always says who may enter (``who_may_enter``).
 _ANYBODY = re.compile(
@@ -31,7 +37,9 @@ _ANYBODY = re.compile(
     re.IGNORECASE,
 )
 #: Claims that say nothing about the person.
-_SAME_FOR_ALL = frozenset({"iss", "aud", "azp"})
+_SAME_FOR_ALL = frozenset(
+    {"iss", "aud", "azp", "typ", "scope", "sid", "sub", "email_verified", "token_use"}
+)
 
 
 class SignInMisconfigured(RuntimeError):
@@ -93,6 +101,46 @@ def check_sign_in_settings(config: RuntimeConfig) -> None:
         raise SignInMisconfigured(
             "One identity provider can sign people in. FASTMCP_SERVER_AUTH_JWT_ISSUER names "
             f"{len(further)} more; remove what is not {issuer}."
+        )
+
+
+async def check_registered_provider(
+    providers: Callable[[], Awaitable[Any]], config: RuntimeConfig
+) -> None:
+    """Compare the provider in the settings with the one of the engine's store.
+
+    ``providers`` reads the engine's list. A store that nobody set up yet starts, so that
+    the setup can run beside the service.
+
+    Raises:
+        SignInMisconfigured: the store belongs to another provider.
+    """
+    from .deployment_settings import provider_of
+    from .installation import issuer_of
+
+    idp_id, issuer = provider_of(config)
+    try:
+        rows = await providers()
+    except Exception as error:
+        if getattr(error, "code", "") != _NOT_INITIALIZED:
+            raise
+        rows = ()
+    held: Mapping[str, Any] | None = next(
+        (row for row in rows or () if row.get("idp_id") == idp_id), None
+    )
+    if held is None:
+        logger.warning(
+            "People can not sign in yet: the provider is not set up. Run on this host: %s",
+            SETUP_COMMAND,
+        )
+        return
+    registered = issuer_of(held)
+    if registered and registered != issuer:
+        raise SignInMisconfigured(
+            f"This installation was set up with the provider {registered}, and the settings "
+            f"now name {issuer}. The people of the two providers are different people. To "
+            f"change the provider, run {SETUP_COMMAND} --accept-change: everybody then "
+            "starts as a new person, and earlier data stays with the earlier people."
         )
 
 

@@ -28,6 +28,8 @@ OWN_SECRETS = frozenset(
         "MEDULLA_SIGNER_KEYS_JSON",
         "VAULT_SECRET_ID",
         "VAULT_TOKEN",
+        "WEBUI_OIDC_CLIENT_SECRET",
+        "WEBUI_SESSION_KEY",
     }
 )
 #: Settings that hold the reference of a secret of arbora itself.

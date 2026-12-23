@@ -21,13 +21,11 @@ Copy both examples, fill them, never commit the copies (the directory's
 3. Identity (applied by `arbora-deployment`): a container bind is
    non-loopback, so arbora refuses to serve without a real token verifier
    (`AUTH_TYPE=jwt` against an existing external OIDC issuer) — set it in
-   `.env`. For a zero-IdP evaluation, run arbora directly on the host in the
-   `tiny` profile instead ([bare-metal.md](bare-metal.md)). A durable,
-   engine-stored identity mode (`none`/`local`/`external` — the first
-   administrator created by `arbora-identity claim` for `local`, or
-   `ARBORA_AUTH_NONE_HOSTS` for a `none` demo) is not available yet; see
-   [identity-and-access.md](../../arbora-deployment/references/identity-and-access.md)'s
-   own **Not available yet** section.
+   `.env`, together with arbora's own identity (`KG_AUTH_TOKEN_REF` or
+   `KG_IDENTITY_OAUTH2`). For a zero-IdP evaluation, run arbora directly on the
+   host in the `tiny` profile instead ([bare-metal.md](bare-metal.md)):
+   `ARBORA_AUTH_MODE=none` starts in a container only with that profile and the
+   accepted Host names in `ARBORA_AUTH_NONE_HOSTS`, and `local` is refused.
 4. Validate offline, then inspect the rendered model for unresolved values and
    secret leakage:
 

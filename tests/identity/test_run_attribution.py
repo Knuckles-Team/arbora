@@ -9,6 +9,7 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.agents import _with_client_session
+from arbora.security.people import sign_in_of
 from tests.identity._session_fakes import caller, context
 
 
@@ -28,3 +29,19 @@ def test_run_record_shows_opening_session_id() -> None:
     assert (
         SimpleNamespace is not None
     )  # the handler is the one served entry of agents.run
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.3")
+def test_a_person_of_the_provider_starts_runs_without_an_engine_session() -> None:
+    """The web interface sends the provider's token: no engine or MCP session exists."""
+    first = {"iss": "https://idp.example", "sub": "ada", "sid": "s-1", "iat": 1}
+    renewed, elsewhere = {**first, "iat": 301}, {**first, "sid": "s-2"}
+
+    def session_id(claims: dict[str, object]) -> str:
+        actor = SimpleNamespace(session_ref=None, person_sign_in=sign_in_of(claims))
+        who = caller(session=SimpleNamespace(actor=actor))
+        message = _with_client_session(context(who), {})
+        return str(message["metadata"]["client_session_id"])
+
+    assert session_id(first) == session_id(renewed) != session_id(elsewhere)
+    assert "s-1" not in session_id(first)

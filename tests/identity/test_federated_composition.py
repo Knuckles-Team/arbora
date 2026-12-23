@@ -28,7 +28,9 @@ def test_providers_in_settings_build_a_federation_and_none_builds_nothing(
         "arbora.core.environment.read_env",
         lambda name, fallback=None: values.get(name, fallback),
     )
-    built = federated.federation_from_settings(object(), "g", "https://console.invalid")
+    built = federated.federation_from_settings(
+        object(), "g", "https://console.invalid", tenant="acme"
+    )
     assert (
         built is not None
         and set(built._oidc) == {"corp"}
@@ -36,11 +38,16 @@ def test_providers_in_settings_build_a_federation_and_none_builds_nothing(
     )
     values.clear()
     assert (
-        federated.federation_from_settings(object(), "g", "https://x.invalid") is None
+        federated.federation_from_settings(
+            object(), "g", "https://x.invalid", tenant="acme"
+        )
+        is None
     )
     values["ARBORA_IDENTITY_OIDC_PROVIDERS"] = json.dumps([{"id": "a.b"}])
     with pytest.raises(IdentityUnavailable):
-        federated.federation_from_settings(object(), "g", "https://x.invalid")
+        federated.federation_from_settings(
+            object(), "g", "https://x.invalid", tenant="acme"
+        )
 
 
 @pytest.mark.pin_lag

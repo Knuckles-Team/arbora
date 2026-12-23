@@ -24,7 +24,8 @@ from arbora.security.session import use_session
 from tests.a2a.test_operation_bridge import session
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
-CALLER = session(frozenset({"kg:read", "kg:write"}))
+#: The basic role: what everybody holds who may sign in, and no right to shared data.
+CALLER = session(frozenset({"kg:read", "work:write", "work:submit"}))
 TENANT = str(CALLER.tenant)
 TASK = "a2a-" + "1" * 64
 ITEM = f"workitem:orchestrator:{TASK}"

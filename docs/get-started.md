@@ -38,6 +38,13 @@ A terminal or desktop program in which you write messages yourself starts agents
 When Arbora hosts HTTP routes or Overstory, those surfaces use the same
 composed services rather than starting another Arbora instance.
 
+## Who administers
+
+On your own machine without sign-in, you may do everything. With a sign-in provider, nobody
+becomes administrator by signing in first. Name the people who administer before you run
+`arbora-identity setup`, for example `ARBORA_ADMIN_CLAIM=groups=it`; everybody else who signs
+in may use agents and keep their own data. [Choose your sign-in](identity.md) explains it.
+
 ## Two optional models
 
 **Two models are optional.** With a planner model you can ask free questions;

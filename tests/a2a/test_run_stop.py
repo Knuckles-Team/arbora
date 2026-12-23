@@ -87,7 +87,12 @@ async def _cancelled_while_waiting(
     events = Events()
     authority = authority_of(door, agent, lambda: ACTIVE, events)
     monkeypatch.setattr(authority, "project_held", _shown)
-    monkeypatch.setattr(authority, "_authorized_item", lambda *_a: door.get())
+
+    def own_item(_task_id: str, scope: str) -> dict[str, Any]:
+        authority._session(scope)  # refuses what the basic role does not hold
+        return door.get()
+
+    monkeypatch.setattr(authority, "_authorized_item", own_item)
     run = asyncio.create_task(work(authority, door))
     await asyncio.wait_for(agent.asked.wait(), 10)
     with use_session(CALLER):

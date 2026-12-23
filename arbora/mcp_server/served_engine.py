@@ -611,13 +611,13 @@ class ServedEngine:
     def _person_of_run(self, submitter: Mapping[str, str] | None) -> dict[str, str]:
         """The person whose records are read: the caller, or whom the process reads for."""
         session = _ambient_session(self.process_session)
-        if submitter and _is_process(session, self.process_session()):
+        if submitter and _is_process(session, self.door_session()):
             return {name: submitter[name] for name in _ACTOR}
         return dict(zip(_ACTOR, _principal_of(session), strict=True))
 
     def _record_owner(self) -> str:
         """The owner that the engine knows arbora's process by."""
-        return str(_session_context(self.process_session()).agent_id)
+        return str(_session_context(self.door_session()).agent_id)
 
     def _run_record_client(self) -> SessionRoutedClient:
         """The caller's session graph as arbora's process."""
@@ -785,6 +785,29 @@ class ServedEngine:
             return False
         raise RuntimeError("the id of this record is taken by another row")
 
+    def create_client_session(
+        self, node_id: str, label: str, properties: Mapping[str, Any]
+    ) -> bool:
+        """Record a client's session as arbora's process (ARBORA-IDENTITY-R026.2).
+
+        A person without the general right to write can connect too. Any other label is
+        refused, and so is a record that names somebody else than the verified session.
+        """
+        session = _ambient_session(self.process_session)
+        named = (properties.get("principal"), properties.get("tenant"))
+        if label != "ClientSession" or named != (
+            session.actor.actor_id,
+            session.tenant,
+        ):
+            raise ValueError("not the session record of the caller")
+        return self._create(
+            self.process_read_client(str(session.graph)),
+            node_id,
+            label,
+            properties,
+            key=f"arbora:create-node:{node_id}",
+        )
+
     @staticmethod
     def _create(
         client: SessionRoutedClient,
@@ -808,7 +831,7 @@ class ServedEngine:
                 client,
                 params,
                 client.graph_name,
-                idempotency_key=f"arbora:create-node:{node_id}",
+                idempotency_key=key,
             )
 
         return bool(run_blocking(run))

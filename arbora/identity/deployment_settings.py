@@ -53,6 +53,23 @@ def provider_of(config: RuntimeConfig) -> tuple[str, str]:
     return config.auth_idp_id, issuer
 
 
+def own_issuer(provider: str) -> str:
+    """The name in the tokens that arbora signs itself; never the provider's name.
+
+    Raises:
+        SignInMisconfigured: the setting gives arbora the name of the provider.
+    """
+    from .sign_in_checks import SignInMisconfigured
+
+    named = _text(ISSUER_ENV)
+    if named and named.rstrip("/") == provider.rstrip("/"):
+        raise SignInMisconfigured(
+            f"{ISSUER_ENV} names the identity provider. Remove it, or give arbora a name "
+            "of its own: the two sign different tokens with different keys."
+        )
+    return named or OWN_ISSUER
+
+
 def _text(name: str) -> str | None:
     value = str(read_env(name, "") or "").strip()
     return value or None

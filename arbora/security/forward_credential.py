@@ -20,6 +20,8 @@ from arbora.core.environment import read_env
 MODES = ("token_exchange", "signed_assertion")
 #: The served well-known route that publishes the verification keys.
 FORWARD_JWKS_PATH = "/.well-known/arbora-forward-jwks.json"
+#: The public keys of the tokens that arbora issues to connectors for a person.
+ISSUER_JWKS_PATH = "/.well-known/arbora-issuer-jwks.json"
 #: The acting-party label the identity provider records for an exchange.
 EXCHANGE_LABEL = "agent:fleet-forward"
 MAX_TTL_SECONDS = 60
@@ -205,6 +207,7 @@ __all__ = [
     "ForwardCredential",
     "ForwardRefused",
     "FORWARD_JWKS_PATH",
+    "ISSUER_JWKS_PATH",
     "attach_forward_credential",
     "current_actor_or_none",
     "forward_mode",

@@ -240,6 +240,7 @@ def test_the_target_is_never_a_choice_of_the_request() -> None:
         "value",
         "expected_version",
         "content_origin",
+        "expires_in_s",
     }
     assert entry["scope"].default == "principal"
 

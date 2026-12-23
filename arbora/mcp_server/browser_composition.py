@@ -8,6 +8,7 @@ from arbora.browser_control.browser_state import BrowserState
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.engine import IdentityUnavailable
 from arbora.security.key_cache import JwksCache
+from arbora.security.people import directory_people
 
 
 class _IdentityClient:
@@ -200,7 +201,13 @@ def build_browser_boundary(
             caller=caller,
             discovery=discovery,
             acting=getattr(client, "acting_as", None),
-            federation=federation_from_settings(client, graph, origin),
+            federation=federation_from_settings(
+                client,
+                graph,
+                origin,
+                tenant=tenant,
+                people=directory_people(config),
+            ),
         ),
     )
 

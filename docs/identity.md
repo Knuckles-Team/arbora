@@ -1,15 +1,222 @@
 # Identity and authentication
 
-For the current explicit credentialless local instance, follow
+## Choose your sign-in
+
+Read this first when you install arbora. Pick one way.
+
+| Way | For whom | What you need |
+|-----|----------|---------------|
+| [No sign-in](#no-sign-in) | One person who tries or develops arbora on their own computer. | Nothing else. |
+| [Keycloak](#keycloak) | People who have accounts in your Keycloak. | A realm, two clients in it, a secrets store and an `https` address. |
+| [Okta](#okta) | People who have accounts in your Okta organisation. | Two app integrations, an authorization server, a secrets store and an `https` address. |
+| [Another OpenID Connect provider](#an-openid-connect-provider) | People who already sign in somewhere else, for example with [Microsoft Entra ID](#microsoft-entra-id) or [Auth0](#auth0). | Two clients at the provider, a secrets store and an `https` address. |
+
+A provider works through standard OpenID Connect discovery. The names on this page are
+examples, not a list of products that were tested.
+
+### No sign-in
+
+There is no password, so only this computer may connect.
+
+```bash
+export ARBORA_AUTH_MODE=none
+arbora --transport streamable-http --host 127.0.0.1 --port 18765 --auth-type none
+```
+
+`arbora --transport stdio` serves a client that starts arbora itself. In this mode arbora
+starts only with stdio or a literal loopback address, without a proxy. It does not start in
+a container.
+
+**How you see that it works:** the start writes
+`UNSECURED local anonymous mode: no credentials, loopback access only` to the log, and a
+client that connects sees the tools `find`, `ask`, `why`, `write`, `act` and `manage`.
+
+**Change later:** set `ARBORA_AUTH_MODE=external` and configure a provider as below. The
+data of this mode lives in its own store and is not moved over.
+
+### An OpenID Connect provider
+
+**What the provider must be able to do.** It signs people in with OpenID Connect, and it gives
+the web interface a **signed access token (JWT)** that names arbora as its audience. The roles
+or groups that decide who administers are in that token. A provider that gives only opaque
+access tokens, such as Google, can not be used directly: put Keycloak or a similar provider in
+between and let that one ask Google. Sign-in with SAML is not offered.
+
+Register **two clients** at your provider, each with a secret of its own:
+
+1. **For people:** a web application with the authorization code flow. Its redirect address is
+   `<WEBUI_ORIGIN>/auth/callback`. For the confirmation of approvals by a fresh sign-in, add
+   `<WEBUI_ORIGIN>/auth/fresh/callback` to the same client. Where no web interface runs, that
+   second address starts with `MCP_PUBLIC_BASE_URL` instead.
+2. **For the identity broker:** a service client that signs in as itself. Its access token
+   carries exactly the scope `identity:authenticate` and the audience of `AUTH_JWT_AUDIENCE`.
+
+Two clients are needed because a person's client must never carry the broker's right.
+
+Arbora also needs an identity of its own: set `KG_AUTH_TOKEN_REF` or `KG_IDENTITY_OAUTH2`. In
+the second one, `client_secret` is a reference such as `vault://<path>#client_secret`, never
+the secret itself. Then set:
+
+| Setting | Value |
+|---------|-------|
+| `ENABLE_WEB_UI` | `true` |
+| `WEBUI_ORIGIN` | the exact address that people open |
+| `WEBUI_OIDC_CLIENT_ID`, `WEBUI_OIDC_CLIENT_SECRET` | the client for people and its secret |
+| `AUTH_JWT_ISSUER`, `AUTH_JWT_JWKS_URI`, `AUTH_JWT_AUDIENCE` | the provider's issuer, its key address and the audience of its access tokens for arbora |
+| `IDENTITY_BROKER_CLIENT_ID`, `IDENTITY_BROKER_CLIENT_SECRET_REF` | the client for the identity broker; a reference to the secret, never its value |
+| `ARBORA_ADMIN_CLAIM` | who administers, as the provider states it, for example `roles=arbora-admin` or `groups=it` |
+| `ARBORA_TENANT_RULES` | only when the provider states no tenant: `[{"kind":"everyone","value":"my-company","issuer":"<the issuer>"}]` |
+| `ARBORA_PERSON_TOKEN_MINUTES` | only to change how long a person's access token may live: `90` minutes when unset, at most `120` |
+| `WEBUI_OIDC_SCOPE` | only when the provider needs a scope to name arbora as the audience; `openid profile email` when unset |
+
+Leave `ARBORA_AUTH_MODE` and `WEBUI_AUTH_MODE` unset. Arbora makes its own keys at the first
+start and keeps them.
+
+For a first try with a provider on the same machine, plain `http` is accepted when the issuer
+states the address itself, for example `http://127.0.0.1:8080/realms/demo`, not `localhost`.
+
+The issuer must be written exactly as the provider states it at
+`<issuer>/.well-known/openid-configuration`. The key address is the `jwks_uri` in the same
+document.
+
+Then prepare the store once. The command asks nothing and may run again:
+
+```bash
+arbora-identity setup
+```
+
+It asks the provider for a token of each service client and reads what is in it. It also asks
+whether the provider knows the client for people and its redirect address. When something is
+missing, it stops and names the setting at the provider.
+
+**How you see that it works:** open the address, sign in, and send a message in the chat.
+`/auth/session` in the same browser shows who is signed in.
+
+**Who may enter, and what a person may do:** see
+[Sign-in with your provider](#sign-in-with-your-provider).
+
+The examples below follow the documentation of each provider. Names in the consoles change;
+what counts is the content of the access token.
+
+### Keycloak
+
+1. In the admin console, select your realm. Open **Clients**, then **Create client**.
+2. Leave **Client type** at OpenID Connect and enter a client ID.
+3. Turn **Client authentication** on. Under **Valid redirect URIs**, enter
+   `<WEBUI_ORIGIN>/auth/callback` and `<WEBUI_ORIGIN>/auth/fresh/callback`.
+4. On the client's **Client scopes** tab, open its dedicated scope and add an **Audience**
+   mapper with the value of `AUTH_JWT_AUDIENCE` and **Add to access token** on.
+5. Take the client secret from the **Credentials** tab.
+
+This is the client for people. Create the
+[client for the identity broker](#an-openid-connect-provider) as a second one.
+
+The issuer is `https://<your Keycloak>/realms/<realm>`. Realm roles are in the access token
+already, so `ARBORA_ADMIN_CLAIM=roles=arbora-admin` works with a realm role of that name.
+Access tokens live 5 minutes unless you changed **Access Token Lifespan** in the realm.
+
+**Another provider behind Keycloak.** Keycloak then passes the sign-in on. When arbora asks for
+a fresh sign-in, Keycloak passes that wish on as well (`prompt=login`), and the provider behind
+has to follow it. Keycloak reports a fresh sign-in in both cases, so arbora can not see the
+difference. Try it once: sign in, then confirm an approval. If you are not asked to type or
+touch anything, that provider ignores the wish; do not let its people decide approvals until
+it asks. Do not add `prompt` to **Forwarded query parameters** in Keycloak: it is then sent
+twice, and nobody can sign in afresh. With a provider behind Keycloak, the confirmation is only
+as good as the browser: a program that controls the person's browser could remove the wish on
+its way. Without one, Keycloak itself asks again.
+
+### Okta
+
+Use an authorization server of your own or Okta's `default` one. The tokens of the Okta
+organisation itself are not meant for other services.
+
+1. In the Admin Console, open **Applications**, then **Create App Integration**. Choose
+   **OIDC - OpenID Connect** and **Web Application**.
+2. Under **Sign-in redirect URIs**, enter `<WEBUI_ORIGIN>/auth/callback` and
+   `<WEBUI_ORIGIN>/auth/fresh/callback`.
+3. Under **Assignments**, limit access to selected groups unless everybody in your
+   organisation may enter.
+4. Open **Security**, **API**, and your authorization server. **Audience** is
+   `AUTH_JWT_AUDIENCE`. Add a claim `groups` to the **access token**.
+5. In the server's access policy, allow both clients. The rule also sets the life of access
+   tokens, which is one hour at first.
+
+The issuer is `https://<your Okta domain>/oauth2/default` for the default server. Okta knows no
+tenant, so name it yourself:
+
+```bash
+ARBORA_ADMIN_CLAIM=groups=it
+ARBORA_TENANT_RULES='[{"kind":"everyone","value":"my-company","issuer":"https://<your Okta domain>/oauth2/default"}]'
+```
+
+### Microsoft Entra ID
+
+1. Under **App registrations**, register an application for people, with the platform **Web**
+   and the redirect addresses `<WEBUI_ORIGIN>/auth/callback` and
+   `<WEBUI_ORIGIN>/auth/fresh/callback`.
+2. Under **Expose an API**, set the application ID URI and add a scope, for example `access`.
+   Without a scope of your own, Entra gives a token for Microsoft's services, which arbora
+   refuses.
+3. In the manifest, set the version of access tokens to `2`.
+4. Under **App roles**, create `arbora-admin` and assign people or groups to it.
+5. Under **Token configuration**, add the optional claim `auth_time` to the ID token. Without
+   it, nobody can confirm an approval by a fresh sign-in.
+
+The issuer is `https://login.microsoftonline.com/<directory id>/v2.0`, never the one for all
+organisations. `AUTH_JWT_AUDIENCE` is the application (client) ID. Entra picks a life between
+60 and 90 minutes for each access token, which arbora allows:
+
+```bash
+WEBUI_OIDC_SCOPE='openid profile email api://<application id>/access'
+ARBORA_ADMIN_CLAIM=roles=arbora-admin
+```
+
+### Auth0
+
+1. Under **Applications**, **APIs**, create an API. Its identifier is `AUTH_JWT_AUDIENCE`. Set
+   **Token Expiration** to at most 5400 seconds; Auth0 begins with a whole day, which arbora
+   refuses.
+2. In the tenant settings, enter the same identifier as **Default Audience**. Without it, Auth0
+   gives an opaque access token.
+3. Create a **Regular Web Application** with the callback addresses
+   `<WEBUI_ORIGIN>/auth/callback` and `<WEBUI_ORIGIN>/auth/fresh/callback`.
+4. Add an Action to the login flow that puts the person's roles into the access token, under a
+   name of your own such as `https://arbora.example/roles`.
+
+The issuer is `https://<your Auth0 domain>/`, with the slash at the end.
+
+```bash
+ARBORA_ROLES_CLAIMS='/https:~1~1arbora.example~1roles'
+ARBORA_ADMIN_CLAIM=roles=arbora-admin
+ARBORA_TENANT_RULES='[{"kind":"everyone","value":"my-company","issuer":"https://<your Auth0 domain>/"}]'
+```
+
+### Locking somebody out
+
+Do it in both places:
+
+1. At your provider, disable the account and end its sessions.
+2. In arbora, an administrator runs the operation `identity.users.disable` with the
+   person's `user_id`. `identity.users.list` shows it. On the host,
+   `arbora-identity disable --person <user name>` does the same without a sign-in.
+
+Signing in again does not bring them back. Do not unlink the person instead: their next sign-in
+would create a new, active person. `identity.users.enable` undoes the step, or
+`arbora-identity enable --person <user name>` on the host.
+
+Disabling a person in arbora or through the directory sync acts at once. Disabling only at the
+provider ends the browser session when the current access token runs out; a run that has
+already started can go on until its time limit (4 hours by default). To stop somebody at once,
+disable them in arbora.
+
+## Running it in production
+
+For the local instance without a sign-in, follow
 [the anonymous deployment runbook](deployment.md#explicit-local-anonymous-mode).
-That path has a fixed anonymous principal, no bootstrap user or claim token,
-and a separate anonymous graph store. It cannot be converted in place by the
-identity-broker transition commands described below. Those commands describe
-the separately released broker-managed account lifecycle.
 
-> The identity broker, local users, and mode transitions are available from the identity-broker release. Check the installed release and [capability status](status.md) before following this runbook. Earlier releases use the external OIDC configuration described in [deployment](deployment.md).
-
-People sign in through your identity provider, and arbora checks what the provider issued. Arbora keeps identity state in the engine. The durable mode is `none`, `local`, or `external`. `ARBORA_AUTH_MODE` seeds only a fresh store; a later environment edit does not change the stored mode. Use `arbora-identity transition` to change it. The engine still applies the same scopes and RBAC decisions in each mode.
+`ARBORA_AUTH_MODE` is read at every start and accepts `external` (the default) or `none`;
+`local` is refused. The engine keeps the directory of people and applies the same scopes and
+RBAC decisions in each mode.
 
 ## Before first boot
 
@@ -18,24 +225,7 @@ People sign in through your identity provider, and arbora checks what the provid
 3. Put a TLS endpoint in front of any non-loopback browser listener. Keep the `none` profile loopback-only. Do not use `ARBORA_AUTH_NONE_EXPOSE` to turn a demo into a production deployment.
 4. Back up the engine store and test restore before changing a live identity mode. Record the running image digest as the rollback anchor.
 
-The first administrator of a fresh store is created on the host that runs arbora, with a terminal: `arbora-identity claim --username <name>`. The web interface has no page for this step. The command makes itself a credential for this one run; do not grant `identity:admin` to the arbora service identity. The command also gives the identity broker its entry in the engine's directory; without that entry nobody can sign in through arbora. A second run answers `CLAIM_ALREADY_DONE`, unless the first one stopped before the broker's entry: then it adds that entry. If the identity broker was set up after the claim, run `arbora-identity register-broker` once. The start of arbora names this command in its log while the entry is missing.
-
-The claimed administrator is an emergency account: it does not sign in through the web interface. This version has no documented way to set up local accounts for other people. Use an identity provider for them. The CLI prompts for passwords and second factors. Do not pass them on a command line or write them into a log.
-
-### Prepare the sign-in with your provider
-
-`arbora-identity setup` does the steps above and the ones for your provider in one run: it claims the store, registers the provider with its rules, gives the broker its entry, and turns the mode to `external`. It asks nothing and reads only the settings, also when they stand only in `config.json`. Run it on the host, or let the installation run it with `--wait <health address of arbora>`.
-
-| Setting | Value |
-|---------|-------|
-| `AUTH_JWT_ISSUER`, `AUTH_JWT_JWKS_URI`, `AUTH_JWT_AUDIENCE` | the provider's issuer, its key address and the audience of its access tokens for arbora |
-| `IDENTITY_BROKER_CLIENT_ID`, `IDENTITY_BROKER_CLIENT_SECRET_REF` | the client for the identity broker, and a reference to its secret |
-| `ARBORA_ADMIN_CLAIM` | who administers, as the provider states it: `roles=<name>` or `groups=<name>` |
-| `ARBORA_EDITOR_CLAIM` | who may change shared data; nobody when unset |
-| `ARBORA_APPROVER_CLAIM` | who decides approvals; the administrators when unset |
-| `ARBORA_REQUIRED_CLAIM` | who may enter at all, for example `groups=staff`; needed for a provider that signs in anybody |
-
-The command checks arbora's two clients at the provider before it writes anything, and names what is missing. It may run again: it leaves alone what is as configured, and stops when a setting differs from the registered provider. `--accept-change` applies the difference.
+`arbora-identity setup` does everything a fresh store needs; see [Sign-in with your provider](#sign-in-with-your-provider). It makes itself a credential for this one run; do not grant `identity:admin` to the arbora service identity. If the identity broker was set up later, run `arbora-identity register-broker` once; the start of arbora names this command in its log while the broker's entry is missing.
 
 A role that the provider keeps at a single client counts only for the clients that people sign in with here (`WEBUI_OIDC_CLIENT_ID` or `ARBORA_SIGN_IN_CLIENTS`). To read the roles of another client, name the place, for example `ARBORA_ROLES_CLAIMS=/resource_access/<client>/roles`; whoever manages that client then decides who administers arbora. Roles that you keep at the client of the API need this setting too; without it an administrator signs in with the rights of an ordinary person.
 
@@ -43,15 +233,15 @@ Run `arbora-identity rotate` once at a time. Two runs at the same moment can los
 
 ## Harden a demo install
 
-1. Run `setup-config doctor` and confirm the stored mode, bind address, issuer, tenant, secret delivery and policy status.
-2. Claim the store with `arbora-identity claim`. Keep the password in the operator's secret store: the account is for emergencies on the host.
+1. Run `setup-config doctor` and confirm the bind address, issuer, tenant, secret delivery and policy status.
+2. Configure the identity provider and run `arbora-identity setup`. It also creates the first administrator, which is for emergencies on the host.
 3. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
 4. Configure an external IdP only after its issuer, redirect URI, trust roots and scope mappings are reviewed. Dry-run mapping rules on sample claims, especially rules that could grant `identity:admin` or an approver group.
-5. A claimed store changes to `external` only when the claimed administrator is linked to an identity of the provider. Run the link migration dry-run and require **zero ownership changes**. Link with `arbora-identity link-claim`, then run `arbora-identity transition --to external`. The link does not open the web interface for this account; verify the browser path with an ordinary user of the provider.
+5. For a store that already has local people, run the link migration dry-run and require **zero ownership changes** before `arbora-identity setup`. Verify the browser path with an ordinary user of the provider.
 6. Prove that a normal user and an administrator can sign in through the browser with the identity provider. Inspect `/auth/session` after each sign-in; a health request or a service-token call does not prove human login.
 7. Export and verify the identity audit chain. Recheck sign-in, session revocation and engine authorization after the cutover.
 
-Mode transitions rotate the local issuer signer and revoke sessions. Plan a maintenance window and a fresh administrator sign-in. A binary rollback cannot undo an identity-store transition; use the stored-mode CLI and an operator-tested recovery path. Never create a second identity store or copy a production reset token into a test environment.
+`arbora-identity setup` on a fresh store ends all sessions. A binary rollback cannot undo it, so use a tested backup. Never create a second identity store or copy a production token into a test environment.
 
 ## Native MCP client sign-in
 
@@ -59,7 +249,7 @@ Coding clients connect to the served `/mcp` endpoint with their own OAuth login 
 
 This section needs a provider that has realms and an admin interface of the Keycloak kind. With another provider, leave `ARBORA_IDENTITY_CLIENT_CONTRACT` unset and create the client there yourself.
 
-You start an agent, go on with your chat, and save your own settings and your own memory without a confirmation when you do it yourself: in the web interface, or in a program whose client `AUTH_PERSON_CLIENTS` names, for example a terminal program or an editor. Every other client gets a preview first, and so does every coding tool over MCP. What a started agent changes still needs its confirmation. Do not name the client of a coding tool or of an automation there: arbora could not tell it from you. At your provider, switch off password sign-in (direct access grants), the service account, the implicit flow and token exchange for the named clients and for the web client; otherwise a script can get a token in the client's name. Without sign-in, every program on your computer can read the local secret and start an agent without a preview.
+You start an agent, go on with your chat, and save your own settings and your own memory without a confirmation when you do it yourself: in the web interface, or in a program whose client `AUTH_PERSON_CLIENTS` names, for example a terminal program or an editor. Every other client gets a preview first, and so does every coding tool over MCP. What a started agent changes still needs its confirmation. Do not name the client of a coding tool or of an automation there: arbora could not tell it from you. An editor that lets a model start agents is a coding tool in this sense. At your provider, switch off password sign-in (direct access grants), the service account, the implicit flow and token exchange for the named clients and for the web client; otherwise a script can get a token in the client's name. Without sign-in, every program on your computer can read the local secret and start an agent without a preview.
 
 What arbora declares:
 
@@ -96,28 +286,161 @@ arbora identity reconcile
 
 It prints one JSON line with `state`, `code`, `items` and `changed`. It exits `0` when the contract has converged, `1` when it is degraded, and `2` when `ARBORA_IDENTITY_CLIENT_CONTRACT` is not set. Do not keep a separate provisioning script with its own copy of the client definition.
 
-## External identity provider
+## Sign-in with your provider
 
-People start at `/auth/oidc/login?provider=<provider id>` or, with SAML 2.0, at
-`/auth/saml/login?provider=<provider id>`. Arbora accepts only the answer to a sign-in
-that the same browser started in the last ten minutes. A SAML sign-in that starts at the
-provider's own portal is refused. While the provider does not answer, arbora starts and
-serves, and `/health/ready` reports the sign-in as unavailable.
+Arbora works with any provider that follows OpenID Connect. One installation has one
+provider. Configure it, then run one command on the host, for example in the installation
+job:
 
-`ARBORA_IDENTITY_SAML_PROVIDERS` is a JSON list with one entry for each SAML provider:
-
-```json
-[{
-  "id": "corp",
-  "entity_id": "https://arbora.example",
-  "acs_url": "https://arbora.example/auth/saml/acs",
-  "sso_url": "https://idp.example/saml/sso",
-  "idp_certificate_ref": "vault://<path>#certificate"
-}]
+```bash
+arbora-identity setup
 ```
 
-All five keys are required. `sso_url` is the provider's address for the HTTP-Redirect
-binding. The provider must sign the assertion and post its answer to `acs_url`.
+The command reads the settings below, prepares the engine's directory, and asks nothing.
+Repeat it as often as you like: it changes nothing that is already as configured. When a
+setting has changed, it names the difference and stops; `arbora-identity setup
+--accept-change` applies it. Until the setup has run, arbora serves and says that people can
+not sign in yet.
+
+An installation starts it beside arbora, in the same container:
+
+```bash
+arbora-identity setup --wait http://127.0.0.1:8000/health &
+exec arbora --transport streamable-http --host 0.0.0.0 --port 8000
+```
+
+With `--wait` the command waits until arbora answers, and repeats while the provider or the
+engine is away. `sign_in_setup` in `/health/ready` shows `running`, `done` or `failed` with the
+reason.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `ARBORA_ADMIN_CLAIM` | who administers, for example `roles=arbora-admin` or `groups=it` | none; the setup asks for it |
+| `ARBORA_EDITOR_CLAIM` | who may change shared data | nobody but administrators |
+| `ARBORA_APPROVER_CLAIM` | who may decide approvals | the value of `ARBORA_ADMIN_CLAIM` |
+| `ARBORA_REQUIRED_CLAIM` | the one role, group or claim that everybody must have to come in | none |
+| `ARBORA_ROLES_CLAIMS` | where the provider states roles: claim names or JSON pointers, separated by commas | `roles`, `role`, `realm_access.roles`, `resource_access` |
+| `ARBORA_GROUPS_CLAIMS` | where it states groups | `groups`, `group` |
+| `ARBORA_SIGN_IN_CLIENTS` | the provider's clients whose sign-in may change a person's roles | the value of `WEBUI_OIDC_CLIENT_ID` |
+
+**Who comes in.** Without `ARBORA_REQUIRED_CLAIM`, everybody whom the provider signs in comes
+in and gets the role `person`, which may write their own data and start agents. If your
+provider also signs in customers, guests or anybody who registers, set it. With a provider
+that is known to sign in anybody, such as Google accounts, arbora does not start without it.
+`/health/ready` says in one sentence who may enter.
+
+**What each role may do.** Nobody gets more because a claim is missing.
+
+| Role | May |
+|---|---|
+| `person` | read shared data; keep their own chats, memory and settings; start agents |
+| `editor` | also change shared data |
+| `administrator` | also manage the installation and its fleet |
+
+The exact rights of a role follow from what the operations of the installed version declare.
+Nobody gets a right to money or to other people's content through a role; those are given by
+name.
+
+Who may decide approvals is a separate group, `action-approvers`. `ARBORA_APPROVER_CLAIM` names
+its members; set it when other people than the administrators should decide. A service or agent
+login never becomes a person, whatever its token says.
+
+A person is created at the first sign-in, with a name that the engine gives (`usr:...`). At
+each sign-in in the browser the roles follow the provider: a role that the provider no longer
+states is gone. Rights are read from the engine at each request, so a change there counts at
+once. A token can narrow the rights of a request and never widens them.
+Page names (`webui:admin`, `webui:maintainer`, `webui:reader`, `webui:user`) do not limit what a
+client may do; to limit a client, name rights.
+
+A token has to show who uses it: a person, by a claim such as `email` or by coming from the
+client for people, or a service, whose subject is its own client. Any other token is refused
+with `CALLER_UNCLEAR`. A client that you list for people must not be allowed to get tokens for
+itself (client credentials); some providers give such a token no sign that it is no person's. The token of a client that is not listed for people narrows the rights
+of a request, but the roles and groups in the answer are still the person's own.
+
+**Where arbora looks for the facts.** The tenant, the roles and the groups are read from the
+ID token, then from a signed access token of the same person and client, then from the
+provider's userinfo endpoint. An earlier place wins. If the tenant is found in none of them,
+the sign-in is refused with the name of the missing claim. For a provider that knows no
+tenants, name it yourself; the rule counts for this one issuer only:
+
+```json
+[{"kind":"everyone","value":"my-company","issuer":"https://idp.example"}]
+```
+
+**Shut somebody out.** See [Locking somebody out](#locking-somebody-out).
+
+An older token never brings back a role that a newer one took away. There is one limit: right
+after a restart arbora compares the provider's clock with the engine's. If the provider's
+clock runs ahead, a token that is still valid can bring a role back once, for that difference.
+
+**How long a token may live.** A person's access token may live 90 minutes, at every door: web
+page, API, MCP and A2A. When the provider gives longer ones, shorten them there or raise
+`ARBORA_PERSON_TOKEN_MINUTES`, at most to `120`; a lower value makes arbora stricter.
+Tokens of services, and tokens for acting in a person's name, stay at 5 minutes. A refused
+token names the setting and the life that arbora measured. A long life does not delay a change
+in arbora: rights and the state of the person are read again at each request. Somebody whom you
+disable only at the provider stays in until the token ends or the directory sync has run;
+`arbora-identity disable` counts at once.
+
+**Use of models.** Everybody who may sign in can start agents, and agents use model time. The
+limits of time and steps apply to each run; there is no limit for each person.
+
+**Sign out.** Signing out in the browser ends that session on the server, so a copy of its
+cookie is worth nothing. It also ends every access token that the person got before. Other
+devices and tools fetch new ones by themselves; agents that the person started go on. The same
+happens when a person is locked out or loses a role, and an earlier token then never brings the
+role back. Take the role away at the provider too: a token from after the change brings it back
+when the provider still states it. Who signs in during the first 30 seconds after losing a role
+has none of the provider's roles until the next sign-in. An access token of another device that is less than 30 seconds old at the sign-out
+can still work until it ends.
+
+**End all sessions of a person.** An administrator does this with `identity.users.force_logout`.
+Everything from a sign-in before that moment is refused, also a token that a program renewed
+since. Who signs in during the first 30 seconds afterwards is refused once and has to sign in
+again. Arbora sees the time of the sign-in only in the claim `auth_time`. Without it a program
+can fetch new tokens until its session at the provider ends, so end that session there too. To
+lock somebody out, use `arbora-identity disable`: it refuses every token of the person, new
+ones as well.
+
+**Who signs which token.** The provider and arbora sign different tokens with different keys.
+Arbora refuses a token with one's name and the other's key.
+
+| Token | Signed by | Checked by, with which key | Issuer | Audience | Life |
+|---|---|---|---|---|---|
+| access token of a person | the provider | arbora, with the provider's keys at `AUTH_JWT_JWKS_URI` | `AUTH_JWT_ISSUER` | `AUTH_JWT_AUDIENCE` | 90 minutes, or `ARBORA_PERSON_TOKEN_MINUTES` |
+| access token of another service or an agent that calls arbora | the provider | the same | the same | the same | 5 minutes |
+| ID token of a sign-in | the provider | the web interface, and arbora at a fresh sign-in, with the same keys | the same | `WEBUI_OIDC_CLIENT_ID` | used once, at the sign-in |
+| token for a person's call to a connector | arbora, with the key that `setup` makes | the connector, with arbora's published key | `ARBORA_IDENTITY_ISSUER`; `urn:arbora:issuer` when unset | the connector (its client ID or name) | at most 5 minutes |
+| token for a call to another MCP server | this arbora process, with a key it makes at each start | that server | `arbora` | that server | at most 1 minute |
+
+A token without an issuer or an audience is refused, and arbora does not start when
+`AUTH_JWT_ISSUER` or `AUTH_JWT_AUDIENCE` is missing beside a provider.
+
+**Arbora's own keys.** The first start makes them, readable by arbora only, on its data volume
+or in the secret store when one is configured. All instances use the same ones, and a restart
+keeps them. The key of the sign-in cookie is also in the environment of the arbora process, so
+a program that arbora starts with its whole environment can read it. If one is lost or unreadable, arbora says so and makes no new one by itself.
+`arbora-identity rotate` makes a new signing key. The old one signs nothing from that moment;
+tokens that it signed are accepted for 10 more minutes, then it is removed. When somebody else
+may have a key, use `arbora-identity rotate --stolen` and restart arbora: nothing made with the
+old keys is accepted any more, and everybody signs in again.
+
+**Change of provider.** Arbora does not start when its settings name another provider than the
+one the store was set up with, because equal names at two providers are different people.
+`arbora-identity setup --accept-change` confirms the change. Everybody then starts as a new
+person; earlier data stays with the earlier people and is not deleted.
+
+**Emergency.** The first administrator that `setup` creates can not sign in with a browser or a
+token. If nobody can administer any more, correct the settings and run the commands of
+`arbora-identity` on the host. They need no password. With a provider, arbora offers no sign-in
+with a password. This version can not set up local accounts for other people.
+
+## External identity provider
+
+People open the address in `WEBUI_ORIGIN` and are sent to the provider. Arbora accepts only the
+answer to a sign-in that the same browser started. While the provider does not answer, arbora
+starts and serves, and `/health/ready` reports the sign-in as unavailable.
 
 A provider that carries the tenant in a group name, a namespaced claim or a path claim
 needs one setting: `ARBORA_TENANT_RULES`, a JSON list tried in order. Each rule has a
@@ -128,6 +451,7 @@ needs one setting: `ARBORA_TENANT_RULES`, a JSON list tried in order. Each rule 
 | `claim` | a claim name, or a JSON pointer such as `/https:~1~1idp.example~1ns/tenant` | the claim's value |
 | `group_prefix` | a prefix such as `tenant:` | the first matching group, prefix removed |
 | `group_regex` | a pattern with exactly one capture group | the capture of the first matching group |
+| `everyone` | the tenant, with the provider's `issuer` beside it | that tenant for everybody of this issuer |
 
 ```json
 [{"kind":"group_prefix","value":"tenant:"},{"kind":"claim","value":"org"}]
@@ -140,12 +464,13 @@ strict. A tenant is 1 to 128 characters of `A-Z a-z 0-9 . _ : -`. Refusals are H
 - `TENANT_UNRESOLVED`: no rule yielded a tenant.
 - `TENANT_AMBIGUOUS`: two rules yielded different tenants.
 - `TENANT_INVALID`: the value is outside the allowed characters or length.
+- `TENANT_DENIED`: the token names another tenant than this installation serves.
 - `TENANT_RULE_INVALID`: the configured list is not valid (unknown kind, bad pattern,
   not a JSON list). It is refused at start.
 
 ## Browser acceptance
 
-A qualifying probe follows the IdP redirect, then requests `/auth/session` with the resulting browser cookie. It asserts the expected principal and server-resolved role. The external path starts at `/auth/oidc/login?provider=<provider id>`, follows the IdP authorization-code redirect, and verifies the callback sets `__Host-arbora_session`. A successful discovery document or Keycloak token endpoint is preparatory evidence only.
+A qualifying probe follows the IdP redirect, then requests `/auth/session` with the resulting browser cookie. It asserts the expected principal and server-resolved role. The path starts at `/auth/login` and follows the redirects of the provider back to `/auth/callback`. A successful discovery document or Keycloak token endpoint is preparatory evidence only.
 
 Use dedicated, non-production test users and keep their credentials in the deployment secret backend. Run the browser probe again against the production URL after rollout; a test namespace pass alone does not qualify production. Keep probe output free of cookies, tokens, credentials, and one-time codes.
 

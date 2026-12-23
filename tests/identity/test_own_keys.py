@@ -6,6 +6,7 @@ import json
 import stat
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -14,6 +15,7 @@ from joserfc.errors import JoseError
 from joserfc.jwk import KeySet, KeySetSerialization, RSAKey
 
 from arbora.identity import own_keys
+from arbora.identity.deployment_settings import own_issuer
 from arbora.identity.issuer import ISSUER_KEY_RING_PATH
 from arbora.identity.own_keys import (
     OVERLAP_SECONDS,
@@ -27,6 +29,9 @@ from arbora.identity.own_keys import (
     rotate_signing_key,
     session_key,
 )
+from arbora.identity.sign_in_checks import SignInMisconfigured
+from arbora.security.bearer import BearerRefusal, BearerRefused, verify_bearer
+from tests.identity._bearer_fixture import JWKS, NOW, PROFILE, mint
 
 _PRIVATE = {"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
 
@@ -165,6 +170,41 @@ def test_nothing_made_with_a_stolen_key_is_accepted(store: KeyFiles) -> None:
     assert session_key(store) != cookie_key
 
 
+# spec: ARBORA-IDENTITY-R009.3
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_arbora_and_the_provider_can_not_sign_for_each_other(store: KeyFiles) -> None:
+    make_own_keys(store=store)
+    ours, public = _active(store)["active"], published_keys(store)
+    claims = {"sub": "usr:1", "tenant_id": "tenant:one", "aud": PROFILE.audience}
+    claims |= {"iat": NOW, "exp": NOW + 60}
+
+    def signed(issuer: str) -> str:
+        header = {"alg": "RS256", "kid": ours["kid"]}
+        return jwt.encode(header, {**claims, "iss": issuer}, RSAKey.import_key(ours))
+
+    own_name = own_issuer(PROFILE.issuer)
+    for token, code in (
+        (signed(PROFILE.issuer), BearerRefusal.SIGNATURE_INVALID),
+        (signed(own_name), BearerRefusal.SIGNATURE_INVALID),
+        (mint(iss=own_name), BearerRefusal.ISSUER_UNKNOWN),
+    ):
+        with pytest.raises(BearerRefused) as refused:
+            verify_bearer(token, PROFILE, NOW, keys=JWKS)
+        assert refused.value.refusal is code
+    assert _accepted(signed(own_name), public)
+    assert not _accepted(mint(iss=own_name), public)
+
+
+# spec: ARBORA-IDENTITY-R009.3
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_arbora_does_not_take_the_name_of_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARBORA_IDENTITY_ISSUER", PROFILE.issuer)
+    with pytest.raises(SignInMisconfigured, match="ARBORA_IDENTITY_ISSUER"):
+        own_issuer(PROFILE.issuer)
+
+
 # spec: ARBORA-IDENTITY-R013.9
 @pytest.mark.spec("ARBORA-IDENTITY-R013.9")
 def test_a_damaged_key_is_named_and_not_replaced(store: KeyFiles) -> None:
@@ -174,3 +214,24 @@ def test_a_damaged_key_is_named_and_not_replaced(store: KeyFiles) -> None:
         with pytest.raises(OwnKeyUnavailable, match="is damaged"):
             use(store)
     assert store.get(ISSUER_KEY_RING_PATH) == "{}"
+
+
+def test_the_published_keys_are_read_once_in_a_while(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Anybody may ask for them, and the store can be a vault."""
+    from arbora.identity import own_keys, ports
+
+    reads: list[Any] = []
+    monkeypatch.setattr(own_keys, "own_key_store", lambda: None)
+    monkeypatch.setattr(
+        own_keys, "published_keys", lambda store: reads.append(store) or {"keys": []}
+    )
+    now = SimpleNamespace(monotonic=lambda: 5_000_001.0)
+    monkeypatch.setattr(ports, "time", now)
+    assert [ports.issuer_public_keys() for _ in range(9)] == [{"keys": []}] * 9
+    assert len(reads) == 1
+    now.monotonic = lambda: 5_000_006.0
+    ports.issuer_public_keys()
+    assert len(reads) == 2
+    ports._issuer_keys.cache_clear()

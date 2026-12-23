@@ -265,3 +265,56 @@ def test_a_caller_never_reads_another_tenants_rows() -> None:
     )
     assert foreign.code == "USER_NOT_FOUND"
     assert all("tenant" not in (req or {}) for _, req in port.seen)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R018.3")
+def test_each_person_lists_only_their_own_api_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services, runtime = _serving(_TenantPort())
+    runtime.service_scopes = frozenset({"identity:read"})
+    asked: list[str] = []
+
+    async def as_process(context, method, params, *, scope):
+        principal = params["op"]["request"]["id"]
+        asked.append(principal)
+        row = {"key_id": f"key-of-{principal}", "principal_id": principal}
+        return {"kind": "api_keys", "value": [row]}
+
+    monkeypatch.setattr(identity, "engine_send_as_process", as_process)
+
+    def read(principal: str, params: dict[str, object], *, in_run: bool = False):
+        scopes = frozenset({"identity:self"})
+        claims = {
+            "principal": principal,
+            "tenant": "tenant:one",
+            "scopes": sorted(scopes),
+            "policy_version": "revision:one",
+            "delegation": in_run,
+        }
+        return run(
+            services,
+            op_id="identity.self.api_keys.list",
+            params=params,
+            supplied=caller(
+                tenant="tenant:one",
+                principal=principal,
+                effective_scopes=scopes,
+                engine_claims=claims,
+                delegated=in_run,
+            ),
+            surface=Surface.HTTP,
+        )
+
+    for principal in ("usr:one", "usr:two"):
+        answer = read(principal, {})
+        assert answer.code == "OK", answer
+        keys = answer.value["value"]["api_keys"]
+        assert [key["key_id"] for key in keys] == [f"key-of-{principal}"]
+    assert asked == ["usr:one", "usr:two"]
+
+    named = read("usr:one", {"user_id": "usr:two"})
+    assert named.code == "INVALID_ARGUMENT"
+    in_a_run = read("usr:one", {}, in_run=True)
+    assert in_a_run.code == "PRINCIPAL_NOT_ALLOWED"
+    assert asked == ["usr:one", "usr:two"]

@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
 from arbora.api.sandbox_details import sandbox_details
+from arbora.security.people import SENTENCES
 
 _logger = logging.getLogger(__name__)
 
@@ -216,6 +217,15 @@ class ArboraErrorCode(StrEnum):
     TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION = (
         "TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION"
     )
+    #: Why a verified person may not come in (ARBORA-IDENTITY-R009.3).
+    SIGN_IN_NOT_SET_UP = "SIGN_IN_NOT_SET_UP"
+    PERSON_NOT_ADMITTED = "PERSON_NOT_ADMITTED"
+    PERSON_REFUSED = "PERSON_REFUSED"
+    CALLER_UNCLEAR = "CALLER_UNCLEAR"
+    TOKEN_SUPERSEDED = "TOKEN_SUPERSEDED"
+    SECOND_FACTOR_REQUIRED = "SECOND_FACTOR_REQUIRED"
+    NAME_RESERVED = "NAME_RESERVED"
+    IDENTITY_UNAVAILABLE = "IDENTITY_UNAVAILABLE"
     TENANT_DENIED = "TENANT_DENIED"
     TENANT_UNRESOLVED = "TENANT_UNRESOLVED"
     TENANT_AMBIGUOUS = "TENANT_AMBIGUOUS"
@@ -449,6 +459,14 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.TASK_PLAN_CONFLICT: 409,
         ArboraErrorCode.TASK_PLAN_INVALID: 400,
         ArboraErrorCode.TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION: 409,
+        ArboraErrorCode.SIGN_IN_NOT_SET_UP: 503,
+        ArboraErrorCode.PERSON_NOT_ADMITTED: 403,
+        ArboraErrorCode.PERSON_REFUSED: 403,
+        ArboraErrorCode.CALLER_UNCLEAR: 403,
+        ArboraErrorCode.TOKEN_SUPERSEDED: 401,
+        ArboraErrorCode.SECOND_FACTOR_REQUIRED: 403,
+        ArboraErrorCode.NAME_RESERVED: 403,
+        ArboraErrorCode.IDENTITY_UNAVAILABLE: 503,
         ArboraErrorCode.TENANT_DENIED: 403,
         ArboraErrorCode.TENANT_UNRESOLVED: 403,
         ArboraErrorCode.TENANT_AMBIGUOUS: 403,
@@ -492,6 +510,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
 
 _RETRYABLE = frozenset(
     {
+        ArboraErrorCode.IDENTITY_UNAVAILABLE,
         ArboraErrorCode.POLICY_UNAVAILABLE,
         ArboraErrorCode.TIMEOUT,
         ArboraErrorCode.RATE_LIMITED,
@@ -1014,7 +1033,7 @@ def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
     return (
         _CODE_MESSAGES.get(code)
         or {
-            "arbora": "Request refused",
+            "arbora": SENTENCES.get(code, "Request refused"),
             "fleet": "Fleet call refused",
             "engine": "Engine request refused",
         }[source]
@@ -1360,6 +1379,14 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.TASK_PLAN_CONFLICT: -32009,
         ArboraErrorCode.TASK_PLAN_INVALID: -32602,
         ArboraErrorCode.TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION: -32009,
+        ArboraErrorCode.SIGN_IN_NOT_SET_UP: -32050,
+        ArboraErrorCode.PERSON_NOT_ADMITTED: -32003,
+        ArboraErrorCode.PERSON_REFUSED: -32003,
+        ArboraErrorCode.CALLER_UNCLEAR: -32003,
+        ArboraErrorCode.TOKEN_SUPERSEDED: -32003,
+        ArboraErrorCode.SECOND_FACTOR_REQUIRED: -32003,
+        ArboraErrorCode.NAME_RESERVED: -32003,
+        ArboraErrorCode.IDENTITY_UNAVAILABLE: -32050,
         ArboraErrorCode.TENANT_DENIED: -32003,
         ArboraErrorCode.TENANT_UNRESOLVED: -32003,
         ArboraErrorCode.TENANT_AMBIGUOUS: -32003,

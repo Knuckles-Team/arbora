@@ -12,16 +12,21 @@ pipeline refuses them off the console or after a stale second-factor check
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.audit import recorded_effect
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.engine_calls import decode, engine_send
-from arbora.api.ops.workstreams import pack, workstream_props
+from arbora.api.ops.client_sessions import session_page, session_record
+from arbora.api.ops.engine_calls import (
+    engine_send_as_process,
+    unavailable,
+)
+from arbora.api.ops.workstreams import pack
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -31,7 +36,7 @@ from arbora.api.registry import (
     Surface,
     Verb,
 )
-from arbora.identity.client_session import session_node_id
+from arbora.identity.client_session import session_node_id, visible_sessions
 from arbora.identity.engine_admin import IdentityRefused
 from arbora.security.run_authority import CALLER_REVOCATIONS, CallerRevocations
 from arbora.security.session_revocation import (
@@ -44,6 +49,8 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 ADMIN_SCOPE = "identity:admin"
 SELF_SCOPE = "identity:self"
+#: The engine scope with which the process identity reads the directory.
+DIRECTORY_READ_SCOPE = "identity:read"
 _PAGE = 100
 _NOT_FOUND = MappingProxyType({"IDENTITY_NOT_FOUND": "USER_NOT_FOUND"})
 
@@ -220,37 +227,44 @@ def _page(rows: list[Any], limit: int, key: str) -> dict[str, Any]:
     return {"next_cursor": str(rows[-1][key]) if full else None}
 
 
+async def _own(context: Any, family: str, op: str, *, expect: str) -> Any:
+    """One directory read of the caller's own record, made by the process identity.
+
+    The engine lets a directory reader read it and no ordinary person, so the pipeline
+    checks ``identity:self`` and the process identity reads with ``identity:read``. The
+    principal is the verified caller and never a param.
+    """
+    try:
+        reply = await engine_send_as_process(
+            context,
+            "Identity",
+            {
+                "op": {
+                    "family": family,
+                    "op": op,
+                    "request": {"id": str(context.caller.principal)},
+                }
+            },
+            scope=DIRECTORY_READ_SCOPE,
+        )
+    except EngineRefusal as refused:
+        if refused.code == "IDENTITY_NOT_FOUND":
+            raise OperationRefused("USER_NOT_FOUND") from None
+        raise
+    if not isinstance(reply, Mapping) or reply.get("kind") != expect:
+        raise unavailable("engine result malformed")
+    return reply["value"]
+
+
 async def handle_self_get(context: Any, params: Mapping[str, Any], op: OpSpec) -> Any:
-    user = await _send(
-        context,
-        "user",
-        "get",
-        {"id": context.caller.principal},
-        expect="user",
-        refusals=_NOT_FOUND,
-    )
-    return {"value": {"user": user}}
+    return {"value": {"user": await _own(context, "user", "get", expect="user")}}
 
 
 async def handle_self_sessions_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> Any:
-    rows = await _send(
-        context, "session", "list", {"id": context.caller.principal}, expect="sessions"
-    )
+    rows = await _own(context, "session", "list", expect="sessions")
     return {"value": {"sessions": rows}}
-
-
-def _session_rows(blob: Any) -> list[tuple[str, Mapping[str, Any]]]:
-    from arbora.api.ops.workstreams import workstream_props
-
-    rows: list[tuple[str, Mapping[str, Any]]] = []
-    for row in blob or ():
-        if isinstance(row, (list, tuple)) and len(row) == 2:
-            props = workstream_props(row[1])
-            if props is not None:
-                rows.append((str(row[0]), props))
-    return rows
 
 
 def _is_admin(caller: Any) -> bool:
@@ -262,59 +276,40 @@ async def handle_clients_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> Any:
     """Own sessions, or every session of the tenant for ``identity:admin``."""
-    from arbora.api.ops.engine_calls import decode, engine_send
-    from arbora.identity.client_session import CLIENT_SESSION_LABEL, visible_sessions
+    shown, more = await session_page(
+        context,
+        _sees(context.caller),
+        limit=params["limit"],
+        after=params.get("cursor"),
+    )
+    return {"value": {"clients": shown, "next_cursor": more}}
 
-    caller = context.caller
-    raw = decode(
-        await engine_send(
-            context,
-            "GetNodesByLabel",
-            {
-                "label": CLIENT_SESSION_LABEL,
-                "limit": params["limit"],
-                "after": params.get("cursor"),
-            },
+
+def _sees(caller: Any) -> Callable[[Mapping[str, Any]], bool]:
+    """Whether ``caller`` may read a session record."""
+
+    def sees(record: Mapping[str, Any]) -> bool:
+        return bool(
+            visible_sessions(
+                [record],
+                principal=str(caller.principal),
+                tenant=str(caller.tenant),
+                admin=_is_admin(caller),
+            )
         )
-    )
-    found = _session_rows(raw)
-    shown = visible_sessions(
-        [dict(props, id=node) for node, props in found],
-        principal=str(caller.principal),
-        tenant=str(caller.tenant),
-        admin=_is_admin(caller),
-    )
-    full = len(found) >= params["limit"] and bool(found)
-    return {
-        "value": {
-            "clients": shown,
-            "next_cursor": found[-1][0] if full else None,
-        }
-    }
+
+    return sees
 
 
 async def handle_clients_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> Any:
     """A foreign or unknown session answers the one ``CLIENT_NOT_FOUND`` denial."""
-    from arbora.api.ops.engine_calls import decode, engine_send
-    from arbora.identity.client_session import session_node_id, visible_sessions
-
-    caller = context.caller
-    node = session_node_id(str(caller.tenant), params["session_id"])
-    raw = decode(
-        await engine_send(context, "GetNodePropertiesBatch", {"node_ids": [node]})
-    )
-    found = _session_rows(raw)
-    shown = visible_sessions(
-        [dict(props, id=n) for n, props in found if n == node],
-        principal=str(caller.principal),
-        tenant=str(caller.tenant),
-        admin=_is_admin(caller),
-    )
-    if not shown:
+    node = session_node_id(str(context.caller.tenant), params["session_id"])
+    held = await session_record(context, node)
+    if held is None or not _sees(context.caller)(held[0]):
         raise OperationRefused("CLIENT_NOT_FOUND")
-    return {"value": {"client": shown[0]}}
+    return {"value": {"client": {**held[0], "id": node}}}
 
 
 async def revoke_session(
@@ -332,11 +327,11 @@ async def revoke_session(
     caller = context.caller
     tenant = str(caller.tenant)
     node = session_node_id(tenant, session_id)
-    principal = await _session_principal(context, node, tenant)
+    principal, send = await _held_session(context, node, tenant)
     request = {"session_id": session_id, "reason": reason}
     touched = {"subject": principal, "subject_session": session_id}
     async with recorded_effect(context, "identity.sessions.revoke", request, touched):
-        await engine_send(
+        await send(
             context,
             "CompareAndSetNodeFields",
             {
@@ -349,18 +344,14 @@ async def revoke_session(
     return {"value": {"revoked": True, "leases_stopped": stopped}}
 
 
-async def _session_principal(context: Any, node: str, tenant: str) -> str:
-    """The principal of the tenant's own session node, or refuse like an absent one."""
-    rows = decode(
-        await engine_send(context, "GetNodePropertiesBatch", {"node_ids": [node]})
-    )
-    props = None
-    for row in rows or ():
-        if isinstance(row, (list, tuple)) and len(row) == 2 and row[0] == node:
-            props = workstream_props(row[1])
-    if props is None or props.get("tenant") != tenant:
+async def _held_session(
+    context: Any, node: str, tenant: str
+) -> tuple[str, Callable[..., Any]]:
+    """Whose session of the tenant this is and how to change it, or the absent answer."""
+    held = await session_record(context, node)
+    if held is None or held[0].get("tenant") != tenant:
         raise OperationRefused(SessionNotOwned.code)
-    return str(props.get("principal", ""))
+    return str(held[0].get("principal", "")), held[1]
 
 
 async def handle_sessions_revoke(
@@ -531,6 +522,46 @@ async def handle_sessions_list(
         refusals=_NOT_FOUND,
     )
     return {"value": {"sessions": rows}}
+
+
+#: What a key row shows; a key's secret and its digest are never among them.
+_KEY_FIELDS = (
+    "key_id",
+    "scopes",
+    "created_at_ms",
+    "last_used_at_ms",
+    "expires_at_ms",
+    "revoked_at_ms",
+)
+
+
+def _key_rows(keys: Any, principal: str) -> list[dict[str, Any]]:
+    """The named fields of each key of ``principal``."""
+    return [
+        {field: key.get(field) for field in _KEY_FIELDS}
+        for key in keys or ()
+        if key.get("principal_id") == principal
+    ]
+
+
+async def handle_api_keys_list(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> Any:
+    """The API keys of one user, revoked ones included."""
+    user = {"id": params["user_id"]}
+    await _send(context, "user", "get", user, expect="user", refusals=_NOT_FOUND)
+    keys = await _send(context, "token", "list_api_keys", user, expect="api_keys")
+    return {"value": {"api_keys": _key_rows(keys, params["user_id"])}}
+
+
+async def handle_self_api_keys_list(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> Any:
+    """The caller's own API keys that are not revoked."""
+    keys = await _own(context, "token", "list_api_keys", expect="api_keys")
+    own = _key_rows(keys, str(context.caller.principal))
+    standing = [key for key in own if key.pop("revoked_at_ms") is None]
+    return {"value": {"api_keys": standing}}
 
 
 async def handle_api_keys_revoke(
@@ -822,6 +853,7 @@ _ALL = frozenset({Surface.MCP, Surface.HTTP, Surface.A2A})
 _TABLE: tuple[tuple[str, str, type[_P], str, str], ...] = (
     ("identity.self.get", "handle_self_get", Empty, "Read the caller's own identity record", "self"),
     ("identity.self.sessions.list", "handle_self_sessions_list", Empty, "List the caller's own sessions", "self"),
+    ("identity.self.api_keys.list", "handle_self_api_keys_list", Empty, "List the caller's own API keys", "self"),
     ("identity.clients.list", "handle_clients_list", ClientsList, "List the caller's own client sessions", "self"),
     ("identity.clients.get", "handle_clients_get", ClientRef, "Read one of the caller's own client sessions", "self"),
     ("identity.sessions.revoke", "handle_sessions_revoke", SessionRevoke, "Revoke a named session and stop its live runs", "admin"),
@@ -834,6 +866,7 @@ _TABLE: tuple[tuple[str, str, type[_P], str, str], ...] = (
     ("identity.users.force_logout", "handle_users_force_logout", UserRef, "End every session of a user", "admin"),
     ("identity.users.deprovision", "handle_users_deprovision", UserRef, "Remove a user's access and keep the audit trail", "admin"),
     ("identity.sessions.list", "handle_sessions_list", UserRef, "List the sessions of a user", "read"),
+    ("identity.api_keys.list", "handle_api_keys_list", UserRef, "List the API keys of a user, without any secret", "read"),
     ("identity.api_keys.revoke", "handle_api_keys_revoke", ApiKeyRevoke, "Revoke an API key", "admin"),
     ("identity.service_accounts.list", "handle_service_accounts_list", PageParams, "List service accounts", "read"),
     ("identity.service_accounts.create", "handle_service_accounts_create", ServiceAccountCreate, "Create a service account", "admin"),
@@ -859,6 +892,17 @@ _TABLE: tuple[tuple[str, str, type[_P], str, str], ...] = (
     ("identity.audit.export", "handle_audit_export", AuditExport, "Export identity audit events for a time range", "read"),
 )  # fmt: skip
 
+#: ``self`` reads that an agent run may not make; the other ones also serve a run.
+_PERSON_ONLY = frozenset({"identity.self.api_keys.list"})
+
+
+def _reach(op_id: str, kind: str) -> dict[str, Any]:
+    """Who may call the operation, and through which surfaces."""
+    person: dict[str, Any] = {"principals": PrincipalRule.HUMAN_UNDELEGATED}
+    if kind != "self":
+        return person | {"surfaces": _CONSOLE}
+    return person if op_id in _PERSON_ONLY else {}
+
 
 def operations() -> tuple[OpSpec, ...]:
     specs: list[OpSpec] = []
@@ -875,9 +919,7 @@ def operations() -> tuple[OpSpec, ...]:
             "scopes": frozenset({SELF_SCOPE if kind == "self" else ADMIN_SCOPE}),
             "effect": Effect.ADMIN if admin else Effect.READ,
         }
-        if kind != "self":
-            common["principals"] = PrincipalRule.HUMAN_UNDELEGATED
-            common["surfaces"] = _CONSOLE
+        common |= _reach(op_id, kind)
         if admin:
             common["audit"] = AuditClass.EVENT
         specs.append(OpSpec(**common))

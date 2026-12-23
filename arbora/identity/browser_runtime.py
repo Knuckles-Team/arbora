@@ -55,6 +55,8 @@ class BrowserCallerResolver:
         session = GraphSession(
             actor=ActorContext(
                 actor_id=resolution.principal_id,
+                person_id=resolution.principal_id,
+                person_label=resolution.username,
                 actor_type=ActorType.HUMAN,
                 roles=resolution.roles,
                 groups=resolution.groups,
@@ -141,10 +143,8 @@ class BrowserAuthApplication:
             try:
                 async with asyncio.timeout(10):
                     response = await self._response(scope, receive)
-            except PermissionError:
-                response = JSONResponse(
-                    {"error": "Authentication required"}, status_code=401
-                )
+            except PermissionError as refused:
+                response = _refused_page_call(refused)
             except (IdentityUnavailable, TimeoutError):
                 response = JSONResponse(
                     {"error": "Identity unavailable"}, status_code=503
@@ -186,16 +186,25 @@ class BrowserAuthApplication:
             raise PermissionError("exact secure browser origin required")
         return await routes[scope["path"]](scope, receive)
 
+    def _password_routes(self) -> dict[str, Any]:
+        """The routes for passwords. They do not exist beside an identity provider, where
+        no password of the store signs anybody in."""
+        from .account_ceremonies import ACCOUNT_ROUTES
+
+        if self.federation is not None:
+            return {}
+        accounts = dict.fromkeys(ACCOUNT_ROUTES, self._account)
+        return {"/auth/login": self._login_route, **accounts}
+
     def _routes(self) -> dict[str, Any]:
         """Every POST route of ``/auth/*`` and the handler that answers it."""
-        from .account_ceremonies import ACCOUNT_ROUTES
         from .mfa_ceremonies import CEREMONY_ROUTES
         from .mfa_totp import TOTP_ROUTES
 
         routes: dict[str, Any] = {
-            "/auth/login": self._login_route,
             "/auth/logout": lambda scope, receive: self._logout(scope),
         }
+        routes.update(self._password_routes())
         routes.update(
             {
                 path: lambda scope, receive: self._totp(
@@ -212,7 +221,6 @@ class BrowserAuthApplication:
                 for path in CEREMONY_ROUTES
             }
         )
-        routes.update({path: self._account for path in ACCOUNT_ROUTES})
         return routes
 
     def _published(self, scope: Any) -> Any:
@@ -288,6 +296,8 @@ class BrowserAuthApplication:
         """Open the engine session of a verified external identity (``external_login``)."""
         import secrets
 
+        from arbora.security.people import PersonRefused
+
         from .approval_engine import identity_value
 
         credential = secrets.token_urlsafe(32)
@@ -300,6 +310,8 @@ class BrowserAuthApplication:
         }
         if identity.username_hint:
             request["username_hint"] = identity.username_hint
+        people = self.federation.people
+        arrival = await people.admit(identity.idp_id, identity.subject)
         try:
             result = await identity_value(
                 self.client,
@@ -312,7 +324,8 @@ class BrowserAuthApplication:
             if outcome in ("mfa_required", "mfa_enrollment_required"):
                 return self._interim(credential, outcome)
             if outcome != "ok":
-                raise PermissionError("external sign-in refused")
+                raise PersonRefused("PERSON_REFUSED")
+            await people.arrived(arrival, str(result.get("principal_id")))
             response = await self._complete(credential, landing=self.origin + "/")
             if identity.hint:
                 response.headers.append("Set-Cookie", _hint_cookie(identity.hint))
@@ -425,6 +438,7 @@ class BrowserAuthApplication:
         state = await self.authority.resolve_session(credential)
         if not isinstance(state, SessionState) or state.resolution.kind != "human":
             raise PermissionError("human browser session required")
+        _admit_runs_again(state)
         response = _session_response(credential, landing)
         response.headers["Set-Cookie"] = session_cookie_header(
             credential,
@@ -480,7 +494,7 @@ class BrowserAuthApplication:
             },
             "done",
         )
-        self._stop_leases(state, token)
+        self._record_sign_out(state, token)
         response = _logout_response(await self._end_session_url(scope))
         _clear_cookie(response)
         return response
@@ -494,8 +508,8 @@ class BrowserAuthApplication:
         hint = _cookie(scope, HINT_COOKIE)
         return await self.federation.end_session_url(hint) if hint else None
 
-    def _stop_leases(self, state: Any, token: str | None) -> None:
-        """Close every live run lease of the signed-out caller and audit it once."""
+    def _record_sign_out(self, state: Any, token: str | None) -> None:
+        """Audit the sign-out; the caller's runs go on."""
         from arbora.security.session_revocation import revoke_own_session
 
         resolution = getattr(state, "resolution", None)
@@ -666,6 +680,16 @@ async def _login_body(scope: Any, receive: Any) -> dict[str, str]:
     return body
 
 
+def _refused_page_call(fault: PermissionError) -> Any:
+    """The answer to a refused call; a verified person learns the reason."""
+    from arbora.security.people import PersonRefused
+
+    if isinstance(fault, PersonRefused):
+        said = {"error": fault.code, "message": fault.sentence}
+        return JSONResponse(said, status_code=fault.status_code)
+    return JSONResponse({"error": "Authentication required"}, status_code=401)
+
+
 def _clear_cookie(response: Any) -> None:
     from .browser import SESSION_COOKIE
     from .federated import HINT_COOKIE
@@ -701,6 +725,16 @@ def _peer_prefix(scope: Any) -> str | None:
         return str(ipaddress.ip_network(f"{address}/{prefix}", strict=False))
     except (ValueError, TypeError, IndexError):
         raise PermissionError("invalid browser peer") from None
+
+
+def _admit_runs_again(state: Any) -> None:
+    """A completed sign-in ends the mark that the last sign-out left for new runs."""
+    from arbora.security.run_authority import CALLER_REVOCATIONS
+
+    held = state.resolution
+    CALLER_REVOCATIONS.restore_caller(
+        str(held.request_context["tenant"]), str(held.principal_id)
+    )
 
 
 def _session_response(credential: str, landing: str | None) -> Any:

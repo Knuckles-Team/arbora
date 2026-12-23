@@ -778,6 +778,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Types: `ReleaseJobParams` (`release: str`, `kind: Literal["validation","build","publish"]`, `inputs_digest: str`, `result: Literal["passed","failed"]`, `evidence: list[str]`, plus the build fields of R853.5 when kind is `build`).
   - Wire: operation `release.job.record` (verb act, effect WRITE, scope `lifecycle:write`, `Idempotency.KEY_REQUIRED`, `AuditClass.EVENT`) forwarding `RecordReleaseJob`. Wire change: yes (one operation).
   - Refusal triggers: RELEASE_EVIDENCE_MISSING: the engine found no passed validation or build record, or the release evidence rule fails (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_SET_INCOMPLETE: a required target has no passing build for the source tree of the Release (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_DIGEST_DIFFERS: two passing builds of one target hold different member digests (declared in `arbora/api/engine_errors.py`); JOB_RECORD_CREDENTIAL_PRESENT: a field of the record carries a secret value (declared in `arbora/api/engine_errors.py`)
+- [ ] T9470 [US1] ARBORA-OPS-R918.12.1 A sign-in counts for exactly the confirmation it was made for. Bound to tests/identity/test_fresh_sign_in.py.
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.

@@ -13,6 +13,7 @@ from typing import Any
 from .tenant_rules import GROUPS_CLAIMS, claim_names, pointed, tenant_for
 
 __all__ = [
+    "EDITOR_CLAIM",
     "GROUPS_CLAIMS",
     "REQUIRED_CLAIM",
     "ROLES_CLAIMS",
@@ -28,10 +29,12 @@ __all__ = [
     "rule_claims",
     "sign_in_clients",
     "states_roles",
+    "unmapped_writer",
 ]
 
 ROLES_CLAIMS = "ARBORA_ROLES_CLAIMS"
 REQUIRED_CLAIM = "ARBORA_REQUIRED_CLAIM"
+EDITOR_CLAIM = "ARBORA_EDITOR_CLAIM"
 SIGN_IN_CLIENTS = "ARBORA_SIGN_IN_CLIENTS"
 
 #: Read when no name is configured: the common places of the usual providers.
@@ -139,6 +142,18 @@ def states_roles(claims: Mapping[str, Any]) -> bool:
         *(claim_names(GROUPS_CLAIMS) or _GROUP_NAMES),
     )
     return any(pointed(claims, name) is not None for name in names)
+
+
+def unmapped_writer(claims: Mapping[str, Any]) -> bool:
+    """Whether the token states the right to change shared data and no setting maps it.
+
+    Earlier versions read such a role as the right itself.
+    """
+    from arbora.core.environment import read_env
+
+    if str(read_env(EDITOR_CLAIM) or "").strip():
+        return False
+    return not {"kg:write", "kg:admin"}.isdisjoint(provider_roles(claims))
 
 
 def required_claim() -> tuple[str, str] | None:

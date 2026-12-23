@@ -488,6 +488,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_PERSON_TOKEN_MINUTES",
+        "string",
+        "",
+        "ARBORA-IDENTITY-R009.3",
+        ("arbora.security.bearer",),
+        False,
+    ),
+    (
         "ARBORA_PINNED_TOOLS",
         "string",
         "",

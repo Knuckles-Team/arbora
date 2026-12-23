@@ -1332,7 +1332,7 @@ class WorkItemA2AAuthority:
         next renewal, so the task then reads ``stopRequested`` and still ``working``.
         """
         await self.runs.stops.stop(item_id, wait_s=_STOP_WAIT_SECONDS)
-        item = await asyncio.to_thread(self._authorized_item, task_id, "kg:write")
+        item = await asyncio.to_thread(self._authorized_item, task_id, OWN_WORK_SCOPE)
         if item is None:
             raise A2ATaskNotCancelable("A2A task is not cancelable")
         task = self.project_held(item, task_id=task_id)

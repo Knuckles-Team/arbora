@@ -383,6 +383,15 @@ class ActorContext:
     #: The client whose token opened this session. It says how a request was asked and never
     #: supports a decision, because agent runs work in the same session.
     asked_through: str = field(default="", compare=False)
+    # The person's id in the engine's directory, set by ``arbora.security.people`` (and by
+    # the browser session, which starts from that id) and by nothing else. When it is set,
+    # ``actor_id`` is the same. Empty for a service and for whoever has no entry.
+    person_id: str = ""
+    #: A readable name to show beside the id; never compared.
+    person_label: str = ""
+    #: The person's sign-in at the provider, for records only: no right follows from it,
+    #: and unlike ``session_ref`` the engine does not know it.
+    person_sign_in: str = ""
     credential_lease: CredentialLease | None = field(
         default=None,
         compare=False,

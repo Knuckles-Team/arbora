@@ -24,7 +24,10 @@ class Stored:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.created: list[tuple[str, dict[str, Any]]] = []
-        self.engine = served_engine.ServedEngine(SimpleNamespace(), lambda: PROCESS)
+        # As over HTTP: only the door knows the session of arbora's process.
+        self.engine = served_engine.ServedEngine(
+            SimpleNamespace(), served_engine.no_process_session, lambda: PROCESS
+        )
 
         def create(
             client: Any, _id: str, _label: str, properties: Any, *, key: str

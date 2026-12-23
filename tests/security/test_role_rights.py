@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from importlib import import_module
-from importlib.util import find_spec
-
 import pytest
 
+from arbora.api.invoke.personal_acts import PERSONAL_OPERATIONS
 from arbora.api.ops.registry_factory import get_registry
 from arbora.security.role_rights import (
     ADMINISTRATOR,
@@ -256,24 +254,11 @@ def test_somebody_decided_on_each_right_of_an_editor(rights):
     assert not undecided, f"decide who may hold {undecided}"
 
 
-#: How people sign in, and what the whole tenant means by its words. Personal acts as soon as the
-#: list of personal acts is in this tree; then this set is empty.
-NOT_YET_PERSONAL = frozenset({"identity.mode_transition", "ontology.portable.import"})
-
-
-def _personal_operations() -> frozenset[str]:
-    name = "arbora.api.invoke.personal_acts"
-    if find_spec(name) is None:
-        return frozenset()
-    return frozenset(import_module(name).PERSONAL_OPERATIONS)
-
-
 def test_a_change_of_identity_or_security_needs_the_person_on_the_page(operations):
     """An administrator's own token in the hands of a coding agent changes neither.
 
     That agent is no delegated caller, so an undelegated person is not enough here.
     """
-    personal = _personal_operations()
     unguarded = {
         operation.id
         for operation in operations
@@ -281,9 +266,9 @@ def test_a_change_of_identity_or_security_needs_the_person_on_the_page(operation
         and operation.effect.value != "read"
         and operation.principals.value != "service_only"
         and operation.confirm.value != "console"
-        and operation.id not in personal
+        and operation.id not in PERSONAL_OPERATIONS
     }
-    assert unguarded == NOT_YET_PERSONAL
+    assert unguarded == set()
 
 
 def test_the_exceptions_name_only_served_rights(classes):

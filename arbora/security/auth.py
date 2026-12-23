@@ -179,8 +179,8 @@ def _decode_jwt(
     Args:
         token: The raw JWT string.
         jwks: The JWKS dict containing public keys.
-        issuer: Expected issuer claim (optional).
-        audience: Expected audience claim (optional).
+        issuer: The issuer the token must name.
+        audience: The audience the token must name.
 
     Returns:
         The validated claims dict.
@@ -204,6 +204,12 @@ def _decode_jwt(
             "for JWT authentication.",
         ) from exc
 
+    if not issuer or not audience:
+        # An unset setting must refuse, never leave the check out.
+        raise TokenValidationError(
+            status_code=HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="JWT authentication needs AUTH_JWT_ISSUER and AUTH_JWT_AUDIENCE.",
+        )
     try:
         # Import the keyset
         key_set = KeySet.import_key_set(cast(Any, jwks))
@@ -217,25 +223,21 @@ def _decode_jwt(
         claims = token_obj.claims
 
         # Build validation options
-        options: dict[str, Any] = {"exp": {"essential": True}}
-        if issuer:
-            options["iss"] = {"essential": True, "value": issuer}
-        if audience:
-            options["aud"] = {"essential": True, "value": audience}
+        options: dict[str, Any] = {
+            "exp": {"essential": True},
+            "iss": {"essential": True, "value": issuer},
+            "aud": {"essential": True, "value": audience},
+        }
 
         registry = jwt.JWTClaimsRegistry(leeway=30, **options)
         registry.validate(claims)
 
         # Manual issuer/audience check (joserfc validation handles this, but keep manual as fallback/strict check)
-        if issuer and claims.get("iss") != issuer:
+        if claims.get("iss") != issuer:
             raise InvalidClaimError("iss")
-        if audience:
-            aud = claims.get("aud")
-            if isinstance(aud, list):
-                if audience not in aud:
-                    raise InvalidClaimError("aud")
-            elif aud != audience:
-                raise InvalidClaimError("aud")
+        aud = claims.get("aud")
+        if audience not in (aud if isinstance(aud, list) else [aud]):
+            raise InvalidClaimError("aud")
 
         return dict(claims)
 

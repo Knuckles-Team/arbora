@@ -24,7 +24,7 @@ target:
   authority: namespace-only # namespace-only | cluster-admin | host-admin
 application:
   profile: enterprise # tiny | single-node-prod | enterprise
-  identity_mode: local # none | local | external
+  identity_mode: external # external | none (one computer, no container)
 capabilities:
   identity: {action: use-existing, provider_ref: <reference>}
   secrets: {action: use-existing, backend: vault, provider_ref: <reference>}
@@ -57,11 +57,11 @@ entry to `skip`; a minimal profile resolves with an empty or all-`skip` list.
 
 Consistency rules the plan must satisfy before apply:
 
-- `identity_mode: none` requires `runtime: compose` or `bare-metal`, a
-  loopback-only publish, and the exact exposure acknowledgement when the
-  process binds a non-loopback address (every container does);
+- `identity_mode: none` requires `runtime: bare-metal`, one computer and stdio or
+  a literal loopback address without a proxy; no container serves it;
 - `identity_mode: external` requires `capabilities.identity` with a reachable
-  OIDC/SAML/LDAP provider;
+  OIDC provider and arbora's own identity (`KG_AUTH_TOKEN_REF` or
+  `KG_IDENTITY_OAUTH2`);
 - `secrets.backend: vault` requires a reachable Vault-compatible store and a
   delivery path; `engine` requires nothing external;
 - `runtime: swarm` requires `engine: unified-in-process`, `engine_placement:

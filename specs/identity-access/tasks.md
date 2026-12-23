@@ -303,6 +303,17 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T1363 ARBORA-IDENTITY-R013.7 An installation whose approvers can not approve any more gets one more on the host. Size: S, 1 PR, 2 hours.
 - [ ] T1364 ARBORA-IDENTITY-R013.8 The identity broker has its own entry in the engine's directory. Size: S, 1 PR, 4 hours.
 - [ ] T1365 ARBORA-IDENTITY-R012.2.3.3 A SAML sign-in starts at arbora, in the same browser. Size: S, 1 PR, 4 hours.
+- [ ] T1366 ARBORA-IDENTITY-R009.3 A person can work after the first sign-in, under one name at every door. Size: M, 1 PR, 8 hours.
+- [ ] T9238 ARBORA-IDENTITY-R049 A fresh sign-in at the provider proves one approval. Size: S, 1 PR, 4 hours.
+- [ ] T9471 [US1] ARBORA-IDENTITY-R050 The rights of each role are derived from the operations' own declarations. Size: S, 1 PR, 3 hours.
+- [ ] T9475 [US1] ARBORA-IDENTITY-R054 Whoever runs the host can lock a person out and let them in again. Size: S, 1 PR, 2 hours.
+- [ ] T9476 [US1] ARBORA-IDENTITY-R055 A sign-out, a lock-out and a lost right end the person's earlier tokens. Size: M, 1 PR, 4 hours.
+  - Files: `arbora/security/role_rights.py`, `arbora/identity/installation.py` (`role_scopes`), `tests/security/test_role_rights.py`.
+  - Types: `role_rights(operations, classes) -> dict[str, tuple[str, ...]]`; `refusal_reason(role, scope, classes) -> str`.
+  - Wire: `arbora-identity setup` writes the three roles of people with these rights; no operation changes.
+  - Refusal triggers: none: the row refuses nothing.
+  - Out of scope: who gets a role (the claims of the identity provider) and the approver groups.
+  - Accept: `uv run pytest tests/security/test_role_rights.py`.
 - [ ] T137 ARBORA-IDENTITY-R014.1 Mode transition operation.
 - [ ] T138 ARBORA-IDENTITY-R018.1 Identity operations module and port.
 - [ ] T139 ARBORA-IDENTITY-R018.2 Self operations.

@@ -52,7 +52,9 @@ def _read(
     signed_is_read: bool = True,
     role: str = "staff",
 ) -> ReadSamlResponse:
-    return ReadSamlResponse(assertion, {"role": (role,)}, signatures, signed_is_read)
+    return ReadSamlResponse(
+        assertion, {"role": (role,), "tenant": ("acme",)}, signatures, signed_is_read
+    )
 
 
 def _post(world: SimpleNamespace, name: str, read: ReadSamlResponse):
@@ -75,7 +77,11 @@ def test_signed_assertion_yields_principal_and_each_attack_is_refused(
     assert cookie_values(headers)
     assert world.engine.logins[0]["idp_id"] == "saml1"
     assert world.engine.logins[0]["subject"] == "alice-name-id"
-    assert world.engine.logins[0]["claims"] == {"role": ["staff"]}
+    assert world.engine.logins[0]["claims"] == {
+        "iss": ["https://idp.invalid"],
+        "tenant": ["acme"],
+        "roles": ["staff"],
+    }
     assert world.engine.assertions == {
         "_a1": int((NOW + timedelta(minutes=5)).timestamp() * 1000)
     }

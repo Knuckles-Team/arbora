@@ -55,7 +55,9 @@ class _SessionEngine:
     def __init__(self) -> None:
         self.seen: list[tuple[object, object]] = []
 
-    def create_node(self, node_id: str, label: str, properties: object) -> bool:
+    def create_client_session(
+        self, node_id: str, label: str, properties: object
+    ) -> bool:
         from arbora.security.actor_context import current_actor
         from arbora.security.session import current_session
 

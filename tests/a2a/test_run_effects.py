@@ -116,12 +116,6 @@ async def _served_verb() -> None:
     await runtime._call_native_intent("act", _never, "r", {})
 
 
-async def _registered_tool() -> None:
-    from arbora.mcp_server import runtime
-
-    await runtime._registered_dispatch(SimpleNamespace(get=_never), "t")()
-
-
 async def _remote_tool() -> None:
     from arbora.core.settings import RuntimeConfig
     from arbora.fleet.client_toolsets import build_url_toolset
@@ -167,7 +161,6 @@ WAYS: list[Callable[[], Awaitable[None]]] = [
     _model_by_its_id,
     _streamed_model,
     _served_verb,
-    _registered_tool,
     _remote_tool,
     _tool_client,
     _operation,

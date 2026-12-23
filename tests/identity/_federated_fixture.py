@@ -163,6 +163,7 @@ class Transport:
             "sub": "alice-subject",
             "preferred_username": "alice",
             "groups": ["staff"],
+            "tenant_id": "acme",
             **self.claims,
         }
         return SimpleNamespace(id_token="signed.id.token", claims=claims)
@@ -193,6 +194,7 @@ def _world(monkeypatch: pytest.MonkeyPatch, reader: Any = ...) -> SimpleNamespac
         object(),
         "fixture-graph",
         ORIGIN,
+        tenant="acme",
         oidc=oidc_providers(OIDC_CONFIG),
         saml=saml_providers(SAML_CONFIG),
         transport=transport,

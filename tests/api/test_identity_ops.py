@@ -74,12 +74,22 @@ async def test_handler_refuses_when_the_port_is_not_bound() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R018.2")
-async def test_self_get_reads_only_the_callers_own_record() -> None:
-    port = RecordingPort({("user", "get"): {"principal_id": "usr:me"}})
+async def test_self_get_reads_only_the_callers_own_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[tuple[Any, str]] = []
+
+    async def as_process(context: Any, method: str, params: Any, *, scope: str) -> Any:
+        assert method == "Identity"
+        sent.append((params["op"], scope))
+        return {"kind": "user", "value": {"principal_id": "usr:me"}}
+
+    monkeypatch.setattr(identity, "engine_send_as_process", as_process)
     result = await identity.handle_self_get(
-        _context(port), {}, _op("identity.self.get")
+        _context(None), {}, _op("identity.self.get")
     )
-    assert port.calls == [("user", "get", {"id": "usr:me"})]
+    request = {"family": "user", "op": "get", "request": {"id": "usr:me"}}
+    assert sent == [(request, "identity:read")]
     assert result == {"value": {"user": {"principal_id": "usr:me"}}}
 
 
@@ -254,3 +264,98 @@ async def test_mode_transition_names_an_out_of_order_step() -> None:
             _op("identity.mode.transition_step"),
         )
     assert refused.value.code == "STEP_OUT_OF_ORDER"
+
+
+def _key(key_id: str, principal: str) -> dict[str, Any]:
+    return {
+        "key_id": key_id,
+        "principal_id": principal,
+        "scopes": ["kg:read"],
+        "created_at_ms": 1,
+        "expires_at_ms": 9,
+        "last_used_at_ms": 5,
+        "revoked_at_ms": None,
+        # An engine that ever answered more than its contract is not passed on.
+        "secret_hash": "never-shown",
+    }
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R018.3")
+async def test_an_administrator_lists_the_api_keys_of_a_user_without_a_secret() -> None:
+    port = RecordingPort(
+        {
+            ("user", "get"): {"principal_id": "usr:ann"},
+            ("token", "list_api_keys"): [
+                _key("key-1", "usr:ann"),
+                {**_key("ended", "usr:ann"), "revoked_at_ms": 7},
+            ],
+        }
+    )
+    op = _op("identity.api_keys.list")
+    params = {"user_id": "usr:ann"}
+    listed = await identity.handle_api_keys_list(_context(port), params, op)
+    first, ended = listed["value"]["api_keys"]
+    assert first == {
+        "key_id": "key-1",
+        "scopes": ["kg:read"],
+        "created_at_ms": 1,
+        "last_used_at_ms": 5,
+        "expires_at_ms": 9,
+        "revoked_at_ms": None,
+    }
+    assert ended["revoked_at_ms"] == 7
+    assert port.calls[-1] == ("token", "list_api_keys", {"id": "usr:ann"})
+
+    port.replies[("user", "get")] = "IDENTITY_NOT_FOUND"
+    with pytest.raises(OperationRefused) as refused:
+        await identity.handle_api_keys_list(_context(port), {"user_id": "x"}, op)
+    assert refused.value.code == "USER_NOT_FOUND"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R018.3")
+async def test_own_api_keys_are_read_for_the_verified_caller_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[tuple[str, Any, str]] = []
+
+    async def as_process(context: Any, method: str, params: Any, *, scope: str) -> Any:
+        sent.append((method, params["op"], scope))
+        return {
+            "kind": "api_keys",
+            "value": [
+                _key("mine", "usr:me"),
+                {**_key("ended", "usr:me"), "revoked_at_ms": 7},
+                _key("other", "usr:ann"),
+            ],
+        }
+
+    monkeypatch.setattr(identity, "engine_send_as_process", as_process)
+    op = _op("identity.self.api_keys.list")
+    result = await identity.handle_self_api_keys_list(_context(None), {}, op)
+    assert result["value"]["api_keys"] == [
+        {
+            "key_id": "mine",
+            "scopes": ["kg:read"],
+            "created_at_ms": 1,
+            "last_used_at_ms": 5,
+            "expires_at_ms": 9,
+        }
+    ]
+    assert sent == [
+        (
+            "Identity",
+            {"family": "token", "op": "list_api_keys", "request": {"id": "usr:me"}},
+            "identity:read",
+        )
+    ]
+    # The operation takes no parameter and needs a person outside an agent run.
+    assert isinstance(op.params, type) and not op.params.model_fields
+    assert op.principals is PrincipalRule.HUMAN_UNDELEGATED
+
+    async def malformed(*_a: Any, **_k: Any) -> Any:
+        return {"kind": "users", "value": []}
+
+    monkeypatch.setattr(identity, "engine_send_as_process", malformed)
+    with pytest.raises(OperationRefused) as refused:
+        await identity.handle_self_api_keys_list(_context(None), {}, op)
+    assert refused.value.code == "UNAVAILABLE"

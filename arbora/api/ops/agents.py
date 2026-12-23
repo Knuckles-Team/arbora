@@ -245,16 +245,25 @@ def _claimed_session_ref(caller: Any) -> str:
     return str(claims.get("session_ref") or "") if hasattr(claims, "get") else ""
 
 
+def _mcp_session_id(reference: str) -> str:
+    parts = reference.split(":", 2)
+    return parts[1] if len(parts) == 3 and parts[0] == "mcp" and parts[1] != "-" else ""
+
+
+def _provider_sign_in(caller: Any) -> str:
+    actor = getattr(getattr(caller, "session", None), "actor", None)
+    return str(getattr(actor, "person_sign_in", None) or "")
+
+
 def client_session_id(caller: Any) -> str:
-    """The opening session of a caller: its session claim, its bearer session, else the MCP session."""
+    """The opening session of a caller: its session claim, its bearer session, the MCP
+    session, else the sign-in of a person whose session the provider keeps."""
     reference = _claimed_session_ref(caller) or _bearer_session_ref(caller)
     if reference:
         return reference
     from arbora.api.mcp.caller import mcp_request_ref
 
-    ref = mcp_request_ref()
-    parts = ref.split(":", 2)
-    return parts[1] if len(parts) == 3 and parts[0] == "mcp" and parts[1] != "-" else ""
+    return _mcp_session_id(mcp_request_ref()) or _provider_sign_in(caller)
 
 
 def _with_client_session(context: Any, message: Mapping[str, Any]) -> Mapping[str, Any]:

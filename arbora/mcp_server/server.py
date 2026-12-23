@@ -524,17 +524,12 @@ def _start_catalog_warmup(
     )
 
 
-def _require_browser_identity_factory(
-    config: RuntimeConfig, browser_boundary_factory: Any, invocation: Any
-) -> None:
-    """Refuse an EG browser deployment that arrives without its identity factory."""
-    if (
-        config.enable_web_ui
-        and config.webui_auth_mode == "eg"
-        and browser_boundary_factory is None
-        and invocation is None
-    ):
-        raise RuntimeError("EG browser requires the process-root identity factory")
+def _announce(network_serving: Any, host: str, port: int) -> None:
+    """Tell the web interface in this process where arbora listens."""
+    from arbora.webui_host.own_address import announce_own_address
+
+    if network_serving is not None:
+        announce_own_address(host, port, tls=bool(network_serving.tls_certfile))
 
 
 def mcp_server(
@@ -577,9 +572,9 @@ def mcp_server(
     host_context = build_host_context()
     boot_mark("host_context_built")
     validate_startup(startup_args, host_context.config)
-    _require_browser_identity_factory(
-        host_context.config, browser_boundary_factory, invocation
-    )
+    from arbora.identity.ports import web_sign_in
+
+    web_sign_in(host_context.config)
     from arbora.security.error_surface import bind_errors
 
     bind_errors(host_context.observability.errors)
@@ -696,6 +691,7 @@ def mcp_server(
     host = getattr(args, "host", "127.0.0.1")
     port = int(getattr(args, "port", 8000))
     network_serving = build_network_serving_config(args)
+    _announce(network_serving, host, port)
 
     bootstrap_session = early_session or runtime._mint_process_session(
         transport, host_context.caches.jwks, host_context.config

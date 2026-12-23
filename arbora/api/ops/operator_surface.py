@@ -35,6 +35,7 @@ from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import Effect, OpSpec, Verb
+from arbora.core.agent_names import with_own_work
 
 _Name = (str, Field(min_length=1, max_length=256))
 _OptName = (str | None, Field(default=None, min_length=1, max_length=256))
@@ -569,7 +570,7 @@ def _served(context: Any) -> list[OpSpec]:
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "the operation registry is not composed"}
         )
-    held = context.caller.effective_scopes
+    held = with_own_work(context.caller.effective_scopes)
     return [
         op
         for op in services.registry

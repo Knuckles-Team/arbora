@@ -87,6 +87,20 @@ def _claims_refused(config: RuntimeConfig, claims: dict[str, Any], token: str) -
     return _is_returned_credential(config, claims, token)
 
 
+async def _claims_count(
+    config: RuntimeConfig, claims: dict[str, Any], token: str
+) -> bool:
+    """Whether the token opens the door; a person's from before their sign-out does not.
+
+    Refused here, the answer is a 401, and the client renews its token by itself.
+    """
+    from arbora.security.people import directory_people
+
+    if _claims_refused(config, claims, token):
+        return False
+    return not await directory_people(config).superseded(claims)
+
+
 def _hardened_jwt_verifier(config: RuntimeConfig, **kwargs: Any) -> Any:
     """Build FastMCP's verifier with pinned JWKS I/O and privacy-safe logging."""
     from fastmcp.server.auth.providers.jwt import JWTVerifier
@@ -112,7 +126,7 @@ def _hardened_jwt_verifier(config: RuntimeConfig, **kwargs: Any) -> Any:
             claims = getattr(result, "claims", None)
             if not isinstance(claims, dict):
                 return None
-            return None if _claims_refused(config, claims, token) else result
+            return result if await _claims_count(config, claims, token) else None
 
     class _PrivacyLogger:
         def debug(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002

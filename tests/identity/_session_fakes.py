@@ -81,16 +81,19 @@ class Engine:
             return [(i, e["payload"]) for i, e in enumerate(entries)]
         raise AssertionError(method)
 
-    def create_node(self, node_id: str, label: str, properties: Any = None) -> bool:
+    def create_client_session(self, node_id: str, label: str, properties: Any) -> bool:
         if node_id in self.nodes:
             return False
         self.nodes[node_id] = dict(properties or {}, label=label)
         return True
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Engine:
+        from arbora.api.ops import client_sessions, identity
         from tests.api._engine_double import patch_engine_send
 
         patch_engine_send(monkeypatch, self.send)
+        monkeypatch.setattr(identity, "engine_send_as_process", self.send)
+        monkeypatch.setattr(client_sessions, "engine_send_as_process", self.send)
         return self
 
     async def send_main(

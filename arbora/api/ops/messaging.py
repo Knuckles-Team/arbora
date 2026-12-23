@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.domain.fleet.fleet_tool_call import call_capability
 from arbora.api.invoke.audit import recorded_effect
 from arbora.api.ops._common import Params, build_read_op, build_write_op
+from arbora.api.ops.client_sessions import session_record
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import AuditClass, Composite, Effect, HttpShape, OpSpec, Verb
 from arbora.core.environment import read_env
@@ -279,18 +280,12 @@ def _inbox_topic(tenant: str, session_id: str) -> str:
 
 async def _session_props(context: Any, session_id: str) -> Mapping[str, Any] | None:
     """The ``ClientSession`` node of the caller's tenant, or ``None``."""
-    from arbora.api.ops.engine_calls import decode
-    from arbora.api.ops.workstreams import workstream_props as props
     from arbora.identity.client_session import session_node_id
 
-    node = session_node_id(str(context.caller.tenant), session_id)
-    rows = decode(
-        await engine_send(context, "GetNodePropertiesBatch", {"node_ids": [node]})
+    held = await session_record(
+        context, session_node_id(str(context.caller.tenant), session_id)
     )
-    for row in rows or ():
-        if isinstance(row, (list, tuple)) and len(row) == 2 and row[0] == node:
-            return props(row[1])
-    return None
+    return held[0] if held else None
 
 
 async def handle_inbox_send(

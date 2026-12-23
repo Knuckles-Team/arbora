@@ -804,11 +804,69 @@ def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
 async def _report_sign_in(
     config: Any, broker: Any, admin: Any, connect: Any, claims: Any
 ) -> None:
-    """Where arbora signs people in itself, say at the start when nobody can."""
+    """Where people sign in, say at the start when nobody can."""
     from arbora.identity.ports import report_broker_entry
 
-    if config.enable_web_ui and config.webui_auth_mode == "eg":
+    if broker is not None:
         await report_broker_entry(broker, admin, connect, claims)
+
+
+def _with_identity(
+    bindings: Mapping[str, Any] | None, graph: str, cutoffs: Any
+) -> Mapping[str, Any] | None:
+    """Bind the one administration port (ARBORA-IDENTITY-R018.1)."""
+    from arbora.identity.ports import (
+        ending_tokens,
+        engine_identity_admin,
+    )
+
+    if bindings is None:
+        return None
+    admin = ending_tokens(
+        bindings.get("identity_admin") or engine_identity_admin(graph),
+        cutoffs,
+    )
+    return {**bindings, "identity_admin": admin}
+
+
+def _process_cutoffs(
+    pool: Any,
+    graph: str,
+    connect_context: Callable[[str], Any],
+    session: Callable[[], Any],
+) -> Any:
+    """The one reader and writer of people's token times in this host (R055)."""
+    from arbora.identity.ports import token_cutoffs
+
+    return token_cutoffs(
+        lambda: pool.connected_client(connect_context(session().tenant), graph),
+        graph,
+        lambda: connect_context(session().tenant).to_claims(),
+    )
+
+
+def _bind_people(
+    config: Any,
+    broker: Any,
+    connect: Any,
+    graph: str,
+    session: Callable[[], Any],
+    cutoffs: Any,
+) -> None:
+    """Beside an identity provider, people come from the engine's directory."""
+    from arbora.identity.ports import bind_people, check_sign_in_settings
+
+    if broker is None or not config.auth_jwt_issuer:
+        return
+    check_sign_in_settings(config)
+    bind_people(
+        config,
+        broker,
+        connect=connect,
+        graph=graph,
+        tenant=lambda: session().tenant,
+        cutoffs=cutoffs,
+    )
 
 
 def compose_served_invocation(
@@ -939,16 +997,30 @@ def compose_served_invocation(
         process_startup = _chained_startup(process_startup, drain_startup)
     from arbora.identity.ports import (
         check_identity_broker,
+        check_registered_provider,
         engine_identity_admin,
     )
 
+    cutoffs = _process_cutoffs(pool, graph, connect_context, session)
     broker, bindings = _take_identity_broker(bindings)
     if broker is not None or config.auth_jwt_issuer:
         # The broker is a distinct principal holding exactly identity:authenticate; with
         # an external identity provider it is required. A missing, process-equal or
         # over-scoped credential refuses the boot.
+        async def process_client() -> Any:
+            return await pool.connected_client(connect_context(session().tenant), graph)
+
+        def process_claims() -> Any:
+            return connect_context(session().tenant).to_claims()
+
+        _bind_people(config, broker, process_client, graph, session, cutoffs)
+
         async def broker_startup() -> None:
             await check_identity_broker(broker, external=bool(config.auth_jwt_issuer))
+            admin = engine_identity_admin(graph)
+            await check_registered_provider(
+                config, admin, process_client, process_claims
+            )
             await _report_sign_in(
                 config,
                 broker,
@@ -996,10 +1068,7 @@ def compose_served_invocation(
     bindings = _with_finance_read_port(bindings)
     bindings = _with_market_compute_port(bindings)
     bindings = _with_meeting_summarizer(bindings)
-    if bindings is not None and "identity_admin" not in bindings:
-        # ARBORA-IDENTITY-R018.1: the identity operations reach the engine
-        # through the one administration port of the composition root.
-        bindings = {**bindings, "identity_admin": engine_identity_admin(graph)}
+    bindings = _with_identity(bindings, graph, cutoffs)
     if (
         bindings is not None
         and promotion_ci_tool is not None

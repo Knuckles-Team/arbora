@@ -379,6 +379,7 @@ def test_generated_contract_login_session_logout_with_ephemeral_signing_key(
     from arbora.identity.engine_ports import EngineSessionAuthority
     from arbora.identity.issuer import LocalIssuer
     from arbora.security.request_identity import VerifiedLocalBearer
+    from arbora.security.run_authority import CALLER_REVOCATIONS
 
     from .test_issuer import ExistingFixtureKeyStore
 
@@ -430,10 +431,20 @@ def test_generated_contract_login_session_logout_with_ephemeral_signing_key(
             issuer=issuer,
             caller=BrowserCallerResolver(authority, verify, graph="fixture-graph"),
         )
+        held = Resolution.from_reply(reply_value())
+        person = (str(held.request_context["tenant"]), str(held.principal_id))
+
+        def signed_out() -> str | None:
+            return CALLER_REVOCATIONS._revoked.get(person)
+
+        CALLER_REVOCATIONS.revoke_caller(*person, "logout")
+        assert signed_out() == "logout"
         start, body = await request(
             app, auth_scope(), b'{"username":"fixture","password":"fixture-password"}'
         )
         assert start["status"] == 200
+        # The mark of an earlier sign-out does not outlive the next sign-in.
+        assert signed_out() is None
         cookie = dict(start["headers"])[b"set-cookie"].split(b";", 1)[0]
         csrf = json.loads(body)["csrf_token"]
         assert len(live) == 1 and next(iter(live)).encode() not in body
@@ -445,7 +456,8 @@ def test_generated_contract_login_session_logout_with_ephemeral_signing_key(
         scope.update(method="POST", path="/auth/logout")
         scope["headers"].append((b"x-csrf-token", csrf.encode()))
         assert (await request(app, scope, b""))[0]["status"] == 204
-        assert not live
+        assert (len(live), signed_out()) == (0, "logout")
+        CALLER_REVOCATIONS.restore_caller(*person)
         scope.update(method="GET", path="/auth/session")
         assert (await request(app, scope, b""))[0]["status"] == 401
         assert operations.count("authenticate") == operations.count("revoke") == 1

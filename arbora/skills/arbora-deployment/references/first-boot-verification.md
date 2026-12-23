@@ -45,10 +45,9 @@ graph, and an agent can reach the same backend over MCP.
       holds any other scope. When the provider does not answer, arbora boots
       and `/health/ready` reports `sign_in` as `unavailable`.
       The id is the provider's registry id (`AUTH_IDP_ID`, default
-      `primary-oidc`), never the issuer: run `arbora-identity register-idp
-      --issuer <issuer> --map <claim>=<value>=role:<id>` after `claim` and
-      `rotate`, then `link-claim` and `transition --to external`. Until the
-      store is external, `external_login` always fails.
+      `primary-oidc`), never the issuer. `arbora-identity setup` registers the
+      provider and its mapping and makes the store external. Until then
+      `external_login` always fails.
       Never assume it equals the subject: a run's delegation names that id,
       and a subject the engine does not know (just-in-time policy Deny) is
       refused `PRINCIPAL_UNKNOWN`.

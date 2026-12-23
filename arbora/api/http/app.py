@@ -200,12 +200,13 @@ def create_api_application(
                     await operation_authority.before_invocation(request, caller)
                     return result
             return await visible_for(request, await authenticate(request))
-        except HTTPAuthenticationError:
+        except HTTPAuthenticationError as refusal:
             return error_response(
-                "UNAUTHENTICATED",
+                refusal.code,
                 digest=registry.digest,
                 op="api.registry",
                 resource_metadata=resource_metadata,
+                message=refusal.sentence,
             )
         except IdentityUnavailable:
             return error_response(

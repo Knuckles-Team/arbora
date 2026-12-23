@@ -29,6 +29,8 @@ class HTTPAuthenticationError(PermissionError):
     status_code: int
     #: The wire code of the refusal; a tenant refusal names its own.
     code: str = "UNAUTHENTICATED"
+    #: The answer's text; only the holder of a verified token learns a reason.
+    sentence: str = "Request refused"
 
 
 class AmbientHTTPAuthenticator:
@@ -161,6 +163,20 @@ def of_this_request(caller: RequestCaller, admission: str = "") -> RequestCaller
     )
 
 
+def _refusal_of(fault: PermissionError) -> HTTPAuthenticationError:
+    """The answer to a refused credential; a verified person learns the reason."""
+    from arbora.security.people import PersonRefused
+
+    if isinstance(fault, PersonRefused):
+        denied = HTTPAuthenticationError(fault.sentence)
+        denied.code, denied.status_code = fault.code, fault.status_code
+        denied.sentence = fault.sentence
+        return denied
+    refusal = HTTPAuthenticationError("Verified request session required")
+    refusal.code = getattr(fault, "code", HTTPAuthenticationError.code)
+    return refusal
+
+
 async def verified_bearer_session_for_request(
     keys: JwksCache, request: Request
 ) -> GraphSession:
@@ -180,9 +196,7 @@ async def verified_bearer_session_for_request(
         _require_request_snapshot(request, scope, headers)
         return _mint_verified_session(actor, keys.config)
     except PermissionError as exc:
-        refusal = HTTPAuthenticationError("Verified request session required")
-        refusal.code = getattr(exc, "code", HTTPAuthenticationError.code)
-        raise refusal from None
+        raise _refusal_of(exc) from None
 
 
 async def _verify_bearer_headers(
@@ -264,6 +278,7 @@ async def verify_local_bearer_request(
         return await verify_local_bearer_token(token, keys=keys, scope=request.scope)
     except BearerRefused as refused:
         error = HTTPAuthenticationError("Verified local bearer required")
+        error.sentence = refused.told
         #: 401 for every credential refusal, 503 while the authority is unreadable.
         error.status_code = refused.status_code
         raise error from None

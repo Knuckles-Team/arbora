@@ -120,11 +120,11 @@ Collect or infer:
 - engine topology: `unified-in-process` (default) or
   `out-of-process-shared`; for unified on Kubernetes, engine placement
   `sidecar` (default) or `child`;
-- identity: today every install needs an existing external OIDC issuer for any
-  non-loopback bind (applied by `arbora-deployment`); a durable, engine-stored
-  identity mode (`none`/`local`/`external`, decided with the operator here
-  because it shapes ingress, IdP and secret needs) is not available yet (see
-  **Not available yet**);
+- identity: `external` for every container, Compose, Swarm and Kubernetes
+  install: an existing external OIDC issuer and arbora's own identity
+  (`KG_AUTH_TOKEN_REF` or `KG_IDENTITY_OAUTH2`). `none` is only for arbora run
+  directly on one computer (stdio or a literal loopback address); `local` is not
+  available;
 - identity, secrets, PKI, DNS/ingress, storage, observability, backup and
   GitOps providers, each `deploy`, `use-existing` or `skip`;
 - selected connectors: `core`, named packages, a manifest filter, or `all`;
@@ -275,7 +275,7 @@ substrate_resolved: true
 namespace: <namespace-or-null>
 engine_topology: <unified-in-process|out-of-process-shared>
 engine_placement: <sidecar|child|null>   # child for compose, swarm, bare-metal
-identity_mode: <none|local|external>
+identity_mode: <none|external>
 components: [<resolved component names>]
 providers:
   identity_ref: <reference-or-null>        # external IdP discovery reference
@@ -328,11 +328,9 @@ prove the others.
 
 ## Not available yet
 
-A durable, engine-stored identity mode (`none`/`local`/`external`) is not
-served by `main` today: every install needs an existing external OIDC issuer
-for any non-loopback bind, applied by `arbora-deployment`. The
-`identity_mode` field in the Phase 7 handoff and the chart's `identity.mode`
-value are forward configuration for that capability; see
+The identity mode `local` is not available. `ARBORA_AUTH_MODE` accepts
+`external` and `none`, is read at every start, and `none` works only on one
+computer outside a container. See
 [identity-and-access.md](../arbora-deployment/references/identity-and-access.md)'s
 own **Not available yet** section.
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -116,12 +117,15 @@ def test_every_refusal_is_the_same_401_and_the_state_is_single_use(
     world.transport.refuse = True
     refused("provider", state)
     world.transport.refuse = False
-    # The engine's mapping decides: its refusal of the verified identity is the same 401.
+    assert set(answers.values()) == {(401, UNIFORM)}
+    # Whoever the provider vouches for is told that the engine does not accept them.
     state = _start(world)["state"]
     world.engine.login_outcome = "denied"
-    refused("engine-denied", state)
+    status, headers, body = _callback(world, state)
+    assert (status, json.loads(body)["error"]) == (403, "PERSON_REFUSED")
+    assert "administrator" in json.loads(body)["message"]
+    assert not cookie_values(headers)
     world.engine.login_outcome = "ok"
-    assert set(answers.values()) == {(401, UNIFORM)}
     # The precise reason lives in the audit event only.
     reasons = [e["outcome"] for e in world.audit if e["outcome"].startswith("OIDC_")]
     assert reasons == [
@@ -213,3 +217,13 @@ def test_the_cookie_of_a_start_is_for_this_host_and_ends_with_the_state(
         "SameSite=Lax",
         "Path=/",
     ]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_beside_a_provider_no_route_takes_a_password(world: SimpleNamespace) -> None:
+    from arbora.identity.account_ceremonies import ACCOUNT_ROUTES
+
+    before = len(world.engine.logins)
+    for path in ("/auth/login", *ACCOUNT_ROUTES):
+        assert post_json(world, path, "")[0] == 404, path
+    assert len(world.engine.logins) == before

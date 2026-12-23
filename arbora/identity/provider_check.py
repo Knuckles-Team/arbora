@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from arbora.security.bearer import PERSON_TOKEN_MAX_MINUTES, PERSON_TOKEN_SETTING
+
 from .cli import CommandRefused
 from .own_keys import KeyStore, own_key_store, published_keys
 
@@ -18,13 +20,12 @@ __all__ = [
     "check_keys_apart",
     "check_own_clients",
     "check_provider",
+    "check_web_client",
     "client_faults",
     "token_life_advice",
 ]
 
 _BROKER_RIGHT = "identity:authenticate"
-#: The longest life of an access token at every door of arbora.
-_LIFE_S = 300
 
 
 def client_faults(
@@ -73,20 +74,35 @@ def _rights(claims: Mapping[str, Any]) -> set[str]:
         return set()
 
 
-def token_life_advice(claims: Mapping[str, Any]) -> str:
-    """What to change when the provider's tokens live longer than arbora accepts."""
+def _way_out(minutes: int) -> str:
+    if minutes <= PERSON_TOKEN_MAX_MINUTES:
+        return f"set {PERSON_TOKEN_SETTING}={minutes}"
+    return (
+        f"shorten them there and set {PERSON_TOKEN_SETTING}, "
+        f"at most to {PERSON_TOKEN_MAX_MINUTES}"
+    )
+
+
+def token_life_advice(claims: Mapping[str, Any], allowed_s: int) -> str:
+    """What to set when the provider's tokens live longer than arbora accepts from people.
+
+    No token of a person exists yet. A provider mostly gives all of them one life, so the
+    life of arbora's own token is a good hint and no proof.
+    """
     end, begin = claims.get("exp"), claims.get("iat")
-    if type(end) is not int or type(begin) is not int or end - begin <= _LIFE_S:
+    if type(end) is not int or type(begin) is not int or end - begin <= allowed_s:
         return ""
     minutes = -(-(end - begin) // 60)
     return (
         f"The provider's access tokens live {minutes} minutes, and arbora accepts "
-        f"{_LIFE_S // 60}. Shorten their lifetime at the provider."
+        f"{allowed_s // 60} from people. If the tokens of the client for people live as "
+        f"long, nobody can sign in: {_way_out(minutes)}."
     )
 
 
 def check_own_clients(config: Any) -> tuple[str, ...]:
     """Refuse the setup with every fault of the two clients at once; else give advice."""
+    from arbora.security.bearer import person_token_seconds
     from arbora.security.client_credentials import unverified_claims
     from arbora.security.request_identity import acquire_process_identity_token
     from arbora.security.settings import security_settings
@@ -115,7 +131,7 @@ def check_own_clients(config: Any) -> tuple[str, ...]:
     if said:
         raise CommandRefused("SETUP_CLIENT_INCOMPLETE", "; ".join(said))
     own = unverified_claims(held["arbora's own client"][0])
-    advice = token_life_advice(own)
+    advice = token_life_advice(own, person_token_seconds())
     return (advice,) if advice else ()
 
 
@@ -139,6 +155,39 @@ async def check_keys_apart(
         )
 
 
-async def check_provider(fetch: Callable[[], Awaitable[Mapping[str, Any]]]) -> None:
+async def check_provider(
+    config: Any, fetch: Callable[[], Awaitable[Mapping[str, Any]]]
+) -> None:
     """What the setup asks the provider itself, before it writes anything."""
     await check_keys_apart(fetch)
+    await check_web_client(config)
+
+
+async def check_web_client(config: Any, transport: Any = None) -> None:
+    """Refuse the setup when the provider plainly refuses the client for people."""
+    from .fresh_flow import FRESH_CALLBACK, page_origin
+    from .oidc_transport import HttpOidcTransport
+    from .sign_in_checks import SignInMisconfigured
+    from .web_client import people_issuer, redirect_address, web_client
+
+    client = web_client()
+    if not client or not config.enable_web_ui:
+        return
+    try:
+        address = redirect_address(config)
+        issuer = people_issuer(str(config.auth_jwt_issuer or ""))
+    except SignInMisconfigured as missing:
+        raise CommandRefused("SETUP_CLIENT_INCOMPLETE", str(missing)) from None
+    asked = transport or HttpOidcTransport()
+    fresh = page_origin(config) + FRESH_CALLBACK
+    said = [
+        wanted
+        for wanted in (address, fresh)
+        if await asked.refuses_client(issuer, client, wanted)
+    ]
+    if said:
+        raise CommandRefused(
+            "SETUP_CLIENT_INCOMPLETE",
+            f"the provider refuses the client {client!r}; allow the redirect address "
+            f"{' and '.join(said)} there, and check the client id",
+        )

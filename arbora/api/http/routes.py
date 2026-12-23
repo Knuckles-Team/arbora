@@ -54,11 +54,12 @@ def error_response(
     op: str,
     request_id: str = "",
     resource_metadata: str | None = None,
+    message: str = "Request refused",
 ) -> JSONResponse:
     from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 
     status, envelope = to_envelope(
-        ArboraRefusal(ArboraErrorCode(code)),
+        ArboraRefusal(ArboraErrorCode(code), message),
         op=op,
         request_id=request_id or token_hex(12),
         registry_digest=digest,
@@ -279,6 +280,7 @@ def make_endpoint(
                     digest=services.registry.digest,
                     op=op.id,
                     resource_metadata=resource_metadata,
+                    message=refusal.sentence,
                 )
             except IdentityUnavailable:
                 return error_response(

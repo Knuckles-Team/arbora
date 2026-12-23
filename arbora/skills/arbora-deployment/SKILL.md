@@ -123,11 +123,10 @@ for multi-node or unfamiliar components.
 
 ### 5. Create the first administrator
 
-The first administrator is the IdP user holding `kg:admin` (see
-[identity-and-access.md](references/identity-and-access.md)): grant it to one
-verified person through the identity provider, then confirm they can reach the
-graph. A local-credential or demo first-administrator flow is not available
-yet — see that reference's **Not available yet** section.
+Administrators are the people whom the provider states in `ARBORA_ADMIN_CLAIM`.
+`arbora-identity setup` gives them their role; see
+[identity-and-access.md](references/identity-and-access.md). Confirm that one of
+them can sign in and reach the graph.
 
 ### 6. Verify
 
@@ -136,11 +135,10 @@ end. It probes the **browser sign-in path**, the MCP session, the API control
 plane, a delegated tool call, the engine store across a restart, and the
 policy/secret wiring. Health endpoints alone never verify a deployment. Record
 profile, component status, evidence and remaining operator actions.
-For an identity cutover, verify local user sign-in and MFA before the
-external transition. After transition, verify the OIDC browser redirect and
-callback plus the MFA-protected local break-glass sign-in. Fetch `/auth/session`
-with each resulting browser cookie and check the server-resolved principal and
-role. A successful discovery document or service token is insufficient.
+After the setup of the sign-in, verify the browser redirect and callback of the
+provider. Fetch `/auth/session` with the resulting browser cookie, check the
+server-resolved principal and role, and make one served call with that session. A
+successful discovery document or service token is insufficient.
 
 ### 7. Upgrade, migrate or recover
 
@@ -171,9 +169,9 @@ These capabilities are described elsewhere in this skill and its references
 for forward planning, but are not served by `main` today — verify against the
 installed release before relying on any of them:
 
-- identity modes `none`/`local`/`external` with a local issuer, the
-  `arbora-identity` CLI, break-glass fallback and the admin
-  UI (see identity-and-access.md);
+- identity mode `local`: built-in users, a first-run setup code and break-glass
+  fallback. `ARBORA_AUTH_MODE` accepts `external` and `none` (loopback only);
+  see identity-and-access.md;
 - request-time Eunomia policy filtering of MCP/API discovery, load and call
   (the policy-gate code exists but is not yet mounted into the served
   surface — see fleet-and-control-plane.md);

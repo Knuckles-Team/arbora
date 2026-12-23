@@ -102,10 +102,10 @@ class ClientSession:
 
 
 class SessionNodeEngine(Protocol):
-    """The engine node write the MCP runtime serves (``ServedEngine.create_node``)."""
+    """The write the MCP runtime serves (``ServedEngine.create_client_session``)."""
 
-    def create_node(
-        self, node_id: str, label: str, properties: Mapping[str, Any] | None = None
+    def create_client_session(
+        self, node_id: str, label: str, properties: Mapping[str, Any]
     ) -> bool: ...
 
 
@@ -130,7 +130,7 @@ async def record_session_open(
     )
     return bool(
         await asyncio.to_thread(
-            engine.create_node,
+            engine.create_client_session,
             record.node_id,
             CLIENT_SESSION_LABEL,
             record.properties(),

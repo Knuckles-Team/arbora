@@ -36,55 +36,18 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from .provider_claims import as_text_list, provider_groups, provider_roles
 from .tenant_rules import tenant_for
 
 # Claim keys, grouped by the concept they carry. Read ALL of them (union) so a
 # token from any provider resolves — never branch on provider.
 _SUBJECT_KEYS = ("sub", "client_id", "azp")
-_ROLE_KEYS = ("roles", "role")  # generic / Okta custom "roles" claim
 _SCOPE_KEYS = ("scope", "scp")  # OAuth2 scopes → capabilities
-_GROUP_KEYS = ("groups", "group")  # Okta default + Keycloak group-membership mapper
-
-
-def _as_str_list(value: Any) -> list[str]:
-    """Coerce a claim value into a list of non-empty strings.
-
-    Accepts a list/tuple, a space- or comma-separated string, or a scalar.
-    Group entries that arrive as dicts (some IdPs emit ``{"name": ...}``) are
-    reduced to their name/display value.
-    """
-    if value is None:
-        return []
-    if isinstance(value, str):
-        # OAuth scope is space-separated; role/group CSVs are comma-separated.
-        parts = value.replace(",", " ").split()
-        return [p.strip() for p in parts if p.strip()]
-    if isinstance(value, Mapping):
-        name = value.get("name") or value.get("displayName") or value.get("id")
-        return [str(name)] if name else []
-    if isinstance(value, Iterable):
-        out: list[str] = []
-        for item in value:
-            out.extend(_as_str_list(item))
-        return out
-    text = str(value).strip()
-    return [text] if text else []
 
 
 def _dedup(items: Iterable[str]) -> tuple[str, ...]:
     """Order-preserving de-duplication (first occurrence wins)."""
     return tuple(dict.fromkeys(i for i in items if i))
-
-
-def _normalize_group_name(name: str) -> str:
-    """Strip a Keycloak-style leading ``/`` group path to its leaf-agnostic form.
-
-    Keycloak group mappers emit ``/engineering/kg-admin``; Okta emits
-    ``kg-admin``. We keep the full path minus the leading slash so both a flat
-    Okta group and a Keycloak group resolve to a stable, comparable token, and a
-    caller can map either spelling in :data:`base_capabilities`'s group map.
-    """
-    return name.lstrip("/") if name.startswith("/") else name
 
 
 def detect_provider(claims: Mapping[str, Any]) -> str:
@@ -126,6 +89,9 @@ def normalize_identity(claims: Mapping[str, Any]) -> NormalizedIdentity:
     Reads every standard role/group/scope/tenant location across Okta,
     Keycloak, and generic OIDC and unions them (interchangeable, not branched):
 
+    ``ARBORA_ROLES_CLAIMS`` and ``ARBORA_GROUPS_CLAIMS`` replace the lists of roles and
+    groups below (:mod:`arbora.security.provider_claims`).
+
     * **roles** ← ``roles``/``role`` (generic/Okta) ∪ ``realm_access.roles``
       (Keycloak realm) ∪ every ``resource_access.<client>.roles`` (Keycloak
       client roles).
@@ -150,33 +116,17 @@ def normalize_identity(claims: Mapping[str, Any]) -> NormalizedIdentity:
     if not subject:
         raise ValueError("validated identity is missing a subject claim")
 
-    roles: list[str] = []
-    for key in _ROLE_KEYS:
-        roles.extend(_as_str_list(claims.get(key)))
-    realm = claims.get("realm_access")
-    if isinstance(realm, Mapping):
-        roles.extend(_as_str_list(realm.get("roles")))
-    resource = claims.get("resource_access")
-    if isinstance(resource, Mapping):
-        for client_block in resource.values():
-            if isinstance(client_block, Mapping):
-                roles.extend(_as_str_list(client_block.get("roles")))
-
     scopes: list[str] = []
     for key in _SCOPE_KEYS:
-        scopes.extend(_as_str_list(claims.get(key)))
-
-    groups: list[str] = []
-    for key in _GROUP_KEYS:
-        groups.extend(_normalize_group_name(g) for g in _as_str_list(claims.get(key)))
+        scopes.extend(as_text_list(claims.get(key)))
 
     tenant = tenant_for(claims)
     email = claims.get("email")
 
     return NormalizedIdentity(
         subject=subject,
-        roles=_dedup(roles),
-        groups=_dedup(groups),
+        roles=provider_roles(claims),
+        groups=provider_groups(claims),
         tenant=str(tenant),
         email=str(email) if email else None,
         provider=detect_provider(claims),

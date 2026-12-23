@@ -442,7 +442,7 @@ class WorkItemTasksExtension(ServerExtension):
         return route
 
     @staticmethod
-    def _authorized_session(
+    async def _authorized_session(
         ctx: ServerRequestContext[Any, Any], scope: str, config: RuntimeConfig
     ) -> Any:
         """Resolve verified identity for extension requests (including HTTP).
@@ -474,10 +474,12 @@ class WorkItemTasksExtension(ServerExtension):
             from arbora.security.request_identity import (
                 actor_from_claims,
                 mint_graph_session,
+                named_person,
             )
 
+            actor = actor_from_claims(dict(claims), config)
             session = mint_graph_session(
-                actor_from_claims(dict(claims), config), config
+                await named_person(actor, claims, config), config
             )
             session.require_scope(scope)
             return session
@@ -883,7 +885,7 @@ class WorkItemTasksExtension(ServerExtension):
         if scopes.isdisjoint(accepted):
             raise mcp_protocol_exception(-32001, "Delegated task scope is insufficient")
 
-    def _authorized_request_session(
+    async def _authorized_request_session(
         self,
         ctx: ServerRequestContext[Any, Any],
         params: Any,
@@ -906,7 +908,7 @@ class WorkItemTasksExtension(ServerExtension):
         )
         if delegated is not None:
             return delegated
-        session = self._authorized_session(ctx, scope, self._config)
+        session = await self._authorized_session(ctx, scope, self._config)
         self._validate_delegated_caller(route, session)
         return session
 
@@ -944,7 +946,7 @@ class WorkItemTasksExtension(ServerExtension):
     ) -> GetTaskResult:
         self._require_tasks_capability(ctx)
         route = self._route_from_params(params)
-        session = self._authorized_request_session(
+        session = await self._authorized_request_session(
             ctx, params, method="tasks/get", scope="kg:read", route=route
         )
         if route is not None and route["server"] != self.server_id:
@@ -956,7 +958,7 @@ class WorkItemTasksExtension(ServerExtension):
     ) -> AckResult:
         self._require_tasks_capability(ctx)
         route = self._route_from_params(params)
-        session = self._authorized_request_session(
+        session = await self._authorized_request_session(
             ctx, params, method="tasks/cancel", scope="kg:write", route=route
         )
         if route is not None and route["server"] != self.server_id:
@@ -985,7 +987,7 @@ class WorkItemTasksExtension(ServerExtension):
     ) -> AckResult:
         self._require_tasks_capability(ctx)
         route = self._route_from_params(params)
-        session = self._authorized_request_session(
+        session = await self._authorized_request_session(
             ctx, params, method="tasks/update", scope="kg:write", route=route
         )
         if route is not None and route["server"] != self.server_id:

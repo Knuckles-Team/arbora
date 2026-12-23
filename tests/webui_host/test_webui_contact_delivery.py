@@ -177,7 +177,10 @@ def test_run_web_ui_builds_the_live_contact_delivery_path(
         auth_mode: str = "required",
         session_boundary: object | None = None,
         anonymous_read_routes: frozenset[str] = frozenset(),
+        person_of: object | None = None,
+        host_sessions: object | None = None,
     ) -> object:
+        calls["person_of"] = person_of
         calls["app"] = {
             "agent": agent,
             "workspace_helpers": workspace_helpers,
@@ -193,6 +196,10 @@ def test_run_web_ui_builds_the_live_contact_delivery_path(
 
     _export(server_module, "create_agent_web_app", create_agent_web_app)
     monkeypatch.setitem(sys.modules, "overstory.server", server_module)
+    people_module = types.ModuleType("overstory.people")
+    _export(people_module, "Person", object)
+    _export(people_module, "PersonRefused", PermissionError)
+    monkeypatch.setitem(sys.modules, "overstory.people", people_module)
 
     service = object()
     from arbora.browser_control import browser_control_service
@@ -235,7 +242,8 @@ def test_run_web_ui_builds_the_live_contact_delivery_path(
     boundary = object.__new__(WebUISessionBoundary) if auth_mode == "eg" else None
     policies = ActionPolicies()
     host_context = types.SimpleNamespace(
-        config=types.SimpleNamespace(webui_auth_mode=auth_mode)
+        config=types.SimpleNamespace(webui_auth_mode=auth_mode),
+        caches=types.SimpleNamespace(jwks=object()),
     )
     # No-auth serves only on loopback; every other mode keeps the public bind.
     listener = "127.0.0.1" if auth_mode == "none" else "0.0.0.0"
@@ -275,6 +283,7 @@ def test_run_web_ui_builds_the_live_contact_delivery_path(
         # R004.7.3: the declared read routes pass in no-auth mode only.
         "anonymous_read_routes": declared_reads if auth_mode == "none" else frozenset(),
     }
+    assert callable(calls["person_of"]) is (auth_mode != "none")
     assert calls["contact_factory"] is create_agent_web_app
     assert callable(calls["contact_runner"])
     assert calls["browser_factory"] is create_agent_web_app

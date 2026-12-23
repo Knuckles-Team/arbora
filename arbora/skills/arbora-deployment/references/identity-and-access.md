@@ -73,43 +73,21 @@ scope and read authority over the subject (the confused-deputy rule).
 These capabilities are designed but not served by `main` today. Verify against
 the installed release before relying on any of them.
 
-**Identity modes.** A durable, engine-stored identity mode
-(`ARBORA_AUTH_MODE`: `none`/`local`/`external`) replacing the external-OIDC
-path above, with one authorization path regardless of mode:
+**Identity mode `local`.** Built-in users, a first-run setup code, a mode stored
+in the engine and a break-glass fallback are not available. `ARBORA_AUTH_MODE` is
+read at every start and nothing seeds a stored mode:
 
-```
-authenticator (per mode) → identity store → ONE stable principal id + scopes
-  → arbora local issuer mints a short-lived token (sub = principal)
-  → session → engine envelope → engine scope check / RBAC → executor
-```
-
-- `none` — development, one local person without an account. A request proves
-  itself with the local secret of the serving process or a page session from
-  `arbora open`. arbora binds loopback only, unless a local (`tiny`,
-  non-production) profile lists the accepted Host names, with port, in
-  `ARBORA_AUTH_NONE_HOSTS`; production profiles refuse. A startup warning marks
-  the install unsecured. A program, agent tool or locally started connector
+- `external` (default): the external identity provider path above. It needs the
+  provider and arbora's own identity (`KG_AUTH_TOKEN_REF` or
+  `KG_IDENTITY_OAUTH2`). `arbora-identity setup` prepares the store from the
+  settings: roles, provider and mapping, without questions, and may run again.
+- `none`: one local person without an account. A request proves itself with the
+  local secret of the serving process or a page session from `arbora open`.
+  arbora binds loopback only, unless a local (`tiny`, non-production) profile
+  lists the accepted Host names, with port, in `ARBORA_AUTH_NONE_HOSTS`;
+  production profiles refuse. A program, agent tool or locally started connector
   that runs under your account can read the secret and act as you.
-- `local` — built-in users. This version cannot set up local accounts for
-  people: `arbora-identity claim --username <name>`, run with a terminal on the
-  host, creates one emergency administrator, and that account does not sign in
-  through the web interface. Passwords follow
-  NIST 800-63B; MFA (TOTP, WebAuthn, recovery codes) is optional per user and
-  can be required per group.
-- `external` — an identity provider for people: one or more OIDC providers,
-  SAML 2.0, LDAP/AD and SCIM 2.0, with ordered claim-mapping rules and JIT
-  provisioning. Break-glass: `local_fallback=break-glass` keeps local
-  credentials for administrators only, so an IdP outage never locks every
-  operator out.
-
-Transitions (`arbora-identity` CLI): `none → local` (`claim`), `none/local →
-external` (`link-claim` then `transition --to external`, then `add-approver` for
-the first person who may approve), `external → local`
-(`transition --to local`), any `→ none` (`transition --to none --ack <text>`,
-needs loopback + the exact acknowledgement + an identity-admin session). Every
-transition rotates the issuer signing key, revokes all sessions, and needs
-operator approval; none deletes an account, credential, link, grant or owned
-datum.
+- `local`: refused at start.
 
 **Request-time Eunomia enforcement.** A policy-gate-backed MCP/API intent
 surface exists in code (`arbora/api/mcp/`) but is not yet mounted into the
@@ -125,7 +103,7 @@ start without one of them and names it. Never grant this identity
 `identity:admin`, `identity:authenticate`, `approvals:decide` or a place in an approver group: it records
 a person's decision and never makes one. The `arbora-identity` commands need no
 such grant: each run makes itself a credential of at most five minutes with
-only the right that its calls need (`identity:admin`; `transition` also
+only the right that its calls need (`identity:admin`; `transition` and `setup` also
 `identity:authenticate`, `add-approver` also `security:audit-write`), signed with the engine secret that
 only a person on the host can read.
 
@@ -137,7 +115,7 @@ checked, inside that one operation. Without them the operation answers
 `UNAVAILABLE` and names the missing role.
 
 Related symptoms once served: nobody can sign in to a fresh instance means that
-the first administrator is missing (run `arbora-identity claim`); every sign-in
+the store is not set up (run `arbora-identity setup`); every sign-in
 answers 503 while the start log names the identity broker's missing entry: run
 `arbora-identity register-broker`; startup refused for a non-loopback bind in `none` means a
 missing acknowledgement; discovery empty with `POLICY_UNAVAILABLE` means
@@ -150,18 +128,13 @@ Verify this sequence against the installed release before relying on it; see
 [Not available yet](#not-available-yet) above.
 
 Use a fresh store or a backed-up existing one and record the running image
-digest before changing identity mode. The mode is durable engine state:
-changing `ARBORA_AUTH_MODE` after first boot is not a transition. Run the CLI
-under an administrator's own authority; it prompts for the password and second
-factor. `none → local` uses `arbora-identity claim --username <name>`;
-`local → external` requires an enabled IdP, reviewed mapping dry-run and a
-linked administrator before `arbora-identity transition --to external
---local-fallback break-glass --as <name>`. The signer rotates and sessions are
-revoked. If the IdP is unavailable, nobody signs in through the browser; an
-operator works on the host with the `arbora-identity` commands.
+digest before the setup. `arbora-identity setup` prepares the store from the
+settings and ends all sessions. If the provider is unavailable, nobody signs in
+through the browser; an operator works on the host with the `arbora-identity`
+commands.
 
 A browser probe must check the whole path. Begin at
-`/auth/oidc/login?provider=<provider id>`, follow the IdP's PKCE authorization-code form and
+`/auth/login`, follow the IdP's PKCE authorization-code form and
 callback, then fetch `/auth/session` with that cookie. Compare the returned
 principal and **server-resolved** role for ordinary and administrator test
 users. Never infer admin authority from a UI label or a service token.

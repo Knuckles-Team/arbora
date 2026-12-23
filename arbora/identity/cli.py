@@ -45,6 +45,8 @@ PENDING_COMMANDS: tuple[str, ...] = (
     "transition",
     "reset-admin",
     "rotate",
+    "disable",
+    "enable",
 )
 COMMANDS: tuple[str, ...] = ("reconcile", *PENDING_COMMANDS)
 
@@ -483,6 +485,9 @@ def _parser() -> argparse.ArgumentParser:
         "--to", required=True, choices=("none", "local", "external")
     )
     commands.add_parser("reset-admin")
+    whom = "a directory id or a user name"
+    commands.add_parser("disable").add_argument("--person", required=True, help=whom)
+    commands.add_parser("enable").add_argument("--person", required=True, help=whom)
     new_key = commands.add_parser("rotate")
     new_key.add_argument(
         "--stolen",
@@ -518,6 +523,13 @@ async def _set_up(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
     return {**done, **{name: value for name, value in said.items() if value}}
 
 
+async def _set_admission(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
+    from arbora.identity.host_people import disable, enable
+
+    act = disable if args.command == "disable" else enable
+    return await act(env, args.person)
+
+
 async def _nothing() -> None:
     return None
 
@@ -535,6 +547,8 @@ async def _run(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
         "transition": lambda: transition(env, args.to),
         "reset-admin": lambda: reset_admin(env),
         "rotate": lambda: rotate(env, args.stolen),
+        "disable": lambda: _set_admission(env, args),
+        "enable": lambda: _set_admission(env, args),
     }
     return await run[args.command]()
 

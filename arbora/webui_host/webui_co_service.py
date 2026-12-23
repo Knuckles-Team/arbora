@@ -232,6 +232,7 @@ def run_web_ui(
         action_policy=action_policies.for_engine(engine),
         session_revalidator=revalidate_browser_control_session,
     )
+    from arbora.webui_host.person_answers import person_factory_kwargs
     from arbora.webui_host.session_boundary import identity_factory_kwargs
 
     identity_kwargs = identity_factory_kwargs(
@@ -251,6 +252,9 @@ def run_web_ui(
         if identity_kwargs.get("auth_mode") == "eg"
         else partial(compose_web_application, host=host_context),
         **identity_kwargs,
+        **person_factory_kwargs(
+            create_agent_web_app, config.webui_auth_mode, host_context.caches.jwks
+        ),
         **contact_kwargs,
         **browser_control_kwargs,
     )

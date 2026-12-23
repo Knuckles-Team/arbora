@@ -120,9 +120,10 @@ def build_a2a_service(
     The event log is the streaming authority: the card advertises
     ``streaming`` because this function wires it (ARBORA-A2A-R014).
     """
+    from arbora.security.people import directory_people
+
     from .engine_principal import EnginePrincipals
     from .run_delegation import (
-        engine_broker_sender,
         engine_delegation_reader,
         engine_process_reader,
         engine_run_delegations,
@@ -141,10 +142,7 @@ def build_a2a_service(
             read=process_reader,
         ),
         principals=(
-            EnginePrincipals(
-                engine_broker_sender(engine_provider, identity_broker),
-                idp_id=config.auth_idp_id,
-            )
+            EnginePrincipals(directory_people(config).linked)
             if config.auth_jwt_issuer and identity_broker is not None
             else None
         ),

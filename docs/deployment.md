@@ -199,9 +199,10 @@ On a fresh store, do these steps in order before the first serve:
    cap decides again. A rule that lifts the cap without an end does not apply, so
    correct such a rule before you upgrade.
 
-A fresh engine admits one principal only: the Arbora process principal. Each
-other caller needs its own engine identity registration before its requests
-pass engine authorization.
+A fresh engine admits one principal only: the Arbora process principal. People are
+created at their first sign-in, after `arbora-identity setup` has run once (see
+[Identity](identity.md#sign-in-with-your-provider)). A service needs its own engine
+identity registration before its requests pass engine authorization.
 
 Arbora reaches a fleet connector over plain HTTP only on loopback, or on a
 host that `MCP_HTTP_ALLOWED_PRIVATE_HOSTS` names. Set it in the Arbora

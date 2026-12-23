@@ -38,6 +38,10 @@ __all__ = [
 BEARER_CLOCK_SKEW_SECONDS = 30
 _MAX_TOKEN_BYTES = 16_384
 _ACCESS_TOKEN_MAX_SECONDS = 300
+#: How long a person's access token may live, in minutes; 90 when unset, 120 at most.
+PERSON_TOKEN_SETTING = "ARBORA_PERSON_TOKEN_MINUTES"
+PERSON_TOKEN_MAX_MINUTES = 120
+_PERSON_TOKEN_MINUTES = "90"
 
 
 class BearerRefusal(StrEnum):
@@ -50,6 +54,7 @@ class BearerRefusal(StrEnum):
     AUDIENCE_MISMATCH = "BEARER_AUDIENCE_MISMATCH"
     TENANT_MISSING = "BEARER_TENANT_MISSING"
     EXPIRED = "BEARER_EXPIRED"
+    TOO_LONG_LIVED = "BEARER_TOO_LONG_LIVED"
     NOT_YET_VALID = "BEARER_NOT_YET_VALID"
     REVOKED = "BEARER_REVOKED"
     TENANT_MISMATCH = "TENANT_MISMATCH"
@@ -63,13 +68,20 @@ class BearerRefusal(StrEnum):
 class BearerRefused(PermissionError):
     """A bearer refusal; its public body is uniform for every 401 code."""
 
-    def __init__(self, refusal: BearerRefusal) -> None:
+    def __init__(self, refusal: BearerRefusal, sentence: str = "") -> None:
         super().__init__(refusal.value)
         self.refusal = refusal
+        #: What the holder of a verified token may be told; empty otherwise.
+        self.sentence = sentence
 
     @property
     def status_code(self) -> int:
         return self.refusal.status_code
+
+    @property
+    def told(self) -> str:
+        """The text of the answer, which gives the reason to a verified holder only."""
+        return self.sentence or "Request refused"
 
     @property
     def public_body(self) -> dict[str, str]:
@@ -77,6 +89,11 @@ class BearerRefused(PermissionError):
         if self.status_code == 503:
             return {"error": BearerRefusal.AUTHORITY_UNAVAILABLE.value}
         return {"error": "unauthenticated"}
+
+
+def _require_lifetime(seconds: Any, longest: int) -> None:
+    if type(seconds) is not int or not 1 <= seconds <= longest:
+        raise ValueError("BEARER_PROFILE_INVALID")
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +106,11 @@ class BearerVerificationProfile:
     tenant_claim: str = "tenant_id"
     algorithms: tuple[str, ...] = ("RS256",)
     max_lifetime_seconds: int = _ACCESS_TOKEN_MAX_SECONDS
+    #: For a person's token, at every door. ``None`` where no directory is asked at each
+    #: request whether the person may still come in: such a token gets no longer life.
+    person_lifetime_seconds: int | None = None
+    #: The clients that only sign people in; their tokens may lack a person's claims.
+    person_clients: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         text = (self.issuer, self.audience, self.key_authority, self.tenant_claim)
@@ -96,9 +118,10 @@ class BearerVerificationProfile:
             raise ValueError("BEARER_PROFILE_INVALID")
         if tuple(self.algorithms) != ("RS256",):
             raise ValueError("BEARER_PROFILE_INVALID")
-        lifetime = self.max_lifetime_seconds
-        if type(lifetime) is not int or not 1 <= lifetime <= _ACCESS_TOKEN_MAX_SECONDS:
-            raise ValueError("BEARER_PROFILE_INVALID")
+        _require_lifetime(self.max_lifetime_seconds, _ACCESS_TOKEN_MAX_SECONDS)
+        if self.person_lifetime_seconds is not None:
+            longest = PERSON_TOKEN_MAX_MINUTES * 60
+            _require_lifetime(self.person_lifetime_seconds, longest)
 
     @property
     def profile_id(self) -> str:
@@ -119,10 +142,70 @@ class VerifiedBearer:
     evidence: Mapping[str, str] = field(default_factory=dict)
     #: The opaque session reference of ``MEDULLA-IDENTITY-R708`` (R029.4); never token text.
     session_ref: str | None = None
+    #: The provider's ``webui:`` roles. They choose pages of the web interface and are no
+    #: right in arbora.
+    page_roles: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.subject.strip() or not self.tenant.strip():
             raise ValueError("BEARER_TENANT_MISSING")
+
+
+def _page_roles(claims: Mapping[str, Any]) -> tuple[str, ...]:
+    from arbora.security.provider_claims import provider_roles
+
+    return tuple(role for role in provider_roles(claims) if role.startswith("webui:"))
+
+
+def person_token_seconds() -> int:
+    """The configured life of a person's access token; a wrong value refuses the start."""
+    from arbora.core.environment import read_env
+
+    stated = str(read_env(PERSON_TOKEN_SETTING) or "").strip()
+    stated = stated or _PERSON_TOKEN_MINUTES
+    if stated.isdecimal() and 5 <= int(stated) <= PERSON_TOKEN_MAX_MINUTES:
+        return int(stated) * 60
+    raise ValueError(
+        f"{PERSON_TOKEN_SETTING} must be a whole number of minutes from 5 to "
+        f"{PERSON_TOKEN_MAX_MINUTES}"
+    )
+
+
+def _check_lifetime(
+    claims: Mapping[str, Any],
+    issued: int,
+    expires: int,
+    profile: BearerVerificationProfile,
+) -> None:
+    from arbora.security.people import shows_a_person
+
+    shown = shows_a_person(claims, profile.person_clients)
+    person = profile.person_lifetime_seconds if shown else None
+    limit = person or profile.max_lifetime_seconds
+    lives = expires - issued
+    if lives <= limit + BEARER_CLOCK_SKEW_SECONDS:
+        return
+    sentence = (
+        f"This access token lives {lives // 60} minutes; {limit // 60} are allowed. "
+        "Shorten the lifetime of access tokens at the identity provider"
+    )
+    if person:
+        sentence += (
+            f" or raise {PERSON_TOKEN_SETTING} (at most {PERSON_TOKEN_MAX_MINUTES})"
+        )
+    logging.getLogger(__name__).warning("bearer refused: %s", sentence)
+    raise BearerRefused(BearerRefusal.TOO_LONG_LIVED, f"{sentence}.")
+
+
+def _tenant(claims: Mapping[str, Any], name: str) -> str:
+    """The stated tenant, or the one that the installation's rules give."""
+    from arbora.security.tenant_rules import TenantRefused, tenant_for
+
+    stated = {k: v for k, v in claims.items() if v is not None}
+    try:
+        return _claim(stated.get(name)) or _claim(tenant_for(stated))
+    except TenantRefused:
+        return ""
 
 
 def _claim(value: Any) -> str:
@@ -164,9 +247,10 @@ def verify_bearer(
     if type(not_before) is int and not_before - skew > now:
         raise BearerRefused(BearerRefusal.NOT_YET_VALID)
     issued = claims.get("iat")
-    if type(issued) is int and expires - issued > profile.max_lifetime_seconds + skew:
-        raise BearerRefused(BearerRefusal.EXPIRED)
-    tenant = _claim(claims.get(profile.tenant_claim))
+    if type(issued) is not int or issued > now + skew:
+        raise BearerRefused(BearerRefusal.NOT_YET_VALID)
+    _check_lifetime(claims, issued, expires, profile)
+    tenant = _tenant(claims, profile.tenant_claim)
     if not tenant:
         raise BearerRefused(BearerRefusal.TENANT_MISSING)
     if expected_tenant is not None and tenant != expected_tenant:
@@ -184,6 +268,7 @@ def verify_bearer(
         scopes=tuple(sorted(str(scope) for scope in scopes or ())),
         expires_at=expires,
         session_ref=session_ref,
+        page_roles=_page_roles(claims),
         evidence={
             "source": "bearer",
             "issuer_profile": profile.profile_id,
@@ -248,8 +333,16 @@ def bearer_evidence(
     return event
 
 
+def _longer_life(runtime: RuntimeConfig) -> int | None:
+    """A person's token life, where each request asks whether they may still come in."""
+    from arbora.security.people import directory_people
+
+    return person_token_seconds() if directory_people(runtime).bound else None
+
+
 def profile_from_settings(runtime: RuntimeConfig) -> BearerVerificationProfile | None:
     """The deployment's bearer profile, or ``None`` when no local issuer is configured."""
+    from arbora.security.provider_claims import sign_in_clients
     from arbora.security.settings import security_settings
 
     config = security_settings(runtime)
@@ -259,7 +352,11 @@ def profile_from_settings(runtime: RuntimeConfig) -> BearerVerificationProfile |
     if not (issuer and audience and authority):
         return None
     return BearerVerificationProfile(
-        issuer=issuer, audience=audience, key_authority=authority
+        issuer=issuer,
+        audience=audience,
+        key_authority=authority,
+        person_lifetime_seconds=_longer_life(runtime),
+        person_clients=sign_in_clients(),
     )
 
 

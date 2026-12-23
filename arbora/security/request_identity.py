@@ -79,7 +79,7 @@ from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.security.asgi_replies import read_body, send_json
 from arbora.security.error_surface import carry_errors
-from arbora.security.forward_credential import FORWARD_JWKS_PATH
+from arbora.security.forward_credential import FORWARD_JWKS_PATH, ISSUER_JWKS_PATH
 from arbora.security.key_cache import JwksCache
 from arbora.security.own_process import NO_REQUEST
 from arbora.security.signed_ingress import SignedIngressSlot
@@ -187,7 +187,10 @@ HEALTH_PATHS: frozenset[str] = frozenset(
 # keys of forwarded credentials (ARBORA-IDENTITY-R032.1) bypass the identity
 # boundary. Remote metrics must authenticate just like any other operational
 # endpoint.
-UNAUTHENTICATED_PATHS: frozenset[str] = HEALTH_PATHS | {FORWARD_JWKS_PATH}
+UNAUTHENTICATED_PATHS: frozenset[str] = HEALTH_PATHS | {
+    FORWARD_JWKS_PATH,
+    ISSUER_JWKS_PATH,
+}
 
 # The shared signed inbound webhook route (ARBORA-MESSAGING-R008.1) carries no
 # bearer: the adapter's signature check over the raw body is its only admission.
@@ -662,18 +665,21 @@ def _mint_graph_session(
     )
 
 
+def _unset(config: Any, *names: str) -> list[str]:
+    return [n for n in names if not str(getattr(config, n, None) or "").strip()]
+
+
 def _require_served_profile_authority(transport: str, config: Any) -> None:
-    """Require both audience and policy before activating the served profile."""
-    audience = str(
-        getattr(config, "auth_jwt_audience", None)
-        or getattr(config, "mcp_jwt_audience", None)
-        or ""
-    ).strip()
-    policy_version = str(getattr(config, "kg_policy_version", None) or "").strip()
-    if not audience or not policy_version:
+    """Require issuer, audience and policy before activating the served profile.
+
+    The doors other than MCP check exactly these settings, so the MCP door's own audience
+    does not stand in for them.
+    """
+    unset = _unset(config, "auth_jwt_issuer", "auth_jwt_audience", "kg_policy_version")
+    if unset:
         raise RuntimeError(
-            f"Refusing to serve arbora over {transport}: verified authority "
-            "requires a configured audience and policy revision."
+            f"Refusing to serve arbora over {transport}: verified authority requires "
+            + ", ".join(unset).upper()
         )
 
 
@@ -824,7 +830,7 @@ async def _decode_own_token(keys: JwksCache, token: str) -> dict[str, Any]:
     return claims
 
 
-async def _presented_claims(
+async def presented_claims(
     keys: JwksCache, token: str, scope: Mapping[str, Any], own_process: bool
 ) -> Mapping[str, Any]:
     """The claims of a token a caller presented, or of this process's own credential."""
@@ -841,6 +847,19 @@ async def _presented_claims(
         issuer=config.auth_jwt_issuer,
         audience=config.auth_jwt_audience,
         scope=scope,
+    )
+
+
+def _is_direct_service(
+    actor: ActorContext, claims: Mapping[str, Any], audience: Any
+) -> bool:
+    """A service that acts for itself and whose token is for arbora alone."""
+    return (
+        "act" not in claims
+        and claims.get("aud") in (audience, [audience])
+        and claims.get("delegation", []) in ([], ())
+        and claims.get("principal_kind", "service") == "service"
+        and actor.actor_type == ActorType.AUTOMATED_SERVICE
     )
 
 
@@ -873,17 +892,27 @@ async def actor_from_bearer_token(
         )
     if not str(config.auth_jwt_audience or "").strip():
         raise RuntimeError("Cannot validate Bearer token: audience is not configured")
-    claims = await _presented_claims(keys, token, scope, own_process)
+    claims = await presented_claims(keys, token, scope, own_process)
     actor = actor_from_claims(dict(claims), keys.config)
-    if require_direct_service and (
-        "act" in claims
-        or claims.get("aud") != config.auth_jwt_audience
-        or claims.get("delegation", []) not in ([], ())
-        or claims.get("principal_kind", "service") != "service"
-        or actor.actor_type != ActorType.AUTOMATED_SERVICE
+    if require_direct_service and not _is_direct_service(
+        actor, claims, config.auth_jwt_audience
     ):
         raise PermissionError("direct service bearer required")
-    return actor
+    if own_process:
+        return actor
+    return await named_person(actor, claims, keys.config)
+
+
+async def named_person(
+    actor: ActorContext, claims: Mapping[str, Any], config: RuntimeConfig
+) -> ActorContext:
+    """``actor`` as every door hands it on: a person by their id in the engine.
+
+    Each door calls this once, directly after the token was verified.
+    """
+    from .people import directory_people
+
+    return await directory_people(config).name(actor, claims)
 
 
 async def verify_local_bearer_token(
@@ -1049,6 +1078,17 @@ def mint_actor_from_token_sync(token: str, keys: JwksCache) -> ActorContext:
         raise RuntimeError("Graph process identity token validation failed") from exc
 
 
+async def _send_refused_credential(send: Any, fault: Exception) -> None:
+    """Refuse without a reason, except to a verified person who may not come in."""
+    from .people import PersonRefused
+
+    if isinstance(fault, PersonRefused):
+        body = {"error": fault.code, "message": fault.sentence}
+        await send_json(send, fault.status_code, body)
+        return
+    await send_json(send, 401, {"error": "Token validation failed"})
+
+
 async def _resolve_prevalidated_actor(
     prevalidated: Any, send: Any, config: RuntimeConfig
 ) -> tuple[ActorContext | None, bool]:
@@ -1057,13 +1097,16 @@ async def _resolve_prevalidated_actor(
     must return immediately without any further processing."""
     if not (isinstance(prevalidated, dict) and prevalidated.get("auth_type") == "jwt"):
         return None, False
+    from .people import PersonRefused
+
     # The outer HTTP authentication boundary already verified this
     # credential. Reuse its claims rather than making a second JWKS
     # lookup/verification pass with potentially different timing.
     try:
-        return actor_from_claims(prevalidated, config), False
-    except (TypeError, ValueError):
-        await send_json(send, 401, {"error": "Token validation failed"})
+        actor = actor_from_claims(prevalidated, config)
+        return await named_person(actor, prevalidated, config), False
+    except (PersonRefused, TypeError, ValueError) as refused:
+        await _send_refused_credential(send, refused)
         return None, True
 
 
@@ -1094,7 +1137,7 @@ async def _resolve_bearer_actor(
         return None, True
     except Exception as exc:  # any other failure = invalid credential
         logger.debug("bearer validation failed: %s", type(exc).__name__, exc_info=True)
-        await send_json(send, 401, {"error": "Token validation failed"})
+        await _send_refused_credential(send, exc)
         return None, True
 
 

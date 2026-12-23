@@ -113,6 +113,11 @@ class JWTClaimsLoggingMiddleware(Middleware):
         return response
 
 
+def _precheck_refusal(sentence: str) -> PermissionError:
+    """The refusal of the first check; ``sentence`` is for a verified holder only."""
+    return PermissionError(sentence or "Verified local bearer required")
+
+
 class ActorContextMiddleware(Middleware):
     """Bridge a validated JWT into the ambient actor and ``GraphSession``.
 
@@ -215,8 +220,15 @@ class ActorContextMiddleware(Middleware):
 
         try:
             await precheck_bearer(token, key_cache=self._keys)
-        except BearerRefused:
-            raise PermissionError("Verified local bearer required") from None
+        except BearerRefused as refused:
+            raise _precheck_refusal(refused.sentence) from None
+
+    async def _person(self, claims: Any) -> Any:
+        """The caller of verified claims, a person under their id in the engine."""
+        from arbora.security.request_identity import actor_from_claims, named_person
+
+        config = self._keys.config
+        return await named_person(actor_from_claims(claims, config), claims, config)
 
     async def on_initialize(self, context: MiddlewareContext, call_next):
         """Record one ``ClientSession`` per verified session (ARBORA-IDENTITY-R026.2)."""
@@ -227,7 +239,6 @@ class ActorContextMiddleware(Middleware):
         if not claims:
             return result
         from arbora.identity.ports import record_session_open
-        from arbora.security.request_identity import actor_from_claims
 
         await self._precheck_bearer()
         session_id = str(
@@ -237,7 +248,7 @@ class ActorContextMiddleware(Middleware):
         from arbora.security.request_identity import mint_graph_session
         from arbora.security.session import reset_session, set_session
 
-        actor = actor_from_claims(claims, self._keys.config)
+        actor = await self._person(claims)
         try:
             session = mint_graph_session(actor, self._keys.config)
         except PermissionError:
@@ -259,10 +270,7 @@ class ActorContextMiddleware(Middleware):
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):
         from arbora.security.actor_context import reset_actor, set_actor
-        from arbora.security.request_identity import (
-            actor_from_claims,
-            mint_graph_session,
-        )
+        from arbora.security.request_identity import mint_graph_session
         from arbora.security.session import (
             SessionRequiredError,
             current_session,
@@ -289,7 +297,7 @@ class ActorContextMiddleware(Middleware):
             )
         if self.require_verified_session:
             await self._precheck_bearer()
-        actor = actor_from_claims(claims, self._keys.config)
+        actor = await self._person(claims)
         try:
             session = mint_graph_session(actor, self._keys.config)
             session_context(session)

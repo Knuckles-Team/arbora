@@ -7,9 +7,11 @@ unavailable. No port is selected from request headers or ASGI state.
 
 import contextlib
 import re
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Protocol
 
 from arbora.observability.state import IdentityContract
@@ -39,6 +41,37 @@ def identity_broker(config: Any, keys: Any, session: Callable[[], Any]) -> Any:
     return build(config, keys, session)
 
 
+def bind_people(config: Any, broker: Any, **engine: Any) -> None:
+    """Give the doors the directory that names people (ARBORA-IDENTITY-R009.3)."""
+    from .people_directory import bind_people as bind
+
+    bind(config, broker, **engine)
+
+
+def check_sign_in_settings(config: Any) -> None:
+    """Refuse the boot when the settings admit everybody or several providers."""
+    from .sign_in_checks import check_sign_in_settings as check
+
+    check(config)
+
+
+async def check_registered_provider(
+    config: Any, admin: Any, connect: Any, claims: Callable[[], Mapping[str, Any]]
+) -> None:
+    """Refuse the boot when the store was set up with another provider."""
+    from .sign_in_checks import check_registered_provider as check
+
+    if not config.auth_jwt_issuer:
+        return
+
+    async def providers() -> Any:
+        return await admin.identity(
+            await connect(), claims(), "idp", "list", expect="idps"
+        )
+
+    await check(providers, config)
+
+
 async def check_identity_broker(broker: Any, *, external: bool = False) -> None:
     """Refuse the boot without the broker an external store needs, or with a bad one."""
     from .broker_credential import check_identity_broker as check
@@ -46,13 +79,25 @@ async def check_identity_broker(broker: Any, *, external: bool = False) -> None:
     await check(broker, external=external)
 
 
-async def sign_in_readiness(broker: Any) -> dict[str, Any]:
-    """The readiness entry while nobody can sign in, empty otherwise (R026.10).
+async def sign_in_readiness(broker: Any, config: Any = None) -> dict[str, Any]:
+    """Who may enter, and the entry while nobody can sign in (R026.10, R009.3).
 
     Reported, never gating: calls with a token that arbora already accepts still work.
     """
     state = None if broker is None else await broker.sign_in_state()
-    return {} if state is None else {"sign_in": state}
+    entry = {} if state is None else {"sign_in": state}
+    return {**entry, **_provider_readiness(config)}
+
+
+def _provider_readiness(config: Any) -> dict[str, Any]:
+    """Who the provider lets in, and how far the setup has come; empty without one."""
+    from .setup_record import read_state
+    from .sign_in_checks import who_may_enter
+
+    if config is None or not config.auth_jwt_issuer:
+        return {}
+    entry = {"who_may_enter": who_may_enter(config), "sign_in_setup": read_state()}
+    return {name: value for name, value in entry.items() if value}
 
 
 async def report_broker_entry(
@@ -229,12 +274,38 @@ class IdentityAdminPort(Protocol):
 def engine_identity_admin(graph: str, answer_s: float = 5.0) -> IdentityAdminPort:
     """The engine-backed administration port, for the served composition.
 
+    ``answer_s`` is how long one call may take. A host command waits longer than a
+    page: making the password of the emergency account takes the engine seconds of
+    computing, and many on a busy host.
+
     Served packages read the one port through here and never import the
     concrete class (ARBORA-IDENTITY-R018.1).
     """
     from .engine_admin import EngineIdentityAdmin
 
     return EngineIdentityAdmin(graph=graph, timeout_s=answer_s)
+
+
+def token_cutoffs(
+    connect: Callable[[], Awaitable[Any]],
+    graph: str,
+    process: Callable[[], Mapping[str, Any]],
+) -> Any:
+    """From when on people's tokens count (R055).
+
+    Whoever reads and whoever writes must use the same process identity and graph: the
+    records are private to them, and an absent record refuses nothing.
+    """
+    from .token_cutoffs import TokenCutoffs
+
+    return TokenCutoffs(connect, graph, process)
+
+
+def ending_tokens(admin: Any, cutoffs: Any) -> Any:
+    """``admin``, which ends a person's tokens when it takes a right (R055)."""
+    from .token_cutoffs import CutoffAdmin
+
+    return CutoffAdmin(admin, cutoffs)
 
 
 def identity_read_port(
@@ -300,6 +371,32 @@ def ldap_directory(*, base_dn: str, password: Callable[[], str]) -> Any:
     from .ldap_directory import LdapDirectory
 
     return LdapDirectory(base_dn=base_dn, password=password)
+
+
+def web_sign_in(config: Any) -> bool:
+    """Complete the settings of the browser sign-in, or refuse the start."""
+    from .web_client import web_sign_in as complete
+
+    return complete(config)
+
+
+def issuer_public_keys() -> dict[str, Any] | None:
+    """The public keys of arbora's own tokens; ``None`` when they can not be read.
+
+    Anybody may ask, so the key store is read once in five seconds at most.
+    """
+    return _issuer_keys(int(time.monotonic() // 5))
+
+
+@lru_cache(maxsize=1)
+def _issuer_keys(_now: int) -> dict[str, Any] | None:
+    from .engine import IdentityUnavailable
+    from .own_keys import own_key_store, published_keys
+
+    try:
+        return published_keys(own_key_store())
+    except IdentityUnavailable:
+        return None
 
 
 def bind_actor_exchange(fleet: Any) -> bool:

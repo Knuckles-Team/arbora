@@ -128,10 +128,15 @@ def command_environment(command: str) -> Environment:
     from arbora.api.ops.registry_factory import get_registry
     from arbora.core.settings import RuntimeConfig, load_config
     from arbora.identity.installation import configured_plan
-    from arbora.identity.ports import engine_identity_admin
+    from arbora.identity.ports import (
+        ending_tokens,
+        engine_identity_admin,
+        token_cutoffs,
+    )
     from arbora.identity.provider_check import check_provider
     from arbora.mcp_server import bootstrap
     from arbora.mcp_server.served_engine import EngineHandles
+    from arbora.security.anonymous import session_context
     from arbora.security.auth import fetch_jwks
     from arbora.security.key_cache import JwksCache
 
@@ -152,7 +157,14 @@ def command_environment(command: str) -> Environment:
     low, high = OVERLAP_RANGE
     return Environment(
         admin=_OneRun(
-            engine_identity_admin(str(session.graph), HOST_ANSWER_S),
+            ending_tokens(
+                engine_identity_admin(str(session.graph), HOST_ANSWER_S),
+                token_cutoffs(
+                    lambda: handles.connected(session),
+                    str(session.graph),
+                    lambda: dict(session_context(session)),
+                ),
+            ),
             lambda: handles.connected(session),
         ),
         client=None,
@@ -162,6 +174,7 @@ def command_environment(command: str) -> Environment:
         broker=lambda: _broker_principal(runtime_config, keys, session),
         ask_provider=partial(
             check_provider,
+            runtime_config,
             lambda: fetch_jwks(keys, str(runtime_config.auth_jwt_jwks_uri)),
         ),
         advice=advice,

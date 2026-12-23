@@ -38,6 +38,7 @@ from arbora.core.a2a_errors import (
 )
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
+from arbora.security.people import SENTENCES
 
 from .agent_start import AgentStartRefused
 from .authority import (
@@ -141,9 +142,18 @@ def caller_session_scope(caller: RequestCaller | None) -> Iterator[None]:
         yield
 
 
+def _refused_credential(
+    request_id: Any, error: HTTPAuthenticationError
+) -> JSONResponse:
+    if error.code in SENTENCES:  # a verified person learns why they may not come in
+        return _error(request_id, -32001, str(error), error.status_code)
+    return _error(request_id, -32001, "A2A authority refused", 401)
+
+
 def _authentication_error(request_id: Any, error: PermissionError) -> JSONResponse:
-    status = 401 if isinstance(error, HTTPAuthenticationError) else 403
-    return _error(request_id, -32001, "A2A authority refused", status)
+    if isinstance(error, HTTPAuthenticationError):
+        return _refused_credential(request_id, error)
+    return _error(request_id, -32001, "A2A authority refused", 403)
 
 
 class _Params(BaseModel):

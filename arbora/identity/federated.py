@@ -16,7 +16,6 @@ lacks; until it carries them, the routes answer ``UNAVAILABLE`` naming the missi
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import json
 import logging
@@ -28,9 +27,12 @@ from types import MappingProxyType
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
+from arbora.security.people import PeopleSlot
+
 from .engine import IdentityUnavailable
 from .mfa_ceremonies import Audit, log_audit
 from .oidc import OidcRefusalReason, OidcTokenRefused, check_id_token_claims
+from .oidc_transport import pkce_challenge
 from .saml import (
     ParsedSamlAssertion,
     SamlAssertionRefused,
@@ -52,6 +54,8 @@ LOGIN_STATE_TTL_MS = 600_000
 HINT_COOKIE = "__Host-arbora_oidc_hint"
 #: Begins the name of the cookie that marks the browser of one started sign-in.
 SIGN_IN_COOKIE = "__Host-arbora_sign_in_"
+#: The names of a fresh sign-in for one decision and of its proof (``fresh_flow``).
+FRESH_STATE, FRESH_PROOF = ".fresh-", "fresh-proof-"
 _SPENT = "IDENTITY_TOKEN_SPENT"
 _REPLAY = "IDENTITY_REPLAY"
 _SAML_CODES = MappingProxyType(
@@ -236,25 +240,6 @@ class EngineSamlReplayStore:
         return True
 
 
-def _flatten(claims: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The scalar and list-of-text claims the engine's mapping rules read."""
-    flat: dict[str, list[str]] = {}
-    for name, value in claims.items():
-        values = [value] if isinstance(value, (str, bool, int)) else value
-        if isinstance(values, (list, tuple)) and all(
-            isinstance(v, (str, bool, int)) for v in values
-        ):
-            flat[str(name)] = [
-                str(v).lower() if isinstance(v, bool) else str(v) for v in values
-            ]
-    return flat
-
-
-def _s256(verifier: str) -> str:
-    digest = hashlib.sha256(verifier.encode("ascii")).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-
-
 @dataclass(frozen=True, slots=True)
 class SignInStart:
     """Where to send the browser, and the cookie that keeps its secret until the answer."""
@@ -262,6 +247,11 @@ class SignInStart:
     url: str
     cookie: str
     browser: str
+
+
+def is_fresh_state(state: str) -> bool:
+    """Whether a state belongs to a fresh sign-in, which opens no session."""
+    return FRESH_STATE in state or state.startswith(FRESH_PROOF)
 
 
 def _start_cookie(state: str) -> str:
@@ -284,7 +274,7 @@ class BroughtStarts:
         return self._read(name)
 
 
-def _state_key(state: str, browser: str) -> str:
+def state_key(state: str, browser: str) -> str:
     """The name the engine keeps a login state under.
 
     The digest binds the whole state, the provider included, to the browser that started
@@ -292,6 +282,20 @@ def _state_key(state: str, browser: str) -> str:
     takes only the letters of URL-safe base64, and a state has a dot.
     """
     return hashlib.sha256(f"{state}\0{browser}".encode()).hexdigest()
+
+
+def _slot(people: Any) -> Any:
+    return people or PeopleSlot()
+
+
+def _assertion_facts(read: ReadSamlResponse) -> dict[str, Any]:
+    """The attributes of a verified assertion, and its issuer.
+
+    An attribute that calls itself ``iss`` does not name the issuer.
+    """
+    facts: dict[str, Any] = {name: list(held) for name, held in read.attributes.items()}
+    single = {name: held[0] for name, held in facts.items() if len(held) == 1}
+    return {**facts, **single, "iss": read.assertion.issuer}
 
 
 class Federation:
@@ -303,6 +307,7 @@ class Federation:
         graph: str,
         origin: str,
         *,
+        tenant: str,
         oidc: Mapping[str, OidcProvider] | None = None,
         saml: Mapping[str, SamlProvider] | None = None,
         transport: Any = None,
@@ -310,8 +315,13 @@ class Federation:
         resolve: Callable[[str], str | None] | None = None,
         clock: Callable[[], datetime] | None = None,
         audit: Audit = log_audit,
+        people: Any = None,
     ) -> None:
+        #: The host's directory of people: it holds back too many new people at once and
+        #: records what a sign-in changed.
+        self.people = _slot(people)
         self._client, self._graph, self._origin = client, graph, origin
+        self._tenant = tenant
         self._oidc, self._saml = dict(oidc or {}), dict(saml or {})
         self._transport, self._reader = transport, saml_reader
         self._resolve = resolve or _resolve_secret
@@ -340,7 +350,7 @@ class Federation:
             self._graph,
             "register_login_state",
             {
-                "state": _state_key(state, browser),
+                "state": state_key(state, browser),
                 "nonce": nonce,
                 "pkce_verifier": verifier,
                 "ttl_ms": LOGIN_STATE_TTL_MS,
@@ -358,7 +368,7 @@ class Federation:
                 self._client,
                 self._graph,
                 "consume_login_state",
-                {"state": _state_key(state, browser)},
+                {"state": state_key(state, browser)},
                 "login_state",
             )
         )
@@ -380,12 +390,18 @@ class Federation:
                 "scope": "openid profile email",
                 "state": state,
                 "nonce": nonce,
-                "code_challenge": _s256(verifier),
+                "code_challenge": pkce_challenge(verifier),
                 "code_challenge_method": "S256",
             }
         )
         join = "&" if "?" in endpoint else "?"
         return SignInStart(f"{endpoint}{join}{query}", _start_cookie(state), browser)
+
+    def _provider_of(self, state: str) -> OidcProvider | None:
+        """The provider that a sign-in started at; a fresh sign-in is not one."""
+        if is_fresh_state(state):
+            return None
+        return self._oidc.get(state.partition(".")[0])
 
     async def oidc_complete(
         self, query: Mapping[str, str], starts: BroughtStarts
@@ -393,7 +409,7 @@ class Federation:
         """Consume the state, exchange the code, check the token; refuse uniformly."""
         state, code = query.get("state", ""), query.get("code", "")
         browser = starts.take(state)
-        provider = self._oidc.get(state.partition(".")[0])
+        provider = self._provider_of(state)
         if provider is None or not code or "error" in query:
             raise self._refuse("oidc", state.partition(".")[0], "OIDC_STATE_MISMATCH")
         try:
@@ -402,10 +418,10 @@ class Federation:
             raise self._refuse("oidc", provider.id, "OIDC_STATE_MISMATCH") from None
         exchanged = await self._exchange(provider, code, released["pkce_verifier"])
         self._check_token(provider, exchanged.claims, released["nonce"])
-        claims = _flatten(exchanged.claims)
         subject = exchanged.claims.get("sub")
         if not isinstance(subject, str) or not subject:
             raise self._refuse("oidc", provider.id, "OIDC_TOKEN_INVALID")
+        claims = self._stated("oidc", provider.id, subject, exchanged.claims)
         hint = exchanged.claims.get("preferred_username")
         return FederatedIdentity(
             "oidc",
@@ -415,6 +431,24 @@ class Federation:
             hint if isinstance(hint, str) else None,
             f"{provider.id}.{exchanged.id_token}",
         )
+
+    def _stated(
+        self, protocol: str, provider: str, subject: str, claims: Mapping[str, Any]
+    ) -> dict[str, list[str]]:
+        """What the engine's rules may read, for a person who may come in.
+
+        A bearer token of the same provider passes the same selection and the same checks
+        (``arbora.security.people``), so both ways of signing in give the same roles.
+        """
+        from arbora.security.people import PersonRefused, check_admitted
+        from arbora.security.provider_claims import rule_claims
+
+        try:
+            check_admitted(subject, claims, self._tenant)
+        except PersonRefused as refused:
+            self.audit(protocol, provider, refused.code)
+            raise
+        return rule_claims(claims)
 
     async def _exchange(self, provider: OidcProvider, code: str, verifier: str) -> Any:
         secret = self._resolve(provider.secret_ref)
@@ -512,7 +546,8 @@ class Federation:
         browser = starts.take(state)
         self._check_signatures(provider, read)
         await self._verify_saml(provider, assertion, state, browser)
-        claims = {name: list(values) for name, values in read.attributes.items()}
+        stated = _assertion_facts(read)
+        claims = self._stated("saml", provider.id, assertion.subject, stated)
         return FederatedIdentity("saml", provider.id, assertion.subject, claims)
 
     def _check_signatures(self, provider: SamlProvider, read: ReadSamlResponse) -> None:
@@ -560,7 +595,13 @@ def _resolve_secret(ref: str) -> str | None:
 
 
 def federation_from_settings(
-    client: Any, graph: str, origin: str, *, saml_reader: Any = None
+    client: Any,
+    graph: str,
+    origin: str,
+    *,
+    tenant: str,
+    people: Any = None,
+    saml_reader: Any = None,
 ) -> Federation | None:
     """A ``Federation`` when providers are configured, else ``None`` (the routes are absent)."""
     from arbora.core.environment import read_env
@@ -575,6 +616,8 @@ def federation_from_settings(
         client,
         graph,
         origin,
+        tenant=tenant,
+        people=people,
         oidc=oidc,
         saml=saml,
         transport=HttpOidcTransport(),

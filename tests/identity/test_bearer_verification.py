@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
+from typing import Any, cast
+
 import pytest
 
-from arbora.security.bearer import BearerRefusal, BearerRefused, verify_bearer
+from arbora.security.bearer import (
+    BearerRefusal,
+    BearerRefused,
+    person_token_seconds,
+    verify_bearer,
+)
+from arbora.security.provider_claims import sign_in_clients
 from tests.identity._bearer_fixture import JWKS, NOW, PROFILE, mint
 
 
 def _refusal(token: str, **kwargs: object) -> BearerRefusal:
     with pytest.raises(BearerRefused) as caught:
-        verify_bearer(token, PROFILE, NOW, keys=kwargs.pop("keys", JWKS), **kwargs)  # type: ignore[arg-type]
+        verify_bearer(token, PROFILE, NOW, keys=kwargs.pop("keys", JWKS), **kwargs)
     return caught.value.refusal
 
 
@@ -63,6 +73,7 @@ def test_each_refusal_code_and_its_status() -> None:
         "BEARER_AUDIENCE_MISMATCH",
         "BEARER_TENANT_MISSING",
         "BEARER_EXPIRED",
+        "BEARER_TOO_LONG_LIVED",
         "BEARER_NOT_YET_VALID",
         "BEARER_REVOKED",
         "TENANT_MISMATCH",
@@ -77,3 +88,87 @@ def test_each_refusal_code_and_its_status() -> None:
         if item is not BearerRefusal.AUTHORITY_UNAVAILABLE
     }
     assert len(bodies) == 1  # one uniform 401 body: the code is never an oracle
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_only_a_persons_token_may_live_longer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ARBORA_SIGN_IN_CLIENTS", raising=False)
+    monkeypatch.setenv("WEBUI_OIDC_CLIENT_ID", "web")
+    monkeypatch.delenv("ARBORA_PERSON_TOKEN_MINUTES", raising=False)
+    long = replace(
+        PROFILE,
+        person_lifetime_seconds=person_token_seconds(),
+        person_clients=sign_in_clients(),
+    )
+
+    def lives(seconds: int, **changes: object) -> str:
+        return mint(iat=NOW, exp=NOW + seconds, **changes)
+
+    person = {"email": "ada@example.invalid", "azp": "web", "client_id": None}
+    tool = {**person, "azp": "a-coding-tool"}
+    bare = {"azp": "web", "client_id": None}
+    for allowed in (person, tool, bare):
+        assert verify_bearer(lives(5400, **allowed), long, NOW, keys=JWKS)
+    service = {"sub": "reports", "azp": "reports", "client_id": None}
+    delegated = {**person, "act": {"sub": "an-agent"}}
+    refused = [
+        (lives(5500, **person), long, "at most 120"),
+        (lives(5400, **person), PROFILE, "5 are allowed"),
+        (lives(5400, **delegated), long, "5 are allowed"),
+        (lives(5400, **{**bare, "azp": "unlisted"}), long, "5 are allowed"),
+        (lives(5400, **service), long, "5 are allowed"),
+    ]
+    for token, profile, said in refused:
+        with pytest.raises(BearerRefused) as caught:
+            verify_bearer(token, profile, NOW, keys=JWKS)
+        assert caught.value.refusal is BearerRefusal.TOO_LONG_LIVED
+        assert said in caught.value.sentence and token not in caught.value.sentence
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+@pytest.mark.parametrize("minutes", ["4", "121", "an hour", "-5", "7.5"])
+def test_a_wrong_lifetime_refuses_the_start(
+    minutes: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ARBORA_PERSON_TOKEN_MINUTES", minutes)
+    with pytest.raises(ValueError, match="from 5 to 120"):
+        person_token_seconds()
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_a_token_must_say_when_it_was_issued() -> None:
+    for issued in (None, NOW + 31):
+        assert _refusal(mint(iat=issued)) is BearerRefusal.NOT_YET_VALID
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_the_tenant_may_come_from_the_rule_for_this_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rule = [{"kind": "everyone", "value": "acme", "issuer": PROFILE.issuer}]
+    monkeypatch.setenv("ARBORA_TENANT_RULES", json.dumps(rule))
+    verified = verify_bearer(mint(tenant_id=None), PROFILE, NOW, keys=JWKS)
+    assert verified.tenant == "acme"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_a_long_life_needs_a_directory_that_is_asked_at_each_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without one, disabling a person would not stop a token that is still valid."""
+    from arbora.core.settings import RuntimeConfig
+    from arbora.security.bearer import profile_from_settings
+    from arbora.security.people import directory_people
+
+    monkeypatch.setenv("AUTH_JWT_ISSUER", PROFILE.issuer)
+    monkeypatch.setenv("AUTH_JWT_AUDIENCE", PROFILE.audience)
+    monkeypatch.setenv("AUTH_JWT_JWKS_URI", "https://idp.example/keys")
+    monkeypatch.delenv("ARBORA_PERSON_TOKEN_MINUTES", raising=False)
+    config = RuntimeConfig()
+    before = profile_from_settings(config)
+    assert before is not None and before.person_lifetime_seconds is None
+    directory_people(config).bind(cast(Any, object()))
+    after = profile_from_settings(config)
+    assert after is not None and after.person_lifetime_seconds == 5400

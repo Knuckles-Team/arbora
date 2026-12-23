@@ -41,6 +41,7 @@ Cross-IDE Discovery:
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -57,7 +58,11 @@ from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import HostCaches, ToolTable
 from arbora.observability.state import SubsystemWindows
 from arbora.security.anonymous import session_context
-from arbora.security.forward_credential import FORWARD_JWKS_PATH, public_jwks
+from arbora.security.forward_credential import (
+    FORWARD_JWKS_PATH,
+    ISSUER_JWKS_PATH,
+    public_jwks,
+)
 from arbora.security.process_authority import ProcessAuthority
 from arbora.version import __version__
 
@@ -835,7 +840,7 @@ def _build_server(
                 if key in catalog
             }
         body.update(fleet_readiness())
-        body.update(await sign_in_readiness(host.runs.identity_broker))
+        body.update(await sign_in_readiness(host.runs.identity_broker, host.config))
         return JSONResponse(
             body,
             status_code=200 if ready else 503,
@@ -857,6 +862,16 @@ def _build_server(
         # The verification keys of the audience-bound credentials arbora signs
         # for forwarded fleet calls (ARBORA-IDENTITY-R032.1); public by design.
         return JSONResponse(public_jwks(), headers={"Cache-Control": "max-age=300"})
+
+    @mcp.custom_route(ISSUER_JWKS_PATH, methods=["GET"])
+    async def issuer_jwks(_request: Request) -> JSONResponse:
+        # What connectors check the tokens with that arbora signs for a person.
+        from arbora.identity.ports import issuer_public_keys
+
+        found = await asyncio.to_thread(issuer_public_keys)
+        if found is None:
+            return JSONResponse({"error": "ISSUER_KEY_UNAVAILABLE"}, status_code=503)
+        return JSONResponse(found, headers={"Cache-Control": "max-age=60"})
 
     import time
 

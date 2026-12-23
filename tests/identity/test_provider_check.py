@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from arbora.identity.cli import CommandRefused
 from arbora.identity.issuer import ISSUER_KEY_RING_PATH
+from arbora.identity.oidc_transport import HttpOidcTransport
 from arbora.identity.own_keys import (
     KeyFiles,
     _new_signing_key,
@@ -19,6 +21,7 @@ from arbora.identity.own_keys import (
 )
 from arbora.identity.provider_check import (
     check_keys_apart,
+    check_web_client,
     client_faults,
     token_life_advice,
 )
@@ -67,19 +70,95 @@ def test_an_opaque_token_is_named_as_such() -> None:
     assert "JWT" in fault
 
 
+class _Provider:
+    def __init__(self, status: int) -> None:
+        self.status, self.asked = status, {}
+
+    async def __aenter__(self) -> _Provider:
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        return None
+
+    async def get(self, url: str, params: Any = None) -> Any:
+        self.asked[url] = params
+        body = {"issuer": ISSUER, "authorization_endpoint": ISSUER + "/authorize"}
+        status = self.status if params else 200
+
+        class Reply:
+            status_code = status
+
+            def json(self) -> Any:
+                return body
+
+        return Reply()
+
+
+@pytest.mark.parametrize(
+    ("status", "refused"), [(400, True), (200, False), (302, False)]
+)
+def test_a_refused_redirect_address_is_named(
+    status: int, refused: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WEBUI_OIDC_CLIENT_ID", "web")
+    for name in ("WEBUI_OIDC_ISSUER", "WEBUI_OIDC_REDIRECT_URI"):
+        monkeypatch.delenv(name, raising=False)
+    config = SimpleNamespace(
+        enable_web_ui=True,
+        webui_origin="https://arbora.example",
+        auth_jwt_issuer=ISSUER,
+    )
+    provider = _Provider(status)
+    transport = HttpOidcTransport(lambda: provider)
+    if refused:
+        with pytest.raises(CommandRefused) as error:
+            asyncio.run(check_web_client(config, transport))
+        assert "https://arbora.example/auth/callback" in error.value.detail
+    else:
+        asyncio.run(check_web_client(config, transport))
+    asked = provider.asked[ISSUER + "/authorize"]
+    assert (asked["client_id"], asked["response_type"]) == ("web", "code")
+
+
 @pytest.mark.parametrize(
     ("life", "said"),
     [
         (300, ""),
-        (301, "live 6 minutes"),
-        (3600, "live 60 minutes"),
+        (3600, "ARBORA_PERSON_TOKEN_MINUTES=60"),
+        (5399, "ARBORA_PERSON_TOKEN_MINUTES=90"),
+        (86400, "shorten them there"),
     ],
 )
-def test_the_setup_says_when_the_providers_tokens_live_too_long(
+def test_the_setup_proposes_the_life_of_the_providers_tokens(
     life: int, said: str
 ) -> None:
-    advice = token_life_advice({"iat": 1_000, "exp": 1_000 + life})
+    advice = token_life_advice({"iat": 1_000, "exp": 1_000 + life}, 300)
     assert (said in advice) if said else advice == ""
+    assert token_life_advice({"iat": 1_000, "exp": 1_000 + life}, life) == ""
+
+
+def test_every_refused_address_of_the_client_is_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WEBUI_OIDC_CLIENT_ID", "web")
+    for name in ("WEBUI_OIDC_ISSUER", "WEBUI_OIDC_REDIRECT_URI"):
+        monkeypatch.delenv(name, raising=False)
+
+    class OneAddress:
+        async def refuses_client(
+            self, _issuer: str, _client: str, address: str
+        ) -> bool:
+            return address.endswith("/auth/fresh/callback")
+
+    config = SimpleNamespace(
+        enable_web_ui=True,
+        webui_origin="https://arbora.example",
+        auth_jwt_issuer=ISSUER,
+    )
+    with pytest.raises(CommandRefused) as error:
+        asyncio.run(check_web_client(config, OneAddress()))
+    assert "https://arbora.example/auth/fresh/callback there" in error.value.detail
+    assert "/auth/callback" not in error.value.detail
 
 
 def test_arbora_never_signs_with_a_key_of_the_provider(tmp_path: Path) -> None:

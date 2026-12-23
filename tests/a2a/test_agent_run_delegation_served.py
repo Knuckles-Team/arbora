@@ -421,9 +421,6 @@ async def test_the_served_client_sends_a_brokered_login_under_the_broker_claims(
         async def connected_client(self, context: object, graph: str) -> object:
             return _Transport()
 
-    async def broker() -> dict[str, object]:
-        return claims
-
     async def send_identity(client: Any, body: object, graph: str) -> object:
         return await client._send("Identity", body, graph)
 
@@ -432,8 +429,6 @@ async def test_the_served_client_sends_a_brokered_login_under_the_broker_claims(
     routed = SessionRoutedClient(_Pool(), "g")
     monkeypatch.setattr(run_delegation, "_client_and_graph", lambda _p: (routed, "g"))
 
-    login = run_delegation.engine_broker_sender(lambda: object(), broker)
-    assert await login({"op": "external_login"}) == "ok"
     token = run_delegation.ACTING_USER.set(
         {**claims, "principal": "u", "agent_id": "u"}
     )
@@ -443,7 +438,7 @@ async def test_the_served_client_sends_a_brokered_login_under_the_broker_claims(
         run_delegation.ACTING_USER.reset(token)
 
     scopes = ["identity:authenticate"]
-    assert sent == [("Identity", "svc:broker", scopes), ("Identity", "u", scopes)]
+    assert sent == [("Identity", "u", scopes)]
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R026.9")

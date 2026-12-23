@@ -208,7 +208,9 @@ def test_direct_unconfigured_eg_server_refuses_before_serving(monkeypatch):
     monkeypatch.setattr(settings, "load_config", lambda: None)
     monkeypatch.setenv("ENABLE_WEB_UI", "true")
     monkeypatch.setenv("WEBUI_AUTH_MODE", "eg")
-    with pytest.raises(RuntimeError, match="process-root identity factory"):
+    with pytest.raises(
+        RuntimeError, match="WEBUI_AUTH_MODE=eg is not offered in this version"
+    ):
         server.mcp_server()
 
 

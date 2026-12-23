@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 import httpx
@@ -23,32 +25,53 @@ def _jwks(kid: str = "k1") -> dict[str, object]:
     return {"keys": [{**jwk, "kid": kid, "alg": "RS256", "use": "sig"}]}
 
 
-def _issuer(token_status: int = 200, signing_key: Any = KEY, kid: str = "k1"):
+def _document(userinfo: Any) -> dict[str, str]:
+    document = {
+        "issuer": ISSUER,
+        "authorization_endpoint": ISSUER + "/authorize",
+        "token_endpoint": ISSUER + "/token",
+        "jwks_uri": ISSUER + "/jwks",
+        "end_session_endpoint": ISSUER + "/logout",
+    }
+    return document | ({"userinfo_endpoint": ISSUER + "/me"} if userinfo else {})
+
+
+def _issuer(
+    token_status: int = 200,
+    signing_key: Any = KEY,
+    kid: str = "k1",
+    *,
+    stated: Mapping[str, Any] = MappingProxyType({}),
+    access: Any = None,
+    userinfo: Any = None,
+):
+    """``access`` is claims for a signed access token or an opaque text."""
     seen: list[httpx.Request] = []
+
+    def signed(facts: Any) -> Any:
+        if not isinstance(facts, dict):
+            return facts
+        claims = {"iss": ISSUER, "sub": "alice", **facts}
+        return jwt.encode(claims, signing_key, algorithm="RS256", headers={"kid": kid})
+
+    tokens = {
+        "id_token": signed({"nonce": "n", **stated}),
+        "access_token": signed(access),
+    }
+    answers = {
+        "openid-configuration": (200, _document(userinfo)),
+        "token": (token_status, tokens),
+        "jwks": (200, _jwks()),
+    }
 
     def handle(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        path = request.url.path
-        if path.endswith("/.well-known/openid-configuration"):
-            return httpx.Response(
-                200,
-                json={
-                    "issuer": ISSUER,
-                    "authorization_endpoint": ISSUER + "/authorize",
-                    "token_endpoint": ISSUER + "/token",
-                    "jwks_uri": ISSUER + "/jwks",
-                    "end_session_endpoint": ISSUER + "/logout",
-                },
-            )
-        if path.endswith("/token"):
-            token = jwt.encode(
-                {"iss": ISSUER, "sub": "alice", "nonce": "n"},
-                signing_key,
-                algorithm="RS256",
-                headers={"kid": kid},
-            )
-            return httpx.Response(token_status, json={"id_token": token})
-        return httpx.Response(200, json=_jwks())
+        name = request.url.path.rpartition("/")[2]
+        if name == "me":
+            assert request.headers["authorization"].startswith("Bearer ")
+            return userinfo
+        status, body = answers[name]
+        return httpx.Response(status, json=body)
 
     transport = HttpOidcTransport(
         lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle))
@@ -115,3 +138,88 @@ def test_a_provider_that_does_not_answer_is_unavailable(
     with pytest.raises(IdentityUnavailable):
         asyncio.run(transport.authorization_endpoint(ISSUER))
     assert "the OIDC provider does not answer (ConnectError)" in caplog.text
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+@pytest.mark.parametrize("place", ["id", "access", "userinfo"])
+def test_tenant_and_groups_are_found_in_each_of_the_three_places(place: str) -> None:
+    facts = {"tenant_id": "acme", "groups": ["staff"]}
+    asked = {
+        "id": {"stated": facts, "access": "opaque"},
+        "access": {"access": facts},
+        "userinfo": {
+            "access": "opaque",
+            "userinfo": httpx.Response(200, json={"sub": "alice", **facts}),
+        },
+    }[place]
+    transport, seen = _issuer(**asked)
+    claims = _exchange(transport).claims
+    assert (claims["tenant_id"], claims["groups"]) == ("acme", ["staff"])
+    assert claims["nonce"] == "n"
+    called = [request.url.path for request in seen]
+    assert (ISSUER.removeprefix("https://idp.invalid") + "/me" in called) is (
+        place == "userinfo"
+    )
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_an_earlier_place_wins_and_another_persons_answer_is_refused() -> None:
+    transport, _ = _issuer(
+        stated={"groups": ["staff"]},
+        access={"groups": ["admins"], "tenant_id": "acme", "nonce": "other"},
+    )
+    claims = _exchange(transport).claims
+    assert (claims["groups"], claims["tenant_id"], claims["nonce"]) == (
+        ["staff"],
+        "acme",
+        "n",
+    )
+    transport, _ = _issuer(access={"sub": "bob", "groups": ["admins"]})
+    assert "groups" not in _exchange(transport).claims
+    transport, _ = _issuer(access={"azp": "other-client", "groups": ["admins"]})
+    assert "groups" not in _exchange(transport).claims
+    transport, _ = _issuer(access={"azp": "c", "aud": "a-service", "groups": ["x"]})
+    assert _exchange(transport).claims["groups"] == ["x"]
+    mallory = httpx.Response(200, json={"sub": "bob", "groups": ["admins"]})
+    transport, _ = _issuer(access="opaque", userinfo=mallory)
+    with pytest.raises(PermissionError):
+        _exchange(transport)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_an_outage_of_the_userinfo_endpoint_takes_no_role_away() -> None:
+    transport, _ = _issuer(access="opaque", userinfo=httpx.Response(503))
+    with pytest.raises(IdentityUnavailable):
+        _exchange(transport)
+
+
+@pytest.mark.parametrize(
+    ("issuer", "endpoint", "allowed"),
+    [
+        ("https://idp.invalid", "https://idp.invalid/authorize", True),
+        ("https://idp.invalid", "http://idp.invalid/authorize", False),
+        ("https://idp.invalid", "http://127.0.0.1:8080/authorize", False),
+        ("http://127.0.0.1:8080", "http://127.0.0.1:8080/authorize", True),
+        ("http://[::1]:8080", "http://[::1]:8080/authorize", True),
+        ("http://127.0.0.1:8080", "http://idp.invalid/authorize", False),
+        ("http://127.0.0.1:8080", "http://localhost:8080/authorize", False),
+        ("http://localhost:8080", "http://localhost:8080/authorize", False),
+        ("http://127.idp.invalid", "http://127.idp.invalid/authorize", False),
+        ("http://127.0.0.1:8080", None, False),
+    ],
+)
+def test_only_a_provider_on_this_machine_may_use_plain_http(
+    issuer: str, endpoint: str | None, allowed: bool
+) -> None:
+    answer = {"issuer": issuer, "authorization_endpoint": endpoint}
+    transport = HttpOidcTransport(
+        lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=answer))
+        )
+    )
+    asked = transport.authorization_endpoint(issuer)
+    if allowed:
+        assert asyncio.run(asked) == endpoint
+    else:
+        with pytest.raises(IdentityUnavailable, match="authorization_endpoint"):
+            asyncio.run(asked)

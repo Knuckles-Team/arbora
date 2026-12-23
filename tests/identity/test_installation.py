@@ -319,6 +319,15 @@ def test_a_provider_for_anybody_needs_a_required_claim(
     assert "required groups" in sign_in_checks.who_may_enter(_config(issuer))
 
 
+@pytest.mark.parametrize("of_all", ["scope=openid", "typ=at+jwt", "sid=one"])
+def test_a_claim_of_every_token_is_no_required_claim(
+    settings: pytest.MonkeyPatch, of_all: str
+) -> None:
+    settings.setenv("ARBORA_REQUIRED_CLAIM", of_all)
+    with pytest.raises(SignInMisconfigured, match="every token"):
+        sign_in_checks.check_sign_in_settings(_config("https://accounts.google.com"))
+
+
 @pytest.mark.parametrize(
     "issuer",
     [
@@ -340,6 +349,34 @@ def test_a_second_issuer_stops_the_start(settings: pytest.MonkeyPatch) -> None:
     settings.setenv("FASTMCP_SERVER_AUTH_JWT_ISSUER", f"{ISSUER},https://b.example")
     with pytest.raises(SignInMisconfigured, match="One identity provider"):
         sign_in_checks.check_sign_in_settings(_config())
+
+
+def _registered(rows: Any) -> None:
+    async def providers() -> Any:
+        if isinstance(rows, Exception):
+            raise rows
+        return rows
+
+    asyncio.run(sign_in_checks.check_registered_provider(providers, _config()))
+
+
+def test_the_start_compares_the_provider_with_the_store(
+    settings: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def row(issuer: str) -> dict[str, Any]:
+        held = json.dumps({"issuer": issuer})
+        return {"idp_id": "primary-oidc", "config_json": held}
+
+    _registered([row(ISSUER)])
+    assert caplog.text == ""
+    with pytest.raises(SignInMisconfigured, match="different people"):
+        _registered([row("https://earlier.example")])
+    for nobody in ([], IdentityRefused("IDENTITY_NOT_INITIALIZED")):
+        caplog.clear()
+        _registered(nobody)
+        assert "arbora-identity setup" in caplog.text
+    with pytest.raises(IdentityRefused):
+        _registered(IdentityRefused("ACCESS_DENIED"))
 
 
 # -- as a step of the installation -------------------------------------------------------

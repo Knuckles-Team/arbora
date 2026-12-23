@@ -84,7 +84,8 @@ def _assertion(
 <saml:AudienceRestriction><saml:Audience>urn:arbora:sp</saml:Audience></saml:AudienceRestriction>
 </saml:Conditions>
 <saml:AttributeStatement><saml:Attribute Name="role">
-<saml:AttributeValue>{role}</saml:AttributeValue></saml:Attribute></saml:AttributeStatement>
+<saml:AttributeValue>{role}</saml:AttributeValue></saml:Attribute><saml:Attribute Name="tenant">
+<saml:AttributeValue>acme</saml:AttributeValue></saml:Attribute></saml:AttributeStatement>
 </saml:Assertion>"""
     )
 
@@ -131,7 +132,9 @@ def test_valid_signed_assertion_signs_in_with_no_plugin_installed(
     assert status == 303 and cookie_values(headers)
     login = signed.engine.logins[0]
     assert login["subject"] == "alice-name-id" and login["claims"] == {
-        "role": ["staff"]
+        "iss": ["https://idp.invalid"],
+        "tenant": ["acme"],
+        "roles": ["staff"],
     }
     # A response signed as a whole, carrying the one assertion, is read the same way.
     signed_response = _sign(

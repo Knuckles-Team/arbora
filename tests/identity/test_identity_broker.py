@@ -21,6 +21,9 @@ from arbora.security.key_cache import JwksCache
 from .test_browser_broker import broker_fixture as broker_fixture  # noqa: F401
 from .test_issuer import synthetic_signing_key as synthetic_signing_key  # noqa: F401
 
+#: Nothing here asks from when on a person's tokens count.
+UNUSED: Any = object()
+
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R026.9")
 
 
@@ -113,13 +116,9 @@ def test_the_a2a_broker_of_a_network_host_reads_the_bound_process_identity(
     assert [session() for session in sessions] == ["process"]
 
 
-async def test_a_login_without_a_process_identity_is_refused_not_a_fault(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.a2a import run_delegation
-    from arbora.a2a.engine_principal import EnginePrincipals
-    from arbora.a2a.run_delegation import engine_broker_sender
-    from arbora.core.a2a_errors import A2ADelegationUnavailable
+async def test_a_login_without_a_process_identity_is_refused_not_a_fault() -> None:
+    from arbora.identity.people_directory import EngineDirectory
+    from arbora.security.people import DirectoryPeople, PersonRefused
 
     unused_token: Any = object()
     broker = IdentityBroker(
@@ -131,56 +130,76 @@ async def test_a_login_without_a_process_identity_is_refused_not_a_fault(
     with pytest.raises(IdentityUnavailable, match="PROCESS_IDENTITY_UNAVAILABLE"):
         await broker()
 
-    monkeypatch.setattr(run_delegation, "_client_and_graph", lambda _p: (object(), "g"))
-    actor = SimpleNamespace(
-        actor_id="user-1",
-        roles=(),
-        groups=(),
-        session_ref="s1",
-        credential_expires_at=None,
+    async def connect() -> Any:
+        return object()
+
+    directory = EngineDirectory(
+        connect, "g", broker=broker, process=dict, cutoffs=UNUSED
     )
-    session = SimpleNamespace(actor=actor, tenant="acme")
-    principals = EnginePrincipals(
-        engine_broker_sender(lambda: object(), broker), idp_id="idp"
+    people = DirectoryPeople(
+        directory,
+        idp_id="idp",
+        issuer="https://idp.example",
+        tenant=lambda: "acme",
+        clients=frozenset(),
     )
-    with pytest.raises(A2ADelegationUnavailable):
-        await principals.resolve(session)
+    with pytest.raises(PersonRefused) as refused:
+        request = {"subject": "ada", "session_token": "t"}
+        await people._ask(directory.sign_in(request))
+    assert refused.value.code == "IDENTITY_UNAVAILABLE"
 
 
-async def test_a2a_external_login_goes_through_the_broker_client(
+async def test_each_directory_call_has_its_own_right_and_no_session_stays_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from arbora.a2a import run_delegation
+    from arbora.identity.people_directory import EngineDirectory
     from arbora.security import anonymous
 
-    seen: list[tuple[str, object]] = []
+    bound: list[str] = []
+    seen: list[tuple[str, str]] = []
 
     @contextmanager
     def scope(client: object, claims: dict[str, Any]):
-        seen.append(("bound", claims["principal"]))
+        bound.append(claims["principal"])
         yield
-        seen.append(("released", claims["principal"]))
+        bound.pop()
 
     async def broker() -> dict[str, Any]:
         return {"principal": "svc:broker", "scopes": ["identity:authenticate"]}
 
-    async def fake_send(client: object, body: object, graph: str) -> Any:
-        seen.append(("sent", None))
-        return SimpleNamespace(payload={"value": {"outcome": "ok"}})
+    async def connect() -> Any:
+        return object()
+
+    async def fake_send(client: object, body: Any, graph: str) -> Any:
+        op = body["op"]
+        seen.append((op["op"], bound[-1]))
+        if op["op"] == "external_login" and op["request"]["subject"] == "late":
+            raise TimeoutError
+        principal = "usr:1" if op["op"] == "external_login" else None
+        value = {"outcome": "ok", "principal_id": principal}
+        return SimpleNamespace(payload={"kind": "x", "value": value})
 
     import medulla.generated.security as security
 
     monkeypatch.setattr(anonymous, "client_scope", scope)
     monkeypatch.setattr(security, "send_identity", fake_send)
     monkeypatch.setattr(security, "decode_identity", lambda answer: None)
-    monkeypatch.setattr(run_delegation, "_client_and_graph", lambda _p: (object(), "g"))
-
-    sender = run_delegation.engine_broker_sender(lambda: object(), broker)
-    answer = await sender({"family": "credential", "op": "external_login"})
-
-    assert answer == {"outcome": "ok"}
+    directory = EngineDirectory(
+        connect,
+        "g",
+        broker=broker,
+        process=lambda: {"principal": "svc:host"},
+        cutoffs=UNUSED,
+    )
+    signed_in = await directory.sign_in({"subject": "ada", "session_token": "t"})
+    assert signed_in["principal_id"] == "usr:1"
+    assert await directory.linked("idp", "ada") is None
+    with pytest.raises(TimeoutError):
+        await directory.sign_in({"subject": "late", "session_token": "t"})
     assert seen == [
-        ("bound", "svc:broker"),
-        ("sent", None),
-        ("released", "svc:broker"),
+        ("external_login", "svc:broker"),
+        ("revoke", "svc:broker"),
+        ("resolve_link", "svc:host"),
+        ("external_login", "svc:broker"),
+        ("revoke", "svc:broker"),
     ]

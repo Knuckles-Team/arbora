@@ -1,9 +1,9 @@
 """Compose the delegated-identity exchange issuer into the fleet (ARBORA-IDENTITY-R028.3).
 
 The host holds one :class:`~arbora.identity.issuer.LocalIssuer` for the token exchange: the
-issuer name, audience and tenant come from the deployment's identity settings and the signing
-key from the one secret backend. Nothing is provisioned here. A deployment that supplies no
-issuer, audience or tenant leaves the exchange unbound, so an actor-required tool refuses
+audience and tenant come from the deployment's identity settings, the issuer is arbora's own
+name and never the provider's, and the signing key is the installation's own. A deployment
+that supplies no audience or tenant leaves the exchange unbound, so an actor-required tool refuses
 ``IDENTITY_DELEGATION_REQUIRED`` rather than falling back to a process credential.
 """
 
@@ -38,16 +38,16 @@ def bind_actor_exchange(
     audit: Callable[[Mapping[str, str]], None] = _emit,
 ) -> bool:
     """Bind the exchange issuer of ``fleet``; ``False`` when the deployment omits it."""
-    from arbora.identity.deployment_settings import identity_deployment
+    from arbora.identity.deployment_settings import identity_deployment, own_issuer
     from arbora.identity.issuer import IssuerSettings, LocalIssuer
     from arbora.security.settings import security_settings
 
     config = security_settings(fleet.config)
     deployed = identity_deployment()
-    issuer = deployed.issuer or config.auth_jwt_issuer
+    issuer = own_issuer(str(config.auth_jwt_issuer or ""))
     audience = config.auth_jwt_audience
     tenant = deployed.tenant
-    if not issuer or not audience or not tenant:
+    if not audience or not tenant:
         return False
     from .own_keys import own_key_store
 

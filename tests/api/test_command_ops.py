@@ -32,6 +32,7 @@ def test_commands_are_exactly_the_served_operations(served: Any) -> None:  # noq
     assert commands and all(registry.get(command) is not None for command in commands)
     assert "memory.list" in commands  # kv:read is held
     assert "ops.maintenance.run" not in commands  # ops:admin is not held
+    assert "agents.run" in commands  # kg:write contains the right to one's own work
     assert not any(command.startswith("commands.") for command in commands)
     narrowed = _body(_call(app, "commands.autocomplete", {"prefix": "memory."}))
     assert narrowed["commands"] == [c for c in commands if c.startswith("memory.")]

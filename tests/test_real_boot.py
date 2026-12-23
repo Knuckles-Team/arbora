@@ -430,7 +430,8 @@ class _Issuer:
         from joserfc.jwk import RSAKey
 
         self._key = RSAKey.generate_key(2048, parameters={"kid": "boot-test"})
-        body = json.dumps({"keys": [self._key.as_dict(is_private=False)]}).encode()
+        keys = {"keys": [self._key.as_dict(is_private=False)]}
+        self._jwks = json.dumps(keys).encode()
 
         #: Service clients of the token endpoint: id -> (secret, subject, roles).
         self.clients: dict[str, tuple[str, str, tuple[str, ...]]] = {}
@@ -438,11 +439,12 @@ class _Issuer:
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802 - http.server API
-                self._answer(200, body)
+                self._answer(*issuer.page(self.path))
 
             def do_POST(self) -> None:  # noqa: N802 - http.server API
-                self.rfile.read(int(self.headers["Content-Length"]))
-                self._answer(*issuer.grant(self.headers.get("Authorization", "")))
+                form = self.rfile.read(int(self.headers["Content-Length"]))
+                proof = self.headers.get("Authorization", "")
+                self._answer(*issuer.exchange(form, proof))
 
             def _answer(self, status: int, content: bytes) -> None:
                 self.send_response(status)
@@ -455,9 +457,11 @@ class _Issuer:
                 return
 
         self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        origin = f"http://127.0.0.1:{self._server.server_address[1]}"
-        self.jwks_uri = f"{origin}/jwks"
-        self.token_url = f"{origin}/token"
+        self.origin = f"http://127.0.0.1:{self._server.server_address[1]}"
+        self.jwks_uri = f"{self.origin}/jwks"
+        self.token_url = f"{self.origin}/token"
+        #: What its tokens name.
+        self.name = ISSUER
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
 
@@ -493,7 +497,7 @@ class _Issuer:
         return jwt.encode(
             {"alg": "RS256", "typ": "at+jwt", "kid": "boot-test"},
             {
-                "iss": ISSUER,
+                "iss": self.name,
                 "aud": AUDIENCE,
                 "sub": subject,
                 "azp": client,
@@ -522,6 +526,14 @@ class _Issuer:
                 }
                 return 200, json.dumps(answer).encode()
         return 401, b'{"error": "invalid_client"}'
+
+    def page(self, _path: str) -> tuple[int, bytes]:
+        """The answer to a read: its public keys, at every address."""
+        return 200, self._jwks
+
+    def exchange(self, _form: bytes, proof: str) -> tuple[int, bytes]:
+        """The answer to a request for a token; only services sign in here."""
+        return self.grant(proof)
 
     def fresh_tokens(self, stack: dict[str, Any]) -> None:
         """Replace the stack's served tokens with freshly minted ones (the
@@ -837,6 +849,7 @@ def _booted_stack(
     boot_stage: Any = None,
     claim_tenant: bool = True,
     signer_grants: tuple[str, ...] = (),
+    issuer_type: type[_Issuer] = _Issuer,
 ) -> Iterator[dict[str, Any]]:
     """Boot a native stack while holding the single heavy-engine slot.
 
@@ -855,6 +868,7 @@ def _booted_stack(
             boot_stage=boot_stage,
             claim_tenant=claim_tenant,
             signer_grants=signer_grants,
+            issuer_type=issuer_type,
         )
 
 
@@ -869,9 +883,10 @@ def _do_booted_stack(
     boot_stage: Any = None,
     claim_tenant: bool = True,
     signer_grants: tuple[str, ...] = (),
+    issuer_type: type[_Issuer] = _Issuer,
 ) -> Iterator[dict[str, Any]]:
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
-    issuer = _Issuer()
+    issuer = issuer_type()
     processes: list[subprocess.Popen[Any]] = []
     diagnostics = BootDiagnostics(root, processes)
     secret = uuid.uuid4().hex
@@ -982,7 +997,7 @@ def _do_booted_stack(
                     "DEPLOYMENT_PROFILE": "single-node-prod",
                     "KG_AUTH_TOKEN_REF": "env://ARBORA_BOOT_PROCESS_TOKEN",
                     "AUTH_JWT_JWKS_URI": issuer.jwks_uri,
-                    "AUTH_JWT_ISSUER": ISSUER,
+                    "AUTH_JWT_ISSUER": issuer.name,
                     "AUTH_JWT_AUDIENCE": AUDIENCE,
                     "KG_POLICY_VERSION": POLICY_VERSION,
                     "ENABLE_WEB_UI": "false",
@@ -1215,7 +1230,7 @@ def _do_booted_stack(
             "--token-jwks-uri",
             issuer.jwks_uri,
             "--token-issuer",
-            ISSUER,
+            issuer.name,
             "--token-audience",
             AUDIENCE,
         ]
