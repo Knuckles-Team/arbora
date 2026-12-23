@@ -111,6 +111,7 @@
 - Sign-in with an OIDC provider starts again. Arbora sent the engine a login state that it refuses and expected another reply kind, so every start ended with 503.
 - A sign-in through a provider ends only in the browser that started it. Before, the answer of a sign-in opened a session in any browser that brought it.
 - Arbora starts while the identity provider does not answer. The readiness reports the sign-in as unavailable until the provider is back.
+- The chart with a separate engine (`topology: out-of-process-shared`) starts. It gives arbora a `tls://` address, which arbora refused as malformed. Arbora trusts the certificate authority under `ca.crt` in the secret `engine.tls.secretName`; `engine.tls.authorityKey` names another key, and an empty value uses the public authorities.
 
 ### Security
 

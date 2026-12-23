@@ -690,6 +690,9 @@
           "properties": {
             "secretName": {
               "type": "string"
+            },
+            "authorityKey": {
+              "type": "string"
             }
           },
           "additionalProperties": false
