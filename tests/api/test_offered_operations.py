@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,8 +15,18 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke import pipeline
 from arbora.api.invoke.pipeline import OperationRefused, OpError
 from arbora.api.invoke.pipeline_authority import _effect_authority_valid
-from arbora.api.ops import access_service, engine_calls, nested_invoke
+from arbora.api.ops import (
+    access_service,
+    browser,
+    bus,
+    engine_calls,
+    ingest,
+    market_detail,
+    nested_invoke,
+)
 from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import Composite
+from arbora.api.registry.offer import not_offered_row
 from arbora.core.fleet_errors import ToolNotCallable
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R931")
@@ -37,6 +48,26 @@ def test_the_first_try_tasks_name_offered_operations_only() -> None:
     tasks = [task for file in TASKS.glob("*.yaml") for task in _tasks(file)]
     named = {task["expect"].get("op") for task in tasks} - {None}
     assert len(named) > 100 and named <= offered
+
+
+@pytest.mark.parametrize(
+    ("op_id", "row"),
+    [
+        ("browser.desktop_action", "ARBORA-HOST-R029"),
+        ("bus.dispatch", "ARBORA-OPS-R882"),
+        ("ingest.repositories.index", "ARBORA-OPS-R020.2"),
+        ("ingest.submissions.create", "ARBORA-OPS-R020.6.13"),
+        ("market.forecast.sample", "ARBORA-DATA-MARKET-R008"),
+    ],
+)
+def test_an_operation_that_lacks_a_part_is_not_offered(op_id: str, row: str) -> None:
+    """The handler names the row that will bring the part."""
+    assert op_id not in {op.id for op in get_registry()}
+    declared = (browser, bus, ingest, market_detail)
+    op = next(o for module in declared for o in module.operations() if o.id == op_id)
+    assert isinstance(op.binding, Composite)
+    module, _, name = op.binding.handler.rpartition(".")
+    assert not_offered_row(getattr(import_module(module), name)) == row
 
 
 def _tasks(file: Path) -> list[dict[str, Any]]:

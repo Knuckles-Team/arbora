@@ -12,6 +12,12 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
+from arbora.api.error_texts import (
+    CODE_MESSAGES,
+    EFFECT_APPLIED_MESSAGE,
+    INDETERMINATE_MESSAGE,
+    REPLY_NOT_STORED_MESSAGE,
+)
 from arbora.api.sandbox_details import sandbox_details
 
 _logger = logging.getLogger(__name__)
@@ -232,6 +238,12 @@ class ArboraErrorCode(StrEnum):
     AGENT_NOT_FOUND = "AGENT_NOT_FOUND"
     PEER_CREDENTIAL_VALUE = "PEER_CREDENTIAL_VALUE"
     PEER_UNREACHABLE = "PEER_UNREACHABLE"
+    PEER_UNKNOWN = "PEER_UNKNOWN"
+    PEER_CREDENTIAL_UNAVAILABLE = "PEER_CREDENTIAL_UNAVAILABLE"
+    FEDERATION_SCOPE_WIDER = "FEDERATION_SCOPE_WIDER"
+    TOPIC_NOT_IN_SCOPE = "TOPIC_NOT_IN_SCOPE"
+    TRANSPORT_UNAVAILABLE = "TRANSPORT_UNAVAILABLE"
+    MESSAGE_NOT_TEXT = "MESSAGE_NOT_TEXT"
     PEER_ENDPOINT_INSECURE = "PEER_ENDPOINT_INSECURE"
     UPSTREAM_FAILED = "UPSTREAM_FAILED"
     SESSION_NOT_OWNED = "SESSION_NOT_OWNED"
@@ -465,6 +477,12 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.AGENT_NOT_FOUND: 404,
         ArboraErrorCode.PEER_CREDENTIAL_VALUE: 422,
         ArboraErrorCode.PEER_UNREACHABLE: 502,
+        ArboraErrorCode.PEER_UNKNOWN: 404,
+        ArboraErrorCode.PEER_CREDENTIAL_UNAVAILABLE: 503,
+        ArboraErrorCode.FEDERATION_SCOPE_WIDER: 403,
+        ArboraErrorCode.TOPIC_NOT_IN_SCOPE: 403,
+        ArboraErrorCode.TRANSPORT_UNAVAILABLE: 503,
+        ArboraErrorCode.MESSAGE_NOT_TEXT: 400,
         ArboraErrorCode.PEER_ENDPOINT_INSECURE: 400,
         ArboraErrorCode.UPSTREAM_FAILED: 502,
         ArboraErrorCode.SESSION_NOT_OWNED: 404,
@@ -562,37 +580,6 @@ class OpErrorLike(Protocol):
 
     @property
     def details(self) -> Mapping[str, Any]: ...
-
-
-_INDETERMINATE_MESSAGE = (
-    "Outcome unknown: the request may or may not have taken effect; "
-    "verify the target before retrying, using the audit reference"
-)
-_EFFECT_APPLIED_MESSAGE = (
-    "The request took effect, but its outcome could not be recorded: do not repeat it; "
-    "verify the target, using the audit reference"
-)
-
-
-_CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
-    {
-        "PEER_UNREACHABLE": (
-            "The peer received nothing: it is safe to send the request again, with a "
-            "new idempotency key"
-        ),
-        "UNKNOWN_TOOL": "No connected server offers this tool to you",
-        # The engine's own two answers about a graph (ARBORA-OPS-R009.13).
-        "PARTIAL_MATERIALIZATION": "The graph is still opening, try again",
-        "GRAPH_UNREADABLE": (
-            "The stored data of this graph can not be read: trying again does not help; "
-            "tell the operator, the engine's log names the graph"
-        ),
-    }
-)
-_REPLY_NOT_STORED_MESSAGE = (
-    "The peer answered, but its reply could not be written to the topic: do not forward "
-    "the message again; ask the peer for the reply, using the message id"
-)
 
 
 def _public_message(default: str) -> str:
@@ -1002,10 +989,10 @@ def _applied_marker(details: Mapping[str, Any]) -> dict[str, bool]:
 def _indeterminate_message(details: Mapping[str, Any]) -> str:
     """What the caller may do after an outcome that arbora does not know."""
     if not _applied_marker(details):
-        return _INDETERMINATE_MESSAGE
+        return INDETERMINATE_MESSAGE
     if _forwarded_message(details):
-        return _REPLY_NOT_STORED_MESSAGE
-    return _EFFECT_APPLIED_MESSAGE
+        return REPLY_NOT_STORED_MESSAGE
+    return EFFECT_APPLIED_MESSAGE
 
 
 def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
@@ -1013,7 +1000,7 @@ def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
     if code == "INDETERMINATE":
         return _indeterminate_message(details)
     return (
-        _CODE_MESSAGES.get(code)
+        CODE_MESSAGES.get(code)
         or {
             "arbora": "Request refused",
             "fleet": "Fleet call refused",
@@ -1032,6 +1019,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
+        ArboraErrorCode.PLAN_MISMATCH: _typed_reason,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
         ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,
         ArboraErrorCode.SELF_APPROVAL: _approval_details,
@@ -1377,6 +1365,12 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.AGENT_NOT_FOUND: -32002,
         ArboraErrorCode.PEER_CREDENTIAL_VALUE: -32602,
         ArboraErrorCode.PEER_UNREACHABLE: -32050,
+        ArboraErrorCode.PEER_UNKNOWN: -32002,
+        ArboraErrorCode.PEER_CREDENTIAL_UNAVAILABLE: -32050,
+        ArboraErrorCode.FEDERATION_SCOPE_WIDER: -32003,
+        ArboraErrorCode.TOPIC_NOT_IN_SCOPE: -32003,
+        ArboraErrorCode.TRANSPORT_UNAVAILABLE: -32050,
+        ArboraErrorCode.MESSAGE_NOT_TEXT: -32602,
         ArboraErrorCode.PEER_ENDPOINT_INSECURE: -32602,
         ArboraErrorCode.UPSTREAM_FAILED: -32603,
         ArboraErrorCode.SESSION_NOT_OWNED: -32002,

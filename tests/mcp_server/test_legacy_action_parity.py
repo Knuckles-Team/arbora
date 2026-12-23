@@ -106,10 +106,10 @@ def test_corpus_mapped() -> None:
 
 @pytest.mark.spec("ARBORA-HOST-R005.2.3.5")
 def test_rebuild_and_observe_mapped() -> None:
-    assert _operation("rebuild_indexes") == "ingest.repositories.index"
     registry = get_registry()
-    assert registry.get("ingest.repositories.index") is not None
-    # Not offered, because no part of arbora fills its reader yet: the row says so.
+    # Neither is offered, because arbora lacks a part of each: the row says which.
+    assert resolve_legacy_action("rebuild_indexes").retired_by == "ARBORA-OPS-R020.2"
+    assert registry.get("ingest.repositories.index") is None
     assert resolve_legacy_action("observe").retired_by == "ARBORA-OPS-R024.1"
     assert registry.get("telemetry.read") is None
 

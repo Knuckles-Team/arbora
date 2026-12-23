@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+from arbora.api.error_texts import CODE_MESSAGES
 from arbora.api.errors import to_envelope
 from arbora.api.invoke.autonomy import (
     CAUSE_UNCALIBRATED,
@@ -167,3 +168,30 @@ def test_a_reason_that_arbora_writes_itself_reaches_the_caller(
         refusal, op="agents.library.get", request_id="r1", registry_digest="d1"
     )
     assert envelope["error"]["details"].get("reason") == shown
+
+
+@pytest.mark.spec("ARBORA-A2A-R024")
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        ("PEER_UNKNOWN", 404),
+        ("PEER_CREDENTIAL_UNAVAILABLE", 503),
+        ("FEDERATION_SCOPE_WIDER", 403),
+        ("TOPIC_NOT_IN_SCOPE", 403),
+        ("TRANSPORT_UNAVAILABLE", 503),
+        ("MESSAGE_NOT_TEXT", 400),
+    ],
+)
+def test_a_federation_refusal_keeps_its_own_code(code: str, status: int) -> None:
+    answered, body = to_envelope(
+        OpError(code), op="a2a.federation.forward", request_id="r", registry_digest="d"
+    )
+    assert (answered, body["error"]["code"]) == (status, code)
+    assert body["error"]["message"] == CODE_MESSAGES[code]
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.1")
+def test_a_plan_mismatch_says_what_changed() -> None:
+    refusal = OpError("PLAN_MISMATCH", {"reason": "the record changed"})
+    _, body = to_envelope(refusal, op="x", request_id="r", registry_digest="d")
+    assert body["error"]["details"] == {"reason": "the_record_changed"}

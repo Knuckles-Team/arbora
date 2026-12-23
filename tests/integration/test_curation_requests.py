@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -10,10 +11,14 @@ import pytest
 
 from arbora.knowledge.curator_scheduler import CURATION_LOOP_ID
 from tests.test_real_boot import (
+    AUDIENCE,
+    POLICY_VERSION,
+    PROCESS_SUBJECT,
     ROLES,
+    TENANT,
+    TENANT_GRAPH,
     _a2a,
     _booted_stack,
-    _post_op,
     pytestmark,  # noqa: F401 -- the module's heavy-boot marks
 )
 
@@ -31,10 +36,43 @@ def stack() -> Iterator[dict[str, Any]]:
     """
     with _booted_stack(
         extra_env={"ARBORA_CURATOR_TICK_S": "2"},
-        extra_token_roles=("loops:read", "agent:loop-read"),
         process_token_roles=(*ROLES, *TICK_ROLES),
     ) as booted:
         yield booted
+
+
+async def _loop_state(stack: dict[str, Any], loop_id: str) -> str:
+    """The state of a loop as the engine itself holds it."""
+    from medulla import MedullaClient
+    from medulla.generated import send_by_id
+
+    from arbora.api.ops.engine_calls import decode
+
+    scopes = ["agent:loop-read"]
+    client = await MedullaClient.connect(
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
+        graph_name=TENANT_GRAPH,
+        verified_context={
+            "principal": PROCESS_SUBJECT,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "agent_id": PROCESS_SUBJECT,
+            "roles": scopes,
+            "scopes": scopes,
+            "policy_version": POLICY_VERSION,
+            "delegation": [],
+        },
+    )
+    try:
+        op = {"op": {"op": "get", "loop_id": loop_id}}
+        return str(
+            decode(await send_by_id(client, "Loops", op, TENANT_GRAPH))["instance"][
+                "state"
+            ]
+        )
+    finally:
+        await client.close()
 
 
 @pytest.mark.spec("ARBORA-OPS-R958.1")
@@ -56,10 +94,8 @@ def test_the_engine_accepts_each_request_of_a_tick(stack: dict[str, Any]) -> Non
     # A held lease reads "running" and lasts a minute; a released one reads "orphaned".
     free = time.monotonic() + RELEASE_DEADLINE_S
     while True:
-        answer = _post_op(
-            stack, "evolution.loops.status", {"loop_id": CURATION_LOOP_ID}
-        )
-        if answer["result"]["value"]["state"] == "orphaned":
+        state = asyncio.run(_loop_state(stack, CURATION_LOOP_ID))
+        if state == "orphaned":
             break
-        assert time.monotonic() < free, answer
+        assert time.monotonic() < free, state
         time.sleep(0.2)

@@ -31,7 +31,7 @@ def _with_loop_worker(
 ) -> tuple[Mapping[str, Any], Callable[[], Coroutine[Any, Any, Any]] | None]:
     """Start the loop run worker when a ``loop_body`` is bound (ARBORA-OPS-R022.2.13).
 
-    The worker claims the ``loop_run`` task that ``evolution.loops.run`` enqueued
+    The worker claims the ``loop_run`` task that the loop run handler enqueued
     and runs the body through the bound port. With no body bound nothing is
     claimed and the queued run stays in the engine: the capability fails closed.
     """

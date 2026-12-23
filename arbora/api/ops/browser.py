@@ -89,6 +89,7 @@ async def _admit_desktop_grant(context: Any, grant_id: str, target: str) -> Any:
     return grant
 
 
+@not_offered("ARBORA-HOST-R029")
 async def handle_desktop_action(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

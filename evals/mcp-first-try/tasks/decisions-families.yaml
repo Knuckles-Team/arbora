@@ -102,15 +102,6 @@ tasks:
     op: decision.why_not
     params_match: {}
   budget: 3
-- id: evolution-loops
-  area: decisions
-  family: evolution.loops
-  prompt: 'Show one evolution loop''s state and run times. For example: what is this loop doing.'
-  expect:
-    kind: op_call
-    op: evolution.loops.status
-    params_match: {}
-  budget: 3
 - id: evolution-proposals
   area: decisions
   family: evolution.proposals

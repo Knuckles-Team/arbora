@@ -527,16 +527,9 @@ class Alias:
     arguments: Callable[[Mapping[str, Any]], dict[str, Any]]
 
 
-def _submit(params: Mapping[str, Any]) -> dict[str, Any]:
-    if not params.get("source"):
-        raise OperationRefused("INVALID_ARGUMENT", {"field": "source"})
-    return {"kind": "ingest_url", "target": params["source"], "options": {}}
-
-
 _ALIAS: Mapping[str, Alias] = MappingProxyType(
     {
         "ingest.pipeline.status": Alias(lambda p: "ingest.jobs.list", lambda p: {}),
-        "ingest.pipeline.run": Alias(lambda p: "ingest.submissions.create", _submit),
         "roles.instances.retire": Alias(
             lambda p: "agents.library.delete", lambda p: {"id": p["instance_id"]}
         ),
@@ -781,14 +774,6 @@ _TABLE: Mapping[str, tuple[str, Verb, Effect, str, dict[str, Any], str]] = (
                 Effect.READ,
                 "ingest:read",
                 {},
-                "handle_alias",
-            ),
-            "ingest.pipeline.run": (
-                "Run the ingest pipeline",
-                Verb.WRITE,
-                Effect.WRITE,
-                "ingest:write",
-                {"source": _OptName},
                 "handle_alias",
             ),
             "workflows.list": (

@@ -627,7 +627,7 @@
       "agent_id": "code-cartographer",
       "tier": 2,
       "role": "Code Cartographer",
-      "mission": "Index repositories into the code graph and answer where things are, what depends on them and who last touched them, with file and line evidence; read-only on code.",
+      "mission": "Answer where things are, what depends on them and who last touched them, with file and line evidence; read-only on code.",
       "prompt": "builtin-code-cartographer",
       "tools": [
         "find",
@@ -646,7 +646,7 @@
       "guardrails": [
         "read-only on code: this agent never writes, commits or pushes",
         "every answer cites a path, revision and line or a stored explanation",
-        "indexing is requested with a preview and the status is reported as returned",
+        "an old index is named as old, with its time",
         "an unindexed repository is said to be unindexed, not guessed"
       ],
       "evidence": [

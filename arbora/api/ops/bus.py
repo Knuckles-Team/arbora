@@ -26,6 +26,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 READ_SCOPE = "bus:read"
 WRITE_SCOPE = "bus:write"
@@ -174,6 +175,7 @@ async def handle_bus_receive(
     return {"value": {"messages": list(answer) if isinstance(answer, list) else []}}
 
 
+@not_offered("ARBORA-OPS-R882")
 async def handle_bus_dispatch(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

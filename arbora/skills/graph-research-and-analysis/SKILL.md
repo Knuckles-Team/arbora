@@ -35,7 +35,7 @@ exist: search with `find(intent="...")`.
 | Market studies | `market.backtest_run`, `market.distribution_shift`, `market.performance` |
 | Give feedback on a retrieved document | `retrieval.feedback` |
 | Report a wrong or missing fact | `knowledge.flag.raise` |
-| Improve the platform from findings | `evolution.proposals.list`, `evolution.proposals.decide`, `evolution.loops.run` |
+| Improve the platform from findings | `evolution.proposals.list`, `evolution.proposals.decide` |
 
 ## Workflow
 

@@ -27,6 +27,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Confirm, OpSpec
+from arbora.api.registry.offer import not_offered
 
 __all__ = [
     "handle_loops_pause",
@@ -69,6 +70,7 @@ class EvolutionResult(Params):
     value: dict[str, Any]
 
 
+@not_offered("ARBORA-OPS-R022.2.1")
 async def handle_loops_status(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -98,6 +100,7 @@ async def handle_loops_status(
 LOOP_RUN_QUEUE = "loop_run"
 
 
+@not_offered("ARBORA-OPS-R022.2.4")
 async def handle_loops_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -132,6 +135,7 @@ async def handle_loops_run(
     return {"value": {"task_id": task_id}}
 
 
+@not_offered("ARBORA-OPS-R022.2.5")
 async def handle_loops_pause(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

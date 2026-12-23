@@ -27,12 +27,13 @@ from tests.test_real_boot import _booted_stack
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.timeout(2400)]
 
-#: Answers that say nobody serves the operation, or that it did not take its own plan.
-_UNKNOWN = frozenset(
-    {"UNKNOWN_OP", "UNKNOWN_METHOD", "METHOD_NOT_YET_SERVED", "PLAN_MISMATCH"}
+#: Answers that say nobody serves the operation.
+_UNKNOWN = frozenset({"UNKNOWN_OP", "UNKNOWN_METHOD", "METHOD_NOT_YET_SERVED"})
+#: Answers that must say which part is missing or why. A mismatch without a reason means
+#: that the operation did not take its own plan.
+_MUST_EXPLAIN = frozenset(
+    {"UNAVAILABLE", "ENGINE_UNAVAILABLE", "INTERNAL", "PLAN_MISMATCH"}
 )
-#: Answers that must say which part is missing or why.
-_MUST_EXPLAIN = frozenset({"UNAVAILABLE", "ENGINE_UNAVAILABLE", "INTERNAL"})
 #: Words of a part that the start of arbora itself should have built.
 _NOT_BUILT = (
     "not composed",
@@ -133,7 +134,11 @@ class _Caller:
 async def _ask_all(stack: dict[str, Any], ops: list[Any]) -> dict[str, dict[str, Any]]:
     headers = {"Authorization": f"Bearer {stack['token']}"}
     async with httpx.AsyncClient(
-        base_url=stack["base_url"], headers=headers, timeout=60
+        base_url=stack["base_url"],
+        headers=headers,
+        timeout=60,
+        # A connection that lay idle may close under the next call, before it is read.
+        limits=httpx.Limits(max_keepalive_connections=0),
     ) as client:
         caller = _Caller(client)
         for effects in (

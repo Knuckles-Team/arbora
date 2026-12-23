@@ -1,4 +1,4 @@
-"""A person sees, starts, pauses and stops a loop and a schedule on a real engine."""
+"""A person creates, sees, pauses, resumes and deletes a schedule on a real engine."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from tests.test_real_boot import _booted_stack
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.timeout(900)]
 
+#: The engine looks at its schedules every few seconds.
+FIRES_WITHIN_S = 120.0
 ROLES = ("loops:read", "loops:control", "ops:read")
 
 
@@ -44,6 +46,16 @@ class _Person:
         assert reply.status_code == httpx.codes.OK, (op_id, reply.text)
         return reply.json()["result"]["value"]
 
+    async def fired(self, name: str) -> list[dict[str, Any]]:
+        """The windows that ran, once the engine has looked at its schedules."""
+        until = time.monotonic() + FIRES_WITHIN_S
+        while time.monotonic() < until:
+            ticks = (await self.read("schedules.runs", name=name))["ticks"]
+            if ran := [tick for tick in ticks if tick["outcome"] != "skipped"]:
+                return ran
+            await asyncio.sleep(2)
+        return []
+
     async def schedule(self, name: str) -> dict[str, Any]:
         listed = await self.read("evolution.schedules.list")
         return next(row for row in listed["items"] if name in row.values())
@@ -66,26 +78,11 @@ async def _a_schedule(person: _Person) -> None:
     created = await person.schedule(name)
     assert '"every_ms":1000' in created["expression"]
     assert created["state"] == "active"
-    print("runs", await person.read("schedules.runs", name=name))
+    assert await person.fired(name)
     await person.write("schedules.pause", name=name)
     assert (await person.schedule(name))["state"] == "paused"
     await person.write("schedules.resume", name=name)
     assert (await person.schedule(name))["state"] == "active"
-
-
-async def _a_loop(person: _Person) -> None:
-    """A loop's schedule carries the loop's id; pausing the loop pauses that schedule."""
-    loop = f"loop-{uuid.uuid4().hex[:8]}"
-    every = {"interval": {"every_ms": 60_000, "start_ms": 0}}
-    await person.write(
-        "schedules.create", name=loop, task_kind="association.refresh", spec=every
-    )
-    print("started", await person.write("evolution.loops.run", loop_id=loop))
-    print("status", await person.read("evolution.loops.status", loop_id=loop))
-    paused = await person.write("evolution.loops.pause", loop_id=loop)
-    assert paused == {"state": "paused"}
-    assert (await person.schedule(loop))["state"] == "paused"
-    print("status after", await person.read("evolution.loops.status", loop_id=loop))
 
 
 async def _an_end(person: _Person) -> None:
@@ -106,6 +103,6 @@ def stack() -> Any:
         yield booted
 
 
-@pytest.mark.parametrize("steps", [_a_schedule, _a_loop, _an_end])
+@pytest.mark.parametrize("steps", [_a_schedule, _an_end])
 def test_a_person_controls_it(stack: dict[str, Any], steps: Any) -> None:
     asyncio.run(_with_person(stack, steps))

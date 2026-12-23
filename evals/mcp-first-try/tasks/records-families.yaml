@@ -354,16 +354,6 @@ tasks:
     op: market.flip_confidence
     params_match: {}
   budget: 3
-- id: market-forecast
-  area: records
-  family: market.forecast
-  prompt: 'Sample a forecast and store it as a probabilistic record. For example: sample a forecast for
-    these series.'
-  expect:
-    kind: op_call
-    op: market.forecast.sample
-    params_match: {}
-  budget: 4
 - id: market-instrument
   area: records
   family: market.instrument

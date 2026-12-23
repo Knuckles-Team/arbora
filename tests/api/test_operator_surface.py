@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import operator_surface as surface
 from tests.api._engine_double import context
 
@@ -16,7 +15,7 @@ _OPS = {op.id: op for op in surface.operations()}
 
 
 def test_every_named_operation_is_registered_once() -> None:
-    assert len(_OPS) == len(surface.table_ids()) == 24
+    assert len(_OPS) == len(surface.table_ids()) == 23
     for expected in (
         "fleet.servers.register",
         "schedule.tasks.read",
@@ -65,12 +64,6 @@ class Pipeline:
     ("op_id", "params", "target", "arguments"),
     [
         ("ingest.pipeline.status", {}, "ingest.jobs.list", {}),
-        (
-            "ingest.pipeline.run",
-            {"source": "https://example.test/a"},
-            "ingest.submissions.create",
-            {"kind": "ingest_url", "target": "https://example.test/a", "options": {}},
-        ),
         ("resources.list", {}, "capacity.throttle.status", {}),
         (
             "resources.spawn",
@@ -98,14 +91,6 @@ async def test_a_name_runs_its_target_through_the_invoke_pipeline(
     reply = await surface.handle_alias(context(), params, _OPS[op_id])
     assert pipeline.calls == [(target, arguments)]
     assert reply == {"value": {"ok": target}}
-
-
-async def test_an_ingest_run_with_no_source_is_refused() -> None:
-    with pytest.raises(OperationRefused) as refused:
-        await surface.handle_alias(
-            context(), {"source": None}, _OPS["ingest.pipeline.run"]
-        )
-    assert refused.value.code == "INVALID_ARGUMENT"
 
 
 @pytest.mark.spec("ARBORA-OPS-R913")

@@ -95,7 +95,7 @@ async def handle_recommendation_approve(
         raise OperationRefused("SCOPE_REQUIRED", {"missing_scopes": [APPROVE_SCOPE]})
     record = await committed_record(context, params["record_id"])
     if record_digest(record) != params["record_digest"]:
-        raise OperationRefused("PLAN_MISMATCH")
+        raise OperationRefused("PLAN_MISMATCH", {"reason": "the record changed"})
     clock = context.services.get("now_ms")
     approval = {
         "record_id": params["record_id"],

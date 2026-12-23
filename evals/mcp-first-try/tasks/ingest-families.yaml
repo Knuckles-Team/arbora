@@ -65,6 +65,15 @@ tasks:
     op: ingest.packs.list
     params_match: {}
   budget: 3
+- id: ingest-pipeline
+  area: ingest
+  family: ingest.pipeline
+  prompt: 'Show how the ingest pipeline is doing. For example: is any ingest running.'
+  expect:
+    kind: op_call
+    op: ingest.pipeline.status
+    params_match: {}
+  budget: 3
 - id: ingest-quarantine
   area: ingest
   family: ingest.quarantine
@@ -75,15 +84,6 @@ tasks:
     op: ingest.quarantine.list
     params_match: {}
   budget: 3
-- id: ingest-repositories
-  area: ingest
-  family: ingest.repositories
-  prompt: 'Request a durable index of one repository. For example: index this repository now.'
-  expect:
-    kind: op_call
-    op: ingest.repositories.index
-    params_match: {}
-  budget: 4
 - id: ingest-sources
   area: ingest
   family: ingest.sources
@@ -93,12 +93,3 @@ tasks:
     op: ingest.sources.connections.list
     params_match: {}
   budget: 3
-- id: ingest-submissions
-  area: ingest
-  family: ingest.submissions
-  prompt: 'Queue a durable ingest, URL, pack, fact-extract or distill job. For example: ingest this url.'
-  expect:
-    kind: op_call
-    op: ingest.submissions.create
-    params_match: {}
-  budget: 4

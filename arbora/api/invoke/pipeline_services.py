@@ -170,7 +170,6 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "commands.execute",
     "fleet.skills.toggle",
     "fleet.tools.toggle",
-    "ingest.pipeline.run",
     "ingest.sources.connections.create",
     "ingest.sources.discover",
     "ingest.sources.mapping.propose",

@@ -335,6 +335,7 @@ async def resource_grant_bytes(context: Any) -> int:
     return min(host, int(knob)) if knob else host
 
 
+@not_offered("ARBORA-OPS-R020.2")
 async def index_repository(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Request a durable repository index through the composed ingestion runner."""
     if not context.idempotency_key:
@@ -429,6 +430,7 @@ async def get_job_status(context: Any, params: Mapping[str, Any], op: Any) -> An
     return {"value": job_value(record)}
 
 
+@not_offered("ARBORA-OPS-R020.6.13")
 async def submit_ingest(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Submit one ingest, URL, pack, fact-extract or distill job (ARBORA-HOST-R005.2.3.2)."""
     if not context.idempotency_key:

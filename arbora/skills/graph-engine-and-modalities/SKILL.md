@@ -34,7 +34,6 @@ engine's own scopes, so a caller sees only what the engine allows.
 | Finance kernels | `market.evaluate`, `eg.finance.*`, `eg.compute.FinanceMarkovTransitionMatrix` |
 | Channels between participants | `eg.messaging.*`, for example `eg.messaging.ListChannels` |
 | Backup, confirmed by a person | `ops.backup`, `ops.restore` |
-| Sampled forecasts | `market.forecast.sample` |
 
 `find(intent="...")` with the method or the task in words returns the exact id,
 its scopes and its parameters.

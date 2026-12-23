@@ -39,11 +39,6 @@ def test_every_analyze_action_resolves_in_the_registry() -> None:
     _resolves(CODE_GRAPH_QUERY_ACTIONS + ("explain", "process_writeback"))
 
 
-@pytest.mark.spec("ARBORA-HOST-R005.2.3.2")
-def test_ingest_submission_actions_resolve_in_the_registry() -> None:
-    _resolves(INGEST_SUBMISSION_ACTIONS)
-
-
 @pytest.mark.spec("ARBORA-HOST-R005.2.3.4")
 def test_job_actions_resolve_in_the_registry() -> None:
     _resolves(("jobs", "job_status", "cancel", "prioritize"))
@@ -138,11 +133,8 @@ async def test_submit_list_prioritize_cancel_round_trip(lifecycle: Any) -> None:
 def test_submission_actions_resolve() -> None:
     from arbora.mcp_server.legacy_action_mapping import resolve_legacy_action
 
-    _resolves(INGEST_SUBMISSION_ACTIONS)
-    for action in INGEST_SUBMISSION_ACTIONS:
-        resolved = resolve_legacy_action(action)
-        assert resolved.operation == "ingest.submissions.create"
-        assert dict(resolved.params) == {"kind": action}
+    for action in (*INGEST_SUBMISSION_ACTIONS, "import_pack"):
+        assert resolve_legacy_action(action).retired_by == "ARBORA-OPS-R020.6.13"
 
 
 @pytest.mark.spec("ARBORA-HOST-R005.2.3.4")

@@ -23,8 +23,6 @@ exist: search with `find(intent="...")`.
 
 | Need | Operation |
 |---|---|
-| Ingest one document, URL or pack, or extract facts | `ingest.submissions.create` |
-| Index one repository | `ingest.repositories.index` |
 | Research the web and keep the pages | `research.web` |
 | See the sources and their state | `ingest.sources.list`, `ingest.sources.status`, `retrieval.freshness` |
 | Connect a new source | `ingest.sources.providers.list`, `ingest.sources.connections.create`, `ingest.sources.discover` |

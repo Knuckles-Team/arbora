@@ -81,7 +81,7 @@ flowchart TD
     F --> D
     E -->|Yes| D
     D --> G[research-scanner: find papers]
-    G --> H[ingest.submissions.create: ingest papers]
+    G --> H[research.web: read and keep the papers]
     H --> I[comparative-analysis: analyze vs target codebase]
     I --> J[Generate SDD plan items]
     J --> K[Mark topics in KG with SDD plan id]
@@ -109,13 +109,11 @@ and use the tool its `verb` names.
 
 | Need | Operation |
 |---|---|
-| State of the evolution loop, its backlog and stage | `evolution.loops.status` |
-| Start or pause a pass | `evolution.loops.run`, `evolution.loops.pause` |
 | Planned passes | `evolution.schedules.list` |
 | Proposals: read, decide, measure | `evolution.proposals.list`, `evolution.proposals.decide`, `evolution.proposals.metrics` |
 | File a gap or a defect | `defect.file`, `defect.transition` |
 | Search topics, papers and code | `retrieval.search`, `query.uql`, `code.context.read` |
-| Ingest a paper or a repository | `ingest.submissions.create`, `ingest.repositories.index`, `ingest.jobs.status` |
+| Read a paper from the web and keep it | `research.web` |
 | Read requirements and plans | `spec.query`, `sdd.documents.read` |
 | Mine rules and anomalies | `eg.compute.MineAssociate`, `eg.compute.MineAnomaly` |
 | Optimize a prompt, a tool description or a skill | `program.optimize` |
@@ -128,7 +126,7 @@ an approved run decides with `evolution.proposals.decide`.
 
 ### Step 1 — Topic detection (graph first)
 
-Read the open backlog with `evolution.loops.status` and `evolution.proposals.list`.
+Read the open backlog with `evolution.proposals.list`.
 Then list the concepts with `query.uql` and take away those that already have an
 `ADDRESSED_BY` relation. Ask two questions and subtract; one query with a negation
 is not supported.
@@ -164,8 +162,8 @@ Delegate to the `research-scanner` skill:
 
 1. Download the best papers with the `scholarx` connector's download tool
    (`fleet.call`).
-2. Ingest them with `ingest.submissions.create`.
-3. Follow the ingestion with `ingest.jobs.status`.
+2. Arbora can not ingest a file on request in this version. Keep the page of a paper
+   with `research.web`, and store what you read in it with `memory.write`.
 
 ### Step 4 — Comparative analysis
 
@@ -200,7 +198,7 @@ and must be revised.
 
 File each gap once with `defect.file`, with the evidence and the source. A plan that
 belongs to a repository goes into that repository's `specs/`, not into the graph.
-`evolution.loops.status` shows afterwards what the pass recorded.
+`evolution.proposals.list` shows afterwards what the pass proposed.
 
 ### Step 7 — Validate the improvement
 

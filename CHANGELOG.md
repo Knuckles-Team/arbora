@@ -83,11 +83,16 @@
 
 ### Removed
 
+- `ingest.submissions.create` and `ingest.pipeline.run`. They stored a job that nothing worked on. Sync a source with `ingest.sources.sync`, or read a page and keep it with `research.web`.
+- `browser.desktop_action`, `bus.dispatch`, `ingest.repositories.index` and `market.forecast.sample`. Each lacks a part that this version does not have, so every call was refused. `bus.send` sends a message to a participant.
+- `evolution.loops.status`, `evolution.loops.run` and `evolution.loops.pause`. Nobody could stop a run that they had started, and nothing in arbora creates a loop that can run. Use a schedule: `schedules.create`, `evolution.schedules.list`, `schedules.pause`, `schedules.resume` and `schedules.delete`.
 - The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 - A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
 
 ### Fixed
 
+- `a2a.federation.forward` names why it refused, for example `PEER_UNKNOWN` or `TOPIC_NOT_IN_SCOPE`. It answered `INTERNAL` before.
+- A `PLAN_MISMATCH` says what changed when the operation knows it, for example `the_record_changed`.
 - `evolution.schedules.list` answers when a schedule exists. Before, the first schedule of a tenant made every call fail. The items are ordered by name, and `next_run_ms` is null.
 - A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
 - arbora ends in order when it is told to stop while it still starts. In a container that signal was lost, and the start went on until the container was killed. An engine that arbora started is stopped too.
@@ -150,6 +155,9 @@
 
 ### Known limits
 
+- Arbora can not ingest a single document or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
+- Arbora can not index a source code repository on request, sample a forecast, or act on a native desktop.
+- There is no loop that a person can start and stop. A schedule repeats work and can be paused and deleted; a job that a schedule has already started runs to its end.
 - A person can not enrol a second factor in arbora in this version. The operations `identity.self.mfa.*` and the routes `/auth/mfa/totp/enroll` and `/auth/mfa/totp/confirm` are not offered. A factor enrolled earlier still works at sign-in and can be removed with `/auth/mfa/totp/disable`. Demand the second factor at your identity provider. Before the upgrade, remove the demand for one from each group of arbora's own accounts: a member without a factor can not sign in and can not enrol.
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.

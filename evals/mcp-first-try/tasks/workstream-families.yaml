@@ -1,14 +1,4 @@
 tasks:
-- id: browser-desktop-action
-  area: workstream
-  family: browser.desktop_action
-  prompt: 'Click, type or verify on a granted native desktop target. For example: click the granted desktop
-    button.'
-  expect:
-    kind: op_call
-    op: browser.desktop_action
-    params_match: {}
-  budget: 4
 - id: browser-discover
   area: workstream
   family: browser.discover
@@ -27,15 +17,6 @@ tasks:
   expect:
     kind: op_call
     op: browser.request_call
-    params_match: {}
-  budget: 4
-- id: bus-dispatch
-  area: workstream
-  family: bus.dispatch
-  prompt: 'Dispatch an objective to an agent as a work item. For example: give that agent this task.'
-  expect:
-    kind: op_call
-    op: bus.dispatch
     params_match: {}
   budget: 4
 - id: bus-heartbeat
