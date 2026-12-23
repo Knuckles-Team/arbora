@@ -161,15 +161,6 @@ class _Changes:
                 )
         return refused
 
-    async def _administers(self, name: str) -> bool:
-        """Whether a role that the person holds themselves administers arbora.
-
-        A right that comes only from a group of the engine does not count, so nobody is
-        taken for the other administrator by mistake.
-        """
-        administering = await self._administering_roles()
-        return not administering.isdisjoint(_roles_of(self.known, name))
-
     async def _administering_roles(self) -> frozenset[str]:
         if self._administering is None:
             rows = await self._send("access", "list_roles", None, "roles")
@@ -178,24 +169,26 @@ class _Changes:
             )
         return self._administering
 
-    async def _keep_an_administrator(self, name: str) -> None:
-        """Refuse when nobody else who can sign in administers arbora."""
-        if not await self._administers(name):
+    async def _keep_an_administrator(self, name: str, take: Collection[str]) -> None:
+        """Refuse to take the right from ``name`` when nobody else administers arbora.
+
+        Somebody else counts with every role they reach now, also with one that the
+        sign-in provider or a group gives.
+        """
+        administering = await self._administering_roles()
+        if administering.isdisjoint(take):
             return
         for other, row in self.known.items():
             person = row.get("kind") == "human" and row.get("status") == "active"
             if other == name or not person or row.get("is_bootstrap"):
                 continue
-            if await self._administers(other):
+            if administering & await self._port.reached(row["principal_id"]):
                 return
         raise IdentityRefused("LAST_ADMIN_PROTECTED")
 
     async def _change(self, name: str, role: str, change: str) -> None:
         request = {"principal_id": self.known[name]["principal_id"], "role_id": role}
         await self._send("access", "change_user_role", {**request, "change": change})
-        # The next question who administers needs the present roles.
-        held = _roles_of(self.known, name)
-        self.known[name]["roles"] = _after(held, role, change)
 
     async def give_and_take(
         self, name: str, give: Collection[str], take: Collection[str]
@@ -203,7 +196,7 @@ class _Changes:
         for role in sorted(give):
             await self._change(name, role, "add")
         if take:
-            await self._keep_an_administrator(name)
+            await self._keep_an_administrator(name, take)
         for role in sorted(take):
             await self._change(name, role, "remove")
 
@@ -216,10 +209,6 @@ class _Changes:
         status = {"principal_id": principal_id, "status": "disabled"}
         await self._send("user", "set_status", status)
         await self._send("session", "revoke_all", {"id": principal_id})
-
-
-def _after(held: set[str], role: str, change: str) -> set[str]:
-    return held | {role} if change == "add" else held - {role}
 
 
 def _roles_of(known: Mapping[str, Any], name: str) -> set[str]:

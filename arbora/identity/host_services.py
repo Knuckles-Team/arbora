@@ -88,6 +88,10 @@ class ServiceIdentityPort:
                 service_client, service_claims, family, op, request, expect=expect
             )
 
+    async def reached(self, principal: str) -> set[str]:
+        """The roles that count for an active person now."""
+        return set(await self._admin.reached(principal))
+
 
 class EngineScimIdentity:
     """The SCIM identity port over the engine ``Identity`` ``user`` family."""
