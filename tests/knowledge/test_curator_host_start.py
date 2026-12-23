@@ -123,13 +123,22 @@ def test_a_host_starts_no_curation_by_default(monkeypatch: pytest.MonkeyPatch) -
     from arbora.knowledge.curator_scheduler import CuratorScheduler
     from arbora.mcp_server.served_background import _background_services
 
+    probes: dict[str, Any] = {}
+
     def started() -> list[bool]:
+        probes.clear()
         services = _background_services(
-            SimpleNamespace(), SimpleNamespace(), "g", lambda: SimpleNamespace(), {}
+            SimpleNamespace(), SimpleNamespace(), "g", lambda: SimpleNamespace(), probes
         )
         return [isinstance(service, CuratorScheduler) for service in services]
 
     monkeypatch.delenv("ARBORA_CURATOR_TICK_S", raising=False)
     assert True not in started()
+    assert probes["knowledge_curator"]() == {
+        "name": "knowledge_curator",
+        "status": "not_configured",
+        "reason": "not available in this version",
+    }
     monkeypatch.setenv("ARBORA_CURATOR_TICK_S", "30")
     assert True in started()
+    assert "knowledge_curator" not in probes

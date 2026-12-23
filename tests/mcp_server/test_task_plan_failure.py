@@ -11,6 +11,7 @@ from meristem.graph import RunPlanFailure, RunRequest, run
 from arbora import agent_runs
 from arbora.api.domain.mcp_server import task_plan_runtime
 from arbora.core.settings import RuntimeConfig
+from tests._checked_agent import checked_agent
 from tests.mcp_server.test_task_plan_runtime import bridge as bridge
 from tests.mcp_server.test_task_plan_runtime import chain as chain
 from tests.mcp_server.test_task_plan_runtime import chain_ports
@@ -30,6 +31,7 @@ def scope(host):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     )
 
 

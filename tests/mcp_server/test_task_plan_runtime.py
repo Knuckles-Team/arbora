@@ -28,6 +28,7 @@ from arbora.api.registry import Effect, Registry
 from arbora.mcp_server import task_plan
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.session import GraphSession
+from tests._checked_agent import checked_agent
 from tests.api.test_invoke_contract import operation
 from tests.mcp_server import test_task_plan as fixtures
 from tests.test_native_run_scope import CLAIM, SESSION
@@ -159,6 +160,7 @@ async def test_registered_provider_executes_only_durable_plan(chain):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     ):
         result = await agent_runs.AgentRunPort(
             origins=RunOriginRegistry(),
@@ -166,7 +168,10 @@ async def test_registered_provider_executes_only_durable_plan(chain):
             config=RuntimeConfig(),
         ).execute_agent(
             AgentExecutionRequest(
-                agent_name="helper", task="actual user question", run_id="run"
+                agent_name="helper",
+                task="actual user question",
+                run_id="run",
+                allowed_tools=(),
             ),
             session=SESSION,
         )
@@ -354,6 +359,7 @@ async def test_exhausted_budget_does_not_call_model(chain):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     ):
         with pytest.raises(Exception, match="BUDGET_EXHAUSTED"):
             await agent_runs.decide_run(
@@ -385,13 +391,14 @@ async def test_failed_publication_starts_no_dependency_task(chain, monkeypatch):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     ):
         with pytest.raises(RuntimeError, match="stale fence"):
             await agent_runs.AgentRunPort(
                 origins=RunOriginRegistry(), ports=chain_slot(), config=RuntimeConfig()
             ).execute_agent(
                 AgentExecutionRequest(
-                    agent_name="helper", task="question", run_id="run"
+                    agent_name="helper", task="question", run_id="run", allowed_tools=()
                 ),
                 session=SESSION,
             )
@@ -422,13 +429,14 @@ async def test_readback_mismatch_starts_no_dependency_task(chain):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     ):
         with pytest.raises(RuntimeError, match="INVALID_TASK_PLAN_RECEIPT"):
             await agent_runs.AgentRunPort(
                 origins=RunOriginRegistry(), ports=chain_slot(), config=RuntimeConfig()
             ).execute_agent(
                 AgentExecutionRequest(
-                    agent_name="helper", task="question", run_id="run"
+                    agent_name="helper", task="question", run_id="run", allowed_tools=()
                 ),
                 session=SESSION,
             )
@@ -458,13 +466,14 @@ async def test_publication_receipt_for_another_run_is_refused(chain):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     ):
         with pytest.raises(RuntimeError, match="INVALID_TASK_PLAN_RECEIPT"):
             await agent_runs.AgentRunPort(
                 origins=RunOriginRegistry(), ports=chain_slot(), config=RuntimeConfig()
             ).execute_agent(
                 AgentExecutionRequest(
-                    agent_name="helper", task="question", run_id="run"
+                    agent_name="helper", task="question", run_id="run", allowed_tools=()
                 ),
                 session=SESSION,
             )
@@ -492,13 +501,14 @@ async def test_publication_receipt_for_another_revision_is_refused(chain):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     ):
         with pytest.raises(RuntimeError, match="INVALID_TASK_PLAN_RECEIPT"):
             await agent_runs.AgentRunPort(
                 origins=RunOriginRegistry(), ports=chain_slot(), config=RuntimeConfig()
             ).execute_agent(
                 AgentExecutionRequest(
-                    agent_name="helper", task="question", run_id="run"
+                    agent_name="helper", task="question", run_id="run", allowed_tools=()
                 ),
                 session=SESSION,
             )
@@ -518,6 +528,7 @@ async def test_planner_consumption_preserves_original_bounds(chain):
         claim=CLAIM,
         owner_graph="owner-graph",
         hosted_invocation=host,
+        definition=checked_agent("helper", ()),
     ):
         plan = await agent_runs.decide_run(
             RunRequest(task="question", run_id="run"), config=RuntimeConfig()
@@ -617,13 +628,14 @@ async def test_cancellation_revokes_scope_without_dispatching_children(chain, ph
             claim=CLAIM,
             owner_graph="owner-graph",
             hosted_invocation=host,
+            definition=checked_agent("helper", ()),
         ):
             contexts.append(copy_context())
             return await agent_runs.AgentRunPort(
                 origins=RunOriginRegistry(), ports=chain_slot(), config=RuntimeConfig()
             ).execute_agent(
                 AgentExecutionRequest(
-                    agent_name="helper", task="question", run_id="run"
+                    agent_name="helper", task="question", run_id="run", allowed_tools=()
                 ),
                 session=SESSION,
             )

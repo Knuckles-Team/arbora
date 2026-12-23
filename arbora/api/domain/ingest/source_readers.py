@@ -1,0 +1,217 @@
+"""Who may read the records of a connected source (ARBORA-OPS-R020.6.10).
+
+The engine shows a record without an access list to its own System identity only, and
+arbora reads as the signed-in person. So arbora's sync adds the readers of the source to
+each record that brings no list. A list of the source itself is never touched.
+
+``readers`` is a list of entries as the engine holds them: ``idm:<role>`` for a role of the
+identity store, ``group:<id>``, ``usr:<id>`` for a person. ``everybody`` stands alone and
+means everybody who signs in to the organization. The SDK's ``CONNECTOR_READERS`` has the
+same form.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
+
+from arbora.api.invoke.pipeline import OperationRefused
+from arbora.security import anonymous
+
+__all__ = [
+    "ADMINISTRATORS",
+    "EVERYBODY",
+    "PERSON_ID",
+    "ReadersOf",
+    "SourceReaders",
+    "administrators_only",
+    "checked_readers",
+    "default_readers",
+    "for_administrators",
+    "owner_of",
+    "readers_of_caller",
+    "with_readers",
+]
+
+#: The administrator role as the engine holds it.
+ADMINISTRATORS = "idm:administrator"
+#: The entry that opens a source to everybody who signs in.
+EVERYBODY = "everybody"
+#: What the engine's id of a person starts with.
+PERSON_ID = "usr:"
+#: The role that every signed-in person holds in the engine.
+_PERSON = "idm:person"
+_MEMBER = "_governance"
+#: The engine takes 256 entries; one is kept for the local user.
+_MAX_READERS = 255
+#: What a source calls a record that it does not leave open.
+_CLOSED = frozenset({"confidential", "restricted"})
+#: The readers of one server's sources.
+ReadersOf = Callable[[str], Sequence[str]]
+_Lookup = Callable[[str], Any]
+
+
+def checked_readers(readers: Sequence[str]) -> tuple[str, ...]:
+    """``readers`` without repeats; ``ValueError`` for a list that means nothing."""
+    entries = tuple(dict.fromkeys(entry.strip() for entry in readers))
+    if not entries or "" in entries:
+        raise ValueError("readers must name at least one reader and no blank one")
+    if len(entries) > _MAX_READERS:
+        raise ValueError(f"readers holds more than {_MAX_READERS} entries")
+    if EVERYBODY in entries and len(entries) > 1:
+        raise ValueError(f"{EVERYBODY!r} stands alone")
+    return entries
+
+
+def owner_of(config: Mapping[str, Any] | None, registration: Any = None) -> str:
+    """The person whose credential a server uses, else who connected it; or nobody.
+
+    Only a person counts (``usr:``). What the fleet file or an unattended start brought
+    has no owner.
+    """
+    connected = str(getattr(registration, "connected_by", "") or "")
+    owner = _credential_owner(config) or connected
+    return owner if owner.startswith(PERSON_ID) else ""
+
+
+def _credential_owner(config: Mapping[str, Any] | None) -> str:
+    return str((config or {}).get("credential_owner") or "").strip()
+
+
+def default_readers(
+    config: Mapping[str, Any] | None, registration: Any = None
+) -> tuple[str, ...]:
+    """The readers somebody set, else the owner, else the administrators; never everybody.
+
+    A credential whose owner is no person of the engine would close the records to all
+    people, so it refuses until the entry in the fleet file is put right.
+    """
+    chosen = tuple(getattr(registration, "readers", ()) or ())
+    return chosen or (_proven_owner(config, registration) or ADMINISTRATORS,)
+
+
+def _proven_owner(config: Mapping[str, Any] | None, registration: Any) -> str:
+    owner = owner_of(config, registration)
+    if not owner and _credential_owner(config):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "credential_owner is not a person's id"}
+        )
+    return owner
+
+
+def readers_of_caller(caller: Any) -> tuple[str, ...]:
+    """The readers of what one caller brings in: that person, else the administrators."""
+    principal = str(getattr(caller, "principal", "") or "")
+    return (principal if principal.startswith(PERSON_ID) else ADMINISTRATORS,)
+
+
+def administrators_only(_server: str) -> tuple[str, ...]:
+    """The readers where no fleet is bound that could name an owner."""
+    return (ADMINISTRATORS,)
+
+
+def _nothing(_name: str) -> None:
+    """What an unbound lookup knows."""
+
+
+class SourceReaders:
+    """The readers of each server's sources, from what the running fleet knows of it.
+
+    The host builds this before the fleet exists and binds it afterwards. A server that
+    the fleet does not know has no readers, so its records are refused.
+    """
+
+    def __init__(self) -> None:
+        self._config_of: _Lookup = _nothing
+        self._registration_of: _Lookup = _nothing
+
+    def bind(self, config_of: _Lookup, registration_of: _Lookup = _nothing) -> None:
+        self._config_of = config_of
+        self._registration_of = registration_of
+
+    def __call__(self, server: str) -> tuple[str, ...]:
+        return self.of(server, self._registration_of(server))
+
+    def of(self, server: str, registration: Any) -> tuple[str, ...]:
+        """The readers under ``registration``, a record that was just read."""
+        config = self._config_of(server)
+        if (config, registration) == (None, None):
+            # It may be somebody's own mailbox, so nobody is assumed.
+            raise OperationRefused(
+                "UNAVAILABLE", {"reason": "source readers not known"}
+            )
+        return default_readers(config, registration)
+
+    def owner(self, server: str) -> str:
+        """The person this server belongs to, or an empty text."""
+        return self.owner_under(server, self._registration_of(server))
+
+    def owner_under(self, server: str, registration: Any) -> str:
+        """The owner under ``registration``, a record that was just read."""
+        return owner_of(self._config_of(server), registration)
+
+
+def _local_reader() -> list[str]:
+    """The one local user, whom the engine knows by this id when nobody signs in."""
+    return [anonymous.PRINCIPAL] if anonymous.enabled() else []
+
+
+def _access(readers: Sequence[str]) -> dict[str, Any]:
+    roles = [_PERSON if entry == EVERYBODY else entry for entry in readers]
+    roles += _local_reader()
+    return {
+        "classification": "internal",
+        "access_public": False,
+        "access_read_roles": roles,
+        "access_markings": [],
+    }
+
+
+def _quarantined() -> dict[str, Any]:
+    """A record whose readers are not known.
+
+    The marking is arbora's; the engine closes a record for everybody who does not hold
+    each of its markings, and nobody is given this one.
+    """
+    return {
+        "classification": "restricted",
+        "access_public": False,
+        "access_read_roles": [],
+        "access_markings": ["connector-unconfigured-acl"],
+    }
+
+
+def _listed(properties: Mapping[str, Any]) -> bool:
+    """Whether the source sent a list; the engine judges what it says."""
+    return isinstance(properties.get(_MEMBER), Mapping)
+
+
+def _closed(properties: Mapping[str, Any]) -> bool:
+    """A list that cannot be read, or a record that its source calls closed."""
+    stated = str(properties.get("classification") or "").strip().lower()
+    return _MEMBER in properties or stated in _CLOSED
+
+
+def for_administrators(changes: Any) -> Any:
+    """``changes`` as records that the administrators read."""
+    return with_readers(changes, (ADMINISTRATORS,))
+
+
+def with_readers(changes: Any, readers: Sequence[str]) -> Any:
+    """``changes`` with ``readers`` on every record that brings no access list."""
+    access = _access(checked_readers(readers))
+
+    def governed(record: Any) -> Any:
+        properties = record.properties
+        if _listed(properties):
+            return record
+        member = _quarantined() if _closed(properties) else access
+        return replace(record, properties={**properties, _MEMBER: dict(member)})
+
+    return replace(
+        changes,
+        entities=tuple(governed(entity) for entity in changes.entities),
+        documents=tuple(governed(document) for document in changes.documents),
+        media=tuple(governed(asset) for asset in changes.media),
+    )

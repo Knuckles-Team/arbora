@@ -1,5 +1,8 @@
 """A signed-in person's second factors through served operations (ARBORA-IDENTITY-R006.3).
 
+No surface offers these operations in this version: the registry leaves this module out,
+because arbora does not accept the engine's factor as a proof yet.
+
 Seven operations, all scope ``identity:self``. The engine holds every TOTP secret, WebAuthn
 credential, recovery-code hash and one-use challenge; each handler passes the caller's own
 session credential (``arbora.identity.session_credential``) to one engine ``mfa`` call and

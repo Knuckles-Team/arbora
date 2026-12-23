@@ -198,9 +198,6 @@ RUN_STEP = "the process checks an approval that a person gave before"
 STORED = "stores a description that opens nothing"
 DEPLOY = "a confirmed plan whose steps are governed calls of their own"
 MONEY = "waits for the approval of a money operation"
-OWN_FACTOR = (
-    "the person's own factor, which counts in a session of arbora's sign-in only"
-)
 NAME_ONLY = "the word has another meaning here"
 #: Operations with such a name or scope that are not a person's own act, and why.
 NOT_ATTENDED = {
@@ -234,11 +231,10 @@ NOT_ATTENDED = {
     "eg.storage.DataProductRegister": STORED,
     "federation.sources.unshare": "takes a right away",
     "fleet.catalog.refresh": DEPLOY,
+    "fleet.deploy_watch.dispatch": DEPLOY,
+    "fleet.reconcile.run": DEPLOY,
     "fleet.city.edit_layer.put": NAME_ONLY,
     "harness.evolution.adopt": "only a service may call it, never a person's login",
-    "identity.self.mfa.totp.confirm": OWN_FACTOR,
-    "identity.self.mfa.webauthn.register_begin": OWN_FACTOR,
-    "identity.self.mfa.webauthn.register_finish": OWN_FACTOR,
     "ingest.embedding.admit": NAME_ONLY,
     "inventory.endpoints.transition": DEPLOY,
     "market.order.confirm": MONEY,

@@ -66,11 +66,6 @@ async def _served(native_engine, tmp_path, monkeypatch, *, enabled=True):
         engine, ActionPolicy(engine, policy_path=path), LocalBrowserTransport(origin)
     )
     app = _app(monkeypatch, local_browser_boundary(owner) if enabled else None)
-    await engine.browser_control_state._call_async(
-        lambda client: client.tenants.create("tenant__local"),
-        required_scope="kg:write",
-        session=session,
-    )
     server = uvicorn.Server(
         uvicorn.Config(
             app, host="127.0.0.1", port=port, lifespan="off", log_level="error"
@@ -323,11 +318,6 @@ def test_synthetic_handshake_await_change_cannot_advertise_ready(
             change()
 
     async def run():
-        await engine.browser_control_state._call_async(
-            lambda client: client.tenants.create("tenant__local"),
-            required_scope="kg:write",
-            session=session,
-        )
         try:
             await local_browser_boundary(owner)(_socket(), receive, send)
         finally:

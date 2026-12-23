@@ -124,7 +124,11 @@ async def admit_workflow(context: Any, message: Mapping[str, Any]) -> Mapping[st
     (ARBORA-OPS-R873). A known one is read from the engine ``WorkflowRegistry`` by its
     identity, and the run carries that identity (ARBORA-OPS-R874).
     """
+    from arbora.api.domain.agent_host.agent_refusal import refuse_named_workflow
+
     metadata = message.get("metadata") or {}
+    # Only arbora writes the resolved identity, so a caller can not vouch for one.
+    refuse_named_workflow(metadata, "workflow_identity")
     workflow_id = metadata.get("workflow_id")
     if not workflow_id:
         return message
@@ -348,23 +352,50 @@ def _declared_skills(params: Mapping[str, Any]) -> Sequence[Any]:
 
 
 async def _attest_run(
-    context: Any, params: Mapping[str, Any], message: Mapping[str, Any]
+    context: Any, service: Any, params: Mapping[str, Any], message: Mapping[str, Any]
 ) -> None:
-    """Gate the run on its graph skills: the agent's and workflow's definitions.
+    """Check the run's agent, and its workflow's skills, before anything is written.
 
-    A run that names no agent runs on the default fleet agent, whose definition the host
-    registers in the ``AgentLibrary`` (ARBORA-HOST-R008.1001).
+    A run that names no agent runs on the default agent. A skill the caller declares must
+    be one of the agent, at the same digest, or one of the workflow; any other refuses.
     """
-    from arbora.api.domain.agent_host.default_agent import run_agent_name
     from arbora.api.invoke.certification_gate import require_run_attestation
 
-    agent = await run_agent_name(context, message)
-    await require_run_attestation(
-        context,
-        _declared_skills(params),
-        agents=(agent,),
-        workflow=(message.get("metadata") or {}).get("workflow_identity"),
-    )
+    metadata = message.get("metadata") or {}
+    checked = await _checked_agent(context, service, metadata)
+    workflow = metadata.get("workflow_identity")
+    others = _skills_beside(checked, _declared_skills(params), workflow)
+    await require_run_attestation(context, others, workflow=workflow)
+
+
+async def _checked_agent(
+    context: Any, service: Any, metadata: Mapping[str, Any]
+) -> Any:
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.core.agent_names import FLEET_AGENT_NAME, named_agent
+
+    try:
+        name = named_agent(metadata) or FLEET_AGENT_NAME
+    except ValueError:
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"field": "message.metadata.agent_name"}
+        ) from None
+    return await service.authority.agents.check(name, str(context.caller.tenant))
+
+
+def _skills_beside(
+    checked: Any, declared: Sequence[Mapping[str, Any]], workflow: Any
+) -> list[Mapping[str, Any]]:
+    """The declared skills that are not the agent's own; only a workflow can hold them."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    own = [skill for skill in declared if skill["id"] in checked.skills]
+    if any(checked.skills[skill["id"]] != skill["digest"] for skill in own):
+        raise OperationRefused("POLICY_DENIED", {"reason": "attestation_mismatch"})
+    others = [skill for skill in declared if skill not in own]
+    if others and workflow is None:
+        raise OperationRefused("POLICY_DENIED", {"reason": "attestation_missing"})
+    return others
 
 
 async def _read_task(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -409,7 +440,7 @@ async def handle_agent(
             _refuse_run_limits(params)
             message = await _with_role_profile(context, params["message"])
             message = await admit_workflow(context, message)
-            await _attest_run(context, params, message)
+            await _attest_run(context, service, params, message)
             if params.get("assistant_profile_ref"):
                 message = {
                     **message,

@@ -4,8 +4,8 @@
 ``ScaleIntentReconciler``; ``fleet.scale.evaluate`` validates a proposed intent against
 the scaling authority. Both run behind the registry chokepoint, so caller verification,
 the policy filter and audit apply. The rules move unchanged: this module adds no
-threshold. The scheduled tick calls ``fleet.reconcile.run`` through ``invoke`` as the
-service actor.
+threshold. A reconcile scales a workload, so it needs the right to control the fleet and a
+confirmed plan, and it is offered to people only.
 """
 
 from __future__ import annotations
@@ -35,7 +35,14 @@ from arbora.api.domain.fleet.scaling.scaling_authority import (
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.request_binding import bind_request
 from arbora.api.ops._common import bound_service, build_write_op
-from arbora.api.registry import Composite, Confirm, Effect, OpSpec, Verb
+from arbora.api.registry import (
+    Composite,
+    Confirm,
+    Effect,
+    OpSpec,
+    PrincipalRule,
+    Verb,
+)
 
 #: The replay owner of the write: the durable ledger keys an execution by its execution key.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -49,6 +56,8 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 
 SCOPE = "mcp:delegate"
+#: The right to change what runs; the engine gives it to people only.
+CONTROL_SCOPE = "fleet:control"
 #: The operator scope that states the scaling inventory.
 ADMIN_SCOPE = "mcp:admin"
 
@@ -104,8 +113,10 @@ async def handle_fleet_reconcile_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Reconcile one durable scale intent; a stale lease refuses ``FLEET_LEASE_FENCED``."""
-    del op
-    _require_scope(context)
+    from arbora.api.domain.deployment.assembly import require_confirmed_plan
+
+    require_confirmed_plan(op)
+    _require_scope(context, CONTROL_SCOPE)
     reconciler = bound_service(
         context, "scale_reconciler", reason="the scale reconciler is not composed"
     )
@@ -167,7 +178,9 @@ def operations() -> tuple[OpSpec, ...]:
             params=FleetReconcileRunParams,
             result=FleetReconcileRunResult,
             handler="arbora.api.ops.fleet_scaling.handle_fleet_reconcile_run",
-            scope=SCOPE,
+            scope=CONTROL_SCOPE,
+            principals=PrincipalRule.HUMAN,
+            confirm=Confirm.PLAN,
         ),
         build_write_op(
             op_id="fleet.scale.inventory.set",

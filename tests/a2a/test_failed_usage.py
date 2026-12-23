@@ -81,7 +81,7 @@ async def test_real_executor_failure_receipt(chain, monkeypatch, phase):
                 origins=RunOriginRegistry(), ports=slot, config=RuntimeConfig()
             ).execute_agent(
                 AgentExecutionRequest(
-                    agent_name="helper", task="question", run_id="run"
+                    agent_name="helper", task="question", run_id="run", allowed_tools=()
                 ),
                 session=SESSION,
             )

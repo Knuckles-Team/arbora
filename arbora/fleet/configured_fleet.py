@@ -472,7 +472,7 @@ class ConfiguredRegistry(ServerRegistry):
 
         A start reads the records before it contacts a server, and the engine catalog
         much later. A stricter effect of the pack counts from the first call.
-        The first records of a fleet are written together (ARBORA-FLEET-R101.38).
+        The first records of a fleet are written together (ARBORA-FLEET-R101.39).
         """
         for current, effects in self._first_records(list(self._lacking())):
             self._remember(current, PACK_EFFECTS, effects=effects, has_pack=True)

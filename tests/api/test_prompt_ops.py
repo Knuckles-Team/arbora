@@ -136,12 +136,10 @@ async def test_active_prompt_resolves_the_session_agent_and_truncates(
         sent.append((method, params["op"]))
         if method == "AgentLibrary":
             return {
-                "entry": {
-                    "agent_id": params["op"]["agent_id"],
-                    "role": "researcher",
-                    "entry_revision": 4,
-                    "system_prompt": {"component_id": "prompt:one"},
-                }
+                "agent_id": params["op"]["agent_id"],
+                "role": "researcher",
+                "entry_revision": 4,
+                "system_prompt": {"component_id": "prompt:one"},
             }
         return {"body": body["text"]}
 

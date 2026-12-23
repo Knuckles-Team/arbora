@@ -4,6 +4,7 @@ Seam between `ARBORA-OPS-R997` in this repository and Medulla. Owner rows: `MEDU
 
 Provider: medulla MEDULLA-IDENTITY-R766
 Consumer: arbora ARBORA-OPS-R997
+Consumer: arbora ARBORA-IDENTITY-R651
 
 ## Wire shape
 

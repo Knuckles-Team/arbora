@@ -66,6 +66,9 @@ ALLOWED_REQUIRES = frozenset(
     }
 )
 
+#: The hosted intent tools an agent in a run can be given; its record names which.
+RUN_TOOLS = ("find", "act", "ask")
+
 _AGENT_KEYS = frozenset(
     {
         "agent_id",
@@ -73,6 +76,7 @@ _AGENT_KEYS = frozenset(
         "role",
         "mission",
         "prompt",
+        "tools",
         "requires",
         "triggers",
         "guardrails",
@@ -99,6 +103,7 @@ class BuiltinAgentSpec:
     role: str
     mission: str
     prompt: str
+    tools: tuple[str, ...]
     requires: tuple[str, ...]
     triggers: tuple[str, ...]
     guardrails: tuple[str, ...]
@@ -173,6 +178,13 @@ def _requires(record: Mapping[str, Any], label: str) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _tools(record: Mapping[str, Any], label: str) -> tuple[str, ...]:
+    tools = _strings(record, "tools", label)
+    if not tools or not set(tools) <= set(RUN_TOOLS):
+        raise CatalogError(f"{label}: tools must be some of {sorted(RUN_TOOLS)}")
+    return tools
+
+
 def _parse_agent(record: Any) -> BuiltinAgentSpec:
     if not isinstance(record, Mapping):
         raise CatalogError(f"agent {record!r}: an agent record must be an object")
@@ -203,6 +215,7 @@ def _parse_agent(record: Any) -> BuiltinAgentSpec:
         role=_text(record, "role", label),
         mission=_text(record, "mission", label),
         prompt=prompt,
+        tools=_tools(record, label),
         requires=requires,
         triggers=triggers,
         guardrails=guardrails,
@@ -244,20 +257,18 @@ def _prompt_documents() -> Any:
     return resources.files("arbora") / "prompts"
 
 
-def _check_prompt_document(spec: BuiltinAgentSpec) -> None:
-    """Every agent owns its prompt document with a non-empty directive."""
-    path = _prompt_documents() / f"{spec.prompt}.json"
+def prompt_directive(agent_id: str, prompt: str) -> str:
+    """The directive of a shipped prompt document, or :class:`CatalogError`."""
+    path = _prompt_documents() / f"{prompt}.json"
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise CatalogError(
-            f"agent {spec.agent_id!r}: prompt document {spec.prompt}.json "
-            f"is missing or malformed"
+            f"agent {agent_id!r}: prompt document {prompt}.json is missing or malformed"
         ) from exc
     if not isinstance(document, Mapping):
         raise CatalogError(
-            f"agent {spec.agent_id!r}: prompt document {spec.prompt}.json "
-            "must be a JSON object"
+            f"agent {agent_id!r}: prompt document {prompt}.json must be a JSON object"
         )
     instructions = document.get("instructions")
     directive = (
@@ -267,9 +278,10 @@ def _check_prompt_document(spec: BuiltinAgentSpec) -> None:
     )
     if not isinstance(directive, str) or not directive.strip():
         raise CatalogError(
-            f"agent {spec.agent_id!r}: prompt document {spec.prompt}.json "
+            f"agent {agent_id!r}: prompt document {prompt}.json "
             "carries no core_directive"
         )
+    return directive
 
 
 def _unique(ids: list[str], label: str) -> None:
@@ -315,7 +327,7 @@ def load_catalog(document: Mapping[str, Any] | None = None) -> Catalog:
     if clash:
         raise CatalogError(f"catalog: ids clash between agents and templates: {clash}")
     for spec in agents:
-        _check_prompt_document(spec)
+        prompt_directive(spec.agent_id, spec.prompt)
     return Catalog(version, agents, templates)
 
 

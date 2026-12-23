@@ -283,11 +283,21 @@ async def test_composed_source_reads_the_uploaded_blob_and_sink_sends_the_ingest
     declarations = Declarations()
     declarations.remember_deployed(ports.CONNECTOR, DeployedPack(3, "a" * 64, {}))
     sent = await ports.EngineActivitySink().ingest(
-        SimpleNamespace(client=object(), services={"fleet_declarations": declarations}),
+        SimpleNamespace(
+            client=object(),
+            caller=SimpleNamespace(principal="usr:one"),
+            services={"fleet_declarations": declarations},
+        ),
         [Activity()],
     )
     binding, changes = submitted[0]
     assert sent == 1 and binding.stream == ports.ACTIVITY_STREAM
+    # An imported activity is for the person who imported it (ARBORA-OPS-R020.6.12).
+    access = changes.entities[0].properties["_governance"]
+    assert (access["access_read_roles"], access["access_public"]) == (
+        ["usr:one"],
+        False,
+    )
     # The send runs under the registered contract. The SDK takes no digest: the engine
     # judges the batch against the pack it accepted.
     assert binding.contract_iri == f"contract:{ports.CONNECTOR}"

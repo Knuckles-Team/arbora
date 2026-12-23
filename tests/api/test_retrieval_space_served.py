@@ -51,6 +51,7 @@ def _served(monkeypatch: pytest.MonkeyPatch, knobs: dict[str, int] | None) -> An
     engine.answers["RetrievalContextSearch"] = lambda p: {
         "spans": _SPANS[p["request"]["query"]]
     }
+    engine.answers["Uql"] = {"Rows": {"rows": []}}
     return ctx, engine
 
 
@@ -71,7 +72,8 @@ async def test_two_queries_yield_boundary_and_two_directories(monkeypatch) -> No
     assert [d["name"] for d in value["space"]["directories"]] == ["q01", "q02"]
     assert value["hit_counts"] == [2, 2]
     methods = [method for method, *_ in engine.sent]
-    assert methods == ["Decide", "RetrievalContextSearch", "RetrievalContextSearch"]
+    search = ["RetrievalContextSearch", "Uql", "Uql"]
+    assert methods == ["Decide", *search, *search]
 
 
 @pytest.mark.spec("ARBORA-OPS-R053.6")

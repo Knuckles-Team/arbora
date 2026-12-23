@@ -19,6 +19,8 @@ REPLY = "Arbora boot reply: see https://example.org/arbora-boot for details."
 MODEL = "boot-model"
 MAX_ASTRAL_TRIGGER = "__arbora_test_max_astral_reply__"
 OVERSIZED_EVENT_TRIGGER = "__arbora_test_oversized_terminal_event__"
+#: A request with this text is answered only after a minute.
+SLOW_REPLY_TRIGGER = "__arbora_test_slow_reply__"
 MAX_ASTRAL_REPLY = "😀" * 65_536
 OVERSIZED_EVENT_REPLY = "😀" * 100_000
 
@@ -62,6 +64,25 @@ def _chunks(reply: str = REPLY) -> list[dict]:
     ]
 
 
+def _record_request(request: dict) -> None:
+    """Append what the model was given: the system texts, tool names and user texts."""
+    path = os.getenv("BOOT_MODEL_REQUESTS")
+    if not path:
+        return
+    messages = request.get("messages", [])
+    row = {
+        "system": [
+            m.get("content")
+            for m in messages
+            if m.get("role") in ("system", "developer")
+        ],
+        "user": [m.get("content") for m in messages if m.get("role") == "user"],
+        "tools": [t["function"]["name"] for t in request.get("tools") or ()],
+    }
+    with Path(path).open("a") as requests:
+        requests.write(json.dumps(row) + "\n")
+
+
 class _Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args: object) -> None:
         return
@@ -76,6 +97,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         request = json.loads(self.rfile.read(length) or b"{}")
         messages = json.dumps(request.get("messages", []))
+        _record_request(request)
+        time.sleep(60 * (SLOW_REPLY_TRIGGER in messages))
         nonces = re.findall(r"proof-[0-9a-f]{32}", messages)
         # Only explicit synthetic test prompts select a large response.
         if MAX_ASTRAL_TRIGGER in messages:

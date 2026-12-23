@@ -213,7 +213,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 
 - [ ] T170 ARBORA-OPS-R021.4.5.1.1 Compose the stateless native reader and qualify source-level authority/projection checks; retain the installed-EG acceptance blocker.
 - [ ] T171 ARBORA-OPS-R021.4.5.1.2 Compose native run admission, lease-bound scaffold publication and matching graph reads. Qualify scaffold publication through the real native lifecycle; the harness release owns the scaffold, so the operator object carries no scaffold option.
-- [ ] T814 [US1] ARBORA-OPS-R021.4.5.1.2.1 Task authority WorkItem reads run under the door's process identity scoped to the caller's tenant; writes stay under the caller. Deliver as written in requirements.md.
+- [ ] T814 [US1] ARBORA-OPS-R021.4.5.1.2.1 The process reads the task items of the caller's tenant and works on the runs that the engine says the caller submitted. Deliver as written in requirements.md.
+- [ ] T9473 [US1] ARBORA-OPS-R021.4.5.1.2.2 The host asks once for each connection which operations the engine has. Deliver as written in requirements.md.
 
 ## Served source operations (R848)
 
@@ -1332,6 +1333,18 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Refusal triggers: SOURCE_NOT_FOUND, SCOPE_REQUIRED.
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/ingest/test_scheduled_source_sync_served.py::test_a_schedule_syncs_a_source_and_a_second_tick_writes_nothing -q`.
+- [ ] T9197 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
+  - Files: `arbora/api/domain/ingest/source_readers.py`, `arbora/ingest/connector_sources.py`, `arbora/mcp_server/server.py`, new: `tests/ingest/test_source_readers.py`.
+  - Refusal triggers: UNAVAILABLE.
+  - Accept: `pytest tests/ingest/test_source_readers.py -q`.
+- [ ] T9198 [US1] ARBORA-OPS-R020.6.11 Let the owner of a server, or an administrator, set who reads its sources.
+  - Files: new: `arbora/api/ops/fleet_source_readers.py`, `arbora/fleet/server_registry.py`, `arbora/fleet/server_admin.py`, new: `tests/fleet/test_source_readers_setting.py`.
+  - Refusal triggers: CONFIRMATION_REQUIRED, SCOPE_REQUIRED, POLICY_DENIED, CONFLICT, UNAVAILABLE.
+  - Accept: `pytest tests/fleet/test_source_readers_setting.py -q`.
+- [ ] T9199 [US1] ARBORA-OPS-R020.6.12 Name the readers of what arbora itself brings in.
+  - Files: `arbora/api/ops/research.py`, `arbora/finance/import_ports.py`, `arbora/inventory/ingest.py`, and their tests.
+  - Refusal triggers: none of its own.
+  - Accept: `pytest tests/api/test_research_ops.py tests/api/test_finance_import_served.py tests/inventory/test_ingest_writer.py -q`.
 - [ ] T9175 [US1] ARBORA-OPS-R022.2.16 Give the worker one body for each queue.
   - Files: `arbora/fleet/loop_worker.py`, `tests/fleet/test_loop_worker.py`.
   - Outcome: The test must hold one case for each result and one for a lost worker.
@@ -1394,3 +1407,13 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must keep an entry, replace it, let it end without a later write, write again and find the old content gone, and read it as another caller.
   - Refusal triggers: INVALID_ARGUMENT.
   - Accept: `pytest tests/api/test_memory_end_time.py::test_an_ended_entry_is_never_returned -q`.
+- [ ] T9238 [US1] ARBORA-OPS-R021.2.3 Join the ranked and the exact search.
+  - Files: `arbora/api/ops/retrieval_text.py`, `arbora/api/ops/retrieval_space.py`, `arbora/api/ops/documents.py`, `tests/api/test_retrieval_text.py`, `tests/api/test_retrieval_text_real_engine.py`.
+  - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.
+  - Refusal triggers: UNAVAILABLE, SCOPE_REQUIRED.
+  - Accept: `pytest tests/api/test_retrieval_text.py -q`.
+- [x] T9197 [US1] ARBORA-OPS-R939 Serve the evaluation reads.
+  - Files: new: `arbora/api/ops/decision_evaluations.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_decision_evaluations_served.py`.
+  - Outcome: Both views reach the engine as reads of the caller, with the tenant of the caller and the given cursor.
+  - Refusal triggers: SCOPE_REQUIRED, INVALID_ARGUMENT, UNAVAILABLE.
+  - Accept: `pytest tests/api/test_decision_evaluations_served.py::test_receipts_and_timeline_are_read_as_the_caller -q`.

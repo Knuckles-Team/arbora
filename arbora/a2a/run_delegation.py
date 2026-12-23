@@ -15,6 +15,7 @@ the guard after the re-pin that carries ``DelegationRecord.kind``, ``run_id`` an
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
@@ -196,6 +197,73 @@ async def resolve_run_delegation(
     )
 
 
+def delegation_reason(
+    state: Mapping[str, Any] | None, *, tenant: str, run_id: str, principal: str
+) -> str | None:
+    """Why a run may not go on under its delegation, or ``None`` (ARBORA-IDENTITY-R029.6).
+
+    The person comes before the right, because the engine answers no right for a disabled
+    person. A record of another run, tenant or person counts as none.
+    """
+    record = (state or {}).get("record")
+    if state is None or not isinstance(record, Mapping):
+        return "DELEGATION_REVOKED"
+    own = (principal, tenant, run_id, AGENT_RUN_KIND)
+    if (
+        record.get("principal"),
+        record.get("tenant"),
+        record.get("run_id"),
+        _text(record.get("kind")),
+    ) != own:
+        return "DELEGATION_REVOKED"
+    if state.get("principal_active") is not True:
+        return "PERSON_DISABLED"
+    if record.get("revoked_at") is not None or _text(state.get("standing")) != "active":
+        return "DELEGATION_REVOKED"
+    return None if state.get("holds_tool_scope") is True else "RIGHT_LOST"
+
+
+#: The wait before a failed question about the person of a run is asked again.
+_ASK_AGAIN_SECONDS = 1.0
+
+
+def run_standing(
+    read: DelegationStateReader | None,
+    *,
+    tenant: str,
+    run_id: str,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Callable[[str], str | None]:
+    """Ask the engine now whether the person of a run may go on; no answer means no.
+
+    A read that fails is repeated once after a short wait, so one lost answer does not
+    end a long run. The caller runs it on a worker thread.
+    """
+    from arbora.epistemic import run_blocking
+
+    def state_of(reader: DelegationStateReader) -> Mapping[str, Any] | None:
+        try:
+            return run_blocking(lambda: reader(run_delegation_id(run_id)))
+        except Exception:
+            logger.info("the person of a run is asked for once more", exc_info=True)
+            sleep(_ASK_AGAIN_SECONDS)
+            return run_blocking(lambda: reader(run_delegation_id(run_id)))
+
+    def ask(principal: str) -> str | None:
+        if read is None:
+            return "STANDING_UNAVAILABLE"
+        try:
+            state = state_of(read)
+        except Exception:
+            logger.warning("the person of a run could not be checked", exc_info=True)
+            return "STANDING_UNAVAILABLE"
+        return delegation_reason(
+            state, tenant=tenant, run_id=run_id, principal=principal
+        )
+
+    return ask
+
+
 def needed_scopes(session: Any) -> tuple[str, ...]:
     """The scopes every run needs; refuse a token without one, and name it."""
     from arbora.core.agent_names import RUN_REQUIRED_SCOPES
@@ -225,12 +293,12 @@ def granted_scopes(session: Any) -> frozenset[str]:
     return frozenset(covered)
 
 
-def offered_tool_scopes(session: Any, agent_name: str) -> tuple[str, ...]:
+def offered_tool_scopes(session: Any, tools: Sequence[str]) -> tuple[str, ...]:
     """The scopes of the agent's tools that the token carries; the run works without them."""
-    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES, preloaded_agent_tools
+    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES
 
     wanted: set[str] = set()
-    for tool in preloaded_agent_tools(agent_name) or ():
+    for tool in tools:
         wanted |= TOOL_REQUIRED_SCOPES.get(tool, frozenset())
     return tuple(sorted(wanted & set(session.scopes)))
 

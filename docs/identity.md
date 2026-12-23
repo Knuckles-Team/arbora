@@ -44,7 +44,7 @@ Run `arbora-identity rotate` once at a time. Two runs at the same moment can los
 ## Harden a demo install
 
 1. Run `setup-config doctor` and confirm the stored mode, bind address, issuer, tenant, secret delivery and policy status.
-2. Claim the store with `arbora-identity claim`. Keep the password in the operator's secret store: the account is for emergencies on the host.
+2. Claim the store with `arbora-identity claim`. Keep the password in the operator's secret store: the account is for emergencies on the host. This version offers no enrolment of a second factor for arbora's own accounts; demand one at the identity provider.
 3. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
 4. Configure an external IdP only after its issuer, redirect URI, trust roots and scope mappings are reviewed. Dry-run mapping rules on sample claims, especially rules that could grant `identity:admin` or an approver group.
 5. A claimed store changes to `external` only when the claimed administrator is linked to an identity of the provider. Run the link migration dry-run and require **zero ownership changes**. Link with `arbora-identity link-claim`, then run `arbora-identity transition --to external`. The link does not open the web interface for this account; verify the browser path with an ordinary user of the provider.

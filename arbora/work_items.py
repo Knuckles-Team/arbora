@@ -418,6 +418,21 @@ def cancel_work_item(
     now: float | None = None,
 ) -> bool:
     """Cancel a pending WorkItem (``CancelWorkItem``); ``now`` is the caller's clock."""
+    return request_cancel(engine, item_id, reason=reason, now=now) == "cancelled"
+
+
+def request_cancel(
+    engine: Any,
+    item_id: str,
+    *,
+    reason: str | None = None,
+    now: float | None = None,
+) -> str:
+    """The engine's answer to a cancel (``CancelWorkItem``).
+
+    ``in_flight`` means that a worker holds the item: the engine noted the request, and
+    the worker reads it with its next renewal.
+    """
     result = _work_items(engine).cancel(
         tenant=_tenant(),
         work_item_id=item_id,
@@ -425,7 +440,7 @@ def cancel_work_item(
         now_ms=_now_ms(now),
         reason_ref=reason,
     )
-    return result.get("outcome") == "cancelled"
+    return str(result.get("outcome") or "")
 
 
 def list_work_items(

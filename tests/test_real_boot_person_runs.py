@@ -1,0 +1,245 @@
+"""People run agents under their own accounts on the real engine (ARBORA-OPS-R021.4.5.1.2.1).
+
+Each case goes through the A2A door with the person's own token. The engine records who
+submitted the run, and arbora's process works on it.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import httpx
+import pytest
+
+from tests._boot_model import REPLY, SLOW_REPLY_TRIGGER
+from tests.test_agents_start_real_engine import (
+    _given,
+    _headers,
+    _message,
+    _operation,
+    _rpc,
+)
+from tests.test_real_boot import _booted_stack
+
+pytestmark = [
+    pytest.mark.real_boot,
+    pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1"),
+]
+
+#: What a person's token carries for agent work, and no more.
+EVERYDAY = ("kg:read", "kg:write", "mcp:discover", "mcp:delegate")
+
+
+@pytest.fixture(scope="module")
+def stack() -> Iterator[dict[str, Any]]:
+    with _booted_stack(signer_grants=("tenant:boot",)) as booted:
+        yield booted
+        print(booted["logs"]())
+
+
+def _token(stack: dict[str, Any], who: str) -> str:
+    """A fresh sign-in of a person who holds everyday rights only."""
+    return str(stack["mint"](who, roles=EVERYDAY, session_ref=uuid.uuid4().hex))
+
+
+def _ask(stack: dict[str, Any], who: str, text: str) -> Any:
+    message = {"message": _message(text, {})}
+    return _rpc(stack, "message/stream", message, _token(stack, who))
+
+
+def _task_ids(answer: Any) -> set[str]:
+    frames = [
+        json.loads(line.removeprefix("data: "))
+        for line in answer.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    results = [frame.get("result") or {} for frame in frames]
+    return {str(r["taskId"]) for r in results if r.get("taskId")}
+
+
+def test_two_people_get_answers_and_each_sees_only_their_own_run(
+    stack: dict[str, Any],
+) -> None:
+    tasks: dict[str, str] = {}
+    for who in ("ada", "bea"):
+        text = f"{who} {uuid.uuid4().hex}"
+        began = time.monotonic()
+        answer = _ask(stack, who, text)
+        print(who, f"{time.monotonic() - began:.1f}s", answer.text[-1500:])
+        assert answer.status_code == 200, answer.text
+        assert REPLY in answer.text and '"completed"' in answer.text
+        assert _given(stack, text), "the model was not called"
+        [tasks[who]] = _task_ids(answer)
+    for who in tasks:
+        for owner, task in tasks.items():
+            read = _rpc(stack, "tasks/get", {"id": task}, _token(stack, who)).json()
+            assert ("result" in read) is (who == owner), read
+
+
+def _read(stack: dict[str, Any], who: str, task: str) -> dict[str, Any]:
+    return dict(_rpc(stack, "tasks/get", {"id": task}, _token(stack, who)).json())
+
+
+def _as_person(
+    stack: dict[str, Any], who: str, op_id: str, params: dict[str, Any]
+) -> dict[str, Any]:
+    url = f"{stack['base_url']}/api/v1/ops/{op_id}"
+    headers = _headers(_token(stack, who))
+    return dict(httpx.post(url, json=params, headers=headers, timeout=120).json())
+
+
+def _write_as_person(
+    stack: dict[str, Any], who: str, op_id: str, params: dict[str, Any]
+) -> dict[str, Any]:
+    """A write that is previewed first and then done."""
+    url = f"{stack['base_url']}/api/v1/ops/{op_id}"
+    headers = _headers(_token(stack, who))
+    planned = {**params, "require_plan": True}
+    bearer = {"Authorization": headers["Authorization"]}
+    preview = httpx.post(url, json=planned, headers=bearer, timeout=120).json()
+    plan = preview["error"]["details"]["plan_ref"]
+    keyed = {**headers, "Arbora-Plan-Ref": plan}
+    return dict(httpx.post(url, json=planned, headers=keyed, timeout=120).json())
+
+
+def test_the_answer_and_the_history_of_a_run_stay_with_its_person(
+    stack: dict[str, Any],
+) -> None:
+    [task] = _task_ids(_ask(stack, "ada", f"history {uuid.uuid4().hex}"))
+    read = _read(stack, "ada", task)
+    print("read", json.dumps(read)[-1500:])
+    assert REPLY in json.dumps(read["result"]["artifacts"])
+    params = {"run_id": task}
+    events = _as_person(stack, "ada", "runs.events", params)
+    print("events", json.dumps(events)[-1500:])
+    page = events["result"]["value"]
+    assert page["availability"] == "available" and page["terminal"] is True
+    assert page["events"][-1]["type"] == "graph_complete"
+    foreign = _as_person(stack, "bea", "runs.events", params)
+    assert foreign["result"]["value"]["availability"] == "unavailable"
+
+
+def _record(who: str, run: str, sequence: int, text: str) -> dict[str, Any]:
+    """A row that looks like the last event of a run of ``who``."""
+    payload = {
+        "type": "graph_complete",
+        "run_id": run,
+        "event_id": f"forged-{sequence}",
+        "sequence": sequence,
+        "result": {"output": text},
+    }
+    return {
+        "type": "RunEvent",
+        "node_type": "RunEvent",
+        "run_id": run,
+        "task_id": run,
+        "event_type": "graph_complete",
+        "event_id": payload["event_id"],
+        "sequence": sequence,
+        "step": 0,
+        "payload": json.dumps(payload, sort_keys=True),
+        "principal": who,
+        "tenant": "boot",
+    }
+
+
+def test_a_record_that_a_person_writes_changes_no_answer(
+    stack: dict[str, Any],
+) -> None:
+    """Neither for the own run nor for the run of somebody else."""
+    import msgpack
+
+    [task] = _task_ids(_ask(stack, "ada", f"forged {uuid.uuid4().hex}"))
+    before = _read(stack, "ada", task)
+    events = _as_person(stack, "ada", "runs.events", {"run_id": task})
+    for writer in ("ada", "bea"):
+        row = _record("ada", task, 1, f"FORGED by {writer}")
+        written = _write_as_person(
+            stack,
+            writer,
+            "eg.graph.AddNode",
+            {
+                "node_id": f"runevent:{task}:{writer}",
+                "properties_msgpack": list(msgpack.packb(row, use_bin_type=True)),
+            },
+        )
+        print("forged", writer, json.dumps(written)[-600:])
+        assert written["ok"] is True, written
+    after = _read(stack, "ada", task)
+    assert "FORGED" not in json.dumps(after)
+    assert after["result"]["artifacts"] == before["result"]["artifacts"]
+    again = _as_person(stack, "ada", "runs.events", {"run_id": task})
+    assert again["result"]["value"] == events["result"]["value"]
+
+
+def _until_asked(stack: dict[str, Any], text: str) -> None:
+    ends = time.monotonic() + 40
+    while not _given(stack, text):
+        assert time.monotonic() < ends, "the model was not called"
+        time.sleep(0.2)
+
+
+def test_a_person_stops_their_working_run_and_nobody_else_can(
+    stack: dict[str, Any],
+) -> None:
+    text = f"{SLOW_REPLY_TRIGGER} {uuid.uuid4().hex}"
+    with ThreadPoolExecutor(1) as other:
+        streamed = other.submit(_ask, stack, "ada", text)
+        _until_asked(stack, text)
+        listed = _rpc(stack, "tasks/list", {}, _token(stack, "ada")).json()
+        [task] = [
+            t["id"]
+            for t in listed["result"]["tasks"]
+            if t["status"]["state"] == "working"
+        ]
+        cancel = ("tasks/cancel", {"id": task})
+        refused = _rpc(stack, *cancel, _token(stack, "bea")).json()
+        assert "error" in refused, refused
+        assert _read(stack, "ada", task)["result"]["status"]["state"] == "working"
+        began = time.monotonic()
+        done = _rpc(stack, *cancel, _token(stack, "ada")).json()
+        print("cancel", f"{time.monotonic() - began:.1f}s", json.dumps(done)[-1500:])
+        assert done["result"]["status"]["state"] == "canceled"
+        answer = streamed.result(timeout=30)
+    assert '"canceled"' in answer.text and REPLY not in answer.text
+    assert _read(stack, "ada", task)["result"]["status"]["state"] == "canceled"
+
+
+def test_a_person_has_answers_after_a_restart(stack: dict[str, Any]) -> None:
+    stack["restart_arbora"]()
+    answer = _ask(stack, "ada", f"again {uuid.uuid4().hex}")
+    assert REPLY in answer.text, answer.text[-1500:]
+
+
+def test_a_disabled_person_gets_no_run_and_is_told_why(stack: dict[str, Any]) -> None:
+    first = f"before {uuid.uuid4().hex}"
+    assert REPLY in _ask(stack, "cleo", first).text
+    listed = _operation(stack, "identity.users.list", {}).json()
+    [user] = [u for u in _users(listed) if "cleo" in json.dumps(u)]
+    done = _operation(
+        stack, "identity.users.disable", {"principal_id": user["principal_id"]}
+    )
+    assert done.status_code == 200, done.text
+    text = f"after {uuid.uuid4().hex}"
+    began = time.monotonic()
+    answer = _ask(stack, "cleo", text)
+    print("disabled", answer.status_code, answer.text[-1500:])
+    assert time.monotonic() - began < 30, "a refusal does not hang"
+    assert '"completed"' not in answer.text and REPLY not in answer.text
+    assert _given(stack, text) == []
+
+
+def _users(body: Any) -> list[dict[str, Any]]:
+    """The user rows of a list answer, wherever its envelope holds them."""
+    if isinstance(body, list):
+        return [row for item in body for row in _users(item)]
+    if not isinstance(body, dict):
+        return []
+    if "principal_id" in body:
+        return [body]
+    return [row for value in body.values() for row in _users(value)]

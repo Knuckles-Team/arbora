@@ -46,12 +46,9 @@ Top level: `catalog_version` (string), `agents` (array), `forge_templates`
 5. Every `requires` entry must be in `ALLOWED_REQUIRES`.
 6. Any violation raises `CatalogError` naming the record; the host fails closed.
 
-## Library entry mapping (`builtin_agent.py`)
+## Library entry mapping (`shipped_library.py`)
 
-`BuiltinAgentSpec` maps to the engine draft item exactly like
-`DefaultAgentDefinition.item()`: `actor_scope: arbora:builtin`,
-`purpose_id: builtin.catalog`, `role: builtin-agent`,
-`model_identity: builtin-default`, `package_id: arbora:<agent_id>`,
-`skills: []`, `tools: []`, `version: "1"`, and a `system_prompt` dependency
-whose `component_id` is `prompt:builtin-<agent_id>`. Digests use the same
-`sha256:` canonical-JSON helper pattern as `default_agent.py`.
+`shipped_agents()` in `arbora/builtin_agents/content.py` gives each agent with the bytes of
+its parts: prompt, model profile, tools, skill and ontology. `shipped_library.py` builds the
+drafts of the parts, the entry that pins each part by its digest, and the card. The same
+functions build the drafts for the publication and for the comparison before a run.

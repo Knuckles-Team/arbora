@@ -31,12 +31,20 @@ class _Binding:
     initialization_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     active: bool = True
     payload: dict[str, Any] | None = field(default=None, repr=False)
+    #: The worker that renews the claim, or ``None``: the claim then ends as it began.
+    worker: Any = field(default=None, repr=False)
+
+    @property
+    def lease_expires_at_ms(self) -> int:
+        """When the lease ends now; a renewal moves it."""
+        renewed = getattr(self.worker, "lease_expires_at_ms", None)
+        return int(renewed or self.claim["lease_expires_at_ms"])
 
     def require_active(self) -> None:
         if not self.active:
             raise RuntimeError("current-plan publication binding is closed")
         session_context(self.session)
-        if time.time_ns() // 1_000_000 >= self.claim["lease_expires_at_ms"]:
+        if time.time_ns() // 1_000_000 >= self.lease_expires_at_ms:
             raise RuntimeError("current-plan publication lease expired")
 
     async def publish(self, revision: int, items: tuple[Any, ...]) -> None:
@@ -49,7 +57,7 @@ class _Binding:
             raise RuntimeError("current-plan publication was not initialized")
         revision += self.revision_offset
         now = time.time_ns() // 1_000_000
-        expiry = self.claim["lease_expires_at_ms"]
+        expiry = self.lease_expires_at_ms
         rendered = [item.model_dump(mode="json") for item in items]
         if (
             self.payload is not None
@@ -197,6 +205,7 @@ def bind_admitted_claim(
         dict(claim),
         hosted_invocation,
         owner_graph,
+        worker=getattr(claim, "worker", None),
     )
     token = _CURRENT.set(binding)
     try:

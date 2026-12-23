@@ -31,7 +31,6 @@ from arbora.browser_control.browser_control_client import (
     ControlResultStatus,
 )
 from arbora.browser_control.browser_control_runtime import dispatch_browser_operation
-from arbora.core.agent_names import preloaded_agent_tools
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet import shared_multiplexer
 from arbora.fleet.state import FleetState
@@ -51,6 +50,7 @@ from arbora.security import request_identity
 from arbora.security.actor_context import use_actor
 from arbora.security.key_cache import JwksCache
 from arbora.security.session import use_session
+from tests._checked_agent import checked_agent
 from tests._support import FixedEngineHandles
 from tests.browser_control.test_browser_control_service import _setup
 from tests.browser_control.test_browser_proposals import (
@@ -59,6 +59,7 @@ from tests.browser_control.test_browser_proposals import (
 )
 from tests.fleet.test_attended_proposal_effect_owner import EffectClient
 from tests.schema_pins import SchemaPins
+from tests.test_native_run_scope import CLAIM, scope
 from tests.test_served_operation_api import FakePool
 
 #: The served host's ports slot of the running journey.
@@ -214,17 +215,23 @@ class _Model:
 
 
 async def _run(session: Any, run_id: str) -> Any:
-    return await AgentRunPort(
-        origins=RunOriginRegistry(), ports=_PORTS, config=RuntimeConfig()
-    ).execute_agent(
-        AgentExecutionRequest(
-            agent_name="webui-assistant",
-            task="request synthetic attended browser action",
-            run_id=run_id,
-            allowed_tools=preloaded_agent_tools("webui-assistant"),
-        ),
+    with scope(
+        run_id=run_id,
         session=session,
-    )
+        claim={**CLAIM, "tenant": session.tenant},
+        definition=checked_agent("webui-assistant"),
+    ):
+        return await AgentRunPort(
+            origins=RunOriginRegistry(), ports=_PORTS, config=RuntimeConfig()
+        ).execute_agent(
+            AgentExecutionRequest(
+                agent_name="webui-assistant",
+                task="request synthetic attended browser action",
+                run_id=run_id,
+                allowed_tools=("find", "act"),
+            ),
+            session=session,
+        )
 
 
 async def _message(sent: list[Any], kind: str, run: asyncio.Task[Any]) -> Any:

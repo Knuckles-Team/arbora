@@ -252,3 +252,7 @@
 - [ ] T215 [US1] ARBORA-HOST-R047.4 A packaged skill, agent or use case names only what is offered.
 - [ ] T216 [US1] ARBORA-HOST-R047.5 The command line writes, explains and checks a configuration.
 - [ ] T218 [US1] ARBORA-HOST-R047.6 The published package answers in an empty folder.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9134 [US1] ARBORA-HOST-R049 Write the engine's model settings from arbora's own.
+  - Files: `arbora/deployment/config_generator.py`, `arbora/deployment/doctor.py`.
+  - Release: the release after the current one.

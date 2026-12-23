@@ -125,7 +125,11 @@ def authority(
     monkeypatch.setattr(
         WorkItemA2AAuthority,
         "_session",
-        staticmethod(lambda scope: SimpleNamespace(tenant="t1", actor="a")),
+        staticmethod(
+            lambda scope: SimpleNamespace(
+                tenant="t1", actor=SimpleNamespace(actor_id="a")
+            )
+        ),
     )
     return WorkItemA2AAuthority(
         lambda: object(), origins=RunOriginRegistry(), config=RuntimeConfig()

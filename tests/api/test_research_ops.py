@@ -336,7 +336,7 @@ async def test_the_writer_commits_pages_under_the_registered_contract(
     declarations.remember_deployed(
         fakes.ARCHIVEBOX_SERVER, DeployedPack(9, "b" * 64, {})
     )
-    writer = research.SourceIngestWriter(object(), declarations)
+    writer = research.SourceIngestWriter(object(), declarations, "t1", ("usr:one",))
 
     def page_doc(backend: str) -> research.IngestedDocument:
         url = f"https://{backend}.example/p"
@@ -374,3 +374,19 @@ async def test_the_writer_commits_pages_under_the_registered_contract(
     assert box.contract_digest == ""
     assert box.contract_revision == "9"
     assert all(changes.documents for _, changes in submitted)
+    # The pages are for the person who asked (ARBORA-OPS-R020.6.12).
+    assert _readers_of(submitted) == {"usr:one"}
+
+
+def _readers_of(submitted: list[Any]) -> set[str]:
+    pages = [page for _, changes in submitted for page in changes.documents]
+    lists = [page.properties["_governance"]["access_read_roles"] for page in pages]
+    assert lists and all(lists)
+    return {reader for readers in lists for reader in readers}
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.12")
+def test_two_people_never_share_the_record_of_one_page() -> None:
+    url = "https://ex.org/a"
+    mine, yours = (research.document_id(url, who) for who in ("usr:one", "usr:two"))
+    assert mine != yours and mine == research.document_id(url, "usr:one")

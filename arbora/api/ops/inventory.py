@@ -23,6 +23,7 @@ from typing import Any, Literal
 import medulla.engine as machine
 from pydantic import Field, model_validator
 
+from arbora.api.domain.ingest.source_readers import for_administrators
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops._common import Params, build_read_op, build_write_op
@@ -481,6 +482,7 @@ async def _build(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         context.client,
         context.services.get("fleet_declarations"),
         str(context.caller.tenant),
+        governed=for_administrators,
     )
     written = await writer.write(records)
     observed = await writer.write_observations(

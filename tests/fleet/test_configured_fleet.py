@@ -596,7 +596,7 @@ def test_a_failure_during_a_write_is_not_forgotten(tmp_path) -> None:
     assert not policy_for("one").callable
 
 
-@pytest.mark.spec("ARBORA-FLEET-R101.38")
+@pytest.mark.spec("ARBORA-FLEET-R101.39")
 def test_the_first_records_of_a_fleet_share_their_requests(tmp_path) -> None:
     engine = FakeEngine()
     view = _view(tmp_path, one=INSIDE, two=INSIDE, three=INSIDE)

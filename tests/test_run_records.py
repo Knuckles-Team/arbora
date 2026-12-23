@@ -1,0 +1,143 @@
+"""Arbora's process writes the records of a run; the run's owner reads them."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from arbora import agent_runs, run_records
+from arbora.mcp_server import served_engine
+from arbora.security.session import use_session
+from tests.a2a.test_operation_bridge import session
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+PERSON = session(frozenset({"kg:read", "work:write", "work:submit"}))
+PROCESS = replace(PERSON, actor=replace(PERSON.actor, actor_id="arbora-process"))
+WHERE = "e.step = 1"
+
+
+class Stored:
+    """The served engine with its two clients told apart and nothing sent."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.created: list[tuple[str, dict[str, Any]]] = []
+        self.engine = served_engine.ServedEngine(SimpleNamespace(), lambda: PROCESS)
+
+        def create(
+            client: Any, _id: str, _label: str, properties: Any, *, key: str
+        ) -> bool:
+            self.created.append((type(client).__name__, dict(properties)))
+            return True
+
+        monkeypatch.setattr(self.engine, "_create", create)
+
+
+def test_the_process_writes_a_persons_record_and_names_the_person(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored = Stored(monkeypatch)
+    event = {
+        "type": "graph_complete",
+        "run_id": "r",
+        "principal": "somebody-else",
+    }
+    with use_session(PERSON):
+        agent_runs.record_run_event(event, engine_provider=lambda: stored.engine)
+    [(client, properties)] = stored.created
+    assert client == "_ProcessReadClient"
+    who = served_engine._principal_of(PERSON)
+    assert (properties["principal"], properties["tenant"]) == who
+    # The engine lets nobody else create or change a private row of this owner.
+    assert properties["_owner_id"] == served_engine._session_context(PROCESS).agent_id
+    assert properties["_shared_scope"] == "private"
+
+
+ANOTHER = {"principal": "carl", "tenant": "somewhere"}
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_an_id_that_somebody_else_took_is_not_a_written_record(
+    monkeypatch: pytest.MonkeyPatch, kept: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine = Stored(monkeypatch).engine
+    monkeypatch.setattr(engine, "_create", lambda *_a, **_k: False)
+    monkeypatch.setattr(engine, "_cypher_rows", lambda *_a: ["row"] if kept else [])
+    event = {"type": "error", "run_id": "r", "event_id": "e-1", "sequence": 1}
+    with use_session(PERSON):
+        agent_runs.record_run_event(event, engine_provider=lambda: engine)
+    assert ("run event error of run r not persisted" in caplog.text) is not kept
+
+
+@pytest.mark.parametrize("reads", ["person", "process"])
+def test_every_read_names_the_writer_and_the_person_of_the_run(
+    monkeypatch: pytest.MonkeyPatch, reads: str
+) -> None:
+    """A person never reads the records of another, whatever run or person they name."""
+    asked: list[tuple[str, dict[str, Any]]] = []
+    engine = Stored(monkeypatch).engine
+
+    def rows(_client: Any, query: str, params: Any) -> list[Any]:
+        asked.append((query, dict(params)))
+        return ["kept"]
+
+    monkeypatch.setattr(engine, "_cypher_rows", rows)
+    given = {"run_id": "r", "principal": "carl", "tenant": "t", "writer": "carl"}
+    with use_session(PERSON if reads == "person" else PROCESS):
+        run_records.read_run_records(
+            engine, {"submitter": ANOTHER}, WHERE, "e.payload", given
+        )
+    [(query, params)] = asked
+    for name, field in (
+        ("writer", "_owner_id"),
+        ("principal", "principal"),
+        ("tenant", "tenant"),
+        ("run_id", "run_id"),
+    ):
+        assert f"e.{field} = ${name} " in query
+    who = served_engine._principal_of(PERSON)
+    expected = who if reads == "person" else tuple(ANOTHER.values())
+    assert (params["principal"], params["tenant"]) == expected
+    assert params["writer"] == served_engine._session_context(PROCESS).agent_id
+
+
+def test_only_a_known_kind_of_record_is_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored = Stored(monkeypatch)
+    with use_session(PERSON):
+        agent_runs.record_run_event(
+            {"type": "approval", "run_id": "r"}, engine_provider=lambda: stored.engine
+        )
+        for label, kind in (("RunEvent", "approval"), ("Approval", "error")):
+            with pytest.raises(ValueError, match="not a record of a run"):
+                stored.engine.create_run_record("n", label, {"event_type": kind})
+    assert stored.created == []
+
+
+def _engine(process: list[Any], own: list[Any]) -> Any:
+    return SimpleNamespace(
+        query_run_records=lambda *_a, **_k: process, query_cypher=lambda *_a: own
+    )
+
+
+@pytest.mark.parametrize(
+    ("process", "item", "expected"),
+    [
+        (["kept"], {}, ["kept"]),
+        ([], {}, ["old"]),
+        # The engine names the submitter of a newer run: a person's record is not read.
+        ([], {"submitter": {"principal": "bea", "tenant": "t"}}, []),
+        (["kept"], {"submitter": {"principal": "bea", "tenant": "t"}}, ["kept"]),
+    ],
+)
+def test_a_persons_own_record_counts_only_for_an_older_run(
+    process: list[Any], item: dict[str, Any], expected: list[Any]
+) -> None:
+    rows, query = run_records.read_run_records(
+        _engine(process, ["old"]), item, WHERE, "e.payload", {}
+    )
+    assert rows == expected
+    assert query(WHERE, "e.payload", {}) == expected

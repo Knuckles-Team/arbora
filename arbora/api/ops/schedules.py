@@ -25,6 +25,7 @@ from pydantic import Field
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
+from arbora.api.ops.agent_library import current_entry
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Effect, OpSpec
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED
@@ -183,21 +184,8 @@ async def _role_defaults(context: Any, params: Mapping[str, Any]) -> dict[str, A
     instance = spec.get("role_instance_id") if isinstance(spec, Mapping) else None
     if not isinstance(instance, str) or not instance:
         raise OperationRefused("INVALID_ARGUMENT", {"field": "spec.role_instance_id"})
-    answer = await engine_send(
-        context,
-        "AgentLibrary",
-        {
-            "op": {
-                "operation": "current",
-                "agent_id": instance,
-                "tenant_id": str(context.caller.tenant),
-            }
-        },
-    )
-    entry = answer.get("entry", answer) if isinstance(answer, Mapping) else None
-    if not isinstance(entry, Mapping) or entry.get("agent_id") != instance:
-        # An absent instance and a foreign one answer the same way.
-        raise OperationRefused("NOT_FOUND")
+    # An absent instance and a foreign one answer the same ``NOT_FOUND``.
+    entry = await current_entry(context, instance)
     filled = dict(params)
     if filled.get("max_tokens") is None:
         filled["max_tokens"] = _instance_budget(entry)

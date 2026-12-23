@@ -286,7 +286,11 @@ async def dispatch_eg_method(
             # The engine has no planner composed: the one UNAVAILABLE refusal,
             # with no second code and no local fallback.
             raise OperationRefused(
-                "UNAVAILABLE", {"reason": "the engine has no NL planner configured"}
+                "UNAVAILABLE",
+                {
+                    "reason": "the engine has no NL planner configured; "
+                    "retrieval.search finds text without one"
+                },
             ) from exc
         raise
 

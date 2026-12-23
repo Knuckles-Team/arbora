@@ -82,8 +82,8 @@ def test_build_host_ports_sets_every_named_provider_on_the_real_record() -> None
         "shape_plan": harness_ports.shaped_run_plan,
     }
     assert isinstance(ports.models, partial)
-    assert ports.models.func is resolve_model
-    assert ports.models.keywords == {"config": host.config}
+    resolve = ports.models.keywords["resolve"]
+    assert (resolve.func, resolve.keywords) == (resolve_model, {"config": host.config})
     assert isinstance(ports.events, partial)
     assert ports.events.func is record_run_event
     assert ports.events.keywords == {

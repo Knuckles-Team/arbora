@@ -208,12 +208,7 @@ def _served_invocation(
     or the one this host starts itself; the surface is the same (ARBORA-HOST-R047).
     """
     from arbora.a2a.source_grant import EngineSourceGrants
-    from arbora.api.domain.agent_host.builtin_agent import BuiltinAgentRegistrar
-    from arbora.api.domain.agent_host.default_agent import (
-        DefaultAgentDefinition,
-        DefaultAgentRegistrar,
-    )
-    from arbora.core.agent_names import FLEET_AGENT_NAME
+    from arbora.api.domain.ingest.source_readers import SourceReaders
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.current_plan_reader import NativeCurrentPlanReader
     from arbora.mcp_server.fleet_composition import LateFleetGateway, LateServerAdmin
@@ -244,16 +239,13 @@ def _served_invocation(
         bindings={
             "a2a": host.runs.a2a,
             "identity_broker": host.runs.identity_broker,
-            "builtin_agents": BuiltinAgentRegistrar(),
-            "default_agent": DefaultAgentRegistrar(
-                DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME)
-            ),
             "engine": host.engine.served,
             "run_origins": host.runs.origins,
             "run_ports": host.runs.ports,
             "health": host.observability.health,
             "config": host.config,
             "fleet_gateway": fleet,
+            "source_readers": SourceReaders(),
             "server_admin": LateServerAdmin(),
             "intent_verbs": host.caches.tools.verbs,
             "workflow_worker": WorkflowRunStarter(
@@ -299,6 +291,17 @@ def bind_credential_authority(fleet_mux: Any, invocation: Any) -> None:
     )
 
 
+def _bind_source_readers(readers: Any, fleet_mux: Any) -> None:
+    """Let the sync read who owns a server from the running fleet (ARBORA-OPS-R020.6.10)."""
+    if readers is None:
+        return
+
+    def config_of(name: str) -> Any:
+        return getattr(fleet_mux.children.get(name), "cfg", None)
+
+    readers.bind(config_of, _registered_server)
+
+
 def _bind_served_fleet(
     invocation: HostedInvocation | None, fleet_mux: Any, reader: Any
 ) -> None:
@@ -311,7 +314,9 @@ def _bind_served_fleet(
     )
 
     bind_credential_authority(fleet_mux, invocation)
-    late = getattr(invocation.services.runtime, "bindings", {}).get("fleet_gateway")
+    bound = getattr(invocation.services.runtime, "bindings", {})
+    _bind_source_readers(bound.get("source_readers"), fleet_mux)
+    late = bound.get("fleet_gateway")
     if isinstance(late, LateFleetGateway):
         bind_fleet_gateway(
             late,
@@ -322,6 +327,14 @@ def _bind_served_fleet(
             feature_schema=invocation.decision_feature_schema,
             principal=invocation.decision_principal,
         )
+
+
+def _registered_server(name: str) -> Any:
+    """The record of one server in the view in memory, or ``None``."""
+    from arbora.fleet.server_registry import registry_view
+
+    view = registry_view()
+    return view.get(name) if view is not None else None
 
 
 def _register_resident_surface(

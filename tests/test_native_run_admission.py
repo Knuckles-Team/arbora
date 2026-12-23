@@ -8,6 +8,7 @@ import pytest
 
 from arbora import native_run_admission as recovery
 from arbora.api.invoke.pipeline import OperationRefused
+from tests._checked_agent import run_checks
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R001")
 
@@ -261,7 +262,6 @@ def test_nonambiguous_refusal_is_not_retried() -> None:
     assert namespace.calls == ["lookup", "submit"]
 
 
-@pytest.mark.usefixtures("default_agent_registered")
 @pytest.mark.spec("ARBORA-OPS-R917.3")
 async def test_role_run_refuses_missing_profile_and_narrows_tools(
     monkeypatch: pytest.MonkeyPatch,
@@ -275,6 +275,7 @@ async def test_role_run_refuses_missing_profile_and_narrows_tools(
 
     class A2A:
         def __init__(self) -> None:
+            self.authority = run_checks()
             self.messages: list[dict[str, Any]] = []
 
         async def send_message(self, *, message: dict[str, Any], **_: Any) -> Any:
@@ -295,13 +296,11 @@ async def test_role_run_refuses_missing_profile_and_narrows_tools(
         "AgentLibrary",
         lambda p: (
             {
-                "entry": {
-                    "agent_id": p["op"]["agent_id"],
-                    "tools": [{"component_id": "a"}, {"component_id": "b"}],
-                }
+                "agent_id": p["op"]["agent_id"],
+                "tools": [{"component_id": "a"}, {"component_id": "b"}],
             }
             if p["op"]["agent_id"] == "role:one"
-            else {}
+            else None
         ),
     )
     engine.install(surface)

@@ -203,18 +203,31 @@ def test_route_decision_carries_the_library_tool_refs_as_candidates() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R958.1")
-async def test_an_agent_named_under_another_key_never_becomes_the_default() -> None:
-    """``agent_id`` is not the routing key; ignoring it would run the default agent."""
+@pytest.mark.parametrize("key", ["agentName", "agentId", "agent", "agent_id"])
+@pytest.mark.parametrize("named", [{}, {"agent_name": "researcher"}])
+async def test_an_agent_named_under_another_key_never_becomes_another_agent(
+    key: str, named: dict[str, str]
+) -> None:
+    """Only ``agent_name`` is read; ignoring the others would run another agent."""
     from types import SimpleNamespace
 
-    from arbora.api.domain.agent_host.default_agent import run_agent_name
     from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.api.ops.agents import _checked_agent
 
-    metadata = {"agent_id": "knowledge-curator"}
+    metadata = {**named, key: "knowledge-curator"}
     with pytest.raises(ValueError, match="agent_name"):
         await OrchestratorA2ARouter(lambda: None).route(
             _message(**metadata), context_budget_tokens=None
         )
+    # The service has no agents, so a check that was reached would fail otherwise.
     with pytest.raises(OperationRefused) as refused:
-        await run_agent_name(SimpleNamespace(services={}), {"metadata": metadata})
+        await _checked_agent(SimpleNamespace(), SimpleNamespace(), metadata)
     assert refused.value.code == "INVALID_ARGUMENT"
+
+
+@pytest.mark.spec("ARBORA-OPS-R958.1")
+@pytest.mark.parametrize("key", ["agentName", "agentId", "agent", "agent_id"])
+def test_the_same_agent_under_both_keys_is_accepted(key: str) -> None:
+    from arbora.core.agent_names import named_agent
+
+    assert named_agent({"agent_name": "researcher", key: "researcher"}) == "researcher"

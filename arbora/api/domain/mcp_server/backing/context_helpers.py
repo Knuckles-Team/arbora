@@ -15,7 +15,7 @@ import json
 import logging
 from typing import Any
 
-from arbora.security.error_surface import carry_errors, public_error_payload
+from arbora.security.error_surface import public_error_payload
 
 logger = logging.getLogger(__name__)
 
@@ -338,18 +338,14 @@ def run_coro(coro: Any) -> Any:
     """Run an async coroutine from a sync MCP handler, loop-running or not.
 
     With no running loop it uses ``asyncio.run``; with one, a worker thread
-    with its own loop, so a running loop is never re-entered.
+    with its own loop, so a running loop is never re-entered. The caller's session
+    goes along (ARBORA-IDENTITY-R053).
     """
     import asyncio
 
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-    import concurrent.futures
+    from arbora.core.event_loop import run_sync_isolated
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-        return ex.submit(carry_errors(lambda: asyncio.run(coro))).result()
+    return run_sync_isolated(lambda: asyncio.run(coro))
 
 
 def caller_identity_fields(caller: Any) -> dict[str, Any]:

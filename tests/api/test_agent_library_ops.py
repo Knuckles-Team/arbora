@@ -92,8 +92,8 @@ class FakeLibrary:
             head["lifecycle"] = "retired"
             return {"entry": head}
         if kind == "current":
-            head = self.heads.get(op["agent_id"])
-            return {"entry": head} if head else {}
+            # As the engine: the bare entry, or null for an agent it does not hold.
+            return self.heads.get(op["agent_id"])
         if kind == "list":
             rows = sorted(self.heads.values(), key=lambda h: h["agent_id"])
             start = int(op.get("cursor") or 0)

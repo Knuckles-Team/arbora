@@ -23,7 +23,11 @@ from arbora.mcp_server.served_invocation import _with_provisioning_ports
 from tests.fleet.scaling.test_scaling_intent_reconciler import INTENT, NOW, TARGET
 from tests.inventory import _declared
 
-OPERATOR = SimpleNamespace(effective_scopes=frozenset({"mcp:delegate"}))
+pytestmark = pytest.mark.usefixtures("nested_call")
+
+OPERATOR = SimpleNamespace(
+    effective_scopes=frozenset({"mcp:delegate", "fleet:control"})
+)
 
 
 class FakeGateway:
@@ -62,6 +66,20 @@ def _context(gateway: FakeGateway, **services: Any) -> Any:
         owner="owner",
         registry_digest="digest",
     )
+
+
+@pytest.fixture
+def nested_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The nested ``fleet.call`` reaches the gateway; ``test_provisioning_inner_calls`` runs the pipeline."""
+
+    async def reach(context: Any, op_id: str, call: Any, **_options: Any) -> Any:
+        assert op_id == "fleet.call"
+        gateway = context.services["fleet_gateway"]
+        return {
+            "value": await gateway.call(context.caller, **call, service_identity=True)
+        }
+
+    monkeypatch.setattr("arbora.api.ops.nested_invoke.invoke_registered", reach)
 
 
 def _dispatch_op() -> Any:

@@ -160,6 +160,16 @@ it names, and the health check `action_rules` names it by its id. A person with 
 `policy.action_rules.remove`; `effect` is the text that the list shows for the rule. The
 removed rule stays in the store as a record.
 
+## Who reads what a connector brings in
+
+Records that a connector sends without an access list get the readers of the server: the
+person whose credential it uses or who connected it, otherwise the administrators.
+`fleet.server.set_readers` changes that for the records sent from then on. A server
+that a person connected, or that uses a person's credential, is opened by that person alone,
+also when that person is an administrator and another administrator asks; for a server from the fleet file the caller needs `fleet:control`. A reader
+is `idm:<role>`, `group:<id>` or `usr:<id>`; `everybody` alone opens the server to everybody
+who signs in. The answer gives the calls that send the older records again.
+
 ## Register a server on a running arbora
 
 `fleet.server.register` adds a server, and `fleet.server.update` changes one. Both need

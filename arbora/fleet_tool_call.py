@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import json
 from collections.abc import Callable, Coroutine
 from pathlib import Path
@@ -18,7 +19,6 @@ from typing import Any
 
 from arbora.core.environment import read_env
 from arbora.fleet.server_class import ConnectionPolicy, ServerClass
-from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import (
     ForwardCredential,
     attach_forward_credential,
@@ -235,6 +235,8 @@ def run_coroutine[T](
             return asyncio.run(coro)
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
-        return pool.submit(carry_errors(asyncio.run), coro).result(timeout=timeout)
+        # The caller's session goes along; without it the engine would be asked as arbora.
+        root = contextvars.copy_context().run
+        return pool.submit(root, asyncio.run, coro).result(timeout=timeout)
     finally:
         pool.shutdown(wait=False)

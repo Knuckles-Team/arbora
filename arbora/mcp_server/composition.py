@@ -66,12 +66,21 @@ class EngineEndpointError(EngineRefusal, ValueError):
 class EngineEndpoint:
     """Where one engine listens: a Unix socket path or a ``host:port`` address."""
 
-    kind: Literal["unix", "tcp"]
+    kind: Literal["unix", "tcp", "tls"]
     address: str
 
-    def client_kwargs(self) -> dict[str, str]:
-        """The keyword argument the engine client connects with."""
-        return {"socket_path" if self.kind == "unix" else "tcp_addr": self.address}
+    def client_kwargs(self) -> dict[str, Any]:
+        """The keyword arguments the engine client connects with.
+
+        An address without a scheme leaves the encryption to the client's own settings;
+        ``tls://`` demands it.
+        """
+        forms: dict[str, dict[str, Any]] = {
+            "unix": {"socket_path": self.address},
+            "tcp": {"tcp_addr": self.address},
+            "tls": {"tcp_addr": self.address, "tls": True},
+        }
+        return forms[self.kind]
 
 
 def _malformed(text: str, why: str) -> EngineEndpointError:
@@ -80,12 +89,20 @@ def _malformed(text: str, why: str) -> EngineEndpointError:
     )
 
 
+def _network_kind(value: str) -> tuple[Literal["tcp", "tls"], str]:
+    """Whether the address demands encryption, and the address without its scheme."""
+    if value.startswith("tls://"):
+        return "tls", value.removeprefix("tls://")
+    return "tcp", value.removeprefix("tcp://")
+
+
 def parse_engine_endpoint(text: Any) -> EngineEndpoint:
     """Parse one engine endpoint.
 
-    Accepts ``unix:///abs/path``, an absolute path, ``tcp://host:port`` and
-    ``host:port``. Raises :class:`EngineEndpointError` with
-    ``ENGINE_ENDPOINT_EMPTY`` or ``ENGINE_ENDPOINT_MALFORMED``.
+    Accepts ``unix:///abs/path``, an absolute path, ``tcp://host:port``,
+    ``tls://host:port`` (an encrypted connection) and ``host:port``. Raises
+    :class:`EngineEndpointError` with ``ENGINE_ENDPOINT_EMPTY`` or
+    ``ENGINE_ENDPOINT_MALFORMED``.
     """
     value = str(text or "").strip()
     if not value:
@@ -98,13 +115,13 @@ def parse_engine_endpoint(text: Any) -> EngineEndpoint:
             raise _malformed(value, "a socket path must be absolute")
     if value.startswith("/"):
         return EngineEndpoint("unix", value)
-    hostport = value.removeprefix("tcp://")
+    kind, hostport = _network_kind(value)
     host, separator, port = hostport.rpartition(":")
     if "/" in hostport or not separator or not host:
         raise _malformed(value, "expected host:port or an absolute socket path")
     if not port.isascii() or not port.isdigit() or not 1 <= int(port) <= _MAX_PORT:
         raise _malformed(value, f"the port must be 1 to {_MAX_PORT}")
-    return EngineEndpoint("tcp", f"{host}:{int(port)}")
+    return EngineEndpoint(kind, f"{host}:{int(port)}")
 
 
 class EngineState(StrEnum):
@@ -133,8 +150,7 @@ async def _engine_health(
     from medulla import MedullaClient
 
     client = await MedullaClient.connect(
-        socket_path=endpoint.address if endpoint.kind == "unix" else None,
-        tcp_addr=endpoint.address if endpoint.kind == "tcp" else None,
+        **endpoint.client_kwargs(),
         auth_mode="none",
         connect_timeout=timeout_s,
         timeout=timeout_s,
@@ -171,6 +187,9 @@ def probe_engine(
     The probe opens the transport, then calls the engine ``Health`` method. An
     engine that answers with a refusal still counts as running. A transport
     that refuses, or a reply later than ``timeout_s``, counts as absent.
+
+    The probe proves neither encryption nor the identity of the engine, and it
+    sends no credential.
     """
     timeout = _DEFAULT_PROBE_TIMEOUT_S if timeout_s is None else float(timeout_s)
     if not _reachable(endpoint, timeout):
@@ -720,8 +739,8 @@ _CREDENTIAL_SETTINGS = ("GRAPH_SERVICE_AUTH_SECRET", "MEDULLA_SIGNER_KEYS_JSON")
 
 
 def is_remote_engine(endpoint: EngineEndpoint) -> bool:
-    """True for a TCP endpoint whose host is not loopback."""
-    if endpoint.kind != "tcp":
+    """True for a network endpoint whose host is not loopback."""
+    if endpoint.kind == "unix":
         return False
     import ipaddress
 
