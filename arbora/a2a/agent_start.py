@@ -10,6 +10,7 @@ second time the entry must still be the one the run was admitted with.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -50,6 +51,15 @@ _REMEMBERED = 256
 Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
 
 
+logger = logging.getLogger(__name__)
+
+
+def _log_failed(asked: str, failed: Exception) -> None:
+    """The person reads that the check did not run; the operator reads why, by code."""
+    code = getattr(failed, "code", None) or type(failed).__name__
+    logger.warning("an agent was not started: %s did not answer (%s)", asked, code)
+
+
 @dataclass(frozen=True, slots=True)
 class CheckedAgent:
     """What one checked agent runs with. Only :class:`AgentStarts` builds one."""
@@ -88,6 +98,7 @@ class AgentStarts:
         try:
             able = await asyncio.to_thread(works)
         except Exception as failed:
+            _log_failed("operations of the engine", failed)
             raise AgentStartRefused("agent_check_unavailable") from failed
         if not able:
             raise AgentStartRefused("person_runs_not_available")
@@ -139,6 +150,7 @@ class AgentStarts:
         try:
             return await self._send(method, {"op": op}, tenant)
         except Exception as failed:
+            _log_failed(method, failed)
             raise AgentStartRefused("agent_check_unavailable") from failed
 
     async def _entry(

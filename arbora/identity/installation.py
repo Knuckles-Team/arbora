@@ -306,6 +306,19 @@ async def _ensure_provider(
     return "changed"
 
 
+def _require_administrator(plan: SetupPlan, mode: str) -> None:
+    """Refuse an unopened store without a rule for administrators, before anything is stored.
+
+    A provider stored without that rule would differ from the corrected settings, and the
+    next run would ask to confirm a change that nobody made.
+    """
+    if mode != "external" and not _PRIVILEGED & set(plan.mapped):
+        raise CommandRefused(
+            "SETUP_NO_ADMINISTRATOR",
+            "name who administers with ARBORA_ADMIN_CLAIM, for example roles=arbora-admin",
+        )
+
+
 async def _open_for_provider(env: Environment, plan: SetupPlan, mode: str) -> bool:
     """Bring the store to mode ``external``; whether anything was done.
 
@@ -315,11 +328,6 @@ async def _open_for_provider(env: Environment, plan: SetupPlan, mode: str) -> bo
     """
     if mode == "external":
         return False
-    if not _PRIVILEGED & set(plan.mapped):
-        raise CommandRefused(
-            "SETUP_NO_ADMINISTRATOR",
-            "name who administers with ARBORA_ADMIN_CLAIM, for example roles=arbora-admin",
-        )
     link = {
         "idp_id": plan.idp_id,
         "subject": "arbora-setup:" + secrets.token_urlsafe(32),
@@ -349,6 +357,7 @@ async def set_up(
     mode, claimed = await claim_store(env)
     if mode == "none":
         raise CommandRefused("SETUP_MODE_NONE", "this store runs without sign-in")
+    _require_administrator(plan, mode)
     roles = await _ensure_roles(env, plan)
     provider = await _ensure_provider(env, plan, accept_change=accept_change)
     opened = await _open_for_provider(env, plan, mode)

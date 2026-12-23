@@ -9,6 +9,7 @@ from typing import Any
 import medulla.generated as generated
 import pytest
 
+from arbora.a2a.agent_start import AgentStartRefused, AgentStarts
 from arbora.agent_host.changeset_seams import BLOB_CHUNK_BYTES, engine_blob_stager
 from arbora.api.domain.fleet.error_budget import Partition
 from arbora.epistemic import EpistemicClientPool
@@ -143,3 +144,41 @@ async def test_a_run_stages_the_files_of_its_changeset(sent: Any) -> None:
         "BlobChunkPut",
         "BlobCommit",
     ]
+
+
+# spec: ARBORA-OPS-R036.2
+@pytest.mark.spec("ARBORA-OPS-R036.2")
+async def test_the_check_of_an_agent_reads_its_entry_and_parts(sent: Any) -> None:
+    send, asked = sent
+    starts = AgentStarts(send, lambda: "process")
+    # The entry is asked and is not there; the refusal of the sender would read otherwise.
+    with pytest.raises(AgentStartRefused) as refused:
+        await starts.check("somebodys-agent", "tenant:a")
+    assert refused.value.reason == "agent_not_found"
+    for read in ("current", "history"):
+        await send("AgentComponent", {"op": {"op": read, "component_id": "c"}}, "t")
+    assert [method for _who, method in asked] == [
+        "AgentLibrary",
+        "AgentComponent",
+        "AgentComponent",
+    ]
+
+
+# spec: ARBORA-OPS-R036.2
+@pytest.mark.spec("ARBORA-OPS-R036.2")
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("AgentLibrary", {"op": {"operation": "publish", "agent_id": "a"}}),
+        ("AgentLibrary", {"op": {"op": "current", "agent_id": "a"}}),
+        ("AgentComponent", {"op": {"op": "publish", "component_id": "c"}}),
+        ("AgentComponent", {"op": "current"}),
+        ("AgentComponent", {}),
+    ],
+)
+async def test_no_write_of_an_agent_goes_out_as_the_process(
+    method: str, params: dict[str, Any]
+) -> None:
+    send = process_sender(None, lambda _tenant: None, "graph")
+    with pytest.raises(PermissionError, match=f"does not send {method}"):
+        await send(method, params, "tenant:a")
