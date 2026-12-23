@@ -102,11 +102,12 @@ async def test_ops_tenants_names_the_tenant_of_the_session() -> None:
 def engine_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
     sent: list[tuple[str, dict]] = []
 
-    async def send(context, method, params, *, idempotent=False):
+    async def send(context, method, params, *, scope, idempotent=False):
+        assert scope == "admin:backup"
         sent.append((method, params))
         return {"shards": 4}
 
-    monkeypatch.setattr(ops_admin, "engine_send", send)
+    monkeypatch.setattr(ops_admin, "engine_send_as_process", send)
     return sent
 
 
@@ -137,10 +138,10 @@ async def test_a_backup_gets_one_new_name_for_each_confirmed_call(engine_calls) 
 async def test_an_engine_without_a_backup_folder_says_what_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def refuse(context, method, params, *, idempotent=False):
+    async def refuse(context, method, params, *, scope, idempotent=False):
         raise ops_admin.EngineRefusal("ENGINE_UNAVAILABLE")
 
-    monkeypatch.setattr(ops_admin, "engine_send", refuse)
+    monkeypatch.setattr(ops_admin, "engine_send_as_process", refuse)
     with pytest.raises(ops_admin.EngineRefusal) as refused:
         await ops_admin.handle_ops_backup(
             _context(store=None), {"label": "nightly"}, _OPS["ops.backup"]

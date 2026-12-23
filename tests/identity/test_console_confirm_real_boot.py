@@ -203,7 +203,9 @@ def test_the_operator_demands_a_stronger_sign_in() -> None:
 
 
 def test_a_confirmation_given_before_a_restart_still_counts_after_it() -> None:
-    with _root() as (stack, provider, _browser, root):
+    # Without a key of its own, arbora seals the plans anew after each start.
+    key = {"ARBORA_PLAN_SEAL_KEY_HEX": secrets.token_hex(32)}
+    with _root(**key) as (stack, provider, _browser, root):
         plan_ref = _held(root, "ops.backup", _BACKUP)
         assert _again(provider, root, plan_ref).status_code == 303
         stack["restart_arbora"](_kill)

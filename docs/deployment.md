@@ -186,8 +186,8 @@ The importer is the process identity itself. An operator who prefers a separate 
 The Arbora process token must carry these roles: `kg:admin`,
 `connector:catalog-attest`, `admin:connector-pack`, `agent:pack-control`,
 `security:admin`, `mcp:discover`, `mcp:delegate`, `query:unified`,
-`ingest:read`, `ingest:write`, `source:ingest`, `kv:shared:read`,
-`kv:shared:write` and the six that recording and checking an approval needs:
+`ingest:read`, `ingest:write`, `source:ingest`, `admin:backup` (for
+`ops.backup` and `ops.restore`), `kv:shared:read`, `kv:shared:write` and the six that recording and checking an approval needs:
 `node:read`, `node:write`, `kv:read`, `kv:write`, `identity:read` and
 `observe:read`. Each one is named in the token; `kg:admin` does not stand for
 them. Arbora checks these six when it starts. If one is missing it does not

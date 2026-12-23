@@ -376,6 +376,9 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "finance:propose-order",
     # Work of the process itself: the usage of a run.
     "usage:write",
+    # The copy of the whole store. The engine makes it for a service only, so arbora asks
+    # for it after an administrator has confirmed the call (ARBORA-OPS-R024.5).
+    "admin:backup",
     # Rights that the engine gives to a service alone. Arbora uses them for a person
     # whose own right it has just checked, and never lends them to a run
     # (ARBORA-IDENTITY-R051).

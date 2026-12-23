@@ -218,6 +218,7 @@ def test_a_role_that_the_directory_takes_is_not_brought_back_by_an_old_token() -
         assert administers(root)
         given = _synced(env, "ada", "in")
         assert "administrator" in given["roles"], json.dumps(given)
+        assert {"user", "person"} <= set(given["roles"]), json.dumps(given)
         assert given["refused"] == 0, json.dumps(given)
         issued = int(time.time())
         old = provider._token("ada", {"iat": issued - 60, "azp": CLIENT})

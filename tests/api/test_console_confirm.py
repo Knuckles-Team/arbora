@@ -211,6 +211,25 @@ class _Door:
         return done.status_code, str(error.get("details", {}).get("reason", ""))
 
 
+async def test_the_page_says_why_a_plan_can_not_be_used_any_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    door = _Door()
+    said = "arbora has started again; preview the call again"
+
+    async def refused(*_given: Any) -> Any:
+        return None, OpError("PLAN_STALE", {"reason": said})
+
+    monkeypatch.setattr(door.plans, "get_console_plan", refused)
+    answer = await door.http.get(f"/console/confirmations/{REF}")
+    error = answer.json()["error"]
+    assert (answer.status_code, error["code"], error["message"]) == (
+        409,
+        "PLAN_STALE",
+        said,
+    )
+
+
 def _token(subject: str) -> str:
     """A token whose signature the door of the test has checked already."""
     import base64
