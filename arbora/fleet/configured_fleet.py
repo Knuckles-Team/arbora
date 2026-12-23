@@ -180,6 +180,12 @@ class ConfiguredView(ServerRegistryView):
         self.held_effects: dict[str, Mapping[str, str]] = {}
         #: The scopes that each of these packs asks of a caller, where they are known.
         self.pack_scopes: Mapping[str, frozenset[str]] = {}
+        #: The connectors that are not served because of a damaged record, each with the
+        #: reason, and every connector with any damaged record (ARBORA-FLEET-R051.3).
+        self.damaged: Mapping[str, str] = {}
+        self.damaged_packs: frozenset[str] = frozenset()
+        #: When arbora last imported the pack of such a connector again.
+        self.repair_tried: dict[str, str] = {}
         #: The effects each connector declared before its proof, by tool.
         self.live_effects: dict[str, dict[str, str]] = {}
         #: The tools of each unproven connector that run without a question.
@@ -487,15 +493,19 @@ class ConfiguredRegistry(ServerRegistry):
                 yield current, pack
 
     def _proven_packs(self) -> dict[str, dict[str, Any]]:
-        """What a record keeps of each pack; never the effects without the scopes."""
+        """What a record keeps of each pack; never the effects without the scopes.
+
+        A read that met a damaged record of a pack says nothing about that pack.
+        """
         effects, scopes = self._view.pack_effects, self._view.pack_scopes
+        whole = effects.keys() - self._view.damaged_packs
         return {
             name: {
                 "effects": dict(effects[name]),
                 "has_pack": True,
                 "pack_scopes": tuple(sorted(scopes[name])),
             }
-            for name in effects.keys() & scopes.keys()
+            for name in whole & scopes.keys()
             if self._view.proven_evidence(name)
         }
 

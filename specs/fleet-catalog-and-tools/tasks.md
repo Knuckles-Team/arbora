@@ -478,6 +478,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused catalog write is not onboarded.
 - [ ] T9114 ARBORA-FLEET-R041.17.3 A data resource serves the class that the connector declares.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
+- [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.
+- [ ] T9292 ARBORA-FLEET-R051.4 Write a damaged record again from the proven release.
+  - Release: the first arbora release that runs on medulla 3.3.7.
 - [ ] T204 ARBORA-FLEET-R051.2.1 Convergence status is a served read.
 - [ ] T205 ARBORA-FLEET-R052.5 Serve the cross-source questions through the intent surface.
 - [x] T206 ARBORA-FLEET-R054 Onboarding sends the seed as SeedPart entries of the pack.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from types import MappingProxyType
@@ -54,6 +55,8 @@ _KINDS = MappingProxyType(
         "mcp_resource": AgentComponentKind.MCP_RESOURCE,
     }
 )
+#: The kinds that the id of a pack record writes in another way.
+_ID_KINDS = MappingProxyType({"mcp_prompt": "prompt", "mcp_resource": "resource"})
 
 
 GraphBinder = Callable[[str], AbstractContextManager[object]]
@@ -63,14 +66,51 @@ def _connector(entry: AgentComponentEntry) -> str:
     return str((entry.attributes or {}).get("pack.connector") or "")
 
 
-def _of_the_fleet(entry: AgentComponentEntry) -> bool:
-    """Whether a connector pack wrote ``entry``.
+#: The start of every id that only a pack import can write.
+_PACK_ID = "mcp:"
 
-    The library also holds the parts of arbora's own agents and of the ones people save.
-    They name no upstream source and carry nothing of a pack: no fleet record, no fault.
+
+def _pack_id(component_id: str) -> tuple[str, str, str]:
+    """Connector, kind and name of ``mcp:<connector>/<kind>/<name>``; empty when not so."""
+    connector, _, rest = component_id.removeprefix(_PACK_ID).partition("/")
+    kind, _, name = rest.partition("/")
+    return connector if kind else "", kind, name
+
+
+def _own_part(entry: AgentComponentEntry) -> bool:
+    """A part of an agent of arbora or of a person: no fleet record and no fault.
+
+    It names no upstream source and carries nothing of a pack.
     """
     own = isinstance(entry.provenance, ComponentProvenanceNative)
-    return not own or any(name.startswith("pack.") for name in entry.attributes or {})
+    marked = any(name.startswith("pack.") for name in entry.attributes or {})
+    in_pack = str(entry.component_id).startswith(_PACK_ID)
+    return own and not marked and not in_pack
+
+
+def _left_out(entry: AgentComponentEntry, reason: str) -> SkippedComponent:
+    """Name a record that is not served; its id says whose it is."""
+    component_id, kind = str(entry.component_id), str(entry.kind.value)
+    if not component_id.startswith(_PACK_ID):
+        return SkippedComponent(component_id, kind, "", reason, foreign=True)
+    connector, _kind, name = _pack_id(component_id)
+    return SkippedComponent(component_id, kind, connector, reason, name=name)
+
+
+def _require_identity(entry: AgentComponentEntry) -> None:
+    """The id, the kind and the attribute must name the same connector and kind.
+
+    Only the id says who wrote a record: the engine keeps ``mcp:`` for the packs.
+    """
+    if not str(entry.component_id).startswith(_PACK_ID):
+        raise FaultyRecord("not written by a connector pack")
+    connector, kind, _name = _pack_id(str(entry.component_id))
+    if not _connector(entry):
+        raise FaultyRecord("a connector pack wrote it without its connector")
+    if connector != _connector(entry):
+        raise FaultyRecord("its id names another connector")
+    if kind not in {entry.kind.value, _ID_KINDS.get(entry.kind.value)}:
+        raise FaultyRecord("its id names another kind")
 
 
 def _search_filters(request: ComponentSearchRequest) -> dict[str, Any]:
@@ -261,14 +301,12 @@ class GeneratedFleetCatalogPort:
         """The fleet records of ``page``, and those that could not be read."""
         entries: list[ComponentRecord] = []
         skipped: list[SkippedComponent] = []
-        for entry in filter(_of_the_fleet, page):
+        for entry in itertools.filterfalse(_own_part, page):
             try:
+                _require_identity(entry)
                 entries.append(cls._component(entry))
             except FaultyRecord as fault:
-                kind, connector = entry.kind.value, _connector(entry)
-                skipped.append(
-                    SkippedComponent(entry.component_id, kind, connector, fault.reason)
-                )
+                skipped.append(_left_out(entry, fault.reason))
         return tuple(entries), tuple(skipped)
 
     @staticmethod
@@ -277,8 +315,6 @@ class GeneratedFleetCatalogPort:
         if kind not in _KINDS:
             raise FaultyRecord("the engine answered a kind that was not requested")
         connector = _connector(entry)
-        if not connector:
-            raise FaultyRecord("a connector pack wrote it without its connector")
         provenance = entry.provenance
         if isinstance(provenance, ComponentProvenanceMcpServer):
             upstream_name = provenance.upstream_name

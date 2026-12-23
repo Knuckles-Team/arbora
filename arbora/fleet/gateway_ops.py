@@ -25,7 +25,11 @@ from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls
-from arbora.fleet.release_proof import EFFECT_ORDER, failed_proof, proven_evidence
+from arbora.fleet.release_proof import (
+    EFFECT_ORDER,
+    proven_evidence,
+    taken_out,
+)
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
 
@@ -303,9 +307,9 @@ def _what_changed(admitted: AdmittedTool, now: AdmittedTool | None) -> str:
 
 
 def _refuse_taken_out(server: str) -> None:
-    """Name a connector whose release proof failed, and the reason (R101.27)."""
-    reason = failed_proof(server)
-    if not reason:
+    """Name a connector that is taken out, and the reason (R101.27, R051.3)."""
+    why = taken_out(server)
+    if not why:
         return
     from arbora.api.invoke.pipeline import OperationRefused
 
@@ -314,7 +318,7 @@ def _refuse_taken_out(server: str) -> None:
         {
             "server": server,
             "retry_after_s": None,
-            "reason": f"the connector is taken out, its release does not fit: {reason}",
+            "reason": f"the connector is taken out, {why}",
         },
     )
 

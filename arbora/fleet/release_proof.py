@@ -15,6 +15,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
+from datetime import UTC, datetime
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
@@ -30,6 +31,8 @@ from arbora.observability.boot_phases import process_age_s
 from arbora.observability.gateway_metrics import publish_fleet_faults
 
 __all__ = [
+    "taken_out",
+    "note_repair",
     "EFFECT_ORDER",
     "EVIDENCE",
     "PackEffects",
@@ -295,7 +298,7 @@ def _proven_row(
 
 def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     """``proven``, ``failed``, ``was_proven`` or ``unproven``, with the last check."""
-    note = dict(view.proof_notes.get(name, {})) | _waits_for_catalog(view, name)
+    note = dict(view.proof_notes.get(name, {})) | _not_served(view, name)
     failed = view.failed(name)
     if view.proven_evidence(name):
         return _proven_row(view, name, note)
@@ -305,6 +308,19 @@ def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     lost = name in view.pack_effects and "reason" in note
     state = {True: _LOST, False: UNPROVEN}[lost]
     return {"state": state, "reason": "NOT_CHECKED", **note}
+
+
+def _not_served(view: ConfiguredView, name: str) -> dict[str, str]:
+    """Why a connector is not served although its release is right."""
+    if name not in view.damaged:
+        return _waits_for_catalog(view, name)
+    tried = view.repair_tried.get(name, "")
+    return {
+        "not_served": "ENGINE_RECORD_DAMAGED",
+        "damaged": view.damaged[name],
+        "to_do": "import its pack again",
+        **({"last_try": tried} if tried else {}),
+    }
 
 
 def _waits_for_catalog(view: ConfiguredView, name: str) -> dict[str, str]:
@@ -365,6 +381,31 @@ def failed_proof(server: str) -> str:
     return view.failed(server) if view is not None else ""
 
 
+def taken_out(server: str) -> str:
+    """Why a connector is served to nobody, in words; empty for every other server."""
+    view = configured_view()
+    if failed := failed_proof(server):
+        return f"its release does not fit: {failed}"
+    if view is not None and server in view.damaged:
+        return "its record in the engine is damaged; import its pack again"
+    return ""
+
+
+def note_repair(server: str) -> bool:
+    """Whether a record of this connector is damaged; notes that its pack is sent again."""
+    view = configured_view()
+    if view is None or server not in view.damaged_packs:
+        return False
+    view.repair_tried[server] = datetime.now(UTC).isoformat(timespec="seconds")
+    return True
+
+
+def _damaged() -> list[str]:
+    view = configured_view()
+    found = view.damaged_packs if view is not None else ()
+    return sorted(name or "a record without a name" for name in found)
+
+
 def release_fields(server: str) -> dict[str, Any]:
     """The mark of one connector for its row in the list."""
     view = configured_view()
@@ -372,7 +413,7 @@ def release_fields(server: str) -> dict[str, Any]:
     if view is None or named is None or not _connects(named):
         return {}
     row = _proof_row(view, server)
-    shown = {"reason"} if row["state"] == "failed" else set()
+    shown = {"not_served"} | ({"reason"} if row["state"] == "failed" else set())
     return {"release": row["state"], **{k: v for k, v in row.items() if k in shown}}
 
 
@@ -388,12 +429,13 @@ def _unrecorded() -> list[str]:
 
 
 def fleet_faults() -> dict[str, str]:
-    """What an operator is alerted to: the registry's faults, a failed proof and a
-    proof that a connector had before and has no more."""
+    """What an operator is alerted to: the registry's faults, a failed proof, a proof
+    that a connector had before and has no more, and damaged records in the engine."""
     named = {
         "release_failed": _in_state("failed"),
         "release_lost": _in_state(_LOST),
         "release_unrecorded": _unrecorded(),
+        "catalog_damaged": _damaged(),
     }
     lost = {source: ", ".join(names) for source, names in named.items() if names}
     return registry_faults() | lost

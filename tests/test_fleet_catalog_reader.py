@@ -299,7 +299,11 @@ def test_reader_leaves_out_and_names_a_tool_with_an_unresolved_server_pin(
     assert catalog.servers[0].provides == ()
     assert catalog.skipped == (
         SkippedComponent(
-            bad_tool.component_id, "tool", "search-mcp", "unresolved server pin"
+            bad_tool.component_id,
+            "tool",
+            "search-mcp",
+            "unresolved server pin",
+            name=bad_tool.upstream_name,
         ),
     )
     assert bad_tool.component_id in caplog.text
@@ -366,6 +370,21 @@ def test_two_server_records_of_one_connector_serve_neither() -> None:
         TOOL_COMPONENT.component_id,
         twin.component_id,
     }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.3")
+def test_a_damaged_server_record_claims_its_connector_all_the_same() -> None:
+    """The adapter left the real record out; the second one does not take its place."""
+    damaged = SkippedComponent(
+        "mcp:search/mcp_server/real", "mcp_server", "search-mcp", "damaged"
+    )
+    foreign = SkippedComponent("note", "mcp_server", "", "no pack", foreign=True)
+    for skipped, served in ((damaged, 0), (foreign, 1)):
+        page = component_page(SERVER_COMPONENT, TOOL_COMPONENT)
+        port = FakeFleetCatalogPort(component_pages=[replace(page, skipped=(skipped,))])
+        catalog = asyncio.run(FleetCatalogReader(port).read())
+        assert len(catalog.servers) == served
+        assert catalog.unadmitted == ()  # it has a record, so it is not "without one"
 
 
 @pytest.mark.spec("ARBORA-FLEET-R051.1")

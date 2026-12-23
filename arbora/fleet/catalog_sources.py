@@ -15,9 +15,15 @@ from arbora.fleet.catalog_items import (
     CredentialMode,
     connector_items,
     items_from_child_probe,
-    items_from_eg_catalog,
+    items_of_server,
 )
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
+from arbora.fleet.damaged_records import (
+    DamagedRecords,
+    nameless,
+    note_damaged,
+    raised,
+)
 from arbora.fleet.release_proof import (
     EVIDENCE,
     PackEffects,
@@ -126,20 +132,40 @@ def _scopes(value: Any, field_name: str) -> frozenset[str]:
     return frozenset(value)
 
 
-def _admitted_policies(snapshot: Any) -> dict[str, _ServerPolicy]:
-    return {
-        server.component.server_name: _verified_server_policy(server.content.body)
-        for server in snapshot.servers
-        if server.registration is not None
-    }
+def _admitted_servers(
+    snapshot: Any, damaged: DamagedRecords
+) -> tuple[dict[str, _ServerPolicy], dict[str, Any], list[CatalogItem]]:
+    """The policy and the subject of each registered server, and all their items.
+
+    One whose content can not be used is taken out by name (ARBORA-FLEET-R051.3).
+    """
+    admitted: dict[str, _ServerPolicy] = {}
+    subjects: dict[str, Any] = {}
+    stored: list[CatalogItem] = []
+    for server in snapshot.servers:
+        if server.registration is None:
+            continue
+        name = server.component.server_name
+        try:
+            subject, policy, items = _read_server(server)
+        except UnicodeDecodeError:
+            damaged.take_out(name, "a text of its pack is not UTF-8")
+        except ValueError as fault:  # these name a field and never its value
+            damaged.take_out(name, str(fault))
+        else:
+            admitted[name], subjects[name] = policy, subject
+            stored.extend(items)
+    return admitted, subjects, stored
 
 
-def _admitted_subjects(snapshot: Any) -> dict[str, Any]:
-    return {
-        server.component.server_name: getattr(server.component, "component_id", None)
-        for server in snapshot.servers
-        if server.registration is not None
-    }
+def _read_server(server: Any) -> tuple[Any, _ServerPolicy, tuple[CatalogItem, ...]]:
+    subject = getattr(server.component, "component_id", None)
+    policy = _verified_server_policy(server.content.body)
+    if policy.credential_mode == "service" and not (
+        isinstance(subject, str) and subject
+    ):
+        raise ValueError("service child lacks verified EG subject_id")
+    return subject, policy, items_of_server(server)
 
 
 def _pack_scopes(admitted: Mapping[str, _ServerPolicy]) -> PackScopes:
@@ -147,25 +173,14 @@ def _pack_scopes(admitted: Mapping[str, _ServerPolicy]) -> PackScopes:
     return {name: policy.required_scopes for name, policy in admitted.items()}
 
 
-def _require_service_subjects(
-    admitted: Mapping[str, _ServerPolicy], subjects: Mapping[str, Any]
-) -> None:
-    if any(
-        not isinstance(subjects[name], str) or not subjects[name]
-        for name, policy in admitted.items()
-        if policy.credential_mode == "service"
-    ):
-        raise ValueError("service child lacks verified EG subject_id")
-
-
 def _eg_merged_items(
-    snapshot: Any, admitted: Mapping[str, _ServerPolicy], subjects: Mapping[str, Any]
+    items: Iterable[CatalogItem],
+    admitted: Mapping[str, _ServerPolicy],
+    subjects: Mapping[str, Any],
 ) -> dict[str, CatalogItem]:
     merged: dict[str, CatalogItem] = {}
-    for item in items_from_eg_catalog(snapshot):
-        server = item.server
-        if server is None or server not in admitted:
-            continue
+    for item in items:
+        server = item.server or ""
         policy = admitted[server]
         merged[item.id] = replace(
             item,
@@ -473,6 +488,28 @@ def _items_without_proof(
     return {key: item for key, item in merged.items() if item.server in waiting}
 
 
+def _without(
+    probe: Mapping[str, Mapping[str, Any]],
+    out: Mapping[str, str],
+    admitted: Mapping[str, _ServerPolicy],
+    *,
+    blind: bool,
+) -> Mapping[str, Mapping[str, Any]]:
+    """The probes of the servers that may be served."""
+    if not out and not blind:
+        return probe
+    return {
+        server: info
+        for server, info in probe.items()
+        if server not in out and not (blind and _needs_its_pack(server, admitted))
+    }
+
+
+def _needs_its_pack(server: str, admitted: Mapping[str, _ServerPolicy]) -> bool:
+    connector = policy_for(server).server_class is ServerClass.CONNECTOR
+    return connector and server not in admitted
+
+
 def _merge_external_items(
     merged: dict[str, CatalogItem],
     registration: ServerRegistration,
@@ -686,6 +723,8 @@ class CombinedFleetSource:
         #: What the last result was made from, and that result.
         self._last: tuple[tuple[Any, ...], list[Any], tuple[CatalogItem, ...]] | None
         self._last = None
+        #: The last read in which every server record named its connector.
+        self._named: Any = None
         #: Servers the last read served without an admitted pack.
         self.unadmitted_served: frozenset[str] = frozenset()
         #: External definitions the last read held, by server (ARBORA-FLEET-R101.3).
@@ -726,6 +765,18 @@ class CombinedFleetSource:
         self._last = (made_from, sdk, items)
         return items
 
+    def _with_names(self, snapshot: Any) -> tuple[Any, bool]:
+        """The snapshot to serve, and whether a connector in it can not be named.
+
+        Nobody knows whose scopes are lost then, so the last read that named every
+        connector stays; without one, no connector is served without its pack.
+        """
+        if not nameless(snapshot):
+            self._named = snapshot
+        elif self._named is None or getattr(self._named, "unread", False):
+            return snapshot, True
+        return self._named, False
+
     def _known_packs(
         self,
         snapshot: Any,
@@ -742,10 +793,11 @@ class CombinedFleetSource:
     def _merge(
         self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]], sdk: list[Any]
     ) -> tuple[CatalogItem, ...]:
-        admitted = _admitted_policies(snapshot)
-        subjects = _admitted_subjects(snapshot)
-        _require_service_subjects(admitted, subjects)
-        merged = _eg_merged_items(snapshot, admitted, subjects)
+        snapshot, blind = self._with_names(snapshot)
+        damaged = DamagedRecords.of(snapshot)
+        admitted, subjects, stored = _admitted_servers(snapshot, damaged)
+        probe = _without(probe, damaged.out, admitted, blind=blind)
+        merged = _eg_merged_items(stored, admitted, subjects)
         packs = pack_effects(admitted, merged.values()), _pack_scopes(admitted)
         redeployed = self._redeployed(snapshot)
         if redeployed:
@@ -757,9 +809,11 @@ class CombinedFleetSource:
         )
         self.held = held
         known, scopes = self._known_packs(snapshot, merged, packs)
+        known = raised(known, damaged.asking(merged, stored))
         effects = with_settled_effects(merged, known)
         self._marked = _mark_unproven(merged, probe, effects, self._marked)
         marked = map(operator.itemgetter(3), self._marked.values())
+        note_damaged(damaged)
         note_catalog(effects, marked, scopes)
         _merge_sdk_items(merged, sdk)
         return tuple(merged[name] for name in sorted(merged))

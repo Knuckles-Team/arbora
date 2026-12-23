@@ -73,7 +73,11 @@ from arbora.fleet.pack_projection import (
     failed_projection,
     projection_of,
 )
-from arbora.fleet.release_proof import proven_evidence, require_as_read
+from arbora.fleet.release_proof import (
+    note_repair,
+    proven_evidence,
+    require_as_read,
+)
 from arbora.fleet.settled_effects import hold_effects, settle_effects
 from arbora.fleet.surfaces import pack_surface_report
 from arbora.security.anonymous import session_context
@@ -537,16 +541,19 @@ class FleetOnboarding:
             contract["outcome"] = "contract_rejected"
             contract["reason"] = code
 
-    def _refuse_again(self, item: Prepared) -> None:
-        """Stop a changed pack that this engine refused before with the refusal it got then.
+    def _judge_head(self, item: Prepared, same: bool) -> None:
+        """Whether this pack is sent now.
 
-        The operator who approves a mass withdrawal has it tried in any case.
+        One that this engine refused before stops with the refusal it got then. A pack of
+        which the engine holds a damaged record is sent in any case (ARBORA-FLEET-R051.3).
         """
-        if not item.changed or item.name in self.allow_mass_withdrawal:
+        item.changed = note_repair(item.name) or not same
+        if same:
             return
         content = partial(content_key, item.pack)
         refusal = self.refusals.of(IMPORT_STEP, item.name, content)
-        if refusal is not None:
+        # The operator who approves a mass withdrawal has it tried in any case.
+        if refusal is not None and item.name not in self.allow_mass_withdrawal:
             self._note_contract(item.name, refusal)
             raise refusal
 
@@ -831,9 +838,9 @@ class FleetOnboarding:
         refused as ``IDEMPOTENCY_CONFLICT`` (ARBORA-FLEET-R027).
         """
         with onboarding_step("ConnectorPackStatus"):
-            item.changed = not await self.pack_unchanged(item.endpoint, item.pack)
+            same = await self.pack_unchanged(item.endpoint, item.pack)
         item.terms.head = self.heads.pop(item.name, None)
-        self._refuse_again(item)
+        self._judge_head(item, same)
 
     def decide_imports(self, connectors: Sequence[str]) -> Any:
         """The policy's verdict on the import of each of these proven connectors."""

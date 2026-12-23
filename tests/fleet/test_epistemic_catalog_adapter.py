@@ -131,7 +131,7 @@ async def test_component_reads_use_only_generated_contracts(
 ) -> None:
     calls: list[tuple[str, Any, str | None]] = []
     server = SimpleNamespace(
-        component_id="component:server",
+        component_id="mcp:github/mcp_server/github",
         kind=SimpleNamespace(value="mcp_server"),
         summary="GitHub MCP",
         tenant_id="tenant-a",
@@ -200,7 +200,7 @@ async def test_a_builtin_part_is_no_fleet_record_and_a_faulty_one_stops_only_its
     }
     good = {
         **builtin,
-        "component_id": "component:server",
+        "component_id": "mcp:github/mcp_server/github",
         "kind": "mcp_server",
         "provenance": {
             "origin": "source_package",
@@ -211,7 +211,7 @@ async def test_a_builtin_part_is_no_fleet_record_and_a_faulty_one_stops_only_its
     }
     faulty = {
         **good,
-        "component_id": "component:broken",
+        "component_id": "mcp:github/mcp_server/broken",
         "attributes": {"pack.entry_digest": "e" * 64},
     }
     entries = tuple(
@@ -228,15 +228,73 @@ async def test_a_builtin_part_is_no_fleet_record_and_a_faulty_one_stops_only_its
         )
     )
 
-    assert [entry.component_id for entry in page.entries] == ["component:server"]
+    assert [entry.component_id for entry in page.entries] == [
+        "mcp:github/mcp_server/github"
+    ]
     assert page.skipped == (
         SkippedComponent(
-            "component:broken",
+            "mcp:github/mcp_server/broken",
             "mcp_server",
-            "",
+            "github",
             "a connector pack wrote it without its connector",
+            name="broken",
         ),
     )
+
+
+def _entry(component_id: str, kind: str, **attributes: str) -> Any:
+    return SimpleNamespace(
+        component_id=component_id,
+        kind=SimpleNamespace(value=kind),
+        summary="",
+        tenant_id="tenant-a",
+        entry_revision=1,
+        definition_digest="sha256:" + "b" * 64,
+        content_digest="sha256:" + "c" * 64,
+        lifecycle=SimpleNamespace(value="published"),
+        attributes=attributes,
+        provenance=SimpleNamespace(),
+    )
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.3")
+@pytest.mark.parametrize(
+    ("component_id", "kind", "says", "connector", "foreign"),
+    [
+        ("note:1", "mcp_server", "crm", "", True),
+        ("note:1", "tool", "crm", "", True),
+        ("arbora:skill:x", "skill", "crm", "", True),
+        ("mcp:crm/mcp_server/crm", "mcp_server", "", "crm", False),
+        ("mcp:crm/mcp_server/crm", "mcp_server", "mail", "crm", False),
+        ("mcp:crm-2/tool/a", "tool", "crm", "crm-2", False),
+        ("mcp:crm/tool/a", "mcp_server", "crm", "crm", False),
+        ("mcp:broken", "mcp_server", "crm", "", False),
+    ],
+)
+def test_only_the_id_says_whose_a_record_is(
+    component_id: str, kind: str, says: str, connector: str, foreign: bool
+) -> None:
+    attributes = {"pack.connector": says} if says else {"pack.entry_digest": "e"}
+    entry = _entry(component_id, kind, **attributes)
+    records, [skipped] = adapter.GeneratedFleetCatalogPort._records([entry])
+    assert records == ()
+    assert (skipped.connector, skipped.foreign) == (connector, foreign)
+    assert skipped.reason and says not in skipped.reason.split()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.3")
+def test_the_id_writes_a_prompt_and_a_resource_in_its_own_way() -> None:
+    ids = {
+        "mcp_server": "mcp:crm/mcp_server/crm",
+        "tool": "mcp:crm/tool/a/b",
+        "skill": "mcp:crm/skill/s",
+        "mcp_prompt": "mcp:crm/prompt/p",
+        "mcp_resource": "mcp:crm/resource/crm://r",
+    }
+    page = [_entry(i, kind, **{"pack.connector": "crm"}) for kind, i in ids.items()]
+    records, skipped = adapter.GeneratedFleetCatalogPort._records(page)
+    assert [record.component_id for record in records] == list(ids.values())
+    assert skipped == ()
 
 
 @pytest.mark.asyncio
@@ -247,7 +305,9 @@ async def test_adapter_rejects_cross_tenant_and_non_commons_reads() -> None:
         await port.query_registered_servers("tenant-a", 10, None)
     with pytest.raises(ValueError, match="verified tenant"):
         await port.component_content(
-            tenant_id="tenant-b", component_id="component:server", entry_revision=1
+            tenant_id="tenant-b",
+            component_id="mcp:github/mcp_server/github",
+            entry_revision=1,
         )
 
 

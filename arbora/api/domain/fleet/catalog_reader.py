@@ -35,6 +35,7 @@ from arbora.api.domain.fleet.catalog_faults import (
     FaultyRecord,
     FleetCatalogIntegrityError,
     SkippedComponent,
+    damaged_servers,
     describe,
 )
 from arbora.api.domain.fleet.mcp_resource_reconciliation import (
@@ -227,7 +228,13 @@ class CatalogGeneration:
 
 
 def _skipped(entry: ComponentRecord, reason: str) -> SkippedComponent:
-    return SkippedComponent(entry.component_id, entry.kind, entry.server_name, reason)
+    return SkippedComponent(
+        entry.component_id,
+        entry.kind,
+        entry.server_name,
+        reason,
+        name=entry.upstream_name,
+    )
 
 
 def _log_skipped(skipped: Sequence[SkippedComponent]) -> None:
@@ -883,8 +890,12 @@ class FleetCatalogReader:
     def _sole_servers(
         servers: Sequence[ComponentRecord], skipped: list[SkippedComponent]
     ) -> dict[str, ComponentRecord]:
-        """The server records by connector; two records of one connector are both out."""
+        """The server records by connector; two records of one connector are both out.
+
+        A server record that was left out before claims its connector all the same.
+        """
         claims = Counter(server.server_name for server in servers)
+        claims.update(damaged_servers(skipped))
         sole: dict[str, ComponentRecord] = {}
         for server in servers:
             if claims[server.server_name] > 1:
@@ -964,7 +975,8 @@ class FleetCatalogReader:
         skipped: list[SkippedComponent],
     ) -> FleetCatalog:
         server_components, children = self._partition_components(components, skipped)
-        unadmitted = tuple(sorted(set(registrations).difference(server_components)))
+        known = damaged_servers(skipped).union(server_components)
+        unadmitted = tuple(sorted(set(registrations).difference(known)))
         if unadmitted:
             # A registration precedes its catalog import, so this is a normal
             # onboarding state, not tampering. Skip the server; never fail boot.

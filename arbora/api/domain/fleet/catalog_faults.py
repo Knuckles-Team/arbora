@@ -22,9 +22,13 @@ class SkippedComponent:
 
     component_id: str
     kind: str
-    #: The connector the record names, or ``""`` when it names none.
+    #: The connector the record belongs to, or ``""`` when that can not be read.
     connector: str
     reason: str
+    #: What the server calls it, or ``""`` when that can not be read.
+    name: str = ""
+    #: A record outside the names of the connector packs. It claims no connector.
+    foreign: bool = False
 
 
 class FaultyRecord(FleetCatalogIntegrityError):
@@ -46,9 +50,16 @@ def describe(skipped: Iterable[SkippedComponent], *, limit: int = 20) -> str:
     return "; ".join([*named, *([f"and {more} more"] if more else [])])
 
 
+def damaged_servers(skipped: Iterable[SkippedComponent]) -> set[str]:
+    """The connectors of the server records that were left out."""
+    servers = (r for r in skipped if r.kind == "mcp_server" and not r.foreign)
+    return {record.connector for record in servers}
+
+
 __all__ = [
     "FaultyRecord",
     "FleetCatalogIntegrityError",
     "SkippedComponent",
+    "damaged_servers",
     "describe",
 ]
