@@ -124,7 +124,12 @@ class A2AEventStore(Protocol):
 
 
 class EngineKvEventStore:
-    """``A2AEventStore`` over the engine ``KvGet`` and ``KvCas`` methods."""
+    """``A2AEventStore`` over the engine ``KvGet`` and ``KvCas`` methods.
+
+    The engine keeps a record private to its writer. Arbora's process writes and reads
+    all of them; a reader gets here only with an item that the authority found to be its
+    own.
+    """
 
     def __init__(self, engine_provider: Callable[[], Any]) -> None:
         self._engine_provider = engine_provider
@@ -135,7 +140,9 @@ class EngineKvEventStore:
         engine = self._engine_provider()
         if engine is None:
             raise RuntimeError("Arbora event authority is unavailable")
-        routed = getattr(engine, "_session_client", None)
+        routed = getattr(
+            engine, "process_session_client", getattr(engine, "_session_client", None)
+        )
         client = routed() if callable(routed) else engine
         result = await client._send(method, params, None, idempotency_key=key)
         return getattr(result, "payload", result)
@@ -284,6 +291,12 @@ class A2AEventLog:
             raise A2AEventFenceLost("the WorkItem is unavailable")
         return item
 
+    def _sequence_engine(self, claim: Mapping[str, Any] | None) -> Any:
+        """The worker that holds ``claim``, else the caller's own engine handle."""
+        from .run_worker import worker_of
+
+        return worker_of(claim) or self._work_engine()
+
     async def publish(
         self,
         item_id: str,
@@ -315,7 +328,7 @@ class A2AEventLog:
         await self._write(item_id, sequence, record)
         applied = await asyncio.to_thread(
             work_items.cas_work_item_metadata,
-            self._work_engine(),
+            self._sequence_engine(claim),
             item,
             metadata={**metadata, **dict(extra or {}), EVENT_SEQ_KEY: sequence},
             claim=claim,

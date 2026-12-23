@@ -9,6 +9,7 @@ import pytest
 from meristem.host_ports import PlanState
 
 from arbora import agent_runs, work_items
+from arbora.a2a.agent_start import DEFINITION_KEY
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.mcp_server.task_plan import TaskPlanConfig
 from tests.a2a.test_operation_bridge import session as Session
@@ -23,8 +24,9 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2")
 async def test_only_native_claim_path_binds_actual_au_callback(
     transport, native, monkeypatch
 ):
-    # The harness enforces a tool subset now: the run reads its item, which selects none.
-    monkeypatch.setattr(work_items, "get_work_item", lambda engine, key: {})
+    # The run reads its item: it selects no tool subset and names the admitted agent.
+    item = {"metadata": {DEFINITION_KEY: "sha256:" + "a" * 64}}
+    monkeypatch.setattr(work_items, "get_work_item", lambda engine, key: item)
     session = Session()
     work_engine = engine()
     work_engine.work_item_graph = "__control__"

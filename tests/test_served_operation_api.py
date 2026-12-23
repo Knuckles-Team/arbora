@@ -339,7 +339,6 @@ def _value(response: httpx.Response) -> Any:
     return result["value"] if isinstance(result, dict) and "value" in result else result
 
 
-@pytest.mark.usefixtures("default_agent_registered")
 @pytest.mark.spec("ARBORA-HOST-R001.2.3")
 def test_served_api_answers_the_web_ui_operations(served: Any) -> None:
     app, client = served
@@ -822,6 +821,10 @@ class _ScopedFakeClient:
         self.submits: list[dict[str, Any]] = []
         self.verified_claims: Any = None
         self.work_items = _ScopedFakeWorkItems(self)
+
+    async def supports(self, _operation: str) -> bool:
+        """An engine that records no submitter: the task authority compares the owner."""
+        return False
 
     @contextlib.contextmanager
     def use_verified_context(self, claims: Any) -> Iterator[None]:

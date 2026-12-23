@@ -19,7 +19,7 @@ References: [arbora-development skill](../../arbora/skills/arbora-development/SK
 
 Code: ../../arbora/builtin_agents/ (new), ../../arbora/api/ops/builtin_agents.py (new),
 ../../arbora/prompts/builtin-*.json (new), ../../arbora/mcp_server/server.py (edit),
-../../arbora/api/domain/agent_host/default_agent.py (edit),
+../../arbora/a2a/agent_start.py, ../../arbora/api/domain/agent_host/shipped_library.py,
 ../../arbora/api/ops/registry_factory.py (edit)
 
 ## User Scenarios & Testing
@@ -33,12 +33,13 @@ agent immediately.
 **Acceptance Scenarios**:
 
 1. **Given** a host composed with an engine and the builtin catalog, **When** a run
-   names agent `fleet-ops`, **Then** its library entry is ensured for the caller's
-   tenant before the attestation gate reads it.
-2. **Given** the same host, **When** a second run names the same agent, **Then** the
-   entry is unchanged and no second publish occurs.
-3. **Given** an operator published their own entry for a catalog agent id, **When**
-   the host ensures the catalog, **Then** the operator entry is never rewritten.
+   names agent `fleet-ops`, **Then** the entry that arbora published at its start is
+   compared with the installed package and the run gets the shipped instructions.
+2. **Given** the same host, **When** it starts again, **Then** it only reads and
+   publishes nothing a second time.
+3. **Given** an entry under a built-in name holds other content, **When** a run names
+   it, **Then** the run is refused, the entry is not rewritten, and the refusal says to
+   save the agent under a new name.
 
 ### User Story 2 - An operator discovers the catalog and its templates (Priority: P1)
 
@@ -84,11 +85,10 @@ served by the host like every other prompt.
 
 ### Edge Cases
 
-- A run naming an agent id outside the catalog behaves exactly as before: the
-  engine's attestation gate refuses a missing entry with
-  `attestation_source_unavailable`.
-- A host that composed no builtin registrar leaves `run_agent_name` behaviour
-  unchanged; nothing is ensured on a named run.
+- A run naming an agent that the library does not hold is refused with
+  `agent_not_found`.
+- A host that can not check an agent starts no run; the reason is
+  `agent_check_unavailable`.
 - The engine not serving the library read refuses `UNAVAILABLE` through the
   existing operation path; the host never fabricates an entry.
 - A malformed catalog (duplicate id, bad tier, missing prompt document) raises
@@ -99,8 +99,8 @@ served by the host like every other prompt.
 ## Requirements
 
 - **FR-001**: The catalog module loads and validates 21 agent definitions (5 tier-1 core, 16 tier-2 domain) and 20 tier-3 forge template seeds from package data at import; malformed data fails closed. Rows: `ARBORA-BUILTIN-R001`.
-- **FR-002**: The registrar ensures one `AgentLibrary` entry per catalog agent per tenant through the served library operations; it is idempotent and never rewrites an existing entry. Rows: `ARBORA-BUILTIN-R002`.
-- **FR-003**: The server composition binds the registrar as a host service, and a run naming a catalog agent ensures its entry before the attestation gate; a named unknown agent is unchanged. Rows: `ARBORA-BUILTIN-R003`.
+- **FR-002**: A built-in agent runs only with exactly the content that arbora ships; arbora never rewrites a record. Rows: `ARBORA-BUILTIN-R002`.
+- **FR-003**: Arbora publishes the missing parts, entries and cards of its agents at start-up, in the tenant of the installation. Rows: `ARBORA-BUILTIN-R003`.
 - **FR-004**: Each catalog agent owns a prompt document served as a native MCP prompt under topic `builtin-agent`. Rows: `ARBORA-BUILTIN-R004`.
 - **FR-005**: The served read `builtin.agents.list` returns the catalog and the forge templates, with an optional tier filter, under scope `agent:library-read`. Rows: `ARBORA-BUILTIN-R005`.
 - **FR-006**: The home, diet and outreach agents answer from engine rules and write only on receipts. Rows: `ARBORA-BUILTIN-R090`.
@@ -108,7 +108,7 @@ served by the host like every other prompt.
 ## Success Criteria
 
 - **SC-001**: Importing `arbora.builtin_agents` validates the full catalog: unique ids, tiers in 1-3, a prompt document per agent, provenance per template. Rows: `ARBORA-BUILTIN-R001`.
-- **SC-002**: The first ensured run creates exactly one publish per agent; a repeat changes nothing; an operator entry survives untouched. Rows: `ARBORA-BUILTIN-R002`.
+- **SC-002**: The first start creates each record once; a repeat changes nothing; a changed entry stays as it is and does not run. Rows: `ARBORA-BUILTIN-R002`.
 - **SC-003**: A named built-in run reaches the attestation gate with its entry present; an unknown name reaches it with no catalog write. Rows: `ARBORA-BUILTIN-R003`.
 - **SC-004**: `prompts/list` serves all 21 builtin prompts with the `builtin-agent` topic count; the installed-content test passes. Rows: `ARBORA-BUILTIN-R004`.
 - **SC-005**: The registry serves `builtin.agents.list`; the handler returns 21 agents and 20 templates; a tier filter narrows the result. Rows: `ARBORA-BUILTIN-R005`.
@@ -137,7 +137,7 @@ rows above own.
 ## Scope and interfaces
 
 Owned behaviour: the catalog data and its import-time validation; the per-tenant
-registrar; the additive ensure-on-name branch in `run_agent_name`; the 21 served
+publication at start-up; the comparison before each run; the 21 served
 prompt documents; the served read `builtin.agents.list`.
 
 Public contracts: the `builtin.agents.list` operation (read, scope

@@ -27,10 +27,12 @@
 - A destructive connector tool without an approval rule can be approved: one person with the role `operator` decides about this one call, within 24 hours. The item says `gate_source: builtin`. A tool that moves money stays refused.
 - `FLEET_ALWAYS_ASK` names servers that administer access, secrets or hosts. A person approves each of their calls (`all`), or each that is not a declared read (`changes`). Name the servers that hold secrets in this setting, and switch off their tools that return a secret. An assistant signed in with your login has your rights, also for these servers. A server set to `all` answers only a direct call: agent runs, plans, programs, tool tasks and sources that arbora reads by itself are refused with `direct_call_required`.
 - For a connector that does not declare its secret arguments, an approver reads the values that the tool's schema fixes, for example the method, and that the target is not shown.
+- **People can run agents under their own account.** Arbora's process works on a run only when the engine names the person who submitted it. It asks before each model request and each tool call whether that person is still active and still holds the right. A run that may not go on ends as failed and says why. A person can stop their own run while it works; it then ends as canceled, and what it did before stays done. The answer and the events of a run stay readable for its person. This needs an engine that lists `ClaimWorkItem.expected_submitter`; with another engine arbora refuses the run before anything is started.
 
 ### Changed
 
 - **Action needed for `ARBORA_AUTH_MODE=none`:** a request must now send the local secret or come from arbora's own page (`arbora open --port <port>`). A2A with the secret is refused, and the HTTP entry and hooks of a harness plugin get 401; use the local (stdio) entry.
+- Everybody who may sign in can start agents, go on with their own chats and stop their own tasks. `agents.run` and the operations on one's own tasks ask for `work:write` instead of `kg:write`; whoever holds `kg:write` keeps them. An agent changes shared data only when its person may.
 - A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
 - **Action needed: a store of an earlier version does not start.** Arbora now creates the graph of a tenant with the type `Tenant`, so that each person who holds the tenant's role can use it. Earlier versions created it as `Team`, which the engine opens only to its creator. When arbora finds such a graph it stops and names it. Back up the store, then start with an empty one; this version has no converter.
 - Each person has their own names for memory files. Two people can use the same name for different documents. A document that was saved before the upgrade stays in the engine but is not listed any more; save it again from its text.
@@ -44,9 +46,7 @@
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
 - **The process identity needs four more roles: `capacity:read`, `capacity:admin`, `lease:read` and `security:check`.** Without them the operations below answer `UNAVAILABLE`. Arbora uses them only for a person whose own right it has just checked.
 - **Operations that no person could call can be called now.** The engine gives the scopes `capacity:*`, `lease:read` and `security:check` to services only. A person now needs `ops:read` for `capacity.throttle.status`, `capacity.throttle.receipt.get`, `resources.list` and `access.leases.*`, `ops:admin` for `capacity.throttle.set_mode` and `capacity.lease.revoke`, `identity:read` and `graph:read` for `access.check`, and `work:read` for `capacity.agents.running` and `capacity.lease.get`. A service that read these with `capacity:read` or `lease:read` needs the new scope. `capacity.lease.request`, `.start`, `.renew` and `.release` are offered to services only.
-- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
 - `access.share.grant` with named grantees shares the node with them only, and the result says who reads it. Sent again without names it withdraws the last one; revoke the share first to open the node to the whole tenant. This needs the engine 3.3.6 (ARBORA-IDENTITY-R651).
-- A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
 - After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
 - `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
 - **Arbora offers one tool surface: `find`, `ask`, `why`, `write`, `act` and `manage`.** The same six tools are served with and without `GRAPH_SERVICE_ENDPOINTS`. The older action tools (`graph_*`, `engine_*` and others) and their REST routes are no longer offered.
@@ -79,6 +79,12 @@
 - **Action needed: arbora writes no memory file to a disk any more.** Memory files were copied to the folder `MEMORY_FILES_ROOT`; the engine keeps every revision, and nothing read the copies. The setting has no effect now. Arbora does not delete the folder; look through it and remove it.
 - The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 - A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
+- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default. The readiness report shows the curator as not available in this version.
+- **Arbora checks an agent before each run.** A run gets its instructions and its tools only from the agent's own library record. Each refusal says its reason in a sentence, before anything is started.
+  - **Action needed if you changed a built-in agent.** The built-in agents run only with exactly the content that arbora ships. A changed one is refused with `agent_changed`; save your version under a new name. A saved agent that sets limits, model settings or contracts in `runtime`, or another model or ontology than the shipped one, is refused too, because a run does not apply them yet. Removing a tool or skill stops every agent that names it. Arbora publishes only the ones that are missing, and an agent that an administrator removed stays removed.
+  - An agent you saved needs a skill, and may use only the skills that arbora ships and the tools that a run offers.
+  - `agents.run` refuses a skill that is not the agent's own, unless the run names a workflow that holds it.
+- A message that names its agent in `metadata.agent_id`, `agentId`, `agentName` or `agent` is refused unless `metadata.agent_name` names the same one; only that field is read. It ran on the default agent before.
 
 ### Fixed
 
@@ -124,9 +130,12 @@
 
 ### Known limits
 
+- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.
-- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
+- An agent run can not be scheduled. `schedules.create` refuses it and says so.
+- The records of a run belong to arbora's process. A person reads them with `agents.tasks.get` and `runs.events`, not with a free graph query. Runs of an older version keep their history.
+- A person's run ends unfinished when the arbora process that works on it ends. It stays `working` and is not taken up again; start a new run.
 
 ## [0.1.12] - 2026-12-10
 

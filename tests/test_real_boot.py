@@ -419,6 +419,10 @@ async def _record_fixture_releases(
         await client.close()
 
 
+def _claims_given(**claims: str | None) -> dict[str, str]:
+    return {name: value for name, value in claims.items() if value is not None}
+
+
 class _Issuer:
     """A loopback JWKS endpoint and the RSA key that signs test credentials."""
 
@@ -466,6 +470,7 @@ class _Issuer:
         roles: tuple[str, ...] | None = None,
         tenant: str = TENANT,
         client: str = PAGE_CLIENT,
+        session_ref: str | None = None,
     ) -> str:
         """One fixture-issued token. The default lifetime is the served
         surfaces' bearer cap: a served surface refuses an access token whose
@@ -480,8 +485,11 @@ class _Issuer:
         now = int(time.time())
         effective_roles = tuple(ROLES if roles is None else roles)
         # A Keycloak client-credentials token carries no email: arbora mints it
-        # as an automated_service (service) principal.
-        identity = {"email": f"{subject}@boot.example"} if email else {}
+        # as an automated_service (service) principal. A token of arbora's own sign-in
+        # names the session it was issued in.
+        identity = _claims_given(
+            email=f"{subject}@boot.example" if email else None, session_ref=session_ref
+        )
         return jwt.encode(
             {"alg": "RS256", "typ": "at+jwt", "kid": "boot-test"},
             {
@@ -560,6 +568,17 @@ async def _admit_process_identity(
     """Admit the process and claim the tenant's identity store for it."""
     await _admit_process_only(socket_path, secret, signer_key)
     await _initialize_tenant_identity(socket_path, secret)
+
+
+def _caller_rule(rule_id: str, role: str) -> dict[str, str]:
+    """A person whose token has ``role`` becomes a caller of the tenant."""
+    return {
+        "rule_id": rule_id,
+        "claim_path": "roles",
+        "match_kind": "equals",
+        "value": role,
+        "target": "role:caller",
+    }
 
 
 async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
@@ -643,13 +662,9 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
                 "jit_policy": "create",
                 "order": 0,
                 "rules": [
-                    {
-                        "rule_id": "callers",
-                        "claim_path": "roles",
-                        "match_kind": "equals",
-                        "value": ROLES[0],
-                        "target": "role:caller",
-                    }
+                    # The operator, and a person who may start agents and no more.
+                    _caller_rule("callers", ROLES[0]),
+                    _caller_rule("people", "mcp:delegate"),
                 ],
             },
             "done",
@@ -944,6 +959,7 @@ def _do_booted_stack(
         asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key))
 
         model_port = _free_port()
+        model_requests = root / "model-requests.jsonl"
         processes.append(
             subprocess.Popen(
                 [
@@ -951,7 +967,7 @@ def _do_booted_stack(
                     str(Path(__file__).with_name("_boot_model.py")),
                     str(model_port),
                 ],
-                env=base_env,
+                env={**base_env, "BOOT_MODEL_REQUESTS": str(model_requests)},
                 stdout=eg_log,
                 stderr=subprocess.STDOUT,
             )
@@ -1295,6 +1311,7 @@ def _do_booted_stack(
 
         booted = {
             "diagnostics": diagnostics,
+            "model_requests": model_requests,
             "restart_engine": restart_engine,
             "restart_arbora": restart_arbora,
             "socket_path": str(socket_path),
@@ -1306,8 +1323,10 @@ def _do_booted_stack(
             ),
             "service_token": service_token,
             "token_roles": token_roles,
+            "mint": issuer.token,
             "issuer_jwks_uri": issuer.jwks_uri,
             "logs": gos_logs,
+            "log_path": gos_log_path,
             "arbora_exit": lambda: processes[-1].poll(),
         }
         # A served surface refuses an access token whose lifetime exceeds the

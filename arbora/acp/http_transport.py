@@ -21,6 +21,7 @@ import anyio
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
+from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
 from arbora.security.session import GraphSession, ScopeError, resolve_session
 
@@ -233,7 +234,7 @@ class _Connection:
 def _authority(request: Request) -> GraphSession:
     if request.query_params or request.headers.get("last-event-id") is not None:
         raise _CarrierRefusal("query_and_replay_not_supported")
-    session = resolve_session(required_scope="kg:write")
+    session = resolve_session(required_scope=OWN_WORK_SCOPE)
     if not session.actor.authenticated:
         raise PermissionError("verified identity required")
     return session

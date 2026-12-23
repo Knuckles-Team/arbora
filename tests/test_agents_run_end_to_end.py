@@ -206,7 +206,6 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     return fake
 
 
-@pytest.mark.usefixtures("default_agent_registered")
 @pytest.mark.spec("ARBORA-HOST-R001.2.2")
 def test_served_agents_run_executes_through_a2a_work_items_and_the_harness(
     engine: FakeEngine, monkeypatch: pytest.MonkeyPatch

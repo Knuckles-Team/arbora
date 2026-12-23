@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 from arbora.api.registry import EgSchemaRef, PrincipalRule
 from arbora.api.registry.spec import CALLED
+from arbora.core.agent_names import with_own_work
 from arbora.core.claims import freeze_claims
 from arbora.security.operation_result import OpError
 
@@ -312,7 +313,7 @@ def refuse_host_read_in_run(op: Any, *, inside_run: bool) -> OpError | None:
 
 
 def require_scopes(op: Any, caller: RequestCaller) -> OpError | None:
-    missing = sorted(set(op.scopes) - caller.effective_scopes)
+    missing = sorted(set(op.scopes) - with_own_work(caller.effective_scopes))
     return OpError("SCOPE_REQUIRED", {"missing_scopes": missing}) if missing else None
 
 

@@ -1,9 +1,8 @@
 """The built-in agent catalog: what arbora ships, validated at import.
 
-Tier-1 and tier-2 agents are registered per tenant as ``AgentLibrary`` records
-through the served library operations by the host's registrar
-(:class:`arbora.api.domain.agent_host.builtin_agent.BuiltinAgentRegistrar`,
-ARBORA-BUILTIN-R002); tier-3 forge templates are starting material for the
+Tier-1 and tier-2 agents are published once per tenant as engine library records by
+arbora's process (:mod:`arbora.api.domain.agent_host.shipped_library`,
+ARBORA-BUILTIN-R003); tier-3 forge templates are starting material for the
 forge agent, seeded from the public community directory.
 The catalog data is package data and fails closed: a malformed record raises
 :class:`CatalogError` at import rather than serve a broken agent. This package

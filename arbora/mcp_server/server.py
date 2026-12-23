@@ -205,12 +205,6 @@ def _served_invocation(
     or the one this host starts itself; the surface is the same (ARBORA-HOST-R047).
     """
     from arbora.a2a.source_grant import EngineSourceGrants
-    from arbora.api.domain.agent_host.builtin_agent import BuiltinAgentRegistrar
-    from arbora.api.domain.agent_host.default_agent import (
-        DefaultAgentDefinition,
-        DefaultAgentRegistrar,
-    )
-    from arbora.core.agent_names import FLEET_AGENT_NAME
     from arbora.ingest.source_readers import SourceReaders
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.current_plan_reader import NativeCurrentPlanReader
@@ -242,10 +236,6 @@ def _served_invocation(
         bindings={
             "a2a": host.runs.a2a,
             "identity_broker": host.runs.identity_broker,
-            "builtin_agents": BuiltinAgentRegistrar(),
-            "default_agent": DefaultAgentRegistrar(
-                DefaultAgentDefinition(agent_id=FLEET_AGENT_NAME)
-            ),
             "engine": host.engine.served,
             "run_origins": host.runs.origins,
             "run_ports": host.runs.ports,

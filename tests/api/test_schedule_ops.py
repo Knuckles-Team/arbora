@@ -220,12 +220,10 @@ async def test_exclusion_group_and_spacing_are_forwarded_and_engine_refusal_is_t
 
 def _library_answer(agent_id: str = "inst-1") -> dict[str, Any]:
     return {
-        "entry": {
-            "agent_id": agent_id,
-            "runtime": {
-                "usage_limits": {"input_tokens_limit": 100, "output_tokens_limit": 50}
-            },
-        }
+        "agent_id": agent_id,
+        "runtime": {
+            "usage_limits": {"input_tokens_limit": 100, "output_tokens_limit": 50}
+        },
     }
 
 
@@ -303,7 +301,11 @@ async def test_role_target_refuses_absent_or_foreign_instance_with_no_schedule(
     # Behind the refusal lies the admission of a run whose limits are held.
     monkeypatch.setattr(schedules, "_refuse_role_run", lambda: None)
     _serve(monkeypatch, "AgentLibrary")
-    for library in ({}, _library_answer("someone-else")):
+    # The engine holds no such instance; an answer about another one is not believed.
+    for library, code in (
+        (None, "NOT_FOUND"),
+        (_library_answer("someone-else"), "UNAVAILABLE"),
+    ):
         client = _LibraryClient(library)
         params = schedules.ScheduleWriteParams(
             name="n", task_kind="roles.run", spec={"role_instance_id": "inst-1"}
@@ -312,14 +314,16 @@ async def test_role_target_refuses_absent_or_foreign_instance_with_no_schedule(
             await schedules.handle_schedule(
                 _context(client, monkeypatch), params, OPS["schedules.create"]
             )
-        assert refused.value.code == "NOT_FOUND"
+        assert refused.value.code == code
         assert [sent[0] for sent in client.sent] == ["AgentLibrary"]
     missing = schedules.ScheduleWriteParams(
         name="n", task_kind="roles.run", spec={"x": 1}
     ).model_dump()
     with pytest.raises(OperationRefused) as refused:
         await schedules.handle_schedule(
-            _context(_LibraryClient({}), monkeypatch), missing, OPS["schedules.create"]
+            _context(_LibraryClient(None), monkeypatch),
+            missing,
+            OPS["schedules.create"],
         )
     assert refused.value.code == "INVALID_ARGUMENT"
 

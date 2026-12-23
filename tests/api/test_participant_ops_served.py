@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.ops import agents, participants
+from tests._checked_agent import run_checks
 from tests.api._knowledge_support import NO_OP, caller_context
 from tests.test_served_operation_api import _call, _value, served  # noqa: F401
 
@@ -282,6 +283,7 @@ class _Runs:
     """The A2A service double: it records the message a run was sent."""
 
     def __init__(self) -> None:
+        self.authority = run_checks()
         self.messages: list[dict[str, Any]] = []
 
     async def send_message(self, **params: Any) -> Any:

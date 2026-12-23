@@ -226,12 +226,13 @@ def _background_services(
     """The host's own schedulers, each calling as the tenant's service caller.
 
     The curator tick is ``ARBORA_CURATOR_TICK_S`` seconds. The default ``0`` keeps the
-    scheduler off, because arbora registers no curator agent (ARBORA-OPS-R958).
+    scheduler off, because arbora registers no curator agent; the readiness report then
+    says so (ARBORA-OPS-R958).
     """
     from arbora.api.invoke.pipeline import invoke
     from arbora.api.invoke.service_caller import ServiceCallers
     from arbora.api.registry import Surface
-    from arbora.knowledge.curator_scheduler import build_curator_scheduler
+    from arbora.knowledge import curator_scheduler
     from arbora.mcp_server.background import SystemClock
 
     started: list[Any] = []
@@ -265,8 +266,14 @@ def _background_services(
     started.extend(_scm_poll_service(callers, SystemClock()))
     started.extend(_tool_task_service(runtime, session, callers, health_probes))
     if tick_s <= 0:
+        health_probes[curator_scheduler.HEALTH_PROBE] = (
+            curator_scheduler.not_started_probe
+        )
         return tuple(started)
-    return (build_curator_scheduler(callers, SystemClock(), tick_s=tick_s), *started)
+    curator = curator_scheduler.build_curator_scheduler(
+        callers, SystemClock(), tick_s=tick_s
+    )
+    return (curator, *started)
 
 
 def _reclaim_service(

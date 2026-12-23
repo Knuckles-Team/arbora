@@ -22,6 +22,7 @@ from arbora.api.policy.pdp_remote import (
     RemotePolicy,
     load_policy_file,
 )
+from arbora.core.agent_names import with_own_work
 
 EUNOMIA_BULK_CHECK_MAX = 100
 
@@ -167,7 +168,7 @@ def _base_authorized(item: PolicyItem, caller: Any, action: str) -> bool:
         return False
     if not _principal_matches_rule(item, caller, kind):
         return False
-    scopes = frozenset(_caller_value(caller, "effective_scopes", ()))
+    scopes = with_own_work(_caller_value(caller, "effective_scopes", ()))
     return _required_scopes(item, action).issubset(scopes)
 
 

@@ -35,6 +35,8 @@ from tests.a2a.test_operation_bridge import session
 from tests.test_agents_run_end_to_end import FakeEngine
 
 TASK = "a2a-" + "c" * 64
+#: The tools of the checked agent whose run is delegated.
+RUN = ("find", "act")
 
 
 @pytest.mark.spec("ARBORA-FLEET-R133")
@@ -58,7 +60,7 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
         who = session(frozenset({"kg:read", "kg:write"}))
         with use_session(who):
             return await authority._with_delegation(
-                {"a": 1}, engine, session=who, task_id=TASK, agent_name="helper"
+                {"a": 1}, engine, session=who, task_id=TASK, tools=RUN
             )
 
     metadata = asyncio.run(admit())
@@ -151,18 +153,16 @@ def test_any_other_failure_to_record_still_raises() -> None:
 def test_a_declared_tool_outside_the_delegated_scopes_is_not_offered() -> None:
     """A run's tools are the agent's tools whose required scopes the delegation holds."""
     from arbora.a2a.run_lifecycle import _delegated_tools
-    from arbora.core.agent_names import FLEET_TOOLS
 
-    assert _delegated_tools(FLEET_TOOLS, None) == FLEET_TOOLS
-    assert _delegated_tools(FLEET_TOOLS, ("kg:read", "mcp:discover")) == ("find",)
-    assert _delegated_tools(FLEET_TOOLS, ("mcp:delegate", "mcp:discover")) == (
+    assert _delegated_tools(RUN, None) == RUN
+    assert _delegated_tools(RUN, ("kg:read", "mcp:discover")) == ("find",)
+    assert _delegated_tools(RUN, ("mcp:delegate", "mcp:discover")) == (
         "find",
         "act",
     )
-    assert _delegated_tools(FLEET_TOOLS, ("kg:read",)) == ()
+    assert _delegated_tools(RUN, ("kg:read",)) == ()
     # A tool with no declared requirement is never offered, and nothing is invented.
     assert _delegated_tools(("unlisted",), ("mcp:delegate", "mcp:discover")) == ()
-    assert _delegated_tools(None, ("mcp:delegate",)) == ()
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R026.9")
@@ -211,7 +211,7 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
 
     monkeypatch.setattr(work_items, "get_work_item", lambda *_a, **_k: None)
     metadata = await authority._with_delegation(
-        {}, object(), session=session, task_id=TASK, agent_name="arbora"
+        {}, object(), session=session, task_id=TASK, tools=RUN
     )
 
     assert recorded[0]["principal"] == "usr:engine-1"
@@ -222,9 +222,7 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
     assert metadata["a2a_principal_ref"] == owner_ref_of("acme", "usr:engine-1")
 
 
-def _admit(
-    role: set[str], token: set[str], agent: str = "arbora"
-) -> list[tuple[str, ...]]:
+def _admit(role: set[str], token: set[str]) -> list[tuple[str, ...]]:
     """Admit one run for a user of engine role ``role``; the scope sets the engine saw."""
     asked: list[tuple[str, ...]] = []
 
@@ -247,13 +245,14 @@ def _admit(
     with use_session(who):
         asyncio.run(
             authority._with_delegation(
-                {}, FakeEngine(), session=who, task_id=TASK, agent_name=agent
+                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN
             )
         )
     return asked
 
 
 NEEDED = {"kg:read", "kg:write"}
+OWN = {"kg:read", "work:write", "work:submit"}
 TOOLS = {"mcp:discover", "mcp:delegate"}
 
 
@@ -269,6 +268,8 @@ TOOLS = {"mcp:discover", "mcp:delegate"}
         (NEEDED, NEEDED | TOOLS, NEEDED),
         # An administrator's token covers the coarse graph scopes.
         (NEEDED, {"kg:admin"}, NEEDED),
+        # Somebody who may not change shared data gives the run no such right.
+        (OWN | TOOLS, OWN | TOOLS, OWN | TOOLS),
     ],
 )
 def test_a_run_delegates_what_it_needs_within_both_the_token_and_the_role(
@@ -281,7 +282,7 @@ def test_a_run_delegates_what_it_needs_within_both_the_token_and_the_role(
 @pytest.mark.parametrize(
     ("role", "token", "named"),
     [
-        (NEEDED, {"kg:read"}, ["kg:write"]),
+        (NEEDED, {"kg:read"}, ["work:submit", "work:write"]),
         # The engine does not say which scope its role lacks: the needed ones are named.
         ({"kg:read"} | TOOLS, NEEDED | TOOLS, ["kg:read", "kg:write"]),
     ],
@@ -326,7 +327,7 @@ def test_no_idp_refuses_a_run_and_never_delegates_as_the_subject() -> None:
     with pytest.raises(A2ADelegationUnavailable) as refused:
         asyncio.run(
             authority._with_delegation(
-                {}, FakeEngine(), session=who, task_id=TASK, agent_name="helper"
+                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN
             )
         )
 
@@ -349,7 +350,7 @@ def test_the_no_auth_sandbox_skips_delegation_entirely(
             FakeEngine(),
             session=who,
             task_id=TASK,
-            agent_name="helper",
+            tools=RUN,
         )
     )
 
@@ -373,7 +374,7 @@ def test_the_no_auth_sandbox_skips_delegation_even_with_an_idp_configured(
             FakeEngine(),
             session=who,
             task_id=TASK,
-            agent_name="helper",
+            tools=RUN,
         )
     )
 
@@ -539,7 +540,7 @@ def _second_try(engine: _Engine, token: set[str]) -> dict[str, object]:
     with use_session(who):
         return asyncio.run(
             authority._with_delegation(
-                {}, FakeEngine(), session=who, task_id=TASK, agent_name="arbora"
+                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN
             )
         )
 
@@ -683,7 +684,7 @@ def test_a_native_item_is_found_by_its_run_and_not_recorded_again() -> None:
                 SimpleNamespace(work_items=_Items()),
                 session=who,
                 task_id=TASK,
-                agent_name="arbora",
+                tools=RUN,
             )
         )
     assert asked[0]["metadata_match"]["a2a_run_id"] == TASK

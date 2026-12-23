@@ -37,6 +37,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from arbora.core.agent_names import with_own_work
 from arbora.core.priority import current_priority
 from arbora.security.actor_context import (
     ActorContext,
@@ -460,7 +461,7 @@ class GraphSession:
             "kg:admin": frozenset({"kg:admin"}),
         }
         accepted = coarse_grants.get(scope, frozenset({scope}))
-        if self.scopes.isdisjoint(accepted):
+        if with_own_work(self.scopes).isdisjoint(accepted):
             raise ScopeError(f"GraphSession is missing required scope {scope!r}")
 
 

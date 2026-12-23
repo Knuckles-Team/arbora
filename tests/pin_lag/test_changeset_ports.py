@@ -121,11 +121,16 @@ class _Workspace:
 TARGET = adapters.SourceTarget("repo-a", "feature", ("src",))
 
 
+async def _go_on() -> None:
+    return None
+
+
 def _seams(
     files: Mapping[str, str] | None = None,
     *,
     staged: list[bytes] | None = None,
     sandbox: Any = None,
+    before_effect: Any = _go_on,
 ) -> adapters.ChangesetSeams:
     async def stage(run_ref: str, content: bytes) -> Mapping[str, Any]:
         if staged is not None:
@@ -137,6 +142,7 @@ def _seams(
         source_client=lambda run: _Client(files or {}, "head-9"),
         stage_blob=stage,
         is_sandbox=sandbox or (lambda backend: True),
+        before_effect=before_effect,
     )
 
 

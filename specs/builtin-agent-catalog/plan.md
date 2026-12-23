@@ -5,15 +5,12 @@ Governing spec: [spec.md](spec.md). Rows: [requirements.md](requirements.md).
 ## Summary
 
 The primary requirement is a validated built-in agent catalog that the host
-registers per tenant and serves as a read. The chosen approach reuses three live
-owners: the `DefaultAgentRegistrar` pattern of
-`arbora/api/domain/agent_host/default_agent.py` for graph-record registration,
-`arbora/api/ops/agent_library.py::current_entry` / `publish_entry` for the engine
-writes, and the scion-sdk content registration behind `arbora/content.py` for
+publishes at start-up, checks before each run and serves as a read. The chosen approach
+reuses the engine's component, library and card records and the scion-sdk content registration behind `arbora/content.py` for
 prompt serving. New code is one data module (`arbora/builtin_agents/`), one ops
-module (`arbora/api/ops/builtin_agents.py`), seventeen prompt documents and two
-additive edits (`server.py` bindings, `run_agent_name`). The live caller for
-registration is the served `agents.run` path; the live caller for discovery is
+module (`arbora/api/ops/builtin_agents.py`), the prompt documents, the publication
+(`shipped_library.py`) and the check (`agent_start.py`). The live caller of the
+publication is the start of the server; the live caller for discovery is
 the registry `invoke` path.
 
 ## Technical Context
@@ -26,14 +23,14 @@ the registry `invoke` path.
   is package data (`arbora/builtin_agents/catalog.json`), shipped by the
   `[tool.setuptools.package-data]` `**/*.json` rule.
 - **Testing**: pytest with `pytest.mark.spec` bindings; unit level for catalog
-  and registrar against the `FakeLibrary` double, served level for the registry
+  and publication against a recorded library, served level for the registry
   declaration and the installed-content prompt counts.
 - **Target Platform**: POSIX/Linux deployable composition; the host runs the MCP
   server, the HTTP API and A2A from one process.
 - **Project Type**: library and service (served operations plus package data).
 - **Performance Goals**: catalog import validates 37 records in well under one
-  second; `ensure` of one named agent performs one engine read and at most one
-  write.
+  second; a check of an agent whose entry was compared before performs one engine
+  read.
 - **Constraints**: no engine schema change; fail closed on malformed data; never
   rewrite an operator entry; no new scope beyond `agent:library-read`; sentence
   length per the organization wording standard.
@@ -68,14 +65,15 @@ arbora/builtin_agents/                         (new)
   __init__.py                                 (new)
   catalog.json                                (new)
   catalog.py                                  (new)
-arbora/api/domain/agent_host/builtin_agent.py (new)
+arbora/a2a/agent_start.py                      (new)
+arbora/api/domain/agent_host/shipped_library.py (new)
 arbora/api/ops/builtin_agents.py              (new)
 arbora/prompts/builtin-<agent_id>.json         (new, 21 files)
 arbora/api/ops/registry_factory.py             (edit: one import)
 arbora/mcp_server/server.py                    (edit: one binding)
-arbora/api/domain/agent_host/default_agent.py (edit: additive branch)
 tests/builtin_agents/                         (new)
-  test_catalog.py, test_registrar.py, test_run_gate.py, test_ops.py
+  test_catalog.py, test_ops.py
+tests/a2a/test_agent_start.py                  (new)
 tests/test_installed_content.py                (edit: EXPECTED_GROUPS)
 specs/README.md                                (edit: index rows)
 ```
@@ -89,7 +87,7 @@ installed-content tests, and the packaging rule that ships new JSON data files.
 
 ## Phase 1: Design
 
-- **Owner:** arbora owns the catalog, the registrar, the run-gate branch, the
+- **Owner:** arbora owns the catalog, the publication, the check before a run, the
   prompt documents and the discovery read. The engine (medulla) owns every
   stored entry and every refusal; meristem owns the run loop and consumes the
   entry unchanged.
@@ -98,19 +96,16 @@ installed-content tests, and the packaging rule that ships new JSON data files.
   other ops modules so the registry treats it like any operation.
 - **Dependency direction:** the `arbora/builtin_agents` package is data-only
   and imports nothing internal (the coupling policy names it in the
-  foundation layer); the registrar `arbora/api/domain/agent_host/builtin_agent.py`
-  lives in the `api` unit and imports `catalog.py` plus the public helpers of
-  `arbora/api/ops/agent_library.py`; the ops module imports the package;
-  `server.py` imports the registrar. No cycle exists.
+  foundation layer); the publication `arbora/api/domain/agent_host/shipped_library.py`
+  lives in the `api` unit and imports the package; the check in `arbora/a2a` imports
+  both; the ops module imports the package. No cycle exists.
 - **Interface depth:** two frozen records and one loader are the new interface;
-  their call sites are `arbora/mcp_server/server.py` (composition) and
-  `arbora/api/ops/builtin_agents.py` (served read), plus
-  `arbora/api/domain/agent_host/default_agent.py` (run gate). The registrar
-  reuses `current_entry` and `publish_entry`; no parallel engine client exists.
-- **Special cases:** an unknown named agent skips the catalog and keeps the
-  engine's `attestation_source_unavailable` refusal; an operator entry wins over
-  the catalog and is never rewritten; a `NOT_FOUND` refusal is the only refusal
-  the registrar treats as "create".
+  their call sites are `arbora/mcp_server/served_schema.py` (publication),
+  `arbora/api/ops/builtin_agents.py` (served read) and `arbora/a2a/agent_start.py`
+  (check). No parallel engine client exists.
+- **Special cases:** an agent that the library does not hold is refused with
+  `agent_not_found`; an entry with other content under a built-in name is never
+  rewritten and does not run; only an absent record is created.
 - **State:** arbora holds no catalog state at runtime; the tenant state is the
   engine's `AgentLibrary` entries; the package data is immutable after import
   validation.
@@ -118,9 +113,9 @@ installed-content tests, and the packaging rule that ships new JSON data files.
   fails the host at startup (fail closed); the discovery read needs no engine,
   so it serves on every composed host.
 
-Data flow: `agents.run` names an agent → `run_agent_name` → the `builtin_agents`
-host service → `current_entry` → on `NOT_FOUND`, `publish_entry` with the
-catalog-built item → the attestation gate reads the entry like any agent's.
+Data flow: the start of the server → `ShippedAgentPublisher.publish` → the missing parts,
+entries and cards. `agents.run` names an agent → `AgentStarts.check` → the entry and its
+parts, compared with the installed package → the instructions and tools of the run.
 Discovery: MCP `find` → registry `invoke` → `builtin.agents.list` → catalog
 records. Prompts: MCP `prompts/list` → scion-sdk content registration →
 `arbora/prompts/builtin-<agent_id>.json`. Failure modes: engine unavailable →
@@ -130,7 +125,7 @@ records. Prompts: MCP `prompts/list` → scion-sdk content registration →
 ## Phase 2: Task approach
 
 `tasks.md` orders the rows producer first: the catalog data and validation land
-before the registrar and the composition that consume them; prompt documents
+before the publication and the check that consume them; prompt documents
 land with the catalog because validation requires them; the served read lands
 last because it exposes the finished catalog. Tasks T002 and T003 run in
 parallel with each other but both precede T004. Every task names its row.
@@ -156,19 +151,14 @@ The change must meet the repository gates with their exact commands:
 
 ## Production caller chain
 
-Registration: HTTP or MCP `agents.run` → `arbora/api/http/routes.py::make_endpoint`
-/ `arbora/api/mcp/verbs.py::_invoke_and_render` →
-`arbora/api/invoke/pipeline.py::invoke` → `arbora/api/ops/agents.py::handle_agent`
-→ `_gate_run_skills` (line ~336) → `arbora/api/domain/agent_host/default_agent.py::run_agent_name`
-→ `arbora/api/domain/agent_host/builtin_agent.py::BuiltinAgentRegistrar.ensure` →
-`arbora/api/ops/agent_library.py::current_entry` / `publish_entry` → engine
-`AgentLibrary` (medulla). Composition: `arbora/mcp_server/server.py` bindings
-dict (line ~241, beside `default_agent`).
+Publication: the serving lifecycle → `arbora/mcp_server/served_schema.py` →
+`ShippedAgentPublisher.publish` → engine `AgentComponent`, `AgentLibrary` (medulla).
+Check: HTTP or MCP `agents.run` → `arbora/api/invoke/pipeline.py::invoke` →
+`arbora/api/ops/agents.py::handle_agent` → `AgentStarts.check` → engine `AgentLibrary`.
 
 Discovery: MCP `find` lists the operation → registry `invoke` →
 `arbora/api/ops/builtin_agents.py::handle_builtin_agents_list` →
-`arbora/builtin_agents/catalog.py` records. No obsolete path is deleted; the
-`default_agent` service and `run_agent_name` default branch keep their behaviour.
+`arbora/builtin_agents/catalog.py` records.
 
 ## Cross-repo seams
 

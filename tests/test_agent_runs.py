@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -19,6 +20,7 @@ from arbora.api.domain.agent_host.host_port_adapters import (
 from arbora.core.settings import RuntimeConfig
 from arbora.current_plan_publication import publication_scope
 from arbora.run_origin import RunOriginRegistry
+from tests._checked_agent import checked_agent
 from tests._support import run_events
 
 
@@ -36,6 +38,34 @@ def _model(model_id: str) -> Any:
     if model_id == "test":
         return TestModel(call_tools=[])
     return agent_runs.resolve_model(model_id, config=RuntimeConfig())
+
+
+async def _run(ports: HostPortsSlot) -> Any:
+    """One run of the checked agent ``helper``, which has no tools."""
+    session = cast(Any, SimpleNamespace(tenant="t"))
+    with agent_runs.native_run_scope(
+        run_id="run",
+        task_id="task",
+        context_id="context",
+        work_item_id="item",
+        session=session,
+        claim={
+            "claimed": True,
+            "tenant": "t",
+            "lease_holder_ref": "w",
+            "lease_epoch": 1,
+            "fencing_token": 1,
+        },
+        definition=checked_agent("helper", ()),
+    ):
+        return await agent_runs.AgentRunPort(
+            origins=RunOriginRegistry(), ports=ports, config=RuntimeConfig()
+        ).execute_agent(
+            AgentExecutionRequest(
+                agent_name="helper", task="say hello", run_id="run", allowed_tools=()
+            ),
+            session=session,
+        )
 
 
 def _ports(engine: _Engine | None) -> HostPortsSlot:
@@ -66,12 +96,7 @@ def bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Engine:
 async def test_agent_run_executes_through_the_harness_with_bound_providers(
     bound: _Engine,
 ) -> None:
-    result = await agent_runs.AgentRunPort(
-        origins=RunOriginRegistry(), ports=_ports(bound), config=RuntimeConfig()
-    ).execute_agent(
-        AgentExecutionRequest(agent_name="helper", task="say hello"),
-        session=cast(Any, object()),
-    )
+    result = await _run(_ports(bound))
 
     assert result.run_id and result.output
     terminal = json.loads(bound.batches[-1][0]["properties"]["payload"])
@@ -109,12 +134,7 @@ async def test_a_run_without_a_model_fails_closed(
 ) -> None:
     monkeypatch.delenv("MODEL_REGISTRY_PATH", raising=False)
     with pytest.raises(RuntimeError, match="no model"):
-        await agent_runs.AgentRunPort(
-            origins=RunOriginRegistry(), ports=_ports(None), config=RuntimeConfig()
-        ).execute_agent(
-            AgentExecutionRequest(agent_name="helper", task="say hello"),
-            session=cast(Any, object()),
-        )
+        await _run(_ports(None))
 
 
 @pytest.mark.spec("ARBORA-A2A-R001")

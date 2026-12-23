@@ -27,6 +27,8 @@ from arbora.security.operation_result import OpError
 
 logger = logging.getLogger(__name__)
 
+#: The readiness check of a host that does not start the curator.
+HEALTH_PROBE = "knowledge_curator"
 CURATION_LOOP_ID = "knowledge-curation"
 CURATOR_AGENT_ID = "knowledge-curator"
 CURATE_GRANT = "knowledge:curate"
@@ -287,6 +289,15 @@ def _run_id(result: Any) -> str | None:
         return None
     found = task.get("task_id") or task.get("id")
     return found if isinstance(found, str) else None
+
+
+def not_started_probe(_session: Any = None) -> dict[str, Any]:
+    """The curator needs an agent and a narrow identity of its own before it may run."""
+    return {
+        "name": HEALTH_PROBE,
+        "status": "not_configured",
+        "reason": "not available in this version",
+    }
 
 
 def build_curator_scheduler(
