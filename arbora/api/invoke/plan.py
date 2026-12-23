@@ -453,6 +453,25 @@ class EgPlanStore:
             return None, OpError("PLAN_MISMATCH")
         return lease, None
 
+    async def confirm_own(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        person: ConfirmingPerson,
+    ) -> OpError | None:
+        """Count the person's own confirmation as the approval that a live plan waits for.
+
+        It runs before the plan is used and before anything is journaled, so a refusal
+        leaves the plan open for another approver. A plan that is not live, or not this
+        one, is judged where it is used.
+        """
+        lease, refusal = await self.validate(plan_ref, binding)
+        if lease is None or refusal is not None or not gate.asks:
+            return None
+        grant = lease["grant"]
+        return await self._gated_refusal(grant, plan_ref, binding, gate, person)
+
     async def consume(
         self,
         plan_ref: str,
@@ -820,6 +839,14 @@ class PlanStore(Protocol):
         *,
         gate: GateResolution | None = None,
         person: ConfirmingPerson | None = None,
+    ) -> OpError | None: ...
+
+    async def confirm_own(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        person: ConfirmingPerson,
     ) -> OpError | None: ...
 
     async def approval_of(

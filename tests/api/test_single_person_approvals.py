@@ -9,6 +9,8 @@ service identity, a delegated token and a forged claim never count as that perso
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,7 +20,7 @@ import pytest
 from arbora.access.approval_decision import principal_fingerprint
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.pipeline_authority import _console_ready
+from arbora.api.invoke.pipeline_authority import _console_ready, approval_wait
 from arbora.api.invoke.plan import (
     ConfirmingPerson,
     EgPlanStore,
@@ -281,6 +283,7 @@ class Door:
             expires = self.gate.expires_in_ms
             return {**self.gate.as_grant(), "gate": answer, "expires_in_ms": expires}
 
+        self.reader = reader
         self.check = approval_check(self.leases, people, gate=reader)
         self.store = EgPlanStore(
             SimpleNamespace(control_leases=self.leases),
@@ -451,6 +454,73 @@ async def test_the_own_confirmation_never_stands_for_money_two_persons_or_a_deni
     await denied.decide("person:one", "denied")
     refused = await denied.confirm(own=True)
     assert refused.code == "APPROVAL_DENIED"
+
+
+def _held_call(door: Door, monkeypatch: pytest.MonkeyPatch, roles: Any) -> Any:
+    """The call of the person who just confirmed the plan of ``door`` on the page."""
+    from arbora.api.invoke import pipeline_authority
+    from arbora.api.invoke.steps import PlanConfirmation
+
+    monkeypatch.setattr(time, "time", lambda: NOW / 1000)
+    monkeypatch.setattr(pipeline_authority, "bind_plan", lambda *_: door.binding)
+
+    @contextlib.asynccontextmanager
+    async def as_caller(caller: Any) -> Any:
+        yield SimpleNamespace(control_leases=door.leases.by(caller.principal))
+
+    services = SimpleNamespace(
+        registry=SimpleNamespace(digest="g"),
+        plans=door.store,
+        gate_reader=door.reader,
+        runtime=SimpleNamespace(as_caller=as_caller),
+    )
+    caller = _caller(
+        credential_kind="bearer",
+        confirmation=PlanConfirmation(door.ref, NOW),
+        roles=roles,
+        engine_claims={},
+        tenant="t1",
+        session=None,
+    )
+    return SimpleNamespace(
+        op=get_registry().get("ops.backup"),
+        arguments={"label": "before"},
+        caller=caller,
+        surface=Surface.CONSOLE,
+        services=services,
+        plan_ref=door.ref,
+        inner=None,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.12.2")
+async def test_the_own_confirmation_counts_before_the_plan_is_called_waiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    door = await _door("ops.backup", "admin")
+    call = _held_call(door, monkeypatch, (ROLE,))
+    assert await approval_wait(call) is None
+    assert door.leases.rows[door.ref]["status"] == "active"
+    assert await door.confirm() is None
+    assert (await door.confirm()).code == "PLAN_CONSUMED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.12.2")
+async def test_a_plan_that_somebody_else_must_approve_stays_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    door = await _door("ops.backup", "admin", people=TWO)
+    refused = await approval_wait(_held_call(door, monkeypatch, (ROLE,)))
+    assert refused.details["reason"] == "another_approver_exists"
+    alone = await _door("ops.backup", "admin")
+    refused = await approval_wait(_held_call(alone, monkeypatch, ("viewer",)))
+    assert refused.details["reason"] == "approval_pending"
+    # The other approver decides, and the same plan runs.
+    await door.decide("person:two")
+    assert await approval_wait(_held_call(door, monkeypatch, (ROLE,))) is None
+    assert await door.confirm() is None
 
 
 def _caller(**changes: Any) -> Any:

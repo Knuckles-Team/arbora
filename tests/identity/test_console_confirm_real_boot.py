@@ -77,7 +77,7 @@ def _done(provider: Any, person: Any, operation: str, body: dict[str, Any]) -> A
     assert back.status_code == 303, back.text
     assert back.headers["location"] == f"/console/confirm/{plan_ref}"
     status, answer = _confirm(person, plan_ref)
-    assert status == 200, (operation, status, answer)
+    assert status == 200, f"{operation} {json.dumps(answer)}"
     return answer["result"]
 
 
@@ -153,7 +153,8 @@ def test_nothing_but_the_person_who_signs_in_again_confirms() -> None:
         # A program with the token of the same person, on both doors.
         token = provider._token("root", {**IT, "azp": "tool"})
         headers = {"Authorization": f"Bearer {token}", "Arbora-Plan-Ref": plan_ref}
-        assert _api(stack, token, "ops.backup").status_code == 403
+        sent = _api(stack, token, "ops.backup", _BACKUP)
+        assert sent.status_code == 403, sent.text
 
         door = f"{stack['base_url']}/api/v1/console/confirmations/{plan_ref}/confirm"
         asked = httpx.post(door, headers=headers, timeout=30)
@@ -194,5 +195,6 @@ def test_the_operator_demands_a_stronger_sign_in() -> None:
         assert (back.status_code, "stronger sign-in" in back.text) == (403, True)
         provider.signs_in_again = {"amr": ["pwd", "otp"], "acr": "2"}
         assert _again(provider, root, plan_ref).status_code == 303
-        assert _confirm(root, plan_ref)[0] == 200
+        status, answer = _confirm(root, plan_ref)
+        assert status == 200, json.dumps(answer)
         assert "amr=pwd otp" in json.dumps(stack["logs"]())

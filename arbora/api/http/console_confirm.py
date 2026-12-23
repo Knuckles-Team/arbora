@@ -82,8 +82,9 @@ class ConsolePage:
         return JSONResponse(content, status_code=status, headers=headers)
 
     def _told(self, status: int, code: str, reason: str, sentence: str) -> _Refused:
-        error = {"code": code, "message": sentence, "details": {"reason": reason}}
-        error |= {"source": "arbora", "retryable": status == 503}
+        error: dict[str, Any] = {"code": code, "message": sentence}
+        error |= {"details": {"reason": reason}, "source": "arbora"}
+        error["retryable"] = status == 503
         return _Refused(self._answer({"error": error}, status))
 
     def _guarded(self, handler: _Handler) -> _Handler:

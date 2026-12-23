@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 from arbora.api.invoke.action_class import action_class, shown_class
 from arbora.api.invoke.executor import (
@@ -355,6 +355,54 @@ def _confirming_person(
             return await client.control_leases.transition(**request)
 
     return ConfirmingPerson(_roles_of(caller), at_ms, transition)
+
+
+async def _own_confirmation(call: Any) -> OpError | None:
+    """Why a person's own confirmation on the page does not approve the plan they hold.
+
+    ``None`` without one: then the plan waits for an approver as always.
+    """
+    op, caller, services = call.op, call.caller, call.services
+    if op.confirm != Confirm.CONSOLE or call.plan_ref is None:
+        return None
+    try:
+        person = _confirming_person(caller, call.surface, services, call.plan_ref)
+        if person is None:
+            return None
+        digest = services.registry.digest
+        binding = bind_plan(op, call.arguments, caller, digest, call.inner)
+        gate = await _gate_now(op, call.arguments, services, binding)
+        return cast(
+            "OpError | None",
+            await services.plans.confirm_own(call.plan_ref, binding, gate, person),
+        )
+    except Exception:
+        logging.getLogger(__name__).warning("authority call failed", exc_info=True)
+        return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
+
+
+async def approval_wait(call: Any) -> OpError | None:
+    """Answer a plan still waiting for an approver without journaling a terminal outcome.
+
+    What the person confirmed on the page counts first.
+
+    The wait is retriable: the same ``plan_ref`` runs once an approver approves it
+    (ARBORA-OPS-R918.3), so the refusal must not settle the effect journal.
+    """
+    refused = await _own_confirmation(call)
+    if refused is not None:
+        return refused
+    wait = getattr(call.services.plans, "approval_wait", None)
+    if wait is None:
+        return None
+    try:
+        found = await wait(call.plan_ref, call.caller.tenant, call.caller.principal)
+    except Exception:
+        logging.getLogger(__name__).debug(
+            "an unreadable lease is not a wait", exc_info=True
+        )
+        return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
+    return None if found is None else OpError("APPROVAL_REQUIRED", found)
 
 
 def _on_the_page(caller: RequestCaller, surface: Surface) -> bool:

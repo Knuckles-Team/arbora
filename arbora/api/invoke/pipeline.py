@@ -61,6 +61,7 @@ from arbora.api.invoke.pipeline_authority import (
     _plan_gated,
     _refresh,
     _valid_fleet_decision,
+    approval_wait,
     authorize,
     console_gate,
     shows_held_plan,
@@ -672,7 +673,7 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     cleared = _standing_clears(call, _decision_clears(call, cleared))
     if cleared is not None or call.plan_ref is None:
         return cleared
-    return await _approval_wait(call)
+    return await approval_wait(call)
 
 
 def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
@@ -703,25 +704,6 @@ def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
         return refusal
     cast(dict, call.admission_evidence)["standing_authorization"] = grant.id
     return None
-
-
-async def _approval_wait(call: _Call) -> OpError | None:
-    """Answer a plan still waiting for an approver without journaling a terminal outcome.
-
-    The wait is retriable: the same ``plan_ref`` runs once an approver approves it
-    (ARBORA-OPS-R918.3), so the refusal must not settle the effect journal.
-    """
-    wait = getattr(call.services.plans, "approval_wait", None)
-    if wait is None:
-        return None
-    try:
-        found = await wait(call.plan_ref, call.caller.tenant, call.caller.principal)
-    except Exception:
-        logging.getLogger(__name__).debug(
-            "an unreadable lease is not a wait", exc_info=True
-        )
-        return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
-    return None if found is None else OpError("APPROVAL_REQUIRED", found)
 
 
 def _journal_key(call: _Call) -> str | None:
